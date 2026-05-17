@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
-import { useState } from 'react';
 import { Brain, Database, Globe2, Palette, Plug, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { isSettingsMode, selectSetSettingsMode, selectSettingsMode, useUiStore } from '@app/state';
 import { Button, ModalSurface, SegmentedControl, StatusChip } from '@shared/ui';
 import styles from './SettingsScreen.module.css';
 
@@ -18,7 +18,14 @@ const selectedSettingsTab = 'general';
 
 export function SettingsScreen(): JSX.Element {
   const { t } = useTranslation();
-  const [mode, setMode] = useState('basic');
+  const mode = useUiStore(selectSettingsMode);
+  const setMode = useUiStore(selectSetSettingsMode);
+
+  function handleModeSelect(value: string): void {
+    if (isSettingsMode(value)) {
+      setMode(value);
+    }
+  }
 
   return (
     <div className={styles.screen}>
@@ -67,7 +74,7 @@ export function SettingsScreen(): JSX.Element {
             </div>
             <SegmentedControl
               ariaLabel={t('routes.settings.mode')}
-              onSelect={setMode}
+              onSelect={handleModeSelect}
               selectedId={mode}
               segments={[
                 { id: 'basic', label: t('common.basic') },

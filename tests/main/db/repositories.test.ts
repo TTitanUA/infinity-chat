@@ -33,9 +33,7 @@ describe('database repositories', () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
     try {
-      await expect(repos.appSettings.set('bad', undefined)).rejects.toThrow(
-        /JSON-serializable/i,
-      );
+      await expect(repos.appSettings.set('bad', undefined)).rejects.toThrow(/JSON-serializable/i);
     } finally {
       await cleanup();
     }

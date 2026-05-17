@@ -135,6 +135,36 @@ Routing не должен дробить интерфейс слишком ме�
 
 Правило: данные, которые являются частью домена приложения, не должны жить только в UI state. Проекты, сообщения, память, файлы и настройки сохраняются в локальном backend-слое.
 
+Решение по Zustand для v1: он нужен, но только как тонкий renderer-local слой для состояния интерфейса, которое пересекает несколько компонентов, routes или overlays. Текущий Stage 1/2 код может обходиться локальным `useState`, но начиная с IPC/setup/projects/chat/settings этапов без общего UI store появятся prop drilling, несогласованные overlay-состояния и риск складывать временное состояние в роуты или доменные сервисы.
+
+Zustand можно использовать для:
+
+- открытой command palette;
+- активного overlay/modal: settings, health details, background jobs, search, memory review, files;
+- режима видимости настроек `Basic / Advanced / Expert`;
+- временных UI-предпочтений текущей renderer-сессии;
+- draft/composer UI state, если оно должно переживать переходы между дочерними компонентами активной сессии;
+- optimistic-only UI markers, которые не являются canonical domain data.
+
+Zustand нельзя использовать для:
+
+- проектов, сессий и сообщений как источника истины;
+- provider/model configuration;
+- memory items, candidates, events и summaries;
+- файлов и статусов ingestion pipeline;
+- background jobs как canonical состояния;
+- данных, которые должны переживать restart без явного persistence-контракта.
+
+Persistent state по умолчанию идет через SQLite/backend и IPC. `zustand/persist` можно подключать только для явно UI-only данных с versioned migration и `partialize`; для v1 предпочтительнее сохранять пользовательские настройки через backend `app_settings`, а не через renderer `localStorage`.
+
+Структура store:
+
+- app-level UI store живет в `src/app/state`;
+- feature-specific UI stores живут в `src/features/<feature>/state`;
+- store экспортирует typed selectors и actions;
+- компоненты подписываются на минимальные slices через selectors, а не на весь store;
+- actions живут рядом с state внутри store, чтобы не размазывать переходы по компонентам.
+
 ### Локализация
 
 Выбор v1:

@@ -31,6 +31,20 @@
 
 Каждый этап должен завершаться рабочим, запускаемым состоянием приложения и отдельным коммитом.
 
+## State management strategy
+
+Zustand нужен для v1, но вводится не как замена persistence layer, а как renderer-local UI state foundation.
+
+**План добавления:** `00plans/v1-zustand-state-management-plan.md`.
+
+Границы ответственности:
+
+- SQLite через Electron main/backend остается canonical state для проектов, сессий, сообщений, памяти, файлов, настроек, provider/model configuration и background jobs.
+- TanStack Query отвечает за async/server-like state поверх typed IPC.
+- Zustand отвечает за локальное состояние интерфейса, которое пересекает компоненты, routes, overlays или keyboard shortcuts.
+- Простое состояние одного компонента остается на `useState`.
+- `zustand/persist` не используется без отдельного documented persistence decision; пользовательские настройки сохраняются через backend `app_settings`.
+
 ## Stage 0: Подготовка репозитория и правил разработки
 
 **Детальный implementation plan:** `00plans/v1-stage-0-repository-preparation-plan.md`.
@@ -168,6 +182,11 @@
 
 **Основные работы:**
 
+- Добавить renderer state foundation:
+  - `zustand` для UI-only state;
+  - app-level store в `src/app/state`;
+  - typed selectors/actions;
+  - первый store для settings mode и active overlay state.
 - Реализовать preload API без прямого доступа к `ipcRenderer`.
 - Описать typed contracts для:
   - app settings;
@@ -184,6 +203,7 @@
 
 **Acceptance criteria:**
 
+- Zustand установлен, покрыт unit tests и используется только для UI-only state.
 - Renderer не имеет прямого Node-доступа.
 - IPC вызовы валидируют payload.
 - UI получает user-facing ошибки.
@@ -191,6 +211,7 @@
 
 **Риски:**
 
+- Нельзя складывать canonical domain data в Zustand ради удобства. Это нарушит local-first модель и восстановление после restart.
 - Если IPC API разрастется без структуры, дальше будет больно подключать фичи.
 - Нужно держать контракты маленькими и доменными.
 
@@ -215,6 +236,7 @@
   - vision capabilities;
   - фоновые задачи.
 - Добавить quiet status presentation.
+- Использовать Zustand только для локального состояния wizard/overlay, если оно реально пересекает несколько компонентов; `app configured` и health data идут через backend/IPC.
 
 **Acceptance criteria:**
 
@@ -314,6 +336,7 @@
   - attach affordance;
   - macros/suggestions affordance;
   - disabled/loading states.
+- Хранить composer draft, pending attachment UI и transient streaming markers в feature-level Zustand store только как UI state.
 - Сохранять сообщения в SQLite.
 - Добавить recent window builder.
 - Добавить простой context assembler v0:
@@ -463,6 +486,7 @@
   - поиск по сообщениям.
 - Реализовать health/status overlay.
 - Реализовать background jobs overlay.
+- Держать active overlay, command palette state и settings visibility mode в app-level Zustand store.
 
 **Acceptance criteria:**
 

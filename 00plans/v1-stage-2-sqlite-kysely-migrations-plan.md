@@ -358,7 +358,11 @@ Create `src/main/db/schema.ts` with the table interfaces matching `migrations/00
 import type { ColumnType, Generated, Insertable, Selectable, Updateable } from 'kysely';
 
 export type TimestampColumn = ColumnType<string, string | undefined, string | undefined>;
-export type NullableTimestampColumn = ColumnType<string | null, string | null | undefined, string | null>;
+export type NullableTimestampColumn = ColumnType<
+  string | null,
+  string | null | undefined,
+  string | null
+>;
 export type JsonTextColumn = ColumnType<string, string | undefined, string>;
 export type BooleanIntColumn = ColumnType<0 | 1, 0 | 1 | undefined, 0 | 1>;
 ```
@@ -532,7 +536,9 @@ describe('runSqlMigrations', () => {
 
       expect(first.appliedMigrationIds).toEqual(['0001_test']);
       expect(second.appliedMigrationIds).toEqual([]);
-      expect(temp.connection.native.prepare('SELECT COUNT(*) AS count FROM _migrations').get()).toEqual({
+      expect(
+        temp.connection.native.prepare('SELECT COUNT(*) AS count FROM _migrations').get(),
+      ).toEqual({
         count: 1,
       });
     } finally {
@@ -603,7 +609,11 @@ Create `tests/main/db/test-db.ts`:
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { closeSqliteConnection, openSqliteConnection, type SqliteConnection } from '@main/db/sqlite';
+import {
+  closeSqliteConnection,
+  openSqliteConnection,
+  type SqliteConnection,
+} from '@main/db/sqlite';
 
 export type TemporaryDb = {
   readonly connection: SqliteConnection;
@@ -1658,7 +1668,9 @@ describe('createMainBackend', () => {
     try {
       expect(backend.paths.dbPath).toBe(join(userDataPath, 'data', 'infinity.sqlite'));
       await backend.repositories.appSettings.set('configured', { value: false });
-      await expect(backend.repositories.appSettings.get<{ value: boolean }>('configured')).resolves.toEqual({
+      await expect(
+        backend.repositories.appSettings.get<{ value: boolean }>('configured'),
+      ).resolves.toEqual({
         value: false,
       });
     } finally {

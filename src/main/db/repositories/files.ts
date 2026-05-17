@@ -47,11 +47,7 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
     },
 
     async getFile(id) {
-      const file = await db
-        .selectFrom('files')
-        .selectAll()
-        .where('id', '=', id)
-        .executeTakeFirst();
+      const file = await db.selectFrom('files').selectAll().where('id', '=', id).executeTakeFirst();
 
       return file ?? null;
     },

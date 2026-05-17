@@ -32,6 +32,15 @@
 - Shared types that cross process boundaries live in `src/shared`.
 - Avoid `any`; use `unknown` plus narrowing when input is untrusted.
 
+## Renderer State
+
+- Use local React state for state that belongs to one component and has no cross-route or cross-overlay lifecycle.
+- Use Zustand only for renderer-local UI state that is shared across components, routes, overlays, or keyboard shortcuts.
+- Do not store canonical domain data in Zustand. Projects, sessions, messages, files, memory, provider settings, app settings, and background jobs belong to the backend/SQLite layer and are read through typed IPC plus async state tooling.
+- Keep app-level UI stores in `src/app/state`; keep feature-specific UI stores in `src/features/<feature>/state`.
+- Export typed selectors/actions from stores and subscribe to the smallest state slice a component needs.
+- Do not add `zustand/persist` without a documented versioned persistence decision. User settings should normally persist through backend `app_settings`.
+
 ## UI And Styling
 
 - Use CSS Modules for component styles.

@@ -8,9 +8,7 @@ export type AppSettingsRepository = {
   set(key: string, value: unknown): Promise<void>;
 };
 
-export function createAppSettingsRepository(
-  db: Kysely<InfinityDatabase>,
-): AppSettingsRepository {
+export function createAppSettingsRepository(db: Kysely<InfinityDatabase>): AppSettingsRepository {
   return {
     async get<T>(key: string) {
       const row = await db
