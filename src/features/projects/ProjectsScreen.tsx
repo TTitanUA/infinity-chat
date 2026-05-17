@@ -48,7 +48,10 @@ export function ProjectsScreen(): JSX.Element {
       <div className={styles.toolbar}>
         <label className={styles.searchBox}>
           <Search size={17} aria-hidden="true" />
-          <TextInput aria-label={t('common.search')} placeholder={t('routes.projects.searchPlaceholder')} />
+          <TextInput
+            aria-label={t('common.search')}
+            placeholder={t('routes.projects.searchPlaceholder')}
+          />
         </label>
         <SegmentedControl
           ariaLabel={t('routes.projects.filter')}

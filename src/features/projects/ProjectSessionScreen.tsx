@@ -9,7 +9,10 @@ type ProjectSessionScreenProps = {
   readonly sessionId: string;
 };
 
-export function ProjectSessionScreen({ projectId, sessionId }: ProjectSessionScreenProps): JSX.Element {
+export function ProjectSessionScreen({
+  projectId,
+  sessionId,
+}: ProjectSessionScreenProps): JSX.Element {
   const { t } = useTranslation();
 
   return (

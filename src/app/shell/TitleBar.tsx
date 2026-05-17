@@ -92,7 +92,11 @@ export function TitleBar(): JSX.Element {
         <kbd>{t('titleBar.commandPalette')}</kbd>
       </div>
       <div className={styles.rightCluster}>
-        <Link className={styles.settingsLink} to={routePaths.settings} aria-label={t('titleBar.openSettings')}>
+        <Link
+          className={styles.settingsLink}
+          to={routePaths.settings}
+          aria-label={t('titleBar.openSettings')}
+        >
           <Settings size={17} aria-hidden="true" />
         </Link>
         <IconButton
@@ -102,7 +106,11 @@ export function TitleBar(): JSX.Element {
         >
           <Minimize2 size={15} aria-hidden="true" />
         </IconButton>
-        <IconButton className={styles.windowButton} label={maximizeLabel} onClick={() => void handleToggleMaximize()}>
+        <IconButton
+          className={styles.windowButton}
+          label={maximizeLabel}
+          onClick={() => void handleToggleMaximize()}
+        >
           <Maximize2 size={14} aria-hidden="true" />
         </IconButton>
         <IconButton
