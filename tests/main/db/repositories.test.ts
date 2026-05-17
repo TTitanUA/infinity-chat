@@ -237,6 +237,47 @@ describe('database repositories', () => {
     }
   });
 
+  it('does not allow terminal background jobs to become active again', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Terminal Job Project',
+        type: 'chat',
+        tags: [],
+      });
+      const job = await repos.jobs.createJob({
+        type: 'summary.refresh',
+        userStatus: 'Summary queued',
+        scopeType: 'project',
+        projectId: project.id,
+      });
+      const finishedJob = await repos.jobs.updateJob(job.id, {
+        status: 'succeeded',
+        progress: 1,
+        userStatus: 'Summary refreshed',
+      });
+
+      await expect(
+        repos.jobs.updateJob(job.id, {
+          status: 'running',
+          userStatus: 'Running again',
+        }),
+      ).rejects.toThrow(/terminal/i);
+
+      const activeJobs = await repos.jobs.listActiveJobs();
+      const storedJob = await repos.jobs.getJob(job.id);
+
+      expect(activeJobs).toEqual([]);
+      expect(storedJob).toMatchObject({
+        status: 'succeeded',
+        finished_at: finishedJob.finished_at,
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('creates memory items, memory events, and summaries', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -265,7 +306,10 @@ describe('database repositories', () => {
         content: 'Project prefers concise assistant responses.',
       });
 
-      const activeMemory = await repos.memory.listActiveMemory({ projectId: project.id });
+      const activeMemory = await repos.memory.listActiveMemory({
+        scopeType: 'project',
+        projectId: project.id,
+      });
       const projectSummaries = await repos.summaries.listProjectSummaries(project.id);
 
       expect(memoryItem).toMatchObject({
@@ -291,6 +335,50 @@ describe('database repositories', () => {
       expect(activeMemory).toHaveLength(1);
       expect(activeMemory[0]?.id).toBe(memoryItem.id);
       expect(projectSummaries[0]?.content).toBe('Project prefers concise assistant responses.');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('requires explicit memory scope and isolates project memory', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const memoryA = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: projectA.id,
+        type: 'note',
+        content: 'Project A memory',
+      });
+      await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: projectB.id,
+        type: 'note',
+        content: 'Project B memory',
+      });
+
+      const missingScopeInput = {} as Parameters<typeof repos.memory.listActiveMemory>[0];
+
+      await expect(repos.memory.listActiveMemory(missingScopeInput)).rejects.toThrow(/scope/i);
+
+      const activeMemory = await repos.memory.listActiveMemory({
+        scopeType: 'project',
+        projectId: projectA.id,
+      });
+
+      expect(activeMemory).toHaveLength(1);
+      expect(activeMemory[0]?.id).toBe(memoryA.id);
+      expect(activeMemory[0]?.project_id).toBe(projectA.id);
     } finally {
       await cleanup();
     }

@@ -45,6 +45,7 @@ export type CreateMemoryCandidateInput = {
 };
 
 export type ListActiveMemoryInput = {
+  readonly scopeType: MemoryItemRow['scope_type'];
   readonly projectId?: string;
   readonly sessionId?: string;
 };
@@ -142,8 +143,24 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .executeTakeFirstOrThrow();
     },
 
-    listActiveMemory(input) {
-      let query = db.selectFrom('memory_items').selectAll().where('status', '=', 'active');
+    async listActiveMemory(input) {
+      if (!input.scopeType) {
+        throw new Error('Memory scopeType is required.');
+      }
+
+      if (input.scopeType === 'project' && !input.projectId) {
+        throw new Error('Project memory scope requires projectId.');
+      }
+
+      if (input.scopeType === 'session' && !input.sessionId) {
+        throw new Error('Session memory scope requires sessionId.');
+      }
+
+      let query = db
+        .selectFrom('memory_items')
+        .selectAll()
+        .where('status', '=', 'active')
+        .where('scope_type', '=', input.scopeType);
 
       if (input.projectId !== undefined) {
         query = query.where('project_id', '=', input.projectId);

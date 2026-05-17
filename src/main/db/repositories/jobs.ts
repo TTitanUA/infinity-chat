@@ -36,6 +36,14 @@ function clampProgress(progress: number): number {
   return Math.min(Math.max(progress, 0), 1);
 }
 
+function isTerminalStatus(status: BackgroundJobRow['status']): boolean {
+  return status === 'succeeded' || status === 'failed' || status === 'cancelled';
+}
+
+function isActiveStatus(status: BackgroundJobRow['status']): boolean {
+  return status === 'queued' || status === 'running';
+}
+
 export function createJobsRepository(db: Kysely<InfinityDatabase>): JobsRepository {
   async function getJobById(id: string): Promise<BackgroundJobRow | null> {
     const job = await db
@@ -82,6 +90,14 @@ export function createJobsRepository(db: Kysely<InfinityDatabase>): JobsReposito
       };
 
       if (input.status !== undefined) {
+        if (
+          currentJob !== null &&
+          isTerminalStatus(currentJob.status) &&
+          isActiveStatus(input.status)
+        ) {
+          throw new Error('Cannot transition a terminal background job back to an active status.');
+        }
+
         update.status = input.status;
 
         if (input.status === 'running' && currentJob?.started_at === null) {
