@@ -34,6 +34,14 @@ export const resources = {
         health: {
           title: 'Состояние приложения',
           description: 'Тихая проверка базы, провайдеров, моделей, embeddings и фоновых задач.',
+          loading: 'Проверяем локальное состояние...',
+          databaseActive: 'База данных активна',
+          databaseUnavailable: 'База данных недоступна',
+          providerReady: 'Провайдер настроен',
+          providerMissing: 'Провайдер не настроен',
+          activeJobs: 'Фоновые задачи',
+          noActiveJobs: 'Активных фоновых задач нет',
+          progressLabel: '{{value}}%',
         },
         projects: {
           title: 'Проекты',

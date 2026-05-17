@@ -1,11 +1,50 @@
 import type { JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { IpcResponse, UserFacingError } from '@shared/ipc';
 import { StatusChip } from '@shared/ui';
 import styles from './HealthScreen.module.css';
 
+type HealthState =
+  | { readonly status: 'loading' }
+  | {
+      readonly status: 'ready';
+      readonly health: IpcResponse<'health:get'>;
+      readonly jobs: IpcResponse<'jobs:listActive'>;
+    }
+  | { readonly status: 'error'; readonly error: UserFacingError };
+
 export function HealthScreen(): JSX.Element {
   const { t } = useTranslation();
+  const [state, setState] = useState<HealthState>({ status: 'loading' });
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadHealth(): Promise<void> {
+      try {
+        const [health, jobs] = await Promise.all([
+          window.infinity.health.get(),
+          window.infinity.jobs.listActive(),
+        ]);
+
+        if (isMounted) {
+          setState({ status: 'ready', health, jobs });
+        }
+      } catch (error) {
+        if (isMounted) {
+          setState({ status: 'error', error: toUserFacingError(error) });
+        }
+      }
+    }
+
+    void loadHealth();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   return (
     <div className={styles.screen}>
@@ -13,10 +52,91 @@ export function HealthScreen(): JSX.Element {
         <Activity size={32} aria-hidden="true" />
         <h1 id="health-title">{t('routes.health.title')}</h1>
         <p>{t('routes.health.description')}</p>
-        <StatusChip dotLabel={t('titleBar.healthy')} tone="success">
-          {t('titleBar.healthy')}
-        </StatusChip>
+        {state.status === 'loading' ? (
+          <StatusChip dotLabel={t('routes.health.loading')} tone="info">
+            {t('routes.health.loading')}
+          </StatusChip>
+        ) : null}
+        {state.status === 'error' ? (
+          <StatusChip dotLabel={state.error.message} tone="warning">
+            {state.error.message}
+          </StatusChip>
+        ) : null}
+        {state.status === 'ready' ? <HealthDetails healthState={state} /> : null}
       </section>
     </div>
   );
+}
+
+type HealthDetailsProps = {
+  readonly healthState: Extract<HealthState, { readonly status: 'ready' }>;
+};
+
+function HealthDetails({ healthState }: HealthDetailsProps): JSX.Element {
+  const { t } = useTranslation();
+  const { health, jobs } = healthState;
+  const databaseHealthy = health.database.status === 'ok';
+  const providersReady = health.providers.configured;
+
+  return (
+    <>
+      <div className={styles.statusList}>
+        <StatusChip
+          dotLabel={
+            databaseHealthy
+              ? t('routes.health.databaseActive')
+              : t('routes.health.databaseUnavailable')
+          }
+          tone={databaseHealthy ? 'success' : 'danger'}
+        >
+          {databaseHealthy
+            ? t('routes.health.databaseActive')
+            : t('routes.health.databaseUnavailable')}
+        </StatusChip>
+        <StatusChip
+          dotLabel={
+            providersReady ? t('routes.health.providerReady') : t('routes.health.providerMissing')
+          }
+          tone={providersReady ? 'success' : 'warning'}
+        >
+          {providersReady ? t('routes.health.providerReady') : t('routes.health.providerMissing')}
+        </StatusChip>
+      </div>
+      <div className={styles.jobList} aria-label={t('routes.health.activeJobs')}>
+        {jobs.length === 0 ? (
+          <StatusChip dotLabel={t('routes.health.noActiveJobs')} tone="success">
+            {t('routes.health.noActiveJobs')}
+          </StatusChip>
+        ) : (
+          jobs.map((job) => (
+            <div className={styles.jobRow} key={job.id}>
+              <strong>{job.userStatus}</strong>
+              <span>{t('routes.health.progressLabel', { value: Math.round(job.progress * 100) })}</span>
+            </div>
+          ))
+        )}
+      </div>
+    </>
+  );
+}
+
+function toUserFacingError(error: unknown): UserFacingError {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'userFacing' in error &&
+    typeof error.userFacing === 'object' &&
+    error.userFacing !== null &&
+    'message' in error.userFacing &&
+    typeof error.userFacing.message === 'string' &&
+    'code' in error.userFacing &&
+    typeof error.userFacing.code === 'string'
+  ) {
+    return error.userFacing as UserFacingError;
+  }
+
+  return {
+    code: 'internal',
+    message: 'Не удалось выполнить действие. Попробуйте еще раз.',
+  };
 }

@@ -1,0 +1,83 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import type { ElectronBridge } from '@shared/lib/electron-api';
+import { HealthScreen } from '@features/health/HealthScreen';
+
+describe('HealthScreen backend integration', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'infinity', {
+      configurable: true,
+      value: {
+        health: {
+          get: vi.fn().mockResolvedValue({
+            overall: 'warning',
+            database: {
+              status: 'ok',
+              path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+            },
+            providers: {
+              configured: false,
+              count: 0,
+            },
+            backgroundJobs: {
+              active: 1,
+            },
+          }),
+        },
+        jobs: {
+          listActive: vi.fn().mockResolvedValue([
+            {
+              id: 'job-1',
+              type: 'health.check',
+              status: 'running',
+              scopeType: 'app',
+              projectId: null,
+              sessionId: null,
+              fileId: null,
+              progress: 0.5,
+              userStatus: 'Фоновая проверка',
+              details: {},
+              error: null,
+              createdAt: '2026-05-18T00:00:00.000Z',
+              updatedAt: '2026-05-18T00:00:00.000Z',
+              startedAt: '2026-05-18T00:00:00.000Z',
+              finishedAt: null,
+            },
+          ]),
+        },
+      } satisfies Partial<ElectronBridge>,
+    });
+  });
+
+  it('renders backend health and active background jobs', async () => {
+    render(<HealthScreen />);
+
+    expect(screen.getByRole('heading', { name: 'Состояние приложения' })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(window.infinity.health.get).toHaveBeenCalledTimes(1);
+      expect(window.infinity.jobs.listActive).toHaveBeenCalledTimes(1);
+    });
+
+    expect(await screen.findByText('База данных активна')).toBeInTheDocument();
+    expect(screen.getByText('Провайдер не настроен')).toBeInTheDocument();
+    expect(screen.getByText('Фоновая проверка')).toBeInTheDocument();
+    expect(screen.getByText('50%')).toBeInTheDocument();
+  });
+
+  it('renders user-facing API errors quietly', async () => {
+    vi.mocked(window.infinity.health.get).mockRejectedValueOnce({
+      userFacing: {
+        code: 'internal',
+        message: 'Не удалось выполнить действие. Попробуйте еще раз.',
+      },
+    });
+
+    render(<HealthScreen />);
+
+    expect(
+      await screen.findByText('Не удалось выполнить действие. Попробуйте еще раз.'),
+    ).toBeInTheDocument();
+  });
+});
