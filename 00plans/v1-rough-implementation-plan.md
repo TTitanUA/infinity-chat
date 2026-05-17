@@ -75,6 +75,8 @@
 
 ## Stage 1: UI shell, темы и routing
 
+**Детальный implementation plan:** `00plans/v1-stage-1-ui-shell-theme-routing-plan.md`.
+
 **Цель:** создать визуальный каркас `Empty Canvas + Windows Title Bar`.
 
 **Основные работы:**
