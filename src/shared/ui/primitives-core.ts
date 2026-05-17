@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
+  KeyboardEvent,
   InputHTMLAttributes,
   ReactNode,
   TextareaHTMLAttributes,
@@ -132,6 +133,49 @@ export type SegmentedControlProps = {
   readonly segments: readonly Segment[];
 };
 
+function getEnabledSegments(segments: readonly Segment[]): Segment[] {
+  return segments.filter((segment) => !segment.disabled);
+}
+
+function getSegmentByKeyboardAction(
+  key: string,
+  currentId: string,
+  segments: readonly Segment[],
+): Segment | undefined {
+  const enabledSegments = getEnabledSegments(segments);
+  const currentIndex = enabledSegments.findIndex((segment) => segment.id === currentId);
+
+  if (enabledSegments.length === 0 || currentIndex === -1) {
+    return undefined;
+  }
+
+  if (key === 'Home') {
+    return enabledSegments[0];
+  }
+
+  if (key === 'End') {
+    return enabledSegments.at(-1);
+  }
+
+  if (key === 'ArrowRight' || key === 'ArrowDown') {
+    return enabledSegments[(currentIndex + 1) % enabledSegments.length];
+  }
+
+  if (key === 'ArrowLeft' || key === 'ArrowUp') {
+    return enabledSegments[(currentIndex - 1 + enabledSegments.length) % enabledSegments.length];
+  }
+
+  return undefined;
+}
+
+function focusSegmentButton(event: KeyboardEvent<HTMLButtonElement>, segmentId: string): void {
+  const tablist = event.currentTarget.closest('[role="tablist"]');
+  const buttons = Array.from(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
+  const nextButton = buttons.find((button) => button.dataset.segmentId === segmentId);
+
+  nextButton?.focus();
+}
+
 export function SegmentedControl({
   ariaLabel,
   className,
@@ -150,10 +194,23 @@ export function SegmentedControl({
         {
           'aria-selected': isSelected,
           className: cx(styles.segment, isSelected ? styles.segmentSelected : undefined),
+          'data-segment-id': segment.id,
           disabled: segment.disabled,
           key: segment.id,
           onClick: () => onSelect(segment.id),
+          onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+            const nextSegment = getSegmentByKeyboardAction(event.key, segment.id, segments);
+
+            if (!nextSegment) {
+              return;
+            }
+
+            event.preventDefault();
+            onSelect(nextSegment.id);
+            focusSegmentButton(event, nextSegment.id);
+          },
           role: 'tab',
+          tabIndex: isSelected ? 0 : -1,
           type: 'button',
         },
         segment.label,
@@ -215,7 +272,7 @@ export type StatusChipProps = HTMLAttributes<HTMLSpanElement> & {
 export function StatusChip({
   children,
   className,
-  dotLabel = 'Status',
+  dotLabel = 'Статус',
   tone = 'success',
   ...props
 }: StatusChipProps): ReactNode {
