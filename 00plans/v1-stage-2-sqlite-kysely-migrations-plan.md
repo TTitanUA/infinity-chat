@@ -6,7 +6,7 @@
 
 **Architecture:** SQLite является canonical database и открывается только в Electron main/backend слое. SQL-файлы живут в `migrations`, импортируются как raw assets в main bundle через manifest, применяются собственным idempotent migration runner через `better-sqlite3`, а runtime-запросы выполняются через Kysely. Renderer не получает доступа к SQLite, Node.js, filesystem или Kysely; IPC для этих данных появится только в Stage 3.
 
-**Tech Stack:** Electron, TypeScript, SQLite, better-sqlite3, Kysely v0.28.x, SQL-first migrations, Vitest node-environment tests, npm.
+**Tech Stack:** Electron, TypeScript, SQLite, better-sqlite3, Kysely `0.29.2`, SQL-first migrations, Vitest node-environment tests, npm.
 
 ---
 
@@ -16,7 +16,7 @@
 - Development rules: `00docs/development-rules-v1.md`.
 - Technical source: `00docs/technical-spec-v1.md`, разделы `База данных`, `Миграции`, `Поиск`, `Память`, `Background jobs`.
 - Backlog note: `00docs/backlog.md`, идея `Custom data directory` перенесена в future backlog.
-- Context7 Kysely docs checked: `/kysely-org/kysely/v0.28.3`.
+- Context7 Kysely docs checked: `/kysely-org/kysely/v0.28.3`; installed dependency is `kysely@0.29.2`, so verify any API differences if they appear during implementation.
   - Use typed `Database` table interfaces with `Generated`, `ColumnType`, `Selectable`, `Insertable`, `Updateable`.
   - Use `SqliteDialect` for SQLite.
   - Use Kysely `sql` only as an escape hatch for runtime raw SQL; migrations remain SQL files.
