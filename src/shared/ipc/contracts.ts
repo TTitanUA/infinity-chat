@@ -1,0 +1,400 @@
+import { z } from 'zod';
+import { jsonValueSchema } from './json';
+
+const entityIdSchema = z.string().trim().min(1).max(160);
+const nonEmptyTextSchema = z.string().trim().min(1);
+const isoTimestampSchema = z.string().trim().min(1);
+const nullableIsoTimestampSchema = isoTimestampSchema.nullable();
+const emptyPayloadSchema = z.undefined().optional();
+
+export const projectTypeSchema = z.enum(['chat', 'interactive-story', 'roleplay']);
+export const messageRoleSchema = z.enum(['system', 'user', 'assistant', 'tool']);
+export const messageStatusSchema = z.enum(['pending', 'streaming', 'complete', 'error']);
+export const providerKindSchema = z.enum(['mock', 'openai-compatible']);
+export const providerModelTypeSchema = z.enum(['chat', 'embedding', 'vision']);
+export const fileStatusSchema = z.enum([
+  'registered',
+  'parsing',
+  'chunking',
+  'embedding',
+  'indexed',
+  'error',
+]);
+export const healthToneSchema = z.enum(['ok', 'warning', 'error']);
+export const jobStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
+export const jobScopeSchema = z.enum(['app', 'project', 'session', 'file']);
+export const memoryScopeSchema = z.enum(['user', 'project', 'session', 'file']);
+export const memoryTypeSchema = z.enum([
+  'fact',
+  'preference',
+  'rule',
+  'note',
+  'project-state',
+  'session-state',
+]);
+
+export const appSettingKeySchema = z.enum(['configured', 'locale', 'theme']);
+
+export const appSettingDtoSchema = z
+  .object({
+    key: appSettingKeySchema,
+    value: jsonValueSchema.nullable(),
+  })
+  .strict();
+
+export const getAppSettingInputSchema = z
+  .object({
+    key: appSettingKeySchema,
+  })
+  .strict();
+
+export const setAppSettingInputSchema = z
+  .object({
+    key: appSettingKeySchema,
+    value: jsonValueSchema,
+  })
+  .strict();
+
+export const projectDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    type: projectTypeSchema,
+    title: nonEmptyTextSchema,
+    language: nonEmptyTextSchema,
+    nsfw: z.boolean(),
+    tags: z.array(z.string()),
+    providerId: entityIdSchema.nullable(),
+    chatModelId: entityIdSchema.nullable(),
+    embeddingModelId: entityIdSchema.nullable(),
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+    lastOpenedAt: nullableIsoTimestampSchema,
+  })
+  .strict();
+
+export const createProjectInputSchema = z
+  .object({
+    title: nonEmptyTextSchema,
+    type: projectTypeSchema.default('chat'),
+    language: nonEmptyTextSchema.default('ru'),
+    nsfw: z.boolean().default(false),
+    tags: z.array(z.string().trim().min(1)).default([]),
+    providerId: entityIdSchema.nullable().optional(),
+    chatModelId: entityIdSchema.nullable().optional(),
+    embeddingModelId: entityIdSchema.nullable().optional(),
+    settings: jsonValueSchema.optional(),
+  })
+  .strict();
+
+export const sessionDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    projectId: entityIdSchema,
+    title: nonEmptyTextSchema,
+    status: z.enum(['active', 'archived']),
+    settings: jsonValueSchema,
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+    lastMessageAt: nullableIsoTimestampSchema,
+  })
+  .strict();
+
+export const createSessionInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    title: nonEmptyTextSchema,
+    settings: jsonValueSchema.optional(),
+  })
+  .strict();
+
+export const messageDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    orderIndex: z.number().int().nonnegative(),
+    role: messageRoleSchema,
+    status: messageStatusSchema,
+    content: z.string(),
+    metadata: jsonValueSchema,
+    tokenCount: z.number().int().nonnegative().nullable(),
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const appendMessageInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    role: messageRoleSchema,
+    content: nonEmptyTextSchema,
+    status: messageStatusSchema.optional(),
+    metadata: jsonValueSchema.optional(),
+    tokenCount: z.number().int().nonnegative().nullable().optional(),
+  })
+  .strict();
+
+export const listRecentMessagesInputSchema = z
+  .object({
+    sessionId: entityIdSchema,
+    limit: z.number().int().min(1).max(100).default(50),
+  })
+  .strict();
+
+export const providerDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    name: nonEmptyTextSchema,
+    kind: providerKindSchema,
+    baseUrl: z.string().nullable(),
+    enabled: z.boolean(),
+    settings: jsonValueSchema,
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const providerModelDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    providerId: entityIdSchema,
+    name: nonEmptyTextSchema,
+    modelType: providerModelTypeSchema,
+    contextWindow: z.number().int().positive().nullable(),
+    supportsStreaming: z.boolean(),
+    supportsVision: z.boolean(),
+    supportsEmbeddings: z.boolean(),
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const listProviderModelsInputSchema = z
+  .object({
+    providerId: entityIdSchema,
+  })
+  .strict();
+
+export const healthStatusDtoSchema = z
+  .object({
+    overall: healthToneSchema,
+    database: z
+      .object({
+        status: healthToneSchema,
+        path: z.string(),
+      })
+      .strict(),
+    providers: z
+      .object({
+        configured: z.boolean(),
+        count: z.number().int().nonnegative(),
+      })
+      .strict(),
+    backgroundJobs: z
+      .object({
+        active: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const fileDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema.nullable(),
+    originalName: nonEmptyTextSchema,
+    mimeType: nonEmptyTextSchema,
+    filePath: nonEmptyTextSchema,
+    sha256: nonEmptyTextSchema,
+    sizeBytes: z.number().int().nonnegative(),
+    status: fileStatusSchema,
+    metadata: jsonValueSchema,
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const listProjectFilesInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+  })
+  .strict();
+
+export const memoryItemDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    scopeType: memoryScopeSchema,
+    projectId: entityIdSchema.nullable(),
+    sessionId: entityIdSchema.nullable(),
+    type: memoryTypeSchema,
+    status: z.enum(['active', 'archived', 'deleted']),
+    priority: z.number().int(),
+    content: nonEmptyTextSchema,
+    sourceType: z.enum(['manual', 'message', 'file', 'summary']),
+    sourceMessageId: entityIdSchema.nullable(),
+    sourceFileId: entityIdSchema.nullable(),
+    pinned: z.boolean(),
+    confidence: z.number().min(0).max(1).nullable(),
+    metadata: jsonValueSchema,
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const listActiveMemoryInputSchema = z
+  .object({
+    scopeType: memoryScopeSchema,
+    projectId: entityIdSchema.optional(),
+    sessionId: entityIdSchema.optional(),
+    sourceFileId: entityIdSchema.optional(),
+  })
+  .strict();
+
+export const createManualMemoryInputSchema = z
+  .object({
+    scopeType: memoryScopeSchema,
+    projectId: entityIdSchema.nullable().optional(),
+    sessionId: entityIdSchema.nullable().optional(),
+    sourceFileId: entityIdSchema.nullable().optional(),
+    type: memoryTypeSchema,
+    priority: z.number().int().default(0),
+    content: nonEmptyTextSchema,
+    pinned: z.boolean().default(false),
+    confidence: z.number().min(0).max(1).nullable().optional(),
+    metadata: jsonValueSchema.optional(),
+  })
+  .strict();
+
+export const backgroundJobDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    type: nonEmptyTextSchema,
+    status: jobStatusSchema,
+    scopeType: jobScopeSchema,
+    projectId: entityIdSchema.nullable(),
+    sessionId: entityIdSchema.nullable(),
+    fileId: entityIdSchema.nullable(),
+    progress: z.number().min(0).max(1),
+    userStatus: nonEmptyTextSchema,
+    details: jsonValueSchema,
+    error: jsonValueSchema.nullable(),
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+    startedAt: nullableIsoTimestampSchema,
+    finishedAt: nullableIsoTimestampSchema,
+  })
+  .strict();
+
+export const createJobInputSchema = z
+  .object({
+    type: nonEmptyTextSchema,
+    userStatus: nonEmptyTextSchema,
+    status: jobStatusSchema.optional(),
+    scopeType: jobScopeSchema.default('app'),
+    projectId: entityIdSchema.nullable().optional(),
+    sessionId: entityIdSchema.nullable().optional(),
+    fileId: entityIdSchema.nullable().optional(),
+    progress: z.number().min(0).max(1).default(0),
+    details: jsonValueSchema.optional(),
+  })
+  .strict();
+
+export const updateJobInputSchema = z
+  .object({
+    id: entityIdSchema,
+    status: jobStatusSchema.optional(),
+    progress: z.number().min(0).max(1).optional(),
+    userStatus: nonEmptyTextSchema.optional(),
+    details: jsonValueSchema.optional(),
+    error: jsonValueSchema.nullable().optional(),
+  })
+  .strict();
+
+export const ipcContracts = {
+  'settings:get': {
+    input: getAppSettingInputSchema,
+    output: appSettingDtoSchema,
+  },
+  'settings:set': {
+    input: setAppSettingInputSchema,
+    output: appSettingDtoSchema,
+  },
+  'projects:list': {
+    input: emptyPayloadSchema,
+    output: z.array(projectDtoSchema),
+  },
+  'projects:get': {
+    input: z.object({ id: entityIdSchema }).strict(),
+    output: projectDtoSchema.nullable(),
+  },
+  'projects:create': {
+    input: createProjectInputSchema,
+    output: projectDtoSchema,
+  },
+  'sessions:list': {
+    input: z.object({ projectId: entityIdSchema }).strict(),
+    output: z.array(sessionDtoSchema),
+  },
+  'sessions:get': {
+    input: z.object({ id: entityIdSchema }).strict(),
+    output: sessionDtoSchema.nullable(),
+  },
+  'sessions:create': {
+    input: createSessionInputSchema,
+    output: sessionDtoSchema,
+  },
+  'messages:listRecent': {
+    input: listRecentMessagesInputSchema,
+    output: z.array(messageDtoSchema),
+  },
+  'messages:append': {
+    input: appendMessageInputSchema,
+    output: messageDtoSchema,
+  },
+  'providers:list': {
+    input: emptyPayloadSchema,
+    output: z.array(providerDtoSchema),
+  },
+  'providers:listModels': {
+    input: listProviderModelsInputSchema,
+    output: z.array(providerModelDtoSchema),
+  },
+  'health:get': {
+    input: emptyPayloadSchema,
+    output: healthStatusDtoSchema,
+  },
+  'files:listProjectFiles': {
+    input: listProjectFilesInputSchema,
+    output: z.array(fileDtoSchema),
+  },
+  'memory:listActive': {
+    input: listActiveMemoryInputSchema,
+    output: z.array(memoryItemDtoSchema),
+  },
+  'memory:createManual': {
+    input: createManualMemoryInputSchema,
+    output: memoryItemDtoSchema,
+  },
+  'jobs:create': {
+    input: createJobInputSchema,
+    output: backgroundJobDtoSchema,
+  },
+  'jobs:update': {
+    input: updateJobInputSchema,
+    output: backgroundJobDtoSchema,
+  },
+  'jobs:listActive': {
+    input: emptyPayloadSchema,
+    output: z.array(backgroundJobDtoSchema),
+  },
+} as const;
+
+export type IpcChannel = keyof typeof ipcContracts;
+export type IpcRequest<C extends IpcChannel> = z.input<(typeof ipcContracts)[C]['input']>;
+export type IpcResponse<C extends IpcChannel> = z.output<(typeof ipcContracts)[C]['output']>;
+
+export function isIpcChannel(channel: string): channel is IpcChannel {
+  return Object.prototype.hasOwnProperty.call(ipcContracts, channel);
+}

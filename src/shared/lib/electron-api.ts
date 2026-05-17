@@ -1,3 +1,5 @@
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
+
 export type AppInfo = {
   readonly name: string;
   readonly version: string;
@@ -15,8 +17,79 @@ export type WindowControlsBridge = {
   readonly getState: () => Promise<WindowState>;
 };
 
+export type AppSettingsBridge = {
+  readonly get: (input: IpcRequest<'settings:get'>) => Promise<IpcResponse<'settings:get'>>;
+  readonly set: (input: IpcRequest<'settings:set'>) => Promise<IpcResponse<'settings:set'>>;
+};
+
+export type ProjectsBridge = {
+  readonly list: () => Promise<IpcResponse<'projects:list'>>;
+  readonly get: (input: IpcRequest<'projects:get'>) => Promise<IpcResponse<'projects:get'>>;
+  readonly create: (
+    input: IpcRequest<'projects:create'>,
+  ) => Promise<IpcResponse<'projects:create'>>;
+};
+
+export type SessionsBridge = {
+  readonly list: (input: IpcRequest<'sessions:list'>) => Promise<IpcResponse<'sessions:list'>>;
+  readonly get: (input: IpcRequest<'sessions:get'>) => Promise<IpcResponse<'sessions:get'>>;
+  readonly create: (
+    input: IpcRequest<'sessions:create'>,
+  ) => Promise<IpcResponse<'sessions:create'>>;
+};
+
+export type MessagesBridge = {
+  readonly listRecent: (
+    input: IpcRequest<'messages:listRecent'>,
+  ) => Promise<IpcResponse<'messages:listRecent'>>;
+  readonly append: (
+    input: IpcRequest<'messages:append'>,
+  ) => Promise<IpcResponse<'messages:append'>>;
+};
+
+export type ProvidersBridge = {
+  readonly list: () => Promise<IpcResponse<'providers:list'>>;
+  readonly listModels: (
+    input: IpcRequest<'providers:listModels'>,
+  ) => Promise<IpcResponse<'providers:listModels'>>;
+};
+
+export type HealthBridge = {
+  readonly get: () => Promise<IpcResponse<'health:get'>>;
+};
+
+export type FilesBridge = {
+  readonly listProjectFiles: (
+    input: IpcRequest<'files:listProjectFiles'>,
+  ) => Promise<IpcResponse<'files:listProjectFiles'>>;
+};
+
+export type MemoryBridge = {
+  readonly listActive: (
+    input: IpcRequest<'memory:listActive'>,
+  ) => Promise<IpcResponse<'memory:listActive'>>;
+  readonly createManual: (
+    input: IpcRequest<'memory:createManual'>,
+  ) => Promise<IpcResponse<'memory:createManual'>>;
+};
+
+export type JobsBridge = {
+  readonly create: (input: IpcRequest<'jobs:create'>) => Promise<IpcResponse<'jobs:create'>>;
+  readonly update: (input: IpcRequest<'jobs:update'>) => Promise<IpcResponse<'jobs:update'>>;
+  readonly listActive: () => Promise<IpcResponse<'jobs:listActive'>>;
+};
+
 export type ElectronBridge = {
   readonly ping: () => Promise<'pong'>;
   readonly getAppInfo: () => Promise<AppInfo>;
   readonly windowControls: WindowControlsBridge;
+  readonly appSettings?: AppSettingsBridge;
+  readonly projects?: ProjectsBridge;
+  readonly sessions?: SessionsBridge;
+  readonly messages?: MessagesBridge;
+  readonly providers?: ProvidersBridge;
+  readonly health?: HealthBridge;
+  readonly files?: FilesBridge;
+  readonly memory?: MemoryBridge;
+  readonly jobs?: JobsBridge;
 };
