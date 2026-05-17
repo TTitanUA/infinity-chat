@@ -1036,7 +1036,7 @@ Expected: commit succeeds.
 - Create: `tests/setup/vitest.setup.ts`
 - Create: `tests/smoke/stage0.test.ts`
 
-- [ ] **Step 1: Add ESLint flat config**
+- [x] **Step 1: Add ESLint flat config**
 
 Create `eslint.config.js`:
 
@@ -1054,7 +1054,12 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['electron.vite.config.ts', 'src/main/**/*.ts', 'src/preload/**/*.ts'],
+    files: [
+      'electron.vite.config.ts',
+      'vitest.config.ts',
+      'src/main/**/*.ts',
+      'src/preload/**/*.ts',
+    ],
     languageOptions: {
       globals: {
         ...globals.node,
@@ -1087,7 +1092,7 @@ export default tseslint.config(
 
 Expected: ESLint covers Node/Electron and renderer files without allowing warnings in CI-style checks.
 
-- [ ] **Step 2: Add Vitest config**
+- [x] **Step 2: Add Vitest config**
 
 Create `vitest.config.ts`:
 
@@ -1116,7 +1121,7 @@ export default defineConfig({
 
 Expected: tests can import React components and shared code with the same aliases as renderer.
 
-- [ ] **Step 3: Add Vitest setup file**
+- [x] **Step 3: Add Vitest setup file**
 
 Create `tests/setup/vitest.setup.ts`:
 
@@ -1126,7 +1131,7 @@ import '@testing-library/jest-dom/vitest';
 
 Expected: component tests can use jest-dom matchers starting in Stage 1.
 
-- [ ] **Step 4: Add empty smoke test**
+- [x] **Step 4: Add empty smoke test**
 
 Create `tests/smoke/stage0.test.ts`:
 
@@ -1142,7 +1147,7 @@ describe('stage 0 test harness', () => {
 
 Expected: Stage 0 has the empty Vitest test required by the rough plan.
 
-- [ ] **Step 5: Run test harness**
+- [x] **Step 5: Run test harness**
 
 Run:
 
@@ -1152,7 +1157,7 @@ npm run test
 
 Expected: one test file passes.
 
-- [ ] **Step 6: Run lint**
+- [x] **Step 6: Run lint**
 
 Run:
 
@@ -1162,7 +1167,7 @@ npm run lint
 
 Expected: lint passes with zero warnings.
 
-- [ ] **Step 7: Commit lint and test harness**
+- [x] **Step 7: Commit lint and test harness**
 
 Run:
 
