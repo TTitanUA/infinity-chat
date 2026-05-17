@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -22,8 +22,10 @@ describe('database paths', () => {
 
     try {
       const paths = await ensureDatabasePaths(root);
+      const dataDirStats = await stat(paths.dataDir);
 
       expect(paths.dataDir.endsWith('data')).toBe(true);
+      expect(dataDirStats.isDirectory()).toBe(true);
       expect(paths.dbPath.endsWith('infinity.sqlite')).toBe(true);
     } finally {
       await rm(root, { force: true, recursive: true });
