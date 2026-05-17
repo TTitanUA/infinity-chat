@@ -15,6 +15,7 @@ const electronMock = vi.hoisted(() => {
     unmaximize: vi.fn(),
     webContents: {
       on: vi.fn(),
+      openDevTools: vi.fn(),
       setWindowOpenHandler: vi.fn(),
     },
   };
@@ -75,5 +76,32 @@ describe('main process renderer loading', () => {
       'http://127.0.0.1:5199/src/app/index.html',
     );
     expect(electronMock.windowInstance.loadFile).not.toHaveBeenCalled();
+  });
+
+  it('creates the main window at full HD with full HD as its minimum size', async () => {
+    process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
+
+    await import('../../src/main/index');
+    await Promise.resolve();
+
+    expect(electronMock.BrowserWindow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        height: 1080,
+        minHeight: 1080,
+        minWidth: 1920,
+        width: 1920,
+      }),
+    );
+  });
+
+  it('opens detached devtools in development', async () => {
+    process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
+
+    await import('../../src/main/index');
+    await Promise.resolve();
+
+    expect(electronMock.windowInstance.webContents.openDevTools).toHaveBeenCalledWith({
+      mode: 'detach',
+    });
   });
 });

@@ -5,6 +5,10 @@ import type { AppInfo, WindowState } from '@shared/lib/electron-api';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const developmentRendererPath = '/src/app/index.html';
+const fullHdWindowSize = {
+  height: 1080,
+  width: 1920,
+} as const;
 const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
 
 function isExpectedRendererUrl(url: string, rendererUrl: string | undefined): boolean {
@@ -43,10 +47,10 @@ function windowFromEvent(event: Electron.IpcMainInvokeEvent): BrowserWindow {
 
 function createMainWindow(): BrowserWindow {
   const mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 760,
-    minWidth: 900,
-    minHeight: 620,
+    width: fullHdWindowSize.width,
+    height: fullHdWindowSize.height,
+    minWidth: fullHdWindowSize.width,
+    minHeight: fullHdWindowSize.height,
     frame: false,
     show: false,
     backgroundColor: '#10141c',
@@ -81,6 +85,7 @@ function createMainWindow(): BrowserWindow {
 
   if (rendererUrl) {
     void mainWindow.loadURL(getDevelopmentRendererUrl(rendererUrl));
+    mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
     void mainWindow.loadFile(productionRendererPath);
   }
