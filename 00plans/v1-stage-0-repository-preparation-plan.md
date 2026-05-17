@@ -69,7 +69,7 @@
 - Read: `00docs/design-v1.md`
 - Read: `00docs/concept-v1.md`
 
-- [ ] **Step 1: Confirm current working directory**
+- [x] **Step 1: Confirm current working directory**
 
 Run:
 
@@ -79,7 +79,7 @@ Get-Location
 
 Expected: `F:\projects\infinity-chat`.
 
-- [ ] **Step 2: Inspect worktree state before editing**
+- [x] **Step 2: Inspect worktree state before editing**
 
 Run:
 
@@ -89,7 +89,7 @@ git status --short
 
 Expected: no output. If output is present, list the changed files in the implementation notes and do not overwrite user edits without an explicit decision.
 
-- [ ] **Step 3: Create the implementation branch**
+- [x] **Step 3: Create the implementation branch**
 
 Run:
 
@@ -99,7 +99,7 @@ git checkout -b codex/v1-stage-0-repository-preparation
 
 Expected: branch `codex/v1-stage-0-repository-preparation` is created and checked out.
 
-- [ ] **Step 4: Read the project instructions**
+- [x] **Step 4: Read the project instructions**
 
 Run each command from `F:\projects\infinity-chat`:
 
