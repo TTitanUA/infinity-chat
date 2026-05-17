@@ -3,3 +3,8 @@ declare namespace NodeJS {
     readonly ELECTRON_RENDERER_URL?: string;
   }
 }
+
+declare module '*.sql?raw' {
+  const content: string;
+  export default content;
+}

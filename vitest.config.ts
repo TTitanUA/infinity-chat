@@ -8,6 +8,8 @@ export default defineConfig({
     alias: {
       '@app': resolve(__dirname, 'src/app'),
       '@features': resolve(__dirname, 'src/features'),
+      '@main': resolve(__dirname, 'src/main'),
+      '@preload': resolve(__dirname, 'src/preload'),
       '@shared': resolve(__dirname, 'src/shared'),
     },
   },
