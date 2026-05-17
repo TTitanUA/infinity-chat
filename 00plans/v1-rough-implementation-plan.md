@@ -219,6 +219,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 4: First launch setup и health check
 
+**Детальный implementation plan:** `00plans/v1-stage-4-first-launch-setup-health-check-plan.md`.
+
 **Цель:** реализовать первый пользовательский вход в приложение.
 
 **Основные работы:**
