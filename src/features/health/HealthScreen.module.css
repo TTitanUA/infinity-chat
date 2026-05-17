@@ -1,0 +1,31 @@
+.screen {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  padding: 32px;
+}
+
+.content {
+  display: grid;
+  justify-items: center;
+  width: min(560px, 100%);
+  gap: 14px;
+  text-align: center;
+}
+
+.content svg {
+  color: var(--color-success);
+}
+
+.content h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.content p {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.65;
+}

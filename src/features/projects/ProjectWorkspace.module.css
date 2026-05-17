@@ -1,0 +1,40 @@
+.workspace {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  min-height: 100%;
+  padding: 72px 24px 32px;
+}
+
+.center {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  max-width: 640px;
+  gap: 14px;
+  text-align: center;
+}
+
+.center h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.center p {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.65;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.workspace > div:last-child {
+  width: min(var(--chat-column-width), 100%);
+}

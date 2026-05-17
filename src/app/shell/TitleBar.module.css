@@ -1,0 +1,106 @@
+.titleBar {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  height: var(--top-bar-height);
+  border-bottom: 1px solid var(--color-border);
+  padding-left: 14px;
+  background: color-mix(in srgb, var(--color-app-bg-elevated) 94%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--color-border-strong) 34%, transparent);
+}
+
+.dragRegion {
+  position: absolute;
+  inset: 0 142px 0 0;
+  -webkit-app-region: drag;
+}
+
+.leftCluster,
+.centerCluster,
+.rightCluster,
+.brand,
+.projectAffordance,
+.settingsLink {
+  display: inline-flex;
+  align-items: center;
+}
+
+.leftCluster,
+.rightCluster {
+  position: relative;
+  z-index: 1;
+  gap: 10px;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+.centerCluster {
+  position: relative;
+  z-index: 1;
+  justify-content: center;
+  -webkit-app-region: no-drag;
+}
+
+.rightCluster {
+  justify-self: end;
+  gap: 4px;
+  height: 100%;
+}
+
+.brand,
+.projectAffordance,
+.settingsLink {
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.brand {
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  font-weight: 650;
+}
+
+.projectAffordance {
+  gap: 8px;
+  min-height: 32px;
+  border: 1px solid var(--color-border);
+  padding: 0 10px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.projectAffordance:hover,
+.settingsLink:hover,
+.brand:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.centerCluster kbd {
+  min-width: 64px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.settingsLink {
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: var(--color-text-muted);
+}
+
+.windowButton {
+  width: 46px;
+  height: 100%;
+  border-radius: 0;
+}
