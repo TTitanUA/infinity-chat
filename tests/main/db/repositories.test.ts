@@ -29,6 +29,18 @@ describe('database repositories', () => {
     }
   });
 
+  it('rejects app settings values that are not JSON-serializable', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      await expect(repos.appSettings.set('bad', undefined)).rejects.toThrow(
+        /JSON-serializable/i,
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('creates providers, models, projects, and sessions', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -104,9 +116,72 @@ describe('database repositories', () => {
         query: 'найди',
       });
 
+      expect(firstMessage.order_index).toBe(0);
+      expect(secondMessage.order_index).toBe(1);
       expect(recentMessages).toEqual([firstMessage, secondMessage]);
       expect(searchResults).toHaveLength(1);
       expect(searchResults[0]?.content).toContain('найди');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('updates session message timestamps when appending messages', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Timestamp Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Default',
+      });
+
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'first message',
+      });
+      const secondMessage = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'second message',
+      });
+      const updatedSession = await repos.sessions.getSession(session.id);
+
+      expect(updatedSession?.last_message_at).toBe(secondMessage.created_at);
+      expect(updatedSession?.updated_at).toBe(secondMessage.created_at);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects invalid message query limits', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Limit Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Default',
+      });
+
+      await expect(repos.messages.listRecentMessages(session.id, -1)).rejects.toThrow(RangeError);
+      await expect(
+        repos.messages.searchMessages({
+          query: 'x',
+          limit: -1,
+        }),
+      ).rejects.toThrow(RangeError);
     } finally {
       await cleanup();
     }

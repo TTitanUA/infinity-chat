@@ -1,5 +1,19 @@
 export function encodeJson(value: unknown): string {
-  return JSON.stringify(value);
+  try {
+    const encoded = JSON.stringify(value);
+
+    if (encoded === undefined) {
+      throw new TypeError('Value must be JSON-serializable.');
+    }
+
+    return encoded;
+  } catch (error) {
+    if (error instanceof TypeError && error.message.includes('JSON-serializable')) {
+      throw error;
+    }
+
+    throw new TypeError('Value must be JSON-serializable.');
+  }
 }
 
 export function decodeJson<T>(value: string): T {

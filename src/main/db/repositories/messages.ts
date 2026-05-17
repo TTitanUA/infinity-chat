@@ -26,17 +26,22 @@ export type MessagesRepository = {
   searchMessages(input: SearchMessagesInput): Promise<MessageRow[]>;
 };
 
+const DEFAULT_SEARCH_LIMIT = 20;
+const MAX_MESSAGE_LIMIT = 100;
+
+function normalizeLimit(limit: number): number {
+  if (!Number.isFinite(limit) || limit <= 0) {
+    throw new RangeError('Message query limit must be a positive finite number.');
+  }
+
+  return Math.min(Math.floor(limit), MAX_MESSAGE_LIMIT);
+}
+
 export function createMessagesRepository(db: Kysely<InfinityDatabase>): MessagesRepository {
   return {
     appendMessage(input) {
       return db.transaction().execute(async (trx) => {
         const timestamp = nowIso();
-        const order = await trx
-          .selectFrom('messages')
-          .select(sql<number>`COALESCE(MAX(order_index), -1) + 1`.as('next_order_index'))
-          .where('project_id', '=', input.projectId)
-          .where('session_id', '=', input.sessionId)
-          .executeTakeFirstOrThrow();
 
         const message = await trx
           .insertInto('messages')
@@ -44,7 +49,12 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
             id: createId(),
             project_id: input.projectId,
             session_id: input.sessionId,
-            order_index: order.next_order_index,
+            order_index: sql<number>`(
+              SELECT COALESCE(MAX(order_index), -1) + 1
+              FROM messages
+              WHERE project_id = ${input.projectId}
+                AND session_id = ${input.sessionId}
+            )`,
             role: input.role,
             status: input.status ?? 'complete',
             content: input.content,
@@ -71,19 +81,20 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
     },
 
     async listRecentMessages(sessionId, limit) {
+      const normalizedLimit = normalizeLimit(limit);
       const messages = await db
         .selectFrom('messages')
         .selectAll()
         .where('session_id', '=', sessionId)
         .orderBy('order_index', 'desc')
-        .limit(limit)
+        .limit(normalizedLimit)
         .execute();
 
       return messages.reverse();
     },
 
     async searchMessages(input) {
-      const limit = input.limit ?? 20;
+      const limit = normalizeLimit(input.limit ?? DEFAULT_SEARCH_LIMIT);
       const filters: RawBuilder<unknown>[] = [sql`messages_fts MATCH ${input.query}`];
 
       if (input.projectId) {
