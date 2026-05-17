@@ -1,0 +1,52 @@
+# Infinity Chat v1 Development Rules
+
+## Repository Layout
+
+- Product and technical documentation lives in `00docs`.
+- Implementation plans live in `00plans`.
+- Electron main process code lives in `src/main`.
+- Preload bridge code lives in `src/preload`.
+- React renderer code starts in `src/app`.
+- Shared renderer/domain utilities live in `src/shared`.
+- Feature code lives in `src/features/<feature-name>`.
+- Long-running or heavy work belongs in `src/workers` or a future Electron utility process boundary.
+- SQL-first migrations live in `migrations`.
+
+## Package Manager
+
+- Use npm.
+- Commit `package-lock.json`.
+- Keep `.npmrc` with `save-exact=true`.
+- Do not add Tailwind CSS to v1 unless the technical spec is explicitly changed.
+
+## Electron Security
+
+- Renderer code must not import `electron`, `node:*`, `fs`, `path`, or `ipcRenderer`.
+- Renderer code talks to the backend only through the typed API exposed from `src/preload`.
+- `BrowserWindow` must keep `contextIsolation: true` and `nodeIntegration: false`.
+- New IPC handlers must validate renderer input before touching filesystem, database, provider adapters, or OS APIs.
+
+## TypeScript
+
+- Keep `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes` enabled.
+- Shared types that cross process boundaries live in `src/shared`.
+- Avoid `any`; use `unknown` plus narrowing when input is untrusted.
+
+## UI And Styling
+
+- Use CSS Modules for component styles.
+- Use semantic CSS custom properties from `src/shared/theme`.
+- Do not hardcode repeated colors inside components when a token exists.
+- Keep v1 UI aligned with `00docs/design-v1.md`: no permanent sidebars, no dashboard grid, no decorative hero page.
+
+## Testing
+
+- Unit and component tests use Vitest.
+- Component tests use React Testing Library.
+- Each stage must end with `npm run typecheck`, `npm run lint`, and `npm run test`.
+- When a stage adds user-facing Electron behavior, run `npm run dev` and verify the window manually until Playwright is introduced.
+
+## Documentation
+
+- Update `00docs` when an architecture or workflow rule changes.
+- Update the relevant file in `00plans` when execution reveals a missing task or changed acceptance criterion.

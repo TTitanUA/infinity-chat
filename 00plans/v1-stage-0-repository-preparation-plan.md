@@ -1185,7 +1185,7 @@ Expected: commit succeeds.
 - Modify: `AGENTS.md`
 - Modify: `README.md`
 
-- [ ] **Step 1: Create development rules document**
+- [x] **Step 1: Create development rules document**
 
 Create `00docs/development-rules-v1.md`:
 
@@ -1246,7 +1246,7 @@ Create `00docs/development-rules-v1.md`:
 
 Expected: Stage 0 creates a single rules document for future contributors.
 
-- [ ] **Step 2: Link rules from AGENTS.md**
+- [x] **Step 2: Link rules from AGENTS.md**
 
 Modify `AGENTS.md` to:
 
@@ -1262,7 +1262,7 @@ Modify `AGENTS.md` to:
 
 Expected: agents see the development rules before implementing later stages.
 
-- [ ] **Step 3: Update README**
+- [x] **Step 3: Update README**
 
 Modify `README.md` to:
 
@@ -1310,7 +1310,7 @@ npm run build
 
 Expected: a new contributor can install, run and verify the Stage 0 app from README.
 
-- [ ] **Step 4: Commit documentation**
+- [x] **Step 4: Commit documentation**
 
 Run:
 
