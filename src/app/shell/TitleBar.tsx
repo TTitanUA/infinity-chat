@@ -96,6 +96,7 @@ export function TitleBar(): JSX.Element {
           className={styles.settingsLink}
           to={routePaths.settings}
           aria-label={t('titleBar.openSettings')}
+          title={t('titleBar.openSettings')}
         >
           <Settings size={17} aria-hidden="true" />
         </Link>

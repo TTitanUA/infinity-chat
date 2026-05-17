@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { Filter, Plus, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { projectPath, routePaths } from '@app/routing/routePaths';
-import { Badge, Button, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
+import { Badge, IconButton, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
 import styles from './ProjectsScreen.module.css';
 
 const sampleProjects = [
@@ -64,10 +64,9 @@ export function ProjectsScreen(): JSX.Element {
             { id: 'roleplay', label: t('routes.projects.roleplay') },
           ]}
         />
-        <Button>
+        <IconButton className={styles.filterButton} label={t('routes.projects.filter')}>
           <Filter size={16} aria-hidden="true" />
-          {t('routes.projects.filter')}
-        </Button>
+        </IconButton>
       </div>
       <div className={styles.list}>
         {sampleProjects.map((project) => {
@@ -86,7 +85,6 @@ export function ProjectsScreen(): JSX.Element {
               <StatusChip dotLabel={statusLabel} tone="warning">
                 {statusLabel}
               </StatusChip>
-              <span className={styles.open}>{t('common.open')}</span>
             </Link>
           );
         })}

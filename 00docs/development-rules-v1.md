@@ -37,6 +37,7 @@
 - Use CSS Modules for component styles.
 - Use semantic CSS custom properties from `src/shared/theme`.
 - Do not hardcode repeated colors inside components when a token exists.
+- Prefer icon-only controls wherever a familiar icon communicates the action; expose labels with `aria-label` and show a system tooltip or app tooltip on hover.
 - Keep v1 UI aligned with `00docs/design-v1.md`: no permanent sidebars, no dashboard grid, no decorative hero page.
 
 ## Testing

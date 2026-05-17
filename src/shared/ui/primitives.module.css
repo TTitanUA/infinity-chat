@@ -80,8 +80,9 @@
 }
 
 .iconButtonDanger:hover:not(:disabled) {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
+  border-color: transparent;
+  background: var(--color-danger);
+  color: var(--color-on-accent);
 }
 
 .textInput,
