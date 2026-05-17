@@ -8,12 +8,11 @@ import { ensureDatabasePaths, resolveDatabasePaths } from '@main/db/paths';
 
 describe('database paths', () => {
   it('resolves the Stage 2 database under userData/data', () => {
-    const paths = resolveDatabasePaths('C:\\Users\\tester\\AppData\\Roaming\\Infinity Chat');
+    const userDataPath = 'C:\\Users\\tester\\AppData\\Roaming\\Infinity Chat';
+    const paths = resolveDatabasePaths(userDataPath);
 
-    expect(paths.dataDir).toBe('C:\\Users\\tester\\AppData\\Roaming\\Infinity Chat\\data');
-    expect(paths.dbPath).toBe(
-      'C:\\Users\\tester\\AppData\\Roaming\\Infinity Chat\\data\\infinity.sqlite',
-    );
+    expect(paths.dataDir).toBe(join(userDataPath, 'data'));
+    expect(paths.dbPath).toBe(join(userDataPath, 'data', 'infinity.sqlite'));
   });
 
   it('creates the data directory without creating the database file', async () => {
@@ -27,6 +26,7 @@ describe('database paths', () => {
       expect(paths.dataDir.endsWith('data')).toBe(true);
       expect(dataDirStats.isDirectory()).toBe(true);
       expect(paths.dbPath.endsWith('infinity.sqlite')).toBe(true);
+      await expect(stat(paths.dbPath)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       await rm(root, { force: true, recursive: true });
     }

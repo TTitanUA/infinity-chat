@@ -31,4 +31,8 @@ export function openSqliteConnection(databasePath: string): SqliteConnection {
 
 export async function closeSqliteConnection(connection: SqliteConnection): Promise<void> {
   await connection.db.destroy();
+
+  if (connection.native.open) {
+    connection.native.close();
+  }
 }
