@@ -13,6 +13,27 @@ describe('SQL migration runner', () => {
     expect(initialMigration?.sql.trimStart().startsWith('PRAGMA foreign_keys = ON;')).toBe(true);
   });
 
+  it('enforces foreign key constraints from the initial schema', async () => {
+    const { connection, cleanup } = await createTemporaryDb();
+
+    try {
+      runSqlMigrations(connection.native, sqlMigrations);
+
+      expect(() =>
+        connection.native
+          .prepare(
+            `
+              INSERT INTO provider_models (id, provider_id, name, model_type)
+              VALUES ('orphan-model', 'missing-provider', 'Orphan Model', 'chat')
+            `,
+          )
+          .run(),
+      ).toThrow(/constraint|foreign key/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('applies unapplied SQL migrations once', async () => {
     const { connection, cleanup } = await createTemporaryDb();
     const migrations: readonly SqlMigration[] = [
@@ -167,6 +188,52 @@ describe('SQL migration runner', () => {
     }
   });
 
+  it('rejects messages whose session belongs to a different project', async () => {
+    const { connection, cleanup } = await createTemporaryDb();
+
+    try {
+      runSqlMigrations(connection.native, sqlMigrations);
+
+      connection.native
+        .prepare(
+          `
+            INSERT INTO projects (id, type, title)
+            VALUES ('project-a', 'chat', 'Project A')
+          `,
+        )
+        .run();
+      connection.native
+        .prepare(
+          `
+            INSERT INTO projects (id, type, title)
+            VALUES ('project-b', 'chat', 'Project B')
+          `,
+        )
+        .run();
+      connection.native
+        .prepare(
+          `
+            INSERT INTO sessions (id, project_id, title)
+            VALUES ('session-a', 'project-a', 'Session A')
+          `,
+        )
+        .run();
+
+      expect(() =>
+        connection.native
+          .prepare(
+            `
+              INSERT INTO messages (id, project_id, session_id, order_index, role, content)
+              VALUES ('cross-project-message', 'project-b', 'session-a', 1, 'user', 'wrong project')
+            `,
+          )
+          .run(),
+      ).toThrow(/constraint|foreign key/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('applies the initial schema and keeps message FTS in sync', async () => {
     const { connection, cleanup } = await createTemporaryDb();
 
@@ -223,22 +290,62 @@ describe('SQL migration runner', () => {
         .prepare(
           `
             INSERT INTO messages (id, project_id, session_id, order_index, role, content)
-            VALUES ('message-1', 'project-1', 'session-1', 1, 'user', 'needle searchable content')
+            VALUES ('message-1', 'project-1', 'session-1', 1, 'user', 'firstterm searchable content')
           `,
         )
         .run();
 
-      const indexedMessage = connection.native
+      const findIndexedMessage = connection.native.prepare(`
+        SELECT message_id
+        FROM messages_fts
+        WHERE messages_fts MATCH ?
+      `);
+
+      const firstIndexedMessage = findIndexedMessage.get('firstterm') as
+        | { message_id: string }
+        | undefined;
+
+      expect(firstIndexedMessage?.message_id).toBe('message-1');
+
+      connection.native
         .prepare(
           `
-            SELECT message_id
-            FROM messages_fts
-            WHERE messages_fts MATCH ?
+            UPDATE messages
+            SET content = 'secondterm searchable content'
+            WHERE id = 'message-1'
           `,
         )
-        .get('needle') as { message_id: string } | undefined;
+        .run();
 
-      expect(indexedMessage?.message_id).toBe('message-1');
+      expect(findIndexedMessage.get('firstterm')).toBeUndefined();
+      const updatedIndexedMessage = findIndexedMessage.get('secondterm') as
+        | { message_id: string }
+        | undefined;
+
+      expect(updatedIndexedMessage?.message_id).toBe('message-1');
+
+      connection.native.prepare("DELETE FROM messages WHERE id = 'message-1'").run();
+
+      expect(findIndexedMessage.get('secondterm')).toBeUndefined();
+
+      connection.native
+        .prepare(
+          `
+            INSERT INTO messages (id, project_id, session_id, order_index, role, content)
+            VALUES ('message-2', 'project-1', 'session-1', 2, 'assistant', 'cascadeterm searchable content')
+          `,
+        )
+        .run();
+
+      const cascadedIndexedMessage = findIndexedMessage.get('cascadeterm') as
+        | { message_id: string }
+        | undefined;
+
+      expect(cascadedIndexedMessage?.message_id).toBe('message-2');
+
+      connection.native.prepare("DELETE FROM sessions WHERE id = 'session-1'").run();
+
+      expect(findIndexedMessage.get('cascadeterm')).toBeUndefined();
     } finally {
       await cleanup();
     }
