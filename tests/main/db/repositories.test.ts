@@ -161,6 +161,175 @@ describe('database repositories', () => {
     }
   });
 
+  it('tracks background jobs and file records', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Files Project',
+        type: 'chat',
+        tags: [],
+      });
+      const file = await repos.files.registerFile({
+        projectId: project.id,
+        originalName: 'notes.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\notes.txt',
+        sha256: 'abc123',
+        sizeBytes: 42,
+      });
+      const job = await repos.jobs.createJob({
+        type: 'file.parsing',
+        userStatus: 'Файл ожидает обработки',
+        scopeType: 'file',
+        projectId: project.id,
+        fileId: file.id,
+      });
+
+      const overProgress = await repos.jobs.updateJob(job.id, {
+        status: 'running',
+        progress: 2,
+        userStatus: 'Файл обрабатывается',
+      });
+      const underProgress = await repos.jobs.updateJob(job.id, {
+        progress: -1,
+      });
+      const finishedJob = await repos.jobs.updateJob(job.id, {
+        status: 'succeeded',
+        progress: 1,
+        userStatus: 'Файл обработан',
+      });
+      const activeJobs = await repos.jobs.listActiveJobs();
+
+      expect(file).toMatchObject({
+        project_id: project.id,
+        session_id: null,
+        original_name: 'notes.txt',
+        mime_type: 'text/plain',
+        file_path: 'F:\\uploads\\notes.txt',
+        sha256: 'abc123',
+        size_bytes: 42,
+        status: 'registered',
+        metadata_json: '{}',
+      });
+      expect(job).toMatchObject({
+        type: 'file.parsing',
+        status: 'queued',
+        scope_type: 'file',
+        project_id: project.id,
+        file_id: file.id,
+        progress: 0,
+        user_status: 'Файл ожидает обработки',
+        details_json: '{}',
+      });
+      expect(overProgress.progress).toBe(1);
+      expect(overProgress.started_at).not.toBeNull();
+      expect(underProgress.progress).toBe(0);
+      expect(finishedJob).toMatchObject({
+        status: 'succeeded',
+        progress: 1,
+        user_status: 'Файл обработан',
+      });
+      expect(finishedJob.finished_at).not.toBeNull();
+      expect(activeJobs).toEqual([]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('creates memory items, memory events, and summaries', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Memory Project',
+        type: 'chat',
+        tags: [],
+      });
+      const memoryItem = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'preference',
+        priority: 5,
+        content: 'User prefers concise replies.',
+      });
+      const event = await repos.memory.addMemoryEvent({
+        eventType: 'created',
+        memoryItemId: memoryItem.id,
+        projectId: project.id,
+        payload: { source: 'manual' },
+      });
+      const summary = await repos.summaries.createSummary({
+        projectId: project.id,
+        kind: 'project',
+        content: 'Project prefers concise assistant responses.',
+      });
+
+      const activeMemory = await repos.memory.listActiveMemory({ projectId: project.id });
+      const projectSummaries = await repos.summaries.listProjectSummaries(project.id);
+
+      expect(memoryItem).toMatchObject({
+        scope_type: 'project',
+        project_id: project.id,
+        session_id: null,
+        type: 'preference',
+        status: 'active',
+        priority: 5,
+        content: 'User prefers concise replies.',
+        source_type: 'manual',
+        pinned: 0,
+        metadata_json: '{}',
+      });
+      expect(event.payload_json).toBe('{"source":"manual"}');
+      expect(summary).toMatchObject({
+        project_id: project.id,
+        session_id: null,
+        kind: 'project',
+        status: 'active',
+        content: 'Project prefers concise assistant responses.',
+      });
+      expect(activeMemory).toHaveLength(1);
+      expect(activeMemory[0]?.id).toBe(memoryItem.id);
+      expect(projectSummaries[0]?.content).toBe('Project prefers concise assistant responses.');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('updates memory candidate status', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Candidate Project',
+        type: 'chat',
+        tags: [],
+      });
+      const rejectedCandidate = await repos.memory.createMemoryCandidate({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'fact',
+        content: 'Candidate fact.',
+        sourceType: 'summary',
+      });
+      const approvedCandidate = await repos.memory.createMemoryCandidate({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'preference',
+        content: 'Candidate preference.',
+        sourceType: 'summary',
+      });
+
+      const rejected = await repos.memory.updateCandidateStatus(rejectedCandidate.id, 'rejected');
+      const approved = await repos.memory.updateCandidateStatus(approvedCandidate.id, 'approved');
+
+      expect(rejected.status).toBe('rejected');
+      expect(approved.status).toBe('approved');
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('rejects invalid message query limits', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

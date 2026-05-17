@@ -1,17 +1,25 @@
 import type { Kysely } from 'kysely';
 import { createAppSettingsRepository } from './app-settings';
+import { createFilesRepository } from './files';
+import { createJobsRepository } from './jobs';
+import { createMemoryRepository } from './memory';
 import { createMessagesRepository } from './messages';
 import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
+import { createSummariesRepository } from './summaries';
 import { createSessionsRepository } from './sessions';
 import type { InfinityDatabase } from '../schema';
 
 export function createRepositories(db: Kysely<InfinityDatabase>) {
   return {
     appSettings: createAppSettingsRepository(db),
+    files: createFilesRepository(db),
+    jobs: createJobsRepository(db),
+    memory: createMemoryRepository(db),
     messages: createMessagesRepository(db),
     projects: createProjectsRepository(db),
     providers: createProvidersRepository(db),
+    summaries: createSummariesRepository(db),
     sessions: createSessionsRepository(db),
   };
 }
@@ -19,6 +27,15 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
 export type Repositories = ReturnType<typeof createRepositories>;
 
 export type { AppSettingsRepository } from './app-settings';
+export type { FilesRepository, RegisterFileInput } from './files';
+export type { CreateJobInput, JobsRepository, UpdateJobInput } from './jobs';
+export type {
+  AddMemoryEventInput,
+  CreateMemoryCandidateInput,
+  CreateMemoryItemInput,
+  ListActiveMemoryInput,
+  MemoryRepository,
+} from './memory';
 export type { AppendMessageInput, MessagesRepository, SearchMessagesInput } from './messages';
 export type { CreateProjectInput, ProjectsRepository } from './projects';
 export type {
@@ -27,3 +44,4 @@ export type {
   ProvidersRepository,
 } from './providers';
 export type { CreateSessionInput, SessionsRepository } from './sessions';
+export type { CreateSummaryInput, SummariesRepository } from './summaries';
