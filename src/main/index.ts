@@ -1,6 +1,8 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createMainBackend } from '@main/backend';
+import type { MainBackend } from '@main/backend';
 import type { AppInfo, WindowState } from '@shared/lib/electron-api';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
@@ -10,6 +12,7 @@ const fullHdWindowSize = {
   width: 1920,
 } as const;
 const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
+let mainBackend: MainBackend | undefined;
 
 function isExpectedRendererUrl(url: string, rendererUrl: string | undefined): boolean {
   if (rendererUrl) {
@@ -127,7 +130,8 @@ ipcMain.handle('window:get-state', (event): WindowState => {
   return getWindowState(windowFromEvent(event));
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  mainBackend = await createMainBackend({ userDataPath: app.getPath('userData') });
   createMainWindow();
 
   app.on('activate', () => {
@@ -140,5 +144,12 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
+  }
+});
+
+app.on('before-quit', () => {
+  if (mainBackend) {
+    void mainBackend.dispose();
+    mainBackend = undefined;
   }
 });

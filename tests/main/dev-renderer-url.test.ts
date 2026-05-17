@@ -29,6 +29,7 @@ const electronMock = vi.hoisted(() => {
   return {
     BrowserWindow,
     app: {
+      getPath: vi.fn(() => 'F:\\mock-user-data'),
       getName: vi.fn(() => 'Infinity Chat'),
       getVersion: vi.fn(() => '0.1.0'),
       on: vi.fn(),
@@ -45,6 +46,16 @@ const electronMock = vi.hoisted(() => {
   };
 });
 
+const backendMock = vi.hoisted(() => {
+  return {
+    createMainBackend: vi.fn(() =>
+      Promise.resolve({
+        dispose: vi.fn(() => Promise.resolve()),
+      }),
+    ),
+  };
+});
+
 vi.mock('electron', () => {
   return {
     BrowserWindow: electronMock.BrowserWindow,
@@ -53,6 +64,17 @@ vi.mock('electron', () => {
     shell: electronMock.shell,
   };
 });
+
+vi.mock('@main/backend', () => {
+  return {
+    createMainBackend: backendMock.createMainBackend,
+  };
+});
+
+async function waitForMainStartup(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
 
 describe('main process renderer loading', () => {
   const originalRendererUrl = process.env.ELECTRON_RENDERER_URL;
@@ -70,7 +92,7 @@ describe('main process renderer loading', () => {
     process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
 
     await import('../../src/main/index');
-    await Promise.resolve();
+    await waitForMainStartup();
 
     expect(electronMock.windowInstance.loadURL).toHaveBeenCalledWith(
       'http://127.0.0.1:5199/src/app/index.html',
@@ -82,7 +104,7 @@ describe('main process renderer loading', () => {
     process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
 
     await import('../../src/main/index');
-    await Promise.resolve();
+    await waitForMainStartup();
 
     expect(electronMock.BrowserWindow).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -98,10 +120,24 @@ describe('main process renderer loading', () => {
     process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
 
     await import('../../src/main/index');
-    await Promise.resolve();
+    await waitForMainStartup();
 
     expect(electronMock.windowInstance.webContents.openDevTools).toHaveBeenCalledWith({
       mode: 'detach',
     });
+  });
+
+  it('initializes the backend with Electron userData before creating the main window', async () => {
+    process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
+
+    await import('../../src/main/index');
+    await waitForMainStartup();
+
+    expect(backendMock.createMainBackend).toHaveBeenCalledWith({
+      userDataPath: 'F:\\mock-user-data',
+    });
+    expect(backendMock.createMainBackend.mock.invocationCallOrder[0]).toBeLessThan(
+      electronMock.BrowserWindow.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
   });
 });
