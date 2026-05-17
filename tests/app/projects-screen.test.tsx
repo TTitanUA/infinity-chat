@@ -38,16 +38,18 @@ describe('ProjectsScreen', () => {
     expect(await screen.findByRole('heading', { name: 'Проект' })).toBeInTheDocument();
   });
 
-  it('groups mode and status with project badges while keeping the update time separate', async () => {
+  it('renders two project row columns with the date beside the title and badges on the right', async () => {
     renderProjectsRoute();
 
     const projectRow = await screen.findByRole('link', { name: /Personal Assistant/ });
+    const identity = within(projectRow).getByLabelText('Основное проекта: Personal Assistant');
     const metadata = within(projectRow).getByLabelText('Метаданные проекта: Personal Assistant');
 
+    expect(within(identity).getByText('Personal Assistant')).toBeInTheDocument();
+    expect(within(identity).getByLabelText('Обновлено: Сегодня')).toHaveTextContent('Сегодня');
     expect(within(metadata).getByText('local-first')).toBeInTheDocument();
     expect(within(metadata).getByText('memory')).toBeInTheDocument();
     expect(within(metadata).getByText('Chat')).toBeInTheDocument();
     expect(within(metadata).getByText('Требуется провайдер')).toBeInTheDocument();
-    expect(within(projectRow).getByLabelText('Обновлено: Сегодня')).toHaveTextContent('Сегодня');
   });
 });

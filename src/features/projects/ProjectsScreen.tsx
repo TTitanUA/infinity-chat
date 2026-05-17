@@ -81,7 +81,18 @@ export function ProjectsScreen(): JSX.Element {
 
           return (
             <Link className={styles.projectRow} key={project.id} to={projectPath(project.id)}>
-              <strong>{project.name}</strong>
+              <span
+                className={styles.identity}
+                aria-label={t('routes.projects.identityLabel', { name: project.name })}
+              >
+                <strong>{project.name}</strong>
+                <span
+                  className={styles.updated}
+                  aria-label={t('routes.projects.updatedLabel', { value: project.updated })}
+                >
+                  {project.updated}
+                </span>
+              </span>
               <span
                 className={styles.meta}
                 aria-label={t('routes.projects.metadataLabel', { name: project.name })}
@@ -96,12 +107,6 @@ export function ProjectsScreen(): JSX.Element {
                 <StatusChip dotLabel={statusLabel} tone="warning">
                   {statusLabel}
                 </StatusChip>
-              </span>
-              <span
-                className={styles.updated}
-                aria-label={t('routes.projects.updatedLabel', { value: project.updated })}
-              >
-                {project.updated}
               </span>
             </Link>
           );

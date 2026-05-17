@@ -66,7 +66,7 @@
 
 .projectRow {
   display: grid;
-  grid-template-columns: minmax(220px, 0.48fr) minmax(360px, 1fr) minmax(72px, auto);
+  grid-template-columns: minmax(220px, 1fr) minmax(360px, auto);
   gap: 18px;
   align-items: center;
   min-height: 72px;
@@ -88,9 +88,25 @@
   outline-offset: -2px;
 }
 
+.identity {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.identity strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .meta {
   flex-wrap: wrap;
   gap: 8px;
+  justify-content: flex-end;
+  justify-self: end;
 }
 
 .modeBadge {
@@ -98,10 +114,11 @@
 }
 
 .updated {
-  justify-self: end;
   color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 500;
   overflow-wrap: anywhere;
-  text-align: right;
+  white-space: nowrap;
 }
 
 .newProjectLink {
