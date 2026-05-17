@@ -43,7 +43,7 @@
 
 - Unit and component tests use Vitest.
 - Component tests use React Testing Library.
-- Each stage must end with `npm run typecheck`, `npm run lint`, and `npm run test`.
+- Each stage must end with `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build`.
 - When a stage adds user-facing Electron behavior, run `npm run dev` and verify the window manually until Playwright is introduced.
 
 ## Documentation
