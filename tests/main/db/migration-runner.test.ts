@@ -6,6 +6,13 @@ import { runSqlMigrations, type SqlMigration } from '@main/db/migration-runner';
 import { createTemporaryDb } from './test-db';
 
 describe('SQL migration runner', () => {
+  it('keeps foreign key enforcement enabled in the initial schema SQL', () => {
+    const initialMigration = sqlMigrations[0];
+
+    expect(initialMigration).toBeDefined();
+    expect(initialMigration?.sql.trimStart().startsWith('PRAGMA foreign_keys = ON;')).toBe(true);
+  });
+
   it('applies unapplied SQL migrations once', async () => {
     const { connection, cleanup } = await createTemporaryDb();
     const migrations: readonly SqlMigration[] = [
@@ -73,6 +80,88 @@ describe('SQL migration runner', () => {
         .get();
 
       expect(rolledBackTable).toBeUndefined();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('defaults provider model streaming support to disabled', async () => {
+    const { connection, cleanup } = await createTemporaryDb();
+
+    try {
+      runSqlMigrations(connection.native, sqlMigrations);
+
+      connection.native
+        .prepare(
+          `
+            INSERT INTO providers (id, name, kind)
+            VALUES ('provider-defaults', 'Mock Provider', 'mock')
+          `,
+        )
+        .run();
+      connection.native
+        .prepare(
+          `
+            INSERT INTO provider_models (id, provider_id, name, model_type)
+            VALUES ('model-defaults', 'provider-defaults', 'Mock Chat', 'chat')
+          `,
+        )
+        .run();
+
+      const providerModel = connection.native
+        .prepare("SELECT supports_streaming FROM provider_models WHERE id = 'model-defaults'")
+        .get() as { supports_streaming: number };
+
+      expect(providerModel.supports_streaming).toBe(0);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('cascades session deletion to tied summaries', async () => {
+    const { connection, cleanup } = await createTemporaryDb();
+
+    try {
+      runSqlMigrations(connection.native, sqlMigrations);
+
+      connection.native
+        .prepare(
+          `
+            INSERT INTO projects (id, type, title)
+            VALUES ('project-summary-cascade', 'chat', 'Summary Cascade')
+          `,
+        )
+        .run();
+      connection.native
+        .prepare(
+          `
+            INSERT INTO sessions (id, project_id, title)
+            VALUES ('session-summary-cascade', 'project-summary-cascade', 'Summary Session')
+          `,
+        )
+        .run();
+      connection.native
+        .prepare(
+          `
+            INSERT INTO summaries (id, project_id, session_id, kind, content)
+            VALUES (
+              'summary-cascade',
+              'project-summary-cascade',
+              'session-summary-cascade',
+              'session',
+              'Summary content'
+            )
+          `,
+        )
+        .run();
+
+      connection.native.prepare("DELETE FROM sessions WHERE id = 'session-summary-cascade'").run();
+
+      const summaryCount = connection.native
+        .prepare("SELECT COUNT(*) AS count FROM summaries WHERE id = 'summary-cascade'")
+        .get() as { count: number };
+
+      expect(summaryCount.count).toBe(0);
     } finally {
       await cleanup();
     }

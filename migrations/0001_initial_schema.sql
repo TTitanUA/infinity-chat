@@ -1,3 +1,5 @@
+PRAGMA foreign_keys = ON;
+
 CREATE TABLE app_settings (
   key TEXT PRIMARY KEY,
   value_json TEXT NOT NULL,
@@ -21,7 +23,7 @@ CREATE TABLE provider_models (
   name TEXT NOT NULL,
   model_type TEXT NOT NULL CHECK (model_type IN ('chat', 'embedding', 'vision')),
   context_window INTEGER,
-  supports_streaming INTEGER NOT NULL DEFAULT 1 CHECK (supports_streaming IN (0, 1)),
+  supports_streaming INTEGER NOT NULL DEFAULT 0 CHECK (supports_streaming IN (0, 1)),
   supports_vision INTEGER NOT NULL DEFAULT 0 CHECK (supports_vision IN (0, 1)),
   supports_embeddings INTEGER NOT NULL DEFAULT 0 CHECK (supports_embeddings IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -153,7 +155,7 @@ CREATE TABLE memory_candidates (
 CREATE TABLE summaries (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('session', 'range', 'project')),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'stale', 'archived')),
   content TEXT NOT NULL,
