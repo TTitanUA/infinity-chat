@@ -178,6 +178,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 3: IPC boundary и backend services
 
+**Детальный implementation plan:** `00plans/v1-stage-3-ipc-boundary-backend-services-plan.md`.
+
 **Цель:** создать безопасный typed bridge между renderer и main process.
 
 **Основные работы:**
