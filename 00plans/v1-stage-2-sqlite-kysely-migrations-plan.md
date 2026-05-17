@@ -22,6 +22,7 @@
   - Use Kysely `sql` only as an escape hatch for runtime raw SQL; migrations remain SQL files.
   - Use `db.destroy()` during disposal.
 - Electron docs checked earlier: `app.getPath('userData')` is suitable for per-user app config/data. Do not use a `databases` folder under Electron `userData`.
+- Native compatibility decision for Stage 2: pin Electron to `41.3.0` because `better-sqlite3@12.10.0` fails to rebuild against Electron `42.1.0` headers on the Windows toolchain with V8 API/header errors. Revisit after upstream `better-sqlite3` support for Electron 42.
 - Storage decision for Stage 2: no custom path selection. The database path is always:
 
 ```text
