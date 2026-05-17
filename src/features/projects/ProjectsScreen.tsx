@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Filter, Plus, Search } from 'lucide-react';
+import { BookOpen, Drama, Filter, MessageSquare, Plus, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { projectPath, routePaths } from '@app/routing/routePaths';
 import { Badge, IconButton, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
@@ -32,6 +32,12 @@ const sampleProjects = [
     updated: 'Пн',
   },
 ] as const;
+
+const projectModeIcons = {
+  Chat: MessageSquare,
+  Roleplay: Drama,
+  Story: BookOpen,
+} as const;
 
 export function ProjectsScreen(): JSX.Element {
   const { t } = useTranslation();
@@ -70,21 +76,33 @@ export function ProjectsScreen(): JSX.Element {
       </div>
       <div className={styles.list}>
         {sampleProjects.map((project) => {
+          const ModeIcon = projectModeIcons[project.mode];
           const statusLabel = t(project.statusTranslationKey);
 
           return (
             <Link className={styles.projectRow} key={project.id} to={projectPath(project.id)}>
               <strong>{project.name}</strong>
-              <span className={styles.meta}>
+              <span
+                className={styles.meta}
+                aria-label={t('routes.projects.metadataLabel', { name: project.name })}
+              >
                 {project.tags.map((tag) => (
                   <Badge key={tag}>{tag}</Badge>
                 ))}
+                <Badge className={styles.modeBadge} tone="info" title={project.mode}>
+                  <ModeIcon size={13} aria-hidden="true" />
+                  {project.mode}
+                </Badge>
+                <StatusChip dotLabel={statusLabel} tone="warning">
+                  {statusLabel}
+                </StatusChip>
               </span>
-              <span className={styles.muted}>{project.mode}</span>
-              <span className={styles.muted}>{project.updated}</span>
-              <StatusChip dotLabel={statusLabel} tone="warning">
-                {statusLabel}
-              </StatusChip>
+              <span
+                className={styles.updated}
+                aria-label={t('routes.projects.updatedLabel', { value: project.updated })}
+              >
+                {project.updated}
+              </span>
             </Link>
           );
         })}

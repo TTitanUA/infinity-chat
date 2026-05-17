@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createAppRouter } from '@app/routing/router';
@@ -36,5 +36,18 @@ describe('ProjectsScreen', () => {
     fireEvent.click(screen.getByRole('link', { name: /Personal Assistant/ }));
 
     expect(await screen.findByRole('heading', { name: 'Проект' })).toBeInTheDocument();
+  });
+
+  it('groups mode and status with project badges while keeping the update time separate', async () => {
+    renderProjectsRoute();
+
+    const projectRow = await screen.findByRole('link', { name: /Personal Assistant/ });
+    const metadata = within(projectRow).getByLabelText('Метаданные проекта: Personal Assistant');
+
+    expect(within(metadata).getByText('local-first')).toBeInTheDocument();
+    expect(within(metadata).getByText('memory')).toBeInTheDocument();
+    expect(within(metadata).getByText('Chat')).toBeInTheDocument();
+    expect(within(metadata).getByText('Требуется провайдер')).toBeInTheDocument();
+    expect(within(projectRow).getByLabelText('Обновлено: Сегодня')).toHaveTextContent('Сегодня');
   });
 });

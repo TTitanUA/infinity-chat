@@ -43,6 +43,8 @@ export const resources = {
           story: 'Story',
           roleplay: 'Roleplay',
           filter: 'Расширенные фильтры',
+          metadataLabel: 'Метаданные проекта: {{name}}',
+          updatedLabel: 'Обновлено: {{value}}',
           emptyStatus: 'Требуется провайдер',
           status: {
             providerRequired: 'Требуется провайдер',
