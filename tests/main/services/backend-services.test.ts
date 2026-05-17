@@ -120,6 +120,10 @@ describe('backend services', () => {
 
       expect(health.database.status).toBe('ok');
       expect(health.backgroundJobs.active).toBe(1);
+      expect(health.providers.enabledCount).toBe(0);
+      expect(health.models.chatConfigured).toBe(false);
+      expect(health.embeddings.configured).toBe(false);
+      expect(health.vision.available).toBe(false);
       expect(health.overall).toBe('warning');
     } finally {
       await fixture.cleanup();

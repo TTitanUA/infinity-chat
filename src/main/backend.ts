@@ -28,7 +28,7 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
   try {
     runSqlMigrations(connection.native, sqlMigrations);
     const repositories = createRepositories(connection.db);
-    const services = createBackendServices(connection, repositories);
+    const services = createBackendServices(connection, repositories, paths);
 
     return {
       connection,

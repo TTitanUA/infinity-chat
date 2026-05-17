@@ -33,11 +33,23 @@ describe('preload domain API bridge', () => {
 
     const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
 
+    await bridge.setup.getStatus();
+    await bridge.setup.complete({
+      dataDirectoryConfirmed: true,
+      locale: 'ru',
+      providerMode: 'skip',
+    });
     await bridge.projects.list();
     await bridge.jobs.listActive();
 
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'projects:list', undefined);
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'jobs:listActive', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'setup:getStatus', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'setup:complete', {
+      dataDirectoryConfirmed: true,
+      locale: 'ru',
+      providerMode: 'skip',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'projects:list', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'jobs:listActive', undefined);
   });
 
   it('unwraps user-facing errors as InfinityApiError', async () => {

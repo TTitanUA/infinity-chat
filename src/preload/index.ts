@@ -11,6 +11,10 @@ const bridge: ElectronBridge = {
     close: () => ipcRenderer.invoke('window:close'),
     getState: () => ipcRenderer.invoke('window:get-state'),
   },
+  setup: {
+    getStatus: () => invokeDomain('setup:getStatus'),
+    complete: (input) => invokeDomain('setup:complete', input),
+  },
   appSettings: {
     get: (input) => invokeDomain('settings:get', input),
     set: (input) => invokeDomain('settings:set', input),

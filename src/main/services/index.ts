@@ -9,8 +9,14 @@ import { createMessagesService } from './messages-service';
 import { createProjectsService } from './projects-service';
 import { createProvidersService } from './providers-service';
 import { createSessionsService } from './sessions-service';
+import { createSetupService } from './setup-service';
+import type { DatabasePaths } from '@main/db/paths';
 
-export function createBackendServices(connection: SqliteConnection, repositories: Repositories) {
+export function createBackendServices(
+  connection: SqliteConnection,
+  repositories: Repositories,
+  paths: DatabasePaths,
+) {
   return {
     appSettings: createAppSettingsService(repositories),
     files: createFilesService(repositories),
@@ -21,6 +27,7 @@ export function createBackendServices(connection: SqliteConnection, repositories
     projects: createProjectsService(repositories),
     providers: createProvidersService(repositories),
     sessions: createSessionsService(repositories),
+    setup: createSetupService(paths, repositories),
   };
 }
 

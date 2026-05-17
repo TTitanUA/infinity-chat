@@ -18,6 +18,12 @@ function ok<T>(data: T): IpcEnvelope<T> {
 
 function createHandlers(services: BackendServices): Record<IpcChannel, DomainHandler> {
   return {
+    'setup:getStatus': async (payload) => {
+      ipcContracts['setup:getStatus'].input.parse(payload);
+      return ok(await services.setup.getStatus());
+    },
+    'setup:complete': async (payload) =>
+      ok(await services.setup.complete(ipcContracts['setup:complete'].input.parse(payload))),
     'settings:get': async (payload) =>
       ok(await services.appSettings.get(ipcContracts['settings:get'].input.parse(payload))),
     'settings:set': async (payload) =>

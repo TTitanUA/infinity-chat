@@ -1,6 +1,7 @@
 import type { Repositories } from '@main/db/repositories';
 import type { SqliteConnection } from '@main/db/sqlite';
 import type { IpcResponse } from '@shared/ipc';
+import { getProviderCapabilitySummary } from './provider-capabilities';
 
 export type HealthService = {
   get(): Promise<IpcResponse<'health:get'>>;
@@ -15,20 +16,23 @@ export function createHealthService(
       const databaseOk =
         (connection.native.prepare('SELECT 1 AS ok').get() as { ok?: number } | undefined)?.ok ===
         1;
-      const providers = await repositories.providers.listProviders();
       const activeJobs = await repositories.jobs.listActiveJobs();
-      const hasEnabledProvider = providers.some((provider) => provider.enabled === 1);
+      const capabilitySummary = await getProviderCapabilitySummary(repositories);
+      const overall =
+        databaseOk &&
+        capabilitySummary.providers.configured &&
+        capabilitySummary.models.chatConfigured &&
+        activeJobs.length === 0
+          ? 'ok'
+          : 'warning';
 
       return {
-        overall: databaseOk && hasEnabledProvider && activeJobs.length === 0 ? 'ok' : 'warning',
+        overall: databaseOk ? overall : 'error',
         database: {
           status: databaseOk ? 'ok' : 'error',
           path: connection.databasePath,
         },
-        providers: {
-          configured: hasEnabledProvider,
-          count: providers.length,
-        },
+        ...capabilitySummary,
         backgroundJobs: {
           active: activeJobs.length,
         },
