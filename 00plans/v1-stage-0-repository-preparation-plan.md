@@ -563,7 +563,7 @@ Expected: commit succeeds.
 - Create: `src/preload/index.ts`
 - Create: `src/main/index.ts`
 
-- [ ] **Step 1: Create the shared preload API contract**
+- [x] **Step 1: Create the shared preload API contract**
 
 Create `src/shared/lib/electron-api.ts`:
 
@@ -582,7 +582,7 @@ export type ElectronBridge = {
 
 Expected: main, preload and renderer can share the same bridge contract without exposing Electron internals.
 
-- [ ] **Step 2: Create secure preload bridge**
+- [x] **Step 2: Create secure preload bridge**
 
 Create `src/preload/index.ts`:
 
@@ -600,7 +600,7 @@ contextBridge.exposeInMainWorld('infinity', bridge);
 
 Expected: renderer receives `window.infinity` only. It does not receive `ipcRenderer`, filesystem access or Node.js globals.
 
-- [ ] **Step 3: Create Electron main process**
+- [x] **Step 3: Create Electron main process**
 
 Create `src/main/index.ts`:
 
@@ -680,7 +680,7 @@ app.on('window-all-closed', () => {
 
 Expected: app creates one Electron window and keeps renderer isolated from Node.js.
 
-- [ ] **Step 4: Verify no direct renderer IPC leak exists**
+- [x] **Step 4: Verify no direct renderer IPC leak exists**
 
 Run:
 
@@ -696,7 +696,7 @@ foreach ($file in $files) {
 
 Expected: no matches. Renderer must use `window.infinity`, not Electron modules.
 
-- [ ] **Step 5: Commit Electron baseline**
+- [x] **Step 5: Commit Electron baseline**
 
 Run after typecheck passes:
 
