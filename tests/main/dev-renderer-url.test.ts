@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const electronMock = vi.hoisted(() => {
+  const appHandlers = new Map<string, (...args: unknown[]) => unknown>();
   const windowInstance = {
     close: vi.fn(),
     isMaximized: vi.fn(() => false),
@@ -26,16 +27,22 @@ const electronMock = vi.hoisted(() => {
   BrowserWindow.fromWebContents = vi.fn(() => windowInstance);
   BrowserWindow.getAllWindows = vi.fn(() => []);
 
+  const app = {
+    getPath: vi.fn(() => 'F:\\mock-user-data'),
+    getName: vi.fn(() => 'Infinity Chat'),
+    getVersion: vi.fn(() => '0.1.0'),
+    on: vi.fn((eventName: string, handler: (...args: unknown[]) => unknown) => {
+      appHandlers.set(eventName, handler);
+      return app;
+    }),
+    quit: vi.fn(),
+    whenReady: vi.fn(() => Promise.resolve()),
+  };
+
   return {
     BrowserWindow,
-    app: {
-      getPath: vi.fn(() => 'F:\\mock-user-data'),
-      getName: vi.fn(() => 'Infinity Chat'),
-      getVersion: vi.fn(() => '0.1.0'),
-      on: vi.fn(),
-      quit: vi.fn(),
-      whenReady: vi.fn(() => Promise.resolve()),
-    },
+    app,
+    appHandlers,
     ipcMain: {
       handle: vi.fn(),
     },
@@ -47,12 +54,31 @@ const electronMock = vi.hoisted(() => {
 });
 
 const backendMock = vi.hoisted(() => {
-  return {
-    createMainBackend: vi.fn(() =>
-      Promise.resolve({
-        dispose: vi.fn(() => Promise.resolve()),
-      }),
+  let resolveDispose: (() => void) | undefined;
+  const backend = {
+    dispose: vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDispose = resolve;
+        }),
     ),
+  };
+
+  return {
+    backend,
+    createMainBackend: vi.fn(() => Promise.resolve(backend)),
+    resetDispose: () => {
+      resolveDispose = undefined;
+      backend.dispose.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveDispose = resolve;
+          }),
+      );
+    },
+    resolveDispose: () => {
+      resolveDispose?.();
+    },
   };
 });
 
@@ -76,12 +102,19 @@ async function waitForMainStartup(): Promise<void> {
   await Promise.resolve();
 }
 
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
 describe('main process renderer loading', () => {
   const originalRendererUrl = process.env.ELECTRON_RENDERER_URL;
 
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    electronMock.appHandlers.clear();
+    backendMock.resetDispose();
   });
 
   afterEach(() => {
@@ -139,5 +172,36 @@ describe('main process renderer loading', () => {
     expect(backendMock.createMainBackend.mock.invocationCallOrder[0]).toBeLessThan(
       electronMock.BrowserWindow.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
+  });
+
+  it('prevents quit until backend disposal finishes and ignores the follow-up quit', async () => {
+    process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
+
+    await import('../../src/main/index');
+    await waitForMainStartup();
+
+    const beforeQuit = electronMock.appHandlers.get('before-quit');
+    expect(beforeQuit).toBeDefined();
+
+    const event = { preventDefault: vi.fn() };
+
+    beforeQuit?.(event);
+
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(backendMock.backend.dispose).toHaveBeenCalledTimes(1);
+    expect(electronMock.app.quit).not.toHaveBeenCalled();
+
+    backendMock.resolveDispose();
+    await flushMicrotasks();
+
+    expect(electronMock.app.quit).toHaveBeenCalledTimes(1);
+
+    const followUpEvent = { preventDefault: vi.fn() };
+
+    beforeQuit?.(followUpEvent);
+
+    expect(followUpEvent.preventDefault).not.toHaveBeenCalled();
+    expect(backendMock.backend.dispose).toHaveBeenCalledTimes(1);
+    expect(electronMock.app.quit).toHaveBeenCalledTimes(1);
   });
 });

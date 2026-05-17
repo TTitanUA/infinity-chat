@@ -13,6 +13,8 @@ const fullHdWindowSize = {
 } as const;
 const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
 let mainBackend: MainBackend | undefined;
+let isDisposingBackendForQuit = false;
+let isQuittingAfterBackendDispose = false;
 
 function isExpectedRendererUrl(url: string, rendererUrl: string | undefined): boolean {
   if (rendererUrl) {
@@ -36,6 +38,10 @@ function getWindowState(window: BrowserWindow): WindowState {
   return {
     isMaximized: window.isMaximized(),
   };
+}
+
+function reportShutdownError(error: unknown): void {
+  console.error('Failed to dispose main backend before quit.', error);
 }
 
 function windowFromEvent(event: Electron.IpcMainInvokeEvent): BrowserWindow {
@@ -147,9 +153,32 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('before-quit', () => {
-  if (mainBackend) {
-    void mainBackend.dispose();
-    mainBackend = undefined;
+app.on('before-quit', (event) => {
+  if (isQuittingAfterBackendDispose) {
+    return;
   }
+
+  if (isDisposingBackendForQuit) {
+    event.preventDefault();
+    return;
+  }
+
+  if (!mainBackend) {
+    return;
+  }
+
+  event.preventDefault();
+
+  const backendToDispose = mainBackend;
+  mainBackend = undefined;
+  isDisposingBackendForQuit = true;
+
+  void backendToDispose
+    .dispose()
+    .catch(reportShutdownError)
+    .finally(() => {
+      isDisposingBackendForQuit = false;
+      isQuittingAfterBackendDispose = true;
+      app.quit();
+    });
 });
