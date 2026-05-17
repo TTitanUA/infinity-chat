@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AppInfo, WindowState } from '@shared/lib/electron-api';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
+const developmentRendererPath = '/src/app/index.html';
 const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
 
 function isExpectedRendererUrl(url: string, rendererUrl: string | undefined): boolean {
@@ -18,6 +19,10 @@ function openExternalHttpsUrl(url: string): void {
   if (url.startsWith('https://')) {
     void shell.openExternal(url);
   }
+}
+
+function getDevelopmentRendererUrl(rendererUrl: string): string {
+  return new URL(developmentRendererPath, rendererUrl).toString();
 }
 
 function getWindowState(window: BrowserWindow): WindowState {
@@ -75,7 +80,7 @@ function createMainWindow(): BrowserWindow {
   });
 
   if (rendererUrl) {
-    void mainWindow.loadURL(rendererUrl);
+    void mainWindow.loadURL(getDevelopmentRendererUrl(rendererUrl));
   } else {
     void mainWindow.loadFile(productionRendererPath);
   }
