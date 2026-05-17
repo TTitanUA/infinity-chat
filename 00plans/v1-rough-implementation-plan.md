@@ -1,0 +1,581 @@
+# Infinity Chat v1 Rough Implementation Plan
+
+> **Для агентных исполнителей:** план грубый и stage-based. Перед реализацией отдельного этапа нужно развернуть его в детальный implementation plan с тестами, файлами и проверками. Этапы можно выполнять по одному через `makestage`.
+
+**Goal:** собрать v1 local-first desktop-приложения Infinity Chat с базовым `Chat`-типом проекта, проектами, настройками, провайдерами, сообщениями, поиском, файлами/RAG и первой версией памяти.
+
+**Architecture:** Electron-приложение с React renderer, Node/Electron main process как orchestration layer, SQLite как canonical database, Kysely как query layer, SQL-first migrations, SQLite FTS5 для текстового поиска и LanceDB для vector/RAG memory. Тяжелые операции выносятся в workers/utilityProcess/sidecar boundary.
+
+**Tech Stack:** Electron, React, TypeScript, Vite/electron-vite, CSS Modules, CSS custom properties, TanStack Router, TanStack Query, Zustand, React Hook Form, Zod, i18next/react-i18next, SQLite, Kysely, LanceDB, Vitest, React Testing Library, Playwright.
+
+---
+
+## Источники требований
+
+- `00docs/concept-v1.md` - продуктовый концепт.
+- `00docs/technical-spec-v1.md` - технический стек и архитектура.
+- `00docs/design-v1.md` - правила интерфейса.
+- `00docs/ui-ref` - визуальные референсы.
+- `AGENTS.md` - документация в `00docs`, планы в `00plans`.
+
+## Стратегия реализации
+
+Реализация идет от фундамента к пользовательским сценариям:
+
+1. сначала каркас приложения и архитектурные границы;
+2. затем локальная база и доменная модель;
+3. затем проекты, настройки и health check;
+4. затем chat runtime;
+5. затем поиск, файлы/RAG и память;
+6. затем визуальная полировка, smoke/e2e и упаковка.
+
+Каждый этап должен завершаться рабочим, запускаемым состоянием приложения и отдельным коммитом.
+
+## Stage 0: Подготовка репозитория и правил разработки
+
+**Цель:** подготовить техническую основу проекта без реализации бизнес-логики.
+
+**Основные работы:**
+
+- Инициализировать Node/Electron проект.
+- Настроить TypeScript, Vite/electron-vite.
+- Настроить ESLint/Prettier или выбранный форматтер.
+- Настроить Vitest.
+- Настроить базовую структуру директорий:
+  - `src/app`;
+  - `src/shared/ui`;
+  - `src/shared/lib`;
+  - `src/shared/i18n`;
+  - `src/shared/theme`;
+  - `src/features`;
+  - `src/main`;
+  - `src/workers`;
+  - `src/preload`;
+  - `tests`;
+  - `migrations`.
+- Добавить минимальные npm-скрипты:
+  - dev;
+  - build;
+  - test;
+  - lint/typecheck.
+
+**Acceptance criteria:**
+
+- Приложение запускается в dev-режиме.
+- TypeScript проходит typecheck.
+- Пустой тест Vitest проходит.
+- Есть Electron window с React renderer.
+
+**Риски:**
+
+- Неправильный стартовый шаблон Electron может мешать IPC/security позже.
+- Нужно сразу включить context isolation и не давать renderer прямой Node-доступ.
+
+## Stage 1: UI shell, темы и routing
+
+**Цель:** создать визуальный каркас `Empty Canvas + Windows Title Bar`.
+
+**Основные работы:**
+
+- Реализовать Windows-style title bar:
+  - app/project title;
+  - health/status dot;
+  - `Ctrl+K` affordance;
+  - settings/menu icon;
+  - minimize/maximize/close controls.
+- Настроить TanStack Router для крупных экранов:
+  - `/setup`;
+  - `/health`;
+  - `/projects`;
+  - `/projects/new`;
+  - `/projects/:projectId`;
+  - `/projects/:projectId/sessions/:sessionId`;
+  - `/settings`.
+- Настроить CSS Modules и theme tokens через CSS custom properties.
+- Реализовать стартовую тему `Infinity Dark`.
+- Добавить Shared UI primitives:
+  - button;
+  - icon button;
+  - input;
+  - textarea/composer base;
+  - modal surface;
+  - tabs/segments;
+  - badge;
+  - status dot;
+  - progress/status chip.
+- Настроить i18next с локалью `ru`.
+
+**Acceptance criteria:**
+
+- Все основные routes открываются.
+- UI не имеет постоянного sidebar.
+- Тема применяется через tokens.
+- Тексты базового shell идут через i18n.
+- Визуально shell соответствует `00docs/design-v1.md` и `00docs/ui-ref/chat.png`.
+
+**Риски:**
+
+- Есть соблазн добавить sidebar для удобства разработки; для v1 это запрещено без отдельного решения.
+- Нужно не расплодить прямые цвета в CSS Modules.
+
+## Stage 2: SQLite, Kysely и SQL migrations
+
+**Цель:** создать локальный persistence layer.
+
+**Основные работы:**
+
+- Подключить SQLite.
+- Подключить Kysely.
+- Сделать SQL-first migration runner.
+- Создать базовые таблицы:
+  - app settings;
+  - providers;
+  - provider models;
+  - projects;
+  - sessions;
+  - messages;
+  - files;
+  - background jobs;
+  - memory events;
+  - memory items;
+  - memory candidates;
+  - summaries.
+- Создать служебные индексы.
+- Добавить начальную FTS5-структуру для сообщений.
+- Добавить repository/service layer для доступа к данным.
+
+**Acceptance criteria:**
+
+- Миграции применяются к пустой базе.
+- Повторный запуск миграций безопасен.
+- Unit tests покрывают migration runner и базовые repository операции.
+- База создается в локальной user data директории приложения.
+
+**Риски:**
+
+- Нужно не смешивать UI state и domain persistence.
+- FTS5 может потребовать отдельной схемы синхронизации с таблицей сообщений.
+
+## Stage 3: IPC boundary и backend services
+
+**Цель:** создать безопасный typed bridge между renderer и main process.
+
+**Основные работы:**
+
+- Реализовать preload API без прямого доступа к `ipcRenderer`.
+- Описать typed contracts для:
+  - app settings;
+  - projects;
+  - sessions;
+  - messages;
+  - providers;
+  - health;
+  - files;
+  - memory.
+- Добавить Zod-валидацию входных данных.
+- Реализовать единый формат ошибок для UI.
+- Реализовать базовую систему background jobs в SQLite.
+
+**Acceptance criteria:**
+
+- Renderer не имеет прямого Node-доступа.
+- IPC вызовы валидируют payload.
+- UI получает user-facing ошибки.
+- Background job можно создать, обновить и показать в UI.
+
+**Риски:**
+
+- Если IPC API разрастется без структуры, дальше будет больно подключать фичи.
+- Нужно держать контракты маленькими и доменными.
+
+## Stage 4: First launch setup и health check
+
+**Цель:** реализовать первый пользовательский вход в приложение.
+
+**Основные работы:**
+
+- Реализовать определение состояния `app configured / not configured`.
+- Создать setup wizard:
+  - приветствие;
+  - выбор/подтверждение локали `ru`;
+  - выбор директории данных или дефолта;
+  - базовая настройка провайдера;
+  - финальное подтверждение.
+- Реализовать health screen:
+  - база данных;
+  - провайдеры;
+  - модели;
+  - embeddings;
+  - vision capabilities;
+  - фоновые задачи.
+- Добавить quiet status presentation.
+
+**Acceptance criteria:**
+
+- При первом запуске открывается `/setup`.
+- После setup открывается `/projects`.
+- При обычном запуске проходит `/health` и затем `/projects`.
+- Пользователь видит понятный статус, если провайдер не настроен.
+
+**Риски:**
+
+- Setup не должен стать конфигуратором для продвинутых пользователей.
+- Advanced provider настройки лучше прятать.
+
+## Stage 5: Projects screen и Create Project wizard
+
+**Цель:** реализовать пользовательскую модель проектов.
+
+**Основные работы:**
+
+- Реализовать экран проектов по `00docs/ui-ref/projects.png`.
+- Реализовать список проектов:
+  - название;
+  - тип;
+  - теги;
+  - язык;
+  - `NSFW` badge;
+  - дата последнего открытия;
+  - тихий статус.
+- Реализовать поиск и базовые фильтры.
+- Реализовать Create Project wizard:
+  - тип проекта;
+  - название, теги, язык;
+  - провайдер и модели;
+  - настройки по типу;
+  - финальное подтверждение.
+- Для v1 полноценно создавать только `Chat`, остальные типы показывать как будущие/ограниченные, если UX этого требует.
+- Создавать default session для проекта типа `Chat`.
+
+**Acceptance criteria:**
+
+- Пользователь может создать `Chat`-проект.
+- После создания открывается проект/default session.
+- Список проектов обновляется.
+- `NSFW` отображается как спокойный бейдж, не как предупреждение.
+- Даты отображаются человеко-читаемо.
+
+**Риски:**
+
+- Wizard может перегрузиться provider/model настройками.
+- Нужно отделить Basic от Advanced уже на этом этапе.
+
+## Stage 6: Provider adapters и mocked chat runtime
+
+**Цель:** построить слой провайдеров и сначала подключить его к mock-провайдеру.
+
+**Основные работы:**
+
+- Описать provider adapter interface.
+- Реализовать mock provider для разработки и тестов.
+- Реализовать OpenAI-compatible adapter:
+  - chat streaming;
+  - model list;
+  - embeddings capability flag;
+  - vision capability flag;
+  - error normalization.
+- Реализовать предупреждение для внешнего провайдера.
+- Сохранить provider/model настройки в SQLite.
+
+**Acceptance criteria:**
+
+- Chat может получить streaming response от mock provider.
+- OpenAI-compatible adapter имеет unit tests на success/error/streaming.
+- UI показывает понятную ошибку провайдера.
+- Внешний provider требует явного предупреждения в UI.
+
+**Риски:**
+
+- Не нужно сразу поддерживать все варианты OpenAI Responses API.
+- В v1 достаточно устойчивого Chat Completions/SSE baseline.
+
+## Stage 7: Chat screen, composer и messages
+
+**Цель:** реализовать основной чатовый опыт.
+
+**Основные работы:**
+
+- Реализовать chat screen по `00docs/ui-ref/chat.png`.
+- Реализовать message list:
+  - user messages;
+  - AI messages;
+  - streaming state;
+  - error state;
+  - hover/focus actions.
+- Реализовать composer:
+  - multiline input;
+  - send;
+  - attach affordance;
+  - macros/suggestions affordance;
+  - disabled/loading states.
+- Сохранять сообщения в SQLite.
+- Добавить recent window builder.
+- Добавить простой context assembler v0:
+  - system prompt;
+  - project settings;
+  - recent messages.
+
+**Acceptance criteria:**
+
+- Пользователь может отправить сообщение.
+- Ответ стримится в UI.
+- История сохраняется после перезапуска.
+- Composer не превращается в toolbar-комбайн.
+- Основной экран остается пустым и спокойным.
+
+**Риски:**
+
+- Виртуализацию сообщений лучше заложить рано, даже если сначала сообщений мало.
+- Message actions не должны быть видны постоянно.
+
+## Stage 8: Большие истории и текстовый поиск
+
+**Цель:** подготовить приложение к большому количеству сообщений.
+
+**Основные работы:**
+
+- Добавить виртуализацию message list.
+- Добавить lazy-loading старых сообщений.
+- Настроить SQLite FTS5 для сообщений.
+- Реализовать search overlay:
+  - строка поиска;
+  - результаты;
+  - переход к сообщению;
+  - контекст вокруг найденного сообщения.
+- Добавить фильтры по проекту/сессии/типу.
+
+**Acceptance criteria:**
+
+- История с большим количеством сообщений не подвешивает UI.
+- Поиск быстро находит сообщения.
+- Переход к найденному сообщению работает.
+- Search UI живет в overlay/modal, а не как постоянная панель.
+
+**Риски:**
+
+- Виртуализация и jump-to-result могут конфликтовать.
+- Нужно тестировать на искусственно больших историях.
+
+## Stage 9: Files v1 и RAG ingestion pipeline
+
+**Цель:** добавить загрузку файлов и первый pipeline индексации.
+
+**Основные работы:**
+
+- Реализовать file upload modal.
+- Поддержать `txt` и `md` для RAG.
+- Зарегистрировать изображения `jpg/png/webp/gif` как вложения с vision capability check.
+- Реализовать file records в SQLite.
+- Реализовать background pipeline:
+  - register;
+  - parse;
+  - chunk;
+  - embedding job;
+  - write to LanceDB;
+  - update status.
+- Реализовать file status UI.
+
+**Acceptance criteria:**
+
+- Пользователь может прикрепить `txt/md`.
+- Файл проходит индексацию как background job.
+- Статус виден тихо и раскрывается по клику.
+- Ошибки parsing/indexing показываются понятно.
+
+**Риски:**
+
+- LanceDB integration может потребовать отдельной настройки упаковки Electron.
+- Embeddings provider может быть не настроен; UI должен это объяснять.
+
+## Stage 10: Memory v1
+
+**Цель:** реализовать первую полезную версию памяти без полноценного agentic manager.
+
+**Основные работы:**
+
+- Реализовать memory items:
+  - scope;
+  - type;
+  - status;
+  - priority;
+  - source;
+  - timestamps;
+  - source message/file link.
+- Реализовать memory events.
+- Реализовать memory review modal:
+  - список записей;
+  - candidates;
+  - approve;
+  - reject;
+  - edit;
+  - pin/unpin.
+- Реализовать manual memory CRUD.
+- Реализовать memory candidates pipeline v0:
+  - простой extractor через mock/manual trigger;
+  - позже provider-backed extraction.
+- Расширить context assembler:
+  - pinned memory;
+  - relevant structured memory;
+  - active summary;
+  - recent window;
+  - relevant vector/file chunks.
+
+**Acceptance criteria:**
+
+- Пользователь видит, что приложение помнит.
+- Пользователь может добавить/изменить/удалить память.
+- Candidate не становится canonical memory без подтверждения.
+- Context assembler покрыт unit tests.
+- Память не отображается постоянной правой панелью.
+
+**Риски:**
+
+- Автоматическое извлечение памяти на локальных моделях может быть нестабильным.
+- В v1 лучше сделать candidates надежнее, чем пытаться сделать “умную память” полностью автоматической.
+
+## Stage 11: Settings, command palette и overlays
+
+**Цель:** собрать управление приложением без нарушения empty-canvas подхода.
+
+**Основные работы:**
+
+- Реализовать settings modal по `00docs/ui-ref/settings.png`.
+- Секции:
+  - `Общие`;
+  - `Провайдеры`;
+  - `Модели`;
+  - `Память`;
+  - `Интерфейс`;
+  - `Эксперт`.
+- Реализовать Basic/Advanced/Expert visibility.
+- Реализовать command palette `Ctrl+K`:
+  - открыть проект;
+  - создать проект;
+  - открыть настройки;
+  - открыть память;
+  - открыть файлы;
+  - поиск по сообщениям.
+- Реализовать health/status overlay.
+- Реализовать background jobs overlay.
+
+**Acceptance criteria:**
+
+- Настройки открываются как centered modal/surface.
+- Command palette не дублирует постоянную навигацию.
+- Advanced/Expert не перегружают Basic.
+- Фоновые задачи доступны по клику из тихого индикатора.
+
+**Риски:**
+
+- Settings может стать слишком плотным экраном.
+- Нужно жестко держать правило: вторичное в overlays, не в постоянные панели.
+
+## Stage 12: Playwright smoke/e2e и UX-polish
+
+**Цель:** проверить основные сценарии как пользовательские flows.
+
+**Основные работы:**
+
+- Настроить Playwright для Electron.
+- Добавить smoke tests:
+  - first launch;
+  - setup wizard;
+  - health screen;
+  - create Chat project;
+  - open project;
+  - send message via mock provider;
+  - upload `txt/md`;
+  - search messages;
+  - switch theme;
+  - open settings.
+- Довести визуальные состояния:
+  - loading;
+  - empty;
+  - error;
+  - background task;
+  - disabled provider.
+
+**Acceptance criteria:**
+
+- Smoke tests проходят локально.
+- Основные состояния не оставляют пользователя без объяснения.
+- Если Playwright оказывается нестабильным, есть документированное решение оставить только unit/component tests до следующего этапа.
+
+**Риски:**
+
+- Playwright + Electron может потребовать настройки запуска/путей.
+- Не стоит блокировать весь v1 из-за experimental e2e слоя.
+
+## Stage 13: Packaging и локальная проверка v1
+
+**Цель:** подготовить v1 к ручному использованию.
+
+**Основные работы:**
+
+- Настроить production build.
+- Настроить упаковку Electron.
+- Проверить user data directory.
+- Проверить миграции на чистом профиле.
+- Проверить повторный запуск приложения.
+- Проверить базовый backup/export сценарий для SQLite-файла или директории данных.
+- Подготовить short release checklist.
+
+**Acceptance criteria:**
+
+- Приложение собирается.
+- Приложение запускается из packaged build.
+- Первый запуск, создание проекта и чат работают на чистом профиле.
+- Данные сохраняются после перезапуска.
+
+**Риски:**
+
+- Native dependencies SQLite/LanceDB могут потребовать отдельной настройки упаковки.
+- Нужно проверить Windows в первую очередь, потому что top bar и desktop UX ориентированы на Windows.
+
+## Что считается v1 done
+
+v1 можно считать готовой, если пользователь может:
+
+- запустить приложение впервые;
+- пройти setup;
+- увидеть health check;
+- создать `Chat`-проект;
+- настроить provider/model в базовом режиме;
+- открыть проект;
+- вести чат;
+- сохранять историю;
+- искать по истории;
+- загрузить `txt/md` файл для RAG;
+- видеть статус фоновых задач;
+- открыть и отредактировать память;
+- открыть настройки;
+- пользоваться приложением без постоянных sidebars и dashboard-перегруза.
+
+## Что осознанно переносится после v1
+
+- Полный `AI Interactive Story`.
+- Полный `AI Roleplay`.
+- Graph memory.
+- Полноценный agentic memory manager.
+- Multi-user/server deployment.
+- Postgres/Qdrant production mode.
+- Несколько поставляемых локалей.
+- Сложные игровые механики.
+- Полноценная автоматическая memory conflict resolution.
+
+## Рекомендуемый порядок коммитов
+
+- `chore: scaffold electron react app`
+- `feat: add app shell and theme tokens`
+- `feat: add sqlite kysely persistence`
+- `feat: add typed ipc boundary`
+- `feat: add setup and health flows`
+- `feat: add projects and create project wizard`
+- `feat: add provider adapters and mock streaming`
+- `feat: add chat screen and message persistence`
+- `feat: add message search`
+- `feat: add file ingestion pipeline`
+- `feat: add memory review and context assembler`
+- `feat: add settings and command palette`
+- `test: add electron smoke coverage`
+- `chore: package v1 desktop build`
