@@ -38,11 +38,16 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
         },
+        output: {
+          entryFileNames: '[name].js',
+          format: 'cjs',
+        },
       },
     },
   },
   renderer: {
     root: '.',
+    base: './',
     resolve: {
       alias: rendererAliases,
     },

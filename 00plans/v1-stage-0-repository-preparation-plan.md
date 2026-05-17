@@ -63,6 +63,7 @@
 ## Task 1: Repository Preflight
 
 **Files:**
+
 - Read: `AGENTS.md`
 - Read: `00plans/v1-rough-implementation-plan.md`
 - Read: `00docs/technical-spec-v1.md`
@@ -116,6 +117,7 @@ Expected: all documents are readable as UTF-8 and confirm the Stage 0 scope: sca
 ## Task 2: Package Baseline And Dependency Rules
 
 **Files:**
+
 - Create: `.npmrc`
 - Create: `.nvmrc`
 - Modify/Create: `package.json`
@@ -220,6 +222,7 @@ Expected: commit succeeds.
 ## Task 3: Repository Formatting And Source Control Rules
 
 **Files:**
+
 - Create: `.editorconfig`
 - Create: `.gitattributes`
 - Create: `.gitignore`
@@ -342,6 +345,7 @@ Expected: commit succeeds.
 ## Task 4: TypeScript And electron-vite Configuration
 
 **Files:**
+
 - Create: `tsconfig.json`
 - Create: `tsconfig.node.json`
 - Create: `tsconfig.web.json`
@@ -513,11 +517,16 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
         },
+        output: {
+          entryFileNames: '[name].js',
+          format: 'cjs',
+        },
       },
     },
   },
   renderer: {
     root: '.',
+    base: './',
     resolve: {
       alias: rendererAliases,
     },
@@ -559,6 +568,7 @@ Expected: commit succeeds.
 ## Task 5: Secure Electron Main And Preload Baseline
 
 **Files:**
+
 - Create: `src/shared/lib/electron-api.ts`
 - Create: `src/preload/index.ts`
 - Create: `src/main/index.ts`
@@ -636,7 +646,7 @@ function createMainWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#12141a',
     webPreferences: {
-      preload: join(currentDir, '../preload/index.mjs'),
+      preload: join(currentDir, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -734,6 +744,7 @@ Expected: commit succeeds.
 ## Task 6: React Renderer And Required Directory Boundaries
 
 **Files:**
+
 - Create: `src/app/index.html`
 - Create: `src/app/vite-env.d.ts`
 - Create: `src/app/main.tsx`
@@ -808,7 +819,7 @@ Create `src/shared/theme/tokens.css`:
   --color-border: #2b3245;
   --color-success: #8ec07c;
   --font-sans:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 ```
 
@@ -963,8 +974,8 @@ export function App(): JSX.Element {
           Infinity Chat
         </h1>
         <p className={styles.description}>
-          Репозиторий готовится к v1: Electron main process, безопасный preload bridge и
-          React renderer уже соединены.
+          Репозиторий готовится к v1: Electron main process, безопасный preload bridge и React
+          renderer уже соединены.
         </p>
         <p className={styles.status}>
           <span className={styles.dot} aria-hidden="true" />
@@ -1031,6 +1042,7 @@ Expected: commit succeeds.
 ## Task 7: ESLint And Vitest Harness
 
 **Files:**
+
 - Create: `eslint.config.js`
 - Create: `vitest.config.ts`
 - Create: `tests/setup/vitest.setup.ts`
@@ -1181,6 +1193,7 @@ Expected: commit succeeds.
 ## Task 8: Development Rules Documentation
 
 **Files:**
+
 - Create: `00docs/development-rules-v1.md`
 - Modify: `AGENTS.md`
 - Modify: `README.md`
@@ -1266,7 +1279,7 @@ Expected: agents see the development rules before implementing later stages.
 
 Modify `README.md` to:
 
-```markdown
+````markdown
 # Infinity Chat
 
 Local-first desktop AI chat with long-term memory, built for long conversations, projects, files, RAG and future roleplay/story modes.
@@ -1283,6 +1296,7 @@ Install dependencies:
 ```powershell
 npm install
 ```
+````
 
 Run the Electron app in development mode:
 
@@ -1306,7 +1320,8 @@ npm run build
 - Design direction: `00docs/design-v1.md`
 - Rough implementation plan: `00plans/v1-rough-implementation-plan.md`
 - Development rules: `00docs/development-rules-v1.md`
-```
+
+````
 
 Expected: a new contributor can install, run and verify the Stage 0 app from README.
 
@@ -1317,16 +1332,17 @@ Run:
 ```powershell
 git add 00docs/development-rules-v1.md AGENTS.md README.md
 git commit -m "docs: add development rules"
-```
+````
 
 Expected: commit succeeds.
 
 ## Task 9: Stage 0 Verification
 
 **Files:**
+
 - Verify: all files created or modified by Tasks 2-8.
 
-- [ ] **Step 1: Format all supported files**
+- [x] **Step 1: Format all supported files**
 
 Run:
 
@@ -1336,7 +1352,7 @@ npm run format
 
 Expected: Prettier formats source/config/docs files without touching ignored generated outputs.
 
-- [ ] **Step 2: Run TypeScript typecheck**
+- [x] **Step 2: Run TypeScript typecheck**
 
 Run:
 
@@ -1346,7 +1362,7 @@ npm run typecheck
 
 Expected: command exits with code `0`.
 
-- [ ] **Step 3: Run ESLint**
+- [x] **Step 3: Run ESLint**
 
 Run:
 
@@ -1356,7 +1372,7 @@ npm run lint
 
 Expected: command exits with code `0` and zero warnings.
 
-- [ ] **Step 4: Run Vitest**
+- [x] **Step 4: Run Vitest**
 
 Run:
 
@@ -1366,7 +1382,7 @@ npm run test
 
 Expected: `tests/smoke/stage0.test.ts` passes.
 
-- [ ] **Step 5: Run production build**
+- [x] **Step 5: Run production build**
 
 Run:
 
@@ -1376,7 +1392,7 @@ npm run build
 
 Expected: electron-vite builds main, preload and renderer into `out`.
 
-- [ ] **Step 6: Run the app in dev mode**
+- [x] **Step 6: Run the app in dev mode**
 
 Run:
 
@@ -1386,7 +1402,7 @@ npm run dev
 
 Expected: an Electron window opens with the `Infinity Chat` Stage 0 screen and the status text `Preload bridge работает`.
 
-- [ ] **Step 7: Verify renderer has no direct Node/Electron imports**
+- [x] **Step 7: Verify renderer has no direct Node/Electron imports**
 
 Run:
 
@@ -1402,7 +1418,7 @@ foreach ($file in $files) {
 
 Expected: no matches in renderer or shared renderer code. If shared files need Node-specific utilities in a future stage, split them under an explicit main-only boundary.
 
-- [ ] **Step 8: Inspect final git status**
+- [x] **Step 8: Inspect final git status**
 
 Run:
 
@@ -1412,7 +1428,7 @@ git status --short
 
 Expected: only intended formatting changes remain after commits. Commit the final formatting and verification changes.
 
-- [ ] **Step 9: Commit final Stage 0 verification fixes**
+- [x] **Step 9: Commit final Stage 0 verification fixes**
 
 Run if formatting changed files after previous commits:
 
@@ -1425,19 +1441,26 @@ Expected: final Stage 0 branch contains all scaffold, rules and verification cha
 
 ## Acceptance Checklist
 
-- [ ] `npm run dev` opens an Electron window.
-- [ ] The window renders React content from `src/app`.
-- [ ] `window.infinity.ping()` returns `pong` through preload IPC.
-- [ ] `BrowserWindow` uses `contextIsolation: true`.
-- [ ] `BrowserWindow` uses `nodeIntegration: false`.
-- [ ] Renderer code does not import `electron`, `ipcRenderer`, Node built-ins or filesystem APIs.
-- [ ] `npm run typecheck` passes.
-- [ ] `npm run lint` passes with zero warnings.
-- [ ] `npm run test` passes.
-- [ ] `npm run build` passes.
-- [ ] Required directories exist: `src/app`, `src/shared/ui`, `src/shared/lib`, `src/shared/i18n`, `src/shared/theme`, `src/features`, `src/main`, `src/workers`, `src/preload`, `tests`, `migrations`.
-- [ ] `00docs/development-rules-v1.md` exists and is linked from `AGENTS.md`.
-- [ ] `README.md` documents install, dev and verification commands.
+- [x] `npm run dev` opens an Electron window.
+- [x] The window renders React content from `src/app`.
+- [x] `window.infinity.ping()` returns `pong` through preload IPC.
+- [x] `BrowserWindow` uses `contextIsolation: true`.
+- [x] `BrowserWindow` uses `nodeIntegration: false`.
+- [x] Renderer code does not import `electron`, `ipcRenderer`, Node built-ins or filesystem APIs.
+- [x] `npm run typecheck` passes.
+- [x] `npm run lint` passes with zero warnings.
+- [x] `npm run test` passes.
+- [x] `npm run build` passes.
+- [x] Required directories exist: `src/app`, `src/shared/ui`, `src/shared/lib`, `src/shared/i18n`, `src/shared/theme`, `src/features`, `src/main`, `src/workers`, `src/preload`, `tests`, `migrations`.
+- [x] `00docs/development-rules-v1.md` exists and is linked from `AGENTS.md`.
+- [x] `README.md` documents install, dev and verification commands.
+
+## Task 9 Verification Notes
+
+- `npm run format`, `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build` passed fresh on 2026-05-17.
+- Bounded `npm run dev` smoke launched the renderer dev server on port `5173` and started project Electron processes, then stopped them; no project Electron process or port `5173` listener remained.
+- Electron runtime was also probed through a temporary DevTools Protocol port after `npm run build`: the window loaded `src/app` output, rendered `Infinity Chat` / `Stage 0`, displayed `Preload bridge работает`, exposed `window.infinity`, returned `pong` from `window.infinity.ping()`, and kept `window.require` / `window.process` undefined.
+- Task 9 fixed two verification issues found during runtime smoke: renderer production assets now use relative Vite paths for `file://` loading, and sandboxed preload is emitted as CommonJS so Electron can execute it.
 
 ## Risks And Mitigations
 

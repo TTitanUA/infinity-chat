@@ -29,7 +29,7 @@ function createMainWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#12141a',
     webPreferences: {
-      preload: join(currentDir, '../preload/index.mjs'),
+      preload: join(currentDir, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
