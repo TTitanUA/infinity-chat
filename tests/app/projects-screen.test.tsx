@@ -18,6 +18,15 @@ function renderProjectsRoute(): void {
 }
 
 describe('ProjectsScreen', () => {
+  it('renders new project as an icon-only link with a tooltip', async () => {
+    renderProjectsRoute();
+
+    const newProjectLink = await screen.findByRole('link', { name: 'Новый проект' });
+
+    expect(newProjectLink).toHaveAttribute('title', 'Новый проект');
+    expect(newProjectLink).toHaveTextContent('');
+  });
+
   it('keeps advanced filters icon-only with a tooltip', async () => {
     renderProjectsRoute();
 

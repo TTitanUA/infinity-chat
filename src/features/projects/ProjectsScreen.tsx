@@ -46,9 +46,13 @@ export function ProjectsScreen(): JSX.Element {
     <section className={styles.screen} aria-labelledby="projects-title">
       <header className={styles.header}>
         <h1 id="projects-title">{t('routes.projects.title')}</h1>
-        <Link className={styles.newProjectLink} to={routePaths.newProject}>
-          <Plus size={17} aria-hidden="true" />
-          {t('common.newProject')}
+        <Link
+          className={styles.newProjectLink}
+          to={routePaths.newProject}
+          aria-label={t('common.newProject')}
+          title={t('common.newProject')}
+        >
+          <Plus size={18} aria-hidden="true" />
         </Link>
       </header>
       <div className={styles.toolbar}>
