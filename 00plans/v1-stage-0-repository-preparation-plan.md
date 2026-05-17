@@ -348,7 +348,7 @@ Expected: commit succeeds.
 - Create: `src/types/env.d.ts`
 - Create: `electron.vite.config.ts`
 
-- [ ] **Step 1: Create TypeScript project references**
+- [x] **Step 1: Create TypeScript project references**
 
 Create `tsconfig.json`:
 
@@ -368,7 +368,7 @@ Create `tsconfig.json`:
 
 Expected: root config delegates typecheck to Node/Electron and renderer configs.
 
-- [ ] **Step 2: Create Node/Electron TypeScript config**
+- [x] **Step 2: Create Node/Electron TypeScript config**
 
 Create `tsconfig.node.json`:
 
@@ -405,7 +405,7 @@ Create `tsconfig.node.json`:
 
 Expected: main, preload, shared types and future workers are typechecked with strict TypeScript.
 
-- [ ] **Step 3: Create renderer TypeScript config**
+- [x] **Step 3: Create renderer TypeScript config**
 
 Create `tsconfig.web.json`:
 
@@ -449,7 +449,7 @@ Create `tsconfig.web.json`:
 
 Expected: renderer, features and shared code compile under strict TypeScript without Node.js globals.
 
-- [ ] **Step 4: Add Electron/Vite env typing**
+- [x] **Step 4: Add Electron/Vite env typing**
 
 Create `src/types/env.d.ts`:
 
@@ -463,7 +463,7 @@ declare namespace NodeJS {
 
 Expected: `process.env.ELECTRON_RENDERER_URL` is typed for main process dev loading.
 
-- [ ] **Step 5: Add electron-vite config with custom renderer entry**
+- [x] **Step 5: Add electron-vite config with custom renderer entry**
 
 Create `electron.vite.config.ts`:
 
@@ -516,7 +516,7 @@ export default defineConfig({
 
 Expected: electron-vite can locate main, preload and renderer even though renderer entry lives at `src/app/index.html`.
 
-- [ ] **Step 6: Run typecheck to expose missing source files**
+- [x] **Step 6: Run typecheck to expose missing source files**
 
 Run:
 
@@ -526,7 +526,7 @@ npm run typecheck
 
 Expected: this can fail until Tasks 5 and 6 create source entries. The expected failure mentions missing source files rather than invalid TypeScript options.
 
-- [ ] **Step 7: Commit TypeScript and build config**
+- [x] **Step 7: Commit TypeScript and build config**
 
 Run after Task 5 source files exist and typecheck passes:
 
