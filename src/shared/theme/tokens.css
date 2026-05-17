@@ -1,13 +1,32 @@
-:root {
-  --color-app-bg: #12141a;
-  --color-surface: #1a1f2b;
-  --color-surface-muted: #202638;
-  --color-text: #d8deea;
-  --color-text-muted: #8f98aa;
-  --color-accent: #7aa2f7;
-  --color-accent-muted: #2f3f66;
-  --color-border: #2b3245;
-  --color-success: #8ec07c;
+:root,
+:root[data-theme='infinity-dark'] {
+  color-scheme: dark;
+  --color-app-bg: #10141c;
+  --color-app-bg-elevated: #141a24;
+  --color-surface: #171d28;
+  --color-surface-muted: #1d2533;
+  --color-surface-raised: #202938;
+  --color-border: #2c3547;
+  --color-border-strong: #3b4760;
+  --color-text: #d9dfeb;
+  --color-text-muted: #96a0b3;
+  --color-text-subtle: #687386;
+  --color-accent: #6f8dff;
+  --color-accent-strong: #8ea2ff;
+  --color-accent-muted: #29365d;
+  --color-on-accent: #ffffff;
+  --color-success: #76c17a;
+  --color-warning: #d6ac4a;
+  --color-danger: #df6d6d;
+  --color-info: #6aa8ff;
+  --shadow-window: 0 28px 80px rgba(0, 0, 0, 0.34);
+  --shadow-soft: 0 18px 44px rgba(0, 0, 0, 0.22);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --top-bar-height: 52px;
+  --content-max-width: 1120px;
+  --chat-column-width: 720px;
   --font-sans:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
