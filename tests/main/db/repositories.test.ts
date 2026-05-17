@@ -237,6 +237,177 @@ describe('database repositories', () => {
     }
   });
 
+  it('rejects registering a file for a session from another project', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'File Scope Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'File Scope Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Project A Session',
+      });
+
+      await expect(
+        repos.files.registerFile({
+          projectId: projectB.id,
+          sessionId: sessionA.id,
+          originalName: 'cross-project.txt',
+          mimeType: 'text/plain',
+          filePath: 'F:\\uploads\\cross-project.txt',
+          sha256: 'cross-project-file',
+          sizeBytes: 1,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects background jobs with scoped rows from another project', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Job Scope Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Job Scope Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Project A Session',
+      });
+      const fileA = await repos.files.registerFile({
+        projectId: projectA.id,
+        originalName: 'job-source.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\job-source.txt',
+        sha256: 'job-source',
+        sizeBytes: 1,
+      });
+
+      await expect(
+        repos.jobs.createJob({
+          type: 'file.parsing',
+          userStatus: 'Wrong file project',
+          scopeType: 'file',
+          projectId: projectB.id,
+          fileId: fileA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.jobs.createJob({
+          type: 'summary.refresh',
+          userStatus: 'Wrong session project',
+          scopeType: 'session',
+          projectId: projectB.id,
+          sessionId: sessionA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects background jobs with null project and scoped refs from different projects', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Nullable Job Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Nullable Job Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Project A Session',
+      });
+      const fileB = await repos.files.registerFile({
+        projectId: projectB.id,
+        originalName: 'nullable-job-source.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\nullable-job-source.txt',
+        sha256: 'nullable-job-source',
+        sizeBytes: 1,
+      });
+
+      await expect(
+        repos.jobs.createJob({
+          type: 'file.parsing',
+          userStatus: 'Conflicting inferred projects',
+          scopeType: 'file',
+          sessionId: sessionA.id,
+          fileId: fileB.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects updating a null-project background job to scoped refs from different projects', async () => {
+    const { cleanup, connection, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Nullable Job Update Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Nullable Job Update Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Project A Session',
+      });
+      const fileB = await repos.files.registerFile({
+        projectId: projectB.id,
+        originalName: 'nullable-job-update-source.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\nullable-job-update-source.txt',
+        sha256: 'nullable-job-update-source',
+        sizeBytes: 1,
+      });
+      const job = await repos.jobs.createJob({
+        type: 'file.parsing',
+        userStatus: 'Single scoped ref is allowed',
+        scopeType: 'session',
+        sessionId: sessionA.id,
+      });
+
+      await expect(
+        connection.db
+          .updateTable('background_jobs')
+          .set({ file_id: fileB.id })
+          .where('id', '=', job.id)
+          .execute(),
+      ).rejects.toThrow(/project mismatch/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('does not allow terminal background jobs to become active again', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -335,6 +506,359 @@ describe('database repositories', () => {
       expect(activeMemory).toHaveLength(1);
       expect(activeMemory[0]?.id).toBe(memoryItem.id);
       expect(projectSummaries[0]?.content).toBe('Project prefers concise assistant responses.');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects summaries scoped to rows from another project', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Summary Scope Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Summary Scope Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Project A Session',
+      });
+      const messageA = await repos.messages.appendMessage({
+        projectId: projectA.id,
+        sessionId: sessionA.id,
+        role: 'user',
+        content: 'Project A range start',
+      });
+
+      await expect(
+        repos.summaries.createSummary({
+          projectId: projectB.id,
+          sessionId: sessionA.id,
+          kind: 'session',
+          content: 'Wrong session project.',
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.summaries.createSummary({
+          projectId: projectB.id,
+          kind: 'range',
+          content: 'Wrong range project.',
+          rangeStartMessageId: messageA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects memory rows scoped to rows from another project', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Memory Scope Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Memory Scope Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Project A Session',
+      });
+      const fileA = await repos.files.registerFile({
+        projectId: projectA.id,
+        originalName: 'memory-source.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\memory-source.txt',
+        sha256: 'memory-source',
+        sizeBytes: 1,
+      });
+      const messageA = await repos.messages.appendMessage({
+        projectId: projectA.id,
+        sessionId: sessionA.id,
+        role: 'user',
+        content: 'Project A memory source',
+      });
+      const memoryItemA = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: projectA.id,
+        type: 'note',
+        content: 'Project A memory item.',
+      });
+      const fileMemoryItemA = await repos.memory.createMemoryItem({
+        scopeType: 'file',
+        sourceFileId: fileA.id,
+        type: 'fact',
+        content: 'Project A file memory item.',
+      });
+
+      await expect(
+        repos.memory.createMemoryItem({
+          scopeType: 'session',
+          projectId: projectB.id,
+          sessionId: sessionA.id,
+          type: 'note',
+          content: 'Wrong session project.',
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.memory.createMemoryItem({
+          scopeType: 'project',
+          projectId: projectB.id,
+          type: 'fact',
+          content: 'Wrong source file project.',
+          sourceType: 'file',
+          sourceFileId: fileA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.memory.createMemoryItem({
+          scopeType: 'project',
+          projectId: projectB.id,
+          type: 'fact',
+          content: 'Wrong source message project.',
+          sourceType: 'message',
+          sourceMessageId: messageA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.memory.createMemoryCandidate({
+          scopeType: 'session',
+          projectId: projectB.id,
+          sessionId: sessionA.id,
+          type: 'note',
+          content: 'Wrong candidate session project.',
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.memory.createMemoryCandidate({
+          scopeType: 'project',
+          projectId: projectB.id,
+          type: 'fact',
+          content: 'Wrong candidate source file project.',
+          sourceType: 'file',
+          sourceFileId: fileA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.memory.createMemoryCandidate({
+          scopeType: 'project',
+          projectId: projectB.id,
+          type: 'fact',
+          content: 'Wrong candidate source message project.',
+          sourceType: 'message',
+          sourceMessageId: messageA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.memory.addMemoryEvent({
+          eventType: 'wrong-session',
+          projectId: projectB.id,
+          sessionId: sessionA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.memory.addMemoryEvent({
+          eventType: 'wrong-memory-item',
+          projectId: projectB.id,
+          memoryItemId: memoryItemA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+      await expect(
+        repos.memory.addMemoryEvent({
+          eventType: 'wrong-file-memory-item',
+          projectId: projectB.id,
+          memoryItemId: fileMemoryItemA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects memory items with null project and scoped refs from different projects', async () => {
+    const { cleanup, connection, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Nullable Memory Item Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Nullable Memory Item Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Project A Session',
+      });
+      const fileB = await repos.files.registerFile({
+        projectId: projectB.id,
+        originalName: 'nullable-memory-item-source.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\nullable-memory-item-source.txt',
+        sha256: 'nullable-memory-item-source',
+        sizeBytes: 1,
+      });
+
+      await expect(
+        connection.db
+          .insertInto('memory_items')
+          .values({
+            id: 'nullable-memory-item-conflict',
+            scope_type: 'session',
+            project_id: null,
+            session_id: sessionA.id,
+            type: 'fact',
+            content: 'Conflicting inferred projects.',
+            source_type: 'file',
+            source_file_id: fileB.id,
+          })
+          .executeTakeFirstOrThrow(),
+      ).rejects.toThrow(/project mismatch/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects updating a null-project memory item to scoped refs from different projects', async () => {
+    const { cleanup, connection, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Nullable Memory Item Update Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Nullable Memory Item Update Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Project A Session',
+      });
+      const fileB = await repos.files.registerFile({
+        projectId: projectB.id,
+        originalName: 'nullable-memory-item-update-source.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\nullable-memory-item-update-source.txt',
+        sha256: 'nullable-memory-item-update-source',
+        sizeBytes: 1,
+      });
+      const memoryItem = await repos.memory.createMemoryItem({
+        scopeType: 'file',
+        sourceFileId: fileB.id,
+        type: 'fact',
+        content: 'Single file scoped ref is allowed.',
+      });
+
+      await expect(
+        connection.db
+          .updateTable('memory_items')
+          .set({ session_id: sessionA.id })
+          .where('id', '=', memoryItem.id)
+          .execute(),
+      ).rejects.toThrow(/project mismatch/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects memory candidates with null project and scoped refs from different projects', async () => {
+    const { cleanup, connection, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Nullable Candidate Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Nullable Candidate Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Project A Session',
+      });
+      const sessionB = await repos.sessions.createSession({
+        projectId: projectB.id,
+        title: 'Project B Session',
+      });
+      const messageB = await repos.messages.appendMessage({
+        projectId: projectB.id,
+        sessionId: sessionB.id,
+        role: 'user',
+        content: 'Project B candidate source',
+      });
+
+      await expect(
+        connection.db
+          .insertInto('memory_candidates')
+          .values({
+            id: 'nullable-memory-candidate-conflict',
+            scope_type: 'session',
+            project_id: null,
+            session_id: sessionA.id,
+            type: 'fact',
+            content: 'Conflicting inferred projects.',
+            source_type: 'message',
+            source_message_id: messageB.id,
+          })
+          .executeTakeFirstOrThrow(),
+      ).rejects.toThrow(/project mismatch/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects memory events with null project and scoped refs from different projects', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Nullable Memory Event Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Nullable Memory Event Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionB = await repos.sessions.createSession({
+        projectId: projectB.id,
+        title: 'Project B Session',
+      });
+      const memoryItemA = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: projectA.id,
+        type: 'note',
+        content: 'Project A memory item.',
+      });
+
+      await expect(
+        repos.memory.addMemoryEvent({
+          eventType: 'conflicting-inferred-projects',
+          sessionId: sessionB.id,
+          memoryItemId: memoryItemA.id,
+        }),
+      ).rejects.toThrow(/project mismatch/i);
     } finally {
       await cleanup();
     }

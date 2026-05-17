@@ -184,6 +184,638 @@ CREATE INDEX idx_memory_events_item_created ON memory_events(memory_item_id, cre
 CREATE INDEX idx_memory_candidates_status ON memory_candidates(status, created_at);
 CREATE INDEX idx_summaries_project_session ON summaries(project_id, session_id, status);
 
+CREATE TRIGGER files_validate_project_scope_insert
+BEFORE INSERT ON files
+BEGIN
+  SELECT RAISE(ABORT, 'files.session_id project mismatch')
+  WHERE new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+END;
+
+CREATE TRIGGER files_validate_project_scope_update
+BEFORE UPDATE OF project_id, session_id ON files
+BEGIN
+  SELECT RAISE(ABORT, 'files.session_id project mismatch')
+  WHERE new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+END;
+
+CREATE TRIGGER background_jobs_validate_project_scope_insert
+BEFORE INSERT ON background_jobs
+BEGIN
+  SELECT RAISE(ABORT, 'background_jobs.session_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'background_jobs.file_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.file_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = new.file_id
+        AND files.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'background_jobs.scoped refs project mismatch')
+  WHERE new.session_id IS NOT NULL
+    AND new.file_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM sessions
+      JOIN files ON files.id = new.file_id
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id <> files.project_id
+    );
+END;
+
+CREATE TRIGGER background_jobs_validate_project_scope_update
+BEFORE UPDATE OF project_id, session_id, file_id ON background_jobs
+BEGIN
+  SELECT RAISE(ABORT, 'background_jobs.session_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'background_jobs.file_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.file_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = new.file_id
+        AND files.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'background_jobs.scoped refs project mismatch')
+  WHERE new.session_id IS NOT NULL
+    AND new.file_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM sessions
+      JOIN files ON files.id = new.file_id
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id <> files.project_id
+    );
+END;
+
+CREATE TRIGGER memory_items_validate_project_scope_insert
+BEFORE INSERT ON memory_items
+BEGIN
+  SELECT RAISE(ABORT, 'memory_items.session_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_items.source_message_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.source_message_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = new.source_message_id
+        AND messages.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_items.source_file_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.source_file_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = new.source_file_id
+        AND files.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_items.scoped refs project mismatch')
+  WHERE (
+      new.session_id IS NOT NULL
+      AND new.source_message_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM sessions
+        JOIN messages ON messages.id = new.source_message_id
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id <> messages.project_id
+      )
+    )
+    OR (
+      new.session_id IS NOT NULL
+      AND new.source_file_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM sessions
+        JOIN files ON files.id = new.source_file_id
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id <> files.project_id
+      )
+    )
+    OR (
+      new.source_message_id IS NOT NULL
+      AND new.source_file_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM messages
+        JOIN files ON files.id = new.source_file_id
+        WHERE messages.id = new.source_message_id
+          AND messages.project_id <> files.project_id
+      )
+    );
+END;
+
+CREATE TRIGGER memory_items_validate_project_scope_update
+BEFORE UPDATE OF project_id, session_id, source_message_id, source_file_id ON memory_items
+BEGIN
+  SELECT RAISE(ABORT, 'memory_items.session_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_items.source_message_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.source_message_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = new.source_message_id
+        AND messages.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_items.source_file_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.source_file_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = new.source_file_id
+        AND files.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_items.scoped refs project mismatch')
+  WHERE (
+      new.session_id IS NOT NULL
+      AND new.source_message_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM sessions
+        JOIN messages ON messages.id = new.source_message_id
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id <> messages.project_id
+      )
+    )
+    OR (
+      new.session_id IS NOT NULL
+      AND new.source_file_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM sessions
+        JOIN files ON files.id = new.source_file_id
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id <> files.project_id
+      )
+    )
+    OR (
+      new.source_message_id IS NOT NULL
+      AND new.source_file_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM messages
+        JOIN files ON files.id = new.source_file_id
+        WHERE messages.id = new.source_message_id
+          AND messages.project_id <> files.project_id
+      )
+    );
+END;
+
+CREATE TRIGGER memory_events_validate_project_scope_insert
+BEFORE INSERT ON memory_events
+BEGIN
+  SELECT RAISE(ABORT, 'memory_events.session_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_events.memory_item_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.memory_item_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM memory_items
+      WHERE memory_items.id = new.memory_item_id
+        AND (
+          (
+            memory_items.project_id IS NOT NULL
+            AND memory_items.project_id <> new.project_id
+          )
+          OR (
+            memory_items.session_id IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM sessions
+              WHERE sessions.id = memory_items.session_id
+                AND sessions.project_id = new.project_id
+            )
+          )
+          OR (
+            memory_items.source_message_id IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM messages
+              WHERE messages.id = memory_items.source_message_id
+                AND messages.project_id = new.project_id
+            )
+          )
+          OR (
+            memory_items.source_file_id IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM files
+              WHERE files.id = memory_items.source_file_id
+                AND files.project_id = new.project_id
+            )
+          )
+        )
+    );
+
+  SELECT RAISE(ABORT, 'memory_events.scoped refs project mismatch')
+  WHERE new.session_id IS NOT NULL
+    AND new.memory_item_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM sessions AS event_sessions
+      JOIN memory_items ON memory_items.id = new.memory_item_id
+      WHERE event_sessions.id = new.session_id
+        AND (
+          (
+            memory_items.project_id IS NOT NULL
+            AND memory_items.project_id <> event_sessions.project_id
+          )
+          OR (
+            memory_items.session_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1
+              FROM sessions AS memory_sessions
+              WHERE memory_sessions.id = memory_items.session_id
+                AND memory_sessions.project_id <> event_sessions.project_id
+            )
+          )
+          OR (
+            memory_items.source_message_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1
+              FROM messages
+              WHERE messages.id = memory_items.source_message_id
+                AND messages.project_id <> event_sessions.project_id
+            )
+          )
+          OR (
+            memory_items.source_file_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1
+              FROM files
+              WHERE files.id = memory_items.source_file_id
+                AND files.project_id <> event_sessions.project_id
+            )
+          )
+        )
+    );
+END;
+
+CREATE TRIGGER memory_events_validate_project_scope_update
+BEFORE UPDATE OF project_id, session_id, memory_item_id ON memory_events
+BEGIN
+  SELECT RAISE(ABORT, 'memory_events.session_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_events.memory_item_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.memory_item_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM memory_items
+      WHERE memory_items.id = new.memory_item_id
+        AND (
+          (
+            memory_items.project_id IS NOT NULL
+            AND memory_items.project_id <> new.project_id
+          )
+          OR (
+            memory_items.session_id IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM sessions
+              WHERE sessions.id = memory_items.session_id
+                AND sessions.project_id = new.project_id
+            )
+          )
+          OR (
+            memory_items.source_message_id IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM messages
+              WHERE messages.id = memory_items.source_message_id
+                AND messages.project_id = new.project_id
+            )
+          )
+          OR (
+            memory_items.source_file_id IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM files
+              WHERE files.id = memory_items.source_file_id
+                AND files.project_id = new.project_id
+            )
+          )
+        )
+    );
+
+  SELECT RAISE(ABORT, 'memory_events.scoped refs project mismatch')
+  WHERE new.session_id IS NOT NULL
+    AND new.memory_item_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM sessions AS event_sessions
+      JOIN memory_items ON memory_items.id = new.memory_item_id
+      WHERE event_sessions.id = new.session_id
+        AND (
+          (
+            memory_items.project_id IS NOT NULL
+            AND memory_items.project_id <> event_sessions.project_id
+          )
+          OR (
+            memory_items.session_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1
+              FROM sessions AS memory_sessions
+              WHERE memory_sessions.id = memory_items.session_id
+                AND memory_sessions.project_id <> event_sessions.project_id
+            )
+          )
+          OR (
+            memory_items.source_message_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1
+              FROM messages
+              WHERE messages.id = memory_items.source_message_id
+                AND messages.project_id <> event_sessions.project_id
+            )
+          )
+          OR (
+            memory_items.source_file_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1
+              FROM files
+              WHERE files.id = memory_items.source_file_id
+                AND files.project_id <> event_sessions.project_id
+            )
+          )
+        )
+    );
+END;
+
+CREATE TRIGGER memory_candidates_validate_project_scope_insert
+BEFORE INSERT ON memory_candidates
+BEGIN
+  SELECT RAISE(ABORT, 'memory_candidates.session_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_candidates.source_message_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.source_message_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = new.source_message_id
+        AND messages.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_candidates.source_file_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.source_file_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = new.source_file_id
+        AND files.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_candidates.scoped refs project mismatch')
+  WHERE (
+      new.session_id IS NOT NULL
+      AND new.source_message_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM sessions
+        JOIN messages ON messages.id = new.source_message_id
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id <> messages.project_id
+      )
+    )
+    OR (
+      new.session_id IS NOT NULL
+      AND new.source_file_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM sessions
+        JOIN files ON files.id = new.source_file_id
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id <> files.project_id
+      )
+    )
+    OR (
+      new.source_message_id IS NOT NULL
+      AND new.source_file_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM messages
+        JOIN files ON files.id = new.source_file_id
+        WHERE messages.id = new.source_message_id
+          AND messages.project_id <> files.project_id
+      )
+    );
+END;
+
+CREATE TRIGGER memory_candidates_validate_project_scope_update
+BEFORE UPDATE OF project_id, session_id, source_message_id, source_file_id ON memory_candidates
+BEGIN
+  SELECT RAISE(ABORT, 'memory_candidates.session_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_candidates.source_message_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.source_message_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = new.source_message_id
+        AND messages.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_candidates.source_file_id project mismatch')
+  WHERE new.project_id IS NOT NULL
+    AND new.source_file_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = new.source_file_id
+        AND files.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'memory_candidates.scoped refs project mismatch')
+  WHERE (
+      new.session_id IS NOT NULL
+      AND new.source_message_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM sessions
+        JOIN messages ON messages.id = new.source_message_id
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id <> messages.project_id
+      )
+    )
+    OR (
+      new.session_id IS NOT NULL
+      AND new.source_file_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM sessions
+        JOIN files ON files.id = new.source_file_id
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id <> files.project_id
+      )
+    )
+    OR (
+      new.source_message_id IS NOT NULL
+      AND new.source_file_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM messages
+        JOIN files ON files.id = new.source_file_id
+        WHERE messages.id = new.source_message_id
+          AND messages.project_id <> files.project_id
+      )
+    );
+END;
+
+CREATE TRIGGER summaries_validate_project_scope_insert
+BEFORE INSERT ON summaries
+BEGIN
+  SELECT RAISE(ABORT, 'summaries.session_id project mismatch')
+  WHERE new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'summaries.range_start_message_id project mismatch')
+  WHERE new.range_start_message_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = new.range_start_message_id
+        AND messages.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'summaries.range_end_message_id project mismatch')
+  WHERE new.range_end_message_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = new.range_end_message_id
+        AND messages.project_id = new.project_id
+    );
+END;
+
+CREATE TRIGGER summaries_validate_project_scope_update
+BEFORE UPDATE OF project_id, session_id, range_start_message_id, range_end_message_id ON summaries
+BEGIN
+  SELECT RAISE(ABORT, 'summaries.session_id project mismatch')
+  WHERE new.session_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'summaries.range_start_message_id project mismatch')
+  WHERE new.range_start_message_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = new.range_start_message_id
+        AND messages.project_id = new.project_id
+    );
+
+  SELECT RAISE(ABORT, 'summaries.range_end_message_id project mismatch')
+  WHERE new.range_end_message_id IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = new.range_end_message_id
+        AND messages.project_id = new.project_id
+    );
+END;
+
 CREATE VIRTUAL TABLE messages_fts USING fts5(
   message_id UNINDEXED,
   project_id UNINDEXED,
