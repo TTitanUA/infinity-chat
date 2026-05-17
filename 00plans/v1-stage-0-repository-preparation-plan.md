@@ -680,21 +680,23 @@ app.on('window-all-closed', () => {
 
 Expected: app creates one Electron window and keeps renderer isolated from Node.js.
 
-- [x] **Step 4: Verify no direct renderer IPC leak exists**
+- [x] **Step 4: Verify no direct renderer IPC leak exists in the pre-renderer baseline**
 
 Run:
 
 ```powershell
-$files = Get-ChildItem -Path src\app -Recurse -File -Include *.ts,*.tsx
-foreach ($file in $files) {
-  $content = Get-Content -Raw -Encoding UTF8 $file.FullName
-  if ($content -match "ipcRenderer|require\\(|node:") {
-    $file.FullName
+if (Test-Path src\app) {
+  $files = Get-ChildItem -Path src\app -Recurse -File -Include *.ts,*.tsx
+  foreach ($file in $files) {
+    $content = Get-Content -Raw -Encoding UTF8 $file.FullName
+    if ($content -match "ipcRenderer|require\\(|node:") {
+      $file.FullName
+    }
   }
 }
 ```
 
-Expected: no matches. Renderer must use `window.infinity`, not Electron modules.
+Expected: no matches and no error if `src\app` does not exist yet. Task 5 runs before Task 6 creates renderer files, so this is a guarded pre-renderer scan. The full renderer/features/shared leak scan remains in Task 9 after renderer files exist.
 
 - [x] **Step 5: Commit Electron baseline**
 
