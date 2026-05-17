@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { AppInfo } from '@shared/lib/electron-api';
+import type { AppInfo, WindowState } from '@shared/lib/electron-api';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
@@ -20,14 +20,31 @@ function openExternalHttpsUrl(url: string): void {
   }
 }
 
+function getWindowState(window: BrowserWindow): WindowState {
+  return {
+    isMaximized: window.isMaximized(),
+  };
+}
+
+function windowFromEvent(event: Electron.IpcMainInvokeEvent): BrowserWindow {
+  const window = BrowserWindow.fromWebContents(event.sender);
+
+  if (!window) {
+    throw new Error('Unable to resolve BrowserWindow for IPC sender.');
+  }
+
+  return window;
+}
+
 function createMainWindow(): BrowserWindow {
   const mainWindow = new BrowserWindow({
     width: 1180,
     height: 760,
     minWidth: 900,
     minHeight: 620,
+    frame: false,
     show: false,
-    backgroundColor: '#12141a',
+    backgroundColor: '#10141c',
     webPreferences: {
       preload: join(currentDir, '../preload/index.js'),
       contextIsolation: true,
@@ -74,6 +91,30 @@ ipcMain.handle('app:get-info', (): AppInfo => {
     version: app.getVersion(),
     platform: process.platform,
   };
+});
+
+ipcMain.handle('window:minimize', (event) => {
+  windowFromEvent(event).minimize();
+});
+
+ipcMain.handle('window:toggle-maximize', (event): WindowState => {
+  const window = windowFromEvent(event);
+
+  if (window.isMaximized()) {
+    window.unmaximize();
+  } else {
+    window.maximize();
+  }
+
+  return getWindowState(window);
+});
+
+ipcMain.handle('window:close', (event) => {
+  windowFromEvent(event).close();
+});
+
+ipcMain.handle('window:get-state', (event): WindowState => {
+  return getWindowState(windowFromEvent(event));
 });
 
 app.whenReady().then(() => {
