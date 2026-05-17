@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AppInfo } from '@shared/lib/electron-api';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
-const productionRendererPath = join(currentDir, '../renderer/index.html');
+const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
 
 function isExpectedRendererUrl(url: string, rendererUrl: string | undefined): boolean {
   if (rendererUrl) {

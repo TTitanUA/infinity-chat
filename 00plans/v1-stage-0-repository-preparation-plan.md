@@ -611,7 +611,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AppInfo } from '@shared/lib/electron-api';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
-const productionRendererPath = join(currentDir, '../renderer/index.html');
+const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
 
 function isExpectedRendererUrl(url: string, rendererUrl: string | undefined): boolean {
   if (rendererUrl) {
@@ -758,7 +758,7 @@ Create `src/app/index.html`:
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http://localhost:*;"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://localhost:* ws://127.0.0.1:* http://localhost:*;"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Infinity Chat</title>
