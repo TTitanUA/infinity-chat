@@ -35,11 +35,43 @@ export function TitleBar(): JSX.Element {
   const maximizeLabel = isMaximized ? t('titleBar.restore') : t('titleBar.maximize');
 
   async function handleToggleMaximize(): Promise<void> {
-    const state = await window.infinity?.windowControls.toggleMaximize();
+    const controls = window.infinity?.windowControls;
 
-    if (state) {
-      setIsMaximized(state.isMaximized);
+    if (!controls) {
+      return;
     }
+
+    try {
+      const state = await controls.toggleMaximize();
+
+      setIsMaximized(state.isMaximized);
+    } catch (error) {
+      reportWindowControlFailure('toggleMaximize', error);
+    }
+  }
+
+  function handleMinimize(): void {
+    const controls = window.infinity?.windowControls;
+
+    if (!controls) {
+      return;
+    }
+
+    void controls.minimize().catch((error: unknown) => {
+      reportWindowControlFailure('minimize', error);
+    });
+  }
+
+  function handleClose(): void {
+    const controls = window.infinity?.windowControls;
+
+    if (!controls) {
+      return;
+    }
+
+    void controls.close().catch((error: unknown) => {
+      reportWindowControlFailure('close', error);
+    });
   }
 
   return (
@@ -66,9 +98,7 @@ export function TitleBar(): JSX.Element {
         <IconButton
           className={styles.windowButton}
           label={t('titleBar.minimize')}
-          onClick={() => {
-            void window.infinity?.windowControls.minimize();
-          }}
+          onClick={handleMinimize}
         >
           <Minimize2 size={15} aria-hidden="true" />
         </IconButton>
@@ -78,9 +108,7 @@ export function TitleBar(): JSX.Element {
         <IconButton
           className={styles.windowButton}
           label={t('titleBar.close')}
-          onClick={() => {
-            void window.infinity?.windowControls.close();
-          }}
+          onClick={handleClose}
           tone="danger"
         >
           <X size={16} aria-hidden="true" />
@@ -88,4 +116,8 @@ export function TitleBar(): JSX.Element {
       </div>
     </header>
   );
+}
+
+function reportWindowControlFailure(action: string, error: unknown): void {
+  console.warn('Infinity window control failed', { action, error });
 }

@@ -14,6 +14,8 @@ const settingsTabs = [
   { icon: SlidersHorizontal, id: 'expert', translationKey: 'routes.settings.tabs.expert' },
 ] as const;
 
+const selectedSettingsTab = 'general';
+
 export function SettingsScreen(): JSX.Element {
   const { t } = useTranslation();
   const [mode, setMode] = useState('basic');
@@ -24,12 +26,20 @@ export function SettingsScreen(): JSX.Element {
         <header className={styles.header}>
           <h1 id="settings-title">{t('routes.settings.title')}</h1>
         </header>
-        <nav className={styles.tabs} aria-label={t('routes.settings.title')}>
+        <nav className={styles.tabs} aria-label={t('routes.settings.title')} role="tablist">
           {settingsTabs.map((tab) => {
             const Icon = tab.icon;
+            const isSelected = tab.id === selectedSettingsTab;
 
             return (
-              <button className={styles.tab} key={tab.id} type="button">
+              <button
+                aria-selected={isSelected}
+                className={styles.tab}
+                key={tab.id}
+                role="tab"
+                tabIndex={isSelected ? 0 : -1}
+                type="button"
+              >
                 <Icon size={18} aria-hidden="true" />
                 {t(tab.translationKey)}
               </button>

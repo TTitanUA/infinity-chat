@@ -27,6 +27,7 @@
 }
 
 .toolbar {
+  flex-wrap: wrap;
   gap: 14px;
   margin-bottom: 28px;
 }
@@ -56,13 +57,19 @@
 
 .projectRow {
   display: grid;
-  grid-template-columns: minmax(180px, 1.6fr) minmax(220px, 2fr) 68px 80px minmax(130px, auto) 72px;
-  gap: 18px;
+  grid-template-columns:
+    minmax(140px, 1.4fr) minmax(150px, 2fr) minmax(44px, 0.45fr) minmax(52px, 0.45fr)
+    minmax(112px, 0.9fr) 46px;
+  gap: 12px;
   align-items: center;
   min-height: 72px;
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text);
   text-decoration: none;
+}
+
+.projectRow > * {
+  min-width: 0;
 }
 
 .projectRow:hover {
@@ -77,6 +84,7 @@
 .muted,
 .open {
   color: var(--color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .open {

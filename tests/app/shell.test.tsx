@@ -62,4 +62,24 @@ describe('TitleBar', () => {
     expect(window.infinity.windowControls.minimize).toHaveBeenCalledTimes(1);
     expect(vi.isMockFunction(window.infinity.windowControls.minimize)).toBe(true);
   });
+
+  it('handles rejected window control promises without breaking the title bar', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.mocked(windowControls.toggleMaximize).mockRejectedValueOnce(new Error('ipc failed'));
+
+    renderShell();
+
+    fireEvent.click(await screen.findByLabelText('Развернуть'));
+    await vi.waitFor(() => {
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Infinity window control failed',
+        expect.objectContaining({ action: 'toggleMaximize' }),
+      );
+    });
+
+    expect(screen.getByText('Infinity Chat')).toBeInTheDocument();
+    expect(screen.getByLabelText('Развернуть')).toBeInTheDocument();
+
+    warnSpy.mockRestore();
+  });
 });

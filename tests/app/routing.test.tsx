@@ -19,6 +19,7 @@ function renderRoute(path: string): void {
 
 describe('stage 1 routing', () => {
   it.each([
+    ['/', 'Проекты'],
     ['/setup', 'Первичная настройка'],
     ['/health', 'Состояние приложения'],
     ['/projects', 'Проекты'],
@@ -31,5 +32,12 @@ describe('stage 1 routing', () => {
 
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByText('Infinity Chat')).toBeInTheDocument();
+  });
+
+  it('marks the general settings tab as selected', async () => {
+    renderRoute('/settings');
+
+    expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Общие', selected: true })).toBeInTheDocument();
   });
 });

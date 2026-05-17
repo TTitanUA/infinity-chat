@@ -36,7 +36,7 @@
   color: var(--color-text-muted);
 }
 
-.tab:first-child {
+.tab[aria-selected='true'] {
   border-bottom-color: var(--color-accent);
   color: var(--color-text);
 }
