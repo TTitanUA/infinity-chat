@@ -124,6 +124,8 @@
 
 ## Stage 2: SQLite, Kysely и SQL migrations
 
+**Детальный implementation plan:** `00plans/v1-stage-2-sqlite-kysely-migrations-plan.md`.
+
 **Цель:** создать локальный persistence layer.
 
 **Основные работы:**
