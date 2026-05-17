@@ -17,6 +17,13 @@ export type WindowControlsBridge = {
   readonly getState: () => Promise<WindowState>;
 };
 
+export type SetupBridge = {
+  readonly getStatus: () => Promise<IpcResponse<'setup:getStatus'>>;
+  readonly complete: (
+    input: IpcRequest<'setup:complete'>,
+  ) => Promise<IpcResponse<'setup:complete'>>;
+};
+
 export type AppSettingsBridge = {
   readonly get: (input: IpcRequest<'settings:get'>) => Promise<IpcResponse<'settings:get'>>;
   readonly set: (input: IpcRequest<'settings:set'>) => Promise<IpcResponse<'settings:set'>>;
@@ -83,6 +90,7 @@ export type ElectronBridge = {
   readonly ping: () => Promise<'pong'>;
   readonly getAppInfo: () => Promise<AppInfo>;
   readonly windowControls: WindowControlsBridge;
+  readonly setup: SetupBridge;
   readonly appSettings: AppSettingsBridge;
   readonly projects: ProjectsBridge;
   readonly sessions: SessionsBridge;

@@ -14,6 +14,67 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('ipc:unknown')).toBe(false);
   });
 
+  it('knows the Stage 4 setup channels', () => {
+    expect(isIpcChannel('setup:getStatus')).toBe(true);
+    expect(isIpcChannel('setup:complete')).toBe(true);
+  });
+
+  it('validates setup completion payloads', () => {
+    const payload = {
+      dataDirectoryConfirmed: true,
+      locale: 'ru',
+      providerMode: 'mock',
+    } satisfies IpcRequest<'setup:complete'>;
+
+    expect(ipcContracts['setup:complete'].input.parse(payload)).toEqual(payload);
+  });
+
+  it('rejects setup completion when the data directory was not confirmed', () => {
+    const result = ipcContracts['setup:complete'].input.safeParse({
+      dataDirectoryConfirmed: false,
+      locale: 'ru',
+      providerMode: 'skip',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('validates extended health capability status', () => {
+    expect(
+      ipcContracts['health:get'].output.parse({
+        overall: 'warning',
+        database: {
+          path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+          status: 'ok',
+        },
+        providers: {
+          configured: false,
+          count: 0,
+          enabledCount: 0,
+        },
+        models: {
+          chatConfigured: false,
+          chatCount: 0,
+        },
+        embeddings: {
+          configured: false,
+          count: 0,
+        },
+        vision: {
+          available: false,
+          count: 0,
+        },
+        backgroundJobs: {
+          active: 0,
+        },
+      }),
+    ).toMatchObject({
+      overall: 'warning',
+      providers: { configured: false },
+      models: { chatConfigured: false },
+    });
+  });
+
   it('validates project creation payloads', () => {
     const payload = {
       title: 'Local Chat',

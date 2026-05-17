@@ -33,7 +33,55 @@ export const memoryTypeSchema = z.enum([
   'session-state',
 ]);
 
+export const setupProviderModeSchema = z.enum(['skip', 'mock']);
 export const appSettingKeySchema = z.enum(['configured', 'locale', 'theme']);
+
+export const providerCapabilitySummarySchema = z
+  .object({
+    providers: z
+      .object({
+        configured: z.boolean(),
+        count: z.number().int().nonnegative(),
+        enabledCount: z.number().int().nonnegative(),
+      })
+      .strict(),
+    models: z
+      .object({
+        chatConfigured: z.boolean(),
+        chatCount: z.number().int().nonnegative(),
+      })
+      .strict(),
+    embeddings: z
+      .object({
+        configured: z.boolean(),
+        count: z.number().int().nonnegative(),
+      })
+      .strict(),
+    vision: z
+      .object({
+        available: z.boolean(),
+        count: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const setupStatusDtoSchema = providerCapabilitySummarySchema
+  .extend({
+    configured: z.boolean(),
+    locale: z.literal('ru'),
+    dataDirectory: z.string().trim().min(1),
+    databasePath: z.string().trim().min(1),
+  })
+  .strict();
+
+export const completeSetupInputSchema = z
+  .object({
+    locale: z.literal('ru'),
+    dataDirectoryConfirmed: z.literal(true),
+    providerMode: setupProviderModeSchema.default('skip'),
+  })
+  .strict();
 
 export const appSettingDtoSchema = z
   .object({
@@ -176,19 +224,13 @@ export const listProviderModelsInputSchema = z
   })
   .strict();
 
-export const healthStatusDtoSchema = z
-  .object({
+export const healthStatusDtoSchema = providerCapabilitySummarySchema
+  .extend({
     overall: healthToneSchema,
     database: z
       .object({
         status: healthToneSchema,
         path: z.string(),
-      })
-      .strict(),
-    providers: z
-      .object({
-        configured: z.boolean(),
-        count: z.number().int().nonnegative(),
       })
       .strict(),
     backgroundJobs: z
@@ -313,6 +355,14 @@ export const updateJobInputSchema = z
   .strict();
 
 export const ipcContracts = {
+  'setup:getStatus': {
+    input: emptyPayloadSchema,
+    output: setupStatusDtoSchema,
+  },
+  'setup:complete': {
+    input: completeSetupInputSchema,
+    output: setupStatusDtoSchema,
+  },
   'settings:get': {
     input: getAppSettingInputSchema,
     output: appSettingDtoSchema,
