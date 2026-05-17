@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { ElectronBridge } from '@shared/lib/electron-api';
+import { invokeDomain } from './invoke';
 
 const bridge: ElectronBridge = {
   ping: () => ipcRenderer.invoke('app:ping'),
@@ -9,6 +10,43 @@ const bridge: ElectronBridge = {
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
     close: () => ipcRenderer.invoke('window:close'),
     getState: () => ipcRenderer.invoke('window:get-state'),
+  },
+  appSettings: {
+    get: (input) => invokeDomain('settings:get', input),
+    set: (input) => invokeDomain('settings:set', input),
+  },
+  projects: {
+    list: () => invokeDomain('projects:list'),
+    get: (input) => invokeDomain('projects:get', input),
+    create: (input) => invokeDomain('projects:create', input),
+  },
+  sessions: {
+    list: (input) => invokeDomain('sessions:list', input),
+    get: (input) => invokeDomain('sessions:get', input),
+    create: (input) => invokeDomain('sessions:create', input),
+  },
+  messages: {
+    listRecent: (input) => invokeDomain('messages:listRecent', input),
+    append: (input) => invokeDomain('messages:append', input),
+  },
+  providers: {
+    list: () => invokeDomain('providers:list'),
+    listModels: (input) => invokeDomain('providers:listModels', input),
+  },
+  health: {
+    get: () => invokeDomain('health:get'),
+  },
+  files: {
+    listProjectFiles: (input) => invokeDomain('files:listProjectFiles', input),
+  },
+  memory: {
+    listActive: (input) => invokeDomain('memory:listActive', input),
+    createManual: (input) => invokeDomain('memory:createManual', input),
+  },
+  jobs: {
+    create: (input) => invokeDomain('jobs:create', input),
+    update: (input) => invokeDomain('jobs:update', input),
+    listActive: () => invokeDomain('jobs:listActive'),
   },
 };
 

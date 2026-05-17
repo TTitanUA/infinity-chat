@@ -9,6 +9,22 @@ const electronMock = vi.hoisted(() => {
         return Promise.resolve({ isMaximized: false });
       }
 
+      if (channel.startsWith('window:')) {
+        return Promise.resolve(undefined);
+      }
+
+      if (channel === 'app:ping') {
+        return Promise.resolve('pong');
+      }
+
+      if (channel === 'app:get-info') {
+        return Promise.resolve({
+          name: 'Infinity Chat',
+          platform: 'win32',
+          version: '0.1.0',
+        });
+      }
+
       return Promise.resolve(undefined);
     }),
   };
