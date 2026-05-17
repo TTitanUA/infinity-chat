@@ -121,7 +121,7 @@ Expected: all documents are readable as UTF-8 and confirm the Stage 0 scope: sca
 - Modify/Create: `package.json`
 - Create: `package-lock.json`
 
-- [ ] **Step 1: Initialize npm metadata**
+- [x] **Step 1: Initialize npm metadata**
 
 Run:
 
@@ -131,7 +131,7 @@ npm init -y
 
 Expected: `package.json` exists.
 
-- [ ] **Step 2: Configure stable package metadata and scripts**
+- [x] **Step 2: Configure stable package metadata and scripts**
 
 Run:
 
@@ -158,7 +158,7 @@ npm pkg set scripts.format:check="prettier . --check"
 
 Expected: `package.json` has the exact Stage 0 scripts required by the rough plan: `dev`, `build`, `test`, `lint`, `typecheck`.
 
-- [ ] **Step 3: Add npm install policy**
+- [x] **Step 3: Add npm install policy**
 
 Create `.npmrc`:
 
@@ -176,7 +176,7 @@ Create `.nvmrc`:
 
 Expected: future installs pin exact versions into `package.json` and `package-lock.json`.
 
-- [ ] **Step 4: Install runtime dependencies**
+- [x] **Step 4: Install runtime dependencies**
 
 Run:
 
@@ -186,7 +186,7 @@ npm install react react-dom
 
 Expected: `react` and `react-dom` are listed under `dependencies`, with exact versions due to `.npmrc`.
 
-- [ ] **Step 5: Install development dependencies**
+- [x] **Step 5: Install development dependencies**
 
 Run:
 
@@ -196,7 +196,7 @@ npm install -D electron electron-vite vite typescript @vitejs/plugin-react @type
 
 Expected: `devDependencies` and `package-lock.json` are updated. No dependency should be added for Tailwind CSS.
 
-- [ ] **Step 6: Verify package scripts**
+- [x] **Step 6: Verify package scripts**
 
 Run:
 
@@ -206,7 +206,7 @@ npm run
 
 Expected: output includes `dev`, `build`, `preview`, `test`, `test:watch`, `lint`, `typecheck`, `format`, `format:check`.
 
-- [ ] **Step 7: Commit package baseline**
+- [x] **Step 7: Commit package baseline**
 
 Run:
 
