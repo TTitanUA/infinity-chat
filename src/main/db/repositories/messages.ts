@@ -43,6 +43,8 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
       return db.transaction().execute(async (trx) => {
         const timestamp = nowIso();
 
+        // Stage 2 owns SQLite writes through one Electron main/backend connection.
+        // Multi-connection writers may still need a future SQLITE_BUSY retry policy.
         const message = await trx
           .insertInto('messages')
           .values({
