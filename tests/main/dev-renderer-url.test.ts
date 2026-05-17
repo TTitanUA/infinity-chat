@@ -62,6 +62,7 @@ const backendMock = vi.hoisted(() => {
           resolveDispose = resolve;
         }),
     ),
+    services: {},
   };
 
   return {
@@ -82,6 +83,15 @@ const backendMock = vi.hoisted(() => {
   };
 });
 
+const ipcRegistrationMock = vi.hoisted(() => {
+  const dispose = vi.fn();
+
+  return {
+    dispose,
+    registerIpcHandlers: vi.fn(() => dispose),
+  };
+});
+
 vi.mock('electron', () => {
   return {
     BrowserWindow: electronMock.BrowserWindow,
@@ -94,6 +104,12 @@ vi.mock('electron', () => {
 vi.mock('@main/backend', () => {
   return {
     createMainBackend: backendMock.createMainBackend,
+  };
+});
+
+vi.mock('@main/ipc/register-ipc-handlers', () => {
+  return {
+    registerIpcHandlers: ipcRegistrationMock.registerIpcHandlers,
   };
 });
 
@@ -172,6 +188,10 @@ describe('main process renderer loading', () => {
     expect(backendMock.createMainBackend.mock.invocationCallOrder[0]).toBeLessThan(
       electronMock.BrowserWindow.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
+    expect(ipcRegistrationMock.registerIpcHandlers).toHaveBeenCalledWith(
+      electronMock.ipcMain,
+      backendMock.backend.services,
+    );
   });
 
   it('prevents quit until backend disposal finishes and ignores the follow-up quit', async () => {
@@ -188,6 +208,7 @@ describe('main process renderer loading', () => {
     beforeQuit?.(event);
 
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(ipcRegistrationMock.dispose).toHaveBeenCalledTimes(1);
     expect(backendMock.backend.dispose).toHaveBeenCalledTimes(1);
     expect(electronMock.app.quit).not.toHaveBeenCalled();
 

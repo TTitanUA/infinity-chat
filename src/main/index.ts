@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createMainBackend } from '@main/backend';
+import { registerIpcHandlers } from '@main/ipc/register-ipc-handlers';
 import type { MainBackend } from '@main/backend';
 import type { AppInfo, WindowState } from '@shared/lib/electron-api';
 
@@ -13,6 +14,7 @@ const fullHdWindowSize = {
 } as const;
 const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
 let mainBackend: MainBackend | undefined;
+let disposeDomainIpcHandlers: (() => void) | undefined;
 let isDisposingBackendForQuit = false;
 let isQuittingAfterBackendDispose = false;
 
@@ -138,6 +140,7 @@ ipcMain.handle('window:get-state', (event): WindowState => {
 
 app.whenReady().then(async () => {
   mainBackend = await createMainBackend({ userDataPath: app.getPath('userData') });
+  disposeDomainIpcHandlers = registerIpcHandlers(ipcMain, mainBackend.services);
   createMainWindow();
 
   app.on('activate', () => {
@@ -171,6 +174,8 @@ app.on('before-quit', (event) => {
 
   const backendToDispose = mainBackend;
   mainBackend = undefined;
+  disposeDomainIpcHandlers?.();
+  disposeDomainIpcHandlers = undefined;
   isDisposingBackendForQuit = true;
 
   void backendToDispose
