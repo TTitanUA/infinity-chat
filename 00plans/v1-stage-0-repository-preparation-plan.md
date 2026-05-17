@@ -747,7 +747,7 @@ Expected: commit succeeds.
 - Create: `src/workers/.gitkeep`
 - Create: `migrations/.gitkeep`
 
-- [ ] **Step 1: Create renderer HTML entry**
+- [x] **Step 1: Create renderer HTML entry**
 
 Create `src/app/index.html`:
 
@@ -772,7 +772,7 @@ Create `src/app/index.html`:
 
 Expected: renderer has an HTML entry under `src/app` and a restrictive Stage 0 CSP suitable for local dev.
 
-- [ ] **Step 2: Add renderer typings**
+- [x] **Step 2: Add renderer typings**
 
 Create `src/app/vite-env.d.ts`:
 
@@ -792,7 +792,7 @@ export {};
 
 Expected: TypeScript knows about `window.infinity`.
 
-- [ ] **Step 3: Add first theme tokens**
+- [x] **Step 3: Add first theme tokens**
 
 Create `src/shared/theme/tokens.css`:
 
@@ -814,7 +814,7 @@ Create `src/shared/theme/tokens.css`:
 
 Expected: Stage 0 shell uses semantic tokens instead of direct component colors.
 
-- [ ] **Step 4: Add global renderer CSS**
+- [x] **Step 4: Add global renderer CSS**
 
 Create `src/app/index.css`:
 
@@ -850,7 +850,7 @@ select {
 
 Expected: renderer has stable global base styles.
 
-- [ ] **Step 5: Add CSS Module for the smoke shell**
+- [x] **Step 5: Add CSS Module for the smoke shell**
 
 Create `src/app/App.module.css`:
 
@@ -913,11 +913,12 @@ Create `src/app/App.module.css`:
 
 Expected: smoke UI is calm and text-first. Stage 1 will replace it with the real shell.
 
-- [ ] **Step 6: Add React component**
+- [x] **Step 6: Add React component**
 
 Create `src/app/App.tsx`:
 
 ```tsx
+import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import styles from './App.module.css';
 
@@ -977,7 +978,7 @@ export function App(): JSX.Element {
 
 Expected: UI proves that React rendered and preload IPC responds.
 
-- [ ] **Step 7: Add React entry**
+- [x] **Step 7: Add React entry**
 
 Create `src/app/main.tsx`:
 
@@ -1002,7 +1003,7 @@ ReactDOM.createRoot(rootElement).render(
 
 Expected: renderer mounts under `#root`.
 
-- [ ] **Step 8: Track required empty boundaries**
+- [x] **Step 8: Track required empty boundaries**
 
 Create empty marker files:
 
@@ -1016,7 +1017,7 @@ migrations/.gitkeep
 
 Expected: Stage 0 acceptance directory structure is visible in git.
 
-- [ ] **Step 9: Commit renderer and directory boundaries**
+- [x] **Step 9: Commit renderer and directory boundaries**
 
 Run after typecheck passes:
 
