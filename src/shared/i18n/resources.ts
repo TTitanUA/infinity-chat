@@ -44,6 +44,10 @@ export const resources = {
           roleplay: 'Roleplay',
           filter: 'Расширенные фильтры',
           emptyStatus: 'Требуется провайдер',
+          status: {
+            providerRequired: 'Требуется провайдер',
+            draft: 'Черновик',
+          },
         },
         newProject: {
           title: 'Новый проект',

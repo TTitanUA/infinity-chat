@@ -265,14 +265,14 @@ export function StatusDot({
 }
 
 export type StatusChipProps = HTMLAttributes<HTMLSpanElement> & {
-  readonly dotLabel?: string;
+  readonly dotLabel: string;
   readonly tone?: StatusDotTone;
 };
 
 export function StatusChip({
   children,
   className,
-  dotLabel = 'Статус',
+  dotLabel,
   tone = 'success',
   ...props
 }: StatusChipProps): ReactNode {

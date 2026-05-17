@@ -35,10 +35,14 @@ describe('Shared UI primitives', () => {
   });
 
   it('displays StatusChip children', () => {
-    render(<StatusChip tone="success">Active</StatusChip>);
+    render(
+      <StatusChip dotLabel="Active status" tone="success">
+        Active
+      </StatusChip>,
+    );
 
     expect(screen.getByText('Active')).toBeInTheDocument();
-    expect(screen.getByRole('status', { name: 'Статус' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Active status' })).toBeInTheDocument();
   });
 
   it('exports and renders the remaining primitives accessibly', () => {

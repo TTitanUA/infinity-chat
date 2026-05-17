@@ -11,7 +11,7 @@ const sampleProjects = [
     id: 'personal-assistant',
     mode: 'Chat',
     name: 'Personal Assistant',
-    status: 'Требуется провайдер',
+    statusTranslationKey: 'routes.projects.status.providerRequired',
     tags: ['local-first', 'memory'],
     updated: 'Сегодня',
   },
@@ -19,7 +19,7 @@ const sampleProjects = [
     id: 'worldbuilding-notes',
     mode: 'Story',
     name: 'Worldbuilding Notes',
-    status: 'Черновик',
+    statusTranslationKey: 'routes.projects.status.draft',
     tags: ['story', 'lore'],
     updated: 'Вчера',
   },
@@ -27,7 +27,7 @@ const sampleProjects = [
     id: 'roleplay-lab',
     mode: 'Roleplay',
     name: 'Roleplay Lab',
-    status: 'Черновик',
+    statusTranslationKey: 'routes.projects.status.draft',
     tags: ['npc', 'dialogue'],
     updated: 'Пн',
   },
@@ -70,20 +70,26 @@ export function ProjectsScreen(): JSX.Element {
         </Button>
       </div>
       <div className={styles.list}>
-        {sampleProjects.map((project) => (
-          <Link className={styles.projectRow} key={project.id} to={projectPath(project.id)}>
-            <strong>{project.name}</strong>
-            <span className={styles.meta}>
-              {project.tags.map((tag) => (
-                <Badge key={tag}>{tag}</Badge>
-              ))}
-            </span>
-            <span className={styles.muted}>{project.mode}</span>
-            <span className={styles.muted}>{project.updated}</span>
-            <StatusChip tone="warning">{project.status}</StatusChip>
-            <span className={styles.open}>{t('common.open')}</span>
-          </Link>
-        ))}
+        {sampleProjects.map((project) => {
+          const statusLabel = t(project.statusTranslationKey);
+
+          return (
+            <Link className={styles.projectRow} key={project.id} to={projectPath(project.id)}>
+              <strong>{project.name}</strong>
+              <span className={styles.meta}>
+                {project.tags.map((tag) => (
+                  <Badge key={tag}>{tag}</Badge>
+                ))}
+              </span>
+              <span className={styles.muted}>{project.mode}</span>
+              <span className={styles.muted}>{project.updated}</span>
+              <StatusChip dotLabel={statusLabel} tone="warning">
+                {statusLabel}
+              </StatusChip>
+              <span className={styles.open}>{t('common.open')}</span>
+            </Link>
+          );
+        })}
       </div>
     </section>
   );

@@ -81,7 +81,9 @@ export function SettingsScreen(): JSX.Element {
               <strong>{t('routes.settings.localData')}</strong>
               <span>{t('routes.settings.localDataDescription')}</span>
             </div>
-            <StatusChip tone="success">{t('routes.settings.active')}</StatusChip>
+            <StatusChip dotLabel={t('routes.settings.active')} tone="success">
+              {t('routes.settings.active')}
+            </StatusChip>
           </div>
         </div>
         <footer className={styles.footer}>

@@ -13,7 +13,9 @@ export function HealthScreen(): JSX.Element {
         <Activity size={32} aria-hidden="true" />
         <h1 id="health-title">{t('routes.health.title')}</h1>
         <p>{t('routes.health.description')}</p>
-        <StatusChip tone="success">{t('titleBar.healthy')}</StatusChip>
+        <StatusChip dotLabel={t('titleBar.healthy')} tone="success">
+          {t('titleBar.healthy')}
+        </StatusChip>
       </section>
     </div>
   );
