@@ -384,6 +384,94 @@ describe('database repositories', () => {
     }
   });
 
+  it('validates memory scope fields when creating rows', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Scope Validation Project',
+        type: 'chat',
+        tags: [],
+      });
+
+      await expect(
+        repos.memory.createMemoryItem({
+          scopeType: 'project',
+          type: 'note',
+          content: 'Missing project.',
+        }),
+      ).rejects.toThrow(/projectId/i);
+      await expect(
+        repos.memory.createMemoryItem({
+          scopeType: 'session',
+          projectId: project.id,
+          type: 'note',
+          content: 'Missing session.',
+        }),
+      ).rejects.toThrow(/sessionId/i);
+      await expect(
+        repos.memory.createMemoryCandidate({
+          scopeType: 'file',
+          type: 'fact',
+          content: 'Missing file.',
+        }),
+      ).rejects.toThrow(/sourceFileId/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('isolates active file memory by source file', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'File Memory Project',
+        type: 'chat',
+        tags: [],
+      });
+      const fileA = await repos.files.registerFile({
+        projectId: project.id,
+        originalName: 'file-a.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\file-a.txt',
+        sha256: 'file-a',
+        sizeBytes: 1,
+      });
+      const fileB = await repos.files.registerFile({
+        projectId: project.id,
+        originalName: 'file-b.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\file-b.txt',
+        sha256: 'file-b',
+        sizeBytes: 1,
+      });
+      const fileMemory = await repos.memory.createMemoryItem({
+        scopeType: 'file',
+        sourceFileId: fileA.id,
+        type: 'fact',
+        content: 'File A memory',
+      });
+      await repos.memory.createMemoryItem({
+        scopeType: 'file',
+        sourceFileId: fileB.id,
+        type: 'fact',
+        content: 'File B memory',
+      });
+
+      const activeMemory = await repos.memory.listActiveMemory({
+        scopeType: 'file',
+        sourceFileId: fileA.id,
+      });
+
+      expect(activeMemory).toHaveLength(1);
+      expect(activeMemory[0]?.id).toBe(fileMemory.id);
+      expect(activeMemory[0]?.source_file_id).toBe(fileA.id);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('updates memory candidate status', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

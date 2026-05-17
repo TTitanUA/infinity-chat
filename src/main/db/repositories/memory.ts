@@ -48,6 +48,7 @@ export type ListActiveMemoryInput = {
   readonly scopeType: MemoryItemRow['scope_type'];
   readonly projectId?: string;
   readonly sessionId?: string;
+  readonly sourceFileId?: string;
 };
 
 export type MemoryRepository = {
@@ -61,9 +62,42 @@ export type MemoryRepository = {
   listActiveMemory(input: ListActiveMemoryInput): Promise<MemoryItemRow[]>;
 };
 
+type MemoryScopeInput = {
+  readonly scopeType?: MemoryItemRow['scope_type'];
+  readonly projectId?: string | null;
+  readonly sessionId?: string | null;
+  readonly sourceFileId?: string | null;
+};
+
+function validateMemoryScope(input: MemoryScopeInput): void {
+  if (!input.scopeType) {
+    throw new Error('Memory scopeType is required.');
+  }
+
+  if (input.scopeType === 'project' && !input.projectId) {
+    throw new Error('Project memory scope requires projectId.');
+  }
+
+  if (input.scopeType === 'session') {
+    if (!input.projectId) {
+      throw new Error('Session memory scope requires projectId.');
+    }
+
+    if (!input.sessionId) {
+      throw new Error('Session memory scope requires sessionId.');
+    }
+  }
+
+  if (input.scopeType === 'file' && !input.sourceFileId) {
+    throw new Error('File memory scope requires sourceFileId.');
+  }
+}
+
 export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepository {
   return {
     async createMemoryItem(input) {
+      validateMemoryScope(input);
+
       const timestamp = nowIso();
 
       return db
@@ -107,6 +141,8 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
     },
 
     async createMemoryCandidate(input) {
+      validateMemoryScope(input);
+
       const timestamp = nowIso();
 
       return db
@@ -144,17 +180,7 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
     },
 
     async listActiveMemory(input) {
-      if (!input.scopeType) {
-        throw new Error('Memory scopeType is required.');
-      }
-
-      if (input.scopeType === 'project' && !input.projectId) {
-        throw new Error('Project memory scope requires projectId.');
-      }
-
-      if (input.scopeType === 'session' && !input.sessionId) {
-        throw new Error('Session memory scope requires sessionId.');
-      }
+      validateMemoryScope(input);
 
       let query = db
         .selectFrom('memory_items')
@@ -168,6 +194,10 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
 
       if (input.sessionId !== undefined) {
         query = query.where('session_id', '=', input.sessionId);
+      }
+
+      if (input.sourceFileId !== undefined) {
+        query = query.where('source_file_id', '=', input.sourceFileId);
       }
 
       return query
