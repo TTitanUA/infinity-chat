@@ -1049,7 +1049,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['node_modules/', 'out/', 'dist/', 'coverage/'],
+    ignores: ['node_modules/', 'out/', 'dist/', 'coverage/', '.vite/', '.turbo/', '.cache/'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
