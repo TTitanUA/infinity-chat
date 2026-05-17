@@ -226,7 +226,7 @@ Expected: commit succeeds.
 - Create: `.prettierrc.json`
 - Create: `.prettierignore`
 
-- [ ] **Step 1: Add editor defaults**
+- [x] **Step 1: Add editor defaults**
 
 Create `.editorconfig`:
 
@@ -247,7 +247,7 @@ trim_trailing_whitespace = false
 
 Expected: text files default to UTF-8, LF, two spaces.
 
-- [ ] **Step 2: Add git line-ending rules**
+- [x] **Step 2: Add git line-ending rules**
 
 Create `.gitattributes`:
 
@@ -266,7 +266,7 @@ Create `.gitattributes`:
 
 Expected: source files normalize to LF and Windows script files keep CRLF.
 
-- [ ] **Step 3: Add ignore rules**
+- [x] **Step 3: Add ignore rules**
 
 Create `.gitignore`:
 
@@ -291,7 +291,7 @@ pnpm-debug.log*
 
 Expected: generated outputs and local environment files are ignored.
 
-- [ ] **Step 4: Add Prettier config**
+- [x] **Step 4: Add Prettier config**
 
 Create `.prettierrc.json`:
 
@@ -318,7 +318,7 @@ package-lock.json
 
 Expected: formatter is deterministic and does not rewrite binary UI references.
 
-- [ ] **Step 5: Run format check**
+- [x] **Step 5: Run format check**
 
 Run:
 
@@ -328,7 +328,7 @@ npm run format:check
 
 Expected: the command may report unformatted new files at this point. Run `npm run format` once before the final Stage 0 verification.
 
-- [ ] **Step 6: Commit repository rules**
+- [x] **Step 6: Commit repository rules**
 
 Run:
 

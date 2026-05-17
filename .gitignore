@@ -1,0 +1,16 @@
+node_modules/
+out/
+dist/
+coverage/
+.vite/
+.turbo/
+.cache/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.local
+*.log
+.env
+.env.*
+!.env.example
