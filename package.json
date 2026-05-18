@@ -38,6 +38,7 @@
   "dependencies": {
     "@tanstack/react-query": "5.100.11",
     "@tanstack/react-router": "1.170.4",
+    "@tanstack/react-virtual": "3.13.24",
     "better-sqlite3": "12.10.0",
     "i18next": "26.2.0",
     "kysely": "0.29.2",
