@@ -186,6 +186,7 @@
   border: 1px solid currentColor;
   border-radius: var(--radius-sm);
   font-weight: 560;
+  line-height: 1;
 }
 
 .badge {

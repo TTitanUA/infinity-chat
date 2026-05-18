@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +8,15 @@ import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 import primitiveStyles from '@shared/ui/primitives.module.css';
 import { createAppRouter } from '@app/routing/router';
+
+const projectsScreenCss = readFileSync(
+  resolve(process.cwd(), 'src/features/projects/ProjectsScreen.module.css'),
+  'utf8',
+);
+const primitivesCss = readFileSync(
+  resolve(process.cwd(), 'src/shared/ui/primitives.module.css'),
+  'utf8',
+);
 
 beforeAll(() => {
   Object.defineProperty(window, 'scrollTo', {
@@ -296,5 +307,12 @@ describe('ProjectsScreen', () => {
     expect(within(metadata).getByText('продуктивность')).toHaveAttribute('title', 'продуктивность');
     expect(within(metadata).getByText('ru')).toHaveAttribute('title', 'ru');
     expect(within(metadata).getByText('Готов')).toHaveAttribute('title', 'Готов');
+  });
+
+  it('keeps project metadata chips vertically centered', () => {
+    expect(primitivesCss).toMatch(/\.badge,\s*\n\.statusChip\s*{[^}]*line-height:\s*1;/s);
+    expect(projectsScreenCss).toMatch(
+      /\.metadataBadge\s*{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;/s,
+    );
   });
 });

@@ -139,7 +139,8 @@
 }
 
 .metadataBadge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
   max-width: 160px;
   overflow: hidden;
