@@ -103,7 +103,7 @@ async function validateChatModelSelection(
 
   if (!providerId) {
     if (chatModelId || embeddingModelId) {
-      throw new RangeError('Select a provider before selecting models');
+      throw new RangeError('Сначала выберите провайдера.');
     }
 
     return { providerId, chatModelId, embeddingModelId };
@@ -113,15 +113,19 @@ async function validateChatModelSelection(
     (candidate) => candidate.id === providerId,
   );
   if (!provider || provider.enabled !== 1) {
-    throw new RangeError('Selected provider is not available');
+    throw new RangeError('Выбранный провайдер недоступен.');
   }
 
   const providerModels = await repositories.providers.listModels(providerId);
 
+  if (!chatModelId) {
+    throw new RangeError('Выберите модель чата.');
+  }
+
   if (chatModelId) {
     const chatModel = providerModels.find((model) => model.id === chatModelId);
     if (!chatModel || chatModel.model_type !== 'chat') {
-      throw new RangeError('Selected chat model is not available for this provider');
+      throw new RangeError('Выбранная модель чата недоступна для этого провайдера.');
     }
   }
 
@@ -131,7 +135,7 @@ async function validateChatModelSelection(
       !embeddingModel ||
       (embeddingModel.model_type !== 'embedding' && embeddingModel.supports_embeddings !== 1)
     ) {
-      throw new RangeError('Selected embedding model does not support embeddings');
+      throw new RangeError('Выбранная embedding-модель не поддерживает embeddings.');
     }
   }
 

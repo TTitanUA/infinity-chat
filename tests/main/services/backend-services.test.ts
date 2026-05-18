@@ -202,7 +202,35 @@ describe('backend services', () => {
           providerId: provider.id,
           chatModelId: embeddingModel.id,
         }),
-      ).rejects.toThrow(RangeError);
+      ).rejects.toThrow(
+        new RangeError('Выбранная модель чата недоступна для этого провайдера.'),
+      );
+      await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects a provider selection without a chat model selection', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Mock Provider',
+      });
+      await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'mock-chat',
+        providerId: provider.id,
+      });
+
+      await expect(
+        fixture.backend.services.projects.createChat({
+          title: 'Provider without chat model',
+          providerId: provider.id,
+        }),
+      ).rejects.toThrow(new RangeError('Выберите модель чата.'));
       await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
     } finally {
       await fixture.cleanup();
@@ -233,7 +261,37 @@ describe('backend services', () => {
           providerId: selectedProvider.id,
           chatModelId: otherProviderChatModel.id,
         }),
-      ).rejects.toThrow(RangeError);
+      ).rejects.toThrow(
+        new RangeError('Выбранная модель чата недоступна для этого провайдера.'),
+      );
+      await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects a model selection for an unavailable provider', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Disabled Provider',
+        enabled: 0,
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'mock-chat',
+        providerId: provider.id,
+      });
+
+      await expect(
+        fixture.backend.services.projects.createChat({
+          title: 'Disabled provider',
+          providerId: provider.id,
+          chatModelId: chatModel.id,
+        }),
+      ).rejects.toThrow(new RangeError('Выбранный провайдер недоступен.'));
       await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
     } finally {
       await fixture.cleanup();
@@ -258,9 +316,12 @@ describe('backend services', () => {
         fixture.backend.services.projects.createChat({
           title: 'Wrong embedding model capability',
           providerId: provider.id,
+          chatModelId: chatOnlyModel.id,
           embeddingModelId: chatOnlyModel.id,
         }),
-      ).rejects.toThrow(RangeError);
+      ).rejects.toThrow(
+        new RangeError('Выбранная embedding-модель не поддерживает embeddings.'),
+      );
       await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
     } finally {
       await fixture.cleanup();
@@ -287,7 +348,7 @@ describe('backend services', () => {
           providerId: null,
           chatModelId: chatModel.id,
         }),
-      ).rejects.toThrow(RangeError);
+      ).rejects.toThrow(new RangeError('Сначала выберите провайдера.'));
       await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
     } finally {
       await fixture.cleanup();
