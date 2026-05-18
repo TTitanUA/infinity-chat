@@ -139,6 +139,57 @@ describe('chat-message-model', () => {
     expect(completed.completedStreamingMessageId).toBe('message-2');
   });
 
+  it('mergeChatStreamEvent reports failed stream events without changing messages', () => {
+    const messages = [
+      message({ id: 'message-1', role: 'user', content: 'Привет' }),
+      message({
+        id: 'message-2',
+        role: 'assistant',
+        status: 'streaming',
+        content: 'Частичный ответ',
+        orderIndex: 1,
+      }),
+    ];
+
+    const failed = mergeChatStreamEvent(
+      messages,
+      {
+        type: 'failed',
+        runId: 'run-1',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-2',
+        error: {
+          code: 'internal',
+          message: 'Не удалось получить ответ.',
+        },
+      },
+      { projectId: 'project-1', sessionId: 'session-1' },
+    );
+
+    expect(failed.messages).toBe(messages);
+    expect(failed.failedStreamingMessageId).toBe('message-2');
+
+    const failedWithoutMessage = mergeChatStreamEvent(
+      messages,
+      {
+        type: 'failed',
+        runId: 'run-1',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: null,
+        error: {
+          code: 'internal',
+          message: 'Не удалось получить ответ.',
+        },
+      },
+      { projectId: 'project-1', sessionId: 'session-1' },
+    );
+
+    expect(failedWithoutMessage.messages).toBe(messages);
+    expect(failedWithoutMessage.failedStreamingMessageId).toBeNull();
+  });
+
   it('formatMessageTime formats timestamps for Europe/Kiev', () => {
     expect(formatMessageTime('2026-05-18T07:21:00.000Z')).toBe('10:21');
     expect(formatMessageTime('not-a-date')).toBe('');
