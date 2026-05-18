@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
+import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import { createChatRuntimeService } from '@main/services/chat-runtime-service';
 
 async function createBackendFixture() {
   const userDataPath = join(tmpdir(), `infinity-chat-runtime-${crypto.randomUUID()}`);
@@ -42,6 +44,66 @@ async function createMockChatProject(
 }
 
 describe('chat runtime service', () => {
+  it('sends system prompt and recent messages to the provider adapter', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Контекст получен' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Первый вопрос',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Первый ответ',
+      });
+
+      const runtime = createChatRuntimeService(fixture.backend.repositories, fakeRegistry);
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Новый вопрос',
+        },
+        vi.fn(),
+      );
+
+      expect(capturedMessages[0]).toEqual([
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Infinity Chat'),
+        }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Память проекта'),
+        }),
+        { role: 'user', content: 'Первый вопрос' },
+        { role: 'assistant', content: 'Первый ответ' },
+        { role: 'user', content: 'Новый вопрос' },
+      ]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('streams through mock provider and persists user and assistant messages', async () => {
     const fixture = await createBackendFixture();
 

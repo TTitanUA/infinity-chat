@@ -1,9 +1,9 @@
+import { assembleChatContextV0 } from '@main/chat';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError, providerErrorToUserFacing } from '@main/providers/provider-errors';
-import type { ProviderChatMessage } from '@main/providers/types';
 import {
   ipcContracts,
   type ChatStreamEvent,
@@ -85,7 +85,12 @@ export function createChatRuntimeService(
 
       try {
         const adapter = adapterRegistry.get(provider.kind);
-        const messages: ProviderChatMessage[] = [{ role: 'user', content: parsed.content }];
+        const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
+        const messages = assembleChatContextV0({
+          project,
+          session,
+          recentMessages,
+        });
 
         for await (const event of adapter.streamChat({
           providerId: provider.id,
