@@ -5,11 +5,25 @@ import { Circle, Maximize2, Minimize2, PanelTop, Settings, X } from 'lucide-reac
 import { useTranslation } from 'react-i18next';
 import { routePaths } from '@app/routing/routePaths';
 import { IconButton, StatusDot } from '@shared/ui';
+import type { StatusDotTone } from '@shared/ui';
 import styles from './TitleBar.module.css';
+
+type HealthDotState = {
+  readonly labelKey:
+    | 'titleBar.healthy'
+    | 'titleBar.needsProvider'
+    | 'titleBar.healthWarning'
+    | 'titleBar.healthError';
+  readonly tone: StatusDotTone;
+};
 
 export function TitleBar(): JSX.Element {
   const { t } = useTranslation();
   const [isMaximized, setIsMaximized] = useState(false);
+  const [healthDot, setHealthDot] = useState<HealthDotState>({
+    labelKey: 'titleBar.healthy',
+    tone: 'success',
+  });
 
   useEffect(() => {
     let isMounted = true;
@@ -26,6 +40,47 @@ export function TitleBar(): JSX.Element {
           setIsMaximized(false);
         }
       });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadHealthStatus(): Promise<void> {
+      try {
+        const health = await window.infinity?.health.get();
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (!health || health.database.status === 'error') {
+          setHealthDot({ labelKey: 'titleBar.healthError', tone: 'danger' });
+          return;
+        }
+
+        if (!health.providers.configured) {
+          setHealthDot({ labelKey: 'titleBar.needsProvider', tone: 'warning' });
+          return;
+        }
+
+        if (health.overall === 'warning') {
+          setHealthDot({ labelKey: 'titleBar.healthWarning', tone: 'warning' });
+          return;
+        }
+
+        setHealthDot({ labelKey: 'titleBar.healthy', tone: 'success' });
+      } catch {
+        if (isMounted) {
+          setHealthDot({ labelKey: 'titleBar.healthError', tone: 'danger' });
+        }
+      }
+    }
+
+    void loadHealthStatus();
 
     return () => {
       isMounted = false;
@@ -86,7 +141,7 @@ export function TitleBar(): JSX.Element {
           <Circle size={8} aria-hidden="true" />
           <span>{t('titleBar.projectLabel')}</span>
         </Link>
-        <StatusDot label={t('titleBar.healthy')} tone="success" />
+        <StatusDot label={t(healthDot.labelKey)} tone={healthDot.tone} />
       </div>
       <div className={styles.centerCluster}>
         <kbd>{t('titleBar.commandPalette')}</kbd>

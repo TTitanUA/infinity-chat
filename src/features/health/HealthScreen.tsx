@@ -15,7 +15,11 @@ type HealthState =
     }
   | { readonly status: 'error'; readonly error: UserFacingError };
 
-export function HealthScreen(): JSX.Element {
+export type HealthScreenProps = {
+  readonly onReady?: () => void | (() => void);
+};
+
+export function HealthScreen({ onReady }: HealthScreenProps): JSX.Element {
   const { t } = useTranslation();
   const [state, setState] = useState<HealthState>({ status: 'loading' });
 
@@ -46,6 +50,16 @@ export function HealthScreen(): JSX.Element {
     };
   }, []);
 
+  useEffect(() => {
+    if (state.status !== 'ready' || !onReady) {
+      return undefined;
+    }
+
+    const cleanup = onReady();
+
+    return typeof cleanup === 'function' ? cleanup : undefined;
+  }, [onReady, state.status]);
+
   return (
     <div className={styles.screen}>
       <section className={styles.content} aria-labelledby="health-title">
@@ -63,6 +77,9 @@ export function HealthScreen(): JSX.Element {
           </StatusChip>
         ) : null}
         {state.status === 'ready' ? <HealthDetails healthState={state} /> : null}
+        {state.status === 'ready' ? (
+          <p className={styles.continueHint}>{t('routes.health.continueSoon')}</p>
+        ) : null}
       </section>
     </div>
   );
@@ -77,6 +94,9 @@ function HealthDetails({ healthState }: HealthDetailsProps): JSX.Element {
   const { health, jobs } = healthState;
   const databaseHealthy = health.database.status === 'ok';
   const providersReady = health.providers.configured;
+  const modelReady = health.models.chatConfigured;
+  const embeddingsReady = health.embeddings.configured;
+  const visionReady = health.vision.available;
 
   return (
     <>
@@ -101,6 +121,30 @@ function HealthDetails({ healthState }: HealthDetailsProps): JSX.Element {
         >
           {providersReady ? t('routes.health.providerReady') : t('routes.health.providerMissing')}
         </StatusChip>
+        <StatusChip
+          dotLabel={modelReady ? t('routes.health.modelReady') : t('routes.health.modelMissing')}
+          tone={modelReady ? 'success' : 'warning'}
+        >
+          {modelReady ? t('routes.health.modelReady') : t('routes.health.modelMissing')}
+        </StatusChip>
+        <StatusChip
+          dotLabel={
+            embeddingsReady
+              ? t('routes.health.embeddingsReady')
+              : t('routes.health.embeddingsMissing')
+          }
+          tone={embeddingsReady ? 'success' : 'warning'}
+        >
+          {embeddingsReady
+            ? t('routes.health.embeddingsReady')
+            : t('routes.health.embeddingsMissing')}
+        </StatusChip>
+        <StatusChip
+          dotLabel={visionReady ? t('routes.health.visionReady') : t('routes.health.visionMissing')}
+          tone={visionReady ? 'success' : 'warning'}
+        >
+          {visionReady ? t('routes.health.visionReady') : t('routes.health.visionMissing')}
+        </StatusChip>
       </div>
       <div className={styles.jobList} aria-label={t('routes.health.activeJobs')}>
         {jobs.length === 0 ? (
@@ -111,7 +155,9 @@ function HealthDetails({ healthState }: HealthDetailsProps): JSX.Element {
           jobs.map((job) => (
             <div className={styles.jobRow} key={job.id}>
               <strong>{job.userStatus}</strong>
-              <span>{t('routes.health.progressLabel', { value: Math.round(job.progress * 100) })}</span>
+              <span>
+                {t('routes.health.progressLabel', { value: Math.round(job.progress * 100) })}
+              </span>
             </div>
           ))
         )}

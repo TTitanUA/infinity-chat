@@ -31,7 +31,7 @@ const setupRoute = createRoute({
 const healthRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/health',
-  component: HealthScreen,
+  component: HealthRouteScreen,
 });
 
 const projectsRoute = createRoute({
@@ -82,6 +82,22 @@ function SetupRouteScreen(): JSX.Element {
   }
 
   return <SetupScreen onCompleted={handleCompleted} />;
+}
+
+function HealthRouteScreen(): JSX.Element {
+  const navigate = useNavigate();
+
+  function handleReady(): () => void {
+    const timerId = window.setTimeout(() => {
+      void navigate({ to: routePaths.projects });
+    }, 900);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }
+
+  return <HealthScreen onReady={handleReady} />;
 }
 
 function ProjectRouteScreen(): JSX.Element {

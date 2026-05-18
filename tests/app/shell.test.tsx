@@ -116,6 +116,7 @@ describe('TitleBar', () => {
     expect(await screen.findByText('Infinity Chat')).toBeInTheDocument();
     expect(screen.getByText('Ctrl+K')).toBeInTheDocument();
     expect(screen.getByLabelText('Открыть настройки')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Требуется настройка провайдера')).toBeInTheDocument();
     expect(screen.getByLabelText('Свернуть')).toBeInTheDocument();
     expect(screen.getByLabelText('Развернуть')).toBeInTheDocument();
     expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();

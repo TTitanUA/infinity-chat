@@ -19,6 +19,19 @@ describe('HealthScreen backend integration', () => {
             providers: {
               configured: false,
               count: 0,
+              enabledCount: 0,
+            },
+            models: {
+              chatConfigured: false,
+              chatCount: 0,
+            },
+            embeddings: {
+              configured: false,
+              count: 0,
+            },
+            vision: {
+              available: false,
+              count: 0,
             },
             backgroundJobs: {
               active: 1,
@@ -62,8 +75,21 @@ describe('HealthScreen backend integration', () => {
 
     expect(await screen.findByText('База данных активна')).toBeInTheDocument();
     expect(screen.getByText('Провайдер не настроен')).toBeInTheDocument();
+    expect(screen.getByText('Модель чата не выбрана')).toBeInTheDocument();
+    expect(screen.getByText('Embeddings не настроены')).toBeInTheDocument();
+    expect(screen.getByText('Vision недоступен')).toBeInTheDocument();
     expect(screen.getByText('Фоновая проверка')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
+  });
+
+  it('calls onReady after backend health loads', async () => {
+    const onReady = vi.fn();
+
+    render(<HealthScreen onReady={onReady} />);
+
+    await waitFor(() => {
+      expect(onReady).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('renders user-facing API errors quietly', async () => {
