@@ -40,6 +40,10 @@ describe('preload domain API bridge', () => {
       providerMode: 'skip',
     });
     await bridge.projects.list();
+    await bridge.projects.createChat({
+      title: 'Личный ассистент',
+      tags: ['работа'],
+    });
     await bridge.jobs.listActive();
 
     expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'setup:getStatus', undefined);
@@ -49,7 +53,11 @@ describe('preload domain API bridge', () => {
       providerMode: 'skip',
     });
     expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'projects:list', undefined);
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'jobs:listActive', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'projects:createChat', {
+      title: 'Личный ассистент',
+      tags: ['работа'],
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'jobs:listActive', undefined);
   });
 
   it('unwraps user-facing errors as InfinityApiError', async () => {

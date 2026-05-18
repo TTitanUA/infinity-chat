@@ -134,6 +134,26 @@ export const createProjectInputSchema = z
   })
   .strict();
 
+export const chatProjectSettingsSchema = z
+  .object({
+    memoryEnabled: z.boolean().default(true),
+    filesEnabled: z.boolean().default(true),
+  })
+  .strict();
+
+export const createChatProjectInputSchema = z
+  .object({
+    title: nonEmptyTextSchema,
+    language: z.literal('ru').default('ru'),
+    nsfw: z.boolean().default(false),
+    tags: z.array(z.string().trim().min(1)).default([]),
+    providerId: entityIdSchema.nullable().optional(),
+    chatModelId: entityIdSchema.nullable().optional(),
+    embeddingModelId: entityIdSchema.nullable().optional(),
+    settings: chatProjectSettingsSchema.default({ filesEnabled: true, memoryEnabled: true }),
+  })
+  .strict();
+
 export const sessionDtoSchema = z
   .object({
     id: entityIdSchema,
@@ -144,6 +164,13 @@ export const sessionDtoSchema = z
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
     lastMessageAt: nullableIsoTimestampSchema,
+  })
+  .strict();
+
+export const createChatProjectResultSchema = z
+  .object({
+    project: projectDtoSchema,
+    defaultSession: sessionDtoSchema,
   })
   .strict();
 
@@ -382,6 +409,10 @@ export const ipcContracts = {
   'projects:create': {
     input: createProjectInputSchema,
     output: projectDtoSchema,
+  },
+  'projects:createChat': {
+    input: createChatProjectInputSchema,
+    output: createChatProjectResultSchema,
   },
   'sessions:list': {
     input: z.object({ projectId: entityIdSchema }).strict(),

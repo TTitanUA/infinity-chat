@@ -23,6 +23,7 @@ const bridge: ElectronBridge = {
     list: () => invokeDomain('projects:list'),
     get: (input) => invokeDomain('projects:get', input),
     create: (input) => invokeDomain('projects:create', input),
+    createChat: (input) => invokeDomain('projects:createChat', input),
   },
   sessions: {
     list: (input) => invokeDomain('sessions:list', input),

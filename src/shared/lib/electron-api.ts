@@ -35,6 +35,9 @@ export type ProjectsBridge = {
   readonly create: (
     input: IpcRequest<'projects:create'>,
   ) => Promise<IpcResponse<'projects:create'>>;
+  readonly createChat: (
+    input: IpcRequest<'projects:createChat'>,
+  ) => Promise<IpcResponse<'projects:createChat'>>;
 };
 
 export type SessionsBridge = {

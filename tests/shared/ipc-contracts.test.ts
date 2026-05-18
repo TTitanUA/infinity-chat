@@ -11,6 +11,7 @@ describe('shared IPC contracts', () => {
   it('knows the Stage 3 domain channels', () => {
     expect(isIpcChannel('health:get')).toBe(true);
     expect(isIpcChannel('jobs:create')).toBe(true);
+    expect(isIpcChannel('projects:createChat')).toBe(true);
     expect(isIpcChannel('ipc:unknown')).toBe(false);
   });
 
@@ -88,6 +89,75 @@ describe('shared IPC contracts', () => {
       tags: ['local-first'],
       title: 'Local Chat',
       type: 'chat',
+    });
+  });
+
+  it('defaults chat project creation payloads', () => {
+    const payload = {
+      title: 'Личный ассистент',
+      tags: ['работа'],
+      settings: {},
+    } satisfies IpcRequest<'projects:createChat'>;
+
+    expect(ipcContracts['projects:createChat'].input.parse(payload)).toEqual({
+      language: 'ru',
+      nsfw: false,
+      settings: {
+        filesEnabled: true,
+        memoryEnabled: true,
+      },
+      tags: ['работа'],
+      title: 'Личный ассистент',
+    });
+  });
+
+  it('rejects empty chat project titles', () => {
+    const result = ipcContracts['projects:createChat'].input.safeParse({
+      title: '',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('validates chat project creation results', () => {
+    const timestamp = '2026-05-18T10:00:00.000Z';
+
+    expect(
+      ipcContracts['projects:createChat'].output.parse({
+        project: {
+          id: 'project-1',
+          type: 'chat',
+          title: 'Личный ассистент',
+          language: 'ru',
+          nsfw: false,
+          tags: ['работа'],
+          providerId: null,
+          chatModelId: null,
+          embeddingModelId: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          lastOpenedAt: null,
+        },
+        defaultSession: {
+          id: 'session-1',
+          projectId: 'project-1',
+          title: 'Новый чат',
+          status: 'active',
+          settings: {},
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          lastMessageAt: null,
+        },
+      }),
+    ).toMatchObject({
+      project: {
+        id: 'project-1',
+        type: 'chat',
+      },
+      defaultSession: {
+        id: 'session-1',
+        projectId: 'project-1',
+      },
     });
   });
 

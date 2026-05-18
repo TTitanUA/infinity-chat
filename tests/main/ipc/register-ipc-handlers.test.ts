@@ -3,6 +3,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { registerIpcHandlers } from '@main/ipc/register-ipc-handlers';
 import type { BackendServices } from '@main/services';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
+
+type CreateChatMock = ReturnType<
+  typeof vi.fn<
+    (input: IpcRequest<'projects:createChat'>) => Promise<IpcResponse<'projects:createChat'>>
+  >
+>;
+type ServicesMock = Omit<BackendServices, 'projects'> & {
+  projects: BackendServices['projects'] & {
+    createChat: CreateChatMock;
+  };
+};
 
 function createIpcMainMock() {
   const handlers = new Map<string, (event: unknown, payload: unknown) => Promise<unknown>>();
@@ -30,6 +42,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('setup:getStatus', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('setup:complete', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('health:get', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('jobs:create', expect.any(Function));
 
     dispose();
@@ -37,6 +50,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('setup:getStatus');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('setup:complete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('health:get');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('jobs:create');
   });
 
@@ -87,6 +101,46 @@ describe('registerIpcHandlers', () => {
     expect(services.setup.complete).not.toHaveBeenCalled();
   });
 
+  it('validates chat project creation before calling the projects service', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const handler = mock.handlers.get('projects:createChat');
+    const envelope = await handler?.({}, { title: '' });
+
+    expect(envelope).toEqual({
+      ok: false,
+      error: expect.objectContaining({
+        code: 'validation',
+        fieldErrors: expect.arrayContaining([expect.objectContaining({ path: 'title' })]),
+      }),
+    });
+    expect(services.projects.createChat).not.toHaveBeenCalled();
+  });
+
+  it('returns created chat project data in an ok envelope', async () => {
+    const mock = createIpcMainMock();
+    registerIpcHandlers(mock.ipcMain, createServicesMock());
+
+    const handler = mock.handlers.get('projects:createChat');
+    const envelope = await handler?.({}, { title: 'Личный ассистент' });
+
+    expect(envelope).toEqual({
+      ok: true,
+      data: {
+        project: expect.objectContaining({
+          id: 'project-1',
+          type: 'chat',
+        }),
+        defaultSession: expect.objectContaining({
+          id: 'session-1',
+          projectId: 'project-1',
+        }),
+      },
+    });
+  });
+
   it('returns service data in an ok envelope', async () => {
     const mock = createIpcMainMock();
     registerIpcHandlers(mock.ipcMain, createServicesMock());
@@ -103,7 +157,7 @@ describe('registerIpcHandlers', () => {
   });
 });
 
-function createServicesMock(): BackendServices {
+function createServicesMock(): ServicesMock {
   return {
     appSettings: {
       get: vi.fn(),
@@ -138,6 +192,32 @@ function createServicesMock(): BackendServices {
     },
     projects: {
       create: vi.fn(),
+      createChat: vi.fn().mockResolvedValue({
+        project: {
+          id: 'project-1',
+          type: 'chat',
+          title: 'Личный ассистент',
+          language: 'ru',
+          nsfw: false,
+          tags: ['работа'],
+          providerId: null,
+          chatModelId: null,
+          embeddingModelId: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+          lastOpenedAt: null,
+        },
+        defaultSession: {
+          id: 'session-1',
+          projectId: 'project-1',
+          title: 'Новый чат',
+          status: 'active',
+          settings: {},
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+          lastMessageAt: null,
+        },
+      }),
       get: vi.fn(),
       list: vi.fn(),
     },
