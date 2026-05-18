@@ -139,4 +139,42 @@ describe('StartupGate', () => {
       expect(router.state.location.pathname).toBe('/projects');
     });
   });
+
+  it('redirects unconfigured direct settings route to setup', async () => {
+    mockInfinity(false);
+    const router = renderRoute('/settings');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Первичная настройка' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/setup');
+    });
+  });
+
+  it('redirects configured direct setup route to health', async () => {
+    mockInfinity(true);
+    const router = renderRoute('/setup');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Состояние приложения' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/health');
+    });
+  });
+
+  it('keeps configured in-app navigation stable without checking flicker', async () => {
+    mockInfinity(true);
+    const router = renderRoute('/projects');
+
+    expect(await screen.findByRole('heading', { name: 'Проекты' })).toBeInTheDocument();
+    expect(window.infinity.setup.getStatus).toHaveBeenCalledTimes(1);
+
+    await router.navigate({ to: '/settings' });
+
+    expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
+    expect(screen.queryByText('Проверяем первый запуск...')).toBeNull();
+    expect(window.infinity.setup.getStatus).toHaveBeenCalledTimes(1);
+  });
 });

@@ -10,19 +10,42 @@ type StartupGateProps = {
   readonly children: ReactNode;
 };
 
-type StartupGateState = 'checking' | 'ready' | 'error';
+type StartupGateState =
+  | { readonly status: 'checking' }
+  | { readonly status: 'ready'; readonly configured: boolean }
+  | { readonly status: 'error' };
 
 export function StartupGate({ children }: StartupGateProps): JSX.Element {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { t } = useTranslation();
-  const [state, setState] = useState<StartupGateState>('checking');
+  const [state, setState] = useState<StartupGateState>({ status: 'checking' });
 
   useEffect(() => {
     let isMounted = true;
 
     async function checkStartup(): Promise<void> {
-      setState('checking');
+      if (state.status === 'error') {
+        return;
+      }
+
+      if (
+        state.status === 'ready' &&
+        state.configured &&
+        pathname !== routePaths.home &&
+        pathname !== routePaths.setup
+      ) {
+        return;
+      }
+
+      if (state.status === 'ready' && !state.configured && pathname === routePaths.setup) {
+        return;
+      }
+
+      if (state.status === 'ready' && !state.configured && pathname !== routePaths.setup) {
+        setState({ status: 'checking' });
+        return;
+      }
 
       try {
         const setupStatus = await window.infinity.setup.getStatus();
@@ -44,10 +67,10 @@ export function StartupGate({ children }: StartupGateProps): JSX.Element {
           return;
         }
 
-        setState('ready');
+        setState({ status: 'ready', configured: setupStatus.configured });
       } catch {
         if (isMounted) {
-          setState('error');
+          setState({ status: 'error' });
         }
       }
     }
@@ -57,9 +80,9 @@ export function StartupGate({ children }: StartupGateProps): JSX.Element {
     return () => {
       isMounted = false;
     };
-  }, [navigate, pathname]);
+  }, [navigate, pathname, state]);
 
-  if (state === 'checking') {
+  if (state.status === 'checking') {
     return (
       <div className={styles.state}>
         <StatusChip dotLabel={t('startup.checking')} tone="info">
@@ -69,7 +92,7 @@ export function StartupGate({ children }: StartupGateProps): JSX.Element {
     );
   }
 
-  if (state === 'error') {
+  if (state.status === 'error') {
     return (
       <div className={styles.state}>
         <StatusChip dotLabel={t('startup.error')} tone="warning">
