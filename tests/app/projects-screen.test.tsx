@@ -1,7 +1,9 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
+import type { IpcResponse } from '@shared/ipc';
+import type { ElectronBridge } from '@shared/lib/electron-api';
 import { createAppRouter } from '@app/routing/router';
 
 beforeAll(() => {
@@ -11,6 +13,86 @@ beforeAll(() => {
   });
 });
 
+function setupStatus(): IpcResponse<'setup:getStatus'> {
+  return {
+    configured: true,
+    dataDirectory: 'F:\\mock-user-data\\data',
+    databasePath: 'F:\\mock-user-data\\data\\infinity.sqlite',
+    embeddings: {
+      configured: false,
+      count: 0,
+    },
+    locale: 'ru',
+    models: {
+      chatConfigured: false,
+      chatCount: 0,
+    },
+    providers: {
+      configured: false,
+      count: 0,
+      enabledCount: 0,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
+
+function healthStatus(): IpcResponse<'health:get'> {
+  return {
+    backgroundJobs: {
+      active: 0,
+    },
+    database: {
+      path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+      status: 'ok',
+    },
+    embeddings: {
+      configured: false,
+      count: 0,
+    },
+    models: {
+      chatConfigured: false,
+      chatCount: 0,
+    },
+    overall: 'warning',
+    providers: {
+      configured: false,
+      count: 0,
+      enabledCount: 0,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
+
+function mockInfinity(): void {
+  Object.defineProperty(window, 'infinity', {
+    configurable: true,
+    value: {
+      setup: {
+        complete: vi.fn().mockResolvedValue(setupStatus()),
+        getStatus: vi.fn().mockResolvedValue(setupStatus()),
+      },
+      health: {
+        get: vi.fn().mockResolvedValue(healthStatus()),
+      },
+      jobs: {
+        listActive: vi.fn().mockResolvedValue([]),
+      },
+      windowControls: {
+        close: vi.fn().mockResolvedValue(undefined),
+        getState: vi.fn().mockResolvedValue({ isMaximized: false }),
+        minimize: vi.fn().mockResolvedValue(undefined),
+        toggleMaximize: vi.fn().mockResolvedValue({ isMaximized: false }),
+      },
+    } satisfies Partial<ElectronBridge>,
+  });
+}
+
 function renderProjectsRoute(): void {
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects'] }));
 
@@ -18,6 +100,11 @@ function renderProjectsRoute(): void {
 }
 
 describe('ProjectsScreen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockInfinity();
+  });
+
   it('renders new project as an icon-only link with a tooltip', async () => {
     renderProjectsRoute();
 
