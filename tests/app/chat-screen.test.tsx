@@ -396,18 +396,39 @@ describe('ChatScreen', () => {
       chatScreenCss.match(/\.composerForm\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
 
     expect(screenRule).toMatch(/(?:^|\n)\s*height:\s*100%;/);
+    expect(screenRule).toMatch(/(?:^|\n)\s*width:\s*100%;/);
     expect(screenRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
     expect(screenRule).toMatch(/(?:^|\n)\s*overflow:\s*hidden;/);
+    expect(screenRule).toMatch(/(?:^|\n)\s*padding:\s*0;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*display:\s*flex;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*flex-direction:\s*column;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*align-items:\s*center;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*width:\s*100%;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*overflow-y:\s*auto;/);
+    expect(messageListRule).toMatch(/(?:^|\n)\s*padding:\s*78px 24px 30px;/);
     expect(messageStackRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
     expect(messageStackRule).toMatch(/(?:^|\n)\s*width:\s*min\(var\(--chat-column-width\),\s*100%\);/);
     expect(messageStackRule).toMatch(/(?:^|\n)\s*margin-top:\s*auto;/);
     expect(composerFormRule).toMatch(/(?:^|\n)\s*align-self:\s*end;/);
+  });
+
+  it('uses a subtle transparent scrollbar for the chat history viewport', () => {
+    const messageListRule =
+      chatScreenCss.match(/\.messageList\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const scrollbarThumbRule =
+      chatScreenCss.match(/\.messageList::-webkit-scrollbar-thumb\s*{(?<body>[^}]*)}/s)
+        ?.groups?.body ?? '';
+
+    expect(messageListRule).toMatch(/(?:^|\n)\s*scrollbar-width:\s*thin;/);
+    expect(messageListRule).toMatch(/(?:^|\n)\s*scrollbar-color:[^;]*transparent;/);
+    expect(chatScreenCss).toMatch(/\.messageList::-webkit-scrollbar\s*{[^}]*width:\s*12px;/s);
+    expect(chatScreenCss).toMatch(
+      /\.messageList::-webkit-scrollbar-track\s*{[^}]*background:\s*transparent;/s,
+    );
+    expect(scrollbarThumbRule).toMatch(/(?:^|\n)\s*background-color:\s*color-mix\(/);
+    expect(scrollbarThumbRule).toMatch(/transparent\);/);
+    expect(scrollbarThumbRule).toMatch(/(?:^|\n)\s*background-clip:\s*content-box;/);
   });
 
   it('renders focusable message rows with copy and assistant feedback actions', async () => {
