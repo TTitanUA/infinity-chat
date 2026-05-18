@@ -87,8 +87,8 @@ export function NewProjectScreen(): JSX.Element {
     };
   }, []);
 
-  useEffect(() => {
-    if (currentStep !== 'provider' || providerLoadState.status !== 'idle') {
+  function loadProvidersIfNeeded(): void {
+    if (providerLoadState.status !== 'idle') {
       return;
     }
 
@@ -106,12 +106,19 @@ export function NewProjectScreen(): JSX.Element {
           setProviderLoadState({ status: 'error' });
         }
       });
-  }, [currentStep, providerLoadState.status]);
+  }
 
   function moveToStep(stepIndex: number): void {
+    const targetStep = wizardSteps[stepIndex] ?? 'confirm';
+
     setCreateError(null);
     setProviderStepError(null);
-    setCurrentStep(wizardSteps[stepIndex] ?? 'confirm');
+
+    if (targetStep === 'provider') {
+      loadProvidersIfNeeded();
+    }
+
+    setCurrentStep(targetStep);
   }
 
   function goBack(): void {
