@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcResponse } from '@shared/ipc';
@@ -176,5 +176,39 @@ describe('StartupGate', () => {
     expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
     expect(screen.queryByText('Проверяем первый запуск...')).toBeNull();
     expect(window.infinity.setup.getStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks known-unconfigured navigation away from setup before redirecting', async () => {
+    mockInfinity(false);
+    const router = renderRoute('/setup');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Первичная настройка' }),
+    ).toBeInTheDocument();
+    vi.mocked(window.infinity.setup.getStatus).mockReturnValue(new Promise(() => undefined));
+
+    await act(async () => {
+      await router.navigate({ to: '/settings' });
+    });
+
+    expect(screen.queryByRole('heading', { name: 'Настройки' })).not.toBeInTheDocument();
+    expect(screen.getByText('Проверяем первый запуск...')).toBeInTheDocument();
+  });
+
+  it('blocks known-configured setup route before redirecting', async () => {
+    mockInfinity(true);
+    const router = renderRoute('/projects');
+
+    expect(await screen.findByRole('heading', { name: 'Проекты' })).toBeInTheDocument();
+    vi.mocked(window.infinity.setup.getStatus).mockReturnValue(new Promise(() => undefined));
+
+    await act(async () => {
+      await router.navigate({ to: '/setup' });
+    });
+
+    expect(
+      screen.queryByRole('heading', { name: 'Первичная настройка' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Проверяем первый запуск...')).toBeInTheDocument();
   });
 });

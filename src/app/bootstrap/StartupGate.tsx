@@ -82,14 +82,16 @@ export function StartupGate({ children }: StartupGateProps): JSX.Element {
     };
   }, [navigate, pathname, state]);
 
+  if (
+    state.status === 'ready' &&
+    ((!state.configured && pathname !== routePaths.setup) ||
+      (state.configured && (pathname === routePaths.home || pathname === routePaths.setup)))
+  ) {
+    return renderChecking(t('startup.checking'));
+  }
+
   if (state.status === 'checking') {
-    return (
-      <div className={styles.state}>
-        <StatusChip dotLabel={t('startup.checking')} tone="info">
-          {t('startup.checking')}
-        </StatusChip>
-      </div>
-    );
+    return renderChecking(t('startup.checking'));
   }
 
   if (state.status === 'error') {
@@ -103,4 +105,14 @@ export function StartupGate({ children }: StartupGateProps): JSX.Element {
   }
 
   return <>{children}</>;
+}
+
+function renderChecking(label: string): JSX.Element {
+  return (
+    <div className={styles.state}>
+      <StatusChip dotLabel={label} tone="info">
+        {label}
+      </StatusChip>
+    </div>
+  );
 }
