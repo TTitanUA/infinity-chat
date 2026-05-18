@@ -70,6 +70,42 @@ describe('backend services', () => {
           limit: 10,
         }),
       ).resolves.toHaveLength(1);
+      await expect(
+        fixture.backend.services.messages.listPage({
+          sessionId: session.id,
+          limit: 10,
+        }),
+      ).resolves.toMatchObject({
+        messages: [expect.objectContaining({ id: message.id })],
+        pageInfo: {
+          oldestOrderIndex: 0,
+          newestOrderIndex: 0,
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        },
+      });
+      await expect(
+        fixture.backend.services.messages.search({
+          query: 'Привет',
+          projectId: project.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          message: expect.objectContaining({ id: message.id }),
+          contextAfter: [],
+          contextBefore: [],
+        }),
+      ]);
+      await expect(
+        fixture.backend.services.messages.getAround({
+          messageId: message.id,
+        }),
+      ).resolves.toMatchObject({
+        pageInfo: {
+          targetMessageId: message.id,
+        },
+      });
     } finally {
       await fixture.cleanup();
     }

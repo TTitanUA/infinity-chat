@@ -352,6 +352,71 @@ export const listRecentMessagesInputSchema = z
   })
   .strict();
 
+export const listMessagesPageInputSchema = z
+  .object({
+    sessionId: entityIdSchema,
+    beforeOrderIndex: z.number().int().nonnegative().optional(),
+    limit: z.number().int().min(1).max(100).default(50),
+  })
+  .strict();
+
+export const getMessagesAroundInputSchema = z
+  .object({
+    messageId: entityIdSchema,
+    beforeLimit: z.number().int().min(0).max(80).default(40),
+    afterLimit: z.number().int().min(0).max(80).default(20),
+  })
+  .strict();
+
+export const searchMessagesInputSchema = z
+  .object({
+    query: z.string().trim().min(2).max(200),
+    projectId: entityIdSchema.optional(),
+    sessionId: entityIdSchema.optional(),
+    role: messageRoleSchema.optional(),
+    limit: z.number().int().min(1).max(50).default(20),
+    contextLimit: z.number().int().min(0).max(5).default(2),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.projectId || input.sessionId) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Search requires projectId or sessionId.',
+      path: ['projectId'],
+    });
+  });
+
+export const messagePageInfoDtoSchema = z
+  .object({
+    oldestOrderIndex: z.number().int().nonnegative().nullable(),
+    newestOrderIndex: z.number().int().nonnegative().nullable(),
+    hasMoreBefore: z.boolean(),
+    hasMoreAfter: z.boolean(),
+    targetMessageId: entityIdSchema.nullable().optional(),
+  })
+  .strict();
+
+export const messagePageDtoSchema = z
+  .object({
+    messages: z.array(messageDtoSchema),
+    pageInfo: messagePageInfoDtoSchema,
+  })
+  .strict();
+
+export const messageSearchResultDtoSchema = z
+  .object({
+    message: messageDtoSchema,
+    rank: z.number(),
+    snippet: z.string(),
+    contextBefore: z.array(messageDtoSchema),
+    contextAfter: z.array(messageDtoSchema),
+  })
+  .strict();
+
 export const sendChatMessageInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -586,6 +651,18 @@ export const ipcContracts = {
   'messages:listRecent': {
     input: listRecentMessagesInputSchema,
     output: z.array(messageDtoSchema),
+  },
+  'messages:listPage': {
+    input: listMessagesPageInputSchema,
+    output: messagePageDtoSchema,
+  },
+  'messages:getAround': {
+    input: getMessagesAroundInputSchema,
+    output: messagePageDtoSchema,
+  },
+  'messages:search': {
+    input: searchMessagesInputSchema,
+    output: z.array(messageSearchResultDtoSchema),
   },
   'messages:append': {
     input: appendMessageInputSchema,

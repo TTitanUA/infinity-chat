@@ -370,6 +370,36 @@ describe('shared IPC contracts', () => {
     ).toMatchObject({ runId: 'run-1' });
   });
 
+  it('validates paged message and search contracts', () => {
+    expect(
+      ipcContracts['messages:listPage'].input.parse({
+        sessionId: 'session-1',
+        limit: 25,
+      }),
+    ).toEqual({
+      sessionId: 'session-1',
+      limit: 25,
+    });
+
+    expect(() =>
+      ipcContracts['messages:search'].input.parse({
+        query: 'луна',
+      }),
+    ).toThrow(/projectId|sessionId/i);
+
+    expect(
+      ipcContracts['messages:search'].input.parse({
+        query: 'луна',
+        projectId: 'project-1',
+        role: 'assistant',
+      }),
+    ).toMatchObject({
+      query: 'луна',
+      projectId: 'project-1',
+      role: 'assistant',
+    });
+  });
+
   it('rejects invalid job progress before it reaches services', () => {
     const result = ipcContracts['jobs:update'].input.safeParse({
       id: 'job-1',

@@ -52,6 +52,15 @@ export type MessagesBridge = {
   readonly listRecent: (
     input: IpcRequest<'messages:listRecent'>,
   ) => Promise<IpcResponse<'messages:listRecent'>>;
+  readonly listPage: (
+    input: IpcRequest<'messages:listPage'>,
+  ) => Promise<IpcResponse<'messages:listPage'>>;
+  readonly getAround: (
+    input: IpcRequest<'messages:getAround'>,
+  ) => Promise<IpcResponse<'messages:getAround'>>;
+  readonly search: (
+    input: IpcRequest<'messages:search'>,
+  ) => Promise<IpcResponse<'messages:search'>>;
   readonly append: (
     input: IpcRequest<'messages:append'>,
   ) => Promise<IpcResponse<'messages:append'>>;

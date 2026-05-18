@@ -6,6 +6,11 @@ export type MessagesService = {
   listRecent(
     input: IpcRequest<'messages:listRecent'>,
   ): Promise<IpcResponse<'messages:listRecent'>>;
+  listPage(input: IpcRequest<'messages:listPage'>): Promise<IpcResponse<'messages:listPage'>>;
+  getAround(
+    input: IpcRequest<'messages:getAround'>,
+  ): Promise<IpcResponse<'messages:getAround'>>;
+  search(input: IpcRequest<'messages:search'>): Promise<IpcResponse<'messages:search'>>;
   append(input: IpcRequest<'messages:append'>): Promise<IpcResponse<'messages:append'>>;
 };
 
@@ -17,6 +22,50 @@ export function createMessagesService(repositories: Repositories): MessagesServi
       return (await repositories.messages.listRecentMessages(parsed.sessionId, parsed.limit)).map(
         mapMessage,
       );
+    },
+
+    async listPage(input) {
+      const parsed = ipcContracts['messages:listPage'].input.parse(input);
+      const page = await repositories.messages.listMessagePage({
+        sessionId: parsed.sessionId,
+        ...(parsed.beforeOrderIndex !== undefined
+          ? { beforeOrderIndex: parsed.beforeOrderIndex }
+          : {}),
+        limit: parsed.limit,
+      });
+
+      return mapMessagePage(page);
+    },
+
+    async getAround(input) {
+      const parsed = ipcContracts['messages:getAround'].input.parse(input);
+      const page = await repositories.messages.getMessagesAround({
+        messageId: parsed.messageId,
+        beforeLimit: parsed.beforeLimit,
+        afterLimit: parsed.afterLimit,
+      });
+
+      return mapMessagePage(page);
+    },
+
+    async search(input) {
+      const parsed = ipcContracts['messages:search'].input.parse(input);
+      const results = await repositories.messages.searchMessages({
+        query: parsed.query,
+        ...(parsed.projectId !== undefined ? { projectId: parsed.projectId } : {}),
+        ...(parsed.sessionId !== undefined ? { sessionId: parsed.sessionId } : {}),
+        ...(parsed.role !== undefined ? { role: parsed.role } : {}),
+        limit: parsed.limit,
+        contextLimit: parsed.contextLimit,
+      });
+
+      return results.map((result) => ({
+        message: mapMessage(result.message),
+        rank: result.rank,
+        snippet: result.snippet,
+        contextBefore: result.contextBefore.map(mapMessage),
+        contextAfter: result.contextAfter.map(mapMessage),
+      }));
     },
 
     async append(input) {
@@ -34,5 +83,14 @@ export function createMessagesService(repositories: Repositories): MessagesServi
         }),
       );
     },
+  };
+}
+
+type MessagePage = Awaited<ReturnType<Repositories['messages']['listMessagePage']>>;
+
+function mapMessagePage(page: MessagePage): IpcResponse<'messages:listPage'> {
+  return {
+    messages: page.messages.map(mapMessage),
+    pageInfo: page.pageInfo,
   };
 }

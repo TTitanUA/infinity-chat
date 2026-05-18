@@ -50,6 +50,13 @@ describe('preload domain API bridge', () => {
       title: 'Личный ассистент',
       tags: ['работа'],
     });
+    await bridge.messages.listPage({ sessionId: 'session-1', limit: 25 });
+    await bridge.messages.getAround({ messageId: 'message-1' });
+    await bridge.messages.search({
+      query: 'луна',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
     await bridge.jobs.listActive();
 
     expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'setup:getStatus', undefined);
@@ -63,7 +70,19 @@ describe('preload domain API bridge', () => {
       title: 'Личный ассистент',
       tags: ['работа'],
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'jobs:listActive', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'messages:listPage', {
+      sessionId: 'session-1',
+      limit: 25,
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(6, 'messages:getAround', {
+      messageId: 'message-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(7, 'messages:search', {
+      query: 'луна',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'jobs:listActive', undefined);
   });
 
   it('maps Stage 6 provider and chat runtime methods to fixed IPC channels', async () => {

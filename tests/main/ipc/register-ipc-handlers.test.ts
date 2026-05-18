@@ -88,6 +88,9 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('providers:syncModels', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('chatRuntime:sendMessage', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:listPage', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('jobs:create', expect.any(Function));
 
     dispose();
@@ -100,6 +103,9 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:syncModels');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:search');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('jobs:create');
   });
 
@@ -279,7 +285,62 @@ describe('registerIpcHandlers', () => {
       }),
     });
   });
+
+  it('routes message paging and search through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const listPage = await mock.handlers
+      .get('messages:listPage')
+      ?.({}, { sessionId: 'session-1', limit: 25 });
+    const search = await mock.handlers.get('messages:search')?.(
+      {},
+      {
+        query: 'луна',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      },
+    );
+    const around = await mock.handlers
+      .get('messages:getAround')
+      ?.({}, { messageId: 'message-1' });
+
+    expect(listPage).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        messages: [expect.objectContaining({ id: 'message-1' })],
+      }),
+    });
+    expect(search).toEqual({
+      ok: true,
+      data: [expect.objectContaining({ message: expect.objectContaining({ id: 'message-1' }) })],
+    });
+    expect(around).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        pageInfo: expect.objectContaining({ targetMessageId: 'message-1' }),
+      }),
+    });
+    expect(services.messages.listPage).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 'session-1', limit: 25 }),
+    );
+  });
 });
+
+const messageDto = {
+  id: 'message-1',
+  projectId: 'project-1',
+  sessionId: 'session-1',
+  orderIndex: 0,
+  role: 'user',
+  status: 'complete',
+  content: 'Привет',
+  metadata: {},
+  tokenCount: null,
+  createdAt: '2026-05-18T10:00:00.000Z',
+  updatedAt: '2026-05-18T10:00:00.000Z',
+} satisfies IpcResponse<'messages:listRecent'>[number];
 
 function createServicesMock(): ServicesMock {
   return {
@@ -344,6 +405,34 @@ function createServicesMock(): ServicesMock {
     messages: {
       append: vi.fn(),
       listRecent: vi.fn(),
+      listPage: vi.fn().mockResolvedValue({
+        messages: [messageDto],
+        pageInfo: {
+          oldestOrderIndex: 0,
+          newestOrderIndex: 0,
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        },
+      }),
+      getAround: vi.fn().mockResolvedValue({
+        messages: [messageDto],
+        pageInfo: {
+          oldestOrderIndex: 0,
+          newestOrderIndex: 0,
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+          targetMessageId: 'message-1',
+        },
+      }),
+      search: vi.fn().mockResolvedValue([
+        {
+          message: messageDto,
+          rank: -1,
+          snippet: 'Привет',
+          contextBefore: [],
+          contextAfter: [],
+        },
+      ]),
     },
     projects: {
       create: vi.fn(),

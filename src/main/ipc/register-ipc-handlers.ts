@@ -68,6 +68,22 @@ function createHandlers(services: BackendServices): Record<IpcChannel, DomainHan
           ipcContracts['messages:listRecent'].input.parse(payload),
         ),
       ),
+    'messages:listPage': async (payload) =>
+      ok(
+        await services.messages.listPage(
+          ipcContracts['messages:listPage'].input.parse(payload),
+        ),
+      ),
+    'messages:getAround': async (payload) =>
+      ok(
+        await services.messages.getAround(
+          ipcContracts['messages:getAround'].input.parse(payload),
+        ),
+      ),
+    'messages:search': async (payload) =>
+      ok(
+        await services.messages.search(ipcContracts['messages:search'].input.parse(payload)),
+      ),
     'messages:append': async (payload) =>
       ok(await services.messages.append(ipcContracts['messages:append'].input.parse(payload))),
     'chatRuntime:sendMessage': async (payload, event) => {

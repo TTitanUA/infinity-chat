@@ -33,6 +33,9 @@ const bridge: ElectronBridge = {
   },
   messages: {
     listRecent: (input) => invokeDomain('messages:listRecent', input),
+    listPage: (input) => invokeDomain('messages:listPage', input),
+    getAround: (input) => invokeDomain('messages:getAround', input),
+    search: (input) => invokeDomain('messages:search', input),
     append: (input) => invokeDomain('messages:append', input),
   },
   chatRuntime: {

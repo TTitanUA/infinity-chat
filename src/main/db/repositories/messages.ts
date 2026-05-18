@@ -321,7 +321,13 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         return buildMessagePage([], false, input.beforeOrderIndex !== undefined);
       }
 
-      const oldestOrderIndex = messages[0].order_index;
+      const firstMessage = messages[0];
+
+      if (!firstMessage) {
+        return buildMessagePage([], false, input.beforeOrderIndex !== undefined);
+      }
+
+      const oldestOrderIndex = firstMessage.order_index;
       const newestOrderIndex = messages.at(-1)?.order_index ?? oldestOrderIndex;
 
       return buildMessagePage(
