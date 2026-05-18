@@ -30,8 +30,8 @@
 
 .primary {
   border-color: var(--color-accent);
-  background: linear-gradient(180deg, var(--color-accent-strong), var(--color-accent));
-  color: var(--color-on-accent);
+  background: var(--color-accent-muted);
+  color: var(--color-text);
 }
 
 .secondary {
@@ -56,8 +56,8 @@
 
 .primary:hover:not(:disabled) {
   border-color: var(--color-accent-strong);
-  background: var(--color-accent-strong);
-  color: var(--color-on-accent);
+  background: color-mix(in srgb, var(--color-accent-muted) 78%, var(--color-surface-raised));
+  color: var(--color-text);
 }
 
 .button:disabled,

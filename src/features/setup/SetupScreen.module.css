@@ -1,15 +1,16 @@
 .screen {
   display: grid;
+  align-items: start;
+  justify-items: center;
   min-height: 100%;
-  place-items: center;
-  padding: 32px;
+  padding: clamp(7rem, 15svh, 19rem) 32px 32px;
 }
 
 .content {
   display: grid;
   justify-items: center;
   width: min(620px, 100%);
-  gap: 20px;
+  gap: clamp(14px, 1.8svh, 20px);
   text-align: center;
 }
 
@@ -64,6 +65,12 @@
   color: var(--color-text-muted);
   font-size: 13px;
   font-weight: 560;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
 }
 
 .stepper svg {
@@ -74,6 +81,16 @@
   border-color: var(--color-accent);
   background: var(--color-accent-muted);
   color: var(--color-text);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 18%, transparent);
+  transform: translateY(-1px);
+}
+
+.stepFrame {
+  display: grid;
+  align-items: start;
+  width: 100%;
+  min-height: clamp(9rem, 17svh, 13rem);
+  overflow: hidden;
 }
 
 .stepBody {
@@ -81,10 +98,21 @@
   justify-items: center;
   width: 100%;
   gap: 14px;
+  animation-duration: 240ms;
+  animation-fill-mode: both;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .stepBody h2 {
   font-size: 21px;
+}
+
+.stepForward {
+  animation-name: slideStepForward;
+}
+
+.stepBackward {
+  animation-name: slideStepBackward;
 }
 
 .valueRow {
@@ -150,11 +178,15 @@
 
 @media (max-width: 560px) {
   .screen {
-    padding: 24px 16px;
+    padding: clamp(3.25rem, 11svh, 6rem) 16px 24px;
   }
 
   .header h1 {
     font-size: 26px;
+  }
+
+  .stepFrame {
+    min-height: clamp(11rem, 26svh, 17rem);
   }
 
   .actions {
@@ -164,5 +196,41 @@
 
   .actions button {
     width: 100%;
+  }
+}
+
+@keyframes slideStepForward {
+  from {
+    opacity: 0;
+    transform: translateX(22px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes slideStepBackward {
+  from {
+    opacity: 0;
+    transform: translateX(-22px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stepper li,
+  .stepBody {
+    animation: none;
+    transition: none;
+  }
+
+  .stepper .stepActive {
+    transform: none;
   }
 }

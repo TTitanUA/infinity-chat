@@ -12,6 +12,7 @@ type SetupScreenProps = {
 
 type SetupStep = 'welcome' | 'locale' | 'data' | 'provider' | 'confirm';
 type ProviderMode = NonNullable<IpcRequest<'setup:complete'>['providerMode']>;
+type StepDirection = 'forward' | 'backward';
 
 type LoadState =
   | { readonly status: 'loading' }
@@ -32,6 +33,7 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   const { t } = useTranslation();
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   const [currentStep, setCurrentStep] = useState<SetupStep>('welcome');
+  const [stepDirection, setStepDirection] = useState<StepDirection>('forward');
   const [providerMode, setProviderMode] = useState<ProviderMode>('skip');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -74,14 +76,18 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
     };
   }, []);
 
-  function goNext(): void {
+  function moveToStep(nextStepIndex: number): void {
     setSubmitError(null);
-    setCurrentStep(steps[Math.min(currentStepIndex + 1, steps.length - 1)] ?? 'confirm');
+    setStepDirection(nextStepIndex > currentStepIndex ? 'forward' : 'backward');
+    setCurrentStep(steps[nextStepIndex] ?? 'confirm');
+  }
+
+  function goNext(): void {
+    moveToStep(Math.min(currentStepIndex + 1, steps.length - 1));
   }
 
   function goBack(): void {
-    setSubmitError(null);
-    setCurrentStep(steps[Math.max(currentStepIndex - 1, 0)] ?? 'welcome');
+    moveToStep(Math.max(currentStepIndex - 1, 0));
   }
 
   function handleProviderSelect(value: string): void {
@@ -146,7 +152,16 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
         {loadState.status === 'ready' ? (
           <>
             <Stepper currentStep={currentStep} />
-            <div className={styles.stepBody}>{renderStepContent()}</div>
+            <div className={styles.stepFrame}>
+              <div
+                className={`${styles.stepBody} ${
+                  stepDirection === 'backward' ? styles.stepBackward : styles.stepForward
+                }`}
+                key={currentStep}
+              >
+                {renderStepContent()}
+              </div>
+            </div>
             {submitError ? (
               <StatusChip dotLabel={submitError} tone="warning">
                 {submitError}
