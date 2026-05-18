@@ -17,9 +17,6 @@ export async function getProviderCapabilitySummary(
     )
   ).flat();
   const chatCount = models.filter((model) => model.model_type === 'chat').length;
-  const embeddingCount = models.filter(
-    (model) => model.model_type === 'embedding' || model.supports_embeddings === 1,
-  ).length;
   const visionCount = models.filter(
     (model) => model.model_type === 'vision' || model.supports_vision === 1,
   ).length;
@@ -34,9 +31,10 @@ export async function getProviderCapabilitySummary(
       chatConfigured: chatCount > 0,
       chatCount,
     },
+    // Provider embedding models are metadata only; readiness belongs to the internal runtime.
     embeddings: {
-      configured: embeddingCount > 0,
-      count: embeddingCount,
+      configured: false,
+      count: 0,
     },
     vision: {
       available: visionCount > 0,

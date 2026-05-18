@@ -294,6 +294,18 @@ LanceDB используется как embedded vector store для:
 - embeddings summary;
 - embeddings memory items.
 
+LanceDB отвечает только за хранение и поиск векторов. Генерация embeddings в v1 не должна зависеть от выбранного AI-провайдера чата.
+
+Базовое решение для embeddings:
+
+- embedding runtime является внутренним локальным компонентом приложения;
+- тяжелая генерация векторов выносится за пределы Electron main event loop в worker / utilityProcess / sidecar boundary;
+- базовый UI создания проекта не предлагает выбирать provider embedding model;
+- внешний AI-провайдер не используется для embeddings в Basic flow, чтобы файлы, память и сообщения не уходили наружу неявно;
+- provider-level `embedding` capability можно хранить как metadata адаптера и использовать позже в Advanced/Expert режиме только после отдельного явного предупреждения.
+
+Кандидаты на локальные embedding-модели фиксируются на уровне memory/RAG runtime, а не на уровне chat provider: например Qwen3-Embedding-0.6B или BGE-M3. Конкретный способ поставки модели (bundled binary, downloaded asset, local sidecar, ONNX/llama.cpp backend) должен быть выбран на этапе реализации memory/RAG pipeline.
+
 Причины выбора:
 
 - подходит для embedded/local-first сценария;
@@ -480,7 +492,7 @@ Adapter должен изолировать:
 - streaming;
 - chat completions/responses различия;
 - vision capabilities;
-- embedding capabilities;
+- embedding capabilities как metadata провайдера, не как обязательный источник embeddings для памяти/RAG;
 - ошибки провайдера;
 - предупреждения о внешнем провайдере.
 

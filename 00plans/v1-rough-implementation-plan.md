@@ -236,7 +236,7 @@ Zustand нужен для v1, но вводится не как замена per
   - база данных;
   - провайдеры;
   - модели;
-  - embeddings;
+  - embeddings как отдельный внутренний memory/RAG capability, а не обязательную provider-модель;
   - vision capabilities;
   - фоновые задачи.
 - Добавить quiet status presentation.
@@ -308,7 +308,7 @@ Zustand нужен для v1, но вводится не как замена per
 - Реализовать OpenAI-compatible adapter:
   - chat streaming;
   - model list;
-  - embeddings capability flag;
+  - embeddings capability flag как provider metadata для будущего Advanced/Expert режима;
   - vision capability flag;
   - error normalization.
 - Реализовать предупреждение для внешнего провайдера.
@@ -408,7 +408,7 @@ Zustand нужен для v1, но вводится не как замена per
   - register;
   - parse;
   - chunk;
-  - embedding job;
+  - embedding job через внутренний локальный embedding runtime приложения;
   - write to LanceDB;
   - update status.
 - Реализовать file status UI.
@@ -417,6 +417,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 - Пользователь может прикрепить `txt/md`.
 - Файл проходит индексацию как background job.
+- Индексация не требует embedding-модели выбранного chat-провайдера.
 - Статус виден тихо и раскрывается по клику.
 - Ошибки parsing/indexing показываются понятно.
 

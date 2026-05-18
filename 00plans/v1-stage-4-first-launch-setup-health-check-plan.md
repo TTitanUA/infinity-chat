@@ -41,7 +41,7 @@
 - Stage 4 does not implement custom data directory switching. The wizard shows and confirms the default directory from Stage 2: `app.getPath('userData')/data`. The custom data root remains future backlog until a bootstrap config and file migration decision exist.
 - Stage 4 does not implement real external provider credentials or OpenAI-compatible adapters. It offers two first-launch provider choices:
   - `skip`: finish setup without a provider; health shows a calm warning.
-  - `mock`: create an enabled `mock` provider with chat, embedding and vision mock models so later stages can test flows.
+  - `mock`: create an enabled `mock` provider with chat, embedding and vision mock models so later stages can test provider capability metadata. Provider embedding models are not the v1 Basic source for memory/RAG embeddings.
 - Stage 4 adds a dedicated `setup` IPC domain instead of composing setup from arbitrary renderer calls to `settings` and `providers`. This keeps first-launch writes atomic and keeps provider defaults in main/backend.
 - `configured` and `locale` are stored in `app_settings`. `configured === true` is the only signal that setup is complete.
 - Setup wizard state stays local to `SetupScreen`. Zustand is not used because the wizard does not need cross-route or cross-overlay state.
@@ -56,7 +56,7 @@
 - Modify: `src/preload/index.ts` - expose setup methods.
 - Create: `src/main/services/provider-capabilities.ts` - shared provider/model capability summary.
 - Create: `src/main/services/setup-service.ts` - get first-launch status and complete setup.
-- Modify: `src/main/services/health-service.ts` - include providers, models, embeddings, vision and jobs.
+- Modify: `src/main/services/health-service.ts` - include providers, chat models, internal embeddings readiness, vision and jobs.
 - Modify: `src/main/services/index.ts` - wire setup service and pass database paths.
 - Modify: `src/main/backend.ts` - pass `paths` into service creation.
 - Modify: `src/main/ipc/register-ipc-handlers.ts` - register setup channels.
@@ -508,7 +508,7 @@ describe('setup service', () => {
     }
   });
 
-  it('creates an idempotent mock provider with chat, embedding and vision models', async () => {
+  it('creates an idempotent mock provider with chat, embedding and vision capability metadata', async () => {
     const fixture = await createBackendFixture();
 
     try {
@@ -529,7 +529,7 @@ describe('setup service', () => {
       expect(providers).toHaveLength(1);
       expect(health.providers.configured).toBe(true);
       expect(health.models.chatConfigured).toBe(true);
-      expect(health.embeddings.configured).toBe(true);
+      expect(health.embeddings.configured).toBe(false);
       expect(health.vision.available).toBe(true);
     } finally {
       await fixture.cleanup();
@@ -581,12 +581,11 @@ export async function getProviderCapabilitySummary(
   const providers = await repositories.providers.listProviders();
   const enabledProviders = providers.filter((provider) => provider.enabled === 1);
   const models = (
-    await Promise.all(enabledProviders.map((provider) => repositories.providers.listModels(provider.id)))
+    await Promise.all(
+      enabledProviders.map((provider) => repositories.providers.listModels(provider.id)),
+    )
   ).flat();
   const chatCount = models.filter((model) => model.model_type === 'chat').length;
-  const embeddingCount = models.filter(
-    (model) => model.model_type === 'embedding' || model.supports_embeddings === 1,
-  ).length;
   const visionCount = models.filter(
     (model) => model.model_type === 'vision' || model.supports_vision === 1,
   ).length;
@@ -602,8 +601,8 @@ export async function getProviderCapabilitySummary(
       chatCount,
     },
     embeddings: {
-      configured: embeddingCount > 0,
-      count: embeddingCount,
+      configured: false,
+      count: 0,
     },
     vision: {
       available: visionCount > 0,
@@ -681,9 +680,7 @@ export function createSetupService(paths: DatabasePaths, repositories: Repositor
     const providers = await repositories.providers.listProviders();
     const existing = providers.find(
       (provider) =>
-        provider.enabled === 1 &&
-        provider.kind === 'mock' &&
-        provider.name === mockProviderName,
+        provider.enabled === 1 && provider.kind === 'mock' && provider.name === mockProviderName,
     );
     const provider =
       existing ??
@@ -870,11 +867,14 @@ it('validates setup completion before calling the setup service', async () => {
   registerIpcHandlers(mock.ipcMain, services);
 
   const handler = mock.handlers.get('setup:complete');
-  const envelope = await handler?.({}, {
-    dataDirectoryConfirmed: false,
-    locale: 'ru',
-    providerMode: 'skip',
-  });
+  const envelope = await handler?.(
+    {},
+    {
+      dataDirectoryConfirmed: false,
+      locale: 'ru',
+      providerMode: 'skip',
+    },
+  );
 
   expect(envelope).toEqual({
     ok: false,
@@ -1083,7 +1083,9 @@ describe('StartupGate', () => {
     mockBridge(true);
     const router = renderRoute('/');
 
-    expect(await screen.findByRole('heading', { name: 'Состояние приложения' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Состояние приложения' }),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/health');
     });
@@ -1967,7 +1969,7 @@ Add assertions:
 
 ```ts
 expect(screen.getByText('Модель чата не выбрана')).toBeInTheDocument();
-expect(screen.getByText('Embeddings не настроены')).toBeInTheDocument();
+expect(screen.getByText('Embeddings runtime не настроен')).toBeInTheDocument();
 expect(screen.getByText('Vision недоступен')).toBeInTheDocument();
 ```
 
@@ -2042,8 +2044,8 @@ Modify `src/shared/i18n/resources.ts` under `routes.health`:
 ```ts
 modelReady: 'Модель чата выбрана',
 modelMissing: 'Модель чата не выбрана',
-embeddingsReady: 'Embeddings настроены',
-embeddingsMissing: 'Embeddings не настроены',
+embeddingsReady: 'Embeddings runtime настроен',
+embeddingsMissing: 'Embeddings runtime не настроен',
 visionReady: 'Vision доступен',
 visionMissing: 'Vision недоступен',
 continueSoon: 'Открываем проекты...',
@@ -2121,7 +2123,11 @@ Modify `src/app/shell/TitleBar.tsx`:
 
 ```tsx
 type TopBarHealthState =
-  | { readonly status: 'ready'; readonly tone: 'success' | 'warning' | 'danger'; readonly label: string }
+  | {
+      readonly status: 'ready';
+      readonly tone: 'success' | 'warning' | 'danger';
+      readonly label: string;
+    }
   | { readonly status: 'loading'; readonly tone: 'info'; readonly label: string };
 ```
 

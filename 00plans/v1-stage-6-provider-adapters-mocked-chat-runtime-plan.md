@@ -40,7 +40,7 @@
   - `src/features/projects/NewProjectScreen.tsx`.
 - OpenAI docs checked during planning through Context7:
   - library ID: `/websites/developers_openai_api`;
-  - relevant docs: Chat Completions streaming chunks use `choices[].delta.content`; embeddings endpoint accepts `input`, `model`, and `encoding_format`; Stage 6 still targets OpenAI-compatible Chat Completions/SSE rather than full Responses API.
+  - relevant docs: Chat Completions streaming chunks use `choices[].delta.content`; embeddings endpoint accepts `input`, `model`, and `encoding_format`; Stage 6 still targets OpenAI-compatible Chat Completions/SSE rather than full Responses API and does not use provider embeddings for app memory/RAG.
 
 ## Stage Decisions
 
@@ -61,6 +61,7 @@
   - model names containing `vision` become vision-capable chat models;
   - `settings_json.capabilityOverrides` can override model type and capability flags for specific model IDs;
   - unknown remote models default to chat models with streaming enabled and vision/embeddings disabled.
+- Embedding model descriptors from provider sync are metadata only in v1 Basic flow. Project creation and future memory/RAG indexing must use the internal local embedding runtime unless an explicit Advanced/Expert provider-backed embeddings setting is added later.
 
 ## File Structure
 
@@ -442,9 +443,7 @@ it('wraps chat runtime stream subscriptions without exposing raw ipcRenderer', a
   unsubscribe();
 
   expect(electronMock.on).toHaveBeenCalledWith('chatRuntime:streamEvent', expect.any(Function));
-  expect(listener).toHaveBeenCalledWith(
-    expect.objectContaining({ type: 'delta', delta: 'При' }),
-  );
+  expect(listener).toHaveBeenCalledWith(expect.objectContaining({ type: 'delta', delta: 'При' }));
   expect(electronMock.removeListener).toHaveBeenCalledWith(
     'chatRuntime:streamEvent',
     expect.any(Function),
@@ -505,7 +504,10 @@ it('passes a typed sender into chat runtime handlers', async () => {
 
   const sender = { send: vi.fn() };
   const handler = mock.handlers.get('chatRuntime:sendMessage');
-  await handler?.({ sender }, { projectId: 'project-1', sessionId: 'session-1', content: 'Привет' });
+  await handler?.(
+    { sender },
+    { projectId: 'project-1', sessionId: 'session-1', content: 'Привет' },
+  );
 
   expect(services.chatRuntime.sendMessage).toHaveBeenCalledWith(
     expect.objectContaining({ content: 'Привет' }),
@@ -862,9 +864,7 @@ export type ProviderAdapter = {
   readonly listModels: (
     config: ProviderRuntimeConfig,
   ) => Promise<readonly ProviderModelDescriptor[]>;
-  readonly streamChat: (
-    input: ProviderChatStreamInput,
-  ) => AsyncIterable<ProviderChatStreamEvent>;
+  readonly streamChat: (input: ProviderChatStreamInput) => AsyncIterable<ProviderChatStreamEvent>;
 };
 ```
 
@@ -1042,13 +1042,15 @@ function createSseResponse(chunks: readonly string[]): Response {
 
 describe('openai-compatible adapter', () => {
   it('streams chat completion delta content from SSE chunks', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      createSseResponse([
-        'data: {"choices":[{"delta":{"content":"При"}}]}\n\n',
-        'data: {"choices":[{"delta":{"content":"вет"}}]}\n\n',
-        'data: [DONE]\n\n',
-      ]),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        createSseResponse([
+          'data: {"choices":[{"delta":{"content":"При"}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"вет"}}]}\n\n',
+          'data: [DONE]\n\n',
+        ]),
+      );
     const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
     const deltas: string[] = [];
 
@@ -1130,12 +1132,14 @@ describe('openai-compatible adapter', () => {
   });
 
   it('normalizes provider HTTP errors without leaking secrets', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      Response.json(
-        { error: { message: 'Incorrect API key provided: secret-key' } },
-        { status: 401 },
-      ),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json(
+          { error: { message: 'Incorrect API key provided: secret-key' } },
+          { status: 401 },
+        ),
+      );
     const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
 
     await expect(
@@ -1817,9 +1821,7 @@ async function createBackendFixture() {
   };
 }
 
-async function createMockChatProject(
-  backend: Awaited<ReturnType<typeof createMainBackend>>,
-) {
+async function createMockChatProject(backend: Awaited<ReturnType<typeof createMainBackend>>) {
   const provider = await backend.repositories.providers.createProvider({
     kind: 'mock',
     name: 'Mock Provider',
@@ -1870,10 +1872,7 @@ describe('chat runtime service', () => {
         status: 'complete',
         content: 'Mock ответ: Привет',
       });
-      expect(messages.map((message) => message.content)).toEqual([
-        'Привет',
-        'Mock ответ: Привет',
-      ]);
+      expect(messages.map((message) => message.content)).toEqual(['Привет', 'Mock ответ: Привет']);
       expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'started' }));
       expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'delta' }));
       expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'completed' }));
@@ -2064,17 +2063,19 @@ export function createChatRuntimeService(
         status: 'complete',
         metadata: { runId },
       });
-      const assistantStreamingMessage = await repositories.messages.createStreamingAssistantMessage({
-        projectId: project.id,
-        sessionId: session.id,
-        metadata: {
-          runId,
-          providerId: provider.id,
-          providerKind: provider.kind,
-          modelId: chatModel.id,
-          modelName: chatModel.name,
+      const assistantStreamingMessage = await repositories.messages.createStreamingAssistantMessage(
+        {
+          projectId: project.id,
+          sessionId: session.id,
+          metadata: {
+            runId,
+            providerId: provider.id,
+            providerKind: provider.kind,
+            modelId: chatModel.id,
+            modelName: chatModel.name,
+          },
         },
-      });
+      );
       const assistantMessageId = assistantStreamingMessage.id;
       let content = '';
 
@@ -2248,7 +2249,9 @@ it('requires explicit acknowledgement before selecting an external provider', as
   expect(await screen.findByText(/данные могут отправляться наружу/i)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Продолжить' })).toBeDisabled();
 
-  fireEvent.click(screen.getByLabelText('Я понимаю, что данные могут отправляться внешнему провайдеру'));
+  fireEvent.click(
+    screen.getByLabelText('Я понимаю, что данные могут отправляться внешнему провайдеру'),
+  );
 
   expect(screen.getByRole('button', { name: 'Продолжить' })).toBeEnabled();
 });
@@ -2410,16 +2413,18 @@ setExternalNoticeAccepted(false);
 Render under external provider notice:
 
 ```tsx
-{requiresExternalNotice ? (
-  <label className={styles.noticeCheck}>
-    <input
-      checked={externalNoticeAccepted}
-      onChange={(event) => setExternalNoticeAccepted(event.currentTarget.checked)}
-      type="checkbox"
-    />
-    <span>{t('providers.externalNoticeAccept')}</span>
-  </label>
-) : null}
+{
+  requiresExternalNotice ? (
+    <label className={styles.noticeCheck}>
+      <input
+        checked={externalNoticeAccepted}
+        onChange={(event) => setExternalNoticeAccepted(event.currentTarget.checked)}
+        type="checkbox"
+      />
+      <span>{t('providers.externalNoticeAccept')}</span>
+    </label>
+  ) : null;
+}
 ```
 
 Disable the provider-step next action:
@@ -2808,14 +2813,14 @@ Expected: commit succeeds if the rough-plan link or verification fixes changed f
 ## Acceptance Checklist
 
 - [ ] Provider adapter interface exists under `src/main/providers`.
-- [ ] Mock provider lists deterministic chat, embedding and vision models.
+- [ ] Mock provider lists deterministic chat, embedding and vision model metadata.
 - [ ] Mock provider streams deterministic content deltas.
 - [ ] OpenAI-compatible adapter uses `/v1/chat/completions` with `stream: true`.
 - [ ] OpenAI-compatible adapter parses SSE `choices[].delta.content`.
 - [ ] OpenAI-compatible adapter stops cleanly on `[DONE]`.
 - [ ] OpenAI-compatible adapter lists remote models from `/v1/models`.
 - [ ] OpenAI-compatible model sync writes provider models to SQLite.
-- [ ] Embeddings capability flag is true for embedding models.
+- [ ] Embeddings capability flag is true for embedding models as provider metadata only.
 - [ ] Vision capability flag is true for vision-inferred or override-enabled models.
 - [ ] Provider HTTP/auth/rate-limit/network errors normalize to `ProviderError`.
 - [ ] User-facing provider errors do not expose raw HTTP payloads or API keys.
@@ -2869,7 +2874,7 @@ Expected: commit succeeds if the rough-plan link or verification fixes changed f
 
 ## Self-Review
 
-- Spec coverage: this plan covers provider adapter interface, mock provider, OpenAI-compatible chat streaming, model list, embeddings/vision capability flags, provider error normalization, external provider warning acknowledgement, SQLite provider/model settings, and a mocked streaming chat runtime.
+- Spec coverage: this plan covers provider adapter interface, mock provider, OpenAI-compatible chat streaming, model list, embeddings/vision capability flags as provider metadata, provider error normalization, external provider warning acknowledgement, SQLite provider/model settings, and a mocked streaming chat runtime.
 - Current-state fit: it extends existing Stage 3-5 IPC, services, repositories, project creation flow and session stub instead of replacing the architecture.
 - Scope check: it does not implement full chat UX, context assembler, recent window builder, files/RAG, memory, search, Playwright or production provider settings modal.
 - Placeholder scan: the plan names concrete files, channels, schemas, methods, tests, commands, expected outputs and commit messages.
