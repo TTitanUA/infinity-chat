@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
+import { ProviderError } from '@main/providers/provider-errors';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import { createChatRuntimeService } from '@main/services/chat-runtime-service';
 
@@ -151,6 +152,79 @@ describe('chat runtime service', () => {
           type: 'completed',
           projectId: project.project.id,
           sessionId: project.defaultSession.id,
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('emits failed event and persists assistant error when provider stream fails', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Частичный ответ' };
+        throw new ProviderError({
+          code: 'provider_network',
+          message: 'Network down',
+          retryable: true,
+        });
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const emit = vi.fn();
+      const runtime = createChatRuntimeService(fixture.backend.repositories, fakeRegistry);
+
+      await expect(
+        runtime.sendMessage(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Привет',
+          },
+          emit,
+        ),
+      ).rejects.toMatchObject({ code: 'provider_network' });
+
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const assistantMessage = messages.find((message) => message.role === 'assistant');
+
+      expect(assistantMessage).toMatchObject({
+        status: 'error',
+        content: 'Частичный ответ',
+        metadata: expect.objectContaining({
+          error: {
+            code: 'unavailable',
+            message: 'Не удалось подключиться к провайдеру.',
+          },
+        }),
+      });
+      expect(emit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'delta',
+          content: 'Частичный ответ',
+        }),
+      );
+      expect(emit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'failed',
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: assistantMessage?.id,
+          error: {
+            code: 'unavailable',
+            message: 'Не удалось подключиться к провайдеру.',
+          },
         }),
       );
     } finally {
