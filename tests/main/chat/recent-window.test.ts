@@ -56,6 +56,40 @@ describe('buildRecentMessageWindow', () => {
 
     expect(window.map((row) => row.id)).toEqual(['complete-user', 'complete-assistant']);
   });
+
+  it('uses created_at as secondary sort when order_index values tie', () => {
+    const messages = [
+      message({
+        id: 'same-order-newer',
+        order_index: 1,
+        role: 'assistant',
+        content: 'Поздний ответ',
+        created_at: '2026-05-18T09:00:03.000Z',
+      }),
+      message({
+        id: 'same-order-older',
+        order_index: 1,
+        role: 'user',
+        content: 'Ранний вопрос',
+        created_at: '2026-05-18T09:00:01.000Z',
+      }),
+      message({
+        id: 'next-order',
+        order_index: 2,
+        role: 'assistant',
+        content: 'Следующее сообщение',
+        created_at: '2026-05-18T09:00:02.000Z',
+      }),
+    ];
+
+    const window = buildRecentMessageWindow(messages, { maxMessages: 10 });
+
+    expect(window.map((row) => row.id)).toEqual([
+      'same-order-older',
+      'same-order-newer',
+      'next-order',
+    ]);
+  });
 });
 
 describe('toProviderChatMessages', () => {

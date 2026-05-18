@@ -2,7 +2,11 @@
 
 import { describe, expect, it } from 'vitest';
 import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
-import { assembleChatContextV0, buildProjectSystemPrompt } from '@main/chat';
+import {
+  assembleChatContextV0,
+  buildProjectSettingsPrompt,
+  buildProjectSystemPrompt,
+} from '@main/chat';
 
 const now = '2026-05-18T09:00:00.000Z';
 
@@ -72,6 +76,61 @@ describe('buildProjectSystemPrompt', () => {
     expect(prompt).toContain('Исследование Infinity Chat');
     expect(prompt).toContain('Планирование v1');
     expect(prompt).toContain('Язык ответа: Русский.');
+  });
+});
+
+describe('buildProjectSettingsPrompt', () => {
+  it('decodes chat settings and reflects memory and files flags', () => {
+    const prompt = buildProjectSettingsPrompt(
+      project({
+        settings_json: JSON.stringify({
+          chat: {
+            memoryEnabled: false,
+            filesEnabled: true,
+          },
+          createdBy: 'stage-5-create-project-wizard',
+          settingsVersion: 1,
+        }),
+      }),
+    );
+
+    expect(prompt).toContain('Память проекта: выключена.');
+    expect(prompt).toContain('Файлы проекта: включена.');
+  });
+
+  it('defaults missing chat flags to enabled', () => {
+    const prompt = buildProjectSettingsPrompt(
+      project({
+        settings_json: JSON.stringify({
+          chat: {},
+          createdBy: 'stage-5-create-project-wizard',
+          settingsVersion: 1,
+        }),
+      }),
+    );
+
+    expect(prompt).toContain('Память проекта: включена.');
+    expect(prompt).toContain('Файлы проекта: включена.');
+  });
+
+  it('does not include raw settings JSON keys or secret values', () => {
+    const prompt = buildProjectSettingsPrompt(
+      project({
+        settings_json: JSON.stringify({
+          chat: {
+            memoryEnabled: true,
+            filesEnabled: false,
+          },
+          createdBy: 'stage-5-create-project-wizard',
+          fakeSecret: 'sk-test-do-not-leak',
+          settingsVersion: 1,
+        }),
+      }),
+    );
+
+    expect(prompt).not.toContain('createdBy');
+    expect(prompt).not.toContain('fakeSecret');
+    expect(prompt).not.toContain('sk-test-do-not-leak');
   });
 });
 
