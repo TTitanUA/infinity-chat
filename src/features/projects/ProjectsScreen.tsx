@@ -4,7 +4,7 @@ import { Filter, Plus, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { projectPath, routePaths } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
-import { Badge, IconButton, StatusChip, TextInput } from '@shared/ui';
+import { Badge, IconButton, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
 import {
   filterProjects,
   formatProjectLastOpened,
@@ -49,6 +49,10 @@ function getProjectTypeFilterLabelKey(type: ProjectTypeFilter): string {
   }
 
   return projectTypeLabels[type];
+}
+
+function isProjectTypeFilter(value: string): value is ProjectTypeFilter {
+  return projectTypeFilterOptions.includes(value as ProjectTypeFilter);
 }
 
 export function ProjectsScreen(): JSX.Element {
@@ -99,9 +103,23 @@ export function ProjectsScreen(): JSX.Element {
       }),
     [includeNsfw, loadState.projects, needsAttentionOnly, query, selectedTypeFilter],
   );
+  const projectTypeSegments = useMemo(
+    () =>
+      projectTypeFilterOptions.map((type) => ({
+        id: type,
+        label: t(getProjectTypeFilterLabelKey(type)),
+      })),
+    [t],
+  );
 
   function updateQuery(event: ChangeEvent<HTMLInputElement>): void {
     setQuery(event.target.value);
+  }
+
+  function handleProjectTypeFilterSelect(value: string): void {
+    if (isProjectTypeFilter(value)) {
+      setSelectedTypeFilter(value);
+    }
   }
 
   function renderContent(): JSX.Element {
@@ -215,24 +233,13 @@ export function ProjectsScreen(): JSX.Element {
             value={query}
           />
         </label>
-        <fieldset
-          className={styles.typeFilter}
-          aria-label={t('routes.projects.filter')}
-          role="radiogroup"
-        >
-          {projectTypeFilterOptions.map((type) => (
-            <label className={styles.typeFilterOption} key={type}>
-              <input
-                checked={selectedTypeFilter === type}
-                name="project-type-filter"
-                onChange={() => setSelectedTypeFilter(type)}
-                type="radio"
-                value={type}
-              />
-              <span>{t(getProjectTypeFilterLabelKey(type))}</span>
-            </label>
-          ))}
-        </fieldset>
+        <SegmentedControl
+          className={styles.typeFilter ?? ''}
+          ariaLabel={t('routes.projects.filter')}
+          onSelect={handleProjectTypeFilterSelect}
+          selectedId={selectedTypeFilter}
+          segments={projectTypeSegments}
+        />
         <IconButton
           aria-controls={ADVANCED_FILTERS_ID}
           aria-expanded={advancedFilterVisible}

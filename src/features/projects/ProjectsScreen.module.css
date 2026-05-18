@@ -9,7 +9,6 @@
 .advancedFilters,
 .checkboxLabel,
 .typeFilter,
-.typeFilterOption,
 .status,
 .meta,
 .newProjectLink,
@@ -65,46 +64,7 @@
 }
 
 .typeFilter {
-  gap: 2px;
-  margin: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 3px;
-  background: var(--color-surface-muted);
-}
-
-.typeFilterOption {
-  position: relative;
-}
-
-.typeFilterOption input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-}
-
-.typeFilterOption span {
-  display: block;
   min-width: 0;
-  border-radius: calc(var(--radius-sm) - 2px);
-  padding: 7px 11px;
-  color: var(--color-text-muted);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.typeFilterOption input:checked + span {
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-}
-
-.typeFilterOption input:focus-visible + span {
-  outline: 2px solid color-mix(in srgb, var(--color-accent) 64%, transparent);
-  outline-offset: 2px;
 }
 
 .advancedFilters {

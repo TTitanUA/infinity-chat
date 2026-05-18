@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import '@shared/i18n';
 import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
+import primitiveStyles from '@shared/ui/primitives.module.css';
 import { createAppRouter } from '@app/routing/router';
 
 beforeAll(() => {
@@ -180,16 +181,18 @@ describe('ProjectsScreen', () => {
     expect(filtersButton).toHaveTextContent('');
   });
 
-  it('uses radio semantics for the project type filter', async () => {
+  it('uses the shared segmented control for the project type filter', async () => {
     renderProjectsRoute();
 
     expect(await screen.findByText('Личный ассистент')).toBeInTheDocument();
 
-    const typeFilter = screen.getByRole('radiogroup', { name: 'Тип проекта' });
+    const typeFilter = screen.getByRole('tablist', { name: 'Тип проекта' });
+    const allTab = within(typeFilter).getByRole('tab', { name: 'Все', selected: true });
+    const chatTab = within(typeFilter).getByRole('tab', { name: 'Chat', selected: false });
 
-    expect(within(typeFilter).getByRole('radio', { name: 'Все' })).toBeChecked();
-    expect(within(typeFilter).getByRole('radio', { name: 'Chat' })).not.toBeChecked();
-    expect(screen.queryByRole('tablist', { name: 'Тип проекта' })).not.toBeInTheDocument();
+    expect(allTab).toHaveClass(primitiveStyles.segmentSelected);
+    expect(chatTab).not.toHaveClass(primitiveStyles.segmentSelected);
+    expect(screen.queryByRole('radiogroup', { name: 'Тип проекта' })).not.toBeInTheDocument();
   });
 
   it('announces advanced filter expansion state and controlled region', async () => {
