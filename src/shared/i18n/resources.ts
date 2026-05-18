@@ -267,6 +267,22 @@ export const resources = {
         suggestions: 'Подсказки',
         send: 'Отправить',
       },
+      chat: {
+        loadingHistory: 'Загружаем историю...',
+        historyLoadError: 'Не удалось загрузить историю сообщений.',
+        emptyTitle: 'Начните разговор',
+        emptyDescription: 'Сообщения появятся здесь после первого запроса.',
+        attachmentPlaceholder: 'Вложения появятся в Stage 9.',
+        macrosPlaceholder: 'Макросы появятся в расширенном режиме.',
+        suggestionsPlaceholder: 'Подсказки появятся после настройки сценариев.',
+        copyMessage: 'Скопировать сообщение',
+        positiveFeedback: 'Ответ помог',
+        negativeFeedback: 'Ответ не помог',
+        streaming: 'AI пишет...',
+        sendError: 'Не удалось получить ответ.',
+        userLabel: 'Вы',
+        assistantLabel: 'Infinity',
+      },
       providers: {
         externalNotice:
           'Этот провайдер внешний: данные могут отправляться наружу, включая сообщения, файлы, память и NSFW-контент.',

@@ -1,0 +1,259 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import { createInfinityQueryClient } from '@app/query';
+import { ChatScreen } from '@features/chat';
+import { useChatUiStore } from '@features/chat/state';
+import type { ChatStreamEvent, IpcResponse } from '@shared/ipc';
+import type { ElectronBridge } from '@shared/lib/electron-api';
+
+type ChatMessage = IpcResponse<'messages:listRecent'>[number];
+type SendResult = IpcResponse<'chatRuntime:sendMessage'>;
+
+const listeners = new Set<(event: ChatStreamEvent) => void>();
+
+function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
+  return {
+    id: 'message-1',
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    orderIndex: 0,
+    role: 'user',
+    status: 'complete',
+    content: 'Привет',
+    metadata: {},
+    tokenCount: null,
+    createdAt: '2026-05-18T07:00:00.000Z',
+    updatedAt: '2026-05-18T07:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function emit(event: ChatStreamEvent): void {
+  for (const listener of listeners) {
+    listener(event);
+  }
+}
+
+function renderChat(): ReturnType<typeof render> {
+  const queryClient = createInfinityQueryClient();
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ChatScreen projectId="project-1" sessionId="session-1" />
+    </QueryClientProvider>,
+  );
+}
+
+function installInfinityMock(options: {
+  readonly messages?: readonly ChatMessage[];
+  readonly sendMessage?: () => Promise<SendResult>;
+}): void {
+  listeners.clear();
+
+  Object.defineProperty(window, 'infinity', {
+    configurable: true,
+    value: {
+      messages: {
+        listRecent: vi.fn(async () => options.messages ?? []),
+      },
+      chatRuntime: {
+        onStreamEvent: vi.fn((listener: (event: ChatStreamEvent) => void) => {
+          listeners.add(listener);
+
+          return () => listeners.delete(listener);
+        }),
+        sendMessage: vi.fn(options.sendMessage ?? (async () => defaultSendResult())),
+      },
+    } satisfies Partial<ElectronBridge>,
+  });
+}
+
+function defaultSendResult(): SendResult {
+  return {
+    runId: 'run-1',
+    userMessage: message({
+      id: 'message-user-new',
+      role: 'user',
+      content: 'Новый вопрос',
+      orderIndex: 1,
+    }),
+    assistantMessage: message({
+      id: 'message-assistant-new',
+      role: 'assistant',
+      status: 'complete',
+      content: 'Готовый ответ',
+      orderIndex: 2,
+    }),
+  };
+}
+
+describe('ChatScreen', () => {
+  beforeEach(() => {
+    useChatUiStore.getState().resetChatUiState();
+    installInfinityMock({ messages: [] });
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn(),
+      },
+    });
+  });
+
+  it('loads persisted messages on mount and renders them', async () => {
+    installInfinityMock({
+      messages: [
+        message({ id: 'message-1', role: 'user', content: 'Сохраненный вопрос', orderIndex: 1 }),
+        message({
+          id: 'message-2',
+          role: 'assistant',
+          content: 'Сохраненный ответ',
+          orderIndex: 2,
+        }),
+      ],
+    });
+
+    renderChat();
+
+    expect(await screen.findByText('Сохраненный вопрос')).toBeInTheDocument();
+    expect(screen.getByText('Сохраненный ответ')).toBeInTheDocument();
+    expect(window.infinity.messages.listRecent).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      limit: 50,
+    });
+  });
+
+  it('sends composer draft, merges stream events, clears draft, and ignores other scopes', async () => {
+    installInfinityMock({
+      sendMessage: async () => {
+        emit({
+          type: 'started',
+          runId: 'run-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          userMessage: message({
+            id: 'message-user-new',
+            role: 'user',
+            content: 'Новый вопрос',
+            orderIndex: 1,
+          }),
+          assistantMessage: message({
+            id: 'message-assistant-new',
+            role: 'assistant',
+            status: 'streaming',
+            content: '',
+            orderIndex: 2,
+          }),
+        });
+        emit({
+          type: 'delta',
+          runId: 'run-other',
+          projectId: 'project-other',
+          sessionId: 'session-1',
+          assistantMessageId: 'message-other',
+          delta: 'Чужой ответ',
+          content: 'Чужой ответ',
+        });
+        emit({
+          type: 'delta',
+          runId: 'run-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          assistantMessageId: 'message-assistant-new',
+          delta: 'Почти',
+          content: 'Почти',
+        });
+        emit({
+          type: 'completed',
+          runId: 'run-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          assistantMessage: message({
+            id: 'message-assistant-new',
+            role: 'assistant',
+            status: 'complete',
+            content: 'Полный ответ',
+            orderIndex: 2,
+          }),
+        });
+
+        return {
+          runId: 'run-1',
+          userMessage: message({
+            id: 'message-user-new',
+            role: 'user',
+            content: 'Новый вопрос',
+            orderIndex: 1,
+          }),
+          assistantMessage: message({
+            id: 'message-assistant-new',
+            role: 'assistant',
+            status: 'complete',
+            content: 'Полный ответ',
+            orderIndex: 2,
+          }),
+        };
+      },
+    });
+
+    renderChat();
+
+    const composer = screen.getByLabelText('Напишите сообщение...');
+    fireEvent.change(composer, { target: { value: '  Новый вопрос  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.sendMessage).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        content: 'Новый вопрос',
+      });
+    });
+
+    expect(composer).toHaveValue('');
+    expect(await screen.findByText('Новый вопрос')).toBeInTheDocument();
+    expect(await screen.findByText('Полный ответ')).toBeInTheDocument();
+    expect(screen.queryByText('Чужой ответ')).not.toBeInTheDocument();
+  });
+
+  it('renders composer affordances and toggles the attachment placeholder', () => {
+    renderChat();
+
+    expect(screen.getByRole('button', { name: 'Прикрепить' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Макросы' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Подсказки' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Прикрепить' }));
+
+    expect(screen.getByText('Вложения появятся в Stage 9.')).toBeInTheDocument();
+  });
+
+  it('renders focusable message rows with copy and assistant feedback actions', async () => {
+    installInfinityMock({
+      messages: [
+        message({ id: 'message-1', role: 'user', content: 'Скопируй меня', orderIndex: 1 }),
+        message({
+          id: 'message-2',
+          role: 'assistant',
+          content: 'Ответ с фидбеком',
+          orderIndex: 2,
+        }),
+      ],
+    });
+
+    renderChat();
+
+    const rows = await screen.findAllByRole('article');
+    expect(rows[0]).toHaveAttribute('tabindex', '0');
+    expect(within(rows[0] as HTMLElement).getByRole('button', { name: 'Скопировать сообщение' }))
+      .toBeInTheDocument();
+
+    expect(
+      within(rows[1] as HTMLElement).getByRole('button', { name: 'Ответ помог' }),
+    ).toBeInTheDocument();
+    expect(
+      within(rows[1] as HTMLElement).getByRole('button', { name: 'Ответ не помог' }),
+    ).toBeInTheDocument();
+  });
+});
