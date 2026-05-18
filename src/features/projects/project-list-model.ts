@@ -1,10 +1,10 @@
 import type { IpcResponse } from '@shared/ipc';
-import type { StatusDotTone } from '@shared/ui';
 
 const PROJECT_DATE_TIME_ZONE = 'Europe/Kiev';
 
 export type ProjectListItem = IpcResponse<'projects:list'>[number];
 export type ProjectTypeFilter = 'all' | ProjectListItem['type'];
+export type ProjectStatusTone = 'success' | 'warning';
 
 export type ProjectFilters = {
   readonly query: string;
@@ -15,7 +15,7 @@ export type ProjectFilters = {
 
 export type ProjectStatus = {
   readonly labelKey: 'ready' | 'providerRequired';
-  readonly tone: StatusDotTone;
+  readonly tone: ProjectStatusTone;
 };
 
 type KievDateParts = {
@@ -89,6 +89,11 @@ export function formatProjectLastOpened(value: string | null, now = new Date()):
   }
 
   const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return 'Не открывался';
+  }
+
   const dayDistance = getDayDistance(getKievDateParts(now), getKievDateParts(date));
 
   if (dayDistance === 0) {

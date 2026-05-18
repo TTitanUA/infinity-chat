@@ -5,7 +5,7 @@ import {
   getProjectStatus,
   type ProjectFilters,
   type ProjectListItem,
-  type ProjectTypeFilter,
+  type ProjectStatusTone,
 } from '@features/projects/project-list-model';
 
 const baseProject = {
@@ -35,6 +35,11 @@ describe('formatProjectLastOpened', () => {
 
   it('returns a quiet empty-state label when the project was never opened', () => {
     expect(formatProjectLastOpened(null, now)).toBe('Не открывался');
+  });
+
+  it('returns a quiet empty-state label for malformed timestamps', () => {
+    expect(formatProjectLastOpened('not-a-date', now)).toBe('Не открывался');
+    expect(formatProjectLastOpened('', now)).toBe('Не открывался');
   });
 
   it('formats same-day timestamps in the Europe/Kiev timezone', () => {
@@ -77,15 +82,39 @@ describe('filterProjects', () => {
     }),
   ];
 
-  it('accepts all project type filters supported by the project DTO', () => {
-    const acceptedTypeFilters: readonly ProjectTypeFilter[] = [
-      'all',
-      'chat',
-      'interactive-story',
-      'roleplay',
-    ];
-
-    expect(acceptedTypeFilters).toEqual(['all', 'chat', 'interactive-story', 'roleplay']);
+  it('filters projects for each accepted project type filter', () => {
+    expect(
+      filterProjects(projects, {
+        includeNsfw: true,
+        needsAttentionOnly: false,
+        query: '',
+        type: 'all',
+      }).map(({ id }) => id),
+    ).toEqual(['assistant', 'story', 'roleplay']);
+    expect(
+      filterProjects(projects, {
+        includeNsfw: true,
+        needsAttentionOnly: false,
+        query: '',
+        type: 'chat',
+      }).map(({ id }) => id),
+    ).toEqual(['assistant']);
+    expect(
+      filterProjects(projects, {
+        includeNsfw: true,
+        needsAttentionOnly: false,
+        query: '',
+        type: 'interactive-story',
+      }).map(({ id }) => id),
+    ).toEqual(['story']);
+    expect(
+      filterProjects(projects, {
+        includeNsfw: true,
+        needsAttentionOnly: false,
+        query: '',
+        type: 'roleplay',
+      }).map(({ id }) => id),
+    ).toEqual(['roleplay']);
   });
 
   it('matches query text across title, language, type, and tags', () => {
@@ -145,10 +174,14 @@ describe('filterProjects', () => {
 
 describe('getProjectStatus', () => {
   it('marks projects with provider and chat model as quietly ready', () => {
-    expect(getProjectStatus(project())).toEqual({
+    const status = getProjectStatus(project());
+    const readyTone: ProjectStatusTone = status.tone;
+
+    expect(status).toEqual({
       labelKey: 'ready',
       tone: 'success',
     });
+    expect(readyTone).toBe('success');
   });
 
   it('marks projects without a provider or chat model as needing provider attention', () => {
