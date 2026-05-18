@@ -4,7 +4,7 @@ import { Filter, Plus, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { projectPath, routePaths } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
-import { Badge, IconButton, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
+import { Badge, IconButton, StatusChip, TextInput } from '@shared/ui';
 import {
   filterProjects,
   formatProjectLastOpened,
@@ -13,6 +13,8 @@ import {
   type ProjectTypeFilter,
 } from './project-list-model';
 import styles from './ProjectsScreen.module.css';
+
+const ADVANCED_FILTERS_ID = 'projects-advanced-filters';
 
 type ProjectsLoadState =
   | {
@@ -33,6 +35,21 @@ const projectTypeLabels: Record<ProjectListItem['type'], string> = {
   'interactive-story': 'routes.projects.type.interactiveStory',
   roleplay: 'routes.projects.type.roleplay',
 };
+
+const projectTypeFilterOptions: readonly ProjectTypeFilter[] = [
+  'all',
+  'chat',
+  'interactive-story',
+  'roleplay',
+];
+
+function getProjectTypeFilterLabelKey(type: ProjectTypeFilter): string {
+  if (type === 'all') {
+    return 'routes.projects.all';
+  }
+
+  return projectTypeLabels[type];
+}
 
 export function ProjectsScreen(): JSX.Element {
   const { t } = useTranslation();
@@ -83,10 +100,6 @@ export function ProjectsScreen(): JSX.Element {
     [includeNsfw, loadState.projects, needsAttentionOnly, query, selectedTypeFilter],
   );
 
-  function selectProjectType(type: string): void {
-    setSelectedTypeFilter(type as ProjectTypeFilter);
-  }
-
   function updateQuery(event: ChangeEvent<HTMLInputElement>): void {
     setQuery(event.target.value);
   }
@@ -113,7 +126,11 @@ export function ProjectsScreen(): JSX.Element {
         {filteredProjects.map((project) => {
           const status = getProjectStatus(project);
           const statusLabel = t(`routes.projects.status.${status.labelKey}`);
-          const lastOpened = formatProjectLastOpened(project.lastOpenedAt);
+          const lastOpened = formatProjectLastOpened(project.lastOpenedAt, new Date(), {
+            never: t('routes.projects.date.never'),
+            today: t('routes.projects.date.today'),
+            yesterday: t('routes.projects.date.yesterday'),
+          });
 
           return (
             <Link className={styles.projectRow} key={project.id} to={projectPath(project.id)}>
@@ -133,17 +150,38 @@ export function ProjectsScreen(): JSX.Element {
                 className={styles.meta}
                 aria-label={t('routes.projects.metadataLabel', { name: project.title })}
               >
-                <Badge className={styles.modeBadge} tone="info">
+                <Badge
+                  className={styles.metadataBadge}
+                  tone="info"
+                  title={t(projectTypeLabels[project.type])}
+                >
                   {t(projectTypeLabels[project.type])}
                 </Badge>
                 {project.tags.map((tag) => (
-                  <Badge key={tag}>{tag}</Badge>
+                  <Badge className={styles.metadataBadge} key={tag} title={tag}>
+                    {tag}
+                  </Badge>
                 ))}
-                <Badge className={styles.languageBadge}>{project.language}</Badge>
+                <Badge
+                  className={`${styles.metadataBadge} ${styles.languageBadge}`}
+                  title={project.language}
+                >
+                  {project.language}
+                </Badge>
                 {project.nsfw ? (
-                  <Badge className={styles.nsfwBadge}>{t('routes.projects.nsfw')}</Badge>
+                  <Badge
+                    className={`${styles.metadataBadge} ${styles.nsfwBadge}`}
+                    title={t('routes.projects.nsfw')}
+                  >
+                    {t('routes.projects.nsfw')}
+                  </Badge>
                 ) : null}
-                <StatusChip className={styles.statusChip} dotLabel={statusLabel} tone={status.tone}>
+                <StatusChip
+                  className={styles.statusChip}
+                  dotLabel={statusLabel}
+                  title={statusLabel}
+                  tone={status.tone}
+                >
                   {statusLabel}
                 </StatusChip>
               </span>
@@ -177,18 +215,27 @@ export function ProjectsScreen(): JSX.Element {
             value={query}
           />
         </label>
-        <SegmentedControl
-          ariaLabel={t('routes.projects.filter')}
-          onSelect={selectProjectType}
-          selectedId={selectedTypeFilter}
-          segments={[
-            { id: 'all', label: t('routes.projects.all') },
-            { id: 'chat', label: t('routes.projects.type.chat') },
-            { id: 'interactive-story', label: t('routes.projects.type.interactiveStory') },
-            { id: 'roleplay', label: t('routes.projects.type.roleplay') },
-          ]}
-        />
+        <fieldset
+          className={styles.typeFilter}
+          aria-label={t('routes.projects.filter')}
+          role="radiogroup"
+        >
+          {projectTypeFilterOptions.map((type) => (
+            <label className={styles.typeFilterOption} key={type}>
+              <input
+                checked={selectedTypeFilter === type}
+                name="project-type-filter"
+                onChange={() => setSelectedTypeFilter(type)}
+                type="radio"
+                value={type}
+              />
+              <span>{t(getProjectTypeFilterLabelKey(type))}</span>
+            </label>
+          ))}
+        </fieldset>
         <IconButton
+          aria-controls={ADVANCED_FILTERS_ID}
+          aria-expanded={advancedFilterVisible}
           className={styles.filterButton}
           label={t('routes.projects.advancedFilterToggle')}
           onClick={() => setAdvancedFilterVisible((visible) => !visible)}
@@ -197,7 +244,7 @@ export function ProjectsScreen(): JSX.Element {
         </IconButton>
       </div>
       {advancedFilterVisible ? (
-        <div className={styles.advancedFilters}>
+        <div className={styles.advancedFilters} id={ADVANCED_FILTERS_ID}>
           <label className={styles.checkboxLabel}>
             <input
               checked={includeNsfw}

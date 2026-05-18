@@ -1,6 +1,6 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
@@ -142,8 +142,14 @@ describe('ProjectsScreen', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-05-18T10:30:00.000Z'));
     projectsList = vi.fn().mockResolvedValue(projects);
     mockInfinity({ projectsList });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('loads projects from the backend and renders project metadata', async () => {
@@ -172,6 +178,34 @@ describe('ProjectsScreen', () => {
 
     expect(filtersButton).toHaveAttribute('title', 'Расширенные фильтры');
     expect(filtersButton).toHaveTextContent('');
+  });
+
+  it('uses radio semantics for the project type filter', async () => {
+    renderProjectsRoute();
+
+    expect(await screen.findByText('Личный ассистент')).toBeInTheDocument();
+
+    const typeFilter = screen.getByRole('radiogroup', { name: 'Тип проекта' });
+
+    expect(within(typeFilter).getByRole('radio', { name: 'Все' })).toBeChecked();
+    expect(within(typeFilter).getByRole('radio', { name: 'Chat' })).not.toBeChecked();
+    expect(screen.queryByRole('tablist', { name: 'Тип проекта' })).not.toBeInTheDocument();
+  });
+
+  it('announces advanced filter expansion state and controlled region', async () => {
+    renderProjectsRoute();
+
+    const filtersButton = await screen.findByRole('button', { name: 'Расширенные фильтры' });
+    const controlsId = filtersButton.getAttribute('aria-controls');
+
+    expect(filtersButton).toHaveAttribute('aria-expanded', 'false');
+    expect(controlsId).toBe('projects-advanced-filters');
+    expect(document.getElementById(controlsId ?? '')).not.toBeInTheDocument();
+
+    fireEvent.click(filtersButton);
+
+    expect(filtersButton).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById('projects-advanced-filters')).toBeInTheDocument();
   });
 
   it('searches projects by title', async () => {
@@ -248,5 +282,16 @@ describe('ProjectsScreen', () => {
     expect(within(metadata).getByText('продуктивность')).toBeInTheDocument();
     expect(within(metadata).getByText('Chat')).toBeInTheDocument();
     expect(within(metadata).getByText('Готов')).toBeInTheDocument();
+  });
+
+  it('marks variable metadata text as clamped badge content', async () => {
+    renderProjectsRoute();
+
+    const projectRow = await screen.findByRole('link', { name: /Личный ассистент/ });
+    const metadata = within(projectRow).getByLabelText('Метаданные проекта: Личный ассистент');
+
+    expect(within(metadata).getByText('продуктивность')).toHaveAttribute('title', 'продуктивность');
+    expect(within(metadata).getByText('ru')).toHaveAttribute('title', 'ru');
+    expect(within(metadata).getByText('Готов')).toHaveAttribute('title', 'Готов');
   });
 });

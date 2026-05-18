@@ -18,10 +18,22 @@ export type ProjectStatus = {
   readonly tone: ProjectStatusTone;
 };
 
+export type ProjectDateLabels = {
+  readonly never: string;
+  readonly today: string;
+  readonly yesterday: string;
+};
+
 type KievDateParts = {
   readonly day: number;
   readonly month: number;
   readonly year: number;
+};
+
+const defaultProjectDateLabels: ProjectDateLabels = {
+  never: 'Не открывался',
+  today: 'Сегодня',
+  yesterday: 'Вчера',
 };
 
 const datePartsFormatter = new Intl.DateTimeFormat('ru-RU', {
@@ -83,25 +95,29 @@ function formatLongDateWithoutEra(date: Date): string {
   return [day, month, year].filter((part): part is string => Boolean(part)).join(' ');
 }
 
-export function formatProjectLastOpened(value: string | null, now = new Date()): string {
+export function formatProjectLastOpened(
+  value: string | null,
+  now = new Date(),
+  labels: ProjectDateLabels = defaultProjectDateLabels,
+): string {
   if (value === null) {
-    return 'Не открывался';
+    return labels.never;
   }
 
   const date = new Date(value);
 
   if (Number.isNaN(date.getTime())) {
-    return 'Не открывался';
+    return labels.never;
   }
 
   const dayDistance = getDayDistance(getKievDateParts(now), getKievDateParts(date));
 
   if (dayDistance === 0) {
-    return `Сегодня, ${timeFormatter.format(date)}`;
+    return `${labels.today}, ${timeFormatter.format(date)}`;
   }
 
   if (dayDistance === 1) {
-    return `Вчера, ${timeFormatter.format(date)}`;
+    return `${labels.yesterday}, ${timeFormatter.format(date)}`;
   }
 
   return formatLongDateWithoutEra(date);

@@ -110,6 +110,11 @@ export const resources = {
           empty: 'Пока нет проектов',
           filteredEmpty: 'Проекты не найдены',
           nsfw: 'NSFW',
+          date: {
+            never: 'Не открывался',
+            today: 'Сегодня',
+            yesterday: 'Вчера',
+          },
           type: {
             chat: 'Chat',
             interactiveStory: 'Interactive Story',

@@ -53,6 +53,20 @@ describe('formatProjectLastOpened', () => {
   it('formats older timestamps as a Russian calendar date', () => {
     expect(formatProjectLastOpened('2026-05-12T09:00:00.000Z', now)).toBe('12 мая 2026');
   });
+
+  it('accepts localized labels for relative and empty dates', () => {
+    const labels = {
+      never: 'Never opened',
+      today: 'Today',
+      yesterday: 'Yesterday',
+    };
+
+    expect(formatProjectLastOpened(null, now, labels)).toBe('Never opened');
+    expect(formatProjectLastOpened('2026-05-18T05:07:00.000Z', now, labels)).toBe('Today, 08:07');
+    expect(formatProjectLastOpened('2026-05-17T18:30:00.000Z', now, labels)).toBe(
+      'Yesterday, 21:30',
+    );
+  });
 });
 
 describe('filterProjects', () => {
