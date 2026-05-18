@@ -2,6 +2,7 @@ import { nowIso } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import { capabilityOverridesToJson } from '@main/providers/openai-compatible-settings';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import { mapProvider, mapProviderModel } from './mappers';
 
@@ -45,9 +46,12 @@ export function createProvidersService(
           settings: {
             apiKey: parsed.apiKey,
             baseUrl: parsed.baseUrl,
+            providerLocation: parsed.providerLocation,
             timeoutMs: parsed.timeoutMs,
-            capabilityOverrides: parsed.capabilityOverrides,
-            externalDataNoticeAcceptedAt: nowIso(),
+            capabilityOverrides: capabilityOverridesToJson(parsed.capabilityOverrides),
+            ...(parsed.providerLocation === 'external'
+              ? { externalDataNoticeAcceptedAt: nowIso() }
+              : {}),
           },
         }),
       );

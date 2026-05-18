@@ -14,8 +14,13 @@ const capabilityOverrideSchema = z
 
 export const openAiCompatibleSettingsSchema = z
   .object({
-    apiKey: z.string().trim().min(1),
-    baseUrl: z.string().trim().url(),
+    apiKey: z.string().trim().default(''),
+    baseUrl: z
+      .string()
+      .trim()
+      .url()
+      .transform((value) => value.replace(/\/+$/, '')),
+    providerLocation: z.enum(['local', 'external']).default('local'),
     timeoutMs: z.number().int().min(1000).max(120000).default(30000),
     externalDataNoticeAcceptedAt: z.string().trim().min(1).optional(),
     capabilityOverrides: z.record(z.string(), capabilityOverrideSchema).default({}),
@@ -70,6 +75,7 @@ export function redactOpenAiCompatibleSettings(value: JsonValue): JsonValue {
   const redacted: Record<string, JsonValue> = {
     hasApiKey: parsed.data.apiKey.length > 0,
     baseUrl: parsed.data.baseUrl,
+    providerLocation: parsed.data.providerLocation,
     timeoutMs: parsed.data.timeoutMs,
     externalDataNoticeAcceptedAt: parsed.data.externalDataNoticeAcceptedAt ?? null,
     capabilityOverrides: capabilityOverridesToJson(parsed.data.capabilityOverrides),

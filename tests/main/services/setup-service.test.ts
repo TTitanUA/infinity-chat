@@ -111,10 +111,11 @@ describe('setup service', () => {
         locale: 'ru',
         providerMode: 'openai-compatible',
         openAiCompatibleProvider: {
-          apiKey: 'secret-key',
-          baseUrl: 'http://127.0.0.1:1234/v1',
-          externalDataNoticeAccepted: true,
+          apiKey: '',
+          baseUrl: '  http://127.0.0.1:1234/v1///  ',
+          externalDataNoticeAccepted: false,
           name: 'Local LM Studio',
+          providerLocation: 'local',
         },
       });
       const providers = await fixture.backend.services.providers.list();
@@ -129,14 +130,20 @@ describe('setup service', () => {
         name: 'Local LM Studio',
         kind: 'openai-compatible',
         baseUrl: 'http://127.0.0.1:1234/v1',
-        settings: expect.objectContaining({ hasApiKey: true }),
+        settings: expect.objectContaining({
+          hasApiKey: false,
+          providerLocation: 'local',
+          timeoutMs: 30000,
+        }),
       });
-      expect(JSON.stringify(providers[0])).not.toContain('secret-key');
+      expect(JSON.stringify(providers[0])).not.toContain('apiKey');
       expect(adapter.listModels).toHaveBeenCalledWith(
         expect.objectContaining({
           settings: expect.objectContaining({
-            apiKey: 'secret-key',
+            apiKey: '',
             baseUrl: 'http://127.0.0.1:1234/v1',
+            providerLocation: 'local',
+            timeoutMs: 30000,
           }),
         }),
       );

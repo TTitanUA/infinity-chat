@@ -99,6 +99,32 @@ describe('openai-compatible adapter', () => {
     ]);
   });
 
+  it('omits Authorization header for local providers without API keys', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ data: [{ id: 'local-chat' }] }));
+    const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
+
+    await adapter.listModels({
+      providerId: 'provider-1',
+      settings: {
+        apiKey: '',
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        timeoutMs: 30000,
+        providerLocation: 'local',
+        capabilityOverrides: {},
+      },
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:1234/v1/models',
+      expect.objectContaining({
+        headers: expect.not.objectContaining({
+          Authorization: expect.any(String),
+        }),
+        method: 'GET',
+      }),
+    );
+  });
+
   it('normalizes provider HTTP errors without leaking secrets', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       Response.json(

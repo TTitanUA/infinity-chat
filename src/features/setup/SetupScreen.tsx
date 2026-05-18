@@ -12,6 +12,7 @@ type SetupScreenProps = {
 
 type SetupStep = 'welcome' | 'locale' | 'data' | 'provider' | 'confirm';
 type ProviderMode = NonNullable<IpcRequest<'setup:complete'>['providerMode']>;
+type ProviderLocation = 'local' | 'external';
 type StepDirection = 'forward' | 'backward';
 
 type LoadState =
@@ -38,7 +39,7 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   const [providerName, setProviderName] = useState('Local OpenAI-compatible');
   const [providerBaseUrl, setProviderBaseUrl] = useState('http://127.0.0.1:1234/v1');
   const [providerApiKey, setProviderApiKey] = useState('');
-  const [providerTimeoutMs, setProviderTimeoutMs] = useState(30000);
+  const [providerLocation, setProviderLocation] = useState<ProviderLocation>('local');
   const [externalNoticeAccepted, setExternalNoticeAccepted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -48,18 +49,29 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   const currentStepIndex = steps.indexOf(currentStep);
   const canGoBack = currentStepIndex > 0 && !isSubmitting;
   const setup = loadState.status === 'ready' ? loadState.setup : null;
+  const normalizedProviderBaseUrl = normalizeProviderBaseUrl(providerBaseUrl);
+  const chatCompletionsUrl =
+    normalizedProviderBaseUrl.length > 0
+      ? `${normalizedProviderBaseUrl}/chat/completions`
+      : '/chat/completions';
+  const isExternalProvider = providerLocation === 'external';
   const canAdvanceFromProvider =
     providerMode === 'skip' ||
     (providerName.trim().length > 0 &&
-      providerBaseUrl.trim().length > 0 &&
-      providerApiKey.trim().length > 0 &&
-      providerTimeoutMs >= 1000 &&
-      externalNoticeAccepted);
+      normalizedProviderBaseUrl.length > 0 &&
+      (!isExternalProvider || (providerApiKey.trim().length > 0 && externalNoticeAccepted)));
 
   const providerSegments = useMemo(
     () => [
       { id: 'openai-compatible', label: t('routes.setup.providerOpenAiCompatible') },
       { id: 'skip', label: t('routes.setup.providerSkip') },
+    ],
+    [t],
+  );
+  const providerLocationSegments = useMemo(
+    () => [
+      { id: 'local', label: t('routes.setup.providerLocationLocal') },
+      { id: 'external', label: t('routes.setup.providerLocationExternal') },
     ],
     [t],
   );
@@ -114,6 +126,21 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
     }
   }
 
+  function handleProviderLocationSelect(value: string): void {
+    if (value === 'local' || value === 'external') {
+      setSubmitError(null);
+      setProviderLocation(value);
+
+      if (value === 'local') {
+        setExternalNoticeAccepted(false);
+      }
+    }
+  }
+
+  function handleBaseUrlChange(event: ChangeEvent<HTMLInputElement>): void {
+    setProviderBaseUrl(normalizeProviderBaseUrl(event.target.value));
+  }
+
   async function handleComplete(): Promise<void> {
     if (isSubmittingRef.current) {
       return;
@@ -132,10 +159,11 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
               providerMode,
               openAiCompatibleProvider: {
                 apiKey: providerApiKey.trim(),
-                baseUrl: providerBaseUrl.trim(),
-                externalDataNoticeAccepted: true,
+                baseUrl: normalizedProviderBaseUrl,
+                externalDataNoticeAccepted: isExternalProvider ? externalNoticeAccepted : false,
                 name: providerName.trim(),
-                timeoutMs: providerTimeoutMs,
+                providerLocation,
+                timeoutMs: 30000,
               },
             }
           : {
@@ -280,58 +308,84 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
           />
           {providerMode === 'openai-compatible' ? (
             <div className={styles.providerForm}>
-              <label className={styles.field}>
-                <span>{t('routes.setup.providerFields.name')}</span>
-                <TextInput
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    setProviderName(event.target.value)
-                  }
-                  value={providerName}
-                />
-              </label>
-              <label className={styles.field}>
-                <span>{t('routes.setup.providerFields.baseUrl')}</span>
-                <TextInput
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    setProviderBaseUrl(event.target.value)
-                  }
-                  value={providerBaseUrl}
-                />
-              </label>
-              <label className={styles.field}>
-                <span>{t('routes.setup.providerFields.apiKey')}</span>
-                <TextInput
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    setProviderApiKey(event.target.value)
-                  }
-                  type="password"
-                  value={providerApiKey}
-                />
-              </label>
-              <label className={styles.field}>
-                <span>{t('routes.setup.providerFields.timeout')}</span>
-                <TextInput
-                  min={1000}
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    setProviderTimeoutMs(Number(event.target.value))
-                  }
-                  step={1000}
-                  type="number"
-                  value={providerTimeoutMs}
-                />
-              </label>
-              <div className={styles.noticeBlock}>
-                <p>{t('providers.externalNotice')}</p>
-                <label className={styles.noticeCheck}>
-                  <input
-                    checked={externalNoticeAccepted}
-                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                      setExternalNoticeAccepted(event.target.checked)
-                    }
-                    type="checkbox"
-                  />
-                  <span>{t('providers.externalNoticeAccept')}</span>
-                </label>
+              <div className={styles.providerGrid}>
+                <div className={styles.providerColumn}>
+                  <div className={styles.field}>
+                    <label htmlFor="setup-provider-name">
+                      {t('routes.setup.providerFields.name')}
+                    </label>
+                    <TextInput
+                      id="setup-provider-name"
+                      onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                        setProviderName(event.target.value)
+                      }
+                      value={providerName}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="setup-provider-base-url">
+                      {t('routes.setup.providerFields.baseUrl')}
+                    </label>
+                    <TextInput
+                      aria-describedby="setup-provider-base-url-note"
+                      id="setup-provider-base-url"
+                      onChange={handleBaseUrlChange}
+                      value={providerBaseUrl}
+                    />
+                    <span className={styles.fieldNotice} id="setup-provider-base-url-note">
+                      {t('routes.setup.providerFields.baseUrlNote', { url: chatCompletionsUrl })}
+                    </span>
+                  </div>
+                </div>
+                <div className={styles.providerColumn}>
+                  <div className={styles.field}>
+                    <label htmlFor="setup-provider-api-key">
+                      {t('routes.setup.providerFields.apiKey')}
+                    </label>
+                    <TextInput
+                      aria-describedby="setup-provider-api-key-note"
+                      id="setup-provider-api-key"
+                      onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                        setProviderApiKey(event.target.value)
+                      }
+                      type="password"
+                      value={providerApiKey}
+                    />
+                    <span className={styles.fieldNotice} id="setup-provider-api-key-note">
+                      {t('routes.setup.providerFields.apiKeyNote')}
+                    </span>
+                  </div>
+                  <div className={styles.locationPanel}>
+                    <span className={styles.locationTitle}>
+                      {t('routes.setup.providerLocationTitle')}
+                    </span>
+                    <SegmentedControl
+                      ariaLabel={t('routes.setup.providerLocationTitle')}
+                      className={styles.locationTabs ?? ''}
+                      onSelect={handleProviderLocationSelect}
+                      selectedId={providerLocation}
+                      segments={providerLocationSegments}
+                    />
+                    <span className={styles.fieldNotice}>
+                      {t('routes.setup.providerLocationDescription')}
+                    </span>
+                  </div>
+                  {isExternalProvider ? (
+                    <div className={styles.noticeBlock}>
+                      <p>{t('providers.externalNotice')}</p>
+                      <label className={styles.noticeCheck}>
+                        <input
+                          checked={externalNoticeAccepted}
+                          onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                            setExternalNoticeAccepted(event.target.checked)
+                          }
+                          type="checkbox"
+                        />
+                        <span>{t('providers.externalNoticeAccept')}</span>
+                      </label>
+                    </div>
+                  ) : null}
+                </div>
               </div>
               <span className={styles.note}>{t('routes.setup.providerSyncNote')}</span>
             </div>
@@ -393,4 +447,8 @@ function toSubmitErrorMessage(error: unknown, fallback: string): string {
   }
 
   return fallback;
+}
+
+function normalizeProviderBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '');
 }

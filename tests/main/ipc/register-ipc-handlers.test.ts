@@ -190,6 +190,7 @@ describe('registerIpcHandlers', () => {
         baseUrl: 'https://api.openai.com/v1',
         externalDataNoticeAccepted: false,
         name: 'OpenAI',
+        providerLocation: 'external',
       },
     );
 

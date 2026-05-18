@@ -25,15 +25,18 @@ function buildOpenAiCompatibleSettings(
   input: OpenAiCompatibleSetupInput,
   externalDataNoticeAcceptedAt: string,
 ): JsonValue {
+  const provider = input.openAiCompatibleProvider;
   const settings: Record<string, JsonValue> = {
-    apiKey: input.openAiCompatibleProvider.apiKey,
-    baseUrl: input.openAiCompatibleProvider.baseUrl,
-    timeoutMs: input.openAiCompatibleProvider.timeoutMs,
-    capabilityOverrides: capabilityOverridesToJson(
-      input.openAiCompatibleProvider.capabilityOverrides,
-    ),
-    externalDataNoticeAcceptedAt,
+    apiKey: provider.apiKey,
+    baseUrl: provider.baseUrl,
+    providerLocation: provider.providerLocation,
+    timeoutMs: provider.timeoutMs,
+    capabilityOverrides: capabilityOverridesToJson(provider.capabilityOverrides),
   };
+
+  if (provider.providerLocation === 'external') {
+    settings.externalDataNoticeAcceptedAt = externalDataNoticeAcceptedAt;
+  }
 
   return settings;
 }

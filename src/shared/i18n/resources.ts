@@ -70,11 +70,18 @@ export const resources = {
           providerSkip: 'Настроить позже',
           providerSkipNote: 'Чат будет недоступен, пока провайдер и модели не будут настроены.',
           providerSyncNote: 'Модели будут синхронизированы при завершении настройки.',
+          providerLocationTitle: 'Тип провайдера',
+          providerLocationLocal: 'Локальный',
+          providerLocationExternal: 'Внешний',
+          providerLocationDescription:
+            'Локальный — сервер на этом устройстве или в вашей сети. Внешний — интернет-сервис, куда могут уходить запросы.',
           providerFields: {
             name: 'Название',
             baseUrl: 'Base URL',
             apiKey: 'API key',
-            timeout: 'Timeout',
+            baseUrlNote:
+              'К Base URL будет добавлен путь /chat/completions. Итоговый endpoint: {{url}}',
+            apiKeyNote: 'Для локальных провайдеров API key обычно не нужен.',
           },
           confirmTitle: 'Проверим выбранное',
           confirmDescription:

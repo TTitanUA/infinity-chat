@@ -33,10 +33,11 @@ describe('shared IPC contracts', () => {
       locale: 'ru',
       providerMode: 'openai-compatible',
       openAiCompatibleProvider: {
-        apiKey: 'secret-key',
-        baseUrl: 'http://127.0.0.1:1234/v1',
-        externalDataNoticeAccepted: true,
+        apiKey: '',
+        baseUrl: '  http://127.0.0.1:1234/v1///  ',
+        externalDataNoticeAccepted: false,
         name: 'Local LM Studio',
+        providerLocation: 'local',
       },
     } satisfies IpcRequest<'setup:complete'>;
 
@@ -45,12 +46,13 @@ describe('shared IPC contracts', () => {
       locale: 'ru',
       providerMode: 'openai-compatible',
       openAiCompatibleProvider: {
-        apiKey: 'secret-key',
+        apiKey: '',
         baseUrl: 'http://127.0.0.1:1234/v1',
         capabilityOverrides: {},
         enabled: true,
-        externalDataNoticeAccepted: true,
+        externalDataNoticeAccepted: false,
         name: 'Local LM Studio',
+        providerLocation: 'local',
         timeoutMs: 30000,
       },
     });
@@ -76,6 +78,24 @@ describe('shared IPC contracts', () => {
         baseUrl: 'http://127.0.0.1:1234/v1',
         externalDataNoticeAccepted: false,
         name: 'Local LM Studio',
+        providerLocation: 'external',
+      },
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects external setup providers without API key', () => {
+    const result = ipcContracts['setup:complete'].input.safeParse({
+      dataDirectoryConfirmed: true,
+      locale: 'ru',
+      providerMode: 'openai-compatible',
+      openAiCompatibleProvider: {
+        apiKey: '',
+        baseUrl: 'https://api.openai.com/v1',
+        externalDataNoticeAccepted: true,
+        name: 'OpenAI',
+        providerLocation: 'external',
       },
     });
 
@@ -219,15 +239,17 @@ describe('shared IPC contracts', () => {
       baseUrl: 'https://api.openai.com/v1',
       externalDataNoticeAccepted: false,
       name: 'OpenAI',
+      providerLocation: 'external',
     });
 
     expect(rejected.success).toBe(false);
 
     const accepted = ipcContracts['providers:saveOpenAiCompatible'].input.parse({
       apiKey: 'secret-key',
-      baseUrl: 'https://api.openai.com/v1',
+      baseUrl: 'https://api.openai.com/v1/',
       externalDataNoticeAccepted: true,
       name: 'OpenAI',
+      providerLocation: 'external',
     });
 
     expect(accepted).toEqual({
@@ -237,6 +259,28 @@ describe('shared IPC contracts', () => {
       enabled: true,
       externalDataNoticeAccepted: true,
       name: 'OpenAI',
+      providerLocation: 'external',
+      timeoutMs: 30000,
+    });
+  });
+
+  it('allows local OpenAI-compatible providers without API keys or external notice', () => {
+    const accepted = ipcContracts['providers:saveOpenAiCompatible'].input.parse({
+      apiKey: '',
+      baseUrl: '  http://127.0.0.1:1234/v1//  ',
+      externalDataNoticeAccepted: false,
+      name: 'LM Studio',
+      providerLocation: 'local',
+    });
+
+    expect(accepted).toEqual({
+      apiKey: '',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      capabilityOverrides: {},
+      enabled: true,
+      externalDataNoticeAccepted: false,
+      name: 'LM Studio',
+      providerLocation: 'local',
       timeoutMs: 30000,
     });
   });

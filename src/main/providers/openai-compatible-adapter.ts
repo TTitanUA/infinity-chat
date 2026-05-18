@@ -26,6 +26,16 @@ function sanitizeProviderMessage(message: string): string {
   return message.replace(/sk-[A-Za-z0-9_-]+/g, '[redacted]').replace(/secret-key/g, '[redacted]');
 }
 
+function createProviderHeaders(
+  apiKey: string,
+  extraHeaders: Record<string, string> = {},
+): Record<string, string> {
+  return {
+    ...(apiKey.length > 0 ? { Authorization: `Bearer ${apiKey}` } : {}),
+    ...extraHeaders,
+  };
+}
+
 async function providerFetch(
   fetchImpl: FetchLike,
   url: string,
@@ -150,7 +160,7 @@ export function createOpenAiCompatibleAdapter(
     async listModels(config): Promise<readonly ProviderModelDescriptor[]> {
       const settings = parseOpenAiCompatibleSettings(config.settings);
       const response = await providerFetch(fetchImpl, joinBaseUrl(settings.baseUrl, '/models'), {
-        headers: { Authorization: `Bearer ${settings.apiKey}` },
+        headers: createProviderHeaders(settings.apiKey),
         method: 'GET',
         signal: AbortSignal.timeout(settings.timeoutMs),
       });
@@ -176,10 +186,9 @@ export function createOpenAiCompatibleAdapter(
             messages: input.messages,
             stream: true,
           }),
-          headers: {
-            Authorization: `Bearer ${settings.apiKey}`,
+          headers: createProviderHeaders(settings.apiKey, {
             'Content-Type': 'application/json',
-          },
+          }),
           method: 'POST',
           signal: input.signal,
         },

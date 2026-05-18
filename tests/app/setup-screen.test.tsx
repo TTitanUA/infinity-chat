@@ -58,6 +58,8 @@ async function walkToProviderStep(): Promise<void> {
 
   fireEvent.click(screen.getByRole('button', { name: 'Подтвердить директорию' }));
   expect(screen.getByLabelText('Название')).toHaveValue('Local OpenAI-compatible');
+  expect(screen.getByRole('tab', { name: 'Локальный' })).toBeInTheDocument();
+  expect(screen.queryByLabelText('Timeout')).not.toBeInTheDocument();
   expect(screen.queryByRole('tab', { name: 'Mock-провайдер' })).not.toBeInTheDocument();
 }
 
@@ -68,21 +70,13 @@ async function walkToConfirmStep(): Promise<void> {
   expect(screen.getByRole('button', { name: 'Завершить' })).toBeInTheDocument();
 }
 
-function fillOpenAiCompatibleProvider(): void {
+function fillLocalOpenAiCompatibleProvider(): void {
   fireEvent.change(screen.getByLabelText('Название'), {
     target: { value: 'LM Studio' },
   });
   fireEvent.change(screen.getByLabelText('Base URL'), {
-    target: { value: 'http://127.0.0.1:1234/v1' },
+    target: { value: '  http://127.0.0.1:1234/v1///  ' },
   });
-  fireEvent.change(screen.getByLabelText('API key'), {
-    target: { value: 'local-key' },
-  });
-  fireEvent.click(
-    screen.getByRole('checkbox', {
-      name: 'Я понимаю, что данные могут отправляться внешнему провайдеру',
-    }),
-  );
 }
 
 function deferred<T>(): {
@@ -124,12 +118,21 @@ describe('SetupScreen', () => {
     expect(onCompleted).toHaveBeenCalledTimes(1);
   });
 
-  it('configures an OpenAI-compatible provider during first launch', async () => {
+  it('configures a local OpenAI-compatible provider during first launch', async () => {
     render(<SetupScreen />);
 
     await walkToProviderStep();
 
-    fillOpenAiCompatibleProvider();
+    fillLocalOpenAiCompatibleProvider();
+    expect(screen.getByLabelText('Base URL')).toHaveValue('http://127.0.0.1:1234/v1');
+    expect(
+      screen.getByText(/http:\/\/127\.0\.0\.1:1234\/v1\/chat\/completions/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Для локальных провайдеров API key обычно не нужен.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Этот провайдер внешний:/)).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Завершить' }));
 
@@ -139,10 +142,11 @@ describe('SetupScreen', () => {
         locale: 'ru',
         providerMode: 'openai-compatible',
         openAiCompatibleProvider: {
-          apiKey: 'local-key',
+          apiKey: '',
           baseUrl: 'http://127.0.0.1:1234/v1',
-          externalDataNoticeAccepted: true,
+          externalDataNoticeAccepted: false,
           name: 'LM Studio',
+          providerLocation: 'local',
           timeoutMs: 30000,
         },
       });
@@ -154,9 +158,36 @@ describe('SetupScreen', () => {
 
     await walkToProviderStep();
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Внешний' }));
+    expect(screen.getByText(/^Этот провайдер внешний:/)).toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText('API key'), {
-      target: { value: 'local-key' },
+      target: { value: 'external-key' },
     });
+
+    expect(screen.getByRole('button', { name: 'Продолжить' })).toBeDisabled();
+
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'Я понимаю, что данные могут отправляться внешнему провайдеру',
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Продолжить' })).not.toBeDisabled();
+  });
+
+  it('requires API key for external providers only', async () => {
+    render(<SetupScreen />);
+
+    await walkToProviderStep();
+
+    expect(screen.getByRole('button', { name: 'Продолжить' })).not.toBeDisabled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Внешний' }));
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'Я понимаю, что данные могут отправляться внешнему провайдеру',
+      }),
+    );
 
     expect(screen.getByRole('button', { name: 'Продолжить' })).toBeDisabled();
   });

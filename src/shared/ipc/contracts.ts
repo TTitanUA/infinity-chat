@@ -34,6 +34,7 @@ export const memoryTypeSchema = z.enum([
 ]);
 
 export const setupProviderModeSchema = z.enum(['skip', 'openai-compatible']);
+export const providerLocationSchema = z.enum(['local', 'external']);
 export const appSettingKeySchema = z.enum(['configured', 'locale', 'theme']);
 
 export const userFacingErrorSchema = z
@@ -102,17 +103,45 @@ const providerCapabilityOverrideSchema = z
   })
   .strict();
 
+const openAiCompatibleBaseUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .transform((value) => value.replace(/\/+$/, ''));
+
 export const saveOpenAiCompatibleProviderInputSchema = z
   .object({
     name: nonEmptyTextSchema,
-    baseUrl: z.string().trim().url().default('https://api.openai.com/v1'),
-    apiKey: nonEmptyTextSchema,
+    baseUrl: openAiCompatibleBaseUrlSchema.default('https://api.openai.com/v1'),
+    apiKey: z.string().trim().default(''),
+    providerLocation: providerLocationSchema.default('local'),
     enabled: z.boolean().default(true),
     timeoutMs: z.number().int().min(1000).max(120000).default(30000),
-    externalDataNoticeAccepted: z.literal(true),
+    externalDataNoticeAccepted: z.boolean().default(false),
     capabilityOverrides: z.record(nonEmptyTextSchema, providerCapabilityOverrideSchema).default({}),
   })
-  .strict();
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.providerLocation !== 'external') {
+      return;
+    }
+
+    if (input.apiKey.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'External providers require an API key.',
+        path: ['apiKey'],
+      });
+    }
+
+    if (!input.externalDataNoticeAccepted) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'External provider notice must be accepted.',
+        path: ['externalDataNoticeAccepted'],
+      });
+    }
+  });
 
 const completeSetupBaseSchema = z
   .object({

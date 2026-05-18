@@ -30,6 +30,7 @@ describe('provider settings service', () => {
         baseUrl: 'https://api.openai.com/v1',
         externalDataNoticeAccepted: true,
         name: 'OpenAI',
+        providerLocation: 'external',
       });
       const providers = await fixture.backend.services.providers.list();
       const stored = await fixture.backend.repositories.providers.getProvider(provider.id);
@@ -41,12 +42,44 @@ describe('provider settings service', () => {
           settings: expect.objectContaining({
             hasApiKey: true,
             baseUrl: 'https://api.openai.com/v1',
+            providerLocation: 'external',
           }),
         }),
       );
       expect(JSON.stringify(provider.settings)).not.toContain('secret-key');
       expect(JSON.stringify(providers)).not.toContain('secret-key');
       expect(stored?.settings_json).toContain('secret-key');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('saves local OpenAI-compatible provider settings without API key', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.services.providers.saveOpenAiCompatible({
+        apiKey: '',
+        baseUrl: '  http://127.0.0.1:1234/v1///  ',
+        externalDataNoticeAccepted: false,
+        name: 'LM Studio',
+        providerLocation: 'local',
+      });
+      const stored = await fixture.backend.repositories.providers.getProvider(provider.id);
+
+      expect(provider).toEqual(
+        expect.objectContaining({
+          kind: 'openai-compatible',
+          baseUrl: 'http://127.0.0.1:1234/v1',
+          settings: expect.objectContaining({
+            hasApiKey: false,
+            baseUrl: 'http://127.0.0.1:1234/v1',
+            providerLocation: 'local',
+          }),
+        }),
+      );
+      expect(stored?.settings_json).toContain('"timeoutMs":30000');
+      expect(stored?.settings_json).not.toContain('externalDataNoticeAcceptedAt');
     } finally {
       await fixture.cleanup();
     }

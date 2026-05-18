@@ -155,14 +155,14 @@ describe('TitleBar', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Начать настройку' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Подтвердить директорию' }));
-    fireEvent.change(screen.getByLabelText('API key'), {
-      target: { value: 'local-key' },
-    });
-    fireEvent.click(
-      screen.getByRole('checkbox', {
+    expect(
+      screen.queryByRole('checkbox', {
         name: 'Я понимаю, что данные могут отправляться внешнему провайдеру',
       }),
-    );
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Для локальных провайдеров API key обычно не нужен.'),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Завершить' }));
 
@@ -171,6 +171,30 @@ describe('TitleBar', () => {
     await waitFor(() => {
       expect(window.infinity.health.get).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('shows external provider notice only after selecting external provider', async () => {
+    vi.mocked(window.infinity.setup.getStatus).mockResolvedValue(setupStatus(false));
+
+    renderRoute('/setup');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Начать настройку' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить директорию' }));
+    expect(screen.queryByText(/^Этот провайдер внешний:/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Внешний' }));
+    expect(screen.getByText(/^Этот провайдер внешний:/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('API key'), {
+      target: { value: 'external-key' },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'Я понимаю, что данные могут отправляться внешнему провайдеру',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    expect(await screen.findByRole('button', { name: 'Завершить' })).toBeInTheDocument();
   });
 
   it('shows a neutral health label while backend health is loading', async () => {
