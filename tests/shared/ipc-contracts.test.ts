@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chatStreamEventSchema,
   InfinityApiError,
   ipcContracts,
   isIpcChannel,
@@ -18,6 +19,12 @@ describe('shared IPC contracts', () => {
   it('knows the Stage 4 setup channels', () => {
     expect(isIpcChannel('setup:getStatus')).toBe(true);
     expect(isIpcChannel('setup:complete')).toBe(true);
+  });
+
+  it('knows the Stage 6 provider and chat runtime channels', () => {
+    expect(isIpcChannel('providers:saveOpenAiCompatible')).toBe(true);
+    expect(isIpcChannel('providers:syncModels')).toBe(true);
+    expect(isIpcChannel('chatRuntime:sendMessage')).toBe(true);
   });
 
   it('validates setup completion payloads', () => {
@@ -159,6 +166,90 @@ describe('shared IPC contracts', () => {
         projectId: 'project-1',
       },
     });
+  });
+
+  it('requires explicit external provider notice acceptance', () => {
+    const rejected = ipcContracts['providers:saveOpenAiCompatible'].input.safeParse({
+      apiKey: 'secret-key',
+      baseUrl: 'https://api.openai.com/v1',
+      externalDataNoticeAccepted: false,
+      name: 'OpenAI',
+    });
+
+    expect(rejected.success).toBe(false);
+
+    const accepted = ipcContracts['providers:saveOpenAiCompatible'].input.parse({
+      apiKey: 'secret-key',
+      baseUrl: 'https://api.openai.com/v1',
+      externalDataNoticeAccepted: true,
+      name: 'OpenAI',
+    });
+
+    expect(accepted).toEqual({
+      apiKey: 'secret-key',
+      baseUrl: 'https://api.openai.com/v1',
+      capabilityOverrides: {},
+      enabled: true,
+      externalDataNoticeAccepted: true,
+      name: 'OpenAI',
+      timeoutMs: 30000,
+    });
+  });
+
+  it('validates chat runtime stream events and send results', () => {
+    const timestamp = '2026-05-18T10:00:00.000Z';
+
+    expect(
+      chatStreamEventSchema.parse({
+        type: 'delta',
+        runId: 'run-1',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-2',
+        delta: 'Привет',
+        content: 'Привет',
+      }),
+    ).toEqual({
+      type: 'delta',
+      runId: 'run-1',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-2',
+      delta: 'Привет',
+      content: 'Привет',
+    });
+
+    expect(
+      ipcContracts['chatRuntime:sendMessage'].output.parse({
+        runId: 'run-1',
+        userMessage: {
+          id: 'message-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          orderIndex: 0,
+          role: 'user',
+          status: 'complete',
+          content: 'Привет',
+          metadata: {},
+          tokenCount: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+        assistantMessage: {
+          id: 'message-2',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          orderIndex: 1,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Mock ответ: Привет',
+          metadata: { providerKind: 'mock' },
+          tokenCount: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      }),
+    ).toMatchObject({ runId: 'run-1' });
   });
 
   it('rejects invalid job progress before it reaches services', () => {

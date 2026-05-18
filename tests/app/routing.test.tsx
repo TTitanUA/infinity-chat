@@ -102,6 +102,10 @@ function mockInfinity(): void {
       jobs: {
         listActive: vi.fn().mockResolvedValue([]),
       },
+      chatRuntime: {
+        onStreamEvent: vi.fn().mockReturnValue(vi.fn()),
+        sendMessage: vi.fn(),
+      },
       projects: {
         createChat: vi.fn().mockResolvedValue({
           defaultSession: {

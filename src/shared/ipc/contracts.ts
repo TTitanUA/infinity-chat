@@ -36,6 +36,23 @@ export const memoryTypeSchema = z.enum([
 export const setupProviderModeSchema = z.enum(['skip', 'mock']);
 export const appSettingKeySchema = z.enum(['configured', 'locale', 'theme']);
 
+export const userFacingErrorSchema = z
+  .object({
+    code: z.enum(['validation', 'not_found', 'conflict', 'unavailable', 'internal']),
+    message: nonEmptyTextSchema,
+    fieldErrors: z
+      .array(
+        z
+          .object({
+            path: z.string(),
+            message: z.string(),
+          })
+          .strict(),
+      )
+      .optional(),
+  })
+  .strict();
+
 export const providerCapabilitySummarySchema = z
   .object({
     providers: z
@@ -198,6 +215,49 @@ export const messageDtoSchema = z
   })
   .strict();
 
+export const chatStreamEventSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('started'),
+      runId: entityIdSchema,
+      projectId: entityIdSchema,
+      sessionId: entityIdSchema,
+      userMessage: messageDtoSchema,
+      assistantMessage: messageDtoSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('delta'),
+      runId: entityIdSchema,
+      projectId: entityIdSchema,
+      sessionId: entityIdSchema,
+      assistantMessageId: entityIdSchema,
+      delta: z.string(),
+      content: z.string(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('completed'),
+      runId: entityIdSchema,
+      projectId: entityIdSchema,
+      sessionId: entityIdSchema,
+      assistantMessage: messageDtoSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('failed'),
+      runId: entityIdSchema,
+      projectId: entityIdSchema,
+      sessionId: entityIdSchema,
+      assistantMessageId: entityIdSchema.nullable(),
+      error: userFacingErrorSchema,
+    })
+    .strict(),
+]);
+
 export const appendMessageInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -214,6 +274,22 @@ export const listRecentMessagesInputSchema = z
   .object({
     sessionId: entityIdSchema,
     limit: z.number().int().min(1).max(100).default(50),
+  })
+  .strict();
+
+export const sendChatMessageInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    content: nonEmptyTextSchema,
+  })
+  .strict();
+
+export const sendChatMessageResultSchema = z
+  .object({
+    runId: entityIdSchema,
+    userMessage: messageDtoSchema,
+    assistantMessage: messageDtoSchema,
   })
   .strict();
 
@@ -246,6 +322,34 @@ export const providerModelDtoSchema = z
   .strict();
 
 export const listProviderModelsInputSchema = z
+  .object({
+    providerId: entityIdSchema,
+  })
+  .strict();
+
+const providerCapabilityOverrideSchema = z
+  .object({
+    modelType: providerModelTypeSchema.optional(),
+    supportsStreaming: z.boolean().optional(),
+    supportsVision: z.boolean().optional(),
+    supportsEmbeddings: z.boolean().optional(),
+    contextWindow: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
+export const saveOpenAiCompatibleProviderInputSchema = z
+  .object({
+    name: nonEmptyTextSchema,
+    baseUrl: z.string().trim().url().default('https://api.openai.com/v1'),
+    apiKey: nonEmptyTextSchema,
+    enabled: z.boolean().default(true),
+    timeoutMs: z.number().int().min(1000).max(120000).default(30000),
+    externalDataNoticeAccepted: z.literal(true),
+    capabilityOverrides: z.record(nonEmptyTextSchema, providerCapabilityOverrideSchema).default({}),
+  })
+  .strict();
+
+export const syncProviderModelsInputSchema = z
   .object({
     providerId: entityIdSchema,
   })
@@ -434,12 +538,24 @@ export const ipcContracts = {
     input: appendMessageInputSchema,
     output: messageDtoSchema,
   },
+  'chatRuntime:sendMessage': {
+    input: sendChatMessageInputSchema,
+    output: sendChatMessageResultSchema,
+  },
   'providers:list': {
     input: emptyPayloadSchema,
     output: z.array(providerDtoSchema),
   },
   'providers:listModels': {
     input: listProviderModelsInputSchema,
+    output: z.array(providerModelDtoSchema),
+  },
+  'providers:saveOpenAiCompatible': {
+    input: saveOpenAiCompatibleProviderInputSchema,
+    output: providerDtoSchema,
+  },
+  'providers:syncModels': {
+    input: syncProviderModelsInputSchema,
     output: z.array(providerModelDtoSchema),
   },
   'health:get': {
@@ -475,6 +591,7 @@ export const ipcContracts = {
 export type IpcChannel = keyof typeof ipcContracts;
 export type IpcRequest<C extends IpcChannel> = z.input<(typeof ipcContracts)[C]['input']>;
 export type IpcResponse<C extends IpcChannel> = z.output<(typeof ipcContracts)[C]['output']>;
+export type ChatStreamEvent = z.output<typeof chatStreamEventSchema>;
 
 export function isIpcChannel(channel: string): channel is IpcChannel {
   return Object.prototype.hasOwnProperty.call(ipcContracts, channel);

@@ -10,9 +10,36 @@ type CreateChatMock = ReturnType<
     (input: IpcRequest<'projects:createChat'>) => Promise<IpcResponse<'projects:createChat'>>
   >
 >;
-type ServicesMock = Omit<BackendServices, 'projects'> & {
+type SaveOpenAiCompatibleMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'providers:saveOpenAiCompatible'>,
+    ) => Promise<IpcResponse<'providers:saveOpenAiCompatible'>>
+  >
+>;
+type SyncModelsMock = ReturnType<
+  typeof vi.fn<
+    (input: IpcRequest<'providers:syncModels'>) => Promise<IpcResponse<'providers:syncModels'>>
+  >
+>;
+type SendRuntimeMessageMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'chatRuntime:sendMessage'>,
+      emit: (event: unknown) => void,
+    ) => Promise<IpcResponse<'chatRuntime:sendMessage'>>
+  >
+>;
+type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'projects' | 'providers'> & {
+  chatRuntime: {
+    sendMessage: SendRuntimeMessageMock;
+  };
   projects: BackendServices['projects'] & {
     createChat: CreateChatMock;
+  };
+  providers: BackendServices['providers'] & {
+    saveOpenAiCompatible: SaveOpenAiCompatibleMock;
+    syncModels: SyncModelsMock;
   };
 };
 
@@ -42,7 +69,13 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('setup:getStatus', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('setup:complete', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('health:get', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'providers:saveOpenAiCompatible',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('providers:syncModels', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('chatRuntime:sendMessage', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('jobs:create', expect.any(Function));
 
     dispose();
@@ -50,7 +83,10 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('setup:getStatus');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('setup:complete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('health:get');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:saveOpenAiCompatible');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:syncModels');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('jobs:create');
   });
 
@@ -141,6 +177,47 @@ describe('registerIpcHandlers', () => {
     });
   });
 
+  it('requires external provider notice before saving an OpenAI-compatible provider', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const handler = mock.handlers.get('providers:saveOpenAiCompatible');
+    const envelope = await handler?.(
+      {},
+      {
+        apiKey: 'secret-key',
+        baseUrl: 'https://api.openai.com/v1',
+        externalDataNoticeAccepted: false,
+        name: 'OpenAI',
+      },
+    );
+
+    expect(envelope).toEqual({
+      ok: false,
+      error: expect.objectContaining({ code: 'validation' }),
+    });
+    expect(services.providers.saveOpenAiCompatible).not.toHaveBeenCalled();
+  });
+
+  it('passes a typed sender into chat runtime handlers', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const sender = { send: vi.fn() };
+    const handler = mock.handlers.get('chatRuntime:sendMessage');
+    await handler?.(
+      { sender },
+      { projectId: 'project-1', sessionId: 'session-1', content: 'Привет' },
+    );
+
+    expect(services.chatRuntime.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'Привет' }),
+      expect.any(Function),
+    );
+  });
+
   it('returns service data in an ok envelope', async () => {
     const mock = createIpcMainMock();
     registerIpcHandlers(mock.ipcMain, createServicesMock());
@@ -162,6 +239,37 @@ function createServicesMock(): ServicesMock {
     appSettings: {
       get: vi.fn(),
       set: vi.fn(),
+    },
+    chatRuntime: {
+      sendMessage: vi.fn().mockResolvedValue({
+        runId: 'run-1',
+        userMessage: {
+          id: 'message-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          orderIndex: 0,
+          role: 'user',
+          status: 'complete',
+          content: 'Привет',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        assistantMessage: {
+          id: 'message-2',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          orderIndex: 1,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Mock ответ: Привет',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      }),
     },
     files: {
       listProjectFiles: vi.fn(),
@@ -224,6 +332,19 @@ function createServicesMock(): ServicesMock {
     providers: {
       list: vi.fn(),
       listModels: vi.fn(),
+      saveOpenAiCompatible: vi.fn().mockResolvedValue({
+        id: 'provider-1',
+        name: 'OpenAI',
+        kind: 'openai-compatible',
+        baseUrl: 'https://api.openai.com/v1',
+        enabled: true,
+        settings: {
+          hasApiKey: true,
+        },
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      syncModels: vi.fn().mockResolvedValue([]),
     },
     setup: {
       complete: vi.fn(),

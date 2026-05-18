@@ -1,0 +1,193 @@
+import { ProviderError } from './provider-errors';
+import {
+  inferOpenAiCompatibleModelDescriptor,
+  parseOpenAiCompatibleSettings,
+} from './openai-compatible-settings';
+import type { ProviderAdapter, ProviderChatStreamEvent, ProviderModelDescriptor } from './types';
+
+type FetchLike = typeof fetch;
+
+type OpenAiCompatibleAdapterOptions = {
+  readonly fetch?: FetchLike;
+};
+
+type ChatCompletionChunk = {
+  readonly choices?: readonly {
+    readonly delta?: { readonly content?: string };
+    readonly finish_reason?: string | null;
+  }[];
+};
+
+function joinBaseUrl(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+}
+
+function sanitizeProviderMessage(message: string): string {
+  return message.replace(/sk-[A-Za-z0-9_-]+/g, '[redacted]').replace(/secret-key/g, '[redacted]');
+}
+
+async function providerFetch(
+  fetchImpl: FetchLike,
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetchImpl(url, init);
+  } catch (error) {
+    const message =
+      error instanceof Error ? sanitizeProviderMessage(error.message) : 'Provider request failed.';
+
+    throw new ProviderError({
+      code: 'provider_network',
+      message,
+      retryable: true,
+    });
+  }
+}
+
+async function throwForProviderResponse(response: Response): Promise<void> {
+  if (response.ok) {
+    return;
+  }
+
+  let message = `Provider returned HTTP ${response.status}.`;
+
+  try {
+    const payload = (await response.json()) as { error?: { message?: string } };
+    message = payload.error?.message ? sanitizeProviderMessage(payload.error.message) : message;
+  } catch {
+    message = `Provider returned HTTP ${response.status}.`;
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    throw new ProviderError({ code: 'provider_auth', message, status: response.status });
+  }
+
+  if (response.status === 429) {
+    throw new ProviderError({
+      code: 'provider_rate_limit',
+      message,
+      retryable: true,
+      status: response.status,
+    });
+  }
+
+  throw new ProviderError({ code: 'provider_bad_request', message, status: response.status });
+}
+
+async function* parseChatCompletionSse(response: Response): AsyncIterable<ProviderChatStreamEvent> {
+  if (!response.body) {
+    throw new ProviderError({
+      code: 'provider_stream_parse',
+      message: 'Provider stream body is empty.',
+    });
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop() ?? '';
+
+    for (const frame of frames) {
+      const dataLine = frame
+        .split('\n')
+        .map((line) => line.trim())
+        .find((line) => line.startsWith('data:'));
+      const data = dataLine?.slice('data:'.length).trim();
+
+      if (!data) {
+        continue;
+      }
+
+      if (data === '[DONE]') {
+        yield { type: 'completed', finishReason: 'stop' };
+        return;
+      }
+
+      let chunk: ChatCompletionChunk;
+
+      try {
+        chunk = JSON.parse(data) as ChatCompletionChunk;
+      } catch {
+        throw new ProviderError({
+          code: 'provider_stream_parse',
+          message: 'Provider stream chunk is not valid JSON.',
+        });
+      }
+
+      const choice = chunk.choices?.[0];
+      const delta = choice?.delta?.content;
+
+      if (delta) {
+        yield { type: 'delta', delta };
+      }
+
+      if (choice?.finish_reason) {
+        yield { type: 'completed', finishReason: choice.finish_reason };
+      }
+    }
+
+    if (done) {
+      return;
+    }
+  }
+}
+
+export function createOpenAiCompatibleAdapter(
+  options: OpenAiCompatibleAdapterOptions = {},
+): ProviderAdapter {
+  const fetchImpl = options.fetch ?? fetch;
+
+  return {
+    kind: 'openai-compatible',
+
+    async listModels(config): Promise<readonly ProviderModelDescriptor[]> {
+      const settings = parseOpenAiCompatibleSettings(config.settings);
+      const response = await providerFetch(fetchImpl, joinBaseUrl(settings.baseUrl, '/models'), {
+        headers: { Authorization: `Bearer ${settings.apiKey}` },
+        method: 'GET',
+        signal: AbortSignal.timeout(settings.timeoutMs),
+      });
+
+      await throwForProviderResponse(response);
+
+      const payload = (await response.json()) as { data?: Array<{ id?: string }> };
+
+      return (payload.data ?? [])
+        .map((model) => model.id)
+        .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+        .map((id) => inferOpenAiCompatibleModelDescriptor(id, settings));
+    },
+
+    async *streamChat(input) {
+      const settings = parseOpenAiCompatibleSettings(input.settings);
+      const response = await providerFetch(
+        fetchImpl,
+        joinBaseUrl(settings.baseUrl, '/chat/completions'),
+        {
+          body: JSON.stringify({
+            model: input.model,
+            messages: input.messages,
+            stream: true,
+          }),
+          headers: {
+            Authorization: `Bearer ${settings.apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          method: 'POST',
+          signal: input.signal,
+        },
+      );
+
+      await throwForProviderResponse(response);
+
+      yield* parseChatCompletionSse(response);
+    },
+  };
+}

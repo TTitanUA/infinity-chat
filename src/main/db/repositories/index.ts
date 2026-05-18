@@ -36,7 +36,13 @@ export type {
   ListActiveMemoryInput,
   MemoryRepository,
 } from './memory';
-export type { AppendMessageInput, MessagesRepository, SearchMessagesInput } from './messages';
+export type {
+  AppendMessageInput,
+  CreateStreamingAssistantMessageInput,
+  MessagesRepository,
+  SearchMessagesInput,
+  UpdateMessageInput,
+} from './messages';
 export type {
   CreateChatProjectWithDefaultSessionInput,
   CreateProjectInput,
@@ -46,6 +52,8 @@ export type {
   CreateProviderInput,
   CreateProviderModelInput,
   ProvidersRepository,
+  ReplaceProviderModelsInput,
+  UpdateProviderInput,
 } from './providers';
 export type { CreateSessionInput, SessionsRepository } from './sessions';
 export type { CreateSummaryInput, SummariesRepository } from './summaries';

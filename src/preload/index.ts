@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { ElectronBridge } from '@shared/lib/electron-api';
+import { chatStreamEventSchema } from '@shared/ipc';
 import { invokeDomain } from './invoke';
 
 const bridge: ElectronBridge = {
@@ -34,9 +35,25 @@ const bridge: ElectronBridge = {
     listRecent: (input) => invokeDomain('messages:listRecent', input),
     append: (input) => invokeDomain('messages:append', input),
   },
+  chatRuntime: {
+    sendMessage: (input) => invokeDomain('chatRuntime:sendMessage', input),
+    onStreamEvent: (listener) => {
+      const handler = (_event: unknown, payload: unknown): void => {
+        listener(chatStreamEventSchema.parse(payload));
+      };
+
+      ipcRenderer.on('chatRuntime:streamEvent', handler);
+
+      return () => {
+        ipcRenderer.removeListener('chatRuntime:streamEvent', handler);
+      };
+    },
+  },
   providers: {
     list: () => invokeDomain('providers:list'),
     listModels: (input) => invokeDomain('providers:listModels', input),
+    saveOpenAiCompatible: (input) => invokeDomain('providers:saveOpenAiCompatible', input),
+    syncModels: (input) => invokeDomain('providers:syncModels', input),
   },
   health: {
     get: () => invokeDomain('health:get'),

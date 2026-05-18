@@ -5,6 +5,8 @@ const electronMock = vi.hoisted(() => {
   return {
     exposeInMainWorld: vi.fn(),
     invoke: vi.fn(),
+    on: vi.fn(),
+    removeListener: vi.fn(),
   };
 });
 
@@ -15,6 +17,8 @@ vi.mock('electron', () => {
     },
     ipcRenderer: {
       invoke: electronMock.invoke,
+      on: electronMock.on,
+      removeListener: electronMock.removeListener,
     },
   };
 });
@@ -24,6 +28,8 @@ describe('preload domain API bridge', () => {
     vi.resetModules();
     electronMock.exposeInMainWorld.mockClear();
     electronMock.invoke.mockReset();
+    electronMock.on.mockReset();
+    electronMock.removeListener.mockReset();
   });
 
   it('maps domain methods to fixed IPC channels', async () => {
@@ -58,6 +64,76 @@ describe('preload domain API bridge', () => {
       tags: ['работа'],
     });
     expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'jobs:listActive', undefined);
+  });
+
+  it('maps Stage 6 provider and chat runtime methods to fixed IPC channels', async () => {
+    electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
+
+    await import('../../src/preload/index');
+
+    const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
+
+    await bridge.providers.saveOpenAiCompatible({
+      apiKey: 'secret-key',
+      baseUrl: 'https://api.openai.com/v1',
+      externalDataNoticeAccepted: true,
+      name: 'OpenAI',
+    });
+    await bridge.providers.syncModels({ providerId: 'provider-1' });
+    await bridge.chatRuntime.sendMessage({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      content: 'Привет',
+    });
+
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'providers:saveOpenAiCompatible', {
+      apiKey: 'secret-key',
+      baseUrl: 'https://api.openai.com/v1',
+      externalDataNoticeAccepted: true,
+      name: 'OpenAI',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'providers:syncModels', {
+      providerId: 'provider-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'chatRuntime:sendMessage', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      content: 'Привет',
+    });
+  });
+
+  it('wraps chat runtime stream subscriptions without exposing raw ipcRenderer', async () => {
+    electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
+
+    await import('../../src/preload/index');
+
+    const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
+    const listener = vi.fn();
+    const unsubscribe = bridge.chatRuntime.onStreamEvent(listener);
+    const registered = electronMock.on.mock.calls[0]?.[1] as
+      | ((event: unknown, payload: unknown) => void)
+      | undefined;
+
+    registered?.(
+      {},
+      {
+        type: 'delta',
+        runId: 'run-1',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-2',
+        delta: 'При',
+        content: 'При',
+      },
+    );
+    unsubscribe();
+
+    expect(electronMock.on).toHaveBeenCalledWith('chatRuntime:streamEvent', expect.any(Function));
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ type: 'delta', delta: 'При' }));
+    expect(electronMock.removeListener).toHaveBeenCalledWith(
+      'chatRuntime:streamEvent',
+      expect.any(Function),
+    );
   });
 
   it('unwraps user-facing errors as InfinityApiError', async () => {

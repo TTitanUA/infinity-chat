@@ -13,6 +13,20 @@ export type AppendMessageInput = {
   readonly tokenCount?: number | null;
 };
 
+export type CreateStreamingAssistantMessageInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly metadata?: unknown;
+};
+
+export type UpdateMessageInput = {
+  readonly id: string;
+  readonly content?: string;
+  readonly status?: MessageRow['status'];
+  readonly metadata?: unknown;
+  readonly tokenCount?: number | null;
+};
+
 export type SearchMessagesInput = {
   readonly query: string;
   readonly projectId?: string;
@@ -22,6 +36,8 @@ export type SearchMessagesInput = {
 
 export type MessagesRepository = {
   appendMessage(input: AppendMessageInput): Promise<MessageRow>;
+  createStreamingAssistantMessage(input: CreateStreamingAssistantMessageInput): Promise<MessageRow>;
+  updateMessage(input: UpdateMessageInput): Promise<MessageRow>;
   listRecentMessages(sessionId: string, limit: number): Promise<MessageRow[]>;
   searchMessages(input: SearchMessagesInput): Promise<MessageRow[]>;
 };
@@ -80,6 +96,52 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
 
         return message;
       });
+    },
+
+    createStreamingAssistantMessage(input) {
+      return db.transaction().execute(async (trx) => {
+        const timestamp = nowIso();
+
+        return trx
+          .insertInto('messages')
+          .values({
+            id: createId(),
+            project_id: input.projectId,
+            session_id: input.sessionId,
+            order_index: sql<number>`(
+              SELECT COALESCE(MAX(order_index), -1) + 1
+              FROM messages
+              WHERE project_id = ${input.projectId}
+                AND session_id = ${input.sessionId}
+            )`,
+            role: 'assistant',
+            status: 'streaming',
+            content: '',
+            metadata_json: encodeJson(input.metadata ?? {}),
+            token_count: null,
+            created_at: timestamp,
+            updated_at: timestamp,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+      });
+    },
+
+    async updateMessage(input) {
+      const timestamp = nowIso();
+
+      return db
+        .updateTable('messages')
+        .set({
+          ...(input.content !== undefined ? { content: input.content } : {}),
+          ...(input.status !== undefined ? { status: input.status } : {}),
+          ...(input.metadata !== undefined ? { metadata_json: encodeJson(input.metadata) } : {}),
+          ...(input.tokenCount !== undefined ? { token_count: input.tokenCount } : {}),
+          updated_at: timestamp,
+        })
+        .where('id', '=', input.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
     },
 
     async listRecentMessages(sessionId, limit) {

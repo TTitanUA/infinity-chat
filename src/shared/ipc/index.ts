@@ -7,5 +7,5 @@ export type {
   UserFacingError,
   UserFacingErrorCode,
 } from './errors';
-export { ipcContracts, isIpcChannel } from './contracts';
-export type { IpcChannel, IpcRequest, IpcResponse } from './contracts';
+export { chatStreamEventSchema, ipcContracts, isIpcChannel } from './contracts';
+export type { ChatStreamEvent, IpcChannel, IpcRequest, IpcResponse } from './contracts';

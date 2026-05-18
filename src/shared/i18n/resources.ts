@@ -216,6 +216,18 @@ export const resources = {
         suggestions: 'Подсказки',
         send: 'Отправить',
       },
+      providers: {
+        externalNotice:
+          'Этот провайдер внешний: данные могут отправляться наружу, включая сообщения, файлы, память и NSFW-контент.',
+        externalNoticeAccept: 'Я понимаю, что данные могут отправляться внешнему провайдеру',
+      },
+      runtime: {
+        sending: 'Получаем ответ...',
+        sendError: 'Не удалось получить ответ.',
+        emptyState: 'Сообщения появятся здесь после первого запроса.',
+        userMessage: 'Вы',
+        assistantMessage: 'AI',
+      },
     },
   },
 } as const;

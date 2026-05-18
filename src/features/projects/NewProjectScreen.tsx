@@ -50,6 +50,7 @@ export function NewProjectScreen(): JSX.Element {
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [chatModelId, setChatModelId] = useState<string | null>(null);
   const [embeddingModelId, setEmbeddingModelId] = useState<string | null>(null);
+  const [externalNoticeAccepted, setExternalNoticeAccepted] = useState(false);
   const [providerStepError, setProviderStepError] = useState<string | null>(null);
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [filesEnabled, setFilesEnabled] = useState(true);
@@ -78,6 +79,9 @@ export function NewProjectScreen(): JSX.Element {
     (model) => model.modelType === 'embedding' || model.supportsEmbeddings,
   );
   const parsedTags = parseTagsInput(tagsInput);
+  const requiresExternalNotice = selectedProvider?.kind === 'openai-compatible';
+  const canAdvanceFromProvider = !requiresExternalNotice || externalNoticeAccepted;
+  const nextDisabled = isCreating || (currentStep === 'provider' && !canAdvanceFromProvider);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -137,9 +141,16 @@ export function NewProjectScreen(): JSX.Element {
       setTitleError(null);
     }
 
-    if (currentStep === 'provider' && !canUseSelectedProviderModels()) {
-      setProviderStepError(t('routes.newProject.modelRequired'));
-      return;
+    if (currentStep === 'provider') {
+      if (!canAdvanceFromProvider) {
+        setProviderStepError(t('providers.externalNotice'));
+        return;
+      }
+
+      if (!canUseSelectedProviderModels()) {
+        setProviderStepError(t('routes.newProject.modelRequired'));
+        return;
+      }
     }
 
     moveToStep(Math.min(currentStepIndex + 1, wizardSteps.length - 1));
@@ -148,6 +159,7 @@ export function NewProjectScreen(): JSX.Element {
   function handleProviderSelect(providerId: string | null): void {
     setCreateError(null);
     setProviderStepError(null);
+    setExternalNoticeAccepted(false);
     setSelectedProviderId(providerId);
     selectedProviderIdRef.current = providerId;
     setChatModelId(null);
@@ -268,7 +280,7 @@ export function NewProjectScreen(): JSX.Element {
               {isCreating ? t('routes.newProject.creating') : t('routes.newProject.create')}
             </Button>
           ) : (
-            <Button disabled={isCreating} onClick={goNext} variant="primary">
+            <Button disabled={nextDisabled} onClick={goNext} variant="primary">
               {t('routes.newProject.next')}
             </Button>
           )}
@@ -396,8 +408,20 @@ export function NewProjectScreen(): JSX.Element {
             </div>
           </fieldset>
 
-          {selectedProvider && selectedProvider.kind !== 'mock' ? (
-            <p className={styles.notice}>{t('routes.newProject.externalProviderNotice')}</p>
+          {requiresExternalNotice ? (
+            <div className={styles.noticeBlock}>
+              <p className={styles.notice}>{t('providers.externalNotice')}</p>
+              <label className={styles.noticeCheck}>
+                <input
+                  checked={externalNoticeAccepted}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    setExternalNoticeAccepted(event.target.checked)
+                  }
+                  type="checkbox"
+                />
+                <span>{t('providers.externalNoticeAccept')}</span>
+              </label>
+            </div>
           ) : null}
 
           {modelsLoadState.status === 'loading' ? (

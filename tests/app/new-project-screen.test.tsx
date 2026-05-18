@@ -18,10 +18,17 @@ const enabledProvider = {
   createdAt: '2026-05-18T07:20:00.000Z',
   enabled: true,
   id: 'provider-1',
-  kind: 'openai-compatible',
+  kind: 'mock',
   name: 'Provider One',
   settings: {},
   updatedAt: '2026-05-18T07:20:00.000Z',
+} satisfies IpcResponse<'providers:list'>[number];
+
+const externalProvider = {
+  ...enabledProvider,
+  id: 'external-provider',
+  kind: 'openai-compatible',
+  name: 'OpenAI',
 } satisfies IpcResponse<'providers:list'>[number];
 
 const disabledProvider = {
@@ -198,6 +205,10 @@ function mockInfinity(
       health: {
         get: vi.fn().mockResolvedValue(healthStatus()),
       },
+      chatRuntime: {
+        onStreamEvent: vi.fn(() => () => undefined),
+        sendMessage: vi.fn(),
+      },
       jobs: {
         create: vi.fn().mockResolvedValue({
           createdAt: '2026-05-18T07:20:00.000Z',
@@ -282,6 +293,8 @@ function mockInfinity(
       providers: {
         list: providersList,
         listModels,
+        saveOpenAiCompatible: vi.fn(),
+        syncModels: vi.fn().mockResolvedValue([]),
       },
       sessions: {
         create: vi.fn().mockResolvedValue(createdProject().defaultSession),
@@ -493,6 +506,28 @@ describe('NewProjectScreen', () => {
     expect(screen.getByRole('radiogroup', { name: 'Провайдер' })).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Память включена' })).not.toBeInTheDocument();
     expect(createChat).not.toHaveBeenCalled();
+  });
+
+  it('requires explicit acknowledgement before selecting an external provider', async () => {
+    mockInfinity({
+      listModels: vi.fn().mockResolvedValue([chatModel]),
+      providersList: vi.fn().mockResolvedValue([externalProvider]),
+    });
+    renderNewProjectRoute();
+
+    await moveToProviderStep('Внешний чат');
+
+    const providerGroup = await screen.findByRole('radiogroup', { name: 'Провайдер' });
+    fireEvent.click(within(providerGroup).getByRole('radio', { name: 'OpenAI' }));
+
+    expect(await screen.findByText(/данные могут отправляться наружу/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Продолжить' })).toBeDisabled();
+
+    fireEvent.click(
+      screen.getByLabelText('Я понимаю, что данные могут отправляться внешнему провайдеру'),
+    );
+
+    expect(screen.getByRole('button', { name: 'Продолжить' })).toBeEnabled();
   });
 
   it('renders the empty tags summary through i18n', async () => {

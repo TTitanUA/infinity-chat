@@ -1,4 +1,5 @@
 import {
+  chatStreamEventSchema,
   ipcContracts,
   type IpcChannel,
   type IpcEnvelope,
@@ -9,12 +10,21 @@ import { toUserFacingError } from './error-mapping';
 export type IpcMainLike = {
   readonly handle: (
     channel: string,
-    listener: (_event: unknown, payload: unknown) => Promise<IpcEnvelope<unknown>>,
+    listener: (event: unknown, payload: unknown) => Promise<IpcEnvelope<unknown>>,
   ) => void;
   readonly removeHandler: (channel: string) => void;
 };
 
-type DomainHandler = (payload: unknown) => Promise<IpcEnvelope<unknown>>;
+type IpcEventLike = {
+  readonly sender?: {
+    readonly send: (channel: string, payload: unknown) => void;
+  };
+};
+
+type DomainHandler = (
+  payload: unknown,
+  event: IpcEventLike,
+) => Promise<IpcEnvelope<unknown>>;
 
 function ok<T>(data: T): IpcEnvelope<T> {
   return { ok: true, data };
@@ -60,6 +70,22 @@ function createHandlers(services: BackendServices): Record<IpcChannel, DomainHan
       ),
     'messages:append': async (payload) =>
       ok(await services.messages.append(ipcContracts['messages:append'].input.parse(payload))),
+    'chatRuntime:sendMessage': async (payload, event) => {
+      const sender = event.sender;
+
+      if (!sender) {
+        throw new Error('Chat runtime stream sender is unavailable.');
+      }
+
+      return ok(
+        await services.chatRuntime.sendMessage(
+          ipcContracts['chatRuntime:sendMessage'].input.parse(payload),
+          (streamEvent) => {
+            sender.send('chatRuntime:streamEvent', chatStreamEventSchema.parse(streamEvent));
+          },
+        ),
+      );
+    },
     'providers:list': async (payload) => {
       ipcContracts['providers:list'].input.parse(payload);
       return ok(await services.providers.list());
@@ -68,6 +94,18 @@ function createHandlers(services: BackendServices): Record<IpcChannel, DomainHan
       ok(
         await services.providers.listModels(
           ipcContracts['providers:listModels'].input.parse(payload),
+        ),
+      ),
+    'providers:saveOpenAiCompatible': async (payload) =>
+      ok(
+        await services.providers.saveOpenAiCompatible(
+          ipcContracts['providers:saveOpenAiCompatible'].input.parse(payload),
+        ),
+      ),
+    'providers:syncModels': async (payload) =>
+      ok(
+        await services.providers.syncModels(
+          ipcContracts['providers:syncModels'].input.parse(payload),
         ),
       ),
     'health:get': async (payload) => {
@@ -104,9 +142,9 @@ export function registerIpcHandlers(ipcMain: IpcMainLike, services: BackendServi
   const channels = Object.keys(handlers) as IpcChannel[];
 
   for (const channel of channels) {
-    ipcMain.handle(channel, async (_event, payload) => {
+    ipcMain.handle(channel, async (event, payload) => {
       try {
-        const envelope = await handlers[channel](payload);
+        const envelope = await handlers[channel](payload, event as IpcEventLike);
 
         if (!envelope.ok) {
           return envelope;

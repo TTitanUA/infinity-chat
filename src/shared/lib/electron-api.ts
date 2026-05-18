@@ -1,4 +1,4 @@
-import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { ChatStreamEvent, IpcRequest, IpcResponse } from '@shared/ipc';
 
 export type AppInfo = {
   readonly name: string;
@@ -62,6 +62,19 @@ export type ProvidersBridge = {
   readonly listModels: (
     input: IpcRequest<'providers:listModels'>,
   ) => Promise<IpcResponse<'providers:listModels'>>;
+  readonly saveOpenAiCompatible: (
+    input: IpcRequest<'providers:saveOpenAiCompatible'>,
+  ) => Promise<IpcResponse<'providers:saveOpenAiCompatible'>>;
+  readonly syncModels: (
+    input: IpcRequest<'providers:syncModels'>,
+  ) => Promise<IpcResponse<'providers:syncModels'>>;
+};
+
+export type ChatRuntimeBridge = {
+  readonly sendMessage: (
+    input: IpcRequest<'chatRuntime:sendMessage'>,
+  ) => Promise<IpcResponse<'chatRuntime:sendMessage'>>;
+  readonly onStreamEvent: (listener: (event: ChatStreamEvent) => void) => () => void;
 };
 
 export type HealthBridge = {
@@ -98,6 +111,7 @@ export type ElectronBridge = {
   readonly projects: ProjectsBridge;
   readonly sessions: SessionsBridge;
   readonly messages: MessagesBridge;
+  readonly chatRuntime: ChatRuntimeBridge;
   readonly providers: ProvidersBridge;
   readonly health: HealthBridge;
   readonly files: FilesBridge;

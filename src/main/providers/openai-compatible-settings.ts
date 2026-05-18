@@ -1,0 +1,98 @@
+import { z } from 'zod';
+import type { JsonValue } from '@shared/ipc';
+import type { ProviderModelDescriptor } from './types';
+
+const capabilityOverrideSchema = z
+  .object({
+    modelType: z.enum(['chat', 'embedding', 'vision']).optional(),
+    supportsStreaming: z.boolean().optional(),
+    supportsVision: z.boolean().optional(),
+    supportsEmbeddings: z.boolean().optional(),
+    contextWindow: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
+export const openAiCompatibleSettingsSchema = z
+  .object({
+    apiKey: z.string().trim().min(1),
+    baseUrl: z.string().trim().url(),
+    timeoutMs: z.number().int().min(1000).max(120000).default(30000),
+    externalDataNoticeAcceptedAt: z.string().trim().min(1).optional(),
+    capabilityOverrides: z.record(z.string(), capabilityOverrideSchema).default({}),
+  })
+  .strict();
+
+export type OpenAiCompatibleSettings = z.output<typeof openAiCompatibleSettingsSchema>;
+
+export function parseOpenAiCompatibleSettings(value: JsonValue): OpenAiCompatibleSettings {
+  return openAiCompatibleSettingsSchema.parse(value);
+}
+
+function capabilityOverridesToJson(
+  overrides: OpenAiCompatibleSettings['capabilityOverrides'],
+): JsonValue {
+  const entries = Object.entries(overrides).map(([modelId, override]) => {
+    const value: Record<string, JsonValue> = {};
+
+    if (override.modelType !== undefined) {
+      value.modelType = override.modelType;
+    }
+
+    if (override.supportsStreaming !== undefined) {
+      value.supportsStreaming = override.supportsStreaming;
+    }
+
+    if (override.supportsVision !== undefined) {
+      value.supportsVision = override.supportsVision;
+    }
+
+    if (override.supportsEmbeddings !== undefined) {
+      value.supportsEmbeddings = override.supportsEmbeddings;
+    }
+
+    if (override.contextWindow !== undefined) {
+      value.contextWindow = override.contextWindow;
+    }
+
+    return [modelId, value] as const;
+  });
+
+  return Object.fromEntries(entries) as Record<string, JsonValue>;
+}
+
+export function redactOpenAiCompatibleSettings(value: JsonValue): JsonValue {
+  const parsed = openAiCompatibleSettingsSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return { hasApiKey: false, settingsInvalid: true };
+  }
+
+  const redacted: Record<string, JsonValue> = {
+    hasApiKey: parsed.data.apiKey.length > 0,
+    baseUrl: parsed.data.baseUrl,
+    timeoutMs: parsed.data.timeoutMs,
+    externalDataNoticeAcceptedAt: parsed.data.externalDataNoticeAcceptedAt ?? null,
+    capabilityOverrides: capabilityOverridesToJson(parsed.data.capabilityOverrides),
+  };
+
+  return redacted;
+}
+
+export function inferOpenAiCompatibleModelDescriptor(
+  modelId: string,
+  settings: OpenAiCompatibleSettings,
+): ProviderModelDescriptor {
+  const lower = modelId.toLowerCase();
+  const override = settings.capabilityOverrides[modelId];
+  const isEmbedding = lower.includes('embedding');
+  const supportsVision = lower.includes('vision');
+
+  return {
+    name: modelId,
+    modelType: override?.modelType ?? (isEmbedding ? 'embedding' : 'chat'),
+    contextWindow: override?.contextWindow ?? null,
+    supportsStreaming: override?.supportsStreaming ?? !isEmbedding,
+    supportsVision: override?.supportsVision ?? supportsVision,
+    supportsEmbeddings: override?.supportsEmbeddings ?? isEmbedding,
+  };
+}

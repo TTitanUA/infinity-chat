@@ -1,4 +1,5 @@
 import { decodeJson } from '@main/db/json';
+import { redactOpenAiCompatibleSettings } from '@main/providers/openai-compatible-settings';
 import type {
   BackgroundJobRow,
   FileRow,
@@ -16,6 +17,16 @@ type SessionDto = NonNullable<IpcResponse<'sessions:get'>>;
 
 function decodeJsonValue(value: string): JsonValue {
   return decodeJson<JsonValue>(value);
+}
+
+function redactProviderSettings(row: ProviderRow): JsonValue {
+  const value = decodeJsonValue(row.settings_json);
+
+  if (row.kind === 'openai-compatible') {
+    return redactOpenAiCompatibleSettings(value);
+  }
+
+  return value;
 }
 
 export function mapProject(row: ProjectRow): ProjectDto {
@@ -71,7 +82,7 @@ export function mapProvider(row: ProviderRow): IpcResponse<'providers:list'>[num
     kind: row.kind,
     baseUrl: row.base_url,
     enabled: row.enabled === 1,
-    settings: decodeJsonValue(row.settings_json),
+    settings: redactProviderSettings(row),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
