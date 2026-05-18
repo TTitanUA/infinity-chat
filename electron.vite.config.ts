@@ -32,8 +32,8 @@ export default defineConfig({
     resolve: {
       alias: nodeAliases,
     },
-    plugins: [externalizeDepsPlugin()],
     build: {
+      externalizeDeps: false,
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
