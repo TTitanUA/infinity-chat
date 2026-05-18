@@ -92,6 +92,7 @@ describe('setup service', () => {
       expect(health.embeddings.count).toBe(1);
       expect(health.vision.available).toBe(true);
       expect(health.vision.count).toBe(1);
+      expect(health.overall).toBe('ok');
       expect(models).toHaveLength(3);
     } finally {
       await fixture.cleanup();
