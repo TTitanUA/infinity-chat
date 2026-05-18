@@ -25,9 +25,13 @@ type ProviderLoadState =
 
 type ModelsLoadState =
   | { readonly status: 'idle' }
-  | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly models: readonly ProviderModelListItem[] }
-  | { readonly status: 'error' };
+  | { readonly status: 'loading'; readonly providerId: string }
+  | {
+      readonly status: 'ready';
+      readonly providerId: string;
+      readonly models: readonly ProviderModelListItem[];
+    }
+  | { readonly status: 'error'; readonly providerId: string };
 
 const wizardSteps: readonly WizardStep[] = ['type', 'details', 'provider', 'settings', 'confirm'];
 
@@ -46,12 +50,15 @@ export function NewProjectScreen(): JSX.Element {
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [chatModelId, setChatModelId] = useState<string | null>(null);
   const [embeddingModelId, setEmbeddingModelId] = useState<string | null>(null);
+  const [providerStepError, setProviderStepError] = useState<string | null>(null);
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [filesEnabled, setFilesEnabled] = useState(true);
   const [createError, setCreateError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const isMountedRef = useRef(false);
   const isCreatingRef = useRef(false);
+  const selectedProviderIdRef = useRef<string | null>(null);
+  const modelRequestIdRef = useRef(0);
 
   const currentStepIndex = wizardSteps.indexOf(currentStep);
   const canGoBack = currentStepIndex > 0 && !isCreating;
@@ -63,7 +70,9 @@ export function NewProjectScreen(): JSX.Element {
       ? null
       : (enabledProviders.find((provider) => provider.id === selectedProviderId) ?? null);
   const models =
-    modelsLoadState.status === 'ready' ? modelsLoadState.models : ([] as ProviderModelListItem[]);
+    modelsLoadState.status === 'ready' && modelsLoadState.providerId === selectedProviderId
+      ? modelsLoadState.models
+      : ([] as ProviderModelListItem[]);
   const chatModels = models.filter((model) => model.modelType === 'chat');
   const embeddingModels = models.filter(
     (model) => model.modelType === 'embedding' || model.supportsEmbeddings,
@@ -101,6 +110,7 @@ export function NewProjectScreen(): JSX.Element {
 
   function moveToStep(stepIndex: number): void {
     setCreateError(null);
+    setProviderStepError(null);
     setCurrentStep(wizardSteps[stepIndex] ?? 'confirm');
   }
 
@@ -120,41 +130,65 @@ export function NewProjectScreen(): JSX.Element {
       setTitleError(null);
     }
 
+    if (currentStep === 'provider' && !canUseSelectedProviderModels()) {
+      setProviderStepError(t('routes.newProject.modelRequired'));
+      return;
+    }
+
     moveToStep(Math.min(currentStepIndex + 1, wizardSteps.length - 1));
   }
 
   function handleProviderSelect(providerId: string | null): void {
     setCreateError(null);
+    setProviderStepError(null);
     setSelectedProviderId(providerId);
+    selectedProviderIdRef.current = providerId;
     setChatModelId(null);
     setEmbeddingModelId(null);
+    modelRequestIdRef.current += 1;
 
     if (providerId === null) {
       setModelsLoadState({ status: 'idle' });
       return;
     }
 
-    setModelsLoadState({ status: 'loading' });
+    const requestId = modelRequestIdRef.current;
+
+    setModelsLoadState({ providerId, status: 'loading' });
 
     window.infinity.providers
       .listModels({ providerId })
       .then((loadedModels) => {
         const defaults = findDefaultModels(loadedModels);
 
-        if (isMountedRef.current) {
-          setModelsLoadState({ models: loadedModels, status: 'ready' });
+        if (
+          isMountedRef.current &&
+          selectedProviderIdRef.current === providerId &&
+          modelRequestIdRef.current === requestId
+        ) {
+          setModelsLoadState({ models: loadedModels, providerId, status: 'ready' });
           setChatModelId(defaults.chatModelId);
           setEmbeddingModelId(defaults.embeddingModelId);
         }
       })
       .catch(() => {
-        if (isMountedRef.current) {
-          setModelsLoadState({ status: 'error' });
+        if (
+          isMountedRef.current &&
+          selectedProviderIdRef.current === providerId &&
+          modelRequestIdRef.current === requestId
+        ) {
+          setModelsLoadState({ providerId, status: 'error' });
         }
       });
   }
 
   async function handleCreate(): Promise<void> {
+    if (!canUseSelectedProviderModels()) {
+      setCurrentStep('provider');
+      setProviderStepError(t('routes.newProject.modelRequired'));
+      return;
+    }
+
     if (isCreatingRef.current) {
       return;
     }
@@ -369,6 +403,11 @@ export function NewProjectScreen(): JSX.Element {
               {t('routes.newProject.modelsLoadError')}
             </StatusChip>
           ) : null}
+          {providerStepError ? (
+            <StatusChip dotLabel={providerStepError} tone="warning">
+              {providerStepError}
+            </StatusChip>
+          ) : null}
           {modelsLoadState.status === 'ready' && models.length > 0 ? (
             <div className={styles.formGrid}>
               {chatModels.length > 0 ? (
@@ -448,7 +487,7 @@ export function NewProjectScreen(): JSX.Element {
         </span>
         <span>
           {t('routes.newProject.summary.tags')}:{' '}
-          {parsedTags.length > 0 ? parsedTags.join(', ') : '-'}
+          {parsedTags.length > 0 ? parsedTags.join(', ') : t('routes.newProject.noTags')}
         </span>
         <span>
           {t('routes.newProject.summary.provider')}:{' '}
@@ -464,6 +503,19 @@ export function NewProjectScreen(): JSX.Element {
             .join(', ')}
         </span>
       </div>
+    );
+  }
+
+  function canUseSelectedProviderModels(): boolean {
+    if (selectedProviderId === null) {
+      return true;
+    }
+
+    return (
+      modelsLoadState.status === 'ready' &&
+      modelsLoadState.providerId === selectedProviderId &&
+      chatModelId !== null &&
+      chatModels.some((model) => model.id === chatModelId)
     );
   }
 }

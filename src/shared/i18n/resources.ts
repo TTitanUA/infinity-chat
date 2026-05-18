@@ -140,6 +140,8 @@ export const resources = {
           providerLoadError: 'Не удалось загрузить провайдеры.',
           modelsLoading: 'Загружаем модели...',
           modelsLoadError: 'Не удалось загрузить модели.',
+          modelRequired: 'Для выбранного провайдера нужна готовая модель чата.',
+          noTags: 'Нет тегов',
           externalProviderNotice:
             'Внешний провайдер может обрабатывать запросы вне локального приложения.',
           languageValue: 'Русский',

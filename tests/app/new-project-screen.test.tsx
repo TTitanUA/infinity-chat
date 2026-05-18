@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
@@ -31,6 +31,12 @@ const disabledProvider = {
   name: 'Disabled Provider',
 } satisfies IpcResponse<'providers:list'>[number];
 
+const secondProvider = {
+  ...enabledProvider,
+  id: 'provider-2',
+  name: 'Provider Two',
+} satisfies IpcResponse<'providers:list'>[number];
+
 const chatModel = {
   contextWindow: 128000,
   createdAt: '2026-05-18T07:20:00.000Z',
@@ -44,6 +50,13 @@ const chatModel = {
   updatedAt: '2026-05-18T07:20:00.000Z',
 } satisfies IpcResponse<'providers:listModels'>[number];
 
+const secondChatModel = {
+  ...chatModel,
+  id: 'chat-model-2',
+  name: 'Second Chat Model',
+  providerId: 'provider-2',
+} satisfies IpcResponse<'providers:listModels'>[number];
+
 const embeddingModel = {
   ...chatModel,
   id: 'embedding-model-1',
@@ -51,6 +64,19 @@ const embeddingModel = {
   name: 'Embedding Model',
   supportsEmbeddings: true,
   supportsStreaming: false,
+} satisfies IpcResponse<'providers:listModels'>[number];
+
+const secondEmbeddingModel = {
+  ...embeddingModel,
+  id: 'embedding-model-2',
+  name: 'Second Embedding Model',
+  providerId: 'provider-2',
+} satisfies IpcResponse<'providers:listModels'>[number];
+
+const embeddingOnlyModel = {
+  ...embeddingModel,
+  id: 'embedding-only',
+  name: 'Embedding Only',
 } satisfies IpcResponse<'providers:listModels'>[number];
 
 function setupStatus(): IpcResponse<'setup:getStatus'> {
@@ -284,6 +310,14 @@ function renderNewProjectRoute() {
   return router;
 }
 
+async function moveToProviderStep(title = 'Новый чат'): Promise<void> {
+  fireEvent.click(await screen.findByRole('button', { name: 'Продолжить' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Название проекта' }), {
+    target: { value: title },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+}
+
 describe('NewProjectScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -369,6 +403,106 @@ describe('NewProjectScreen', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/projects/project-1/sessions/session-1');
     });
+  });
+
+  it('ignores stale model responses after switching providers', async () => {
+    let resolveFirstModels!: (models: IpcResponse<'providers:listModels'>) => void;
+    let resolveSecondModels!: (models: IpcResponse<'providers:listModels'>) => void;
+    const firstModelsPromise = new Promise<IpcResponse<'providers:listModels'>>((resolve) => {
+      resolveFirstModels = resolve;
+    });
+    const secondModelsPromise = new Promise<IpcResponse<'providers:listModels'>>((resolve) => {
+      resolveSecondModels = resolve;
+    });
+    const createChat = vi.fn().mockResolvedValue(createdProject());
+    const listModels = vi.fn((input: IpcRequest<'providers:listModels'>) => {
+      if (input.providerId === 'provider-1') {
+        return firstModelsPromise;
+      }
+
+      return secondModelsPromise;
+    });
+    mockInfinity({
+      createChat,
+      listModels,
+      providersList: vi.fn().mockResolvedValue([enabledProvider, secondProvider]),
+    });
+    renderNewProjectRoute();
+
+    await moveToProviderStep();
+
+    const providerGroup = await screen.findByRole('radiogroup', { name: 'Провайдер' });
+    fireEvent.click(within(providerGroup).getByRole('radio', { name: 'Provider One' }));
+    fireEvent.click(within(providerGroup).getByRole('radio', { name: 'Provider Two' }));
+
+    await act(async () => {
+      resolveFirstModels([chatModel, embeddingModel]);
+      await firstModelsPromise;
+    });
+
+    expect(screen.queryByRole('option', { name: 'Chat Model' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveSecondModels([secondChatModel, secondEmbeddingModel]);
+      await secondModelsPromise;
+    });
+
+    expect(await screen.findByRole('combobox', { name: 'Модель чата' })).toHaveValue(
+      'chat-model-2',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
+
+    await waitFor(() => {
+      expect(createChat).toHaveBeenCalledTimes(1);
+    });
+    expect(createChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatModelId: 'chat-model-2',
+        embeddingModelId: 'embedding-model-2',
+        providerId: 'provider-2',
+      }),
+    );
+  });
+
+  it('keeps selected providers without a ready chat model on the provider step', async () => {
+    const createChat = vi.fn().mockResolvedValue(createdProject());
+    mockInfinity({
+      createChat,
+      listModels: vi.fn().mockResolvedValue([embeddingOnlyModel]),
+      providersList: vi.fn().mockResolvedValue([enabledProvider]),
+    });
+    renderNewProjectRoute();
+
+    await moveToProviderStep();
+
+    const providerGroup = await screen.findByRole('radiogroup', { name: 'Провайдер' });
+    fireEvent.click(within(providerGroup).getByRole('radio', { name: 'Provider One' }));
+
+    expect(await screen.findByRole('combobox', { name: 'Модель embeddings' })).toHaveValue(
+      'embedding-only',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    expect(
+      screen.getByText('Для выбранного провайдера нужна готовая модель чата.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Провайдер' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Память включена' })).not.toBeInTheDocument();
+    expect(createChat).not.toHaveBeenCalled();
+  });
+
+  it('renders the empty tags summary through i18n', async () => {
+    renderNewProjectRoute();
+
+    await moveToProviderStep();
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    expect(screen.getByText('Теги: Нет тегов')).toBeInTheDocument();
   });
 
   it('shows a provider loading error', async () => {
