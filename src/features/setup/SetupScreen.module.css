@@ -219,6 +219,10 @@
   background: var(--color-surface-muted);
 }
 
+.fullWidthNotice {
+  width: 100%;
+}
+
 .noticeBlock p {
   font-size: 13px;
 }

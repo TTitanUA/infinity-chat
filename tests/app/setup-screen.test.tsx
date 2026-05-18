@@ -159,7 +159,11 @@ describe('SetupScreen', () => {
     await walkToProviderStep();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Внешний' }));
-    expect(screen.getByText(/^Этот провайдер внешний:/)).toBeInTheDocument();
+    const externalNotice = screen
+      .getByText(/^Этот провайдер внешний:/)
+      .closest('[data-provider-notice-layout]');
+    expect(externalNotice).toHaveAttribute('data-provider-notice-layout', 'full-width');
+    expect(externalNotice?.closest('[data-provider-grid="fields"]')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('API key'), {
       target: { value: 'external-key' },

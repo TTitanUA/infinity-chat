@@ -308,7 +308,7 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
           />
           {providerMode === 'openai-compatible' ? (
             <div className={styles.providerForm}>
-              <div className={styles.providerGrid}>
+              <div className={styles.providerGrid} data-provider-grid="fields">
                 <div className={styles.providerColumn}>
                   <div className={styles.field}>
                     <label htmlFor="setup-provider-name">
@@ -370,23 +370,26 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
                       {t('routes.setup.providerLocationDescription')}
                     </span>
                   </div>
-                  {isExternalProvider ? (
-                    <div className={styles.noticeBlock}>
-                      <p>{t('providers.externalNotice')}</p>
-                      <label className={styles.noticeCheck}>
-                        <input
-                          checked={externalNoticeAccepted}
-                          onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                            setExternalNoticeAccepted(event.target.checked)
-                          }
-                          type="checkbox"
-                        />
-                        <span>{t('providers.externalNoticeAccept')}</span>
-                      </label>
-                    </div>
-                  ) : null}
                 </div>
               </div>
+              {isExternalProvider ? (
+                <div
+                  className={`${styles.noticeBlock} ${styles.fullWidthNotice}`}
+                  data-provider-notice-layout="full-width"
+                >
+                  <p>{t('providers.externalNotice')}</p>
+                  <label className={styles.noticeCheck}>
+                    <input
+                      checked={externalNoticeAccepted}
+                      onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                        setExternalNoticeAccepted(event.target.checked)
+                      }
+                      type="checkbox"
+                    />
+                    <span>{t('providers.externalNoticeAccept')}</span>
+                  </label>
+                </div>
+              ) : null}
               <span className={styles.note}>{t('routes.setup.providerSyncNote')}</span>
             </div>
           ) : (
