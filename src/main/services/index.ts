@@ -12,14 +12,20 @@ import { createProvidersService } from './providers-service';
 import { createSessionsService } from './sessions-service';
 import { createSetupService } from './setup-service';
 import type { DatabasePaths } from '@main/db/paths';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { createChatRuntimeService } from './chat-runtime-service';
+
+export type BackendServicesOptions = {
+  readonly providerAdapters?: ProviderAdapterRegistry;
+};
 
 export function createBackendServices(
   connection: SqliteConnection,
   repositories: Repositories,
   paths: DatabasePaths,
+  options: BackendServicesOptions = {},
 ) {
-  const providerAdapters = createProviderAdapterRegistry();
+  const providerAdapters = options.providerAdapters ?? createProviderAdapterRegistry();
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -32,7 +38,7 @@ export function createBackendServices(
     projects: createProjectsService(repositories),
     providers: createProvidersService(repositories, providerAdapters),
     sessions: createSessionsService(repositories),
-    setup: createSetupService(paths, repositories, connection.db),
+    setup: createSetupService(paths, repositories, connection.db, providerAdapters),
   };
 }
 

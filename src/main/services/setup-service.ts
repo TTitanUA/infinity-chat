@@ -3,8 +3,11 @@ import type { DatabasePaths } from '@main/db/paths';
 import type { Repositories } from '@main/db/repositories';
 import { createId, nowIso } from '@main/db/ids';
 import { encodeJson } from '@main/db/json';
-import type { InfinityDatabase, ProviderRow } from '@main/db/schema';
-import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import type { InfinityDatabase } from '@main/db/schema';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import { capabilityOverridesToJson } from '@main/providers/openai-compatible-settings';
+import type { ProviderModelDescriptor } from '@main/providers/types';
+import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import { getProviderCapabilitySummary } from './provider-capabilities';
 
 export type SetupService = {
@@ -12,38 +15,34 @@ export type SetupService = {
   complete(input: IpcRequest<'setup:complete'>): Promise<IpcResponse<'setup:complete'>>;
 };
 
-const mockProviderName = 'Mock Provider';
-const mockModels = [
-  {
-    name: 'mock-chat',
-    modelType: 'chat',
-    contextWindow: 8192,
-    supportsStreaming: true,
-    supportsVision: false,
-    supportsEmbeddings: false,
-  },
-  {
-    name: 'mock-embeddings',
-    modelType: 'embedding',
-    contextWindow: null,
-    supportsStreaming: false,
-    supportsVision: false,
-    supportsEmbeddings: true,
-  },
-  {
-    name: 'mock-vision',
-    modelType: 'vision',
-    contextWindow: 8192,
-    supportsStreaming: false,
-    supportsVision: true,
-    supportsEmbeddings: false,
-  },
-] as const;
+type ParsedSetupInput = ReturnType<(typeof ipcContracts)['setup:complete']['input']['parse']>;
+type OpenAiCompatibleSetupInput = Extract<
+  ParsedSetupInput,
+  { readonly providerMode: 'openai-compatible' }
+>;
+
+function buildOpenAiCompatibleSettings(
+  input: OpenAiCompatibleSetupInput,
+  externalDataNoticeAcceptedAt: string,
+): JsonValue {
+  const settings: Record<string, JsonValue> = {
+    apiKey: input.openAiCompatibleProvider.apiKey,
+    baseUrl: input.openAiCompatibleProvider.baseUrl,
+    timeoutMs: input.openAiCompatibleProvider.timeoutMs,
+    capabilityOverrides: capabilityOverridesToJson(
+      input.openAiCompatibleProvider.capabilityOverrides,
+    ),
+    externalDataNoticeAcceptedAt,
+  };
+
+  return settings;
+}
 
 export function createSetupService(
   paths: DatabasePaths,
   repositories: Repositories,
   db: Kysely<InfinityDatabase>,
+  adapterRegistry: ProviderAdapterRegistry,
 ): SetupService {
   let completionQueue: Promise<void> = Promise.resolve();
 
@@ -67,86 +66,44 @@ export function createSetupService(
     };
   }
 
-  async function ensureMockProvider(trx: Kysely<InfinityDatabase>): Promise<void> {
-    const timestamp = nowIso();
-    const provider =
-      (await trx
-        .selectFrom('providers')
-        .selectAll()
-        .where('enabled', '=', 1)
-        .where('kind', '=', 'mock')
-        .where('name', '=', mockProviderName)
-        .executeTakeFirst()) ??
-      (await createMockProvider(trx, timestamp));
-
-    await reconcileMockModels(trx, provider, timestamp);
-  }
-
-  async function createMockProvider(
+  async function createOpenAiCompatibleProvider(
     trx: Kysely<InfinityDatabase>,
+    input: OpenAiCompatibleSetupInput,
+    models: readonly ProviderModelDescriptor[],
     timestamp: string,
-  ): Promise<ProviderRow> {
-    return trx
+  ): Promise<void> {
+    const providerId = createId();
+    const providerSettings = buildOpenAiCompatibleSettings(input, timestamp);
+
+    await trx
       .insertInto('providers')
       .values({
-        id: createId(),
-        name: mockProviderName,
-        kind: 'mock',
-        base_url: null,
-        enabled: 1,
-        settings_json: encodeJson({ source: 'setup' }),
+        id: providerId,
+        name: input.openAiCompatibleProvider.name,
+        kind: 'openai-compatible',
+        base_url: input.openAiCompatibleProvider.baseUrl,
+        enabled: input.openAiCompatibleProvider.enabled ? 1 : 0,
+        settings_json: encodeJson(providerSettings),
         created_at: timestamp,
         updated_at: timestamp,
       })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-  }
-
-  async function reconcileMockModels(
-    trx: Kysely<InfinityDatabase>,
-    provider: ProviderRow,
-    timestamp: string,
-  ): Promise<void> {
-    const existingModels = await trx
-      .selectFrom('provider_models')
-      .selectAll()
-      .where('provider_id', '=', provider.id)
       .execute();
-    const existingModelsByName = new Map(existingModels.map((model) => [model.name, model]));
 
-    for (const model of mockModels) {
-      const existingModel = existingModelsByName.get(model.name);
-
-      if (!existingModel) {
-        await trx
-          .insertInto('provider_models')
-          .values({
-            id: createId(),
-            provider_id: provider.id,
-            name: model.name,
-            model_type: model.modelType,
-            context_window: model.contextWindow,
-            supports_streaming: model.supportsStreaming ? 1 : 0,
-            supports_vision: model.supportsVision ? 1 : 0,
-            supports_embeddings: model.supportsEmbeddings ? 1 : 0,
-            created_at: timestamp,
-            updated_at: timestamp,
-          })
-          .execute();
-        continue;
-      }
-
+    for (const model of models) {
       await trx
-        .updateTable('provider_models')
-        .set({
+        .insertInto('provider_models')
+        .values({
+          id: createId(),
+          provider_id: providerId,
+          name: model.name,
           model_type: model.modelType,
           context_window: model.contextWindow,
           supports_streaming: model.supportsStreaming ? 1 : 0,
           supports_vision: model.supportsVision ? 1 : 0,
           supports_embeddings: model.supportsEmbeddings ? 1 : 0,
+          created_at: timestamp,
           updated_at: timestamp,
         })
-        .where('id', '=', existingModel.id)
         .execute();
     }
   }
@@ -177,12 +134,27 @@ export function createSetupService(
     input: IpcRequest<'setup:complete'>,
   ): Promise<IpcResponse<'setup:complete'>> {
     const parsed = ipcContracts['setup:complete'].input.parse(input);
+    let syncedModels: readonly ProviderModelDescriptor[] = [];
+
+    if (parsed.providerMode === 'openai-compatible') {
+      const settings = buildOpenAiCompatibleSettings(parsed, nowIso());
+      const adapter = adapterRegistry.get('openai-compatible');
+
+      syncedModels = await adapter.listModels({
+        providerId: 'setup-openai-compatible',
+        settings,
+      });
+
+      if (!syncedModels.some((model) => model.modelType === 'chat')) {
+        throw new RangeError('Провайдер не вернул chat-модели.');
+      }
+    }
 
     await db.transaction().execute(async (trx) => {
       const timestamp = nowIso();
 
-      if (parsed.providerMode === 'mock') {
-        await ensureMockProvider(trx);
+      if (parsed.providerMode === 'openai-compatible') {
+        await createOpenAiCompatibleProvider(trx, parsed, syncedModels, timestamp);
       }
 
       await setAppSetting(trx, 'locale', parsed.locale, timestamp);

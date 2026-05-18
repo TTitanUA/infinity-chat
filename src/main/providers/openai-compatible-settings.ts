@@ -28,7 +28,7 @@ export function parseOpenAiCompatibleSettings(value: JsonValue): OpenAiCompatibl
   return openAiCompatibleSettingsSchema.parse(value);
 }
 
-function capabilityOverridesToJson(
+export function capabilityOverridesToJson(
   overrides: OpenAiCompatibleSettings['capabilityOverrides'],
 ): JsonValue {
   const entries = Object.entries(overrides).map(([modelId, override]) => {

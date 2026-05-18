@@ -33,7 +33,7 @@ export const memoryTypeSchema = z.enum([
   'session-state',
 ]);
 
-export const setupProviderModeSchema = z.enum(['skip', 'mock']);
+export const setupProviderModeSchema = z.enum(['skip', 'openai-compatible']);
 export const appSettingKeySchema = z.enum(['configured', 'locale', 'theme']);
 
 export const userFacingErrorSchema = z
@@ -92,13 +92,52 @@ export const setupStatusDtoSchema = providerCapabilitySummarySchema
   })
   .strict();
 
-export const completeSetupInputSchema = z
+const providerCapabilityOverrideSchema = z
+  .object({
+    modelType: providerModelTypeSchema.optional(),
+    supportsStreaming: z.boolean().optional(),
+    supportsVision: z.boolean().optional(),
+    supportsEmbeddings: z.boolean().optional(),
+    contextWindow: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
+export const saveOpenAiCompatibleProviderInputSchema = z
+  .object({
+    name: nonEmptyTextSchema,
+    baseUrl: z.string().trim().url().default('https://api.openai.com/v1'),
+    apiKey: nonEmptyTextSchema,
+    enabled: z.boolean().default(true),
+    timeoutMs: z.number().int().min(1000).max(120000).default(30000),
+    externalDataNoticeAccepted: z.literal(true),
+    capabilityOverrides: z.record(nonEmptyTextSchema, providerCapabilityOverrideSchema).default({}),
+  })
+  .strict();
+
+const completeSetupBaseSchema = z
   .object({
     locale: z.literal('ru'),
     dataDirectoryConfirmed: z.literal(true),
-    providerMode: setupProviderModeSchema.default('skip'),
   })
   .strict();
+
+const completeSetupSkipInputSchema = completeSetupBaseSchema
+  .extend({
+    providerMode: z.literal('skip'),
+  })
+  .strict();
+
+const completeSetupOpenAiCompatibleInputSchema = completeSetupBaseSchema
+  .extend({
+    providerMode: z.literal('openai-compatible'),
+    openAiCompatibleProvider: saveOpenAiCompatibleProviderInputSchema,
+  })
+  .strict();
+
+export const completeSetupInputSchema = z.discriminatedUnion('providerMode', [
+  completeSetupOpenAiCompatibleInputSchema,
+  completeSetupSkipInputSchema,
+]);
 
 export const appSettingDtoSchema = z
   .object({
@@ -324,28 +363,6 @@ export const providerModelDtoSchema = z
 export const listProviderModelsInputSchema = z
   .object({
     providerId: entityIdSchema,
-  })
-  .strict();
-
-const providerCapabilityOverrideSchema = z
-  .object({
-    modelType: providerModelTypeSchema.optional(),
-    supportsStreaming: z.boolean().optional(),
-    supportsVision: z.boolean().optional(),
-    supportsEmbeddings: z.boolean().optional(),
-    contextWindow: z.number().int().positive().nullable().optional(),
-  })
-  .strict();
-
-export const saveOpenAiCompatibleProviderInputSchema = z
-  .object({
-    name: nonEmptyTextSchema,
-    baseUrl: z.string().trim().url().default('https://api.openai.com/v1'),
-    apiKey: nonEmptyTextSchema,
-    enabled: z.boolean().default(true),
-    timeoutMs: z.number().int().min(1000).max(120000).default(30000),
-    externalDataNoticeAccepted: z.literal(true),
-    capabilityOverrides: z.record(nonEmptyTextSchema, providerCapabilityOverrideSchema).default({}),
   })
   .strict();
 

@@ -65,15 +65,23 @@ export const resources = {
           customDataLater: 'Другую директорию можно будет выбрать позже',
           providerTitle: 'Базовый провайдер',
           providerDescription:
-            'Можно начать без провайдера и настроить его позже. Mock-провайдер нужен для локальной разработки и будущих smoke-сценариев.',
+            'Подключите OpenAI-compatible endpoint. Подойдут LM Studio, Ollama, llama.cpp, vLLM и другие локальные серверы с совместимым API.',
+          providerOpenAiCompatible: 'OpenAI-compatible',
           providerSkip: 'Настроить позже',
-          providerMock: 'Mock-провайдер',
+          providerSkipNote: 'Чат будет недоступен, пока провайдер и модели не будут настроены.',
+          providerSyncNote: 'Модели будут синхронизированы при завершении настройки.',
+          providerFields: {
+            name: 'Название',
+            baseUrl: 'Base URL',
+            apiKey: 'API key',
+            timeout: 'Timeout',
+          },
           confirmTitle: 'Проверим выбранное',
           confirmDescription:
             'После завершения откроется экран проектов. Health check покажет, если провайдер еще не настроен.',
           summaryLocale: 'Язык: Русский',
           summaryProviderSkip: 'Провайдер: настроить позже',
-          summaryProviderMock: 'Провайдер: Mock Provider',
+          summaryProviderOpenAiCompatible: 'Провайдер: {{name}}',
         },
         health: {
           title: 'Состояние приложения',

@@ -31,10 +31,29 @@ describe('shared IPC contracts', () => {
     const payload = {
       dataDirectoryConfirmed: true,
       locale: 'ru',
-      providerMode: 'mock',
+      providerMode: 'openai-compatible',
+      openAiCompatibleProvider: {
+        apiKey: 'secret-key',
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        externalDataNoticeAccepted: true,
+        name: 'Local LM Studio',
+      },
     } satisfies IpcRequest<'setup:complete'>;
 
-    expect(ipcContracts['setup:complete'].input.parse(payload)).toEqual(payload);
+    expect(ipcContracts['setup:complete'].input.parse(payload)).toEqual({
+      dataDirectoryConfirmed: true,
+      locale: 'ru',
+      providerMode: 'openai-compatible',
+      openAiCompatibleProvider: {
+        apiKey: 'secret-key',
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        capabilityOverrides: {},
+        enabled: true,
+        externalDataNoticeAccepted: true,
+        name: 'Local LM Studio',
+        timeoutMs: 30000,
+      },
+    });
   });
 
   it('rejects setup completion when the data directory was not confirmed', () => {
@@ -42,6 +61,32 @@ describe('shared IPC contracts', () => {
       dataDirectoryConfirmed: false,
       locale: 'ru',
       providerMode: 'skip',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects setup completion without external provider acknowledgement', () => {
+    const result = ipcContracts['setup:complete'].input.safeParse({
+      dataDirectoryConfirmed: true,
+      locale: 'ru',
+      providerMode: 'openai-compatible',
+      openAiCompatibleProvider: {
+        apiKey: 'secret-key',
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        externalDataNoticeAccepted: false,
+        name: 'Local LM Studio',
+      },
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('does not expose mock as a first-run setup provider mode', () => {
+    const result = ipcContracts['setup:complete'].input.safeParse({
+      dataDirectoryConfirmed: true,
+      locale: 'ru',
+      providerMode: 'mock',
     });
 
     expect(result.success).toBe(false);

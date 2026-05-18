@@ -134,7 +134,7 @@ describe('TitleBar', () => {
     expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();
   });
 
-  it('shows fresh health after completing first launch with a mock provider', async () => {
+  it('shows fresh health after completing first launch with an OpenAI-compatible provider', async () => {
     let configured = false;
 
     vi.mocked(window.infinity.setup.getStatus).mockImplementation(async () =>
@@ -155,7 +155,14 @@ describe('TitleBar', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Начать настройку' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Подтвердить директорию' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Mock-провайдер' }));
+    fireEvent.change(screen.getByLabelText('API key'), {
+      target: { value: 'local-key' },
+    });
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'Я понимаю, что данные могут отправляться внешнему провайдеру',
+      }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Завершить' }));
 

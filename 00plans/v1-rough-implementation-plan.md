@@ -297,6 +297,7 @@ Zustand нужен для v1, но вводится не как замена per
 ## Stage 6: Provider adapters и mocked chat runtime
 
 **Детальный implementation plan:** `00plans/v1-stage-6-provider-adapters-mocked-chat-runtime-plan.md`.
+**Hotfix implementation plan:** `00plans/v1-stage-6-1-openai-compatible-first-run-setup-plan.md`.
 
 **Цель:** построить слой провайдеров и сначала подключить его к mock-провайдеру.
 

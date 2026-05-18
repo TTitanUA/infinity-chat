@@ -1,9 +1,9 @@
-import type { JSX } from 'react';
+import type { ChangeEvent, JSX } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Database, Languages, PlugZap, Rocket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
-import { Button, SegmentedControl, StatusChip } from '@shared/ui';
+import { Button, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
 import styles from './SetupScreen.module.css';
 
 type SetupScreenProps = {
@@ -34,7 +34,12 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   const [currentStep, setCurrentStep] = useState<SetupStep>('welcome');
   const [stepDirection, setStepDirection] = useState<StepDirection>('forward');
-  const [providerMode, setProviderMode] = useState<ProviderMode>('skip');
+  const [providerMode, setProviderMode] = useState<ProviderMode>('openai-compatible');
+  const [providerName, setProviderName] = useState('Local OpenAI-compatible');
+  const [providerBaseUrl, setProviderBaseUrl] = useState('http://127.0.0.1:1234/v1');
+  const [providerApiKey, setProviderApiKey] = useState('');
+  const [providerTimeoutMs, setProviderTimeoutMs] = useState(30000);
+  const [externalNoticeAccepted, setExternalNoticeAccepted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isMountedRef = useRef(false);
@@ -43,11 +48,18 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   const currentStepIndex = steps.indexOf(currentStep);
   const canGoBack = currentStepIndex > 0 && !isSubmitting;
   const setup = loadState.status === 'ready' ? loadState.setup : null;
+  const canAdvanceFromProvider =
+    providerMode === 'skip' ||
+    (providerName.trim().length > 0 &&
+      providerBaseUrl.trim().length > 0 &&
+      providerApiKey.trim().length > 0 &&
+      providerTimeoutMs >= 1000 &&
+      externalNoticeAccepted);
 
   const providerSegments = useMemo(
     () => [
+      { id: 'openai-compatible', label: t('routes.setup.providerOpenAiCompatible') },
       { id: 'skip', label: t('routes.setup.providerSkip') },
-      { id: 'mock', label: t('routes.setup.providerMock') },
     ],
     [t],
   );
@@ -83,6 +95,11 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   }
 
   function goNext(): void {
+    if (currentStep === 'provider' && !canAdvanceFromProvider) {
+      setSubmitError(t('providers.externalNotice'));
+      return;
+    }
+
     moveToStep(Math.min(currentStepIndex + 1, steps.length - 1));
   }
 
@@ -91,7 +108,7 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   }
 
   function handleProviderSelect(value: string): void {
-    if (value === 'skip' || value === 'mock') {
+    if (value === 'skip' || value === 'openai-compatible') {
       setSubmitError(null);
       setProviderMode(value);
     }
@@ -107,11 +124,26 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
     setSubmitError(null);
 
     try {
-      await window.infinity.setup.complete({
-        dataDirectoryConfirmed: true,
-        locale: 'ru',
-        providerMode,
-      });
+      await window.infinity.setup.complete(
+        providerMode === 'openai-compatible'
+          ? {
+              dataDirectoryConfirmed: true,
+              locale: 'ru',
+              providerMode,
+              openAiCompatibleProvider: {
+                apiKey: providerApiKey.trim(),
+                baseUrl: providerBaseUrl.trim(),
+                externalDataNoticeAccepted: true,
+                name: providerName.trim(),
+                timeoutMs: providerTimeoutMs,
+              },
+            }
+          : {
+              dataDirectoryConfirmed: true,
+              locale: 'ru',
+              providerMode,
+            },
+      );
       if (isMountedRef.current) {
         onCompleted?.();
       }
@@ -175,7 +207,11 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
                 </Button>
               ) : null}
               {currentStep === 'locale' || currentStep === 'provider' ? (
-                <Button onClick={goNext} variant="primary">
+                <Button
+                  disabled={currentStep === 'provider' && !canAdvanceFromProvider}
+                  onClick={goNext}
+                  variant="primary"
+                >
                   {t('routes.setup.next')}
                 </Button>
               ) : null}
@@ -242,6 +278,66 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
             selectedId={providerMode}
             segments={providerSegments}
           />
+          {providerMode === 'openai-compatible' ? (
+            <div className={styles.providerForm}>
+              <label className={styles.field}>
+                <span>{t('routes.setup.providerFields.name')}</span>
+                <TextInput
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    setProviderName(event.target.value)
+                  }
+                  value={providerName}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>{t('routes.setup.providerFields.baseUrl')}</span>
+                <TextInput
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    setProviderBaseUrl(event.target.value)
+                  }
+                  value={providerBaseUrl}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>{t('routes.setup.providerFields.apiKey')}</span>
+                <TextInput
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    setProviderApiKey(event.target.value)
+                  }
+                  type="password"
+                  value={providerApiKey}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>{t('routes.setup.providerFields.timeout')}</span>
+                <TextInput
+                  min={1000}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    setProviderTimeoutMs(Number(event.target.value))
+                  }
+                  step={1000}
+                  type="number"
+                  value={providerTimeoutMs}
+                />
+              </label>
+              <div className={styles.noticeBlock}>
+                <p>{t('providers.externalNotice')}</p>
+                <label className={styles.noticeCheck}>
+                  <input
+                    checked={externalNoticeAccepted}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                      setExternalNoticeAccepted(event.target.checked)
+                    }
+                    type="checkbox"
+                  />
+                  <span>{t('providers.externalNoticeAccept')}</span>
+                </label>
+              </div>
+              <span className={styles.note}>{t('routes.setup.providerSyncNote')}</span>
+            </div>
+          ) : (
+            <span className={styles.note}>{t('routes.setup.providerSkipNote')}</span>
+          )}
         </>
       );
     }
@@ -253,8 +349,8 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
         <div className={styles.summary} aria-label={t('routes.setup.confirmTitle')}>
           <span>{t('routes.setup.summaryLocale')}</span>
           <span>
-            {providerMode === 'mock'
-              ? t('routes.setup.summaryProviderMock')
+            {providerMode === 'openai-compatible'
+              ? t('routes.setup.summaryProviderOpenAiCompatible', { name: providerName.trim() })
               : t('routes.setup.summaryProviderSkip')}
           </span>
         </div>

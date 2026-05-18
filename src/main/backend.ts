@@ -8,6 +8,7 @@ import type { DatabasePaths } from './db/paths';
 import type { Repositories } from './db/repositories';
 import type { SqliteConnection } from './db/sqlite';
 import type { BackendServices } from './services';
+import type { ProviderAdapterRegistry } from './providers/adapter-registry';
 
 export type MainBackend = {
   readonly connection: SqliteConnection;
@@ -19,6 +20,7 @@ export type MainBackend = {
 
 export type CreateMainBackendInput = {
   readonly userDataPath: string;
+  readonly providerAdapters?: ProviderAdapterRegistry;
 };
 
 export async function createMainBackend(input: CreateMainBackendInput): Promise<MainBackend> {
@@ -28,7 +30,12 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
   try {
     runSqlMigrations(connection.native, sqlMigrations);
     const repositories = createRepositories(connection.db);
-    const services = createBackendServices(connection, repositories, paths);
+    const services = createBackendServices(
+      connection,
+      repositories,
+      paths,
+      input.providerAdapters ? { providerAdapters: input.providerAdapters } : {},
+    );
 
     return {
       connection,

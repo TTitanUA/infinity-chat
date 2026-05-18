@@ -1,4 +1,5 @@
 import { ZodError } from 'zod';
+import { ProviderError, providerErrorToUserFacing } from '@main/providers/provider-errors';
 import { mapZodIssuesToFieldErrors, type UserFacingError } from '@shared/ipc';
 
 export function toUserFacingError(error: unknown): UserFacingError {
@@ -15,6 +16,10 @@ export function toUserFacingError(error: unknown): UserFacingError {
       code: 'validation',
       message: error.message,
     };
+  }
+
+  if (error instanceof ProviderError) {
+    return providerErrorToUserFacing(error);
   }
 
   if (error instanceof Error && /not found|missing/i.test(error.message)) {
