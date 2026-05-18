@@ -2,6 +2,7 @@ import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { act, render, screen } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
+import { InfinityQueryProvider } from '@app/query';
 import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 import { createAppRouter } from '@app/routing/router';
@@ -102,6 +103,9 @@ function mockInfinity(): void {
       jobs: {
         listActive: vi.fn().mockResolvedValue([]),
       },
+      messages: {
+        listRecent: vi.fn().mockResolvedValue([]),
+      },
       chatRuntime: {
         onStreamEvent: vi.fn().mockReturnValue(vi.fn()),
         sendMessage: vi.fn(),
@@ -156,7 +160,11 @@ function mockInfinity(): void {
 function renderRoute(path: string) {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
 
-  render(<RouterProvider router={router} />);
+  render(
+    <InfinityQueryProvider>
+      <RouterProvider router={router} />
+    </InfinityQueryProvider>,
+  );
 
   return router;
 }

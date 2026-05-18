@@ -113,7 +113,10 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
   }
 
   return (
-    <section className={styles.screen} aria-label={t('routes.session.title')}>
+    <section className={styles.screen} aria-labelledby="chat-screen-title">
+      <h1 id="chat-screen-title" className={styles.screenTitle}>
+        {t('routes.session.title')}
+      </h1>
       <ChatMessageList
         error={runtimeError ?? toQueryError(messagesQuery.error, t('chat.historyLoadError'))}
         isLoading={messagesQuery.isLoading}
