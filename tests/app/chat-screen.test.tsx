@@ -476,6 +476,54 @@ describe('ChatScreen', () => {
     expect(screen.getByTestId('virtualized-message-spacer')).toBeInTheDocument();
   });
 
+  it('keeps the history pinned to the bottom when a new stream message arrives', async () => {
+    const scrollTo = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: scrollTo,
+    });
+    installInfinityMock({
+      messages: Array.from({ length: 12 }, (_, index) =>
+        message({
+          id: `message-${index}`,
+          orderIndex: index,
+          content: `Сообщение ${index}`,
+        }),
+      ),
+    });
+
+    renderChat();
+
+    await waitFor(() => {
+      expect(scrollTo).toHaveBeenCalled();
+    });
+    scrollTo.mockClear();
+
+    emit({
+      type: 'started',
+      runId: 'run-1',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      userMessage: message({
+        id: 'message-user-new',
+        role: 'user',
+        content: 'Новый вопрос',
+        orderIndex: 12,
+      }),
+      assistantMessage: message({
+        id: 'message-assistant-new',
+        role: 'assistant',
+        status: 'streaming',
+        content: '',
+        orderIndex: 13,
+      }),
+    });
+
+    await waitFor(() => {
+      expect(scrollTo).toHaveBeenCalled();
+    });
+  });
+
   it('opens message search with Ctrl+F and jumps to a result window', async () => {
     const targetMessage = message({
       id: 'message-target',

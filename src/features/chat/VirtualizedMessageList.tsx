@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ChatMessage } from './chat-message-model';
 import { ChatMessageItem } from './ChatMessageItem';
@@ -29,6 +29,8 @@ export function VirtualizedMessageList({
 }: VirtualizedMessageListProps): JSX.Element {
   const parentRef = useRef<HTMLDivElement>(null);
   const initialScrollDoneRef = useRef(false);
+  const previousLastMessageSignatureRef = useRef<string | null>(null);
+  const shouldStickToBottomRef = useRef(true);
   // TanStack Virtual intentionally returns imperative methods; keep the compiler opt-out local.
   // eslint-disable-next-line react-hooks/incompatible-library
   const rowVirtualizer = useVirtualizer({
@@ -73,6 +75,33 @@ export function VirtualizedMessageList({
     () => messages.findIndex((message) => message.id === jumpToMessageId),
     [jumpToMessageId, messages],
   );
+  const lastMessageSignature = useMemo(() => {
+    const lastMessage = messages.at(-1);
+
+    if (!lastMessage) {
+      return null;
+    }
+
+    return `${lastMessage.id}:${lastMessage.status}:${lastMessage.content}`;
+  }, [messages]);
+  const scrollToBottom = useCallback((): void => {
+    if (messages.length === 0) {
+      return;
+    }
+
+    rowVirtualizer.scrollToIndex(messages.length - 1, { align: 'end' });
+    shouldStickToBottomRef.current = true;
+  }, [messages.length, rowVirtualizer]);
+  const updateStickToBottom = useCallback((): void => {
+    const element = parentRef.current;
+
+    if (!element) {
+      shouldStickToBottomRef.current = true;
+      return;
+    }
+
+    shouldStickToBottomRef.current = isNearBottom(element, rowVirtualizer.getTotalSize());
+  }, [rowVirtualizer]);
 
   useEffect(() => {
     if (
@@ -90,21 +119,51 @@ export function VirtualizedMessageList({
       return;
     }
 
-    rowVirtualizer.scrollToIndex(messages.length - 1, { align: 'end' });
+    scrollToBottom();
+    previousLastMessageSignatureRef.current = lastMessageSignature;
     initialScrollDoneRef.current = true;
-  }, [jumpToMessageId, messages.length, rowVirtualizer]);
+  }, [jumpToMessageId, lastMessageSignature, messages.length, scrollToBottom]);
+
+  useEffect(() => {
+    if (
+      !initialScrollDoneRef.current ||
+      jumpToMessageId !== null ||
+      lastMessageSignature === null
+    ) {
+      return;
+    }
+
+    const previousLastMessageSignature = previousLastMessageSignatureRef.current;
+    previousLastMessageSignatureRef.current = lastMessageSignature;
+
+    if (
+      previousLastMessageSignature === null ||
+      previousLastMessageSignature === lastMessageSignature ||
+      !shouldStickToBottomRef.current
+    ) {
+      return;
+    }
+
+    scrollToBottom();
+  }, [jumpToMessageId, lastMessageSignature, scrollToBottom]);
 
   useEffect(() => {
     if (jumpIndex === -1 || jumpToMessageId === null) {
       return;
     }
 
+    shouldStickToBottomRef.current = false;
     rowVirtualizer.scrollToIndex(jumpIndex, { align: 'center' });
     onJumpHandled();
   }, [jumpIndex, jumpToMessageId, onJumpHandled, rowVirtualizer]);
 
   return (
-    <div ref={parentRef} className={styles.messageList} data-testid="virtualized-message-list">
+    <div
+      ref={parentRef}
+      className={styles.messageList}
+      data-testid="virtualized-message-list"
+      onScroll={updateStickToBottom}
+    >
       <div
         className={styles.virtualMessageStack}
         data-testid="virtualized-message-spacer"
@@ -152,4 +211,12 @@ function ConnectedVirtualMessageItem({
   const streaming = useChatUiStore(selectIsMessageStreaming(sessionId, message.id));
 
   return <ChatMessageItem highlighted={highlighted} message={message} streaming={streaming} />;
+}
+
+function isNearBottom(element: HTMLElement, virtualTotalSize: number): boolean {
+  const viewportHeight = element.clientHeight || element.getBoundingClientRect().height || 640;
+  const scrollableHeight = Math.max(element.scrollHeight, virtualTotalSize);
+  const distanceToBottom = scrollableHeight - viewportHeight - element.scrollTop;
+
+  return distanceToBottom <= 96;
 }
