@@ -3,13 +3,28 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import type { ProviderAdapter } from '@main/providers/types';
 
-async function createBackendFixture() {
+function createProviderAdapters(models: Awaited<ReturnType<ProviderAdapter['listModels']>>) {
+  const adapter: ProviderAdapter = {
+    kind: 'openai-compatible',
+    listModels: vi.fn().mockResolvedValue(models),
+    streamChat: vi.fn(),
+  };
+  const providerAdapters: ProviderAdapterRegistry = {
+    get: vi.fn(() => adapter),
+  };
+
+  return { adapter, providerAdapters };
+}
+
+async function createBackendFixture(providerAdapters?: ProviderAdapterRegistry) {
   const userDataPath = join(tmpdir(), `infinity-chat-providers-${crypto.randomUUID()}`);
   await mkdir(userDataPath, { recursive: true });
-  const backend = await createMainBackend({ userDataPath });
+  const backend = await createMainBackend({ providerAdapters, userDataPath });
 
   return {
     backend,
@@ -80,6 +95,86 @@ describe('provider settings service', () => {
       );
       expect(stored?.settings_json).toContain('"timeoutMs":30000');
       expect(stored?.settings_json).not.toContain('externalDataNoticeAcceptedAt');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('probes OpenAI-compatible provider settings without saving a provider', async () => {
+    const { adapter, providerAdapters } = createProviderAdapters([
+      {
+        name: 'local-chat',
+        modelType: 'chat',
+        contextWindow: 8192,
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsEmbeddings: false,
+      },
+      {
+        name: 'local-embedding',
+        modelType: 'embedding',
+        contextWindow: null,
+        supportsStreaming: false,
+        supportsVision: false,
+        supportsEmbeddings: true,
+      },
+    ]);
+    const fixture = await createBackendFixture(providerAdapters);
+
+    try {
+      const result = await fixture.backend.services.providers.probeOpenAiCompatible({
+        apiKey: '',
+        baseUrl: '  http://127.0.0.1:1234/v1///  ',
+        externalDataNoticeAccepted: false,
+        name: 'LM Studio',
+        providerLocation: 'local',
+      });
+      const providers = await fixture.backend.services.providers.list();
+
+      expect(result).toEqual({
+        chatModelCount: 1,
+        modelCount: 2,
+      });
+      expect(adapter.listModels).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerId: 'probe-openai-compatible',
+          settings: expect.objectContaining({
+            apiKey: '',
+            baseUrl: 'http://127.0.0.1:1234/v1',
+            providerLocation: 'local',
+            timeoutMs: 30000,
+          }),
+        }),
+      );
+      expect(providers).toHaveLength(0);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects OpenAI-compatible provider probes without chat models', async () => {
+    const { providerAdapters } = createProviderAdapters([
+      {
+        name: 'local-embedding',
+        modelType: 'embedding',
+        contextWindow: null,
+        supportsStreaming: false,
+        supportsVision: false,
+        supportsEmbeddings: true,
+      },
+    ]);
+    const fixture = await createBackendFixture(providerAdapters);
+
+    try {
+      await expect(
+        fixture.backend.services.providers.probeOpenAiCompatible({
+          apiKey: '',
+          baseUrl: 'http://127.0.0.1:1234/v1',
+          externalDataNoticeAccepted: false,
+          name: 'LM Studio',
+          providerLocation: 'local',
+        }),
+      ).rejects.toThrow(new RangeError('Провайдер доступен, но не вернул chat-модели.'));
     } finally {
       await fixture.cleanup();
     }

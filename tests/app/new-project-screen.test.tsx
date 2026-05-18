@@ -293,6 +293,7 @@ function mockInfinity(
       providers: {
         list: providersList,
         listModels,
+        probeOpenAiCompatible: vi.fn(),
         saveOpenAiCompatible: vi.fn(),
         syncModels: vi.fn().mockResolvedValue([]),
       },

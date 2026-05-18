@@ -143,6 +143,13 @@ export const saveOpenAiCompatibleProviderInputSchema = z
     }
   });
 
+export const probeOpenAiCompatibleProviderResultSchema = z
+  .object({
+    modelCount: z.number().int().nonnegative(),
+    chatModelCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
 const completeSetupBaseSchema = z
   .object({
     locale: z.literal('ru'),
@@ -599,6 +606,10 @@ export const ipcContracts = {
   'providers:saveOpenAiCompatible': {
     input: saveOpenAiCompatibleProviderInputSchema,
     output: providerDtoSchema,
+  },
+  'providers:probeOpenAiCompatible': {
+    input: saveOpenAiCompatibleProviderInputSchema,
+    output: probeOpenAiCompatibleProviderResultSchema,
   },
   'providers:syncModels': {
     input: syncProviderModelsInputSchema,

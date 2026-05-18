@@ -17,6 +17,13 @@ type SaveOpenAiCompatibleMock = ReturnType<
     ) => Promise<IpcResponse<'providers:saveOpenAiCompatible'>>
   >
 >;
+type ProbeOpenAiCompatibleMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'providers:probeOpenAiCompatible'>,
+    ) => Promise<IpcResponse<'providers:probeOpenAiCompatible'>>
+  >
+>;
 type SyncModelsMock = ReturnType<
   typeof vi.fn<
     (input: IpcRequest<'providers:syncModels'>) => Promise<IpcResponse<'providers:syncModels'>>
@@ -38,6 +45,7 @@ type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'projects' | 'provider
     createChat: CreateChatMock;
   };
   providers: BackendServices['providers'] & {
+    probeOpenAiCompatible: ProbeOpenAiCompatibleMock;
     saveOpenAiCompatible: SaveOpenAiCompatibleMock;
     syncModels: SyncModelsMock;
   };
@@ -73,6 +81,10 @@ describe('registerIpcHandlers', () => {
       'providers:saveOpenAiCompatible',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'providers:probeOpenAiCompatible',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('providers:syncModels', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('chatRuntime:sendMessage', expect.any(Function));
@@ -84,6 +96,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('setup:complete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('health:get');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:saveOpenAiCompatible');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:probeOpenAiCompatible');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:syncModels');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
@@ -199,6 +212,39 @@ describe('registerIpcHandlers', () => {
       error: expect.objectContaining({ code: 'validation' }),
     });
     expect(services.providers.saveOpenAiCompatible).not.toHaveBeenCalled();
+  });
+
+  it('probes OpenAI-compatible provider payloads before calling the service', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const handler = mock.handlers.get('providers:probeOpenAiCompatible');
+    const envelope = await handler?.(
+      {},
+      {
+        apiKey: '',
+        baseUrl: '  http://127.0.0.1:1234/v1///  ',
+        externalDataNoticeAccepted: false,
+        name: 'LM Studio',
+        providerLocation: 'local',
+      },
+    );
+
+    expect(envelope).toEqual({
+      ok: true,
+      data: {
+        chatModelCount: 1,
+        modelCount: 2,
+      },
+    });
+    expect(services.providers.probeOpenAiCompatible).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiKey: '',
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        providerLocation: 'local',
+      }),
+    );
   });
 
   it('passes a typed sender into chat runtime handlers', async () => {
@@ -333,6 +379,10 @@ function createServicesMock(): ServicesMock {
     providers: {
       list: vi.fn(),
       listModels: vi.fn(),
+      probeOpenAiCompatible: vi.fn().mockResolvedValue({
+        chatModelCount: 1,
+        modelCount: 2,
+      }),
       saveOpenAiCompatible: vi.fn().mockResolvedValue({
         id: 'provider-1',
         name: 'OpenAI',

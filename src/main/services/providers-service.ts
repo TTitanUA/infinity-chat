@@ -14,6 +14,9 @@ export type ProvidersService = {
   saveOpenAiCompatible(
     input: IpcRequest<'providers:saveOpenAiCompatible'>,
   ): Promise<IpcResponse<'providers:saveOpenAiCompatible'>>;
+  probeOpenAiCompatible(
+    input: IpcRequest<'providers:probeOpenAiCompatible'>,
+  ): Promise<IpcResponse<'providers:probeOpenAiCompatible'>>;
   syncModels(
     input: IpcRequest<'providers:syncModels'>,
   ): Promise<IpcResponse<'providers:syncModels'>>;
@@ -23,6 +26,21 @@ export function createProvidersService(
   repositories: Repositories,
   adapterRegistry: ProviderAdapterRegistry,
 ): ProvidersService {
+  function buildOpenAiCompatibleSettings(
+    parsed: ReturnType<(typeof ipcContracts)['providers:saveOpenAiCompatible']['input']['parse']>,
+  ): Record<string, JsonValue> {
+    return {
+      apiKey: parsed.apiKey,
+      baseUrl: parsed.baseUrl,
+      providerLocation: parsed.providerLocation,
+      timeoutMs: parsed.timeoutMs,
+      capabilityOverrides: capabilityOverridesToJson(parsed.capabilityOverrides),
+      ...(parsed.providerLocation === 'external'
+        ? { externalDataNoticeAcceptedAt: nowIso() }
+        : {}),
+    };
+  }
+
   return {
     async list() {
       return (await repositories.providers.listProviders()).map(mapProvider);
@@ -44,17 +62,29 @@ export function createProvidersService(
           baseUrl: parsed.baseUrl,
           enabled: parsed.enabled,
           settings: {
-            apiKey: parsed.apiKey,
-            baseUrl: parsed.baseUrl,
-            providerLocation: parsed.providerLocation,
-            timeoutMs: parsed.timeoutMs,
-            capabilityOverrides: capabilityOverridesToJson(parsed.capabilityOverrides),
-            ...(parsed.providerLocation === 'external'
-              ? { externalDataNoticeAcceptedAt: nowIso() }
-              : {}),
+            ...buildOpenAiCompatibleSettings(parsed),
           },
         }),
       );
+    },
+
+    async probeOpenAiCompatible(input) {
+      const parsed = ipcContracts['providers:probeOpenAiCompatible'].input.parse(input);
+      const adapter = adapterRegistry.get('openai-compatible');
+      const models = await adapter.listModels({
+        providerId: 'probe-openai-compatible',
+        settings: buildOpenAiCompatibleSettings(parsed),
+      });
+      const chatModelCount = models.filter((model) => model.modelType === 'chat').length;
+
+      if (chatModelCount === 0) {
+        throw new RangeError('Провайдер доступен, но не вернул chat-модели.');
+      }
+
+      return {
+        chatModelCount,
+        modelCount: models.length,
+      };
     },
 
     async syncModels(input) {

@@ -139,6 +139,9 @@ function mockInfinity(): void {
       providers: {
         list: vi.fn().mockResolvedValue([]),
         listModels: vi.fn().mockResolvedValue([]),
+        probeOpenAiCompatible: vi.fn().mockResolvedValue({ chatModelCount: 1, modelCount: 1 }),
+        saveOpenAiCompatible: vi.fn(),
+        syncModels: vi.fn().mockResolvedValue([]),
       },
       windowControls: {
         close: vi.fn().mockResolvedValue(undefined),

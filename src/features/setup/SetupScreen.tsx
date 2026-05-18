@@ -12,8 +12,15 @@ type SetupScreenProps = {
 
 type SetupStep = 'welcome' | 'locale' | 'data' | 'provider' | 'confirm';
 type ProviderMode = NonNullable<IpcRequest<'setup:complete'>['providerMode']>;
+type OpenAiCompatibleProviderInput = NonNullable<
+  Extract<IpcRequest<'setup:complete'>, { providerMode: 'openai-compatible' }>['openAiCompatibleProvider']
+>;
 type ProviderLocation = 'local' | 'external';
 type StepDirection = 'forward' | 'backward';
+type ToastState = {
+  readonly id: number;
+  readonly message: string;
+};
 
 type LoadState =
   | { readonly status: 'loading' }
@@ -41,13 +48,16 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   const [providerApiKey, setProviderApiKey] = useState('');
   const [providerLocation, setProviderLocation] = useState<ProviderLocation>('local');
   const [externalNoticeAccepted, setExternalNoticeAccepted] = useState(false);
+  const [toast, setToast] = useState<ToastState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isProbingProvider, setIsProbingProvider] = useState(false);
   const isMountedRef = useRef(false);
   const isSubmittingRef = useRef(false);
+  const toastIdRef = useRef(0);
 
   const currentStepIndex = steps.indexOf(currentStep);
-  const canGoBack = currentStepIndex > 0 && !isSubmitting;
+  const canGoBack = currentStepIndex > 0 && !isSubmitting && !isProbingProvider;
   const setup = loadState.status === 'ready' ? loadState.setup : null;
   const normalizedProviderBaseUrl = normalizeProviderBaseUrl(providerBaseUrl);
   const chatCompletionsUrl =
@@ -100,15 +110,34 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
     };
   }, []);
 
+  useEffect(() => {
+    if (!toast) {
+      return undefined;
+    }
+
+    const timerId = window.setTimeout(() => {
+      setToast((currentToast) => (currentToast?.id === toast.id ? null : currentToast));
+    }, 5000);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [toast]);
+
   function moveToStep(nextStepIndex: number): void {
     setSubmitError(null);
     setStepDirection(nextStepIndex > currentStepIndex ? 'forward' : 'backward');
     setCurrentStep(steps[nextStepIndex] ?? 'confirm');
   }
 
-  function goNext(): void {
+  async function goNext(): Promise<void> {
     if (currentStep === 'provider' && !canAdvanceFromProvider) {
       setSubmitError(t('providers.externalNotice'));
+      return;
+    }
+
+    if (currentStep === 'provider' && providerMode === 'openai-compatible') {
+      await probeProviderAndAdvance();
       return;
     }
 
@@ -141,6 +170,50 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
     setProviderBaseUrl(normalizeProviderBaseUrl(event.target.value));
   }
 
+  function showToast(message: string): void {
+    toastIdRef.current += 1;
+    setToast({
+      id: toastIdRef.current,
+      message,
+    });
+  }
+
+  function buildOpenAiCompatibleProviderInput(): OpenAiCompatibleProviderInput {
+    return {
+      apiKey: providerApiKey.trim(),
+      baseUrl: normalizedProviderBaseUrl,
+      externalDataNoticeAccepted: isExternalProvider ? externalNoticeAccepted : false,
+      name: providerName.trim(),
+      providerLocation,
+      timeoutMs: 30000,
+    };
+  }
+
+  async function probeProviderAndAdvance(): Promise<void> {
+    if (isProbingProvider) {
+      return;
+    }
+
+    setSubmitError(null);
+    setIsProbingProvider(true);
+
+    try {
+      await window.infinity.providers.probeOpenAiCompatible(buildOpenAiCompatibleProviderInput());
+
+      if (isMountedRef.current) {
+        moveToStep(Math.min(currentStepIndex + 1, steps.length - 1));
+      }
+    } catch (error) {
+      if (isMountedRef.current) {
+        showToast(toSubmitErrorMessage(error, t('routes.setup.providerProbeError')));
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsProbingProvider(false);
+      }
+    }
+  }
+
   async function handleComplete(): Promise<void> {
     if (isSubmittingRef.current) {
       return;
@@ -157,14 +230,7 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
               dataDirectoryConfirmed: true,
               locale: 'ru',
               providerMode,
-              openAiCompatibleProvider: {
-                apiKey: providerApiKey.trim(),
-                baseUrl: normalizedProviderBaseUrl,
-                externalDataNoticeAccepted: isExternalProvider ? externalNoticeAccepted : false,
-                name: providerName.trim(),
-                providerLocation,
-                timeoutMs: 30000,
-              },
+              openAiCompatibleProvider: buildOpenAiCompatibleProviderInput(),
             }
           : {
               dataDirectoryConfirmed: true,
@@ -190,6 +256,18 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
 
   return (
     <div className={styles.screen}>
+      {toast ? (
+        <div className={styles.toastHost} aria-live="assertive">
+          <div
+            className={styles.toast}
+            data-toast-layout="wide"
+            data-toast-placement="top-center"
+            role="alert"
+          >
+            {toast.message}
+          </div>
+        </div>
+      ) : null}
       <section className={styles.content} aria-labelledby="setup-title">
         <header className={styles.header}>
           <Rocket size={28} aria-hidden="true" />
@@ -230,21 +308,23 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
             <footer className={styles.actions}>
               {canGoBack ? <Button onClick={goBack}>{t('routes.setup.back')}</Button> : null}
               {currentStep === 'welcome' ? (
-                <Button onClick={goNext} variant="primary">
+                <Button onClick={() => void goNext()} variant="primary">
                   {t('routes.setup.primaryAction')}
                 </Button>
               ) : null}
               {currentStep === 'locale' || currentStep === 'provider' ? (
                 <Button
-                  disabled={currentStep === 'provider' && !canAdvanceFromProvider}
-                  onClick={goNext}
+                  disabled={
+                    isProbingProvider || (currentStep === 'provider' && !canAdvanceFromProvider)
+                  }
+                  onClick={() => void goNext()}
                   variant="primary"
                 >
                   {t('routes.setup.next')}
                 </Button>
               ) : null}
               {currentStep === 'data' ? (
-                <Button onClick={goNext} variant="primary">
+                <Button onClick={() => void goNext()} variant="primary">
                   {t('routes.setup.confirmDataDirectory')}
                 </Button>
               ) : null}

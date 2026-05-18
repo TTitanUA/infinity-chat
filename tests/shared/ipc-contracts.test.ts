@@ -23,6 +23,7 @@ describe('shared IPC contracts', () => {
 
   it('knows the Stage 6 provider and chat runtime channels', () => {
     expect(isIpcChannel('providers:saveOpenAiCompatible')).toBe(true);
+    expect(isIpcChannel('providers:probeOpenAiCompatible')).toBe(true);
     expect(isIpcChannel('providers:syncModels')).toBe(true);
     expect(isIpcChannel('chatRuntime:sendMessage')).toBe(true);
   });
@@ -282,6 +283,34 @@ describe('shared IPC contracts', () => {
       name: 'LM Studio',
       providerLocation: 'local',
       timeoutMs: 30000,
+    });
+  });
+
+  it('validates OpenAI-compatible provider probe results', () => {
+    const input = ipcContracts['providers:probeOpenAiCompatible'].input.parse({
+      apiKey: '',
+      baseUrl: '  http://127.0.0.1:1234/v1///  ',
+      externalDataNoticeAccepted: false,
+      name: 'LM Studio',
+      providerLocation: 'local',
+    });
+
+    expect(input).toEqual(
+      expect.objectContaining({
+        apiKey: '',
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        providerLocation: 'local',
+        timeoutMs: 30000,
+      }),
+    );
+    expect(
+      ipcContracts['providers:probeOpenAiCompatible'].output.parse({
+        chatModelCount: 1,
+        modelCount: 2,
+      }),
+    ).toEqual({
+      chatModelCount: 1,
+      modelCount: 2,
     });
   });
 

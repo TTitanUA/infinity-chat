@@ -102,6 +102,12 @@ function createHandlers(services: BackendServices): Record<IpcChannel, DomainHan
           ipcContracts['providers:saveOpenAiCompatible'].input.parse(payload),
         ),
       ),
+    'providers:probeOpenAiCompatible': async (payload) =>
+      ok(
+        await services.providers.probeOpenAiCompatible(
+          ipcContracts['providers:probeOpenAiCompatible'].input.parse(payload),
+        ),
+      ),
     'providers:syncModels': async (payload) =>
       ok(
         await services.providers.syncModels(

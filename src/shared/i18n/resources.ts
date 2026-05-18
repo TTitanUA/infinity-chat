@@ -45,6 +45,7 @@ export const resources = {
           loading: 'Загружаем локальное состояние...',
           loadError: 'Не удалось загрузить состояние настройки.',
           completeError: 'Не удалось завершить настройку.',
+          providerProbeError: 'Не удалось подключиться к провайдеру. Проверьте Base URL и API key.',
           steps: {
             welcome: 'Старт',
             locale: 'Язык',

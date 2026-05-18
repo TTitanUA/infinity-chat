@@ -65,6 +65,9 @@ export type ProvidersBridge = {
   readonly saveOpenAiCompatible: (
     input: IpcRequest<'providers:saveOpenAiCompatible'>,
   ) => Promise<IpcResponse<'providers:saveOpenAiCompatible'>>;
+  readonly probeOpenAiCompatible: (
+    input: IpcRequest<'providers:probeOpenAiCompatible'>,
+  ) => Promise<IpcResponse<'providers:probeOpenAiCompatible'>>;
   readonly syncModels: (
     input: IpcRequest<'providers:syncModels'>,
   ) => Promise<IpcResponse<'providers:syncModels'>>;

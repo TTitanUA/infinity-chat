@@ -113,6 +113,16 @@ describe('TitleBar', () => {
           listActive: vi.fn().mockResolvedValue([]),
         },
         ping: vi.fn().mockResolvedValue('pong'),
+        providers: {
+          list: vi.fn().mockResolvedValue([]),
+          listModels: vi.fn().mockResolvedValue([]),
+          probeOpenAiCompatible: vi.fn().mockResolvedValue({
+            chatModelCount: 1,
+            modelCount: 1,
+          }),
+          saveOpenAiCompatible: vi.fn(),
+          syncModels: vi.fn().mockResolvedValue([]),
+        },
         setup: {
           complete: vi.fn().mockResolvedValue(setupStatus()),
           getStatus: vi.fn().mockResolvedValue(setupStatus()),
@@ -164,6 +174,7 @@ describe('TitleBar', () => {
       screen.getByText('Для локальных провайдеров API key обычно не нужен.'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    expect(await screen.findByRole('button', { name: 'Завершить' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Завершить' }));
 
     expect(await screen.findByRole('heading', { name: 'Проекты' })).toBeInTheDocument();

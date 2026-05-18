@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
@@ -34,13 +34,22 @@ function setupStatus(configured = false): IpcResponse<'setup:getStatus'> {
 function mockInfinity({
   complete = vi.fn().mockResolvedValue(setupStatus(true)),
   getStatus = vi.fn().mockResolvedValue(setupStatus(false)),
+  probeOpenAiCompatible = vi.fn().mockResolvedValue({ chatModelCount: 1, modelCount: 1 }),
 }: {
   readonly complete?: ElectronBridge['setup']['complete'];
   readonly getStatus?: ElectronBridge['setup']['getStatus'];
+  readonly probeOpenAiCompatible?: ElectronBridge['providers']['probeOpenAiCompatible'];
 } = {}): void {
   Object.defineProperty(window, 'infinity', {
     configurable: true,
     value: {
+      providers: {
+        list: vi.fn(),
+        listModels: vi.fn(),
+        probeOpenAiCompatible,
+        saveOpenAiCompatible: vi.fn(),
+        syncModels: vi.fn(),
+      },
       setup: {
         complete,
         getStatus,
@@ -97,6 +106,10 @@ describe('SetupScreen', () => {
     mockInfinity();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('walks through first launch setup and completes without provider', async () => {
     const onCompleted = vi.fn();
     render(<SetupScreen onCompleted={onCompleted} />);
@@ -134,6 +147,15 @@ describe('SetupScreen', () => {
     expect(screen.queryByText(/^Этот провайдер внешний:/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    expect(await screen.findByRole('button', { name: 'Завершить' })).toBeInTheDocument();
+    expect(window.infinity.providers.probeOpenAiCompatible).toHaveBeenCalledWith({
+      apiKey: '',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      externalDataNoticeAccepted: false,
+      name: 'LM Studio',
+      providerLocation: 'local',
+      timeoutMs: 30000,
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Завершить' }));
 
     await waitFor(() => {
@@ -177,6 +199,38 @@ describe('SetupScreen', () => {
       }),
     );
     expect(screen.getByRole('button', { name: 'Продолжить' })).not.toBeDisabled();
+  });
+
+  it('keeps provider step open and shows auto-hiding toast when connection check fails', async () => {
+    const probeOpenAiCompatible = vi.fn().mockRejectedValue({
+      userFacing: {
+        message: 'Не удалось подключиться к серверу модели.',
+      },
+    });
+    mockInfinity({ probeOpenAiCompatible });
+    render(<SetupScreen />);
+
+    await walkToProviderStep();
+    fillLocalOpenAiCompatibleProvider();
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const toast = screen.getByRole('alert');
+    expect(toast).toHaveAttribute('data-toast-layout', 'wide');
+    expect(toast).toHaveAttribute('data-toast-placement', 'top-center');
+    expect(toast).toHaveTextContent('Не удалось подключиться к серверу модели.');
+    expect(screen.getByRole('heading', { name: 'Базовый провайдер' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Завершить' })).not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('requires API key for external providers only', async () => {

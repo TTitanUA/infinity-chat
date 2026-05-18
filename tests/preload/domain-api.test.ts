@@ -79,6 +79,13 @@ describe('preload domain API bridge', () => {
       externalDataNoticeAccepted: true,
       name: 'OpenAI',
     });
+    await bridge.providers.probeOpenAiCompatible({
+      apiKey: '',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      externalDataNoticeAccepted: false,
+      name: 'LM Studio',
+      providerLocation: 'local',
+    });
     await bridge.providers.syncModels({ providerId: 'provider-1' });
     await bridge.chatRuntime.sendMessage({
       projectId: 'project-1',
@@ -92,10 +99,17 @@ describe('preload domain API bridge', () => {
       externalDataNoticeAccepted: true,
       name: 'OpenAI',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'providers:syncModels', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'providers:probeOpenAiCompatible', {
+      apiKey: '',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      externalDataNoticeAccepted: false,
+      name: 'LM Studio',
+      providerLocation: 'local',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'providers:syncModels', {
       providerId: 'provider-1',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'chatRuntime:sendMessage', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'chatRuntime:sendMessage', {
       projectId: 'project-1',
       sessionId: 'session-1',
       content: 'Привет',

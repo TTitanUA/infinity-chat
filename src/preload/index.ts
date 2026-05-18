@@ -53,6 +53,7 @@ const bridge: ElectronBridge = {
     list: () => invokeDomain('providers:list'),
     listModels: (input) => invokeDomain('providers:listModels', input),
     saveOpenAiCompatible: (input) => invokeDomain('providers:saveOpenAiCompatible', input),
+    probeOpenAiCompatible: (input) => invokeDomain('providers:probeOpenAiCompatible', input),
     syncModels: (input) => invokeDomain('providers:syncModels', input),
   },
   health: {
