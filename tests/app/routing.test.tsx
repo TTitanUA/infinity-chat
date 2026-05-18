@@ -155,4 +155,39 @@ describe('stage 1 routing', () => {
       vi.useRealTimers();
     }
   });
+
+  it('does not continue from health after navigating away before the ready delay', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const router = renderRoute('/health');
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(screen.getByRole('heading', { name: 'Состояние приложения' })).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(800);
+        await router.navigate({ to: '/settings' });
+        await Promise.resolve();
+      });
+
+      expect(router.state.location.pathname).toBe('/settings');
+      expect(screen.getByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(100);
+        await Promise.resolve();
+      });
+
+      expect(router.state.location.pathname).toBe('/settings');
+      expect(screen.getByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

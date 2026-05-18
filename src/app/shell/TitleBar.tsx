@@ -10,6 +10,7 @@ import styles from './TitleBar.module.css';
 
 type HealthDotState = {
   readonly labelKey:
+    | 'titleBar.healthChecking'
     | 'titleBar.healthy'
     | 'titleBar.needsProvider'
     | 'titleBar.healthWarning'
@@ -21,8 +22,8 @@ export function TitleBar(): JSX.Element {
   const { t } = useTranslation();
   const [isMaximized, setIsMaximized] = useState(false);
   const [healthDot, setHealthDot] = useState<HealthDotState>({
-    labelKey: 'titleBar.healthy',
-    tone: 'success',
+    labelKey: 'titleBar.healthChecking',
+    tone: 'info',
   });
 
   useEffect(() => {

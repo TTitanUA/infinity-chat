@@ -77,7 +77,7 @@ export function HealthScreen({ onReady }: HealthScreenProps): JSX.Element {
           </StatusChip>
         ) : null}
         {state.status === 'ready' ? <HealthDetails healthState={state} /> : null}
-        {state.status === 'ready' ? (
+        {state.status === 'ready' && onReady ? (
           <p className={styles.continueHint}>{t('routes.health.continueSoon')}</p>
         ) : null}
       </section>

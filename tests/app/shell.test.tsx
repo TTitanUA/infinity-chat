@@ -122,6 +122,23 @@ describe('TitleBar', () => {
     expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();
   });
 
+  it('shows a neutral health label while backend health is loading', async () => {
+    vi.mocked(window.infinity.health.get).mockReturnValueOnce(new Promise(() => undefined));
+
+    renderShell();
+
+    expect(await screen.findByLabelText('Проверяем состояние')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Система активна')).not.toBeInTheDocument();
+  });
+
+  it('shows danger health label when backend health rejects', async () => {
+    vi.mocked(window.infinity.health.get).mockRejectedValueOnce(new Error('health unavailable'));
+
+    renderShell();
+
+    expect(await screen.findByLabelText('Health check недоступен')).toBeInTheDocument();
+  });
+
   it('calls safe window control methods', async () => {
     renderShell();
 

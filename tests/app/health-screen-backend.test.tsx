@@ -80,6 +80,7 @@ describe('HealthScreen backend integration', () => {
     expect(screen.getByText('Vision недоступен')).toBeInTheDocument();
     expect(screen.getByText('Фоновая проверка')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
+    expect(screen.queryByText('Открываем проекты...')).not.toBeInTheDocument();
   });
 
   it('calls onReady after backend health loads', async () => {
@@ -90,6 +91,8 @@ describe('HealthScreen backend integration', () => {
     await waitFor(() => {
       expect(onReady).toHaveBeenCalledTimes(1);
     });
+
+    expect(screen.getByText('Открываем проекты...')).toBeInTheDocument();
   });
 
   it('renders user-facing API errors quietly', async () => {

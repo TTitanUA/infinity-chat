@@ -13,6 +13,7 @@ export const resources = {
         maximize: 'Развернуть',
         restore: 'Восстановить',
         close: 'Закрыть',
+        healthChecking: 'Проверяем состояние',
         healthy: 'Система активна',
         needsProvider: 'Требуется настройка провайдера',
         healthWarning: 'Есть замечания по состоянию',
