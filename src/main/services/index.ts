@@ -27,7 +27,7 @@ export function createBackendServices(
     projects: createProjectsService(repositories),
     providers: createProvidersService(repositories),
     sessions: createSessionsService(repositories),
-    setup: createSetupService(paths, repositories),
+    setup: createSetupService(paths, repositories, connection.db),
   };
 }
 
