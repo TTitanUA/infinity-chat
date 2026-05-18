@@ -36,6 +36,7 @@
     "npm": ">=10.0.0"
   },
   "dependencies": {
+    "@tanstack/react-query": "5.100.11",
     "@tanstack/react-router": "1.170.4",
     "better-sqlite3": "12.10.0",
     "i18next": "26.2.0",
