@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
+import { InfinityQueryProvider } from '@app/query';
 import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 import primitiveStyles from '@shared/ui/primitives.module.css';
@@ -112,6 +113,19 @@ const projects = [
   },
 ] satisfies IpcResponse<'projects:list'>;
 
+const sessions = [
+  {
+    createdAt: '2026-05-18T07:20:00.000Z',
+    id: 'default',
+    lastMessageAt: null,
+    projectId: 'personal-assistant',
+    settings: {},
+    status: 'active',
+    title: 'Основная сессия',
+    updatedAt: '2026-05-18T07:20:00.000Z',
+  },
+] satisfies IpcResponse<'sessions:list'>;
+
 function mockInfinity(
   options: { readonly projectsList?: () => Promise<IpcResponse<'projects:list'>> } = {},
 ): void {
@@ -130,8 +144,20 @@ function mockInfinity(
       jobs: {
         listActive: vi.fn().mockResolvedValue([]),
       },
+      messages: {
+        listRecent: vi.fn().mockResolvedValue([]),
+      },
+      chatRuntime: {
+        onStreamEvent: vi.fn().mockReturnValue(vi.fn()),
+        sendMessage: vi.fn(),
+      },
       projects: {
         list: projectsList,
+      },
+      sessions: {
+        create: vi.fn(),
+        get: vi.fn(),
+        list: vi.fn().mockResolvedValue(sessions),
       },
       windowControls: {
         close: vi.fn().mockResolvedValue(undefined),
@@ -146,7 +172,11 @@ function mockInfinity(
 function renderProjectsRoute(): void {
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects'] }));
 
-  render(<RouterProvider router={router} />);
+  render(
+    <InfinityQueryProvider>
+      <RouterProvider router={router} />
+    </InfinityQueryProvider>,
+  );
 }
 
 describe('ProjectsScreen', () => {
@@ -270,7 +300,7 @@ describe('ProjectsScreen', () => {
     expect(await screen.findByText('Не удалось загрузить проекты.')).toBeInTheDocument();
   });
 
-  it('opens a project by clicking the row without showing an open action label', async () => {
+  it('opens a project chat by clicking the row without showing an open action label', async () => {
     renderProjectsRoute();
 
     expect(await screen.findByRole('heading', { name: 'Проекты' })).toBeInTheDocument();
@@ -278,7 +308,7 @@ describe('ProjectsScreen', () => {
 
     fireEvent.click(await screen.findByRole('link', { name: /Личный ассистент/ }));
 
-    expect(await screen.findByRole('heading', { name: 'Проект' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Сессия' })).toBeInTheDocument();
   });
 
   it('renders two project row columns with the date beside the title and badges on the right', async () => {

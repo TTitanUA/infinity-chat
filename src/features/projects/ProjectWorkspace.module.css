@@ -1,6 +1,6 @@
 .workspace {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  align-content: center;
   justify-items: center;
   min-height: 100%;
   padding: 72px 24px 32px;

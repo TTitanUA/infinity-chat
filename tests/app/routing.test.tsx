@@ -89,6 +89,21 @@ function projectsList(): IpcResponse<'projects:list'> {
   ];
 }
 
+function sessionsList(): IpcResponse<'sessions:list'> {
+  return [
+    {
+      createdAt: '2026-05-18T07:20:00.000Z',
+      id: 'default',
+      lastMessageAt: null,
+      projectId: 'personal-assistant',
+      settings: {},
+      status: 'active',
+      title: 'Основная сессия',
+      updatedAt: '2026-05-18T07:20:00.000Z',
+    },
+  ];
+}
+
 function mockInfinity(): void {
   Object.defineProperty(window, 'infinity', {
     configurable: true,
@@ -140,6 +155,11 @@ function mockInfinity(): void {
         get: vi.fn().mockResolvedValue(null),
         list: vi.fn().mockResolvedValue(projectsList()),
       },
+      sessions: {
+        create: vi.fn(),
+        get: vi.fn(),
+        list: vi.fn().mockResolvedValue(sessionsList()),
+      },
       providers: {
         list: vi.fn().mockResolvedValue([]),
         listModels: vi.fn().mockResolvedValue([]),
@@ -182,7 +202,7 @@ describe('stage 1 routing', () => {
     ['/health/startup', 'Состояние приложения'],
     ['/projects', 'Проекты'],
     ['/projects/new', 'Создание проекта'],
-    ['/projects/personal-assistant', 'Проект'],
+    ['/projects/personal-assistant', 'Сессия'],
     ['/projects/personal-assistant/sessions/default', 'Сессия'],
     ['/settings', 'Настройки'],
   ])('renders %s', async (path, heading) => {
@@ -190,6 +210,26 @@ describe('stage 1 routing', () => {
 
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByText('Infinity Chat')).toBeInTheDocument();
+  });
+
+  it('redirects project overview route to the first project session', async () => {
+    const router = renderRoute('/projects/personal-assistant');
+
+    expect(await screen.findByRole('heading', { name: 'Сессия' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/projects/personal-assistant/sessions/default');
+    expect(window.infinity.sessions.list).toHaveBeenCalledWith({
+      projectId: 'personal-assistant',
+    });
+  });
+
+  it('keeps project overview without a composer when no sessions exist', async () => {
+    vi.mocked(window.infinity.sessions.list).mockResolvedValueOnce([]);
+
+    const router = renderRoute('/projects/personal-assistant');
+
+    expect(await screen.findByRole('heading', { name: 'Проект' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/projects/personal-assistant');
+    expect(screen.queryByRole('textbox', { name: 'Напишите сообщение...' })).not.toBeInTheDocument();
   });
 
   it('marks the general settings tab as selected', async () => {
