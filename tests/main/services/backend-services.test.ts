@@ -75,6 +75,113 @@ describe('backend services', () => {
     }
   });
 
+  it('creates chat projects with selected models and a default active session', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const existingProject = await fixture.backend.services.projects.create({
+        title: 'Existing Project',
+        type: 'chat',
+        tags: ['old'],
+      });
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Mock Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'mock-chat',
+        providerId: provider.id,
+      });
+      const embeddingModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'embedding',
+        name: 'mock-embedding',
+        providerId: provider.id,
+      });
+
+      const result = await fixture.backend.services.projects.createChat({
+        title: 'Личный ассистент',
+        tags: ['работа', 'идеи'],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        embeddingModelId: embeddingModel.id,
+        settings: {
+          filesEnabled: false,
+          memoryEnabled: true,
+        },
+      });
+
+      expect(result.project).toEqual(
+        expect.objectContaining({
+          id: expect.any(String),
+          type: 'chat',
+          title: 'Личный ассистент',
+          language: 'ru',
+          nsfw: false,
+          tags: ['работа', 'идеи'],
+          providerId: provider.id,
+          chatModelId: chatModel.id,
+          embeddingModelId: embeddingModel.id,
+          lastOpenedAt: expect.any(String),
+        }),
+      );
+      expect(result.defaultSession).toEqual(
+        expect.objectContaining({
+          id: expect.any(String),
+          projectId: result.project.id,
+          title: 'Основная сессия',
+          status: 'active',
+          settings: {
+            createdBy: 'stage-5-create-project-wizard',
+            default: true,
+            settingsVersion: 1,
+          },
+        }),
+      );
+
+      const sessions = await fixture.backend.services.sessions.list({
+        projectId: result.project.id,
+      });
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0]).toEqual(result.defaultSession);
+
+      const projects = await fixture.backend.services.projects.list();
+      expect(projects[0]?.id).toBe(result.project.id);
+      expect(projects.some((project) => project.id === existingProject.id)).toBe(true);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('creates chat projects without provider or model selection', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const result = await fixture.backend.services.projects.createChat({
+        title: 'Без модели',
+      });
+
+      expect(result.project).toEqual(
+        expect.objectContaining({
+          providerId: null,
+          chatModelId: null,
+          embeddingModelId: null,
+          language: 'ru',
+          lastOpenedAt: expect.any(String),
+        }),
+      );
+      expect(result.defaultSession).toEqual(
+        expect.objectContaining({
+          projectId: result.project.id,
+          title: 'Основная сессия',
+          status: 'active',
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('creates, updates and lists active background jobs', async () => {
     const fixture = await createBackendFixture();
 

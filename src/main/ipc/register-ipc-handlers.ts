@@ -2,8 +2,6 @@ import {
   ipcContracts,
   type IpcChannel,
   type IpcEnvelope,
-  type IpcRequest,
-  type IpcResponse,
 } from '@shared/ipc';
 import type { BackendServices } from '@main/services';
 import { toUserFacingError } from './error-mapping';
@@ -17,11 +15,6 @@ export type IpcMainLike = {
 };
 
 type DomainHandler = (payload: unknown) => Promise<IpcEnvelope<unknown>>;
-type ProjectsServiceWithCreateChat = BackendServices['projects'] & {
-  createChat(
-    input: IpcRequest<'projects:createChat'>,
-  ): Promise<IpcResponse<'projects:createChat'>>;
-};
 
 function ok<T>(data: T): IpcEnvelope<T> {
   return { ok: true, data };
@@ -49,7 +42,7 @@ function createHandlers(services: BackendServices): Record<IpcChannel, DomainHan
       ok(await services.projects.create(ipcContracts['projects:create'].input.parse(payload))),
     'projects:createChat': async (payload) =>
       ok(
-        await (services.projects as ProjectsServiceWithCreateChat).createChat(
+        await services.projects.createChat(
           ipcContracts['projects:createChat'].input.parse(payload),
         ),
       ),
