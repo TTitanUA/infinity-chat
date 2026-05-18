@@ -315,4 +315,11 @@ describe('ProjectsScreen', () => {
       /\.metadataBadge\s*{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;/s,
     );
   });
+
+  it('keeps project row content inset from list borders', () => {
+    expect(projectsScreenCss).toMatch(/\.projectRow\s*{[^}]*padding:\s*0 16px;/s);
+    expect(projectsScreenCss).toMatch(
+      /@media \(max-width:\s*760px\)\s*{[^}]*\.projectRow\s*{[^}]*padding:\s*14px 16px;/s,
+    );
+  });
 });

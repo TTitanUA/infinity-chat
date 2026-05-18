@@ -98,6 +98,7 @@
   align-items: center;
   min-height: 72px;
   border-bottom: 1px solid var(--color-border);
+  padding: 0 16px;
   color: var(--color-text);
   text-decoration: none;
 }
@@ -215,7 +216,7 @@
   .projectRow {
     grid-template-columns: 1fr;
     gap: 10px;
-    padding: 14px 0;
+    padding: 14px 16px;
   }
 
   .identity {
