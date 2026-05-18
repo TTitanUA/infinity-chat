@@ -83,7 +83,7 @@ describe('getEnabledProviders', () => {
 });
 
 describe('findDefaultModels', () => {
-  it('returns the first chat model id and the first embedding-capable model id', () => {
+  it('returns only the first chat model id for project creation', () => {
     const models: readonly IpcResponse<'providers:listModels'>[number][] = [
       model({ id: 'vision-1', modelType: 'vision', supportsEmbeddings: false }),
       model({ id: 'chat-1', modelType: 'chat', supportsEmbeddings: false }),
@@ -93,30 +93,16 @@ describe('findDefaultModels', () => {
 
     expect(findDefaultModels(models)).toEqual({
       chatModelId: 'chat-1',
-      embeddingModelId: 'chat-embeddings',
     });
   });
 
-  it('falls back to an embedding model type when no earlier model advertises embedding support', () => {
+  it('returns null when a chat model is unavailable', () => {
     const models: readonly IpcResponse<'providers:listModels'>[number][] = [
-      model({ id: 'chat-1', modelType: 'chat', supportsEmbeddings: false }),
-      model({ id: 'embedding-1', modelType: 'embedding', supportsEmbeddings: false }),
-    ];
-
-    expect(findDefaultModels(models)).toEqual({
-      chatModelId: 'chat-1',
-      embeddingModelId: 'embedding-1',
-    });
-  });
-
-  it('returns null defaults when matching models are unavailable', () => {
-    const models: readonly IpcResponse<'providers:listModels'>[number][] = [
-      model({ id: 'vision-1', modelType: 'vision', supportsEmbeddings: false }),
+      model({ id: 'embedding-1', modelType: 'embedding', supportsEmbeddings: true }),
     ];
 
     expect(findDefaultModels(models)).toEqual({
       chatModelId: null,
-      embeddingModelId: null,
     });
   });
 });

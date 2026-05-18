@@ -6,7 +6,6 @@ export type ProjectTitleValidationError = 'required';
 
 export type DefaultModels = {
   readonly chatModelId: string | null;
-  readonly embeddingModelId: string | null;
 };
 
 export function parseTagsInput(value: string): string[] {
@@ -35,13 +34,8 @@ export function getEnabledProviders(providers: readonly ProviderListItem[]): Pro
   return providers.filter((provider) => provider.enabled);
 }
 
-function isEmbeddingCapable(model: ProviderModelListItem): boolean {
-  return model.modelType === 'embedding' || model.supportsEmbeddings;
-}
-
 export function findDefaultModels(models: readonly ProviderModelListItem[]): DefaultModels {
   return {
     chatModelId: models.find((model) => model.modelType === 'chat')?.id ?? null,
-    embeddingModelId: models.find(isEmbeddingCapable)?.id ?? null,
   };
 }

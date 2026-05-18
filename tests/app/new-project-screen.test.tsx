@@ -157,7 +157,7 @@ function createdProject(): IpcResponse<'projects:createChat'> {
     project: {
       chatModelId: 'chat-model-1',
       createdAt: '2026-05-18T07:20:00.000Z',
-      embeddingModelId: 'embedding-model-1',
+      embeddingModelId: null,
       id: 'project-1',
       language: 'ru',
       lastOpenedAt: '2026-05-18T07:20:00.000Z',
@@ -367,7 +367,7 @@ describe('NewProjectScreen', () => {
     expect(screen.getByRole('textbox', { name: 'Название проекта' })).toBeInTheDocument();
   });
 
-  it('creates a chat project with provider and model selections, then opens the default session', async () => {
+  it('creates a chat project with provider chat model selection and internal embeddings, then opens the default session', async () => {
     const createChat = vi.fn().mockResolvedValue(createdProject());
     const providersList = vi.fn().mockResolvedValue([enabledProvider, disabledProvider]);
     const listModels = vi.fn().mockResolvedValue([chatModel, embeddingModel]);
@@ -394,9 +394,8 @@ describe('NewProjectScreen', () => {
     expect(await screen.findByRole('combobox', { name: 'Модель чата' })).toHaveValue(
       'chat-model-1',
     );
-    expect(screen.getByRole('combobox', { name: 'Модель embeddings' })).toHaveValue(
-      'embedding-model-1',
-    );
+    expect(screen.queryByRole('combobox', { name: 'Модель embeddings' })).not.toBeInTheDocument();
+    expect(screen.getByText('Embeddings: встроенная модель приложения')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     expect(screen.getByRole('checkbox', { name: 'Память включена' })).toBeChecked();
@@ -409,7 +408,7 @@ describe('NewProjectScreen', () => {
     });
     expect(createChat).toHaveBeenCalledWith({
       chatModelId: 'chat-model-1',
-      embeddingModelId: 'embedding-model-1',
+      embeddingModelId: null,
       language: 'ru',
       nsfw: true,
       providerId: 'provider-1',
@@ -482,7 +481,7 @@ describe('NewProjectScreen', () => {
     expect(createChat).toHaveBeenCalledWith(
       expect.objectContaining({
         chatModelId: 'chat-model-2',
-        embeddingModelId: 'embedding-model-2',
+        embeddingModelId: null,
         providerId: 'provider-2',
       }),
     );
@@ -502,9 +501,8 @@ describe('NewProjectScreen', () => {
     const providerGroup = await screen.findByRole('radiogroup', { name: 'Провайдер' });
     fireEvent.click(within(providerGroup).getByRole('radio', { name: 'Provider One' }));
 
-    expect(await screen.findByRole('combobox', { name: 'Модель embeddings' })).toHaveValue(
-      'embedding-only',
-    );
+    expect(screen.queryByRole('combobox', { name: 'Модель embeddings' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Embeddings: встроенная модель приложения')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
 

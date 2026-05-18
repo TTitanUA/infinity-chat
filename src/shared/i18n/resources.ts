@@ -161,6 +161,9 @@ export const resources = {
           providerSkip: 'Настроить позже',
           providerSkipDescription:
             'Проект создастся без выбранной модели. Чат начнет работать после настройки провайдера.',
+          internalEmbeddingsTitle: 'Embeddings: встроенная модель приложения',
+          internalEmbeddingsDescription:
+            'AI-провайдер здесь нужен только для чата. Поиск по памяти и файлам будет использовать локальный embedding runtime приложения.',
           providerLoading: 'Загружаем провайдеры...',
           providerLoadError: 'Не удалось загрузить провайдеры.',
           modelsLoading: 'Загружаем модели...',
@@ -207,11 +210,12 @@ export const resources = {
             chatModelNote: 'Эта модель отвечает на сообщения в сессии.',
             embeddingModel: 'Модель embeddings',
             embeddingModelNote:
-              'Эта модель используется для поиска по памяти и файлам, если провайдер ее отдает.',
+              'Provider embeddings не выбираются при создании проекта: для них будет отдельный внутренний runtime.',
           },
           settings: {
             memory: 'Память включена',
-            memoryDescription: 'Разрешает проекту сохранять и использовать долгосрочные заметки.',
+            memoryDescription:
+              'Разрешает проекту сохранять долгосрочные заметки; индексирование пойдет через встроенные embeddings приложения.',
             files: 'Файлы включены',
             filesDescription: 'Разрешает прикреплять файлы и готовит проект к индексации вложений.',
           },

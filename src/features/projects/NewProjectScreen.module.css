@@ -173,7 +173,8 @@
 
 .choiceIcon,
 .checkIcon,
-.summary svg {
+.summary svg,
+.infoRow svg {
   flex: 0 0 auto;
   color: var(--color-info);
 }
@@ -281,6 +282,36 @@
   padding: 10px 12px;
   background: var(--color-surface-muted);
   cursor: pointer;
+}
+
+.infoRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--color-surface-muted) 78%, transparent);
+}
+
+.infoRow > span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.infoRow strong {
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.infoRow span span {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .notice {

@@ -75,7 +75,6 @@ export function NewProjectScreen(): JSX.Element {
   const [modelsLoadState, setModelsLoadState] = useState<ModelsLoadState>({ status: 'idle' });
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [chatModelId, setChatModelId] = useState<string | null>(null);
-  const [embeddingModelId, setEmbeddingModelId] = useState<string | null>(null);
   const [externalNoticeAccepted, setExternalNoticeAccepted] = useState(false);
   const [providerStepError, setProviderStepError] = useState<string | null>(null);
   const [memoryEnabled, setMemoryEnabled] = useState(true);
@@ -101,9 +100,6 @@ export function NewProjectScreen(): JSX.Element {
       ? modelsLoadState.models
       : ([] as ProviderModelListItem[]);
   const chatModels = models.filter((model) => model.modelType === 'chat');
-  const embeddingModels = models.filter(
-    (model) => model.modelType === 'embedding' || model.supportsEmbeddings,
-  );
   const parsedTags = parseTagsInput(tagsInput);
   const requiresExternalNotice = selectedProvider?.kind === 'openai-compatible';
   const canAdvanceFromProvider = !requiresExternalNotice || externalNoticeAccepted;
@@ -190,7 +186,6 @@ export function NewProjectScreen(): JSX.Element {
     setSelectedProviderId(providerId);
     selectedProviderIdRef.current = providerId;
     setChatModelId(null);
-    setEmbeddingModelId(null);
     modelRequestIdRef.current += 1;
 
     if (providerId === null) {
@@ -214,7 +209,6 @@ export function NewProjectScreen(): JSX.Element {
         ) {
           setModelsLoadState({ models: loadedModels, providerId, status: 'ready' });
           setChatModelId(defaults.chatModelId);
-          setEmbeddingModelId(defaults.embeddingModelId);
         }
       })
       .catch(() => {
@@ -246,7 +240,7 @@ export function NewProjectScreen(): JSX.Element {
     try {
       const result: IpcResponse<'projects:createChat'> = await window.infinity.projects.createChat({
         chatModelId,
-        embeddingModelId,
+        embeddingModelId: null,
         language: 'ru',
         nsfw,
         providerId: selectedProviderId,
@@ -561,6 +555,13 @@ export function NewProjectScreen(): JSX.Element {
             ) : null}
             {modelsLoadState.status === 'ready' && models.length > 0 ? (
               <div className={styles.formGrid}>
+                <div className={styles.infoRow}>
+                  <Database size={18} aria-hidden="true" />
+                  <span>
+                    <strong>{t('routes.newProject.internalEmbeddingsTitle')}</strong>
+                    <span>{t('routes.newProject.internalEmbeddingsDescription')}</span>
+                  </span>
+                </div>
                 {chatModels.length > 0 ? (
                   <div className={styles.field}>
                     <label className={styles.fieldLabel} htmlFor="new-project-chat-model">
@@ -583,31 +584,6 @@ export function NewProjectScreen(): JSX.Element {
                     </select>
                     <span className={styles.fieldNotice}>
                       {t('routes.newProject.fields.chatModelNote')}
-                    </span>
-                  </div>
-                ) : null}
-                {embeddingModels.length > 0 ? (
-                  <div className={styles.field}>
-                    <label className={styles.fieldLabel} htmlFor="new-project-embedding-model">
-                      <Database size={16} aria-hidden="true" />
-                      <span>{t('routes.newProject.fields.embeddingModel')}</span>
-                    </label>
-                    <select
-                      className={styles.select}
-                      id="new-project-embedding-model"
-                      onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-                        setEmbeddingModelId(event.target.value || null)
-                      }
-                      value={embeddingModelId ?? ''}
-                    >
-                      {embeddingModels.map((model) => (
-                        <option key={model.id} value={model.id}>
-                          {model.name}
-                        </option>
-                      ))}
-                    </select>
-                    <span className={styles.fieldNotice}>
-                      {t('routes.newProject.fields.embeddingModelNote')}
                     </span>
                   </div>
                 ) : null}
