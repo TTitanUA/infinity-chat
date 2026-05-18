@@ -328,6 +328,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 7: Chat screen, composer и messages
 
+**Детальный implementation plan:** `00plans/v1-stage-7-chat-screen-composer-messages-plan.md`.
+
 **Цель:** реализовать основной чатовый опыт.
 
 **Основные работы:**
