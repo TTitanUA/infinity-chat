@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
 import { ChatScreen } from '@features/chat';
+import { chatQueryKeys } from '@features/chat/chat-query-keys';
 import { useChatUiStore } from '@features/chat/state';
 import type { ChatStreamEvent, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
@@ -36,9 +37,24 @@ function emit(event: ChatStreamEvent): void {
   }
 }
 
-function renderChat(): ReturnType<typeof render> {
+function renderChat(): ReturnType<typeof render> & {
+  readonly queryClient: ReturnType<typeof createInfinityQueryClient>;
+} {
   const queryClient = createInfinityQueryClient();
 
+  return {
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <ChatScreen projectId="project-1" sessionId="session-1" />
+      </QueryClientProvider>,
+    ),
+    queryClient,
+  };
+}
+
+function renderChatWithClient(
+  queryClient: ReturnType<typeof createInfinityQueryClient>,
+): ReturnType<typeof render> {
   return render(
     <QueryClientProvider client={queryClient}>
       <ChatScreen projectId="project-1" sessionId="session-1" />
@@ -121,6 +137,44 @@ describe('ChatScreen', () => {
       sessionId: 'session-1',
       limit: 50,
     });
+  });
+
+  it('treats refetched backend history as canonical and removes stale cached rows', async () => {
+    let backendMessages: readonly ChatMessage[] = [
+      message({ id: 'message-stale', role: 'user', content: 'Устаревший локальный ряд', orderIndex: 1 }),
+      message({
+        id: 'message-keep',
+        role: 'assistant',
+        content: 'Актуальный ответ',
+        orderIndex: 2,
+      }),
+    ];
+    installInfinityMock({ messages: [] });
+    vi.mocked(window.infinity.messages.listRecent).mockImplementation(async () => backendMessages);
+    const queryClient = createInfinityQueryClient();
+
+    renderChatWithClient(queryClient);
+
+    expect(await screen.findByText('Устаревший локальный ряд')).toBeInTheDocument();
+    expect(screen.getByText('Актуальный ответ')).toBeInTheDocument();
+
+    backendMessages = [
+      message({
+        id: 'message-keep',
+        role: 'assistant',
+        content: 'Актуальный ответ обновлен',
+        orderIndex: 1,
+      }),
+    ];
+
+    await queryClient.refetchQueries({
+      queryKey: chatQueryKeys.sessionMessages('session-1'),
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Устаревший локальный ряд')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Актуальный ответ обновлен')).toBeInTheDocument();
   });
 
   it('sends composer draft, merges stream events, clears draft, and ignores other scopes', async () => {
@@ -213,6 +267,8 @@ describe('ChatScreen', () => {
     expect(composer).toHaveValue('');
     expect(await screen.findByText('Новый вопрос')).toBeInTheDocument();
     expect(await screen.findByText('Полный ответ')).toBeInTheDocument();
+    expect(screen.getAllByText('Новый вопрос')).toHaveLength(1);
+    expect(screen.getAllByText('Полный ответ')).toHaveLength(1);
     expect(screen.queryByText('Чужой ответ')).not.toBeInTheDocument();
   });
 
@@ -227,6 +283,12 @@ describe('ChatScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Прикрепить' }));
 
     expect(screen.getByText('Вложения появятся в Stage 9.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Макросы' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Подсказки' }));
+
+    expect(screen.getByText('Макросы появятся в расширенном режиме.')).toBeInTheDocument();
+    expect(screen.getByText('Подсказки появятся после настройки сценариев.')).toBeInTheDocument();
   });
 
   it('renders focusable message rows with copy and assistant feedback actions', async () => {

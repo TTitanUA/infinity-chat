@@ -6,6 +6,7 @@ import type { ChatStreamEvent, IpcResponse, UserFacingError } from '@shared/ipc'
 import { chatQueryKeys } from './chat-query-keys';
 import { ChatComposer } from './ChatComposer';
 import { ChatMessageList } from './ChatMessageList';
+import type { ChatMessage } from './chat-message-model';
 import { mergeChatStreamEvent, mergeMessage } from './chat-message-model';
 import { useChatUiStore } from './state';
 import styles from './ChatScreen.module.css';
@@ -31,10 +32,15 @@ export function ChatScreen({ projectId, sessionId }: ChatScreenProps): JSX.Eleme
     queryFn: async () => {
       const history = await window.infinity.messages.listRecent({ sessionId, limit: 50 });
       const current = queryClient.getQueryData<MessageList>(queryKey) ?? [];
-
-      return history.reduce<MessageList>(
-        (messages, historyMessage) => mergeMessage(messages, historyMessage),
+      const activeStreamingRows = getActiveStreamingRows({
         current,
+        projectId,
+        sessionId,
+      });
+
+      return activeStreamingRows.reduce<MessageList>(
+        (messages, streamingMessage) => mergeMessage(messages, streamingMessage),
+        history,
       );
     },
   });
@@ -151,4 +157,25 @@ function toStableUserFacingError(
     message: error.message,
     fieldErrors: error.fieldErrors,
   };
+}
+
+function getActiveStreamingRows({
+  current,
+  projectId,
+  sessionId,
+}: {
+  readonly current: readonly ChatMessage[];
+  readonly projectId: string;
+  readonly sessionId: string;
+}): ChatMessage[] {
+  const streamingMessageIds =
+    useChatUiStore.getState().streamingMessageIdsBySessionId[sessionId] ?? [];
+
+  return current.filter(
+    (message) =>
+      message.projectId === projectId &&
+      message.sessionId === sessionId &&
+      message.status === 'streaming' &&
+      streamingMessageIds.includes(message.id),
+  );
 }

@@ -18,7 +18,19 @@ export function ChatMessageItem({ message, streaming }: ChatMessageItemProps): J
   const isAssistant = message.role === 'assistant';
 
   function copyMessage(): void {
-    void navigator.clipboard?.writeText(message.content);
+    const writeText = navigator.clipboard?.writeText;
+
+    if (typeof writeText !== 'function') {
+      return;
+    }
+
+    try {
+      void Promise.resolve(writeText.call(navigator.clipboard, message.content)).catch(
+        () => undefined,
+      );
+    } catch {
+      // Clipboard can be unavailable or denied in hardened renderer contexts.
+    }
   }
 
   return (

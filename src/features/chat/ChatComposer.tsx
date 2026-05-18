@@ -15,6 +15,12 @@ export function ChatComposer({ sessionId, disabled, onSend }: ChatComposerProps)
   const { t } = useTranslation();
   const draft = useChatUiStore(selectChatDraft(sessionId));
   const attachmentTrayOpen = useChatUiStore(selectIsAttachmentTrayOpen(sessionId));
+  const macrosOpen = useChatUiStore(
+    (state) => state.macrosOpenBySessionId[sessionId] ?? false,
+  );
+  const suggestionsOpen = useChatUiStore(
+    (state) => state.suggestionsOpenBySessionId[sessionId] ?? false,
+  );
   const setAttachmentTrayOpen = useChatUiStore((state) => state.setAttachmentTrayOpen);
   const setDraft = useChatUiStore((state) => state.setDraft);
   const setMacrosOpen = useChatUiStore((state) => state.setMacrosOpen);
@@ -65,12 +71,17 @@ export function ChatComposer({ sessionId, disabled, onSend }: ChatComposerProps)
             >
               <Paperclip size={17} aria-hidden="true" />
             </IconButton>
-            <IconButton label={t('composer.macros')} onClick={() => setMacrosOpen(sessionId, true)}>
+            <IconButton
+              aria-expanded={macrosOpen}
+              label={t('composer.macros')}
+              onClick={() => setMacrosOpen(sessionId, !macrosOpen)}
+            >
               <Command size={17} aria-hidden="true" />
             </IconButton>
             <IconButton
+              aria-expanded={suggestionsOpen}
               label={t('composer.suggestions')}
-              onClick={() => setSuggestionsOpen(sessionId, true)}
+              onClick={() => setSuggestionsOpen(sessionId, !suggestionsOpen)}
             >
               <Sparkles size={17} aria-hidden="true" />
             </IconButton>
@@ -84,6 +95,12 @@ export function ChatComposer({ sessionId, disabled, onSend }: ChatComposerProps)
       />
       {attachmentTrayOpen ? (
         <div className={styles.composerPopover}>{t('chat.attachmentPlaceholder')}</div>
+      ) : null}
+      {macrosOpen ? (
+        <div className={styles.composerPopover}>{t('chat.macrosPlaceholder')}</div>
+      ) : null}
+      {suggestionsOpen ? (
+        <div className={styles.composerPopover}>{t('chat.suggestionsPlaceholder')}</div>
       ) : null}
     </form>
   );
