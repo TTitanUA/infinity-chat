@@ -142,7 +142,14 @@ export function TitleBar(): JSX.Element {
           <Circle size={8} aria-hidden="true" />
           <span>{t('titleBar.projectLabel')}</span>
         </Link>
-        <StatusDot label={t(healthDot.labelKey)} tone={healthDot.tone} />
+        <Link
+          aria-label={t(healthDot.labelKey)}
+          className={styles.healthLink}
+          title={t(healthDot.labelKey)}
+          to={routePaths.health}
+        >
+          <StatusDot aria-hidden="true" label="" title="" tone={healthDot.tone} />
+        </Link>
       </div>
       <div className={styles.centerCluster}>
         <kbd>{t('titleBar.commandPalette')}</kbd>

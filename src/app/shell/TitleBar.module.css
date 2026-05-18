@@ -22,6 +22,7 @@
 .rightCluster,
 .brand,
 .projectAffordance,
+.healthLink,
 .settingsLink {
   display: inline-flex;
   align-items: center;
@@ -51,6 +52,7 @@
 
 .brand,
 .projectAffordance,
+.healthLink,
 .settingsLink {
   border-radius: var(--radius-sm);
   color: var(--color-text);
@@ -74,10 +76,18 @@
 }
 
 .projectAffordance:hover,
+.healthLink:hover,
 .settingsLink:hover,
 .brand:hover {
   background: var(--color-surface-muted);
   color: var(--color-text);
+}
+
+.healthLink {
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  color: inherit;
 }
 
 .centerCluster kbd {

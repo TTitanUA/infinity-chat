@@ -118,7 +118,7 @@ describe('StartupGate', () => {
     });
   });
 
-  it('redirects configured launch from home to health', async () => {
+  it('redirects configured launch from home to startup health', async () => {
     mockInfinity(true);
     const router = renderRoute('/');
 
@@ -126,7 +126,7 @@ describe('StartupGate', () => {
       await screen.findByRole('heading', { name: 'Состояние приложения' }),
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/health');
+      expect(router.state.location.pathname).toBe('/health/startup');
     });
   });
 
@@ -152,7 +152,7 @@ describe('StartupGate', () => {
     });
   });
 
-  it('redirects configured direct setup route to health', async () => {
+  it('redirects configured direct setup route to startup health', async () => {
     mockInfinity(true);
     const router = renderRoute('/setup');
 
@@ -160,7 +160,7 @@ describe('StartupGate', () => {
       await screen.findByRole('heading', { name: 'Состояние приложения' }),
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/health');
+      expect(router.state.location.pathname).toBe('/health/startup');
     });
   });
 

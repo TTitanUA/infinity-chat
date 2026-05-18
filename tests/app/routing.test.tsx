@@ -171,6 +171,7 @@ describe('stage 1 routing', () => {
     ['/', 'Состояние приложения'],
     ['/setup', 'Состояние приложения'],
     ['/health', 'Состояние приложения'],
+    ['/health/startup', 'Состояние приложения'],
     ['/projects', 'Проекты'],
     ['/projects/new', 'Создание проекта'],
     ['/projects/personal-assistant', 'Проект'],
@@ -190,11 +191,37 @@ describe('stage 1 routing', () => {
     expect(screen.getByRole('tab', { name: 'Общие', selected: true })).toBeInTheDocument();
   });
 
-  it('continues from health to projects after the ready delay', async () => {
+  it('keeps manual health route open after the ready delay', async () => {
     vi.useFakeTimers();
 
     try {
       const router = renderRoute('/health');
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(screen.getByRole('heading', { name: 'Состояние приложения' })).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(900);
+        await Promise.resolve();
+      });
+
+      expect(router.state.location.pathname).toBe('/health');
+      expect(screen.getByRole('heading', { name: 'Состояние приложения' })).toBeInTheDocument();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('continues from startup health to projects after the ready delay', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const router = renderRoute('/health/startup');
 
       await act(async () => {
         await Promise.resolve();
@@ -216,11 +243,11 @@ describe('stage 1 routing', () => {
     }
   });
 
-  it('does not continue from health after navigating away before the ready delay', async () => {
+  it('does not continue from startup health after navigating away before the ready delay', async () => {
     vi.useFakeTimers();
 
     try {
-      const router = renderRoute('/health');
+      const router = renderRoute('/health/startup');
 
       await act(async () => {
         await Promise.resolve();

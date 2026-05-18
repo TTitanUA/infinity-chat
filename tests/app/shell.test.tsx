@@ -82,10 +82,12 @@ function healthStatus({
   };
 }
 
-function renderShell(): void {
+function renderShell() {
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects'] }));
 
   render(<RouterProvider router={router} />);
+
+  return router;
 }
 
 function renderRoute(path: string): void {
@@ -142,6 +144,15 @@ describe('TitleBar', () => {
     expect(screen.getByLabelText('Свернуть')).toBeInTheDocument();
     expect(screen.getByLabelText('Развернуть')).toBeInTheDocument();
     expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();
+  });
+
+  it('opens health screen from the title bar status indicator', async () => {
+    const router = renderShell();
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Требуется настройка провайдера' }));
+
+    expect(await screen.findByRole('heading', { name: 'Состояние приложения' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/health');
   });
 
   it('shows fresh health after completing first launch with an OpenAI-compatible provider', async () => {

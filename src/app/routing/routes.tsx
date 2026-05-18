@@ -31,6 +31,12 @@ const setupRoute = createRoute({
 const healthRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/health',
+  component: HealthScreen,
+});
+
+const healthStartupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/health/startup',
   component: HealthRouteScreen,
 });
 
@@ -116,6 +122,7 @@ export const routeTree = rootRoute.addChildren([
   indexRoute,
   setupRoute,
   healthRoute,
+  healthStartupRoute,
   projectsRoute,
   newProjectRoute,
   projectRoute,

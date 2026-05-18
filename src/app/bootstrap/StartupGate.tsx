@@ -63,7 +63,7 @@ export function StartupGate({ children }: StartupGateProps): JSX.Element {
           setupStatus.configured &&
           (pathname === routePaths.home || pathname === routePaths.setup)
         ) {
-          await navigate({ to: routePaths.health });
+          await navigate({ to: routePaths.healthStartup });
           return;
         }
 
