@@ -69,7 +69,42 @@ function healthStatus(): IpcResponse<'health:get'> {
   };
 }
 
-function mockInfinity(): void {
+const projects = [
+  {
+    chatModelId: 'model-chat',
+    createdAt: '2026-05-18T07:20:00.000Z',
+    embeddingModelId: null,
+    id: 'personal-assistant',
+    language: 'ru',
+    lastOpenedAt: '2026-05-18T07:22:00.000Z',
+    nsfw: false,
+    providerId: 'provider-local',
+    tags: ['работа', 'продуктивность'],
+    title: 'Личный ассистент',
+    type: 'chat',
+    updatedAt: '2026-05-18T07:22:00.000Z',
+  },
+  {
+    chatModelId: null,
+    createdAt: '2026-05-18T08:00:00.000Z',
+    embeddingModelId: null,
+    id: 'training-chat',
+    language: 'ru',
+    lastOpenedAt: null,
+    nsfw: true,
+    providerId: null,
+    tags: ['черновики'],
+    title: 'Тренировочный чат',
+    type: 'chat',
+    updatedAt: '2026-05-18T08:00:00.000Z',
+  },
+] satisfies IpcResponse<'projects:list'>;
+
+function mockInfinity(
+  options: { readonly projectsList?: () => Promise<IpcResponse<'projects:list'>> } = {},
+): void {
+  const projectsList = options.projectsList ?? vi.fn().mockResolvedValue(projects);
+
   Object.defineProperty(window, 'infinity', {
     configurable: true,
     value: {
@@ -82,6 +117,9 @@ function mockInfinity(): void {
       },
       jobs: {
         listActive: vi.fn().mockResolvedValue([]),
+      },
+      projects: {
+        list: projectsList,
       },
       windowControls: {
         close: vi.fn().mockResolvedValue(undefined),
@@ -100,18 +138,31 @@ function renderProjectsRoute(): void {
 }
 
 describe('ProjectsScreen', () => {
+  let projectsList: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
-    mockInfinity();
+    projectsList = vi.fn().mockResolvedValue(projects);
+    mockInfinity({ projectsList });
   });
 
-  it('renders new project as an icon-only link with a tooltip', async () => {
+  it('loads projects from the backend and renders project metadata', async () => {
+    renderProjectsRoute();
+
+    expect(await screen.findByText('Личный ассистент')).toBeInTheDocument();
+    expect(projectsList).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Сегодня, 10:22')).toBeInTheDocument();
+    expect(screen.getAllByText('Chat').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('ru')).toBeInTheDocument();
+  });
+
+  it('renders new project as a visible text link', async () => {
     renderProjectsRoute();
 
     const newProjectLink = await screen.findByRole('link', { name: 'Новый проект' });
 
     expect(newProjectLink).toHaveAttribute('title', 'Новый проект');
-    expect(newProjectLink).toHaveTextContent('');
+    expect(newProjectLink).toHaveTextContent('Новый проект');
   });
 
   it('keeps advanced filters icon-only with a tooltip', async () => {
@@ -123,13 +174,61 @@ describe('ProjectsScreen', () => {
     expect(filtersButton).toHaveTextContent('');
   });
 
+  it('searches projects by title', async () => {
+    renderProjectsRoute();
+
+    expect(await screen.findByText('Личный ассистент')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Поиск' }), {
+      target: { value: 'тренировочный' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Расширенные фильтры' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Показывать NSFW' }));
+
+    expect(screen.getByText('Тренировочный чат')).toBeInTheDocument();
+    expect(screen.queryByText('Личный ассистент')).not.toBeInTheDocument();
+  });
+
+  it('renders NSFW as a calm badge when included', async () => {
+    renderProjectsRoute();
+
+    expect(await screen.findByText('Личный ассистент')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Расширенные фильтры' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Показывать NSFW' }));
+
+    const projectRow = screen.getByRole('link', { name: /Тренировочный чат/ });
+
+    expect(within(projectRow).getByText('NSFW')).toBeInTheDocument();
+  });
+
+  it('shows a filtered empty state when no loaded projects match filters', async () => {
+    renderProjectsRoute();
+
+    expect(await screen.findByText('Личный ассистент')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Поиск' }), {
+      target: { value: 'нет такого проекта' },
+    });
+
+    expect(screen.getByText('Проекты не найдены')).toBeInTheDocument();
+  });
+
+  it('shows a user-facing error when backend loading fails', async () => {
+    projectsList.mockRejectedValueOnce(new Error('backend unavailable'));
+
+    renderProjectsRoute();
+
+    expect(await screen.findByText('Не удалось загрузить проекты.')).toBeInTheDocument();
+  });
+
   it('opens a project by clicking the row without showing an open action label', async () => {
     renderProjectsRoute();
 
     expect(await screen.findByRole('heading', { name: 'Проекты' })).toBeInTheDocument();
     expect(screen.queryByText('Открыть')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('link', { name: /Personal Assistant/ }));
+    fireEvent.click(await screen.findByRole('link', { name: /Личный ассистент/ }));
 
     expect(await screen.findByRole('heading', { name: 'Проект' })).toBeInTheDocument();
   });
@@ -137,15 +236,17 @@ describe('ProjectsScreen', () => {
   it('renders two project row columns with the date beside the title and badges on the right', async () => {
     renderProjectsRoute();
 
-    const projectRow = await screen.findByRole('link', { name: /Personal Assistant/ });
-    const identity = within(projectRow).getByLabelText('Основное проекта: Personal Assistant');
-    const metadata = within(projectRow).getByLabelText('Метаданные проекта: Personal Assistant');
+    const projectRow = await screen.findByRole('link', { name: /Личный ассистент/ });
+    const identity = within(projectRow).getByLabelText('Основное проекта: Личный ассистент');
+    const metadata = within(projectRow).getByLabelText('Метаданные проекта: Личный ассистент');
 
-    expect(within(identity).getByText('Personal Assistant')).toBeInTheDocument();
-    expect(within(identity).getByLabelText('Обновлено: Сегодня')).toHaveTextContent('Сегодня');
-    expect(within(metadata).getByText('local-first')).toBeInTheDocument();
-    expect(within(metadata).getByText('memory')).toBeInTheDocument();
+    expect(within(identity).getByText('Личный ассистент')).toBeInTheDocument();
+    expect(within(identity).getByLabelText('Обновлено: Сегодня, 10:22')).toHaveTextContent(
+      'Сегодня, 10:22',
+    );
+    expect(within(metadata).getByText('работа')).toBeInTheDocument();
+    expect(within(metadata).getByText('продуктивность')).toBeInTheDocument();
     expect(within(metadata).getByText('Chat')).toBeInTheDocument();
-    expect(within(metadata).getByText('Требуется провайдер')).toBeInTheDocument();
+    expect(within(metadata).getByText('Готов')).toBeInTheDocument();
   });
 });

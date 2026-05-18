@@ -69,6 +69,25 @@ function healthStatus(): IpcResponse<'health:get'> {
   };
 }
 
+function projectsList(): IpcResponse<'projects:list'> {
+  return [
+    {
+      chatModelId: 'model-chat',
+      createdAt: '2026-05-18T07:20:00.000Z',
+      embeddingModelId: null,
+      id: 'personal-assistant',
+      language: 'ru',
+      lastOpenedAt: '2026-05-18T07:22:00.000Z',
+      nsfw: false,
+      providerId: 'provider-local',
+      tags: ['работа', 'продуктивность'],
+      title: 'Личный ассистент',
+      type: 'chat',
+      updatedAt: '2026-05-18T07:22:00.000Z',
+    },
+  ];
+}
+
 function mockInfinity(): void {
   Object.defineProperty(window, 'infinity', {
     configurable: true,
@@ -82,6 +101,9 @@ function mockInfinity(): void {
       },
       jobs: {
         listActive: vi.fn().mockResolvedValue([]),
+      },
+      projects: {
+        list: vi.fn().mockResolvedValue(projectsList()),
       },
       windowControls: {
         close: vi.fn().mockResolvedValue(undefined),

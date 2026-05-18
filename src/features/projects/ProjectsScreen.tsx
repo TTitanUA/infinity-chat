@@ -1,46 +1,158 @@
-import type { JSX } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type JSX } from 'react';
 import { Link } from '@tanstack/react-router';
-import { BookOpen, Drama, Filter, MessageSquare, Plus, Search } from 'lucide-react';
+import { Filter, Plus, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { projectPath, routePaths } from '@app/routing/routePaths';
+import type { IpcResponse } from '@shared/ipc';
 import { Badge, IconButton, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
+import {
+  filterProjects,
+  formatProjectLastOpened,
+  getProjectStatus,
+  type ProjectListItem,
+  type ProjectTypeFilter,
+} from './project-list-model';
 import styles from './ProjectsScreen.module.css';
 
-const sampleProjects = [
-  {
-    id: 'personal-assistant',
-    mode: 'Chat',
-    name: 'Personal Assistant',
-    statusTranslationKey: 'routes.projects.status.providerRequired',
-    tags: ['local-first', 'memory'],
-    updated: 'Сегодня',
-  },
-  {
-    id: 'worldbuilding-notes',
-    mode: 'Story',
-    name: 'Worldbuilding Notes',
-    statusTranslationKey: 'routes.projects.status.draft',
-    tags: ['story', 'lore'],
-    updated: 'Вчера',
-  },
-  {
-    id: 'roleplay-lab',
-    mode: 'Roleplay',
-    name: 'Roleplay Lab',
-    statusTranslationKey: 'routes.projects.status.draft',
-    tags: ['npc', 'dialogue'],
-    updated: 'Пн',
-  },
-] as const;
+type ProjectsLoadState =
+  | {
+      readonly status: 'loading';
+      readonly projects: readonly ProjectListItem[];
+    }
+  | {
+      readonly status: 'loaded';
+      readonly projects: readonly ProjectListItem[];
+    }
+  | {
+      readonly status: 'error';
+      readonly projects: readonly ProjectListItem[];
+    };
 
-const projectModeIcons = {
-  Chat: MessageSquare,
-  Roleplay: Drama,
-  Story: BookOpen,
-} as const;
+const projectTypeLabels: Record<ProjectListItem['type'], string> = {
+  chat: 'routes.projects.type.chat',
+  'interactive-story': 'routes.projects.type.interactiveStory',
+  roleplay: 'routes.projects.type.roleplay',
+};
 
 export function ProjectsScreen(): JSX.Element {
   const { t } = useTranslation();
+  const [query, setQuery] = useState('');
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState<ProjectTypeFilter>('all');
+  const [advancedFilterVisible, setAdvancedFilterVisible] = useState(false);
+  const [includeNsfw, setIncludeNsfw] = useState(false);
+  const [needsAttentionOnly, setNeedsAttentionOnly] = useState(false);
+  const [loadState, setLoadState] = useState<ProjectsLoadState>({
+    projects: [],
+    status: 'loading',
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadProjects(): Promise<void> {
+      setLoadState({ projects: [], status: 'loading' });
+
+      try {
+        const projects: IpcResponse<'projects:list'> = await window.infinity.projects.list();
+
+        if (!cancelled) {
+          setLoadState({ projects, status: 'loaded' });
+        }
+      } catch {
+        if (!cancelled) {
+          setLoadState({ projects: [], status: 'error' });
+        }
+      }
+    }
+
+    void loadProjects();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const filteredProjects = useMemo(
+    () =>
+      filterProjects(loadState.projects, {
+        includeNsfw,
+        needsAttentionOnly,
+        query,
+        type: selectedTypeFilter,
+      }),
+    [includeNsfw, loadState.projects, needsAttentionOnly, query, selectedTypeFilter],
+  );
+
+  function selectProjectType(type: string): void {
+    setSelectedTypeFilter(type as ProjectTypeFilter);
+  }
+
+  function updateQuery(event: ChangeEvent<HTMLInputElement>): void {
+    setQuery(event.target.value);
+  }
+
+  function renderContent(): JSX.Element {
+    if (loadState.status === 'loading') {
+      return <p className={styles.message}>{t('routes.projects.loading')}</p>;
+    }
+
+    if (loadState.status === 'error') {
+      return <p className={styles.message}>{t('routes.projects.loadError')}</p>;
+    }
+
+    if (loadState.projects.length === 0) {
+      return <p className={styles.message}>{t('routes.projects.empty')}</p>;
+    }
+
+    if (filteredProjects.length === 0) {
+      return <p className={styles.message}>{t('routes.projects.filteredEmpty')}</p>;
+    }
+
+    return (
+      <div className={styles.list}>
+        {filteredProjects.map((project) => {
+          const status = getProjectStatus(project);
+          const statusLabel = t(`routes.projects.status.${status.labelKey}`);
+          const lastOpened = formatProjectLastOpened(project.lastOpenedAt);
+
+          return (
+            <Link className={styles.projectRow} key={project.id} to={projectPath(project.id)}>
+              <span
+                className={styles.identity}
+                aria-label={t('routes.projects.identityLabel', { name: project.title })}
+              >
+                <strong>{project.title}</strong>
+                <span
+                  className={styles.updated}
+                  aria-label={t('routes.projects.updatedLabel', { value: lastOpened })}
+                >
+                  {lastOpened}
+                </span>
+              </span>
+              <span
+                className={styles.meta}
+                aria-label={t('routes.projects.metadataLabel', { name: project.title })}
+              >
+                <Badge className={styles.modeBadge} tone="info">
+                  {t(projectTypeLabels[project.type])}
+                </Badge>
+                {project.tags.map((tag) => (
+                  <Badge key={tag}>{tag}</Badge>
+                ))}
+                <Badge className={styles.languageBadge}>{project.language}</Badge>
+                {project.nsfw ? (
+                  <Badge className={styles.nsfwBadge}>{t('routes.projects.nsfw')}</Badge>
+                ) : null}
+                <StatusChip className={styles.statusChip} dotLabel={statusLabel} tone={status.tone}>
+                  {statusLabel}
+                </StatusChip>
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <section className={styles.screen} aria-labelledby="projects-title">
@@ -49,10 +161,10 @@ export function ProjectsScreen(): JSX.Element {
         <Link
           className={styles.newProjectLink}
           to={routePaths.newProject}
-          aria-label={t('common.newProject')}
           title={t('common.newProject')}
         >
-          <Plus size={18} aria-hidden="true" />
+          <Plus size={17} aria-hidden="true" />
+          <span>{t('common.newProject')}</span>
         </Link>
       </header>
       <div className={styles.toolbar}>
@@ -60,62 +172,51 @@ export function ProjectsScreen(): JSX.Element {
           <Search size={17} aria-hidden="true" />
           <TextInput
             aria-label={t('common.search')}
+            onChange={updateQuery}
             placeholder={t('routes.projects.searchPlaceholder')}
+            value={query}
           />
         </label>
         <SegmentedControl
           ariaLabel={t('routes.projects.filter')}
-          onSelect={() => undefined}
-          selectedId="all"
+          onSelect={selectProjectType}
+          selectedId={selectedTypeFilter}
           segments={[
             { id: 'all', label: t('routes.projects.all') },
-            { id: 'chat', label: t('routes.projects.chat') },
-            { id: 'story', label: t('routes.projects.story') },
-            { id: 'roleplay', label: t('routes.projects.roleplay') },
+            { id: 'chat', label: t('routes.projects.type.chat') },
+            { id: 'interactive-story', label: t('routes.projects.type.interactiveStory') },
+            { id: 'roleplay', label: t('routes.projects.type.roleplay') },
           ]}
         />
-        <IconButton className={styles.filterButton} label={t('routes.projects.filter')}>
+        <IconButton
+          className={styles.filterButton}
+          label={t('routes.projects.advancedFilterToggle')}
+          onClick={() => setAdvancedFilterVisible((visible) => !visible)}
+        >
           <Filter size={16} aria-hidden="true" />
         </IconButton>
       </div>
-      <div className={styles.list}>
-        {sampleProjects.map((project) => {
-          const ModeIcon = projectModeIcons[project.mode];
-          const statusLabel = t(project.statusTranslationKey);
-
-          return (
-            <Link className={styles.projectRow} key={project.id} to={projectPath(project.id)}>
-              <span
-                className={styles.identity}
-                aria-label={t('routes.projects.identityLabel', { name: project.name })}
-              >
-                <strong>{project.name}</strong>
-                <span
-                  className={styles.updated}
-                  aria-label={t('routes.projects.updatedLabel', { value: project.updated })}
-                >
-                  {project.updated}
-                </span>
-              </span>
-              <span
-                className={styles.meta}
-                aria-label={t('routes.projects.metadataLabel', { name: project.name })}
-              >
-                {project.tags.map((tag) => (
-                  <Badge key={tag}>{tag}</Badge>
-                ))}
-                <Badge className={styles.modeBadge} tone="info" title={project.mode}>
-                  <ModeIcon size={13} aria-hidden="true" />
-                  {project.mode}
-                </Badge>
-                <StatusChip dotLabel={statusLabel} tone="warning">
-                  {statusLabel}
-                </StatusChip>
-              </span>
-            </Link>
-          );
-        })}
-      </div>
+      {advancedFilterVisible ? (
+        <div className={styles.advancedFilters}>
+          <label className={styles.checkboxLabel}>
+            <input
+              checked={includeNsfw}
+              onChange={(event) => setIncludeNsfw(event.target.checked)}
+              type="checkbox"
+            />
+            <span>{t('routes.projects.includeNsfw')}</span>
+          </label>
+          <label className={styles.checkboxLabel}>
+            <input
+              checked={needsAttentionOnly}
+              onChange={(event) => setNeedsAttentionOnly(event.target.checked)}
+              type="checkbox"
+            />
+            <span>{t('routes.projects.needsAttentionOnly')}</span>
+          </label>
+        </div>
+      ) : null}
+      {renderContent()}
     </section>
   );
 }
