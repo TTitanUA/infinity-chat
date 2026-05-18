@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcResponse } from '@shared/ipc';
@@ -93,10 +93,12 @@ function mockInfinity(): void {
   });
 }
 
-function renderRoute(path: string): void {
+function renderRoute(path: string) {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
 
   render(<RouterProvider router={router} />);
+
+  return router;
 }
 
 describe('stage 1 routing', () => {
@@ -126,5 +128,31 @@ describe('stage 1 routing', () => {
 
     expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Общие', selected: true })).toBeInTheDocument();
+  });
+
+  it('continues from health to projects after the ready delay', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const router = renderRoute('/health');
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(screen.getByRole('heading', { name: 'Состояние приложения' })).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(900);
+        await Promise.resolve();
+      });
+
+      expect(router.state.location.pathname).toBe('/projects');
+      expect(screen.getByRole('heading', { name: 'Проекты' })).toBeInTheDocument();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
