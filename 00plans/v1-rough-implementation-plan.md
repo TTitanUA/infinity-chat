@@ -256,6 +256,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 5: Projects screen и Create Project wizard
 
+**Детальный implementation plan:** `00plans/v1-stage-5-projects-screen-create-project-wizard-plan.md`.
+
 **Цель:** реализовать пользовательскую модель проектов.
 
 **Основные работы:**
