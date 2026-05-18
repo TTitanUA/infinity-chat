@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcResponse } from '@shared/ipc';
@@ -20,9 +20,9 @@ const windowControls: ElectronBridge['windowControls'] = {
   toggleMaximize: vi.fn().mockResolvedValue({ isMaximized: true }),
 };
 
-function setupStatus(): IpcResponse<'setup:getStatus'> {
+function setupStatus(configured = true): IpcResponse<'setup:getStatus'> {
   return {
-    configured: true,
+    configured,
     dataDirectory: 'F:\\mock-user-data\\data',
     databasePath: 'F:\\mock-user-data\\data\\infinity.sqlite',
     embeddings: {
@@ -46,7 +46,13 @@ function setupStatus(): IpcResponse<'setup:getStatus'> {
   };
 }
 
-function healthStatus(): IpcResponse<'health:get'> {
+function healthStatus({
+  configured = false,
+  overall = 'warning',
+}: {
+  readonly configured?: boolean;
+  readonly overall?: IpcResponse<'health:get'>['overall'];
+} = {}): IpcResponse<'health:get'> {
   return {
     backgroundJobs: {
       active: 0,
@@ -56,28 +62,34 @@ function healthStatus(): IpcResponse<'health:get'> {
       status: 'ok',
     },
     embeddings: {
-      configured: false,
-      count: 0,
+      configured,
+      count: configured ? 1 : 0,
     },
     models: {
-      chatConfigured: false,
-      chatCount: 0,
+      chatConfigured: configured,
+      chatCount: configured ? 1 : 0,
     },
-    overall: 'warning',
+    overall,
     providers: {
-      configured: false,
-      count: 0,
-      enabledCount: 0,
+      configured,
+      count: configured ? 1 : 0,
+      enabledCount: configured ? 1 : 0,
     },
     vision: {
-      available: false,
-      count: 0,
+      available: configured,
+      count: configured ? 1 : 0,
     },
   };
 }
 
 function renderShell(): void {
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects'] }));
+
+  render(<RouterProvider router={router} />);
+}
+
+function renderRoute(path: string): void {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
 
   render(<RouterProvider router={router} />);
 }
@@ -120,6 +132,38 @@ describe('TitleBar', () => {
     expect(screen.getByLabelText('Свернуть')).toBeInTheDocument();
     expect(screen.getByLabelText('Развернуть')).toBeInTheDocument();
     expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();
+  });
+
+  it('shows fresh health after completing first launch with a mock provider', async () => {
+    let configured = false;
+
+    vi.mocked(window.infinity.setup.getStatus).mockImplementation(async () =>
+      setupStatus(configured),
+    );
+    vi.mocked(window.infinity.setup.complete).mockImplementation(async () => {
+      configured = true;
+
+      return setupStatus(true);
+    });
+    vi.mocked(window.infinity.health.get).mockImplementation(async () =>
+      configured ? healthStatus({ configured: true, overall: 'ok' }) : healthStatus(),
+    );
+
+    renderRoute('/setup');
+
+    expect(await screen.findByLabelText('Требуется настройка провайдера')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Начать настройку' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить директорию' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Mock-провайдер' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }));
+
+    expect(await screen.findByRole('heading', { name: 'Проекты' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Система активна')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(window.infinity.health.get).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('shows a neutral health label while backend health is loading', async () => {

@@ -129,4 +129,32 @@ describe('backend services', () => {
       await fixture.cleanup();
     }
   });
+
+  it('keeps overall health in warning when embeddings or vision are not ready', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Chat Only Provider',
+      });
+      await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'chat-only',
+        providerId: provider.id,
+      });
+
+      const health = await fixture.backend.services.health.get();
+
+      expect(health.database.status).toBe('ok');
+      expect(health.providers.configured).toBe(true);
+      expect(health.models.chatConfigured).toBe(true);
+      expect(health.embeddings.configured).toBe(false);
+      expect(health.vision.available).toBe(false);
+      expect(health.backgroundJobs.active).toBe(0);
+      expect(health.overall).toBe('warning');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

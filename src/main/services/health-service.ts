@@ -22,6 +22,8 @@ export function createHealthService(
         databaseOk &&
         capabilitySummary.providers.configured &&
         capabilitySummary.models.chatConfigured &&
+        capabilitySummary.embeddings.configured &&
+        capabilitySummary.vision.available &&
         activeJobs.length === 0
           ? 'ok'
           : 'warning';
