@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
+import { useUiStore } from '@app/state';
 import { ChatScreen } from '@features/chat';
 import { chatQueryKeys } from '@features/chat/chat-query-keys';
 import { seedMessageWindow, type MessagePagesData } from '@features/chat/chat-message-pages';
@@ -19,6 +20,7 @@ const chatScreenCss = readFileSync(
 
 type ChatMessage = IpcResponse<'messages:listRecent'>[number];
 type ChatMessagePage = IpcResponse<'messages:listPage'>;
+type ChatSearchResult = IpcResponse<'messages:search'>[number];
 type SendResult = IpcResponse<'chatRuntime:sendMessage'>;
 
 const listeners = new Set<(event: ChatStreamEvent) => void>();
@@ -88,16 +90,18 @@ function renderChatWithClientAndScope({
 }
 
 function installInfinityMock(options: {
+  readonly aroundMessages?: readonly ChatMessage[];
   readonly messages?: readonly ChatMessage[];
+  readonly searchResults?: readonly ChatSearchResult[];
   readonly sendMessage?: () => Promise<SendResult>;
   readonly pageInfo?: Partial<ChatMessagePage['pageInfo']>;
 }): void {
   listeners.clear();
-  const page = (): ChatMessagePage => ({
-    messages: [...(options.messages ?? [])],
+  const page = (messages = options.messages ?? []): ChatMessagePage => ({
+    messages: [...messages],
     pageInfo: {
-      oldestOrderIndex: options.messages?.[0]?.orderIndex ?? null,
-      newestOrderIndex: options.messages?.at(-1)?.orderIndex ?? null,
+      oldestOrderIndex: messages[0]?.orderIndex ?? null,
+      newestOrderIndex: messages.at(-1)?.orderIndex ?? null,
       hasMoreBefore: false,
       hasMoreAfter: false,
       ...options.pageInfo,
@@ -110,8 +114,8 @@ function installInfinityMock(options: {
       messages: {
         listRecent: vi.fn(async () => options.messages ?? []),
         listPage: vi.fn(async () => page()),
-        getAround: vi.fn(async () => page()),
-        search: vi.fn(async () => []),
+        getAround: vi.fn(async () => page(options.aroundMessages ?? options.messages)),
+        search: vi.fn(async () => options.searchResults ?? []),
         append: vi.fn(),
       },
       chatRuntime: {
@@ -147,6 +151,7 @@ function defaultSendResult(): SendResult {
 
 describe('ChatScreen', () => {
   beforeEach(() => {
+    useUiStore.getState().resetUiState();
     useChatUiStore.getState().resetChatUiState();
     installInfinityMock({ messages: [] });
     Object.assign(navigator, {
@@ -469,6 +474,49 @@ describe('ChatScreen', () => {
 
     expect(await screen.findByTestId('virtualized-message-list')).toBeInTheDocument();
     expect(screen.getByTestId('virtualized-message-spacer')).toBeInTheDocument();
+  });
+
+  it('opens message search with Ctrl+F and jumps to a result window', async () => {
+    const targetMessage = message({
+      id: 'message-target',
+      role: 'assistant',
+      content: 'Лунный ответ',
+      orderIndex: 42,
+    });
+    installInfinityMock({
+      aroundMessages: [
+        message({ id: 'message-before', content: 'До результата', orderIndex: 41 }),
+        targetMessage,
+      ],
+      searchResults: [
+        {
+          message: targetMessage,
+          rank: -1,
+          snippet: 'Нашли \u0002лунный\u0003 ответ',
+          contextBefore: [],
+          contextAfter: [],
+        },
+      ],
+    });
+
+    renderChat();
+
+    fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
+    fireEvent.change(await screen.findByLabelText('Поисковый запрос'), {
+      target: { value: 'лунный' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Перейти к сообщению/i }));
+
+    await waitFor(() => {
+      expect(window.infinity.messages.getAround).toHaveBeenCalledWith({
+        messageId: 'message-target',
+        beforeLimit: 40,
+        afterLimit: 20,
+      });
+    });
+
+    expect(await screen.findByText('Лунный ответ')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Поиск по сообщениям' })).not.toBeInTheDocument();
   });
 
   it('uses a subtle transparent scrollbar for the chat history viewport', () => {

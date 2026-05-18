@@ -1,8 +1,11 @@
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { ChatStreamEvent, UserFacingError } from '@shared/ipc';
+import { IconButton } from '@shared/ui';
 import {
   flattenMessagePages,
   seedMessageWindow,
@@ -13,6 +16,7 @@ import {
 import { chatQueryKeys } from './chat-query-keys';
 import { ChatComposer } from './ChatComposer';
 import { ChatMessageList } from './ChatMessageList';
+import { ChatSearchOverlay } from './ChatSearchOverlay';
 import type { ChatMessage } from './chat-message-model';
 import { mergeChatStreamEvent, mergeMessage } from './chat-message-model';
 import { useChatUiStore } from './state';
@@ -32,6 +36,9 @@ export function ChatScreen({ projectId, sessionId }: ChatScreenProps): JSX.Eleme
 function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const activeOverlay = useUiStore(selectActiveOverlay);
+  const closeOverlay = useUiStore((state) => state.closeOverlay);
+  const openOverlay = useUiStore((state) => state.openOverlay);
   const clearDraft = useChatUiStore((state) => state.clearDraft);
   const clearMessageStreaming = useChatUiStore((state) => state.clearMessageStreaming);
   const markMessageStreaming = useChatUiStore((state) => state.markMessageStreaming);
@@ -136,6 +143,29 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
     });
   }, [clearMessageStreaming, markMessageStreaming, projectId, queryClient, queryKey, sessionId]);
 
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('ru-RU') === 'f') {
+        event.preventDefault();
+        openOverlay('search');
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [openOverlay]);
+
+  useEffect(() => {
+    if (highlightedMessageId === null) {
+      return undefined;
+    }
+
+    const timeoutId = window.setTimeout(() => setHighlightedMessageId(null), 2200);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [highlightedMessageId]);
+
   function handleSend(content: string): void {
     const trimmedContent = content.trim();
 
@@ -153,12 +183,34 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
   const handleLoadOlder = useCallback((): void => {
     void fetchNextPage();
   }, [fetchNextPage]);
+  const handleJumpToMessage = useCallback(
+    async (messageId: string): Promise<void> => {
+      const page = await window.infinity.messages.getAround({
+        messageId,
+        beforeLimit: 40,
+        afterLimit: 20,
+      });
+
+      queryClient.setQueryData<MessagePagesData>(queryKey, seedMessageWindow(page));
+      setHighlightedMessageId(messageId);
+      setJumpToMessageId(messageId);
+      closeOverlay();
+    },
+    [closeOverlay, queryClient, queryKey],
+  );
 
   return (
     <section className={styles.screen} aria-labelledby="chat-screen-title">
       <h1 id="chat-screen-title" className={styles.screenTitle}>
         {t('routes.session.title')}
       </h1>
+      <IconButton
+        className={styles.searchOpenButton}
+        label={t('chat.searchOpen')}
+        onClick={() => openOverlay('search')}
+      >
+        <Search size={17} aria-hidden="true" />
+      </IconButton>
       <ChatMessageList
         canLoadOlder={messagesQuery.hasNextPage}
         error={runtimeError ?? toQueryError(messagesQuery.error, t('chat.historyLoadError'))}
@@ -169,12 +221,19 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
         messages={messages}
         onJumpHandled={() => {
           setJumpToMessageId(null);
-          setHighlightedMessageId(null);
         }}
         onLoadOlder={handleLoadOlder}
         sessionId={sessionId}
       />
       <ChatComposer disabled={sendMutation.isPending} onSend={handleSend} sessionId={sessionId} />
+      {activeOverlay === 'search' ? (
+        <ChatSearchOverlay
+          onClose={closeOverlay}
+          onJumpToMessage={handleJumpToMessage}
+          projectId={projectId}
+          sessionId={sessionId}
+        />
+      ) : null}
     </section>
   );
 }
