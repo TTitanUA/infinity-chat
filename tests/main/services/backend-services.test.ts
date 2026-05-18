@@ -410,7 +410,7 @@ describe('backend services', () => {
     }
   });
 
-  it('keeps overall health in warning when embeddings or vision are not ready', async () => {
+  it('keeps overall health ok when chat is ready without embeddings or vision', async () => {
     const fixture = await createBackendFixture();
 
     try {
@@ -432,7 +432,7 @@ describe('backend services', () => {
       expect(health.embeddings.configured).toBe(false);
       expect(health.vision.available).toBe(false);
       expect(health.backgroundJobs.active).toBe(0);
-      expect(health.overall).toBe('warning');
+      expect(health.overall).toBe('ok');
     } finally {
       await fixture.cleanup();
     }
