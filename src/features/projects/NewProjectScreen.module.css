@@ -5,23 +5,184 @@
   padding: 32px;
 }
 
-.screen h1 {
+.surface {
+  display: grid;
+  gap: 20px;
+}
+
+.header {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.header h1 {
   margin: 0;
   font-size: 28px;
   font-weight: 600;
   letter-spacing: 0;
 }
 
-.screen p {
+.header p,
+.notice {
+  margin: 0;
   color: var(--color-text-muted);
   line-height: 1.65;
 }
 
+.stepper {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepper li {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.stepper .stepActive {
+  border-color: var(--color-accent);
+  background: var(--color-accent-muted);
+  color: var(--color-text);
+}
+
+.stepBody {
+  display: grid;
+  justify-items: stretch;
+  min-height: 240px;
+  gap: 16px;
+}
+
+.fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.fieldset legend,
+.summary h2 {
+  margin: 0;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.choiceGrid,
+.formGrid,
+.providerStep,
+.summary {
+  display: grid;
+  gap: 12px;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0 12px;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-weight: 560;
+}
+
+.choiceDisabled {
+  color: var(--color-text-muted);
+  opacity: 0.7;
+}
+
+.field {
+  display: grid;
+  gap: 7px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.fieldError {
+  color: var(--color-danger);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.valueRow,
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0 12px;
+  background: var(--color-surface-muted);
+}
+
+.valueRow {
+  justify-content: space-between;
+}
+
+.valueRow span {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.checkRow {
+  cursor: pointer;
+  font-weight: 560;
+}
+
+.notice {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--color-surface-muted) 72%, transparent);
+  font-size: 13px;
+}
+
+.select {
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  background: color-mix(in srgb, var(--color-app-bg) 78%, transparent);
+  color: var(--color-text);
+}
+
+.summary span {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--color-surface-muted);
+  overflow-wrap: anywhere;
+}
+
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 12px;
-  margin-top: 28px;
 }
 
 .cancelLink {
@@ -36,4 +197,20 @@
   color: var(--color-text);
   font-weight: 560;
   text-decoration: none;
+}
+
+@media (max-width: 560px) {
+  .screen {
+    padding: 20px 16px;
+  }
+
+  .actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+
+  .actions button,
+  .cancelLink {
+    width: 100%;
+  }
 }

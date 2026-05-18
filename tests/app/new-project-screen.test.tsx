@@ -1,0 +1,386 @@
+import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { ElectronBridge } from '@shared/lib/electron-api';
+import { createAppRouter } from '@app/routing/router';
+
+beforeAll(() => {
+  Object.defineProperty(window, 'scrollTo', {
+    configurable: true,
+    value: vi.fn(),
+  });
+});
+
+const enabledProvider = {
+  baseUrl: 'https://provider.test/v1',
+  createdAt: '2026-05-18T07:20:00.000Z',
+  enabled: true,
+  id: 'provider-1',
+  kind: 'openai-compatible',
+  name: 'Provider One',
+  settings: {},
+  updatedAt: '2026-05-18T07:20:00.000Z',
+} satisfies IpcResponse<'providers:list'>[number];
+
+const disabledProvider = {
+  ...enabledProvider,
+  enabled: false,
+  id: 'provider-disabled',
+  name: 'Disabled Provider',
+} satisfies IpcResponse<'providers:list'>[number];
+
+const chatModel = {
+  contextWindow: 128000,
+  createdAt: '2026-05-18T07:20:00.000Z',
+  id: 'chat-model-1',
+  modelType: 'chat',
+  name: 'Chat Model',
+  providerId: 'provider-1',
+  supportsEmbeddings: false,
+  supportsStreaming: true,
+  supportsVision: false,
+  updatedAt: '2026-05-18T07:20:00.000Z',
+} satisfies IpcResponse<'providers:listModels'>[number];
+
+const embeddingModel = {
+  ...chatModel,
+  id: 'embedding-model-1',
+  modelType: 'embedding',
+  name: 'Embedding Model',
+  supportsEmbeddings: true,
+  supportsStreaming: false,
+} satisfies IpcResponse<'providers:listModels'>[number];
+
+function setupStatus(): IpcResponse<'setup:getStatus'> {
+  return {
+    configured: true,
+    dataDirectory: 'F:\\mock-user-data\\data',
+    databasePath: 'F:\\mock-user-data\\data\\infinity.sqlite',
+    embeddings: {
+      configured: false,
+      count: 0,
+    },
+    locale: 'ru',
+    models: {
+      chatConfigured: false,
+      chatCount: 0,
+    },
+    providers: {
+      configured: true,
+      count: 1,
+      enabledCount: 1,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
+
+function healthStatus(): IpcResponse<'health:get'> {
+  return {
+    backgroundJobs: {
+      active: 0,
+    },
+    database: {
+      path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+      status: 'ok',
+    },
+    embeddings: {
+      configured: true,
+      count: 1,
+    },
+    models: {
+      chatConfigured: true,
+      chatCount: 1,
+    },
+    overall: 'ok',
+    providers: {
+      configured: true,
+      count: 1,
+      enabledCount: 1,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
+
+function createdProject(): IpcResponse<'projects:createChat'> {
+  return {
+    defaultSession: {
+      createdAt: '2026-05-18T07:20:00.000Z',
+      id: 'session-1',
+      lastMessageAt: null,
+      projectId: 'project-1',
+      settings: {},
+      status: 'active',
+      title: 'Основная сессия',
+      updatedAt: '2026-05-18T07:20:00.000Z',
+    },
+    project: {
+      chatModelId: 'chat-model-1',
+      createdAt: '2026-05-18T07:20:00.000Z',
+      embeddingModelId: 'embedding-model-1',
+      id: 'project-1',
+      language: 'ru',
+      lastOpenedAt: '2026-05-18T07:20:00.000Z',
+      nsfw: true,
+      providerId: 'provider-1',
+      tags: ['alpha', 'beta'],
+      title: 'Новый чат',
+      type: 'chat',
+      updatedAt: '2026-05-18T07:20:00.000Z',
+    },
+  };
+}
+
+function mockInfinity(
+  options: {
+    readonly createChat?: (
+      input: IpcRequest<'projects:createChat'>,
+    ) => Promise<IpcResponse<'projects:createChat'>>;
+    readonly listModels?: (
+      input: IpcRequest<'providers:listModels'>,
+    ) => Promise<IpcResponse<'providers:listModels'>>;
+    readonly providersList?: () => Promise<IpcResponse<'providers:list'>>;
+  } = {},
+): void {
+  const createChat = options.createChat ?? vi.fn().mockResolvedValue(createdProject());
+  const providersList =
+    options.providersList ?? vi.fn().mockResolvedValue([enabledProvider, disabledProvider]);
+  const listModels = options.listModels ?? vi.fn().mockResolvedValue([chatModel, embeddingModel]);
+
+  Object.defineProperty(window, 'infinity', {
+    configurable: true,
+    value: {
+      appSettings: {
+        get: vi.fn().mockResolvedValue({ key: 'locale', value: 'ru' }),
+        set: vi.fn().mockResolvedValue({ key: 'locale', value: 'ru' }),
+      },
+      files: {
+        listProjectFiles: vi.fn().mockResolvedValue([]),
+      },
+      getAppInfo: vi.fn().mockResolvedValue({
+        name: 'Infinity Chat',
+        platform: 'win32',
+        version: '0.1.0',
+      }),
+      health: {
+        get: vi.fn().mockResolvedValue(healthStatus()),
+      },
+      jobs: {
+        create: vi.fn().mockResolvedValue({
+          createdAt: '2026-05-18T07:20:00.000Z',
+          details: {},
+          error: null,
+          fileId: null,
+          finishedAt: null,
+          id: 'job-1',
+          progress: 0,
+          projectId: null,
+          scopeType: 'app',
+          sessionId: null,
+          startedAt: null,
+          status: 'queued',
+          type: 'test',
+          updatedAt: '2026-05-18T07:20:00.000Z',
+          userStatus: 'Queued',
+        }),
+        listActive: vi.fn().mockResolvedValue([]),
+        update: vi.fn().mockResolvedValue({
+          createdAt: '2026-05-18T07:20:00.000Z',
+          details: {},
+          error: null,
+          fileId: null,
+          finishedAt: null,
+          id: 'job-1',
+          progress: 1,
+          projectId: null,
+          scopeType: 'app',
+          sessionId: null,
+          startedAt: null,
+          status: 'succeeded',
+          type: 'test',
+          updatedAt: '2026-05-18T07:20:00.000Z',
+          userStatus: 'Done',
+        }),
+      },
+      memory: {
+        createManual: vi.fn().mockResolvedValue({
+          confidence: null,
+          content: 'memory',
+          createdAt: '2026-05-18T07:20:00.000Z',
+          id: 'memory-1',
+          metadata: {},
+          pinned: false,
+          priority: 0,
+          projectId: 'project-1',
+          scopeType: 'project',
+          sessionId: null,
+          sourceFileId: null,
+          sourceMessageId: null,
+          sourceType: 'manual',
+          status: 'active',
+          type: 'note',
+          updatedAt: '2026-05-18T07:20:00.000Z',
+        }),
+        listActive: vi.fn().mockResolvedValue([]),
+      },
+      messages: {
+        append: vi.fn().mockResolvedValue({
+          content: 'hello',
+          createdAt: '2026-05-18T07:20:00.000Z',
+          id: 'message-1',
+          metadata: {},
+          orderIndex: 0,
+          projectId: 'project-1',
+          role: 'user',
+          sessionId: 'session-1',
+          status: 'complete',
+          tokenCount: null,
+          updatedAt: '2026-05-18T07:20:00.000Z',
+        }),
+        listRecent: vi.fn().mockResolvedValue([]),
+      },
+      ping: vi.fn().mockResolvedValue('pong'),
+      projects: {
+        create: vi.fn().mockResolvedValue(createdProject().project),
+        createChat,
+        get: vi.fn().mockResolvedValue(createdProject().project),
+        list: vi.fn().mockResolvedValue([]),
+      },
+      providers: {
+        list: providersList,
+        listModels,
+      },
+      sessions: {
+        create: vi.fn().mockResolvedValue(createdProject().defaultSession),
+        get: vi.fn().mockResolvedValue(createdProject().defaultSession),
+        list: vi.fn().mockResolvedValue([createdProject().defaultSession]),
+      },
+      setup: {
+        complete: vi.fn().mockResolvedValue(setupStatus()),
+        getStatus: vi.fn().mockResolvedValue(setupStatus()),
+      },
+      windowControls: {
+        close: vi.fn().mockResolvedValue(undefined),
+        getState: vi.fn().mockResolvedValue({ isMaximized: false }),
+        minimize: vi.fn().mockResolvedValue(undefined),
+        toggleMaximize: vi.fn().mockResolvedValue({ isMaximized: false }),
+      },
+    } satisfies ElectronBridge,
+  });
+}
+
+function renderNewProjectRoute() {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects/new'] }));
+
+  render(<RouterProvider router={router} />);
+
+  return router;
+}
+
+describe('NewProjectScreen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockInfinity();
+  });
+
+  it('shows project type choices with Chat enabled and selected', async () => {
+    renderNewProjectRoute();
+
+    expect(await screen.findByRole('heading', { name: 'Создание проекта' })).toBeInTheDocument();
+
+    const typeGroup = screen.getByRole('radiogroup', { name: 'Тип проекта' });
+
+    expect(within(typeGroup).getByRole('radio', { name: 'Chat' })).toBeChecked();
+    expect(within(typeGroup).getByRole('radio', { name: 'Story' })).toBeDisabled();
+    expect(within(typeGroup).getByRole('radio', { name: 'Roleplay' })).toBeDisabled();
+  });
+
+  it('validates title before leaving the details step', async () => {
+    renderNewProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    expect(screen.getByText('Название обязательно')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Название проекта' })).toBeInTheDocument();
+  });
+
+  it('creates a chat project with provider and model selections, then opens the default session', async () => {
+    const createChat = vi.fn().mockResolvedValue(createdProject());
+    const providersList = vi.fn().mockResolvedValue([enabledProvider, disabledProvider]);
+    const listModels = vi.fn().mockResolvedValue([chatModel, embeddingModel]);
+    mockInfinity({ createChat, listModels, providersList });
+    const router = renderNewProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Продолжить' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название проекта' }), {
+      target: { value: '  Новый чат  ' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Теги' }), {
+      target: { value: 'alpha, beta, alpha' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'NSFW' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    const providerGroup = await screen.findByRole('radiogroup', { name: 'Провайдер' });
+    fireEvent.click(within(providerGroup).getByRole('radio', { name: 'Provider One' }));
+
+    await waitFor(() => {
+      expect(listModels).toHaveBeenCalledWith({ providerId: 'provider-1' });
+    });
+
+    expect(await screen.findByRole('combobox', { name: 'Модель чата' })).toHaveValue(
+      'chat-model-1',
+    );
+    expect(screen.getByRole('combobox', { name: 'Модель embeddings' })).toHaveValue(
+      'embedding-model-1',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    expect(screen.getByRole('checkbox', { name: 'Память включена' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Файлы включены' })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
+
+    await waitFor(() => {
+      expect(createChat).toHaveBeenCalledTimes(1);
+    });
+    expect(createChat).toHaveBeenCalledWith({
+      chatModelId: 'chat-model-1',
+      embeddingModelId: 'embedding-model-1',
+      language: 'ru',
+      nsfw: true,
+      providerId: 'provider-1',
+      settings: {
+        filesEnabled: true,
+        memoryEnabled: true,
+      },
+      tags: ['alpha', 'beta'],
+      title: 'Новый чат',
+    });
+    expect(providersList).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/sessions/session-1');
+    });
+  });
+
+  it('shows a provider loading error', async () => {
+    mockInfinity({ providersList: vi.fn().mockRejectedValue(new Error('provider load failed')) });
+    renderNewProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Продолжить' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название проекта' }), {
+      target: { value: 'Новый чат' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    expect(await screen.findByText('Не удалось загрузить провайдеры.')).toBeInTheDocument();
+  });
+});
