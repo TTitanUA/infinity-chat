@@ -19,6 +19,12 @@ type ChatScreenProps = {
 type MessageList = IpcResponse<'messages:listRecent'>;
 
 export function ChatScreen({ projectId, sessionId }: ChatScreenProps): JSX.Element {
+  return (
+    <ChatScreenBody key={`${projectId}:${sessionId}`} projectId={projectId} sessionId={sessionId} />
+  );
+}
+
+function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const clearDraft = useChatUiStore((state) => state.clearDraft);
@@ -32,11 +38,15 @@ export function ChatScreen({ projectId, sessionId }: ChatScreenProps): JSX.Eleme
     queryFn: async () => {
       const history = await window.infinity.messages.listRecent({ sessionId, limit: 50 });
       const current = queryClient.getQueryData<MessageList>(queryKey) ?? [];
+      const historyMessageIds = new Set(history.map((historyMessage) => historyMessage.id));
       const activeStreamingRows = getActiveStreamingRows({
         current,
+        excludedMessageIds: historyMessageIds,
         projectId,
         sessionId,
       });
+
+      clearCanonicalStreamingMarkers({ history, sessionId });
 
       return activeStreamingRows.reduce<MessageList>(
         (messages, streamingMessage) => mergeMessage(messages, streamingMessage),
@@ -161,10 +171,12 @@ function toStableUserFacingError(
 
 function getActiveStreamingRows({
   current,
+  excludedMessageIds,
   projectId,
   sessionId,
 }: {
   readonly current: readonly ChatMessage[];
+  readonly excludedMessageIds: ReadonlySet<string>;
   readonly projectId: string;
   readonly sessionId: string;
 }): ChatMessage[] {
@@ -176,6 +188,23 @@ function getActiveStreamingRows({
       message.projectId === projectId &&
       message.sessionId === sessionId &&
       message.status === 'streaming' &&
+      !excludedMessageIds.has(message.id) &&
       streamingMessageIds.includes(message.id),
   );
+}
+
+function clearCanonicalStreamingMarkers({
+  history,
+  sessionId,
+}: {
+  readonly history: readonly ChatMessage[];
+  readonly sessionId: string;
+}): void {
+  const { clearMessageStreaming } = useChatUiStore.getState();
+
+  for (const message of history) {
+    if (message.status !== 'streaming') {
+      clearMessageStreaming(sessionId, message.id);
+    }
+  }
 }

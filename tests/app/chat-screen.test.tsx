@@ -62,6 +62,22 @@ function renderChatWithClient(
   );
 }
 
+function renderChatWithClientAndScope({
+  projectId = 'project-1',
+  queryClient,
+  sessionId = 'session-1',
+}: {
+  readonly projectId?: string;
+  readonly queryClient: ReturnType<typeof createInfinityQueryClient>;
+  readonly sessionId?: string;
+}): ReturnType<typeof render> {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ChatScreen projectId={projectId} sessionId={sessionId} />
+    </QueryClientProvider>,
+  );
+}
+
 function installInfinityMock(options: {
   readonly messages?: readonly ChatMessage[];
   readonly sendMessage?: () => Promise<SendResult>;
@@ -175,6 +191,71 @@ describe('ChatScreen', () => {
       expect(screen.queryByText('Устаревший локальный ряд')).not.toBeInTheDocument();
     });
     expect(screen.getByText('Актуальный ответ обновлен')).toBeInTheDocument();
+  });
+
+  it('lets canonical backend history replace a stale active streaming row with the same id', async () => {
+    const queryClient = createInfinityQueryClient();
+    const queryKey = chatQueryKeys.sessionMessages('session-1');
+    installInfinityMock({
+      messages: [
+        message({
+          id: 'message-x',
+          role: 'assistant',
+          status: 'complete',
+          content: 'Канонический ответ',
+          orderIndex: 1,
+        }),
+      ],
+    });
+    queryClient.setQueryData<ChatMessage[]>(queryKey, [
+      message({
+        id: 'message-x',
+        role: 'assistant',
+        status: 'streaming',
+        content: 'Устаревший streaming ответ',
+        orderIndex: 1,
+      }),
+    ]);
+    useChatUiStore.getState().markMessageStreaming('session-1', 'message-x');
+
+    renderChatWithClient(queryClient);
+
+    expect(await screen.findByText('Устаревший streaming ответ')).toBeInTheDocument();
+
+    await queryClient.refetchQueries({ queryKey });
+
+    expect(await screen.findByText('Канонический ответ')).toBeInTheDocument();
+    expect(screen.queryByText('Устаревший streaming ответ')).not.toBeInTheDocument();
+    expect(screen.queryByText('AI пишет...')).not.toBeInTheDocument();
+  });
+
+  it('clears runtime errors when the active project or session scope changes', async () => {
+    installInfinityMock({ messages: [] });
+    const queryClient = createInfinityQueryClient();
+    const view = renderChatWithClientAndScope({ queryClient });
+
+    emit({
+      type: 'failed',
+      runId: 'run-1',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: null,
+      error: {
+        code: 'internal',
+        message: 'Текущая сессия упала',
+      },
+    });
+
+    expect(await screen.findByText('Текущая сессия упала')).toBeInTheDocument();
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <ChatScreen projectId="project-1" sessionId="session-2" />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Начните разговор')).toBeInTheDocument();
+    expect(screen.queryByText('Текущая сессия упала')).not.toBeInTheDocument();
   });
 
   it('sends composer draft, merges stream events, clears draft, and ignores other scopes', async () => {
