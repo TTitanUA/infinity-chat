@@ -2,7 +2,9 @@
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   justify-items: center;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
   padding: 78px 24px 32px;
 }
 
@@ -19,9 +21,13 @@
 .messageList {
   display: grid;
   align-content: end;
+  align-self: stretch;
   width: min(var(--chat-column-width), 100%);
+  min-height: 0;
   gap: 20px;
+  overflow-y: auto;
   padding: 26px 0 30px;
+  scrollbar-gutter: stable;
 }
 
 .message {
@@ -115,6 +121,7 @@
 
 .composerForm {
   display: grid;
+  align-self: end;
   width: min(var(--chat-column-width), 100%);
   gap: 10px;
 }

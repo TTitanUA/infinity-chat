@@ -386,6 +386,21 @@ describe('ChatScreen', () => {
     expect(chatScreenCss).toMatch(/\.composerTrailingActions\s*{[^}]*grid-area:\s*send;/s);
   });
 
+  it('keeps long message history scrollable without pushing composer off-screen', () => {
+    const screenRule = chatScreenCss.match(/\.screen\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const messageListRule =
+      chatScreenCss.match(/\.messageList\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const composerFormRule =
+      chatScreenCss.match(/\.composerForm\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(screenRule).toMatch(/(?:^|\n)\s*height:\s*100%;/);
+    expect(screenRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
+    expect(screenRule).toMatch(/(?:^|\n)\s*overflow:\s*hidden;/);
+    expect(messageListRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
+    expect(messageListRule).toMatch(/(?:^|\n)\s*overflow-y:\s*auto;/);
+    expect(composerFormRule).toMatch(/(?:^|\n)\s*align-self:\s*end;/);
+  });
+
   it('renders focusable message rows with copy and assistant feedback actions', async () => {
     installInfinityMock({
       messages: [
