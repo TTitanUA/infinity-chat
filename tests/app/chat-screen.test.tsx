@@ -246,8 +246,13 @@ describe('ChatScreen', () => {
 
     const rows = await screen.findAllByRole('article');
     expect(rows[0]).toHaveAttribute('tabindex', '0');
-    expect(within(rows[0] as HTMLElement).getByRole('button', { name: 'Скопировать сообщение' }))
-      .toBeInTheDocument();
+    const copyButton = within(rows[0] as HTMLElement).getByRole('button', {
+      name: 'Скопировать сообщение',
+    });
+
+    expect(copyButton).toBeInTheDocument();
+    fireEvent.click(copyButton);
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Скопируй меня');
 
     expect(
       within(rows[1] as HTMLElement).getByRole('button', { name: 'Ответ помог' }),
