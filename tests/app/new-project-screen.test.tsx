@@ -29,6 +29,19 @@ const externalProvider = {
   id: 'external-provider',
   kind: 'openai-compatible',
   name: 'OpenAI',
+  settings: {
+    providerLocation: 'external',
+  },
+} satisfies IpcResponse<'providers:list'>[number];
+
+const localOpenAiProvider = {
+  ...enabledProvider,
+  id: 'local-openai-provider',
+  kind: 'openai-compatible',
+  name: 'LMStudio',
+  settings: {
+    providerLocation: 'local',
+  },
 } satisfies IpcResponse<'providers:list'>[number];
 
 const disabledProvider = {
@@ -367,9 +380,9 @@ describe('NewProjectScreen', () => {
     expect(screen.getByRole('textbox', { name: 'Название проекта' })).toBeInTheDocument();
   });
 
-  it('creates a chat project with provider chat model selection and internal embeddings, then opens the default session', async () => {
+  it('creates a chat project with provider and model selection, then opens the default session', async () => {
     const createChat = vi.fn().mockResolvedValue(createdProject());
-    const providersList = vi.fn().mockResolvedValue([enabledProvider, disabledProvider]);
+    const providersList = vi.fn().mockResolvedValue([localOpenAiProvider, disabledProvider]);
     const listModels = vi.fn().mockResolvedValue([chatModel, embeddingModel]);
     mockInfinity({ createChat, listModels, providersList });
     const router = renderNewProjectRoute();
@@ -385,17 +398,22 @@ describe('NewProjectScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
 
     const providerGroup = await screen.findByRole('radiogroup', { name: 'Провайдер' });
-    fireEvent.click(within(providerGroup).getByRole('radio', { name: 'Provider One' }));
+    fireEvent.click(within(providerGroup).getByRole('radio', { name: 'LMStudio' }));
+
+    expect(screen.getAllByText('Локальный').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/данные могут отправляться наружу/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
 
     await waitFor(() => {
-      expect(listModels).toHaveBeenCalledWith({ providerId: 'provider-1' });
+      expect(listModels).toHaveBeenCalledWith({ providerId: 'local-openai-provider' });
     });
 
     expect(await screen.findByRole('combobox', { name: 'Модель чата' })).toHaveValue(
       'chat-model-1',
     );
-    expect(screen.queryByRole('combobox', { name: 'Модель embeddings' })).not.toBeInTheDocument();
-    expect(screen.getByText('Embeddings: встроенная модель приложения')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Модель' })).toBeInTheDocument();
+    expect(screen.queryByText(/embeddings/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     expect(screen.getByRole('checkbox', { name: 'Память включена' })).toBeChecked();
@@ -411,7 +429,7 @@ describe('NewProjectScreen', () => {
       embeddingModelId: null,
       language: 'ru',
       nsfw: true,
-      providerId: 'provider-1',
+      providerId: 'local-openai-provider',
       settings: {
         filesEnabled: true,
         memoryEnabled: true,
@@ -467,6 +485,8 @@ describe('NewProjectScreen', () => {
       await secondModelsPromise;
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    expect(await screen.findByRole('heading', { name: 'Модель' })).toBeInTheDocument();
     expect(await screen.findByRole('combobox', { name: 'Модель чата' })).toHaveValue(
       'chat-model-2',
     );
@@ -487,7 +507,7 @@ describe('NewProjectScreen', () => {
     );
   });
 
-  it('keeps selected providers without a ready chat model on the provider step', async () => {
+  it('keeps selected providers without a ready chat model on the model step', async () => {
     const createChat = vi.fn().mockResolvedValue(createdProject());
     mockInfinity({
       createChat,
@@ -501,17 +521,35 @@ describe('NewProjectScreen', () => {
     const providerGroup = await screen.findByRole('radiogroup', { name: 'Провайдер' });
     fireEvent.click(within(providerGroup).getByRole('radio', { name: 'Provider One' }));
 
-    expect(screen.queryByRole('combobox', { name: 'Модель embeddings' })).not.toBeInTheDocument();
-    expect(await screen.findByText('Embeddings: встроенная модель приложения')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
 
+    expect(await screen.findByRole('heading', { name: 'Модель' })).toBeInTheDocument();
+    expect(screen.queryByText(/embeddings/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
 
     expect(
       screen.getByText('Для выбранного провайдера нужна готовая модель чата.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('radiogroup', { name: 'Провайдер' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Модель' })).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Память включена' })).not.toBeInTheDocument();
     expect(createChat).not.toHaveBeenCalled();
+  });
+
+  it('does not require external acknowledgement for a local OpenAI-compatible provider', async () => {
+    mockInfinity({
+      listModels: vi.fn().mockResolvedValue([chatModel]),
+      providersList: vi.fn().mockResolvedValue([localOpenAiProvider]),
+    });
+    renderNewProjectRoute();
+
+    await moveToProviderStep('Локальный чат');
+
+    const providerGroup = await screen.findByRole('radiogroup', { name: 'Провайдер' });
+    fireEvent.click(within(providerGroup).getByRole('radio', { name: 'LMStudio' }));
+
+    expect(screen.getAllByText('Локальный').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/данные могут отправляться наружу/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Продолжить' })).toBeEnabled();
   });
 
   it('requires explicit acknowledgement before selecting an external provider', async () => {
@@ -540,6 +578,7 @@ describe('NewProjectScreen', () => {
     renderNewProjectRoute();
 
     await moveToProviderStep();
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
 

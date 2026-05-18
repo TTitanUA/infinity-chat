@@ -31,8 +31,9 @@ import {
 } from './new-project-wizard-model';
 import styles from './NewProjectScreen.module.css';
 
-type WizardStep = 'type' | 'details' | 'provider' | 'settings' | 'confirm';
+type WizardStep = 'type' | 'details' | 'provider' | 'model' | 'settings' | 'confirm';
 type StepDirection = 'forward' | 'backward';
+type ProviderLocation = 'local' | 'external';
 
 type ProviderLoadState =
   | { readonly status: 'idle' }
@@ -50,11 +51,19 @@ type ModelsLoadState =
     }
   | { readonly status: 'error'; readonly providerId: string };
 
-const wizardSteps: readonly WizardStep[] = ['type', 'details', 'provider', 'settings', 'confirm'];
+const wizardSteps: readonly WizardStep[] = [
+  'type',
+  'details',
+  'provider',
+  'model',
+  'settings',
+  'confirm',
+];
 
 const stepIcons = {
   confirm: Check,
   details: FileText,
+  model: MessageSquare,
   provider: PlugZap,
   settings: Settings2,
   type: MessageSquare,
@@ -101,9 +110,15 @@ export function NewProjectScreen(): JSX.Element {
       : ([] as ProviderModelListItem[]);
   const chatModels = models.filter((model) => model.modelType === 'chat');
   const parsedTags = parseTagsInput(tagsInput);
-  const requiresExternalNotice = selectedProvider?.kind === 'openai-compatible';
+  const requiresExternalNotice =
+    selectedProvider !== null && getProviderLocation(selectedProvider) === 'external';
   const canAdvanceFromProvider = !requiresExternalNotice || externalNoticeAccepted;
-  const nextDisabled = isCreating || (currentStep === 'provider' && !canAdvanceFromProvider);
+  const nextDisabled =
+    isCreating ||
+    (currentStep === 'provider' && !canAdvanceFromProvider) ||
+    (currentStep === 'model' &&
+      selectedProviderId !== null &&
+      modelsLoadState.status === 'loading');
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -169,7 +184,9 @@ export function NewProjectScreen(): JSX.Element {
         setProviderStepError(t('providers.externalNotice'));
         return;
       }
+    }
 
+    if (currentStep === 'model') {
       if (!canUseSelectedProviderModels()) {
         setProviderStepError(t('routes.newProject.modelRequired'));
         return;
@@ -224,7 +241,7 @@ export function NewProjectScreen(): JSX.Element {
 
   async function handleCreate(): Promise<void> {
     if (!canUseSelectedProviderModels()) {
-      setCurrentStep('provider');
+      setCurrentStep('model');
       setProviderStepError(t('routes.newProject.modelRequired'));
       return;
     }
@@ -498,26 +515,43 @@ export function NewProjectScreen(): JSX.Element {
                   </span>
                 </label>
                 {providerLoadState.status === 'ready'
-                  ? providers.map((provider) => (
-                      <label
-                        className={`${styles.choice} ${provider.enabled ? '' : styles.choiceDisabled}`}
-                        key={provider.id}
-                      >
-                        <input
-                          aria-label={provider.name}
-                          checked={selectedProviderId === provider.id}
-                          disabled={!provider.enabled}
-                          name="provider"
-                          onChange={() => handleProviderSelect(provider.id)}
-                          type="radio"
-                        />
-                        <Database className={styles.choiceIcon} size={18} aria-hidden="true" />
-                        <span className={styles.choiceText}>
-                          <strong>{provider.name}</strong>
-                          <span>{provider.baseUrl}</span>
-                        </span>
-                      </label>
-                    ))
+                  ? providers.map((provider) => {
+                      const location = getProviderLocation(provider);
+
+                      return (
+                        <label
+                          className={`${styles.choice} ${provider.enabled ? '' : styles.choiceDisabled}`}
+                          key={provider.id}
+                        >
+                          <input
+                            aria-label={provider.name}
+                            checked={selectedProviderId === provider.id}
+                            disabled={!provider.enabled}
+                            name="provider"
+                            onChange={() => handleProviderSelect(provider.id)}
+                            type="radio"
+                          />
+                          <Database className={styles.choiceIcon} size={18} aria-hidden="true" />
+                          <span className={styles.choiceText}>
+                            <strong>{provider.name}</strong>
+                            <span className={styles.providerMeta}>
+                              <span>{provider.baseUrl}</span>
+                              <span
+                                className={`${styles.locationBadge} ${
+                                  location === 'external'
+                                    ? styles.locationExternal
+                                    : styles.locationLocal
+                                }`}
+                              >
+                                {location === 'external'
+                                  ? t('routes.newProject.providerLocationExternal')
+                                  : t('routes.newProject.providerLocationLocal')}
+                              </span>
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })
                   : null}
               </div>
             </fieldset>
@@ -538,6 +572,30 @@ export function NewProjectScreen(): JSX.Element {
               </div>
             ) : null}
 
+            {providerStepError ? (
+              <StatusChip dotLabel={providerStepError} tone="warning">
+                {providerStepError}
+              </StatusChip>
+            ) : null}
+          </div>
+        </>
+      );
+    }
+
+    if (currentStep === 'model') {
+      return (
+        <>
+          <StepIntro
+            icon={MessageSquare}
+            title={t('routes.newProject.modelTitle')}
+            description={t('routes.newProject.modelDescription')}
+          />
+          <div className={styles.providerStep}>
+            {selectedProviderId === null ? (
+              <div className={styles.noticeBlock}>
+                <p className={styles.notice}>{t('routes.newProject.modelNoProvider')}</p>
+              </div>
+            ) : null}
             {modelsLoadState.status === 'loading' ? (
               <StatusChip dotLabel={t('routes.newProject.modelsLoading')} tone="info">
                 {t('routes.newProject.modelsLoading')}
@@ -553,15 +611,8 @@ export function NewProjectScreen(): JSX.Element {
                 {providerStepError}
               </StatusChip>
             ) : null}
-            {modelsLoadState.status === 'ready' && models.length > 0 ? (
+            {modelsLoadState.status === 'ready' && selectedProviderId !== null ? (
               <div className={styles.formGrid}>
-                <div className={styles.infoRow}>
-                  <Database size={18} aria-hidden="true" />
-                  <span>
-                    <strong>{t('routes.newProject.internalEmbeddingsTitle')}</strong>
-                    <span>{t('routes.newProject.internalEmbeddingsDescription')}</span>
-                  </span>
-                </div>
                 {chatModels.length > 0 ? (
                   <div className={styles.field}>
                     <label className={styles.fieldLabel} htmlFor="new-project-chat-model">
@@ -586,7 +637,11 @@ export function NewProjectScreen(): JSX.Element {
                       {t('routes.newProject.fields.chatModelNote')}
                     </span>
                   </div>
-                ) : null}
+                ) : (
+                  <div className={styles.noticeBlock}>
+                    <p className={styles.notice}>{t('routes.newProject.modelNoChatModels')}</p>
+                  </div>
+                )}
               </div>
             ) : null}
           </div>
@@ -751,4 +806,16 @@ function toErrorMessage(error: unknown, fallback: string): string {
   }
 
   return fallback;
+}
+
+function getProviderLocation(provider: ProviderListItem): ProviderLocation {
+  if (isRecord(provider.settings) && provider.settings.providerLocation === 'external') {
+    return 'external';
+  }
+
+  return 'local';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
