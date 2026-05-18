@@ -57,11 +57,14 @@ export function ChatComposer({ sessionId, disabled, onSend }: ChatComposerProps)
         aria-label={t('composer.placeholder')}
         className={styles.composerInput}
         disabled={disabled}
+        leadingActionsClassName={styles.composerLeadingActions}
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
           setDraft(sessionId, event.target.value)
         }
         onKeyDown={handleKeyDown}
         placeholder={t('composer.placeholder')}
+        surfaceClassName={styles.composerSurface}
+        trailingActionsClassName={styles.composerTrailingActions}
         value={draft}
         leadingActions={
           <>

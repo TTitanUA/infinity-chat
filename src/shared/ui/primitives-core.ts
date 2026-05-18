@@ -75,21 +75,31 @@ export function TextInput({ className, type = 'text', ...props }: TextInputProps
 }
 
 export type ComposerBaseProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  readonly leadingActionsClassName?: string | undefined;
   readonly leadingActions?: ReactNode;
+  readonly surfaceClassName?: string | undefined;
+  readonly trailingActionsClassName?: string | undefined;
   readonly trailingActions?: ReactNode;
 };
 
 export function ComposerBase({
   className,
+  leadingActionsClassName,
   leadingActions,
+  surfaceClassName,
+  trailingActionsClassName,
   trailingActions,
   ...props
 }: ComposerBaseProps): ReactNode {
   return createElement(
     'div',
-    { className: styles.composerBase },
+    { className: cx(styles.composerBase, surfaceClassName) },
     leadingActions
-      ? createElement('div', { className: styles.composerActions }, leadingActions)
+      ? createElement(
+          'div',
+          { className: cx(styles.composerActions, leadingActionsClassName) },
+          leadingActions,
+        )
       : null,
     createElement('textarea', {
       className: cx(styles.composerTextarea, className),
@@ -97,7 +107,11 @@ export function ComposerBase({
       ...props,
     }),
     trailingActions
-      ? createElement('div', { className: styles.composerActions }, trailingActions)
+      ? createElement(
+          'div',
+          { className: cx(styles.composerActions, trailingActionsClassName) },
+          trailingActions,
+        )
       : null,
   );
 }

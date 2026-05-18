@@ -119,26 +119,48 @@
   gap: 10px;
 }
 
-.composerForm > div:first-child {
+.composerSurface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "input input"
+    "actions send";
   width: 100%;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 14px 10px;
 }
 
-.composerForm > div:first-child:focus-within {
+.composerSurface:focus-within {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 26%, transparent);
 }
 
 .composerInput {
-  min-height: 58px;
+  grid-area: input;
+  min-height: 44px;
+  max-height: 160px;
+  field-sizing: content;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   resize: none;
   border-color: transparent;
-  padding: 8px 2px;
+  padding: 0 2px 2px;
   background: transparent;
 }
 
 .composerInput:focus {
   border-color: transparent;
   box-shadow: none;
+}
+
+.composerLeadingActions {
+  grid-area: actions;
+}
+
+.composerTrailingActions {
+  grid-area: send;
+  justify-self: end;
 }
 
 .composerPopover {

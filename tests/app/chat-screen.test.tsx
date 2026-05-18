@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +10,11 @@ import { chatQueryKeys } from '@features/chat/chat-query-keys';
 import { useChatUiStore } from '@features/chat/state';
 import type { ChatStreamEvent, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
+
+const chatScreenCss = readFileSync(
+  resolve(process.cwd(), 'src/features/chat/ChatScreen.module.css'),
+  'utf8',
+);
 
 type ChatMessage = IpcResponse<'messages:listRecent'>[number];
 type SendResult = IpcResponse<'chatRuntime:sendMessage'>;
@@ -370,6 +377,13 @@ describe('ChatScreen', () => {
 
     expect(screen.getByText('Макросы появятся в расширенном режиме.')).toBeInTheDocument();
     expect(screen.getByText('Подсказки появятся после настройки сценариев.')).toBeInTheDocument();
+  });
+
+  it('keeps composer input full-width above the action row', () => {
+    expect(chatScreenCss).toMatch(/grid-template-areas:\s*"input input"\s*"actions send";/);
+    expect(chatScreenCss).toMatch(/\.composerInput\s*{[^}]*grid-area:\s*input;/s);
+    expect(chatScreenCss).toMatch(/\.composerLeadingActions\s*{[^}]*grid-area:\s*actions;/s);
+    expect(chatScreenCss).toMatch(/\.composerTrailingActions\s*{[^}]*grid-area:\s*send;/s);
   });
 
   it('renders focusable message rows with copy and assistant feedback actions', async () => {
