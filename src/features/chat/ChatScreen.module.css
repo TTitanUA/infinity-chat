@@ -59,6 +59,21 @@
   margin-top: auto;
 }
 
+.virtualMessageStack {
+  position: relative;
+  display: grid;
+  width: min(var(--chat-column-width), 100%);
+  margin-top: auto;
+}
+
+.virtualMessageRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding-bottom: 20px;
+}
+
 .message {
   display: grid;
   gap: 9px;
@@ -71,6 +86,11 @@
 
 .message:focus-visible {
   border-top-color: var(--color-accent);
+}
+
+.messageHighlighted {
+  border-top-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
 }
 
 .messageHeader {
@@ -121,6 +141,13 @@
 
 .streamingLabel {
   color: var(--color-info);
+}
+
+.inlineMessageStatus {
+  align-self: center;
+  justify-self: center;
+  width: min(var(--chat-column-width), calc(100% - 48px));
+  margin: 0 24px 8px;
 }
 
 .emptyState,

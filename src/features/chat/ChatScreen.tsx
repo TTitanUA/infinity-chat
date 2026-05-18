@@ -1,8 +1,15 @@
 import type { JSX } from 'react';
-import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import type { ChatStreamEvent, IpcResponse, UserFacingError } from '@shared/ipc';
+import type { ChatStreamEvent, UserFacingError } from '@shared/ipc';
+import {
+  flattenMessagePages,
+  seedMessageWindow,
+  type MessagePage,
+  type MessagePagesData,
+  upsertMessageIntoPages,
+} from './chat-message-pages';
 import { chatQueryKeys } from './chat-query-keys';
 import { ChatComposer } from './ChatComposer';
 import { ChatMessageList } from './ChatMessageList';
@@ -16,8 +23,6 @@ type ChatScreenProps = {
   readonly sessionId: string;
 };
 
-type MessageList = IpcResponse<'messages:listRecent'>;
-
 export function ChatScreen({ projectId, sessionId }: ChatScreenProps): JSX.Element {
   return (
     <ChatScreenBody key={`${projectId}:${sessionId}`} projectId={projectId} sessionId={sessionId} />
@@ -30,30 +35,46 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
   const clearDraft = useChatUiStore((state) => state.clearDraft);
   const clearMessageStreaming = useChatUiStore((state) => state.clearMessageStreaming);
   const markMessageStreaming = useChatUiStore((state) => state.markMessageStreaming);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [jumpToMessageId, setJumpToMessageId] = useState<string | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
-  const queryKey = useMemo(() => chatQueryKeys.sessionMessages(sessionId), [sessionId]);
+  const queryKey = useMemo(() => chatQueryKeys.sessionMessagePages(sessionId), [sessionId]);
 
-  const messagesQuery = useQuery({
+  const messagesQuery = useInfiniteQuery<
+    MessagePage,
+    Error,
+    MessagePagesData,
+    typeof queryKey,
+    number | undefined
+  >({
     queryKey,
-    queryFn: async () => {
-      const history = await window.infinity.messages.listRecent({ sessionId, limit: 50 });
-      const current = queryClient.getQueryData<MessageList>(queryKey) ?? [];
-      const historyMessageIds = new Set(history.map((historyMessage) => historyMessage.id));
+    initialPageParam: undefined as number | undefined,
+    queryFn: async ({ pageParam }) => {
+      const page = await window.infinity.messages.listPage({
+        sessionId,
+        limit: 50,
+        ...(pageParam === undefined ? {} : { beforeOrderIndex: pageParam }),
+      });
+      const current = queryClient.getQueryData<MessagePagesData>(queryKey);
+      const currentMessages = flattenMessagePages(current);
+      const historyMessageIds = new Set(page.messages.map((historyMessage) => historyMessage.id));
       const activeStreamingRows = getActiveStreamingRows({
-        current,
+        current: currentMessages,
         excludedMessageIds: historyMessageIds,
         projectId,
         sessionId,
       });
 
-      clearCanonicalStreamingMarkers({ history, sessionId });
+      clearCanonicalStreamingMarkers({ history: page.messages, sessionId });
 
-      return activeStreamingRows.reduce<MessageList>(
-        (messages, streamingMessage) => mergeMessage(messages, streamingMessage),
-        history,
-      );
+      return activeStreamingRows.reduce<MessagePage>(mergeMessageIntoPage, page);
     },
+    getNextPageParam: (lastPage) =>
+      lastPage.pageInfo.hasMoreBefore && lastPage.pageInfo.oldestOrderIndex !== null
+        ? lastPage.pageInfo.oldestOrderIndex
+        : undefined,
   });
+  const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
 
   const sendMutation = useMutation({
     mutationFn: (content: string) =>
@@ -66,8 +87,11 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
       setRuntimeError(toUserFacingError(error, t('chat.sendError')));
     },
     onSuccess: (result) => {
-      queryClient.setQueryData<MessageList>(queryKey, (current = []) =>
-        mergeMessage(mergeMessage(current, result.userMessage), result.assistantMessage),
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        upsertMessageIntoPages(
+          upsertMessageIntoPages(current, result.userMessage),
+          result.assistantMessage,
+        ),
       );
       clearMessageStreaming(sessionId, result.assistantMessage.id);
     },
@@ -75,11 +99,23 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
 
   useEffect(() => {
     return window.infinity.chatRuntime.onStreamEvent((event: ChatStreamEvent) => {
-      const current = queryClient.getQueryData<MessageList>(queryKey) ?? [];
-      const result = mergeChatStreamEvent(current, event, { projectId, sessionId });
+      const current = queryClient.getQueryData<MessagePagesData>(queryKey);
+      const currentMessages = flattenMessagePages(current);
+      const result = mergeChatStreamEvent(currentMessages, event, { projectId, sessionId });
 
-      if (result.messages !== current) {
-        queryClient.setQueryData<MessageList>(queryKey, [...result.messages]);
+      if (result.messages !== currentMessages) {
+        queryClient.setQueryData<MessagePagesData>(
+          queryKey,
+          seedMessageWindow({
+            messages: [...result.messages],
+            pageInfo: {
+              oldestOrderIndex: result.messages[0]?.orderIndex ?? null,
+              newestOrderIndex: result.messages.at(-1)?.orderIndex ?? null,
+              hasMoreBefore: current?.pages.some((page) => page.pageInfo.hasMoreBefore) ?? false,
+              hasMoreAfter: current?.pages.some((page) => page.pageInfo.hasMoreAfter) ?? false,
+            },
+          }),
+        );
       }
 
       if (result.startedStreamingMessageId) {
@@ -109,8 +145,14 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
 
     setRuntimeError(null);
     clearDraft(sessionId);
+    void queryClient.cancelQueries({ queryKey });
     sendMutation.mutate(trimmedContent);
   }
+
+  const { fetchNextPage } = messagesQuery;
+  const handleLoadOlder = useCallback((): void => {
+    void fetchNextPage();
+  }, [fetchNextPage]);
 
   return (
     <section className={styles.screen} aria-labelledby="chat-screen-title">
@@ -118,14 +160,37 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
         {t('routes.session.title')}
       </h1>
       <ChatMessageList
+        canLoadOlder={messagesQuery.hasNextPage}
         error={runtimeError ?? toQueryError(messagesQuery.error, t('chat.historyLoadError'))}
+        highlightedMessageId={highlightedMessageId}
         isLoading={messagesQuery.isLoading}
-        messages={messagesQuery.data ?? []}
+        jumpToMessageId={jumpToMessageId}
+        loadingOlder={messagesQuery.isFetchingNextPage}
+        messages={messages}
+        onJumpHandled={() => {
+          setJumpToMessageId(null);
+          setHighlightedMessageId(null);
+        }}
+        onLoadOlder={handleLoadOlder}
         sessionId={sessionId}
       />
       <ChatComposer disabled={sendMutation.isPending} onSend={handleSend} sessionId={sessionId} />
     </section>
   );
+}
+
+function mergeMessageIntoPage(page: MessagePage, streamingMessage: ChatMessage): MessagePage {
+  const messages = mergeMessage(page.messages, streamingMessage);
+
+  return {
+    ...page,
+    messages,
+    pageInfo: {
+      ...page.pageInfo,
+      oldestOrderIndex: messages[0]?.orderIndex ?? null,
+      newestOrderIndex: messages.at(-1)?.orderIndex ?? null,
+    },
+  };
 }
 
 function toQueryError(error: unknown, fallback: string): UserFacingError | null {

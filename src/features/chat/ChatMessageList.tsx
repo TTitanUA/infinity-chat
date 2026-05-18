@@ -3,8 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { IpcResponse, UserFacingError } from '@shared/ipc';
 import { StatusChip } from '@shared/ui';
 import { sortMessagesForDisplay } from './chat-message-model';
-import { ChatMessageItem } from './ChatMessageItem';
-import { selectIsMessageStreaming, useChatUiStore } from './state';
+import { VirtualizedMessageList } from './VirtualizedMessageList';
 import styles from './ChatScreen.module.css';
 
 type ChatMessageListProps = {
@@ -12,6 +11,12 @@ type ChatMessageListProps = {
   readonly isLoading: boolean;
   readonly error: UserFacingError | null;
   readonly sessionId: string;
+  readonly canLoadOlder: boolean;
+  readonly highlightedMessageId: string | null;
+  readonly jumpToMessageId: string | null;
+  readonly loadingOlder: boolean;
+  readonly onJumpHandled: () => void;
+  readonly onLoadOlder: () => void;
 };
 
 export function ChatMessageList({
@@ -19,6 +24,12 @@ export function ChatMessageList({
   isLoading,
   error,
   sessionId,
+  canLoadOlder,
+  highlightedMessageId,
+  jumpToMessageId,
+  loadingOlder,
+  onJumpHandled,
+  onLoadOlder,
 }: ChatMessageListProps): JSX.Element {
   const { t } = useTranslation();
   const sortedMessages = sortMessagesForDisplay(messages);
@@ -51,28 +62,24 @@ export function ChatMessageList({
   }
 
   return (
-    <div className={styles.messageList} aria-live="polite">
-      <div className={styles.messageStack}>
-        {sortedMessages.map((message) => (
-          <ConnectedMessageItem key={message.id} message={message} sessionId={sessionId} />
-        ))}
-        {error ? (
+    <>
+      <VirtualizedMessageList
+        canLoadOlder={canLoadOlder}
+        highlightedMessageId={highlightedMessageId}
+        jumpToMessageId={jumpToMessageId}
+        loadingOlder={loadingOlder}
+        messages={sortedMessages}
+        onJumpHandled={onJumpHandled}
+        onLoadOlder={onLoadOlder}
+        sessionId={sessionId}
+      />
+      {error ? (
+        <div className={styles.inlineMessageStatus}>
           <StatusChip dotLabel={error.message} tone="warning">
             {error.message}
           </StatusChip>
-        ) : null}
-      </div>
-    </div>
+        </div>
+      ) : null}
+    </>
   );
-}
-
-type ConnectedMessageItemProps = {
-  readonly message: IpcResponse<'messages:listRecent'>[number];
-  readonly sessionId: string;
-};
-
-function ConnectedMessageItem({ message, sessionId }: ConnectedMessageItemProps): JSX.Element {
-  const streaming = useChatUiStore(selectIsMessageStreaming(sessionId, message.id));
-
-  return <ChatMessageItem message={message} streaming={streaming} />;
 }

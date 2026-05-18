@@ -7,6 +7,7 @@ import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
 import { ChatScreen } from '@features/chat';
 import { chatQueryKeys } from '@features/chat/chat-query-keys';
+import { seedMessageWindow, type MessagePagesData } from '@features/chat/chat-message-pages';
 import { useChatUiStore } from '@features/chat/state';
 import type { ChatStreamEvent, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
@@ -17,6 +18,7 @@ const chatScreenCss = readFileSync(
 );
 
 type ChatMessage = IpcResponse<'messages:listRecent'>[number];
+type ChatMessagePage = IpcResponse<'messages:listPage'>;
 type SendResult = IpcResponse<'chatRuntime:sendMessage'>;
 
 const listeners = new Set<(event: ChatStreamEvent) => void>();
@@ -88,14 +90,29 @@ function renderChatWithClientAndScope({
 function installInfinityMock(options: {
   readonly messages?: readonly ChatMessage[];
   readonly sendMessage?: () => Promise<SendResult>;
+  readonly pageInfo?: Partial<ChatMessagePage['pageInfo']>;
 }): void {
   listeners.clear();
+  const page = (): ChatMessagePage => ({
+    messages: [...(options.messages ?? [])],
+    pageInfo: {
+      oldestOrderIndex: options.messages?.[0]?.orderIndex ?? null,
+      newestOrderIndex: options.messages?.at(-1)?.orderIndex ?? null,
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+      ...options.pageInfo,
+    },
+  });
 
   Object.defineProperty(window, 'infinity', {
     configurable: true,
     value: {
       messages: {
         listRecent: vi.fn(async () => options.messages ?? []),
+        listPage: vi.fn(async () => page()),
+        getAround: vi.fn(async () => page()),
+        search: vi.fn(async () => []),
+        append: vi.fn(),
       },
       chatRuntime: {
         onStreamEvent: vi.fn((listener: (event: ChatStreamEvent) => void) => {
@@ -156,7 +173,7 @@ describe('ChatScreen', () => {
 
     expect(await screen.findByText('Сохраненный вопрос')).toBeInTheDocument();
     expect(screen.getByText('Сохраненный ответ')).toBeInTheDocument();
-    expect(window.infinity.messages.listRecent).toHaveBeenCalledWith({
+    expect(window.infinity.messages.listPage).toHaveBeenCalledWith({
       sessionId: 'session-1',
       limit: 50,
     });
@@ -164,7 +181,12 @@ describe('ChatScreen', () => {
 
   it('treats refetched backend history as canonical and removes stale cached rows', async () => {
     let backendMessages: readonly ChatMessage[] = [
-      message({ id: 'message-stale', role: 'user', content: 'Устаревший локальный ряд', orderIndex: 1 }),
+      message({
+        id: 'message-stale',
+        role: 'user',
+        content: 'Устаревший локальный ряд',
+        orderIndex: 1,
+      }),
       message({
         id: 'message-keep',
         role: 'assistant',
@@ -173,7 +195,15 @@ describe('ChatScreen', () => {
       }),
     ];
     installInfinityMock({ messages: [] });
-    vi.mocked(window.infinity.messages.listRecent).mockImplementation(async () => backendMessages);
+    vi.mocked(window.infinity.messages.listPage).mockImplementation(async () => ({
+      messages: [...backendMessages],
+      pageInfo: {
+        oldestOrderIndex: backendMessages[0]?.orderIndex ?? null,
+        newestOrderIndex: backendMessages.at(-1)?.orderIndex ?? null,
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      },
+    }));
     const queryClient = createInfinityQueryClient();
 
     renderChatWithClient(queryClient);
@@ -191,7 +221,7 @@ describe('ChatScreen', () => {
     ];
 
     await queryClient.refetchQueries({
-      queryKey: chatQueryKeys.sessionMessages('session-1'),
+      queryKey: chatQueryKeys.sessionMessagePages('session-1'),
     });
 
     await waitFor(() => {
@@ -202,7 +232,7 @@ describe('ChatScreen', () => {
 
   it('lets canonical backend history replace a stale active streaming row with the same id', async () => {
     const queryClient = createInfinityQueryClient();
-    const queryKey = chatQueryKeys.sessionMessages('session-1');
+    const queryKey = chatQueryKeys.sessionMessagePages('session-1');
     installInfinityMock({
       messages: [
         message({
@@ -214,15 +244,26 @@ describe('ChatScreen', () => {
         }),
       ],
     });
-    queryClient.setQueryData<ChatMessage[]>(queryKey, [
-      message({
-        id: 'message-x',
-        role: 'assistant',
-        status: 'streaming',
-        content: 'Устаревший streaming ответ',
-        orderIndex: 1,
+    queryClient.setQueryData<MessagePagesData>(
+      queryKey,
+      seedMessageWindow({
+        messages: [
+          message({
+            id: 'message-x',
+            role: 'assistant',
+            status: 'streaming',
+            content: 'Устаревший streaming ответ',
+            orderIndex: 1,
+          }),
+        ],
+        pageInfo: {
+          oldestOrderIndex: 1,
+          newestOrderIndex: 1,
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        },
       }),
-    ]);
+    );
     useChatUiStore.getState().markMessageStreaming('session-1', 'message-x');
 
     renderChatWithClient(queryClient);
@@ -391,7 +432,7 @@ describe('ChatScreen', () => {
     const messageListRule =
       chatScreenCss.match(/\.messageList\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
     const messageStackRule =
-      chatScreenCss.match(/\.messageStack\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+      chatScreenCss.match(/\.virtualMessageStack\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
     const composerFormRule =
       chatScreenCss.match(/\.composerForm\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
 
@@ -411,6 +452,23 @@ describe('ChatScreen', () => {
     expect(messageStackRule).toMatch(/(?:^|\n)\s*width:\s*min\(var\(--chat-column-width\),\s*100%\);/);
     expect(messageStackRule).toMatch(/(?:^|\n)\s*margin-top:\s*auto;/);
     expect(composerFormRule).toMatch(/(?:^|\n)\s*align-self:\s*end;/);
+  });
+
+  it('renders a virtualized history viewport', async () => {
+    installInfinityMock({
+      messages: Array.from({ length: 100 }, (_, index) =>
+        message({
+          id: `message-${index}`,
+          orderIndex: index,
+          content: `Сообщение ${index}`,
+        }),
+      ),
+    });
+
+    renderChat();
+
+    expect(await screen.findByTestId('virtualized-message-list')).toBeInTheDocument();
+    expect(screen.getByTestId('virtualized-message-spacer')).toBeInTheDocument();
   });
 
   it('uses a subtle transparent scrollbar for the chat history viewport', () => {

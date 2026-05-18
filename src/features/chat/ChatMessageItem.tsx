@@ -9,9 +9,14 @@ import styles from './ChatScreen.module.css';
 type ChatMessageItemProps = {
   readonly message: IpcResponse<'messages:listRecent'>[number];
   readonly streaming: boolean;
+  readonly highlighted?: boolean;
 };
 
-export function ChatMessageItem({ message, streaming }: ChatMessageItemProps): JSX.Element {
+export function ChatMessageItem({
+  highlighted = false,
+  message,
+  streaming,
+}: ChatMessageItemProps): JSX.Element {
   const { t } = useTranslation();
   const time = formatMessageTime(message.createdAt);
   const label = message.role === 'user' ? t('chat.userLabel') : t('chat.assistantLabel');
@@ -34,7 +39,11 @@ export function ChatMessageItem({ message, streaming }: ChatMessageItemProps): J
   }
 
   return (
-    <article className={styles.message} tabIndex={0} aria-label={`${label}, ${time}`}>
+    <article
+      className={`${styles.message} ${highlighted ? styles.messageHighlighted : ''}`}
+      tabIndex={0}
+      aria-label={`${label}, ${time}`}
+    >
       <header className={styles.messageHeader}>
         <span className={isAssistant ? styles.assistantDot : styles.userDot} aria-hidden="true" />
         <strong>{label}</strong>
