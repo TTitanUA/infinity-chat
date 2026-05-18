@@ -1,0 +1,6 @@
+.state {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  padding: 32px;
+}

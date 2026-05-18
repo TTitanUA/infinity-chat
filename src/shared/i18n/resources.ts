@@ -25,6 +25,10 @@ export const resources = {
         advanced: 'Advanced',
         expert: 'Expert',
       },
+      startup: {
+        checking: 'Проверяем первый запуск...',
+        error: 'Не удалось проверить состояние приложения.',
+      },
       routes: {
         setup: {
           title: 'Первичная настройка',

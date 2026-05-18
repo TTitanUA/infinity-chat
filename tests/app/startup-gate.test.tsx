@@ -1,0 +1,142 @@
+import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
+import { render, screen, waitFor } from '@testing-library/react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import type { IpcResponse } from '@shared/ipc';
+import type { ElectronBridge } from '@shared/lib/electron-api';
+import { createAppRouter } from '@app/routing/router';
+
+beforeAll(() => {
+  Object.defineProperty(window, 'scrollTo', {
+    configurable: true,
+    value: vi.fn(),
+  });
+});
+
+function setupStatus(configured: boolean): IpcResponse<'setup:getStatus'> {
+  return {
+    configured,
+    dataDirectory: 'F:\\mock-user-data\\data',
+    databasePath: 'F:\\mock-user-data\\data\\infinity.sqlite',
+    embeddings: {
+      configured: false,
+      count: 0,
+    },
+    locale: 'ru',
+    models: {
+      chatConfigured: false,
+      chatCount: 0,
+    },
+    providers: {
+      configured: false,
+      count: 0,
+      enabledCount: 0,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
+
+function healthStatus(): IpcResponse<'health:get'> {
+  return {
+    backgroundJobs: {
+      active: 0,
+    },
+    database: {
+      path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+      status: 'ok',
+    },
+    embeddings: {
+      configured: false,
+      count: 0,
+    },
+    models: {
+      chatConfigured: false,
+      chatCount: 0,
+    },
+    overall: 'warning',
+    providers: {
+      configured: false,
+      count: 0,
+      enabledCount: 0,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
+
+function mockInfinity(configured: boolean): void {
+  Object.defineProperty(window, 'infinity', {
+    configurable: true,
+    value: {
+      setup: {
+        complete: vi.fn().mockResolvedValue(setupStatus(true)),
+        getStatus: vi.fn().mockResolvedValue(setupStatus(configured)),
+      },
+      health: {
+        get: vi.fn().mockResolvedValue(healthStatus()),
+      },
+      jobs: {
+        listActive: vi.fn().mockResolvedValue([]),
+      },
+      windowControls: {
+        close: vi.fn().mockResolvedValue(undefined),
+        getState: vi.fn().mockResolvedValue({ isMaximized: false }),
+        minimize: vi.fn().mockResolvedValue(undefined),
+        toggleMaximize: vi.fn().mockResolvedValue({ isMaximized: false }),
+      },
+    } satisfies Partial<ElectronBridge>,
+  });
+}
+
+function renderRoute(path: string) {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+
+  render(<RouterProvider router={router} />);
+
+  return router;
+}
+
+describe('StartupGate', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('redirects unconfigured launch from home to setup', async () => {
+    mockInfinity(false);
+    const router = renderRoute('/');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Первичная настройка' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/setup');
+    });
+  });
+
+  it('redirects configured launch from home to health', async () => {
+    mockInfinity(true);
+    const router = renderRoute('/');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Состояние приложения' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/health');
+    });
+  });
+
+  it('opens direct configured projects route without redirecting', async () => {
+    mockInfinity(true);
+    const router = renderRoute('/projects');
+
+    expect(await screen.findByRole('heading', { name: 'Проекты' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects');
+    });
+  });
+});

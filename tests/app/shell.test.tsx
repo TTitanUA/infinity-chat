@@ -2,6 +2,7 @@ import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
+import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 import { createAppRouter } from '@app/routing/router';
 
@@ -18,6 +19,62 @@ const windowControls: ElectronBridge['windowControls'] = {
   minimize: vi.fn().mockResolvedValue(undefined),
   toggleMaximize: vi.fn().mockResolvedValue({ isMaximized: true }),
 };
+
+function setupStatus(): IpcResponse<'setup:getStatus'> {
+  return {
+    configured: true,
+    dataDirectory: 'F:\\mock-user-data\\data',
+    databasePath: 'F:\\mock-user-data\\data\\infinity.sqlite',
+    embeddings: {
+      configured: false,
+      count: 0,
+    },
+    locale: 'ru',
+    models: {
+      chatConfigured: false,
+      chatCount: 0,
+    },
+    providers: {
+      configured: false,
+      count: 0,
+      enabledCount: 0,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
+
+function healthStatus(): IpcResponse<'health:get'> {
+  return {
+    backgroundJobs: {
+      active: 0,
+    },
+    database: {
+      path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+      status: 'ok',
+    },
+    embeddings: {
+      configured: false,
+      count: 0,
+    },
+    models: {
+      chatConfigured: false,
+      chatCount: 0,
+    },
+    overall: 'warning',
+    providers: {
+      configured: false,
+      count: 0,
+      enabledCount: 0,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
 
 function renderShell(): void {
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects'] }));
@@ -37,9 +94,19 @@ describe('TitleBar', () => {
           platform: 'win32',
           version: '0.1.0',
         }),
+        health: {
+          get: vi.fn().mockResolvedValue(healthStatus()),
+        },
+        jobs: {
+          listActive: vi.fn().mockResolvedValue([]),
+        },
         ping: vi.fn().mockResolvedValue('pong'),
+        setup: {
+          complete: vi.fn().mockResolvedValue(setupStatus()),
+          getStatus: vi.fn().mockResolvedValue(setupStatus()),
+        },
         windowControls,
-      } satisfies ElectronBridge,
+      } satisfies Partial<ElectronBridge>,
     });
   });
 
