@@ -29,6 +29,8 @@ export function VirtualizedMessageList({
 }: VirtualizedMessageListProps): JSX.Element {
   const parentRef = useRef<HTMLDivElement>(null);
   const initialScrollDoneRef = useRef(false);
+  // TanStack Virtual intentionally returns imperative methods; keep the compiler opt-out local.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const rowVirtualizer = useVirtualizer({
     count: messages.length,
     getScrollElement: () => parentRef.current,
