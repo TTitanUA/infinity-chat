@@ -78,8 +78,28 @@ export function mergeChatStreamEvent(
     };
   }
 
+  if (!event.assistantMessageId) {
+    return {
+      messages,
+      failedStreamingMessageId: event.assistantMessageId,
+    };
+  }
+
+  const assistantMessage = messages.find((message) => message.id === event.assistantMessageId);
+
+  if (!assistantMessage) {
+    return {
+      messages,
+      failedStreamingMessageId: event.assistantMessageId,
+    };
+  }
+
   return {
-    messages,
+    messages: sortMessagesForDisplay(
+      messages.map((message) =>
+        message.id === event.assistantMessageId ? { ...message, status: 'error' } : message,
+      ),
+    ),
     failedStreamingMessageId: event.assistantMessageId,
   };
 }

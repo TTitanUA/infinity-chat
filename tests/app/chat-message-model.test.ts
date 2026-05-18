@@ -139,7 +139,7 @@ describe('chat-message-model', () => {
     expect(completed.completedStreamingMessageId).toBe('message-2');
   });
 
-  it('mergeChatStreamEvent reports failed stream events without changing messages', () => {
+  it('mergeChatStreamEvent marks failed stream messages as error', () => {
     const messages = [
       message({ id: 'message-1', role: 'user', content: 'Привет' }),
       message({
@@ -167,7 +167,11 @@ describe('chat-message-model', () => {
       { projectId: 'project-1', sessionId: 'session-1' },
     );
 
-    expect(failed.messages).toBe(messages);
+    expect(failed.messages).not.toBe(messages);
+    expect(failed.messages.find((item) => item.id === 'message-2')).toMatchObject({
+      content: 'Частичный ответ',
+      status: 'error',
+    });
     expect(failed.failedStreamingMessageId).toBe('message-2');
 
     const failedWithoutMessage = mergeChatStreamEvent(
