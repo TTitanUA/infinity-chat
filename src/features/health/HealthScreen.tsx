@@ -96,7 +96,6 @@ function HealthDetails({ healthState }: HealthDetailsProps): JSX.Element {
   const providersReady = health.providers.configured;
   const modelReady = health.models.chatConfigured;
   const embeddingsReady = health.embeddings.configured;
-  const visionReady = health.vision.available;
 
   return (
     <>
@@ -138,12 +137,6 @@ function HealthDetails({ healthState }: HealthDetailsProps): JSX.Element {
           {embeddingsReady
             ? t('routes.health.embeddingsReady')
             : t('routes.health.embeddingsMissing')}
-        </StatusChip>
-        <StatusChip
-          dotLabel={visionReady ? t('routes.health.visionReady') : t('routes.health.visionMissing')}
-          tone={visionReady ? 'success' : 'warning'}
-        >
-          {visionReady ? t('routes.health.visionReady') : t('routes.health.visionMissing')}
         </StatusChip>
       </div>
       <div className={styles.jobList} aria-label={t('routes.health.activeJobs')}>

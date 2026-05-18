@@ -77,7 +77,7 @@ describe('HealthScreen backend integration', () => {
     expect(screen.getByText('Провайдер не настроен')).toBeInTheDocument();
     expect(screen.getByText('Модель чата не выбрана')).toBeInTheDocument();
     expect(screen.getByText('Embeddings не настроены')).toBeInTheDocument();
-    expect(screen.getByText('Vision недоступен')).toBeInTheDocument();
+    expect(screen.queryByText('Vision недоступен')).not.toBeInTheDocument();
     expect(screen.getByText('Фоновая проверка')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
     expect(screen.queryByText('Открываем проекты...')).not.toBeInTheDocument();
