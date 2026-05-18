@@ -55,6 +55,7 @@ export function ChatComposer({ sessionId, disabled, onSend }: ChatComposerProps)
     <form className={styles.composerForm} onSubmit={submit}>
       <ComposerBase
         aria-label={t('composer.placeholder')}
+        className={styles.composerInput}
         disabled={disabled}
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
           setDraft(sessionId, event.target.value)

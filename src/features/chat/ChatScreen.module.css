@@ -123,6 +123,24 @@
   width: 100%;
 }
 
+.composerForm > div:first-child:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 26%, transparent);
+}
+
+.composerInput {
+  min-height: 58px;
+  resize: none;
+  border-color: transparent;
+  padding: 8px 2px;
+  background: transparent;
+}
+
+.composerInput:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+
 .composerPopover {
   width: fit-content;
   border: 1px solid var(--color-border);
