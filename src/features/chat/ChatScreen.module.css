@@ -19,15 +19,22 @@
 }
 
 .messageList {
-  display: grid;
-  align-content: end;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   align-self: stretch;
-  width: min(var(--chat-column-width), 100%);
+  width: 100%;
   min-height: 0;
-  gap: 20px;
   overflow-y: auto;
   padding: 26px 0 30px;
   scrollbar-gutter: stable;
+}
+
+.messageStack {
+  display: grid;
+  width: min(var(--chat-column-width), 100%);
+  gap: 20px;
+  margin-top: auto;
 }
 
 .message {

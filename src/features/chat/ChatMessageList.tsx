@@ -52,14 +52,16 @@ export function ChatMessageList({
 
   return (
     <div className={styles.messageList} aria-live="polite">
-      {sortedMessages.map((message) => (
-        <ConnectedMessageItem key={message.id} message={message} sessionId={sessionId} />
-      ))}
-      {error ? (
-        <StatusChip dotLabel={error.message} tone="warning">
-          {error.message}
-        </StatusChip>
-      ) : null}
+      <div className={styles.messageStack}>
+        {sortedMessages.map((message) => (
+          <ConnectedMessageItem key={message.id} message={message} sessionId={sessionId} />
+        ))}
+        {error ? (
+          <StatusChip dotLabel={error.message} tone="warning">
+            {error.message}
+          </StatusChip>
+        ) : null}
+      </div>
     </div>
   );
 }

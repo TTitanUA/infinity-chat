@@ -390,14 +390,23 @@ describe('ChatScreen', () => {
     const screenRule = chatScreenCss.match(/\.screen\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
     const messageListRule =
       chatScreenCss.match(/\.messageList\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const messageStackRule =
+      chatScreenCss.match(/\.messageStack\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
     const composerFormRule =
       chatScreenCss.match(/\.composerForm\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
 
     expect(screenRule).toMatch(/(?:^|\n)\s*height:\s*100%;/);
     expect(screenRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
     expect(screenRule).toMatch(/(?:^|\n)\s*overflow:\s*hidden;/);
+    expect(messageListRule).toMatch(/(?:^|\n)\s*display:\s*flex;/);
+    expect(messageListRule).toMatch(/(?:^|\n)\s*flex-direction:\s*column;/);
+    expect(messageListRule).toMatch(/(?:^|\n)\s*align-items:\s*center;/);
+    expect(messageListRule).toMatch(/(?:^|\n)\s*width:\s*100%;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*overflow-y:\s*auto;/);
+    expect(messageStackRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
+    expect(messageStackRule).toMatch(/(?:^|\n)\s*width:\s*min\(var\(--chat-column-width\),\s*100%\);/);
+    expect(messageStackRule).toMatch(/(?:^|\n)\s*margin-top:\s*auto;/);
     expect(composerFormRule).toMatch(/(?:^|\n)\s*align-self:\s*end;/);
   });
 
