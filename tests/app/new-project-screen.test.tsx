@@ -342,6 +342,13 @@ describe('NewProjectScreen', () => {
     renderNewProjectRoute();
 
     expect(await screen.findByRole('heading', { name: 'Создание проекта' })).toBeInTheDocument();
+    expect(screen.getByTestId('new-project-wizard')).toHaveAttribute('data-layout', 'setup-like');
+    expect(
+      screen.getByText('Выберите рабочий формат. В v1 полноценно создается Chat-проект.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Обычный диалог с выбранным провайдером, памятью и файлами.'),
+    ).toBeInTheDocument();
 
     const typeGroup = screen.getByRole('radiogroup', { name: 'Тип проекта' });
 

@@ -1,10 +1,26 @@
 import type { ChangeEvent, JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
+import {
+  BookOpen,
+  Bot,
+  Check,
+  Database,
+  FileText,
+  FolderPlus,
+  Languages,
+  MessageSquare,
+  Paperclip,
+  PlugZap,
+  Settings2,
+  ShieldAlert,
+  Tags,
+  type LucideIcon,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { projectSessionPath, routePaths } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
-import { Button, ModalSurface, StatusChip, TextInput } from '@shared/ui';
+import { Button, StatusChip, TextInput } from '@shared/ui';
 import {
   findDefaultModels,
   getEnabledProviders,
@@ -16,6 +32,7 @@ import {
 import styles from './NewProjectScreen.module.css';
 
 type WizardStep = 'type' | 'details' | 'provider' | 'settings' | 'confirm';
+type StepDirection = 'forward' | 'backward';
 
 type ProviderLoadState =
   | { readonly status: 'idle' }
@@ -35,10 +52,19 @@ type ModelsLoadState =
 
 const wizardSteps: readonly WizardStep[] = ['type', 'details', 'provider', 'settings', 'confirm'];
 
+const stepIcons = {
+  confirm: Check,
+  details: FileText,
+  provider: PlugZap,
+  settings: Settings2,
+  type: MessageSquare,
+} satisfies Record<WizardStep, LucideIcon>;
+
 export function NewProjectScreen(): JSX.Element {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [currentStep, setCurrentStep] = useState<WizardStep>('type');
+  const [stepDirection, setStepDirection] = useState<StepDirection>('forward');
   const [title, setTitle] = useState('');
   const [tagsInput, setTagsInput] = useState('');
   const [nsfw, setNsfw] = useState(false);
@@ -117,6 +143,7 @@ export function NewProjectScreen(): JSX.Element {
 
     setCreateError(null);
     setProviderStepError(null);
+    setStepDirection(stepIndex > currentStepIndex ? 'forward' : 'backward');
 
     if (targetStep === 'provider') {
       loadProvidersIfNeeded();
@@ -248,21 +275,30 @@ export function NewProjectScreen(): JSX.Element {
 
   return (
     <div className={styles.screen}>
-      <ModalSurface className={styles.surface} labelledBy="new-project-title">
+      <section
+        className={styles.content}
+        data-layout="setup-like"
+        data-testid="new-project-wizard"
+        aria-labelledby="new-project-title"
+      >
         <header className={styles.header}>
+          <FolderPlus size={28} aria-hidden="true" />
           <h1 id="new-project-title">{t('routes.newProject.title')}</h1>
           <p>{t('routes.newProject.description')}</p>
         </header>
 
-        <ol className={styles.stepper} aria-label={t('routes.newProject.title')}>
-          {wizardSteps.map((step) => (
-            <li className={step === currentStep ? styles.stepActive : undefined} key={step}>
-              {t(`routes.newProject.steps.${step}`)}
-            </li>
-          ))}
-        </ol>
+        <Stepper currentStep={currentStep} />
 
-        <div className={styles.stepBody}>{renderStep()}</div>
+        <div className={styles.stepFrame}>
+          <div
+            className={`${styles.stepBody} ${
+              stepDirection === 'backward' ? styles.stepBackward : styles.stepForward
+            }`}
+            key={currentStep}
+          >
+            {renderStep()}
+          </div>
+        </div>
 
         {createError ? (
           <StatusChip dotLabel={createError} tone="warning">
@@ -285,255 +321,389 @@ export function NewProjectScreen(): JSX.Element {
             </Button>
           )}
         </footer>
-      </ModalSurface>
+      </section>
     </div>
   );
 
   function renderStep(): JSX.Element {
     if (currentStep === 'type') {
       return (
-        <fieldset className={styles.fieldset}>
-          <legend>{t('routes.newProject.typeTitle')}</legend>
-          <div
-            className={styles.choiceGrid}
-            role="radiogroup"
-            aria-label={t('routes.newProject.typeTitle')}
-          >
-            <label className={styles.choice}>
-              <input type="radio" name="project-type" value="chat" checked readOnly />
-              <span>{t('routes.newProject.types.chat')}</span>
-            </label>
-            <label className={`${styles.choice} ${styles.choiceDisabled}`}>
-              <input type="radio" name="project-type" value="story" disabled />
-              <span>{t('routes.newProject.types.story')}</span>
-            </label>
-            <label className={`${styles.choice} ${styles.choiceDisabled}`}>
-              <input type="radio" name="project-type" value="roleplay" disabled />
-              <span>{t('routes.newProject.types.roleplay')}</span>
-            </label>
-          </div>
-        </fieldset>
+        <>
+          <StepIntro
+            icon={MessageSquare}
+            title={t('routes.newProject.typeTitle')}
+            description={t('routes.newProject.typeDescription')}
+          />
+          <fieldset className={styles.fieldset}>
+            <legend className={styles.srOnly}>{t('routes.newProject.typeTitle')}</legend>
+            <div
+              className={styles.choiceGrid}
+              role="radiogroup"
+              aria-label={t('routes.newProject.typeTitle')}
+            >
+              <label className={styles.choice}>
+                <input
+                  aria-label={t('routes.newProject.types.chat')}
+                  type="radio"
+                  name="project-type"
+                  value="chat"
+                  checked
+                  readOnly
+                />
+                <MessageSquare className={styles.choiceIcon} size={18} aria-hidden="true" />
+                <span className={styles.choiceText}>
+                  <strong>{t('routes.newProject.types.chat')}</strong>
+                  <span>{t('routes.newProject.types.chatDescription')}</span>
+                </span>
+              </label>
+              <label className={`${styles.choice} ${styles.choiceDisabled}`}>
+                <input
+                  aria-label={t('routes.newProject.types.story')}
+                  type="radio"
+                  name="project-type"
+                  value="story"
+                  disabled
+                />
+                <BookOpen className={styles.choiceIcon} size={18} aria-hidden="true" />
+                <span className={styles.choiceText}>
+                  <strong>{t('routes.newProject.types.story')}</strong>
+                  <span>{t('routes.newProject.types.storyDescription')}</span>
+                </span>
+              </label>
+              <label className={`${styles.choice} ${styles.choiceDisabled}`}>
+                <input
+                  aria-label={t('routes.newProject.types.roleplay')}
+                  type="radio"
+                  name="project-type"
+                  value="roleplay"
+                  disabled
+                />
+                <Bot className={styles.choiceIcon} size={18} aria-hidden="true" />
+                <span className={styles.choiceText}>
+                  <strong>{t('routes.newProject.types.roleplay')}</strong>
+                  <span>{t('routes.newProject.types.roleplayDescription')}</span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+        </>
       );
     }
 
     if (currentStep === 'details') {
       return (
-        <div className={styles.formGrid}>
-          <label className={styles.field}>
-            <span>{t('routes.newProject.fields.title')}</span>
-            <TextInput
-              aria-invalid={titleError ? true : undefined}
-              aria-describedby={titleError ? 'new-project-title-error' : undefined}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                setTitle(event.target.value);
-                setTitleError(null);
-              }}
-              value={title}
-            />
-          </label>
-          {titleError ? (
-            <span className={styles.fieldError} id="new-project-title-error">
-              {titleError}
-            </span>
-          ) : null}
-          <label className={styles.field}>
-            <span>{t('routes.newProject.fields.tags')}</span>
-            <TextInput
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setTagsInput(event.target.value)}
-              value={tagsInput}
-            />
-          </label>
-          <div className={styles.valueRow}>
-            <span>{t('routes.newProject.fields.language')}</span>
-            <strong>{t('routes.newProject.languageValue')}</strong>
+        <>
+          <StepIntro
+            icon={FileText}
+            title={t('routes.newProject.detailsTitle')}
+            description={t('routes.newProject.detailsDescription')}
+          />
+          <div className={styles.formGrid}>
+            <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="new-project-title-input">
+                <FileText size={16} aria-hidden="true" />
+                <span>{t('routes.newProject.fields.title')}</span>
+              </label>
+              <TextInput
+                aria-invalid={titleError ? true : undefined}
+                aria-describedby={titleError ? 'new-project-title-error' : undefined}
+                id="new-project-title-input"
+                onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                  setTitle(event.target.value);
+                  setTitleError(null);
+                }}
+                value={title}
+              />
+              <span className={styles.fieldNotice}>{t('routes.newProject.fields.titleNote')}</span>
+            </div>
+            {titleError ? (
+              <span className={styles.fieldError} id="new-project-title-error">
+                {titleError}
+              </span>
+            ) : null}
+            <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="new-project-tags-input">
+                <Tags size={16} aria-hidden="true" />
+                <span>{t('routes.newProject.fields.tags')}</span>
+              </label>
+              <TextInput
+                id="new-project-tags-input"
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  setTagsInput(event.target.value)
+                }
+                value={tagsInput}
+              />
+              <span className={styles.fieldNotice}>{t('routes.newProject.fields.tagsNote')}</span>
+            </div>
+            <div className={styles.valueRow}>
+              <span className={styles.valueLabel}>
+                <Languages size={16} aria-hidden="true" />
+                <span>{t('routes.newProject.fields.language')}</span>
+              </span>
+              <strong>{t('routes.newProject.languageValue')}</strong>
+              <span className={styles.fieldNotice}>
+                {t('routes.newProject.fields.languageNote')}
+              </span>
+            </div>
+            <label className={styles.checkRow}>
+              <input
+                aria-label={t('routes.newProject.fields.nsfw')}
+                checked={nsfw}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => setNsfw(event.target.checked)}
+                type="checkbox"
+              />
+              <ShieldAlert className={styles.checkIcon} size={18} aria-hidden="true" />
+              <span className={styles.checkText}>
+                <strong>{t('routes.newProject.fields.nsfw')}</strong>
+                <span>{t('routes.newProject.fields.nsfwNote')}</span>
+              </span>
+            </label>
           </div>
-          <label className={styles.checkRow}>
-            <input
-              checked={nsfw}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setNsfw(event.target.checked)}
-              type="checkbox"
-            />
-            <span>{t('routes.newProject.fields.nsfw')}</span>
-          </label>
-        </div>
+        </>
       );
     }
 
     if (currentStep === 'provider') {
       return (
-        <div className={styles.providerStep}>
-          <fieldset className={styles.fieldset}>
-            <legend>{t('routes.newProject.providerTitle')}</legend>
-            {providerLoadState.status === 'loading' ? (
-              <StatusChip dotLabel={t('routes.newProject.providerLoading')} tone="info">
-                {t('routes.newProject.providerLoading')}
+        <>
+          <StepIntro
+            icon={PlugZap}
+            title={t('routes.newProject.providerTitle')}
+            description={t('routes.newProject.providerDescription')}
+          />
+          <div className={styles.providerStep}>
+            <fieldset className={styles.fieldset}>
+              <legend className={styles.srOnly}>{t('routes.newProject.providerTitle')}</legend>
+              {providerLoadState.status === 'loading' ? (
+                <StatusChip dotLabel={t('routes.newProject.providerLoading')} tone="info">
+                  {t('routes.newProject.providerLoading')}
+                </StatusChip>
+              ) : null}
+              {providerLoadState.status === 'error' ? (
+                <StatusChip dotLabel={t('routes.newProject.providerLoadError')} tone="warning">
+                  {t('routes.newProject.providerLoadError')}
+                </StatusChip>
+              ) : null}
+              <div
+                className={styles.choiceGrid}
+                role="radiogroup"
+                aria-label={t('routes.newProject.providerTitle')}
+              >
+                <label className={styles.choice}>
+                  <input
+                    aria-label={t('routes.newProject.providerSkip')}
+                    checked={selectedProviderId === null}
+                    name="provider"
+                    onChange={() => handleProviderSelect(null)}
+                    type="radio"
+                  />
+                  <PlugZap className={styles.choiceIcon} size={18} aria-hidden="true" />
+                  <span className={styles.choiceText}>
+                    <strong>{t('routes.newProject.providerSkip')}</strong>
+                    <span>{t('routes.newProject.providerSkipDescription')}</span>
+                  </span>
+                </label>
+                {providerLoadState.status === 'ready'
+                  ? providers.map((provider) => (
+                      <label
+                        className={`${styles.choice} ${provider.enabled ? '' : styles.choiceDisabled}`}
+                        key={provider.id}
+                      >
+                        <input
+                          aria-label={provider.name}
+                          checked={selectedProviderId === provider.id}
+                          disabled={!provider.enabled}
+                          name="provider"
+                          onChange={() => handleProviderSelect(provider.id)}
+                          type="radio"
+                        />
+                        <Database className={styles.choiceIcon} size={18} aria-hidden="true" />
+                        <span className={styles.choiceText}>
+                          <strong>{provider.name}</strong>
+                          <span>{provider.baseUrl}</span>
+                        </span>
+                      </label>
+                    ))
+                  : null}
+              </div>
+            </fieldset>
+
+            {requiresExternalNotice ? (
+              <div className={styles.noticeBlock}>
+                <p className={styles.notice}>{t('providers.externalNotice')}</p>
+                <label className={styles.noticeCheck}>
+                  <input
+                    checked={externalNoticeAccepted}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                      setExternalNoticeAccepted(event.target.checked)
+                    }
+                    type="checkbox"
+                  />
+                  <span>{t('providers.externalNoticeAccept')}</span>
+                </label>
+              </div>
+            ) : null}
+
+            {modelsLoadState.status === 'loading' ? (
+              <StatusChip dotLabel={t('routes.newProject.modelsLoading')} tone="info">
+                {t('routes.newProject.modelsLoading')}
               </StatusChip>
             ) : null}
-            {providerLoadState.status === 'error' ? (
-              <StatusChip dotLabel={t('routes.newProject.providerLoadError')} tone="warning">
-                {t('routes.newProject.providerLoadError')}
+            {modelsLoadState.status === 'error' ? (
+              <StatusChip dotLabel={t('routes.newProject.modelsLoadError')} tone="warning">
+                {t('routes.newProject.modelsLoadError')}
               </StatusChip>
             ) : null}
-            <div
-              className={styles.choiceGrid}
-              role="radiogroup"
-              aria-label={t('routes.newProject.providerTitle')}
-            >
-              <label className={styles.choice}>
-                <input
-                  checked={selectedProviderId === null}
-                  name="provider"
-                  onChange={() => handleProviderSelect(null)}
-                  type="radio"
-                />
-                <span>{t('routes.newProject.providerSkip')}</span>
-              </label>
-              {providerLoadState.status === 'ready'
-                ? providers.map((provider) => (
-                    <label
-                      className={`${styles.choice} ${provider.enabled ? '' : styles.choiceDisabled}`}
-                      key={provider.id}
-                    >
-                      <input
-                        checked={selectedProviderId === provider.id}
-                        disabled={!provider.enabled}
-                        name="provider"
-                        onChange={() => handleProviderSelect(provider.id)}
-                        type="radio"
-                      />
-                      <span>{provider.name}</span>
+            {providerStepError ? (
+              <StatusChip dotLabel={providerStepError} tone="warning">
+                {providerStepError}
+              </StatusChip>
+            ) : null}
+            {modelsLoadState.status === 'ready' && models.length > 0 ? (
+              <div className={styles.formGrid}>
+                {chatModels.length > 0 ? (
+                  <div className={styles.field}>
+                    <label className={styles.fieldLabel} htmlFor="new-project-chat-model">
+                      <MessageSquare size={16} aria-hidden="true" />
+                      <span>{t('routes.newProject.fields.chatModel')}</span>
                     </label>
-                  ))
-                : null}
-            </div>
-          </fieldset>
-
-          {requiresExternalNotice ? (
-            <div className={styles.noticeBlock}>
-              <p className={styles.notice}>{t('providers.externalNotice')}</p>
-              <label className={styles.noticeCheck}>
-                <input
-                  checked={externalNoticeAccepted}
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    setExternalNoticeAccepted(event.target.checked)
-                  }
-                  type="checkbox"
-                />
-                <span>{t('providers.externalNoticeAccept')}</span>
-              </label>
-            </div>
-          ) : null}
-
-          {modelsLoadState.status === 'loading' ? (
-            <StatusChip dotLabel={t('routes.newProject.modelsLoading')} tone="info">
-              {t('routes.newProject.modelsLoading')}
-            </StatusChip>
-          ) : null}
-          {modelsLoadState.status === 'error' ? (
-            <StatusChip dotLabel={t('routes.newProject.modelsLoadError')} tone="warning">
-              {t('routes.newProject.modelsLoadError')}
-            </StatusChip>
-          ) : null}
-          {providerStepError ? (
-            <StatusChip dotLabel={providerStepError} tone="warning">
-              {providerStepError}
-            </StatusChip>
-          ) : null}
-          {modelsLoadState.status === 'ready' && models.length > 0 ? (
-            <div className={styles.formGrid}>
-              {chatModels.length > 0 ? (
-                <label className={styles.field}>
-                  <span>{t('routes.newProject.fields.chatModel')}</span>
-                  <select
-                    className={styles.select}
-                    onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-                      setChatModelId(event.target.value || null)
-                    }
-                    value={chatModelId ?? ''}
-                  >
-                    {chatModels.map((model) => (
-                      <option key={model.id} value={model.id}>
-                        {model.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-              {embeddingModels.length > 0 ? (
-                <label className={styles.field}>
-                  <span>{t('routes.newProject.fields.embeddingModel')}</span>
-                  <select
-                    className={styles.select}
-                    onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-                      setEmbeddingModelId(event.target.value || null)
-                    }
-                    value={embeddingModelId ?? ''}
-                  >
-                    {embeddingModels.map((model) => (
-                      <option key={model.id} value={model.id}>
-                        {model.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+                    <select
+                      className={styles.select}
+                      id="new-project-chat-model"
+                      onChange={(event: ChangeEvent<HTMLSelectElement>) =>
+                        setChatModelId(event.target.value || null)
+                      }
+                      value={chatModelId ?? ''}
+                    >
+                      {chatModels.map((model) => (
+                        <option key={model.id} value={model.id}>
+                          {model.name}
+                        </option>
+                      ))}
+                    </select>
+                    <span className={styles.fieldNotice}>
+                      {t('routes.newProject.fields.chatModelNote')}
+                    </span>
+                  </div>
+                ) : null}
+                {embeddingModels.length > 0 ? (
+                  <div className={styles.field}>
+                    <label className={styles.fieldLabel} htmlFor="new-project-embedding-model">
+                      <Database size={16} aria-hidden="true" />
+                      <span>{t('routes.newProject.fields.embeddingModel')}</span>
+                    </label>
+                    <select
+                      className={styles.select}
+                      id="new-project-embedding-model"
+                      onChange={(event: ChangeEvent<HTMLSelectElement>) =>
+                        setEmbeddingModelId(event.target.value || null)
+                      }
+                      value={embeddingModelId ?? ''}
+                    >
+                      {embeddingModels.map((model) => (
+                        <option key={model.id} value={model.id}>
+                          {model.name}
+                        </option>
+                      ))}
+                    </select>
+                    <span className={styles.fieldNotice}>
+                      {t('routes.newProject.fields.embeddingModelNote')}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </>
       );
     }
 
     if (currentStep === 'settings') {
       return (
-        <div className={styles.formGrid}>
-          <label className={styles.checkRow}>
-            <input
-              checked={memoryEnabled}
-              onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                setMemoryEnabled(event.target.checked)
-              }
-              type="checkbox"
-            />
-            <span>{t('routes.newProject.settings.memory')}</span>
-          </label>
-          <label className={styles.checkRow}>
-            <input
-              checked={filesEnabled}
-              onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                setFilesEnabled(event.target.checked)
-              }
-              type="checkbox"
-            />
-            <span>{t('routes.newProject.settings.files')}</span>
-          </label>
-        </div>
+        <>
+          <StepIntro
+            icon={Settings2}
+            title={t('routes.newProject.settingsTitle')}
+            description={t('routes.newProject.settingsDescription')}
+          />
+          <div className={styles.formGrid}>
+            <label className={styles.checkRow}>
+              <input
+                aria-label={t('routes.newProject.settings.memory')}
+                checked={memoryEnabled}
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  setMemoryEnabled(event.target.checked)
+                }
+                type="checkbox"
+              />
+              <Database className={styles.checkIcon} size={18} aria-hidden="true" />
+              <span className={styles.checkText}>
+                <strong>{t('routes.newProject.settings.memory')}</strong>
+                <span>{t('routes.newProject.settings.memoryDescription')}</span>
+              </span>
+            </label>
+            <label className={styles.checkRow}>
+              <input
+                aria-label={t('routes.newProject.settings.files')}
+                checked={filesEnabled}
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  setFilesEnabled(event.target.checked)
+                }
+                type="checkbox"
+              />
+              <Paperclip className={styles.checkIcon} size={18} aria-hidden="true" />
+              <span className={styles.checkText}>
+                <strong>{t('routes.newProject.settings.files')}</strong>
+                <span>{t('routes.newProject.settings.filesDescription')}</span>
+              </span>
+            </label>
+          </div>
+        </>
       );
     }
 
     return (
-      <div className={styles.summary} aria-label={t('routes.newProject.confirmTitle')}>
-        <h2>{t('routes.newProject.confirmTitle')}</h2>
-        <span>
-          {t('routes.newProject.summary.title')}: {title.trim()}
-        </span>
-        <span>
-          {t('routes.newProject.summary.tags')}:{' '}
-          {parsedTags.length > 0 ? parsedTags.join(', ') : t('routes.newProject.noTags')}
-        </span>
-        <span>
-          {t('routes.newProject.summary.provider')}:{' '}
-          {selectedProvider?.name ?? t('routes.newProject.providerSkip')}
-        </span>
-        <span>
-          {t('routes.newProject.summary.settings')}:{' '}
-          {[
-            memoryEnabled ? t('routes.newProject.settings.memory') : null,
-            filesEnabled ? t('routes.newProject.settings.files') : null,
-          ]
-            .filter(Boolean)
-            .join(', ')}
-        </span>
-      </div>
+      <>
+        <StepIntro
+          icon={Check}
+          title={t('routes.newProject.confirmTitle')}
+          description={t('routes.newProject.confirmDescription')}
+        />
+        <div className={styles.summary} aria-label={t('routes.newProject.confirmTitle')}>
+          <span>
+            <FileText size={16} aria-hidden="true" />
+            <span>
+              {t('routes.newProject.summary.title')}: {title.trim()}
+            </span>
+          </span>
+          <span>
+            <Tags size={16} aria-hidden="true" />
+            <span>
+              {t('routes.newProject.summary.tags')}:{' '}
+              {parsedTags.length > 0 ? parsedTags.join(', ') : t('routes.newProject.noTags')}
+            </span>
+          </span>
+          <span>
+            <PlugZap size={16} aria-hidden="true" />
+            <span>
+              {t('routes.newProject.summary.provider')}:{' '}
+              {selectedProvider?.name ?? t('routes.newProject.providerSkip')}
+            </span>
+          </span>
+          <span>
+            <Settings2 size={16} aria-hidden="true" />
+            <span>
+              {t('routes.newProject.summary.settings')}:{' '}
+              {[
+                memoryEnabled ? t('routes.newProject.settings.memory') : null,
+                filesEnabled ? t('routes.newProject.settings.files') : null,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            </span>
+          </span>
+        </div>
+      </>
     );
   }
 
@@ -549,6 +719,46 @@ export function NewProjectScreen(): JSX.Element {
       chatModels.some((model) => model.id === chatModelId)
     );
   }
+}
+
+function Stepper({ currentStep }: { readonly currentStep: WizardStep }): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <ol className={styles.stepper} aria-label={t('routes.newProject.title')}>
+      {wizardSteps.map((step) => {
+        const Icon = stepIcons[step];
+        const isActive = step === currentStep;
+
+        return (
+          <li className={isActive ? styles.stepActive : undefined} key={step}>
+            <Icon size={14} aria-hidden="true" />
+            <span>{t(`routes.newProject.steps.${step}`)}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function StepIntro({
+  description,
+  icon: Icon,
+  title,
+}: {
+  readonly description: string;
+  readonly icon: LucideIcon;
+  readonly title: string;
+}): JSX.Element {
+  return (
+    <div className={styles.stepIntro}>
+      <Icon size={20} aria-hidden="true" />
+      <div>
+        <h2>{title}</h2>
+        <p>{description}</p>
+      </div>
+    </div>
+  );
 }
 
 function toErrorMessage(error: unknown, fallback: string): string {
