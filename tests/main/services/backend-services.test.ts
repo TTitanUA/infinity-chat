@@ -182,6 +182,118 @@ describe('backend services', () => {
     }
   });
 
+  it('rejects a chat model selection that points to an embedding model', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Mock Provider',
+      });
+      const embeddingModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'embedding',
+        name: 'mock-embedding',
+        providerId: provider.id,
+      });
+
+      await expect(
+        fixture.backend.services.projects.createChat({
+          title: 'Wrong chat model type',
+          providerId: provider.id,
+          chatModelId: embeddingModel.id,
+        }),
+      ).rejects.toThrow(RangeError);
+      await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects a chat model selection from another provider', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const selectedProvider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Selected Provider',
+      });
+      const otherProvider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Other Provider',
+      });
+      const otherProviderChatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'other-chat',
+        providerId: otherProvider.id,
+      });
+
+      await expect(
+        fixture.backend.services.projects.createChat({
+          title: 'Wrong provider chat model',
+          providerId: selectedProvider.id,
+          chatModelId: otherProviderChatModel.id,
+        }),
+      ).rejects.toThrow(RangeError);
+      await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects an embedding model selection without embedding support', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Mock Provider',
+      });
+      const chatOnlyModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'chat-only',
+        providerId: provider.id,
+      });
+
+      await expect(
+        fixture.backend.services.projects.createChat({
+          title: 'Wrong embedding model capability',
+          providerId: provider.id,
+          embeddingModelId: chatOnlyModel.id,
+        }),
+      ).rejects.toThrow(RangeError);
+      await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects model selections without a provider selection', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Mock Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'mock-chat',
+        providerId: provider.id,
+      });
+
+      await expect(
+        fixture.backend.services.projects.createChat({
+          title: 'Model without provider',
+          providerId: null,
+          chatModelId: chatModel.id,
+        }),
+      ).rejects.toThrow(RangeError);
+      await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('creates, updates and lists active background jobs', async () => {
     const fixture = await createBackendFixture();
 

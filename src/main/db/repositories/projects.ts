@@ -1,7 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { encodeJson } from '../json';
-import type { InfinityDatabase, ProjectRow } from '../schema';
+import type { InfinityDatabase, ProjectRow, SessionRow } from '../schema';
 
 export type CreateProjectInput = {
   readonly title: string;
@@ -15,8 +15,16 @@ export type CreateProjectInput = {
   readonly settings?: unknown;
 };
 
+export type CreateChatProjectWithDefaultSessionInput = CreateProjectInput & {
+  readonly defaultSessionTitle: string;
+  readonly defaultSessionSettings?: unknown;
+};
+
 export type ProjectsRepository = {
   createProject(input: CreateProjectInput): Promise<ProjectRow>;
+  createChatProjectWithDefaultSession(
+    input: CreateChatProjectWithDefaultSessionInput,
+  ): Promise<{ project: ProjectRow; defaultSession: SessionRow }>;
   getProject(id: string): Promise<ProjectRow | null>;
   listProjects(): Promise<ProjectRow[]>;
   markOpened(id: string): Promise<void>;
@@ -46,6 +54,65 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
         })
         .returningAll()
         .executeTakeFirstOrThrow();
+    },
+
+    async createChatProjectWithDefaultSession(input) {
+      return db.transaction().execute(async (trx) => {
+        const projectTimestamp = nowIso();
+        const project = await trx
+          .insertInto('projects')
+          .values({
+            id: createId(),
+            type: input.type,
+            title: input.title,
+            language: input.language ?? 'ru',
+            nsfw: input.nsfw ? 1 : 0,
+            tags_json: encodeJson(input.tags),
+            provider_id: input.providerId ?? null,
+            chat_model_id: input.chatModelId ?? null,
+            embedding_model_id: input.embeddingModelId ?? null,
+            settings_json: encodeJson(input.settings ?? {}),
+            created_at: projectTimestamp,
+            updated_at: projectTimestamp,
+            last_opened_at: null,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+
+        const sessionTimestamp = nowIso();
+        const defaultSession = await trx
+          .insertInto('sessions')
+          .values({
+            id: createId(),
+            project_id: project.id,
+            title: input.defaultSessionTitle,
+            status: 'active',
+            settings_json: encodeJson(input.defaultSessionSettings ?? {}),
+            created_at: sessionTimestamp,
+            updated_at: sessionTimestamp,
+            last_message_at: null,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+
+        const openedTimestamp = nowIso();
+        await trx
+          .updateTable('projects')
+          .set({
+            last_opened_at: openedTimestamp,
+            updated_at: openedTimestamp,
+          })
+          .where('id', '=', project.id)
+          .execute();
+
+        const openedProject = await trx
+          .selectFrom('projects')
+          .selectAll()
+          .where('id', '=', project.id)
+          .executeTakeFirstOrThrow();
+
+        return { project: openedProject, defaultSession };
+      });
     },
 
     async getProject(id) {

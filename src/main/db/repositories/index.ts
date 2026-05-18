@@ -37,7 +37,11 @@ export type {
   MemoryRepository,
 } from './memory';
 export type { AppendMessageInput, MessagesRepository, SearchMessagesInput } from './messages';
-export type { CreateProjectInput, ProjectsRepository } from './projects';
+export type {
+  CreateChatProjectWithDefaultSessionInput,
+  CreateProjectInput,
+  ProjectsRepository,
+} from './projects';
 export type {
   CreateProviderInput,
   CreateProviderModelInput,

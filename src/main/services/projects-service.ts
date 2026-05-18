@@ -48,44 +48,92 @@ export function createProjectsService(repositories: Repositories): ProjectsServi
 
     async createChat(input) {
       const parsed = ipcContracts['projects:createChat'].input.parse(input);
-      const project = await repositories.projects.createProject({
-        title: parsed.title,
-        type: 'chat',
-        language: parsed.language,
-        nsfw: parsed.nsfw,
-        tags: parsed.tags,
+      const modelSelection = await validateChatModelSelection(repositories, {
         providerId: parsed.providerId ?? null,
         chatModelId: parsed.chatModelId ?? null,
         embeddingModelId: parsed.embeddingModelId ?? null,
-        settings: {
-          chat: {
-            filesEnabled: parsed.settings.filesEnabled,
-            memoryEnabled: parsed.settings.memoryEnabled,
+      });
+      const { project, defaultSession } =
+        await repositories.projects.createChatProjectWithDefaultSession({
+          title: parsed.title,
+          type: 'chat',
+          language: parsed.language,
+          nsfw: parsed.nsfw,
+          tags: parsed.tags,
+          providerId: modelSelection.providerId,
+          chatModelId: modelSelection.chatModelId,
+          embeddingModelId: modelSelection.embeddingModelId,
+          settings: {
+            chat: {
+              filesEnabled: parsed.settings.filesEnabled,
+              memoryEnabled: parsed.settings.memoryEnabled,
+            },
+            createdBy: 'stage-5-create-project-wizard',
+            settingsVersion: 1,
           },
-          createdBy: 'stage-5-create-project-wizard',
-          settingsVersion: 1,
-        },
-      });
-      const defaultSession = await repositories.sessions.createSession({
-        projectId: project.id,
-        title: DEFAULT_CHAT_SESSION_TITLE,
-        settings: {
-          createdBy: 'stage-5-create-project-wizard',
-          default: true,
-          settingsVersion: 1,
-        },
-      });
-      await repositories.projects.markOpened(project.id);
-
-      const openedProject = await repositories.projects.getProject(project.id);
-      if (!openedProject) {
-        throw new Error(`Created project ${project.id} was not found after opening`);
-      }
+          defaultSessionTitle: DEFAULT_CHAT_SESSION_TITLE,
+          defaultSessionSettings: {
+            createdBy: 'stage-5-create-project-wizard',
+            default: true,
+            settingsVersion: 1,
+          },
+        });
 
       return {
-        project: mapProject(openedProject),
+        project: mapProject(project),
         defaultSession: mapSession(defaultSession),
       };
     },
   };
+}
+
+type ChatModelSelectionInput = {
+  readonly providerId?: string | null;
+  readonly chatModelId?: string | null;
+  readonly embeddingModelId?: string | null;
+};
+
+async function validateChatModelSelection(
+  repositories: Repositories,
+  input: ChatModelSelectionInput,
+): Promise<Required<ChatModelSelectionInput>> {
+  const providerId = input.providerId ?? null;
+  const chatModelId = input.chatModelId ?? null;
+  const embeddingModelId = input.embeddingModelId ?? null;
+
+  if (!providerId) {
+    if (chatModelId || embeddingModelId) {
+      throw new RangeError('Select a provider before selecting models');
+    }
+
+    return { providerId, chatModelId, embeddingModelId };
+  }
+
+  const provider = (await repositories.providers.listProviders()).find(
+    (candidate) => candidate.id === providerId,
+  );
+  if (!provider || provider.enabled !== 1) {
+    throw new RangeError('Selected provider is not available');
+  }
+
+  const providerModels = await repositories.providers.listModels(providerId);
+
+  if (chatModelId) {
+    const chatModel = providerModels.find((model) => model.id === chatModelId);
+    if (!chatModel || chatModel.model_type !== 'chat') {
+      throw new RangeError('Selected chat model is not available for this provider');
+    }
+  }
+
+  if (embeddingModelId) {
+    const embeddingModel = providerModels.find((model) => model.id === embeddingModelId);
+    if (
+      !embeddingModel ||
+      (embeddingModel.model_type !== 'embedding' && embeddingModel.supports_embeddings !== 1)
+    ) {
+      throw new RangeError('Selected embedding model does not support embeddings');
+    }
+  }
+
+  return { providerId, chatModelId, embeddingModelId };
 }
