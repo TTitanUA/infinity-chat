@@ -612,6 +612,24 @@ describe('chat message model', () => {
     expect(afterDelta.messages.at(-1)).toMatchObject({ content: 'Ответ', status: 'streaming' });
     expect(afterCompleted.completedStreamingMessageId).toBe('message-2');
     expect(afterCompleted.messages.at(-1)).toMatchObject({ content: 'Ответ', status: 'complete' });
+
+    const failed = mergeChatStreamEvent(afterDelta.messages, {
+      type: 'failed',
+      runId: 'run-1',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-2',
+      error: {
+        code: 'unavailable',
+        message: 'Не удалось получить ответ.',
+      },
+    }, {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
+
+    expect(failed.failedStreamingMessageId).toBe('message-2');
+    expect(failed.messages.at(-1)).toMatchObject({ content: 'Ответ', status: 'error' });
   });
 
   it('formats message time in the Europe/Kiev timezone', () => {
@@ -869,8 +887,22 @@ export function mergeChatStreamEvent(
     };
   }
 
+  if (event.assistantMessageId === null) {
+    return {
+      messages,
+      failedStreamingMessageId: null,
+    };
+  }
+
+  const existing = messages.find((message) => message.id === event.assistantMessageId);
+
   return {
-    messages,
+    messages: existing
+      ? mergeMessage(messages, {
+          ...existing,
+          status: 'error',
+        })
+      : messages,
     failedStreamingMessageId: event.assistantMessageId,
   };
 }
@@ -2373,6 +2405,7 @@ Expected: commit succeeds if the rough-plan link or verification fixes changed f
 - [ ] User message is not duplicated when `started` event and mutation result both arrive.
 - [ ] Assistant streaming deltas update the same assistant row.
 - [ ] Assistant completion clears the streaming marker.
+- [ ] Assistant failure marks the cached assistant row as `error` when the row exists.
 - [ ] Runtime failure shows a quiet user-facing error.
 - [ ] Composer disables send while empty or while send mutation is pending.
 - [ ] Composer supports multiline text input.
