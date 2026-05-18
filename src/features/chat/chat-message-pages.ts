@@ -1,0 +1,73 @@
+import type { InfiniteData } from '@tanstack/react-query';
+import type { IpcResponse } from '@shared/ipc';
+import { mergeMessage, sortMessagesForDisplay, type ChatMessage } from './chat-message-model';
+
+export type MessagePage = IpcResponse<'messages:listPage'>;
+export type MessagePagesData = InfiniteData<MessagePage, number | undefined>;
+
+export function flattenMessagePages(data: MessagePagesData | undefined): ChatMessage[] {
+  const messages = data?.pages.flatMap((page) => page.messages) ?? [];
+  const byId = new Map<string, ChatMessage>();
+
+  for (const message of messages) {
+    byId.set(message.id, message);
+  }
+
+  return sortMessagesForDisplay([...byId.values()]);
+}
+
+export function upsertMessageIntoPages(
+  data: MessagePagesData | undefined,
+  nextMessage: ChatMessage,
+): MessagePagesData {
+  if (!data || data.pages.length === 0) {
+    return seedMessageWindow({
+      messages: [nextMessage],
+      pageInfo: {
+        oldestOrderIndex: nextMessage.orderIndex,
+        newestOrderIndex: nextMessage.orderIndex,
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      },
+    });
+  }
+
+  const latestPage = data.pages[0];
+
+  if (!latestPage) {
+    return seedMessageWindow({
+      messages: [nextMessage],
+      pageInfo: {
+        oldestOrderIndex: nextMessage.orderIndex,
+        newestOrderIndex: nextMessage.orderIndex,
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      },
+    });
+  }
+
+  return {
+    pageParams: data.pageParams,
+    pages: [
+      {
+        ...latestPage,
+        messages: mergeMessage(latestPage.messages, nextMessage),
+        pageInfo: {
+          ...latestPage.pageInfo,
+          newestOrderIndex: Math.max(
+            latestPage.pageInfo.newestOrderIndex ?? nextMessage.orderIndex,
+            nextMessage.orderIndex,
+          ),
+        },
+      },
+      ...data.pages.slice(1),
+    ],
+  };
+}
+
+export function seedMessageWindow(page: MessagePage): MessagePagesData {
+  return {
+    pageParams: [undefined],
+    pages: [page],
+  };
+}
