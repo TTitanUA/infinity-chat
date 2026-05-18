@@ -118,7 +118,7 @@ describe('database repositories', () => {
       expect(secondMessage.order_index).toBe(1);
       expect(recentMessages).toEqual([firstMessage, secondMessage]);
       expect(searchResults).toHaveLength(1);
-      expect(searchResults[0]?.content).toContain('найди');
+      expect(searchResults[0]?.message.content).toContain('найди');
     } finally {
       await cleanup();
     }
