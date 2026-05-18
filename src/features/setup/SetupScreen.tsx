@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Database, Languages, PlugZap, Rocket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
@@ -35,6 +35,8 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   const [providerMode, setProviderMode] = useState<ProviderMode>('skip');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isMountedRef = useRef(false);
+  const isSubmittingRef = useRef(false);
 
   const currentStepIndex = steps.indexOf(currentStep);
   const canGoBack = currentStepIndex > 0 && !isSubmitting;
@@ -49,17 +51,17 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   );
 
   useEffect(() => {
-    let isMounted = true;
+    isMountedRef.current = true;
 
     async function loadSetupStatus(): Promise<void> {
       try {
         const status = await window.infinity.setup.getStatus();
 
-        if (isMounted) {
+        if (isMountedRef.current) {
           setLoadState({ status: 'ready', setup: status });
         }
       } catch {
-        if (isMounted) {
+        if (isMountedRef.current) {
           setLoadState({ status: 'error' });
         }
       }
@@ -68,7 +70,7 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
     void loadSetupStatus();
 
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
     };
   }, []);
 
@@ -90,6 +92,11 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
   }
 
   async function handleComplete(): Promise<void> {
+    if (isSubmittingRef.current) {
+      return;
+    }
+
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
 
@@ -99,11 +106,19 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
         locale: 'ru',
         providerMode,
       });
-      onCompleted?.();
+      if (isMountedRef.current) {
+        onCompleted?.();
+      }
     } catch (error) {
-      setSubmitError(toSubmitErrorMessage(error, t('routes.setup.completeError')));
+      if (isMountedRef.current) {
+        setSubmitError(toSubmitErrorMessage(error, t('routes.setup.completeError')));
+      }
     } finally {
-      setIsSubmitting(false);
+      isSubmittingRef.current = false;
+
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   }
 

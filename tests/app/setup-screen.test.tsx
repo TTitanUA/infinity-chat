@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcResponse } from '@shared/ipc';
@@ -58,6 +58,24 @@ async function walkToProviderStep(): Promise<void> {
 
   fireEvent.click(screen.getByRole('button', { name: 'Подтвердить директорию' }));
   expect(screen.getByRole('tab', { name: 'Настроить позже', selected: true })).toBeInTheDocument();
+}
+
+async function walkToConfirmStep(): Promise<void> {
+  await walkToProviderStep();
+  fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+  expect(screen.getByRole('button', { name: 'Завершить' })).toBeInTheDocument();
+}
+
+function deferred<T>(): {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+} {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+
+  return { promise, resolve };
 }
 
 describe('SetupScreen', () => {
@@ -134,5 +152,28 @@ describe('SetupScreen', () => {
 
     expect(await screen.findByText('Провайдер временно недоступен.')).toBeInTheDocument();
     expect(onCompleted).not.toHaveBeenCalled();
+  });
+
+  it('ignores duplicate finish clicks while setup completion is pending', async () => {
+    const onCompleted = vi.fn();
+    const completeDeferred = deferred<IpcResponse<'setup:complete'>>();
+    const complete = vi.fn().mockReturnValue(completeDeferred.promise);
+    mockInfinity({ complete });
+    render(<SetupScreen onCompleted={onCompleted} />);
+
+    await walkToConfirmStep();
+    const finishButton = screen.getByRole('button', { name: 'Завершить' });
+
+    finishButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    finishButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    expect(complete).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      completeDeferred.resolve(setupStatus(true));
+      await completeDeferred.promise;
+    });
+
+    expect(onCompleted).toHaveBeenCalledTimes(1);
   });
 });
