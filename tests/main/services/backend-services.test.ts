@@ -517,6 +517,7 @@ describe('backend services', () => {
         'localServices.fileVaultToken',
       );
       const snapshot = await fixture.backend.services.health.getInternalSnapshot();
+      const probedUrls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
 
       expect(snapshot.localServices).toEqual({
         postgres: {
@@ -537,6 +538,10 @@ describe('backend services', () => {
       });
       expect(token).toBe(fixture.backend.localServicesConfig.fileVault.token);
       expect(JSON.stringify(snapshot.localServices)).not.toContain(token);
+      expect(probedUrls.filter((url) => url === 'http://127.0.0.1:17002/healthz')).toHaveLength(
+        1,
+      );
+      expect(probedUrls.filter((url) => url === 'http://127.0.0.1:17003/health')).toHaveLength(1);
     } finally {
       await fixture.cleanup();
     }

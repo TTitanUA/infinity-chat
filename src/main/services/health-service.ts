@@ -101,10 +101,12 @@ export function createHealthService(
     };
   }
 
-  async function buildPublicHealth(): Promise<IpcResponse<'health:get'>> {
+  async function buildPublicHealth(
+    localServicesHealthSnapshot?: LocalServicesHealthSnapshot,
+  ): Promise<IpcResponse<'health:get'>> {
     const databaseResult = await sql<{ ok: number }>`SELECT 1 AS ok`.execute(db);
     const databaseOk = databaseResult.rows[0]?.ok === 1;
-    const localServicesHealth = await buildLocalServicesHealth();
+    const localServicesHealth = localServicesHealthSnapshot ?? (await buildLocalServicesHealth());
     const postgresOk = databaseOk && localServicesHealth.postgres.status === 'ok';
     const localBackendOk =
       postgresOk &&
@@ -142,9 +144,11 @@ export function createHealthService(
     get: buildPublicHealth,
 
     async getInternalSnapshot() {
+      const localServicesHealth = await buildLocalServicesHealth();
+
       return {
-        ...(await buildPublicHealth()),
-        localServices: await buildLocalServicesHealth(),
+        ...(await buildPublicHealth(localServicesHealth)),
+        localServices: localServicesHealth,
       };
     },
   };
