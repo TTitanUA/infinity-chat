@@ -76,7 +76,7 @@ describe('setup service', () => {
     }
   });
 
-  it('completes setup with an OpenAI-compatible provider and synced chat models', async () => {
+  it('completes setup with an OpenAI-compatible provider, synced chat models and local embeddings', async () => {
     const { adapter, providerAdapters } = createProviderAdapters([
       {
         name: 'local-chat',
@@ -152,8 +152,8 @@ describe('setup service', () => {
       expect(health.providers.enabledCount).toBe(1);
       expect(health.models.chatConfigured).toBe(true);
       expect(health.models.chatCount).toBe(1);
-      expect(health.embeddings.configured).toBe(false);
-      expect(health.embeddings.count).toBe(0);
+      expect(health.embeddings.configured).toBe(true);
+      expect(health.embeddings.count).toBe(1);
       expect(health.vision.available).toBe(true);
       expect(health.vision.count).toBe(1);
       expect(health.overall).toBe('ok');
