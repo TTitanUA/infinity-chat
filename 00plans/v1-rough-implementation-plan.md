@@ -400,6 +400,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 9: Files v1 и RAG ingestion pipeline
 
+**Детальный implementation plan:** `00plans/v1-stage-9-files-rag-ingestion-pipeline-plan.md`.
+
 **Цель:** добавить загрузку файлов и первый pipeline индексации.
 
 **Основные работы:**
