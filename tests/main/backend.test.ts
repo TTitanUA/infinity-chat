@@ -5,16 +5,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createMainBackend } from '@main/backend';
+import { createPostgresTestDb } from './db/postgres-test-db';
 
 describe('main backend', () => {
-  it('initializes the sqlite backend under Electron userData', async () => {
+  it('initializes the Postgres backend with Electron userData paths', async () => {
     const userDataPath = join(tmpdir(), `infinity-chat-backend-${crypto.randomUUID()}`);
     await mkdir(userDataPath, { recursive: true });
+    const postgres = await createPostgresTestDb();
 
-    const backend = await createMainBackend({ userDataPath });
+    const backend = await createMainBackend({ postgresPool: postgres.pool, userDataPath });
 
     try {
-      expect(backend.paths.dbPath).toBe(join(userDataPath, 'data', 'infinity.sqlite'));
+      expect(backend.paths.dataDir).toBe(join(userDataPath, 'data'));
+      await expect(backend.services.setup.getStatus()).resolves.toMatchObject({
+        databasePath: 'postgres://127.0.0.1:17001/infinity_chat',
+      });
 
       await backend.repositories.appSettings.set('theme', { mode: 'dark' });
 
@@ -23,6 +28,7 @@ describe('main backend', () => {
       });
     } finally {
       await backend.dispose();
+      await postgres.cleanup();
       await rm(userDataPath, { force: true, recursive: true });
     }
   });

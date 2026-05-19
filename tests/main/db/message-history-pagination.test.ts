@@ -1,15 +1,17 @@
 // @vitest-environment node
 
 import { describe, expect, it } from 'vitest';
-import { runSqlMigrations } from '@main/db/migration-runner';
-import { sqlMigrations } from '@main/db/migrations';
+import { createPostgresKysely } from '@main/db/postgres';
+import { postgresMigrations } from '@main/db/postgres-migrations';
+import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
 import { createRepositories } from '@main/db/repositories';
-import { createTemporaryDb } from './test-db';
+import { createPostgresTestDb } from './postgres-test-db';
 
 async function createFixture() {
-  const temporaryDb = await createTemporaryDb();
-  runSqlMigrations(temporaryDb.connection.native, sqlMigrations);
-  const repos = createRepositories(temporaryDb.connection.db);
+  const postgres = await createPostgresTestDb();
+  const db = createPostgresKysely(postgres.pool);
+  await runPostgresMigrations(postgres.pool, postgresMigrations);
+  const repos = createRepositories(db);
   const project = await repos.projects.createProject({
     title: 'Big History',
     type: 'chat',
@@ -29,7 +31,15 @@ async function createFixture() {
     });
   }
 
-  return { ...temporaryDb, project, repos, session };
+  return {
+    project,
+    repos,
+    session,
+    cleanup: async () => {
+      await db.destroy();
+      await postgres.cleanup();
+    },
+  };
 }
 
 describe('message history pagination', () => {
@@ -95,9 +105,7 @@ describe('message history pagination', () => {
         afterLimit: 2,
       });
 
-      expect(around.messages.map((message) => message.order_index)).toEqual([
-        58, 59, 60, 61, 62,
-      ]);
+      expect(around.messages.map((message) => message.order_index)).toEqual([58, 59, 60, 61, 62]);
       expect(around.pageInfo.targetMessageId).toBe(target.id);
       expect(around.pageInfo.hasMoreBefore).toBe(true);
       expect(around.pageInfo.hasMoreAfter).toBe(true);

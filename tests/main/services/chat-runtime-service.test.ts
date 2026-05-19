@@ -8,24 +8,25 @@ import { createMainBackend } from '@main/backend';
 import { ProviderError } from '@main/providers/provider-errors';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import { createChatRuntimeService } from '@main/services/chat-runtime-service';
+import { createPostgresTestDb } from '../db/postgres-test-db';
 
 async function createBackendFixture() {
   const userDataPath = join(tmpdir(), `infinity-chat-runtime-${crypto.randomUUID()}`);
   await mkdir(userDataPath, { recursive: true });
-  const backend = await createMainBackend({ userDataPath });
+  const postgres = await createPostgresTestDb();
+  const backend = await createMainBackend({ postgresPool: postgres.pool, userDataPath });
 
   return {
     backend,
     cleanup: async () => {
       await backend.dispose();
+      await postgres.cleanup();
       await rm(userDataPath, { force: true, recursive: true });
     },
   };
 }
 
-async function createMockChatProject(
-  backend: Awaited<ReturnType<typeof createMainBackend>>,
-) {
+async function createMockChatProject(backend: Awaited<ReturnType<typeof createMainBackend>>) {
   const provider = await backend.repositories.providers.createProvider({
     kind: 'mock',
     name: 'Mock Provider',
@@ -135,10 +136,7 @@ describe('chat runtime service', () => {
         status: 'complete',
         content: 'Mock ответ: Привет',
       });
-      expect(messages.map((message) => message.content)).toEqual([
-        'Привет',
-        'Mock ответ: Привет',
-      ]);
+      expect(messages.map((message) => message.content)).toEqual(['Привет', 'Mock ответ: Привет']);
       expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'started' }));
       expect(emit).toHaveBeenCalledWith(
         expect.objectContaining({

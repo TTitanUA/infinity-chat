@@ -1,4 +1,4 @@
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { normalizeMessageSearchQuery } from '@main/search/message-search';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
@@ -194,14 +194,21 @@ async function listContextAfter(
     .execute();
 }
 
+async function lockSessionMessageOrder(
+  db: Transaction<InfinityDatabase>,
+  sessionId: string,
+): Promise<void> {
+  await sql`SELECT pg_advisory_xact_lock(1947337041, hashtext(${sessionId}))`.execute(db);
+}
+
 export function createMessagesRepository(db: Kysely<InfinityDatabase>): MessagesRepository {
   return {
     appendMessage(input) {
       return db.transaction().execute(async (trx) => {
         const timestamp = nowIso();
 
-        // Stage 2 owns SQLite writes through one Electron main/backend connection.
-        // Multi-connection writers may still need a future SQLITE_BUSY retry policy.
+        await lockSessionMessageOrder(trx, input.sessionId);
+
         const message = await trx
           .insertInto('messages')
           .values({
@@ -242,6 +249,8 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
     createStreamingAssistantMessage(input) {
       return db.transaction().execute(async (trx) => {
         const timestamp = nowIso();
+
+        await lockSessionMessageOrder(trx, input.sessionId);
 
         return trx
           .insertInto('messages')

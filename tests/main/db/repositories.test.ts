@@ -1,19 +1,30 @@
 // @vitest-environment node
 
 import { describe, expect, it } from 'vitest';
-import { sqlMigrations } from '@main/db/migrations';
-import { runSqlMigrations } from '@main/db/migration-runner';
+import { createPostgresKysely } from '@main/db/postgres';
+import { postgresMigrations } from '@main/db/postgres-migrations';
+import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
 import { createRepositories } from '@main/db/repositories';
-import { createTemporaryDb } from './test-db';
+import type { TimestampValue } from '@main/db/schema';
+import { createPostgresTestDb } from './postgres-test-db';
 
 async function createMigratedRepositories() {
-  const temporaryDb = await createTemporaryDb();
-  runSqlMigrations(temporaryDb.connection.native, sqlMigrations);
+  const fixture = await createPostgresTestDb();
+  const db = createPostgresKysely(fixture.pool);
+  await runPostgresMigrations(fixture.pool, postgresMigrations);
 
   return {
-    ...temporaryDb,
-    repos: createRepositories(temporaryDb.connection.db),
+    connection: { db },
+    repos: createRepositories(db),
+    cleanup: async () => {
+      await db.destroy();
+      await fixture.cleanup();
+    },
   };
+}
+
+function timestampValue(value: TimestampValue | null): string | null {
+  return value instanceof Date ? value.toISOString() : value;
 }
 
 describe('database repositories', () => {
@@ -68,7 +79,7 @@ describe('database repositories', () => {
       const projects = await repos.projects.listProjects();
       const sessions = await repos.sessions.listSessions(project.id);
 
-      expect(model.supports_streaming).toBe(1);
+      expect(model.supports_streaming).toBe(true);
       expect(projects).toHaveLength(1);
       expect(projects[0]).toMatchObject({
         id: project.id,
@@ -124,6 +135,41 @@ describe('database repositories', () => {
     }
   });
 
+  it('keeps message order contiguous under concurrent inserts for one session', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Concurrent Message Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Concurrent Session',
+      });
+
+      const messages = await Promise.all(
+        Array.from({ length: 12 }, (_, index) =>
+          repos.messages.appendMessage({
+            projectId: project.id,
+            sessionId: session.id,
+            role: index % 2 === 0 ? 'user' : 'assistant',
+            content: `Concurrent message ${index}`,
+          }),
+        ),
+      );
+      const storedMessages = await repos.messages.listRecentMessages(session.id, 20);
+
+      expect(messages).toHaveLength(12);
+      expect(storedMessages.map((message) => message.order_index)).toEqual(
+        Array.from({ length: 12 }, (_, index) => index),
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('updates session message timestamps when appending messages', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -152,8 +198,12 @@ describe('database repositories', () => {
       });
       const updatedSession = await repos.sessions.getSession(session.id);
 
-      expect(updatedSession?.last_message_at).toBe(secondMessage.created_at);
-      expect(updatedSession?.updated_at).toBe(secondMessage.created_at);
+      expect(timestampValue(updatedSession?.last_message_at ?? null)).toBe(
+        timestampValue(secondMessage.created_at),
+      );
+      expect(timestampValue(updatedSession?.updated_at ?? null)).toBe(
+        timestampValue(secondMessage.created_at),
+      );
     } finally {
       await cleanup();
     }
@@ -208,7 +258,7 @@ describe('database repositories', () => {
         sha256: 'abc123',
         size_bytes: 42,
         status: 'registered',
-        metadata_json: '{}',
+        metadata_json: {},
       });
       expect(job).toMatchObject({
         type: 'file.parsing',
@@ -218,7 +268,7 @@ describe('database repositories', () => {
         file_id: file.id,
         progress: 0,
         user_status: 'Файл ожидает обработки',
-        details_json: '{}',
+        details_json: {},
       });
       expect(overProgress.progress).toBe(1);
       expect(overProgress.started_at).not.toBeNull();
@@ -490,10 +540,10 @@ describe('database repositories', () => {
         priority: 5,
         content: 'User prefers concise replies.',
         source_type: 'manual',
-        pinned: 0,
-        metadata_json: '{}',
+        pinned: false,
+        metadata_json: {},
       });
-      expect(event.payload_json).toBe('{"source":"manual"}');
+      expect(event.payload_json).toEqual({ source: 'manual' });
       expect(summary).toMatchObject({
         project_id: project.id,
         session_id: null,
