@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
 import type { Repositories } from '@main/db/repositories';
 import type { InfinityDatabase } from '@main/db/schema';
+import { createPostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import { createProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { createAppSettingsService } from './app-settings-service';
 import { createFilesService } from './files-service';
@@ -30,6 +31,7 @@ export function createBackendServices(
   options: BackendServicesOptions,
 ) {
   const providerAdapters = options.providerAdapters ?? createProviderAdapterRegistry();
+  const jobQueue = createPostgresJobQueue(db, { workerId: 'electron-main' });
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -41,7 +43,7 @@ export function createBackendServices(
       options.databasePath,
       options.localServicesConfig,
     ),
-    jobs: createJobsService(repositories),
+    jobs: createJobsService(repositories, jobQueue),
     memory: createMemoryService(repositories),
     messages: createMessagesService(repositories),
     projects: createProjectsService(repositories),

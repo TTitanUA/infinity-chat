@@ -143,6 +143,13 @@ export interface BackgroundJobsTable {
   user_status: string;
   details_json: JsonColumn;
   error_json: NullableJsonColumn;
+  priority: ColumnType<number, number | undefined, number>;
+  run_after: TimestampColumn;
+  attempts: ColumnType<number, number | undefined, number>;
+  max_attempts: ColumnType<number, number | undefined, number>;
+  locked_by: string | null;
+  locked_at: NullableTimestampColumn;
+  result_json: NullableJsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
   started_at: NullableTimestampColumn;

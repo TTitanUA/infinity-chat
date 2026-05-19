@@ -1,4 +1,5 @@
-import type { Repositories, UpdateJobInput } from '@main/db/repositories';
+import type { Repositories } from '@main/db/repositories';
+import type { PostgresJobQueue, UpdateJobInput } from '@main/jobs/postgres-job-queue';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { mapBackgroundJob } from './mappers';
 
@@ -8,11 +9,22 @@ export type JobsService = {
   listActive(): Promise<IpcResponse<'jobs:listActive'>>;
 };
 
-export function createJobsService(repositories: Repositories): JobsService {
+export function createJobsService(
+  repositories: Repositories,
+  jobQueue?: PostgresJobQueue,
+): JobsService {
+  const queue =
+    jobQueue ??
+    ({
+      enqueue: repositories.jobs.createJob,
+      updateJob: repositories.jobs.updateJob,
+      listActive: repositories.jobs.listActiveJobs,
+    } as Pick<PostgresJobQueue, 'enqueue' | 'updateJob' | 'listActive'>);
+
   return {
     async create(input) {
       const parsed = ipcContracts['jobs:create'].input.parse(input);
-      const job = await repositories.jobs.createJob({
+      const job = await queue.enqueue({
         type: parsed.type,
         userStatus: parsed.userStatus,
         scopeType: parsed.scopeType,
@@ -31,7 +43,7 @@ export function createJobsService(repositories: Repositories): JobsService {
         progress: parsed.progress,
       };
 
-      return mapBackgroundJob(await repositories.jobs.updateJob(job.id, update));
+      return mapBackgroundJob(await queue.updateJob(job.id, update));
     },
 
     async update(input) {
@@ -44,11 +56,11 @@ export function createJobsService(repositories: Repositories): JobsService {
         ...(parsed.error !== undefined ? { error: parsed.error } : {}),
       };
 
-      return mapBackgroundJob(await repositories.jobs.updateJob(parsed.id, update));
+      return mapBackgroundJob(await queue.updateJob(parsed.id, update));
     },
 
     async listActive() {
-      return (await repositories.jobs.listActiveJobs()).map(mapBackgroundJob);
+      return (await queue.listActive()).map(mapBackgroundJob);
     },
   };
 }
