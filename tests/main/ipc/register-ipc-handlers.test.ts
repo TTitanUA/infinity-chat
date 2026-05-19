@@ -87,7 +87,10 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('providers:syncModels', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
-    expect(mock.ipcMain.handle).toHaveBeenCalledWith('chatRuntime:sendMessage', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'chatRuntime:sendMessage',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:listPage', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
@@ -282,8 +285,13 @@ describe('registerIpcHandlers', () => {
       ok: true,
       data: expect.objectContaining({
         overall: 'ok',
+        database: { status: 'ok' },
+        qdrant: { status: 'ok' },
+        fileVault: { status: 'ok' },
       }),
     });
+    expect(JSON.stringify(envelope)).not.toContain('postgres://');
+    expect(JSON.stringify(envelope)).not.toContain('token');
   });
 
   it('routes message paging and search through typed services', async () => {
@@ -291,9 +299,10 @@ describe('registerIpcHandlers', () => {
     const services = createServicesMock();
     registerIpcHandlers(mock.ipcMain, services);
 
-    const listPage = await mock.handlers
-      .get('messages:listPage')
-      ?.({}, { sessionId: 'session-1', limit: 25 });
+    const listPage = await mock.handlers.get('messages:listPage')?.(
+      {},
+      { sessionId: 'session-1', limit: 25 },
+    );
     const search = await mock.handlers.get('messages:search')?.(
       {},
       {
@@ -302,9 +311,7 @@ describe('registerIpcHandlers', () => {
         sessionId: 'session-1',
       },
     );
-    const around = await mock.handlers
-      .get('messages:getAround')
-      ?.({}, { messageId: 'message-1' });
+    const around = await mock.handlers.get('messages:getAround')?.({}, { messageId: 'message-1' });
 
     expect(listPage).toEqual({
       ok: true,
@@ -385,7 +392,9 @@ function createServicesMock(): ServicesMock {
     health: {
       get: vi.fn().mockResolvedValue({
         overall: 'ok',
-        database: { status: 'ok', path: 'F:\\mock\\infinity.sqlite' },
+        database: { status: 'ok' },
+        qdrant: { status: 'ok' },
+        fileVault: { status: 'ok' },
         providers: { configured: true, count: 1, enabledCount: 1 },
         models: { chatConfigured: true, chatCount: 1 },
         embeddings: { configured: true, count: 1 },

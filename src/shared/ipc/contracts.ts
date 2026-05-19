@@ -21,6 +21,11 @@ export const fileStatusSchema = z.enum([
   'error',
 ]);
 export const healthToneSchema = z.enum(['ok', 'warning', 'error']);
+export const serviceHealthSchema = z
+  .object({
+    status: healthToneSchema,
+  })
+  .strict();
 export const jobStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
 export const jobScopeSchema = z.enum(['app', 'project', 'session', 'file']);
 export const memoryScopeSchema = z.enum(['user', 'project', 'session', 'file']);
@@ -476,12 +481,9 @@ export const syncProviderModelsInputSchema = z
 export const healthStatusDtoSchema = providerCapabilitySummarySchema
   .extend({
     overall: healthToneSchema,
-    database: z
-      .object({
-        status: healthToneSchema,
-        path: z.string(),
-      })
-      .strict(),
+    database: serviceHealthSchema,
+    qdrant: serviceHealthSchema,
+    fileVault: serviceHealthSchema,
     backgroundJobs: z
       .object({
         active: z.number().int().nonnegative(),

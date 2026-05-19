@@ -14,7 +14,12 @@ describe('HealthScreen backend integration', () => {
             overall: 'warning',
             database: {
               status: 'ok',
-              path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+            },
+            qdrant: {
+              status: 'ok',
+            },
+            fileVault: {
+              status: 'ok',
             },
             providers: {
               configured: false,
@@ -74,10 +79,16 @@ describe('HealthScreen backend integration', () => {
     });
 
     expect(await screen.findByText('База данных активна')).toBeInTheDocument();
+    expect(screen.getByText('Postgres: ok')).toBeInTheDocument();
+    expect(screen.getByText('Qdrant: ok')).toBeInTheDocument();
+    expect(screen.getByText('Хранилище файлов: ok')).toBeInTheDocument();
     expect(screen.getByText('Провайдер не настроен')).toBeInTheDocument();
     expect(screen.getByText('Модель чата не выбрана')).toBeInTheDocument();
     expect(screen.getByText('Embeddings runtime не настроен')).toBeInTheDocument();
     expect(screen.queryByText('Vision недоступен')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/mock-user-data|127\.0\.0\.1|secret|token|password/i),
+    ).not.toBeInTheDocument();
     expect(screen.getByText('Фоновая проверка')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
     expect(screen.queryByText('Открываем проекты...')).not.toBeInTheDocument();

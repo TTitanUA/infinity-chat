@@ -58,7 +58,12 @@ function healthStatus({
       active: 0,
     },
     database: {
-      path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+      status: 'ok',
+    },
+    qdrant: {
+      status: 'ok',
+    },
+    fileVault: {
       status: 'ok',
     },
     embeddings: {
@@ -151,7 +156,9 @@ describe('TitleBar', () => {
 
     fireEvent.click(await screen.findByRole('link', { name: 'Требуется настройка провайдера' }));
 
-    expect(await screen.findByRole('heading', { name: 'Состояние приложения' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Состояние приложения' }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/health');
   });
 

@@ -45,7 +45,12 @@ function healthStatus(): IpcResponse<'health:get'> {
       active: 0,
     },
     database: {
-      path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+      status: 'ok',
+    },
+    qdrant: {
+      status: 'ok',
+    },
+    fileVault: {
       status: 'ok',
     },
     embeddings: {
@@ -110,9 +115,7 @@ describe('StartupGate', () => {
     mockInfinity(false);
     const router = renderRoute('/');
 
-    expect(
-      await screen.findByRole('heading', { name: 'Первичная настройка' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Первичная настройка' })).toBeInTheDocument();
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/setup');
     });
@@ -144,9 +147,7 @@ describe('StartupGate', () => {
     mockInfinity(false);
     const router = renderRoute('/settings');
 
-    expect(
-      await screen.findByRole('heading', { name: 'Первичная настройка' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Первичная настройка' })).toBeInTheDocument();
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/setup');
     });
@@ -182,9 +183,7 @@ describe('StartupGate', () => {
     mockInfinity(false);
     const router = renderRoute('/setup');
 
-    expect(
-      await screen.findByRole('heading', { name: 'Первичная настройка' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Первичная настройка' })).toBeInTheDocument();
     vi.mocked(window.infinity.setup.getStatus).mockReturnValue(new Promise(() => undefined));
 
     await act(async () => {
@@ -206,9 +205,7 @@ describe('StartupGate', () => {
       await router.navigate({ to: '/setup' });
     });
 
-    expect(
-      screen.queryByRole('heading', { name: 'Первичная настройка' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Первичная настройка' })).not.toBeInTheDocument();
     expect(screen.getByText('Проверяем первый запуск...')).toBeInTheDocument();
   });
 });

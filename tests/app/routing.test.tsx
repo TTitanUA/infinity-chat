@@ -46,7 +46,12 @@ function healthStatus(): IpcResponse<'health:get'> {
       active: 0,
     },
     database: {
-      path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+      status: 'ok',
+    },
+    qdrant: {
+      status: 'ok',
+    },
+    fileVault: {
       status: 'ok',
     },
     embeddings: {
@@ -229,7 +234,9 @@ describe('stage 1 routing', () => {
 
     expect(await screen.findByRole('heading', { name: 'Проект' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/projects/personal-assistant');
-    expect(screen.queryByRole('textbox', { name: 'Напишите сообщение...' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('textbox', { name: 'Напишите сообщение...' }),
+    ).not.toBeInTheDocument();
   });
 
   it('marks the general settings tab as selected', async () => {

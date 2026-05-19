@@ -118,7 +118,12 @@ describe('shared IPC contracts', () => {
       ipcContracts['health:get'].output.parse({
         overall: 'warning',
         database: {
-          path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+          status: 'ok',
+        },
+        qdrant: {
+          status: 'ok',
+        },
+        fileVault: {
           status: 'ok',
         },
         providers: {
@@ -144,9 +149,54 @@ describe('shared IPC contracts', () => {
       }),
     ).toMatchObject({
       overall: 'warning',
+      database: { status: 'ok' },
+      qdrant: { status: 'ok' },
+      fileVault: { status: 'ok' },
       providers: { configured: false },
       models: { chatConfigured: false },
     });
+  });
+
+  it('rejects sensitive details from public health status', () => {
+    const result = ipcContracts['health:get'].output.safeParse({
+      overall: 'ok',
+      database: {
+        status: 'ok',
+        path: 'postgres://127.0.0.1:17001/infinity_chat',
+      },
+      qdrant: {
+        status: 'ok',
+        url: 'http://127.0.0.1:17002',
+      },
+      fileVault: {
+        status: 'ok',
+        url: 'http://127.0.0.1:17003',
+        tokenConfigured: true,
+        token: 'secret-token',
+      },
+      providers: {
+        configured: true,
+        count: 1,
+        enabledCount: 1,
+      },
+      models: {
+        chatConfigured: true,
+        chatCount: 1,
+      },
+      embeddings: {
+        configured: false,
+        count: 0,
+      },
+      vision: {
+        available: false,
+        count: 0,
+      },
+      backgroundJobs: {
+        active: 0,
+      },
+    });
+
+    expect(result.success).toBe(false);
   });
 
   it('validates project creation payloads', () => {

@@ -109,6 +109,11 @@ export const resources = {
           noActiveJobs: 'Активных фоновых задач нет',
           continueSoon: 'Открываем проекты...',
           progressLabel: '{{value}}%',
+          services: {
+            postgres: 'Postgres',
+            qdrant: 'Qdrant',
+            fileVault: 'Хранилище файлов',
+          },
         },
         projects: {
           title: 'Проекты',

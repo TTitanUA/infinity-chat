@@ -131,7 +131,12 @@ function healthStatus(): IpcResponse<'health:get'> {
       active: 0,
     },
     database: {
-      path: 'F:\\mock-user-data\\data\\infinity.sqlite',
+      status: 'ok',
+    },
+    qdrant: {
+      status: 'ok',
+    },
+    fileVault: {
       status: 'ok',
     },
     embeddings: {

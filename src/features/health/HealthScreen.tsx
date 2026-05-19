@@ -96,10 +96,24 @@ function HealthDetails({ healthState }: HealthDetailsProps): JSX.Element {
   const providersReady = health.providers.configured;
   const modelReady = health.models.chatConfigured;
   const embeddingsReady = health.embeddings.configured;
+  const localServices = [
+    { label: t('routes.health.services.postgres'), health: health.database },
+    { label: t('routes.health.services.qdrant'), health: health.qdrant },
+    { label: t('routes.health.services.fileVault'), health: health.fileVault },
+  ] as const;
 
   return (
     <>
       <div className={styles.statusList}>
+        {localServices.map((service) => (
+          <StatusChip
+            dotLabel={`${service.label}: ${service.health.status}`}
+            key={service.label}
+            tone={serviceHealthTone(service.health.status)}
+          >
+            {service.label}: {service.health.status}
+          </StatusChip>
+        ))}
         <StatusChip
           dotLabel={
             databaseHealthy
@@ -157,6 +171,16 @@ function HealthDetails({ healthState }: HealthDetailsProps): JSX.Element {
       </div>
     </>
   );
+}
+
+function serviceHealthTone(
+  status: IpcResponse<'health:get'>['database']['status'],
+): 'success' | 'warning' | 'danger' {
+  if (status === 'ok') {
+    return 'success';
+  }
+
+  return status === 'warning' ? 'warning' : 'danger';
 }
 
 function toUserFacingError(error: unknown): UserFacingError {

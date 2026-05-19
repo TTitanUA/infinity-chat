@@ -40,7 +40,7 @@ export type HealthService = {
 export function createHealthService(
   db: Kysely<InfinityDatabase>,
   repositories: Repositories,
-  databasePath: string,
+  _databasePath: string,
   localServicesConfig?: LocalServicesConfig,
 ): HealthService {
   function isValidUrl(value: string): boolean {
@@ -102,10 +102,16 @@ export function createHealthService(
   async function buildPublicHealth(): Promise<IpcResponse<'health:get'>> {
     const databaseResult = await sql<{ ok: number }>`SELECT 1 AS ok`.execute(db);
     const databaseOk = databaseResult.rows[0]?.ok === 1;
+    const localServicesHealth = await buildLocalServicesHealth();
+    const postgresOk = databaseOk && localServicesHealth.postgres.status === 'ok';
+    const localBackendOk =
+      postgresOk &&
+      localServicesHealth.qdrant.status === 'ok' &&
+      localServicesHealth.fileVault.status === 'ok';
     const activeJobs = await repositories.jobs.listActiveJobs();
     const capabilitySummary = await getProviderCapabilitySummary(repositories);
     const overall =
-      databaseOk &&
+      localBackendOk &&
       capabilitySummary.providers.configured &&
       capabilitySummary.models.chatConfigured &&
       activeJobs.length === 0
@@ -113,10 +119,15 @@ export function createHealthService(
         : 'warning';
 
     return {
-      overall: databaseOk ? overall : 'error',
+      overall: postgresOk ? overall : 'error',
       database: {
-        status: databaseOk ? 'ok' : 'error',
-        path: databasePath,
+        status: postgresOk ? 'ok' : 'error',
+      },
+      qdrant: {
+        status: localServicesHealth.qdrant.status,
+      },
+      fileVault: {
+        status: localServicesHealth.fileVault.status,
       },
       ...capabilitySummary,
       backgroundJobs: {

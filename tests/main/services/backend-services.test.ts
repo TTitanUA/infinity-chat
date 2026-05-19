@@ -432,6 +432,8 @@ describe('backend services', () => {
       const health = await fixture.backend.services.health.get();
 
       expect(health.database.status).toBe('ok');
+      expect(health.qdrant.status).toBe('ok');
+      expect(health.fileVault.status).toBe('ok');
       expect(health.backgroundJobs.active).toBe(1);
       expect(health.providers.enabledCount).toBe(0);
       expect(health.models.chatConfigured).toBe(false);
@@ -499,6 +501,8 @@ describe('backend services', () => {
       const health = await fixture.backend.services.health.get();
 
       expect(health.database.status).toBe('ok');
+      expect(health.qdrant.status).toBe('ok');
+      expect(health.fileVault.status).toBe('ok');
       expect(health.providers.configured).toBe(true);
       expect(health.models.chatConfigured).toBe(true);
       expect(health.embeddings.configured).toBe(false);
