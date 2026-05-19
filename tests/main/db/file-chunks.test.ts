@@ -261,4 +261,69 @@ describe('file chunks persistence', () => {
       await fixture.cleanup();
     }
   });
+
+  it('sets chunk session to null when deleting the tied session', async () => {
+    const fixture = await createFixture();
+
+    try {
+      await fixture.repos.files.replaceFileChunks({
+        fileId: fixture.file.id,
+        projectId: fixture.project.id,
+        sessionId: fixture.session.id,
+        chunks: [
+          {
+            chunkIndex: 0,
+            content: 'session scoped chunk',
+            charStart: 0,
+            charEnd: 20,
+            tokenEstimate: 3,
+          },
+        ],
+      });
+
+      fixture.connection.native
+        .prepare('DELETE FROM sessions WHERE id = ?')
+        .run(fixture.session.id);
+
+      const chunk = await fixture.repos.files.listFileChunks(fixture.file.id);
+      const file = await fixture.repos.files.getFile(fixture.file.id);
+
+      expect(chunk).toHaveLength(1);
+      expect(chunk[0]?.project_id).toBe(fixture.project.id);
+      expect(chunk[0]?.session_id).toBeNull();
+      expect(file?.project_id).toBe(fixture.project.id);
+      expect(file?.session_id).toBeNull();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects file scope updates that would orphan existing chunk scope', async () => {
+    const fixture = await createCrossProjectFixture();
+
+    try {
+      await fixture.repos.files.replaceFileChunks({
+        fileId: fixture.fileA.id,
+        projectId: fixture.projectA.id,
+        sessionId: fixture.sessionA.id,
+        chunks: [
+          {
+            chunkIndex: 0,
+            content: 'project scoped chunk',
+            charStart: 0,
+            charEnd: 20,
+            tokenEstimate: 3,
+          },
+        ],
+      });
+
+      expect(() =>
+        fixture.connection.native
+          .prepare('UPDATE files SET project_id = ?, session_id = NULL WHERE id = ?')
+          .run(fixture.projectB.id, fixture.fileA.id),
+      ).toThrow(/project mismatch/i);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

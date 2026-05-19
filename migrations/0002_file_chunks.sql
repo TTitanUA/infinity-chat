@@ -34,20 +34,12 @@ BEGIN
   );
 
   SELECT RAISE(ABORT, 'file_chunks.session_id project mismatch')
-  WHERE (
-      new.session_id IS NOT NULL
-      AND NOT EXISTS (
-        SELECT 1
-        FROM sessions
-        WHERE sessions.id = new.session_id
-          AND sessions.project_id = new.project_id
-      )
-    )
-    OR EXISTS (
+  WHERE new.session_id IS NOT NULL
+    AND NOT EXISTS (
       SELECT 1
-      FROM files
-      WHERE files.id = new.file_id
-        AND files.session_id IS NOT new.session_id
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
     );
 END;
 
@@ -63,21 +55,25 @@ BEGIN
   );
 
   SELECT RAISE(ABORT, 'file_chunks.session_id project mismatch')
-  WHERE (
-      new.session_id IS NOT NULL
-      AND NOT EXISTS (
-        SELECT 1
-        FROM sessions
-        WHERE sessions.id = new.session_id
-          AND sessions.project_id = new.project_id
-      )
-    )
-    OR EXISTS (
+  WHERE new.session_id IS NOT NULL
+    AND NOT EXISTS (
       SELECT 1
-      FROM files
-      WHERE files.id = new.file_id
-        AND files.session_id IS NOT new.session_id
+      FROM sessions
+      WHERE sessions.id = new.session_id
+        AND sessions.project_id = new.project_id
     );
+END;
+
+CREATE TRIGGER file_chunks_validate_file_scope_update
+BEFORE UPDATE OF project_id ON files
+BEGIN
+  SELECT RAISE(ABORT, 'file_chunks.file_id project mismatch')
+  WHERE EXISTS (
+    SELECT 1
+    FROM file_chunks
+    WHERE file_chunks.file_id = old.id
+      AND file_chunks.project_id <> new.project_id
+  );
 END;
 
 CREATE VIRTUAL TABLE file_chunks_fts USING fts5(
