@@ -32,6 +32,7 @@ export async function runFileIngestionPipeline(
   > | null = null;
   let previousVectorRows: readonly FileChunkVectorRow[] | null = null;
   let vectorsMutated = false;
+  let vectorsCommittedToSqlite = false;
   const taskInput: RunFileIngestionTaskInput = {
     fileId: input.fileId,
     projectId: input.projectId,
@@ -96,6 +97,7 @@ export async function runFileIngestionPipeline(
         vectorId: vectorRowsByChunkIndex.get(chunk.chunkIndex)?.id ?? null,
       })),
     });
+    vectorsCommittedToSqlite = true;
 
     const firstVector = result.vectorRows[0];
     await input.repositories.files.updateFileIngestionState(input.fileId, {
@@ -117,7 +119,7 @@ export async function runFileIngestionPipeline(
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Не удалось обработать файл.';
 
-    if (vectorsMutated && vectorStoreForCleanup !== null) {
+    if (vectorsMutated && !vectorsCommittedToSqlite && vectorStoreForCleanup !== null) {
       try {
         if (previousVectorRows !== null && previousVectorRows.length > 0) {
           await vectorStoreForCleanup.addFileChunks(previousVectorRows);

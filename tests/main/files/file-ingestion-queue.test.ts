@@ -401,6 +401,135 @@ describe('file ingestion queue', () => {
     }
   });
 
+  it('keeps new vectors when status update fails after SQLite chunk replacement', async () => {
+    const root = join(tmpdir(), `infinity-ingestion-commit-point-${crypto.randomUUID()}`);
+    const paths = await ensureDatabasePaths(root);
+    const connection = openSqliteConnection(paths.dbPath);
+    runSqlMigrations(connection.native, sqlMigrations);
+    const repositories = createRepositories(connection.db);
+    const vectorStore = await createLanceDbFileChunkStore({
+      vectorDir: paths.vectorDir,
+      dimension: 64,
+    });
+    const project = await repositories.projects.createProject({
+      title: 'Commit point',
+      type: 'chat',
+      tags: [],
+    });
+    const file = await repositories.files.registerFile({
+      projectId: project.id,
+      originalName: 'notes.md',
+      mimeType: 'text/markdown',
+      filePath: 'notes.md',
+      sha256: 'old-hash',
+      sizeBytes: 10,
+      metadata: { kind: 'rag-text' },
+    });
+    const oldVector = Array.from({ length: 64 }, (_, index) => (index === 0 ? 1 : 0));
+    const newVector = Array.from({ length: 64 }, (_, index) => (index === 1 ? 1 : 0));
+    const oldRow = {
+      ...createTaskResult('old searchable chunk').vectorRows[0]!,
+      id: 'old-vector',
+      fileId: file.id,
+      projectId: project.id,
+      vector: oldVector,
+    };
+    const newResult = createTaskResult('new committed chunk');
+    const wrappedRepositories: Repositories = {
+      ...repositories,
+      files: {
+        ...repositories.files,
+        updateFileIngestionState: async (fileId, input) => {
+          if (input.status === 'indexed') {
+            throw new Error('Indexed status failed');
+          }
+
+          return repositories.files.updateFileIngestionState(fileId, input);
+        },
+      },
+    };
+
+    await repositories.files.replaceFileChunks({
+      fileId: file.id,
+      projectId: project.id,
+      sessionId: null,
+      chunks: [
+        {
+          chunkIndex: 0,
+          content: oldRow.content,
+          tokenEstimate: 3,
+          charStart: oldRow.charStart,
+          charEnd: oldRow.charEnd,
+          vectorId: oldRow.id,
+        },
+      ],
+    });
+    await vectorStore.addFileChunks([oldRow]);
+    const job = await repositories.jobs.createJob({
+      type: 'file.ingestion',
+      userStatus: 'Retry',
+      scopeType: 'file',
+      projectId: project.id,
+      fileId: file.id,
+    });
+
+    try {
+      await expect(
+        runFileIngestionPipeline({
+          fileId: file.id,
+          jobId: job.id,
+          projectId: project.id,
+          sessionId: null,
+          originalName: 'notes.md',
+          sha256: 'new-hash',
+          filePath: 'notes.md',
+          repositories: wrappedRepositories,
+          vectorStore,
+          runTask: async () => ({
+            ...newResult,
+            fileId: file.id,
+            projectId: project.id,
+            vectorRows: newResult.vectorRows.map((row) => ({
+              ...row,
+              id: 'new-vector',
+              fileId: file.id,
+              projectId: project.id,
+              vector: newVector,
+            })),
+          }),
+        }),
+      ).rejects.toThrow('Indexed status failed');
+
+      await expect(repositories.files.listFileChunks(file.id)).resolves.toEqual([
+        expect.objectContaining({
+          content: 'new committed chunk',
+          vector_id: 'new-vector',
+        }),
+      ]);
+      const oldVectorResults = await vectorStore.searchFileChunks({
+        projectId: project.id,
+        vector: oldVector,
+        limit: 20,
+      });
+      const newVectorResults = await vectorStore.searchFileChunks({
+        projectId: project.id,
+        vector: newVector,
+        limit: 20,
+      });
+      const failedJob = await repositories.jobs.getJob(job.id);
+
+      expect(oldVectorResults.some((result) => result.id === oldRow.id)).toBe(false);
+      expect(newVectorResults.some((result) => result.id === 'new-vector')).toBe(true);
+      expect(failedJob).toMatchObject({ status: 'failed' });
+      await expect(repositories.files.getFile(file.id)).resolves.toMatchObject({
+        status: 'error',
+      });
+    } finally {
+      await closeSqliteConnection(connection);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('rejects malformed worker results before mutating vectors or chunks', async () => {
     const statusUpdates: string[] = [];
     const jobUpdates: string[] = [];
