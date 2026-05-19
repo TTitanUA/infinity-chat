@@ -3,9 +3,32 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
 import { createPostgresTestDb } from '../db/postgres-test-db';
+
+const originalFetch = globalThis.fetch;
+
+function mockLocalServicesFetch(
+  responses: {
+    readonly qdrantStatus?: number;
+    readonly fileVaultStatus?: number;
+  } = {},
+) {
+  globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+    const value = String(url);
+
+    if (value === 'http://127.0.0.1:17002/healthz') {
+      return new Response('healthz check passed', { status: responses.qdrantStatus ?? 200 });
+    }
+
+    if (value === 'http://127.0.0.1:17003/health') {
+      return Response.json({ ok: true }, { status: responses.fileVaultStatus ?? 200 });
+    }
+
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+}
 
 async function createBackendFixture() {
   const userDataPath = join(tmpdir(), `infinity-chat-services-${crypto.randomUUID()}`);
@@ -24,6 +47,15 @@ async function createBackendFixture() {
 }
 
 describe('backend services', () => {
+  beforeEach(() => {
+    mockLocalServicesFetch();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    globalThis.fetch = originalFetch;
+  });
+
   it('stores and returns allowed app settings', async () => {
     const fixture = await createBackendFixture();
 
@@ -439,6 +471,32 @@ describe('backend services', () => {
       expect(health.models.chatConfigured).toBe(false);
       expect(health.embeddings.configured).toBe(false);
       expect(health.vision.available).toBe(false);
+      expect(health.overall).toBe('warning');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('reports warning health when Qdrant probe fails', async () => {
+    mockLocalServicesFetch({ qdrantStatus: 503 });
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Chat Provider',
+      });
+      await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'mock-chat',
+        providerId: provider.id,
+      });
+
+      const health = await fixture.backend.services.health.get();
+
+      expect(health.database.status).toBe('ok');
+      expect(health.qdrant.status).toBe('error');
+      expect(health.fileVault.status).toBe('ok');
       expect(health.overall).toBe('warning');
     } finally {
       await fixture.cleanup();

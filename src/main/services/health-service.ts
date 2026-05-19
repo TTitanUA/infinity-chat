@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
 import { buildLocalServicesConfig } from '@main/config/local-services';
+import { probeLocalServicesHealth } from '@main/config/local-service-health';
 import type { InfinityDatabase } from '@main/db/schema';
 import type { Repositories } from '@main/db/repositories';
 import type { IpcResponse } from '@shared/ipc';
@@ -79,6 +80,7 @@ export function createHealthService(
     const qdrantConfigured = isValidUrl(config.qdrant.url);
     const fileVaultConfigured =
       isValidUrl(config.fileVault.url) && config.fileVault.token.trim().length > 0;
+    const probes = await probeLocalServicesHealth(config);
 
     return {
       postgres: {
@@ -88,11 +90,11 @@ export function createHealthService(
         database: config.postgres.database,
       },
       qdrant: {
-        status: qdrantConfigured ? 'ok' : 'error',
+        status: qdrantConfigured && probes.qdrant.status === 'ok' ? 'ok' : 'error',
         url: config.qdrant.url,
       },
       fileVault: {
-        status: fileVaultConfigured ? 'ok' : 'error',
+        status: fileVaultConfigured && probes.fileVault.status === 'ok' ? 'ok' : 'error',
         url: config.fileVault.url,
         tokenConfigured: config.fileVault.token.trim().length > 0,
       },

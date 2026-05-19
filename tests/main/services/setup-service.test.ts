@@ -3,11 +3,29 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import type { ProviderAdapter } from '@main/providers/types';
 import { createPostgresTestDb } from '../db/postgres-test-db';
+
+const originalFetch = globalThis.fetch;
+
+function mockHealthyLocalServicesFetch() {
+  globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+    const value = String(url);
+
+    if (value === 'http://127.0.0.1:17002/healthz') {
+      return new Response('healthz check passed', { status: 200 });
+    }
+
+    if (value === 'http://127.0.0.1:17003/health') {
+      return Response.json({ ok: true });
+    }
+
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+}
 
 function createProviderAdapters(models: Awaited<ReturnType<ProviderAdapter['listModels']>>) {
   const adapter: ProviderAdapter = {
@@ -43,6 +61,15 @@ async function createBackendFixture(providerAdapters?: ProviderAdapterRegistry) 
 }
 
 describe('setup service', () => {
+  beforeEach(() => {
+    mockHealthyLocalServicesFetch();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    globalThis.fetch = originalFetch;
+  });
+
   it('reports an unconfigured app with default local paths', async () => {
     const fixture = await createBackendFixture();
 
