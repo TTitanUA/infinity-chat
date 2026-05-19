@@ -18,6 +18,11 @@ export type FileIngestionRepositories = {
   readonly files: {
     readonly getFile: (id: string) => Promise<FileRow | null>;
     readonly updateFileStatus: (id: string, status: FileRow['status']) => Promise<FileRow>;
+    readonly updateFileIngestionState?: (input: {
+      readonly id: string;
+      readonly status: FileRow['status'];
+      readonly metadataPatch?: Readonly<Record<string, unknown>>;
+    }) => Promise<FileRow>;
     readonly replaceFileChunks: (input: {
       readonly fileId: string;
       readonly chunks: readonly ReplaceFileChunkInput[];
@@ -36,7 +41,7 @@ export type RunFileIngestionPipelineInput = {
   readonly embeddingRuntime: EmbeddingRuntime;
   readonly collectionName: string;
   readonly fileVault?: Pick<FileVaultClient, 'get'>;
-  readonly jobQueue?: Pick<PostgresJobQueue, 'complete' | 'fail'>;
+  readonly jobQueue?: Pick<PostgresJobQueue, 'complete' | 'fail' | 'updateProgress'>;
   readonly jobId?: string;
 };
 
@@ -58,7 +63,10 @@ function createMissingFieldError(field: string): Error {
   return new Error(`Cannot ingest file without ${field}.`);
 }
 
-function resolveFileContext(input: RunFileIngestionPipelineInput, file: FileRow | null): FileContext {
+function resolveFileContext(
+  input: RunFileIngestionPipelineInput,
+  file: FileRow | null,
+): FileContext {
   const projectId = input.projectId ?? file?.project_id;
   const sessionId = input.sessionId ?? file?.session_id ?? null;
   const originalName = input.originalName ?? file?.original_name;
@@ -80,7 +88,10 @@ function resolveFileContext(input: RunFileIngestionPipelineInput, file: FileRow 
   };
 }
 
-async function readText(input: RunFileIngestionPipelineInput, context: FileContext): Promise<string> {
+async function readText(
+  input: RunFileIngestionPipelineInput,
+  context: FileContext,
+): Promise<string> {
   if (input.text !== undefined) {
     return parseTextContent(input.text);
   }
@@ -163,9 +174,53 @@ function createChunkRow(
   };
 }
 
-async function markFileError(input: RunFileIngestionPipelineInput): Promise<void> {
+async function updateJobProgress(
+  input: RunFileIngestionPipelineInput,
+  progress: number,
+  userStatus: string,
+  phase: string,
+  detailsPatch: Readonly<Record<string, unknown>> = {},
+): Promise<void> {
+  if (input.jobQueue === undefined || input.jobId === undefined) {
+    return;
+  }
+
+  await input.jobQueue.updateProgress(input.jobId, {
+    progress,
+    userStatus,
+    detailsPatch: { phase, ...detailsPatch },
+  });
+}
+
+async function updateFileStatus(
+  input: RunFileIngestionPipelineInput,
+  status: FileRow['status'],
+  metadataPatch?: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  if (
+    metadataPatch !== undefined &&
+    input.repositories.files.updateFileIngestionState !== undefined
+  ) {
+    await input.repositories.files.updateFileIngestionState({
+      id: input.fileId,
+      status,
+      metadataPatch,
+    });
+
+    return;
+  }
+
+  await input.repositories.files.updateFileStatus(input.fileId, status);
+}
+
+async function markFileError(input: RunFileIngestionPipelineInput, error: unknown): Promise<void> {
   try {
-    await input.repositories.files.updateFileStatus(input.fileId, 'error');
+    await updateFileStatus(input, 'error', {
+      ingestion: {
+        errorMessage: serializeError(error).message,
+        failedAt: new Date().toISOString(),
+      },
+    });
   } catch {
     return undefined;
   }
@@ -215,17 +270,24 @@ export async function runFileIngestionPipeline(
   let replacedPostgresChunks = false;
 
   try {
-    await input.repositories.files.updateFileStatus(input.fileId, 'parsing');
+    await updateJobProgress(input, 0.2, 'Читаем файл', 'parsing');
+    await updateFileStatus(input, 'parsing');
     const text = await readText(input, context);
 
-    await input.repositories.files.updateFileStatus(input.fileId, 'chunking');
+    await updateFileStatus(input, 'chunking');
     const chunks = chunkText(text);
+    await updateJobProgress(input, 0.45, 'Разбиваем файл на фрагменты', 'chunking', {
+      chunkCount: chunks.length,
+    });
 
     if (chunks.length === 0) {
       throw new Error('Text file did not produce any chunks.');
     }
 
-    await input.repositories.files.updateFileStatus(input.fileId, 'embedding');
+    await updateFileStatus(input, 'embedding');
+    await updateJobProgress(input, 0.7, 'Строим локальные embeddings', 'embedding', {
+      chunkCount: chunks.length,
+    });
     const embeddings = await input.embeddingRuntime.embed(chunks.map((chunk) => chunk.content));
     assertEmbeddings(chunks.length, embeddings, input.embeddingRuntime.dimensions);
 
@@ -246,6 +308,9 @@ export async function runFileIngestionPipeline(
     const points = chunkPlans.map((plan) =>
       createPoint(context, plan.chunk, plan.vector, plan.vectorId),
     );
+    await updateJobProgress(input, 0.9, 'Записываем индекс', 'indexing', {
+      vectorCount: vectorIds.length,
+    });
 
     await input.semanticIndex.upsert(input.collectionName, points);
     rollbackVectorIds = vectorIds;
@@ -283,7 +348,7 @@ export async function runFileIngestionPipeline(
 
     const failureContext = createFailureContext(error, cleanupError);
 
-    await markFileError(input);
+    await markFileError(input, error);
     await failJob(input, failureContext);
     throw error;
   }

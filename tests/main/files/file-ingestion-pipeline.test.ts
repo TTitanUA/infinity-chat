@@ -174,6 +174,47 @@ describe('file ingestion pipeline', () => {
     ]);
   });
 
+  it('updates job progress through parsing, chunking and embedding phases', async () => {
+    const fixture = createFixture();
+    const jobQueue = {
+      updateProgress: vi.fn(),
+      complete: vi.fn(),
+      fail: vi.fn(),
+    };
+
+    await runFileIngestionPipeline({
+      fileId: 'fixture-file',
+      text: 'Progress updates are visible.',
+      embeddingRuntime: {
+        name: 'local-hash-v1',
+        version: '1',
+        dimensions: 2,
+        embed: async (texts) => texts.map(() => [0.2, 0.8]),
+      },
+      repositories: fixture.repositories,
+      semanticIndex: fixture.semanticIndex,
+      collectionName: 'knowledge_chunks',
+      jobQueue,
+      jobId: 'job-1',
+    });
+
+    expect(jobQueue.updateProgress).toHaveBeenCalledWith('job-1', {
+      progress: 0.2,
+      userStatus: 'Читаем файл',
+      detailsPatch: { phase: 'parsing' },
+    });
+    expect(jobQueue.updateProgress).toHaveBeenCalledWith('job-1', {
+      progress: 0.45,
+      userStatus: 'Разбиваем файл на фрагменты',
+      detailsPatch: expect.objectContaining({ phase: 'chunking' }),
+    });
+    expect(jobQueue.updateProgress).toHaveBeenCalledWith('job-1', {
+      progress: 0.7,
+      userStatus: 'Строим локальные embeddings',
+      detailsPatch: expect.objectContaining({ phase: 'embedding' }),
+    });
+  });
+
   it('rolls back Qdrant vectors when replacing Postgres chunks fails', async () => {
     const fixture = createFixture();
     fixture.repositories.files.replaceFileChunks.mockRejectedValueOnce(new Error('db down'));
@@ -248,6 +289,7 @@ describe('file ingestion pipeline', () => {
       throw new Error('cleanup down');
     });
     const jobQueue = {
+      updateProgress: vi.fn(),
       complete: vi.fn(),
       fail: vi.fn(),
     };

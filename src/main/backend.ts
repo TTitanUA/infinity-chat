@@ -58,6 +58,7 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
       localServicesConfig,
       ...(input.providerAdapters ? { providerAdapters: input.providerAdapters } : {}),
     });
+    services.fileIngestionRunner?.start();
 
     return {
       db,
@@ -67,6 +68,7 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
       repositories,
       services,
       dispose: async () => {
+        services.fileIngestionRunner?.stop();
         await db.destroy();
       },
     };

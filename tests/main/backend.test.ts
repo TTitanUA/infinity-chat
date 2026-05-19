@@ -32,4 +32,21 @@ describe('main backend', () => {
       await rm(userDataPath, { force: true, recursive: true });
     }
   });
+
+  it('starts and stops the file ingestion runner with backend lifecycle', async () => {
+    const userDataPath = join(tmpdir(), `infinity-chat-backend-${crypto.randomUUID()}`);
+    await mkdir(userDataPath, { recursive: true });
+    const postgres = await createPostgresTestDb();
+    const backend = await createMainBackend({ postgresPool: postgres.pool, userDataPath });
+    const runner = backend.services.fileIngestionRunner;
+
+    try {
+      expect(runner?.isRunning()).toBe(true);
+    } finally {
+      await backend.dispose();
+      expect(runner?.isRunning()).toBe(false);
+      await postgres.cleanup();
+      await rm(userDataPath, { force: true, recursive: true });
+    }
+  });
 });
