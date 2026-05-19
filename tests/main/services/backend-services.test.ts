@@ -446,6 +446,45 @@ describe('backend services', () => {
     }
   });
 
+  it('reports internal local service health without exposing secrets', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      await fixture.backend.services.setup.complete({
+        dataDirectoryConfirmed: true,
+        locale: 'ru',
+        providerMode: 'skip',
+      });
+
+      const token = await fixture.backend.repositories.appSettings.get<string>(
+        'localServices.fileVaultToken',
+      );
+      const snapshot = await fixture.backend.services.health.getInternalSnapshot();
+
+      expect(snapshot.localServices).toEqual({
+        postgres: {
+          status: 'ok',
+          host: '127.0.0.1',
+          port: 17001,
+          database: 'infinity_chat',
+        },
+        qdrant: {
+          status: 'ok',
+          url: 'http://127.0.0.1:17002',
+        },
+        fileVault: {
+          status: 'ok',
+          url: 'http://127.0.0.1:17003',
+          tokenConfigured: true,
+        },
+      });
+      expect(token).toMatch(/^[A-Za-z0-9_-]{43,}$/);
+      expect(JSON.stringify(snapshot.localServices)).not.toContain(token);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('keeps overall health ok when chat is ready without embeddings or vision', async () => {
     const fixture = await createBackendFixture();
 

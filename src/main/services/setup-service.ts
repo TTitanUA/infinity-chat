@@ -4,11 +4,14 @@ import type { Repositories } from '@main/db/repositories';
 import { createId, nowIso } from '@main/db/ids';
 import { encodeJson } from '@main/db/json';
 import type { InfinityDatabase } from '@main/db/schema';
+import { createFileVaultToken } from '@main/config/local-services';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { capabilityOverridesToJson } from '@main/providers/openai-compatible-settings';
 import type { ProviderModelDescriptor } from '@main/providers/types';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import { getProviderCapabilitySummary } from './provider-capabilities';
+
+const fileVaultTokenSettingKey = 'localServices.fileVaultToken';
 
 export type SetupService = {
   getStatus(): Promise<IpcResponse<'setup:getStatus'>>;
@@ -137,6 +140,9 @@ export function createSetupService(
     input: IpcRequest<'setup:complete'>,
   ): Promise<IpcResponse<'setup:complete'>> {
     const parsed = ipcContracts['setup:complete'].input.parse(input);
+    const existingFileVaultToken =
+      await repositories.appSettings.get<string>(fileVaultTokenSettingKey);
+    const fileVaultToken = existingFileVaultToken ?? createFileVaultToken();
     let syncedModels: readonly ProviderModelDescriptor[] = [];
 
     if (parsed.providerMode === 'openai-compatible') {
@@ -161,6 +167,7 @@ export function createSetupService(
       }
 
       await setAppSetting(trx, 'locale', parsed.locale, timestamp);
+      await setAppSetting(trx, fileVaultTokenSettingKey, fileVaultToken, timestamp);
       await setAppSetting(trx, 'configured', true, timestamp);
     });
 

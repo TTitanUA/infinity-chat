@@ -71,6 +71,32 @@ describe('setup service', () => {
       expect(status.providers.configured).toBe(false);
       expect(health.overall).toBe('warning');
       expect(health.providers.configured).toBe(false);
+      await expect(
+        fixture.backend.repositories.appSettings.get<string>('localServices.fileVaultToken'),
+      ).resolves.toMatch(/^[A-Za-z0-9_-]{43,}$/);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('preserves an existing local file-vault token when setup is completed again', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      await fixture.backend.repositories.appSettings.set(
+        'localServices.fileVaultToken',
+        'existing-token',
+      );
+
+      await fixture.backend.services.setup.complete({
+        dataDirectoryConfirmed: true,
+        locale: 'ru',
+        providerMode: 'skip',
+      });
+
+      await expect(
+        fixture.backend.repositories.appSettings.get<string>('localServices.fileVaultToken'),
+      ).resolves.toBe('existing-token');
     } finally {
       await fixture.cleanup();
     }
