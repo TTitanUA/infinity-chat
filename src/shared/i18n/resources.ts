@@ -36,8 +36,7 @@ export const resources = {
       routes: {
         setup: {
           title: 'Первичная настройка',
-          description:
-            'Короткий мастер подготовит локальные данные, язык и базовый режим провайдера.',
+          description: 'Короткий мастер подготовит язык и базовый режим провайдера.',
           primaryAction: 'Начать настройку',
           back: 'Назад',
           next: 'Продолжить',
@@ -49,7 +48,6 @@ export const resources = {
           steps: {
             welcome: 'Старт',
             locale: 'Язык',
-            data: 'Данные',
             provider: 'Провайдер',
             confirm: 'Готово',
           },
@@ -59,11 +57,6 @@ export const resources = {
           localeDescription:
             'В v1 поставляется русская локаль. Архитектура уже готова к новым локалям позже.',
           localeValue: 'Русский',
-          dataTitle: 'Локальная директория данных',
-          dataDescription:
-            'На этом этапе используется безопасная директория приложения. Выбор другой директории появится после bootstrap storage решения.',
-          confirmDataDirectory: 'Подтвердить директорию',
-          customDataLater: 'Другую директорию можно будет выбрать позже',
           providerTitle: 'Базовый провайдер',
           providerDescription:
             'Подключите OpenAI-compatible endpoint. Подойдут LM Studio, Ollama, llama.cpp, vLLM и другие локальные серверы с совместимым API.',

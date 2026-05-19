@@ -1,6 +1,6 @@
 import type { ChangeEvent, JSX } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Database, Languages, PlugZap, Rocket } from 'lucide-react';
+import { Check, Languages, PlugZap, Rocket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import { Button, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
@@ -10,7 +10,7 @@ type SetupScreenProps = {
   readonly onCompleted?: () => void;
 };
 
-type SetupStep = 'welcome' | 'locale' | 'data' | 'provider' | 'confirm';
+type SetupStep = 'welcome' | 'locale' | 'provider' | 'confirm';
 type ProviderMode = NonNullable<IpcRequest<'setup:complete'>['providerMode']>;
 type OpenAiCompatibleProviderInput = NonNullable<
   Extract<IpcRequest<'setup:complete'>, { providerMode: 'openai-compatible' }>['openAiCompatibleProvider']
@@ -27,11 +27,10 @@ type LoadState =
   | { readonly status: 'ready'; readonly setup: IpcResponse<'setup:getStatus'> }
   | { readonly status: 'error' };
 
-const steps: readonly SetupStep[] = ['welcome', 'locale', 'data', 'provider', 'confirm'];
+const steps: readonly SetupStep[] = ['welcome', 'locale', 'provider', 'confirm'];
 
 const stepIcons = {
   confirm: Check,
-  data: Database,
   locale: Languages,
   provider: PlugZap,
   welcome: Rocket,
@@ -58,7 +57,6 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
 
   const currentStepIndex = steps.indexOf(currentStep);
   const canGoBack = currentStepIndex > 0 && !isSubmitting && !isProbingProvider;
-  const setup = loadState.status === 'ready' ? loadState.setup : null;
   const normalizedProviderBaseUrl = normalizeProviderBaseUrl(providerBaseUrl);
   const chatCompletionsUrl =
     normalizedProviderBaseUrl.length > 0
@@ -323,11 +321,6 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
                   {t('routes.setup.next')}
                 </Button>
               ) : null}
-              {currentStep === 'data' ? (
-                <Button onClick={() => void goNext()} variant="primary">
-                  {t('routes.setup.confirmDataDirectory')}
-                </Button>
-              ) : null}
               {currentStep === 'confirm' ? (
                 <Button disabled={isSubmitting} onClick={() => void handleComplete()} variant="primary">
                   {t('routes.setup.finish')}
@@ -359,17 +352,6 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
             <Languages size={18} aria-hidden="true" />
             <strong>{t('routes.setup.localeValue')}</strong>
           </div>
-        </>
-      );
-    }
-
-    if (currentStep === 'data') {
-      return (
-        <>
-          <h2>{t('routes.setup.dataTitle')}</h2>
-          <p>{t('routes.setup.dataDescription')}</p>
-          <code className={styles.pathValue}>{setup?.dataDirectory}</code>
-          <span className={styles.note}>{t('routes.setup.customDataLater')}</span>
         </>
       );
     }

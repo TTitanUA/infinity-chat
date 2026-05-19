@@ -63,9 +63,6 @@ async function walkToProviderStep(): Promise<void> {
   expect(screen.getByText('Русский')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
-  expect(screen.getByText('F:\\mock-user-data\\data')).toBeInTheDocument();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Подтвердить директорию' }));
   expect(screen.getByLabelText('Название')).toHaveValue('Local OpenAI-compatible');
   expect(screen.getByRole('tab', { name: 'Локальный' })).toBeInTheDocument();
   expect(screen.queryByLabelText('Timeout')).not.toBeInTheDocument();
@@ -115,7 +112,9 @@ describe('SetupScreen', () => {
     render(<SetupScreen onCompleted={onCompleted} />);
 
     expect(await screen.findByRole('heading', { name: 'Первичная настройка' })).toBeInTheDocument();
+    expect(screen.queryByText('Данные')).not.toBeInTheDocument();
     await walkToProviderStep();
+    expect(screen.queryByText('F:\\mock-user-data\\data')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Настроить позже' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));

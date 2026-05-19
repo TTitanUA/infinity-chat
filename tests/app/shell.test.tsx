@@ -182,7 +182,6 @@ describe('TitleBar', () => {
     expect(await screen.findByLabelText('Требуется настройка провайдера')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Начать настройку' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить директорию' }));
     expect(
       screen.queryByRole('checkbox', {
         name: 'Я понимаю, что данные могут отправляться внешнему провайдеру',
@@ -209,7 +208,6 @@ describe('TitleBar', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Начать настройку' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить директорию' }));
     expect(screen.queryByText(/^Этот провайдер внешний:/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Внешний' }));
     expect(screen.getByText(/^Этот провайдер внешний:/)).toBeInTheDocument();
