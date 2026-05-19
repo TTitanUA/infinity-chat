@@ -27,13 +27,23 @@ export function createLocalEmbeddingRuntime() {
       }
 
       const magnitude = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1;
+      const normalizedVector =
+        magnitude === 1 && vector.every((value) => value === 0)
+          ? createFallbackVector(dimension)
+          : vector;
 
       return {
         runtime: 'local-hash-v1',
         version: 1,
         dimension,
-        vector: vector.map((value) => value / magnitude),
+        vector: normalizedVector.map((value) => value / magnitude),
       };
     },
   };
+}
+
+function createFallbackVector(dimension: number): number[] {
+  const vector = new Array<number>(dimension).fill(0);
+  vector[0] = 1;
+  return vector;
 }

@@ -51,7 +51,11 @@ export async function createLanceDbFileChunkStore(
   const schema = createFileChunksSchema(options.dimension);
   const table = tableNames.includes(FILE_CHUNKS_TABLE)
     ? await connection.openTable(FILE_CHUNKS_TABLE)
-    : await connection.createEmptyTable(FILE_CHUNKS_TABLE, schema, { mode: 'create', existOk: true });
+    : await connection.createEmptyTable(FILE_CHUNKS_TABLE, schema, {
+        mode: 'create',
+        existOk: true,
+      });
+  await validateTableDimension(table, options.dimension);
 
   return {
     async addFileChunks(rows) {
@@ -61,6 +65,10 @@ export async function createLanceDbFileChunkStore(
 
       for (const row of rows) {
         validateVectorDimension(row.vector, options.dimension);
+      }
+
+      for (const fileId of new Set(rows.map((row) => row.fileId))) {
+        await table.delete(`fileId = ${toSqlString(fileId)}`);
       }
 
       await table.add(lancedb.makeArrowTable(rows.map(toLanceDbRecord), { schema }));
@@ -98,7 +106,11 @@ function createFileChunksSchema(dimension: number): Schema {
     new Field('sha256', stringType, false),
     new Field('charStart', intType, false),
     new Field('charEnd', intType, false),
-    new Field('vector', new FixedSizeList(dimension, new Field('item', new Float32(), false)), false),
+    new Field(
+      'vector',
+      new FixedSizeList(dimension, new Field('item', new Float32(), false)),
+      false,
+    ),
     new Field('embeddingRuntime', stringType, false),
     new Field('embeddingVersion', intType, false),
   ]);
@@ -126,7 +138,11 @@ function createSearchFilter(input: FileChunkSearchInput): string {
   const filters = [`projectId = ${toSqlString(input.projectId)}`];
 
   if (input.sessionId !== undefined) {
-    filters.push(input.sessionId === null ? 'sessionId IS NULL' : `sessionId = ${toSqlString(input.sessionId)}`);
+    filters.push(
+      input.sessionId === null
+        ? 'sessionId IS NULL'
+        : `sessionId = ${toSqlString(input.sessionId)}`,
+    );
   }
 
   return filters.join(' AND ');
@@ -154,6 +170,32 @@ function validateVectorDimension(vector: readonly number[], dimension: number): 
   if (vector.length !== dimension) {
     throw new RangeError(`vector dimension must be ${dimension}`);
   }
+
+  if (!vector.every((value) => Number.isFinite(value))) {
+    throw new RangeError('vector must contain only finite numbers');
+  }
+}
+
+async function validateTableDimension(table: lancedb.Table, dimension: number): Promise<void> {
+  const schema = await table.schema();
+  const vectorField = schema.fields.find((field) => field.name === 'vector');
+
+  if (!isFixedSizeListType(vectorField?.type)) {
+    throw new RangeError('file_chunks vector column must be a fixed-size list');
+  }
+
+  if (vectorField.type.listSize !== dimension) {
+    throw new RangeError(`file_chunks vector dimension must be ${dimension}`);
+  }
+}
+
+function isFixedSizeListType(value: unknown): value is { readonly listSize: number } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'listSize' in value &&
+    typeof value.listSize === 'number'
+  );
 }
 
 function toSearchResult(value: unknown): FileChunkSearchResult {
@@ -229,7 +271,9 @@ function readVector(row: Record<string, unknown>, key: string): readonly number[
   throw new TypeError(`LanceDB row ${key} must be a number vector`);
 }
 
-function isVectorLike(value: unknown): value is { readonly length: number; get(index: number): unknown } {
+function isVectorLike(
+  value: unknown,
+): value is { readonly length: number; get(index: number): unknown } {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -240,7 +284,10 @@ function isVectorLike(value: unknown): value is { readonly length: number; get(i
   );
 }
 
-function readVectorLike(value: { readonly length: number; get(index: number): unknown }): readonly number[] {
+function readVectorLike(value: {
+  readonly length: number;
+  get(index: number): unknown;
+}): readonly number[] {
   const vector: number[] = [];
 
   for (let index = 0; index < value.length; index += 1) {

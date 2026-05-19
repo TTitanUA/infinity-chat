@@ -15,4 +15,26 @@ describe('local embedding runtime', () => {
     expect(first.vector).toEqual(second.vector);
     expect(magnitude).toBeCloseTo(1, 5);
   });
+
+  it('returns deterministic non-zero normalized vectors for blank input', async () => {
+    const runtime = createLocalEmbeddingRuntime();
+    const first = await runtime.embedText('');
+    const second = await runtime.embedText('   \n\t');
+    const magnitude = Math.sqrt(first.vector.reduce((sum, value) => sum + value * value, 0));
+
+    expect(first.vector).toEqual(second.vector);
+    expect(first.vector.some((value) => value !== 0)).toBe(true);
+    expect(magnitude).toBeCloseTo(1, 5);
+  });
+
+  it('returns deterministic non-zero normalized vectors for punctuation-only input', async () => {
+    const runtime = createLocalEmbeddingRuntime();
+    const first = await runtime.embedText('!!! ... —');
+    const second = await runtime.embedText('!!! ... —');
+    const magnitude = Math.sqrt(first.vector.reduce((sum, value) => sum + value * value, 0));
+
+    expect(first.vector).toEqual(second.vector);
+    expect(first.vector.some((value) => value !== 0)).toBe(true);
+    expect(magnitude).toBeCloseTo(1, 5);
+  });
 });
