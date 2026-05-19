@@ -1,7 +1,8 @@
 // @vitest-environment node
 
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import type { QdrantClient } from '@qdrant/js-client-rest';
+import { describe, expect, it, vi } from 'vitest';
 import { createQdrantClient } from '@main/rag/qdrant-client';
 import { createQdrantSemanticIndex } from '@main/rag/semantic-index';
 
@@ -9,6 +10,20 @@ const qdrantUrl = process.env.INFINITY_QDRANT_URL ?? 'http://127.0.0.1:17002';
 
 describe('Qdrant semantic index', () => {
   const client = createQdrantClient({ url: qdrantUrl });
+
+  it('treats empty upsert and delete requests as no-ops', async () => {
+    const fakeClient = {
+      upsert: vi.fn(),
+      delete: vi.fn(),
+    } as unknown as QdrantClient;
+    const index = createQdrantSemanticIndex(fakeClient);
+
+    await expect(index.upsert('unused_collection', [])).resolves.toBeUndefined();
+    await expect(index.deleteByIds('unused_collection', [])).resolves.toBeUndefined();
+
+    expect(fakeClient.upsert).not.toHaveBeenCalled();
+    expect(fakeClient.delete).not.toHaveBeenCalled();
+  });
 
   it('upserts, searches with scalar filters, and deletes points', async () => {
     const collection = `semantic_index_test_${randomUUID().replaceAll('-', '_')}`;
