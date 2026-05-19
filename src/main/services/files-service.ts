@@ -71,6 +71,8 @@ export function createFilesService(
     },
 
     async selectAndRegister(input) {
+      await validateProjectAndSession(repositories, input);
+
       const selectedPaths = await pickFiles();
 
       if (selectedPaths.length === 0) {
@@ -220,4 +222,29 @@ function classifySupportedSelection(filePath: string): SupportedFileType {
   }
 
   return fileType;
+}
+
+async function validateProjectAndSession(
+  repositories: Repositories,
+  input: SelectAndRegisterFilesInput,
+): Promise<void> {
+  const project = await repositories.projects.getProject(input.projectId);
+
+  if (project === null) {
+    throw new RangeError('Проект не найден.');
+  }
+
+  if (input.sessionId === undefined || input.sessionId === null) {
+    return;
+  }
+
+  const session = await repositories.sessions.getSession(input.sessionId);
+
+  if (session === null) {
+    throw new RangeError('Сессия не найдена.');
+  }
+
+  if (session.project_id !== input.projectId) {
+    throw new RangeError('Сессия не принадлежит выбранному проекту.');
+  }
 }

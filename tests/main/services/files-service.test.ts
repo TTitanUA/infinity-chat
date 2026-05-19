@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -81,6 +81,77 @@ describe('files service', () => {
         job: null,
         warning: 'Vision недоступен для выбранной модели.',
       });
+    } finally {
+      await closeSqliteConnection(connection);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects an unknown project before copying selected files', async () => {
+    const root = join(tmpdir(), `infinity-files-invalid-project-${crypto.randomUUID()}`);
+    const sourceDir = join(root, 'selected');
+    const userDataPath = join(root, 'user-data');
+    await mkdir(sourceDir, { recursive: true });
+    const sourcePath = join(sourceDir, 'notes.md');
+    await writeFile(sourcePath, '# Notes\n\nLocal RAG.', 'utf8');
+    const paths = await ensureDatabasePaths(userDataPath);
+    const connection = openSqliteConnection(paths.dbPath);
+    runSqlMigrations(connection.native, sqlMigrations);
+    const repos = createRepositories(connection.db);
+    const service = createFilesService(repos, paths, {
+      enqueueIngestion: vi.fn(async () => undefined),
+      pickFiles: async () => [sourcePath],
+    });
+
+    try {
+      await expect(service.selectAndRegister({ projectId: 'missing-project' })).rejects.toThrow(
+        new RangeError('Проект не найден.'),
+      );
+      await expect(readdir(join(paths.filesDir, 'missing-project'))).rejects.toThrow();
+    } finally {
+      await closeSqliteConnection(connection);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a session from another project before copying selected files', async () => {
+    const root = join(tmpdir(), `infinity-files-wrong-session-${crypto.randomUUID()}`);
+    const sourceDir = join(root, 'selected');
+    const userDataPath = join(root, 'user-data');
+    await mkdir(sourceDir, { recursive: true });
+    const sourcePath = join(sourceDir, 'notes.md');
+    await writeFile(sourcePath, '# Notes\n\nLocal RAG.', 'utf8');
+    const paths = await ensureDatabasePaths(userDataPath);
+    const connection = openSqliteConnection(paths.dbPath);
+    runSqlMigrations(connection.native, sqlMigrations);
+    const repos = createRepositories(connection.db);
+    const project = await repos.projects.createProject({
+      title: 'Files',
+      type: 'chat',
+      tags: [],
+    });
+    const otherProject = await repos.projects.createProject({
+      title: 'Other',
+      type: 'chat',
+      tags: [],
+    });
+    const otherSession = await repos.sessions.createSession({
+      projectId: otherProject.id,
+      title: 'Other session',
+    });
+    const service = createFilesService(repos, paths, {
+      enqueueIngestion: vi.fn(async () => undefined),
+      pickFiles: async () => [sourcePath],
+    });
+
+    try {
+      await expect(
+        service.selectAndRegister({
+          projectId: project.id,
+          sessionId: otherSession.id,
+        }),
+      ).rejects.toThrow(new RangeError('Сессия не принадлежит выбранному проекту.'));
+      await expect(readdir(join(paths.filesDir, project.id))).rejects.toThrow();
     } finally {
       await closeSqliteConnection(connection);
       await rm(root, { recursive: true, force: true });

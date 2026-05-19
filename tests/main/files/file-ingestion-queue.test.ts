@@ -116,12 +116,35 @@ describe('file ingestion queue', () => {
       sha256: 'hash',
       filePath: 'unused-by-fake-worker.md',
     });
-    await queue.drainForTests();
+    await expect(queue.drainForTests()).rejects.toThrow('Vector store unavailable');
 
     expect(statusUpdates).toContain('error');
     expect(jobUpdates).toContain('failed');
     expect(ingestionErrors).toContain('Vector store unavailable');
     expect(jobErrors).toContainEqual({ message: 'Vector store unavailable' });
+  });
+
+  it('surfaces queued ingestion failures from drainForTests', async () => {
+    const repositories = createQueueRepositories();
+    const queue = createFileIngestionQueue(repositories, createPaths(), {
+      createVectorStore: async () => {
+        throw new Error('Vector store unavailable');
+      },
+      createWorker: () => createFakeWorker([], createTaskResult()),
+      resolveWorkerUrl: () => new URL('file:///file-ingestion-worker.js'),
+    });
+
+    await queue.enqueue({
+      fileId: 'file-1',
+      jobId: 'job-1',
+      projectId: 'project-1',
+      sessionId: null,
+      originalName: 'notes.md',
+      sha256: 'hash',
+      filePath: 'unused-by-fake-worker.md',
+    });
+
+    await expect(queue.drainForTests()).rejects.toThrow('Vector store unavailable');
   });
 
   it('keeps existing chunks when LanceDB write fails', async () => {
@@ -164,6 +187,47 @@ describe('file ingestion queue', () => {
     expect(jobUpdates).toContain('failed');
     expect(existingChunks).toEqual(['existing chunk']);
   });
+
+  it('removes newly written vectors when SQLite chunk replacement fails', async () => {
+    const statusUpdates: string[] = [];
+    const jobUpdates: string[] = [];
+    const deletedFileIds: string[] = [];
+    const repositories = createQueueRepositories({
+      onFileIngestionState: (status) => {
+        statusUpdates.push(status);
+      },
+      onJobUpdate: (status) => {
+        jobUpdates.push(status);
+      },
+      onReplaceChunks: () => {
+        throw new Error('SQLite replace failed');
+      },
+    });
+
+    await expect(
+      runFileIngestionPipeline({
+        fileId: 'file-1',
+        jobId: 'job-1',
+        projectId: 'project-1',
+        sessionId: null,
+        originalName: 'notes.md',
+        sha256: 'hash',
+        filePath: 'unused-by-fake-worker.md',
+        repositories,
+        vectorStore: {
+          deleteFileChunks: async (fileId) => {
+            deletedFileIds.push(fileId);
+          },
+          addFileChunks: async () => undefined,
+        },
+        runTask: async () => createTaskResult('new chunk before sqlite failure'),
+      }),
+    ).rejects.toThrow('SQLite replace failed');
+
+    expect(deletedFileIds).toEqual(['file-1']);
+    expect(statusUpdates).toContain('error');
+    expect(jobUpdates).toContain('failed');
+  });
 });
 
 type FakeWorkerListener = (payload: unknown) => void;
@@ -203,7 +267,7 @@ type QueueRepositoryOptions = {
     chunks: readonly {
       readonly content: string;
     }[],
-  ) => void;
+  ) => void | never;
 };
 
 function createQueueRepositories(options: QueueRepositoryOptions = {}): Repositories {

@@ -26,17 +26,18 @@ describe('file ingestion worker runner', () => {
     ).toEqual(pathToFileURL(workerPath));
   });
 
-  it('falls back to the source worker only outside production', () => {
+  it('does not fall back to the TypeScript source worker outside production', () => {
     const cwd = resolve('.');
     const sourceWorkerPath = join(cwd, 'src/workers/file-ingestion-worker.ts');
-    const workerUrl = resolveFileIngestionWorkerUrl({
-      cwd,
-      env: { NODE_ENV: 'development' },
-      fileExists: (filePath) => filePath === sourceWorkerPath,
-      moduleUrl: pathToFileURL(resolve('out/main/index.js')).href,
-    });
 
-    expect(workerUrl).toEqual(pathToFileURL(sourceWorkerPath));
+    expect(() =>
+      resolveFileIngestionWorkerUrl({
+        cwd,
+        env: { NODE_ENV: 'development' },
+        fileExists: (filePath) => filePath === sourceWorkerPath,
+        moduleUrl: pathToFileURL(resolve('out/main/index.js')).href,
+      }),
+    ).toThrow('Unable to resolve file ingestion worker');
   });
 
   it('fails clearly instead of falling back to in-process work in production', () => {

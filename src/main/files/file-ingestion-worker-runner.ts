@@ -130,14 +130,8 @@ export function resolveFileIngestionWorkerUrl(
     return pathToFileURL(compiledWorkerPath);
   }
 
-  const sourceWorkerPath = resolve(cwd, 'src/workers/file-ingestion-worker.ts');
-
-  if (env.NODE_ENV !== 'production' && fileExists(sourceWorkerPath)) {
-    return pathToFileURL(sourceWorkerPath);
-  }
-
   throw new Error(
-    `Unable to resolve file ingestion worker. Set ${workerPathEnvName} or include the compiled worker in out/main/workers/file-ingestion-worker.js.`,
+    `Unable to resolve file ingestion worker. Run the app build first, set ${workerPathEnvName}, or include the compiled worker in out/main/workers/file-ingestion-worker.js.`,
   );
 }
 

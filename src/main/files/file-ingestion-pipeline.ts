@@ -23,6 +23,11 @@ export async function runFileIngestionPipeline(
   input: RunFileIngestionPipelineInput,
 ): Promise<void> {
   const runTask = input.runTask ?? createFileIngestionWorkerTaskRunner();
+  let vectorStoreForCleanup: Pick<
+    LanceDbFileChunkStore,
+    'addFileChunks' | 'deleteFileChunks'
+  > | null = null;
+  let vectorsWritten = false;
   const taskInput: RunFileIngestionTaskInput = {
     fileId: input.fileId,
     projectId: input.projectId,
@@ -43,6 +48,7 @@ export async function runFileIngestionPipeline(
     const result: FileIngestionTaskResult = await runTask(taskInput);
     const vectorStore =
       input.vectorStore ?? (input.getVectorStore !== undefined ? await input.getVectorStore() : null);
+    vectorStoreForCleanup = vectorStore;
 
     if (vectorStore === null) {
       throw new Error('File ingestion vector store is not configured.');
@@ -61,6 +67,7 @@ export async function runFileIngestionPipeline(
 
     if (result.vectorRows.length > 0) {
       await vectorStore.addFileChunks(result.vectorRows);
+      vectorsWritten = true;
     } else {
       await vectorStore.deleteFileChunks(input.fileId);
     }
@@ -99,6 +106,14 @@ export async function runFileIngestionPipeline(
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Не удалось обработать файл.';
+
+    if (vectorsWritten && vectorStoreForCleanup !== null) {
+      try {
+        await vectorStoreForCleanup.deleteFileChunks(input.fileId);
+      } catch {
+        // Preserve the original ingestion failure while still updating user-visible state below.
+      }
+    }
 
     await input.repositories.files.updateFileIngestionState(input.fileId, {
       status: 'error',

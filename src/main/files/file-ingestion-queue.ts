@@ -35,6 +35,7 @@ export function createFileIngestionQueue(
   dependencies: CreateFileIngestionQueueDependencies = {},
 ): FileIngestionQueue {
   let tail: Promise<void> = Promise.resolve();
+  let drainTasks: Promise<void>[] = [];
   let vectorStorePromise: Promise<LanceDbFileChunkStore> | null = null;
   let taskRunner: FileIngestionTaskRunner | null = null;
   const runPipeline = dependencies.runPipeline ?? runFileIngestionPipeline;
@@ -65,20 +66,27 @@ export function createFileIngestionQueue(
 
   return {
     async enqueue(input) {
-      tail = tail
-        .then(async () => {
-          await runPipeline({
-            ...input,
-            repositories,
-            getVectorStore,
-            runTask: getTaskRunner(),
-          });
-        })
-        .catch(() => undefined);
+      const task = tail.then(async () => {
+        await runPipeline({
+          ...input,
+          repositories,
+          getVectorStore,
+          runTask: getTaskRunner(),
+        });
+      });
+      drainTasks.push(task);
+      tail = task.catch(() => undefined);
     },
 
-    drainForTests() {
-      return tail;
+    async drainForTests() {
+      const tasks = drainTasks;
+      drainTasks = [];
+      const results = await Promise.allSettled(tasks);
+      const rejected = results.find((result) => result.status === 'rejected');
+
+      if (rejected !== undefined && rejected.status === 'rejected') {
+        throw rejected.reason;
+      }
     },
   };
 }
