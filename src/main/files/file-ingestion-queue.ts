@@ -5,6 +5,11 @@ import {
   runFileIngestionPipeline,
   type RunFileIngestionPipelineInput,
 } from './file-ingestion-pipeline';
+import {
+  createFileIngestionWorkerTaskRunner,
+  type FileIngestionTaskRunner,
+  type FileIngestionWorkerFactory,
+} from './file-ingestion-worker-runner';
 
 export type QueueFileIngestionInput = Omit<
   RunFileIngestionPipelineInput,
@@ -18,6 +23,9 @@ export type FileIngestionQueue = {
 
 export type CreateFileIngestionQueueDependencies = {
   readonly createVectorStore?: () => Promise<LanceDbFileChunkStore>;
+  readonly createTaskRunner?: () => FileIngestionTaskRunner;
+  readonly createWorker?: FileIngestionWorkerFactory;
+  readonly resolveWorkerUrl?: () => URL;
   readonly runPipeline?: (input: RunFileIngestionPipelineInput) => Promise<void>;
 };
 
@@ -28,6 +36,7 @@ export function createFileIngestionQueue(
 ): FileIngestionQueue {
   let tail: Promise<void> = Promise.resolve();
   let vectorStorePromise: Promise<LanceDbFileChunkStore> | null = null;
+  let taskRunner: FileIngestionTaskRunner | null = null;
   const runPipeline = dependencies.runPipeline ?? runFileIngestionPipeline;
 
   function getVectorStore(): Promise<LanceDbFileChunkStore> {
@@ -41,6 +50,19 @@ export function createFileIngestionQueue(
     return vectorStorePromise;
   }
 
+  function getTaskRunner(): FileIngestionTaskRunner {
+    taskRunner ??=
+      dependencies.createTaskRunner?.() ??
+      createFileIngestionWorkerTaskRunner({
+        ...(dependencies.createWorker !== undefined ? { createWorker: dependencies.createWorker } : {}),
+        ...(dependencies.resolveWorkerUrl !== undefined
+          ? { resolveWorkerUrl: dependencies.resolveWorkerUrl }
+          : {}),
+      });
+
+    return taskRunner;
+  }
+
   return {
     async enqueue(input) {
       tail = tail
@@ -49,6 +71,7 @@ export function createFileIngestionQueue(
             ...input,
             repositories,
             vectorStore: await getVectorStore(),
+            runTask: getTaskRunner(),
           });
         })
         .catch(() => undefined);

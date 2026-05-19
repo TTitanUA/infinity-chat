@@ -1,18 +1,25 @@
 import type { Repositories } from '@main/db/repositories';
 import type { LanceDbFileChunkStore } from '@main/rag/lancedb-store';
-import { runFileIngestionTask, type RunFileIngestionTaskInput } from '@workers/file-ingestion-task';
+import {
+  createFileIngestionWorkerTaskRunner,
+  type FileIngestionTaskRunner,
+} from './file-ingestion-worker-runner';
+import type {
+  FileIngestionTaskResult,
+  RunFileIngestionTaskInput,
+} from '../../workers/file-ingestion-task';
 
 export type RunFileIngestionPipelineInput = RunFileIngestionTaskInput & {
   readonly jobId: string;
   readonly repositories: Repositories;
   readonly vectorStore: Pick<LanceDbFileChunkStore, 'addFileChunks' | 'deleteFileChunks'>;
-  readonly runTask?: (input: RunFileIngestionTaskInput) => Promise<Awaited<ReturnType<typeof runFileIngestionTask>>>;
+  readonly runTask?: FileIngestionTaskRunner;
 };
 
 export async function runFileIngestionPipeline(
   input: RunFileIngestionPipelineInput,
 ): Promise<void> {
-  const runTask = input.runTask ?? runFileIngestionTask;
+  const runTask = input.runTask ?? createFileIngestionWorkerTaskRunner();
 
   try {
     await input.repositories.jobs.updateJob(input.jobId, {
@@ -22,7 +29,7 @@ export async function runFileIngestionPipeline(
     });
     await input.repositories.files.updateFileStatus(input.fileId, 'parsing');
 
-    const result = await runTask(input);
+    const result: FileIngestionTaskResult = await runTask(input);
 
     await input.repositories.files.updateFileStatus(input.fileId, 'chunking');
     await input.repositories.jobs.updateJob(input.jobId, {

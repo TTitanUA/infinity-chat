@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { parseTextFile } from '@main/files/file-parser';
-import { chunkTextForRag, type RagTextChunk } from '@main/files/text-chunker';
-import { createLocalEmbeddingRuntime } from '@main/rag/local-embedding-runtime';
-import type { FileChunkVectorRow } from '@main/rag/lancedb-store';
+import { parseTextFile } from '../main/files/file-parser';
+import { chunkTextForRag, type RagTextChunk } from '../main/files/text-chunker';
+import { createLocalEmbeddingRuntime } from '../main/rag/local-embedding-runtime';
+import type { FileChunkVectorRow } from '../main/rag/lancedb-store';
 
 export type RunFileIngestionTaskInput = {
   readonly fileId: string;
