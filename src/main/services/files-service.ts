@@ -5,6 +5,7 @@ import type { Repositories } from '@main/db/repositories';
 import type { FileRow } from '@main/db/schema';
 import { detectSupportedFileKind, inferMimeType } from '@main/files/file-types';
 import type { FileVaultClient } from '@main/files/file-vault-client';
+import { resolveVisionAttachmentMetadata } from '@main/files/vision-attachment';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { mapFile } from './mappers';
@@ -17,6 +18,12 @@ export type RegisterLocalFileInput = {
   readonly metadata?: unknown;
 };
 
+export type RegisterLocalFilesInput = {
+  readonly projectId: string;
+  readonly sessionId?: string | null;
+  readonly localPaths: readonly string[];
+};
+
 export type FilesService = {
   listProjectFiles(
     input: IpcRequest<'files:listProjectFiles'>,
@@ -24,6 +31,9 @@ export type FilesService = {
   registerLocalFile(
     input: RegisterLocalFileInput,
   ): Promise<IpcResponse<'files:listProjectFiles'>[number]>;
+  registerLocalFiles(
+    input: RegisterLocalFilesInput,
+  ): Promise<IpcResponse<'files:selectAndRegister'>>;
 };
 
 export type FilesServiceDependencies = {
@@ -33,6 +43,14 @@ export type FilesServiceDependencies = {
 
 function createStorageKey(localPath: string): string {
   return `file-${randomUUID()}${extname(localPath).toLowerCase()}`;
+}
+
+function getObjectMetadata(value: unknown): Record<string, unknown> {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    return { ...value };
+  }
+
+  return {};
 }
 
 export function createFilesService(
@@ -59,6 +77,23 @@ export function createFilesService(
         throw new RangeError('Unsupported file type.');
       }
 
+      const metadata = getObjectMetadata(input.metadata);
+
+      if (fileKind === 'image-attachment') {
+        const project = await repositories.projects.getProject(input.projectId);
+
+        if (project === null) {
+          throw new Error('Project not found for file registration.');
+        }
+
+        const models =
+          project.provider_id === null
+            ? []
+            : await repositories.providers.listModels(project.provider_id);
+
+        metadata.vision = resolveVisionAttachmentMetadata({ project, models });
+      }
+
       const bytes = await readFile(input.localPath);
       const storageKey = createStorageKey(input.localPath);
       const stored = await dependencies.fileVault.put(storageKey, new Blob([bytes]));
@@ -75,7 +110,7 @@ export function createFilesService(
           kind: fileKind,
           sha256: stored.sha256,
           sizeBytes: stored.sizeBytes,
-          metadata: input.metadata ?? {},
+          metadata,
         });
 
         if (fileKind === 'rag-text') {
@@ -114,6 +149,43 @@ export function createFilesService(
       }
 
       return mapFile(registeredFile);
+    },
+
+    async registerLocalFiles(input) {
+      if (dependencies.fileVault === undefined || dependencies.jobQueue === undefined) {
+        throw new Error('File storage service is not configured.');
+      }
+
+      const files: IpcResponse<'files:selectAndRegister'>['files'] = [];
+      const rejected: IpcResponse<'files:selectAndRegister'>['rejected'] = [];
+
+      for (const localPath of input.localPaths) {
+        try {
+          files.push(
+            await this.registerLocalFile({
+              projectId: input.projectId,
+              sessionId: input.sessionId ?? null,
+              localPath,
+            }),
+          );
+        } catch (error) {
+          if (error instanceof RangeError) {
+            rejected.push({
+              originalName: basename(localPath),
+              message: 'Этот тип файла пока не поддерживается.',
+            });
+            continue;
+          }
+
+          throw error;
+        }
+      }
+
+      return {
+        cancelled: false,
+        files,
+        rejected,
+      };
     },
   };
 }

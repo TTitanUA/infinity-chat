@@ -1,4 +1,4 @@
-import type { Kysely, Updateable } from 'kysely';
+import { sql, type Kysely, type Updateable } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
 import type { FileChunkRow, FileRow, FilesTable, InfinityDatabase } from '../schema';
@@ -14,6 +14,12 @@ export type RegisterFileInput = {
   readonly sha256: string;
   readonly sizeBytes: number;
   readonly metadata?: unknown;
+};
+
+export type UpdateFileIngestionStateInput = {
+  readonly id: string;
+  readonly status: FileRow['status'];
+  readonly metadataPatch?: Readonly<Record<string, unknown>>;
 };
 
 export type ReplaceFileChunkInput = {
@@ -35,6 +41,7 @@ export type FilesRepository = {
   registerFile(input: RegisterFileInput): Promise<FileRow>;
   getFile(id: string): Promise<FileRow | null>;
   updateFileStatus(id: string, status: FileRow['status']): Promise<FileRow>;
+  updateFileIngestionState(input: UpdateFileIngestionStateInput): Promise<FileRow>;
   replaceFileChunks(input: {
     readonly fileId: string;
     readonly chunks: readonly ReplaceFileChunkInput[];
@@ -43,6 +50,26 @@ export type FilesRepository = {
 };
 
 export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesRepository {
+  async function updateFileIngestionState(input: UpdateFileIngestionStateInput): Promise<FileRow> {
+    const update: Updateable<FilesTable> = {
+      status: input.status,
+      updated_at: nowIso(),
+    };
+
+    let updateQuery = db
+      .updateTable('files')
+      .set(update)
+      .where('id', '=', input.id);
+
+    if (input.metadataPatch !== undefined) {
+      updateQuery = updateQuery.set({
+        metadata_json: sql`metadata_json || ${jsonb(input.metadataPatch)}`,
+      });
+    }
+
+    return updateQuery.returningAll().executeTakeFirstOrThrow();
+  }
+
   return {
     async registerFile(input) {
       const timestamp = nowIso();
@@ -76,18 +103,10 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
     },
 
     updateFileStatus(id, status) {
-      const update: Updateable<FilesTable> = {
-        status,
-        updated_at: nowIso(),
-      };
-
-      return db
-        .updateTable('files')
-        .set(update)
-        .where('id', '=', id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
+      return updateFileIngestionState({ id, status });
     },
+
+    updateFileIngestionState,
 
     async replaceFileChunks(input) {
       const timestamp = nowIso();

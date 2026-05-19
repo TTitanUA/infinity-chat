@@ -108,10 +108,10 @@ describe('FilesService', () => {
       expect(row?.kind).toBe('rag-text');
       expect(dto).not.toHaveProperty('filePath');
       expect(dto).not.toHaveProperty('storageKey');
-      expect(dto).not.toHaveProperty('kind');
       expect(dto).toEqual(
         expect.objectContaining({
           id: row?.id,
+          kind: 'rag-text',
           originalName: 'notes.md',
           mimeType: 'text/markdown',
           sha256: 'a'.repeat(64),
@@ -194,7 +194,65 @@ describe('FilesService', () => {
 
       expect(fixture.fileVault.puts).toHaveLength(1);
       expect(fixture.fileVault.puts[0]?.bytes).toEqual(pngBytes);
+      expect(dto.kind).toBe('image-attachment');
       expect(dto).not.toHaveProperty('filePath');
+      expect(await fixture.jobQueue.listActive()).toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('registers multiple selected files and returns safe partial results', async () => {
+    const fixture = await createFilesFixture();
+
+    try {
+      const notesPath = join(fixture.tempDir, 'notes.md');
+      const unsupportedPath = join(fixture.tempDir, 'archive.zip');
+      await writeFile(notesPath, '# Notes', 'utf8');
+      await writeFile(unsupportedPath, Buffer.from('zip-ish'));
+
+      const result = await fixture.service.registerLocalFiles({
+        projectId: fixture.project.id,
+        sessionId: fixture.session.id,
+        localPaths: [notesPath, unsupportedPath],
+      });
+
+      expect(result.cancelled).toBe(false);
+      expect(result.files).toEqual([
+        expect.objectContaining({
+          originalName: 'notes.md',
+          kind: 'rag-text',
+        }),
+      ]);
+      expect(result.rejected).toEqual([
+        {
+          originalName: 'archive.zip',
+          message: 'Этот тип файла пока не поддерживается.',
+        },
+      ]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('registers image attachments with vision availability metadata', async () => {
+    const fixture = await createFilesFixture();
+
+    try {
+      const imagePath = join(fixture.tempDir, 'image.png');
+      await writeFile(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+      const dto = await fixture.service.registerLocalFile({
+        projectId: fixture.project.id,
+        sessionId: fixture.session.id,
+        localPath: imagePath,
+        mimeType: 'image/png',
+      });
+
+      expect(dto.kind).toBe('image-attachment');
+      expect(dto.metadata).toEqual({
+        vision: { available: false, reason: 'chat-model-missing' },
+      });
       expect(await fixture.jobQueue.listActive()).toEqual([]);
     } finally {
       await fixture.cleanup();
