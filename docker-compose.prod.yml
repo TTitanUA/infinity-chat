@@ -1,0 +1,60 @@
+name: infinity-chat-prod
+
+services:
+  postgres:
+    image: ${INFINITY_POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${INFINITY_POSTGRES_DB:-infinity_chat}
+      POSTGRES_USER: ${INFINITY_POSTGRES_USER:-infinity}
+      POSTGRES_PASSWORD: ${INFINITY_POSTGRES_PASSWORD:?Set INFINITY_POSTGRES_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "127.0.0.1:17001:5432"
+    volumes:
+      - infinity_postgres_prod:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  qdrant:
+    image: ${INFINITY_QDRANT_IMAGE:-qdrant/qdrant:latest}
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${INFINITY_QDRANT_API_KEY:?Set INFINITY_QDRANT_API_KEY}
+    ports:
+      - "127.0.0.1:17002:6333"
+    volumes:
+      - infinity_qdrant_prod:/qdrant/storage
+
+  file-vault:
+    build:
+      context: ./docker/file-vault
+    restart: unless-stopped
+    environment:
+      FILE_VAULT_HOST: 0.0.0.0
+      FILE_VAULT_PORT: 8080
+      FILE_VAULT_DATA_DIR: /data
+      FILE_VAULT_TOKEN: ${INFINITY_FILE_VAULT_TOKEN:?Set INFINITY_FILE_VAULT_TOKEN}
+    ports:
+      - "127.0.0.1:17003:8080"
+    volumes:
+      - infinity_file_vault_prod:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  infinity_postgres_prod:
+  infinity_qdrant_prod:
+  infinity_file_vault_prod:

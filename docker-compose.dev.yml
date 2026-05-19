@@ -1,0 +1,75 @@
+name: infinity-chat-dev
+
+services:
+  postgres:
+    image: ${INFINITY_POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${INFINITY_POSTGRES_DB:-infinity_chat}
+      POSTGRES_USER: ${INFINITY_POSTGRES_USER:-infinity}
+      POSTGRES_PASSWORD: ${INFINITY_POSTGRES_PASSWORD:-infinity_dev}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "127.0.0.1:17001:5432"
+    volumes:
+      - infinity_postgres_dev:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  qdrant:
+    image: ${INFINITY_QDRANT_IMAGE:-qdrant/qdrant:latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:17002:6333"
+    volumes:
+      - infinity_qdrant_dev:/qdrant/storage
+
+  file-vault:
+    build:
+      context: ./docker/file-vault
+    restart: unless-stopped
+    environment:
+      FILE_VAULT_HOST: 0.0.0.0
+      FILE_VAULT_PORT: 8080
+      FILE_VAULT_DATA_DIR: /data
+      FILE_VAULT_TOKEN: ${INFINITY_FILE_VAULT_TOKEN:-infinity-dev-file-vault-token}
+    ports:
+      - "127.0.0.1:17003:8080"
+    volumes:
+      - infinity_file_vault_dev:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  pgadmin:
+    image: ${INFINITY_PGADMIN_IMAGE:-dpage/pgadmin4:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: dev@infinity.local
+      PGADMIN_DEFAULT_PASSWORD: infinity_dev
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "127.0.0.1:17004:80"
+    volumes:
+      - infinity_pgadmin_dev:/var/lib/pgadmin
+
+volumes:
+  infinity_postgres_dev:
+  infinity_qdrant_dev:
+  infinity_file_vault_dev:
+  infinity_pgadmin_dev:
