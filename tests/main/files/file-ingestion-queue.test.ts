@@ -67,10 +67,14 @@ describe('file ingestion queue', () => {
     await queue.drainForTests();
 
     expect(messages).toEqual([
-      expect.objectContaining({
+      {
         fileId: 'file-1',
         projectId: 'project-1',
-      }),
+        sessionId: null,
+        originalName: 'notes.md',
+        sha256: 'hash',
+        filePath: 'unused-by-fake-worker.md',
+      },
     ]);
     expect(addedVectors).toEqual([expect.objectContaining({ id: 'vector-1' })]);
   });

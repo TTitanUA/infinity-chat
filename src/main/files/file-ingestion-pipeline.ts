@@ -20,6 +20,14 @@ export async function runFileIngestionPipeline(
   input: RunFileIngestionPipelineInput,
 ): Promise<void> {
   const runTask = input.runTask ?? createFileIngestionWorkerTaskRunner();
+  const taskInput: RunFileIngestionTaskInput = {
+    fileId: input.fileId,
+    projectId: input.projectId,
+    sessionId: input.sessionId ?? null,
+    originalName: input.originalName,
+    sha256: input.sha256,
+    filePath: input.filePath,
+  };
 
   try {
     await input.repositories.jobs.updateJob(input.jobId, {
@@ -29,7 +37,7 @@ export async function runFileIngestionPipeline(
     });
     await input.repositories.files.updateFileStatus(input.fileId, 'parsing');
 
-    const result: FileIngestionTaskResult = await runTask(input);
+    const result: FileIngestionTaskResult = await runTask(taskInput);
 
     await input.repositories.files.updateFileStatus(input.fileId, 'chunking');
     await input.repositories.jobs.updateJob(input.jobId, {

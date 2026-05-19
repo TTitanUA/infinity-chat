@@ -10,11 +10,11 @@ import {
   type FileIngestionTaskRunner,
   type FileIngestionWorkerFactory,
 } from './file-ingestion-worker-runner';
+import type { RunFileIngestionTaskInput } from '../../workers/file-ingestion-task';
 
-export type QueueFileIngestionInput = Omit<
-  RunFileIngestionPipelineInput,
-  'repositories' | 'vectorStore' | 'runTask'
->;
+export type QueueFileIngestionInput = RunFileIngestionTaskInput & {
+  readonly jobId: string;
+};
 
 export type FileIngestionQueue = {
   readonly enqueue: (input: QueueFileIngestionInput) => Promise<void>;
