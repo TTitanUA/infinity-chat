@@ -40,19 +40,46 @@ const imageMimeTypes = new Set([
   'image/gif',
 ]);
 
-function getFileKind(localPath: string, mimeType: string): 'text' | 'image' | null {
-  const extension = extname(localPath).toLowerCase();
-  const normalizedMimeType = mimeType.toLowerCase();
+type SupportedFileKind = 'text' | 'image';
 
-  if (textExtensions.has(extension) || textMimeTypes.has(normalizedMimeType)) {
+function getExtensionFileKind(localPath: string): SupportedFileKind | null {
+  const extension = extname(localPath).toLowerCase();
+
+  if (textExtensions.has(extension)) {
     return 'text';
   }
 
-  if (imageExtensions.has(extension) || imageMimeTypes.has(normalizedMimeType)) {
+  if (imageExtensions.has(extension)) {
     return 'image';
   }
 
   return null;
+}
+
+function getMimeFileKind(mimeType: string): SupportedFileKind | null {
+  const normalizedMimeType = mimeType.toLowerCase();
+
+  if (textMimeTypes.has(normalizedMimeType)) {
+    return 'text';
+  }
+
+  if (imageMimeTypes.has(normalizedMimeType)) {
+    return 'image';
+  }
+
+  return null;
+}
+
+function getFileKind(localPath: string, suppliedMimeType?: string): SupportedFileKind | null {
+  const extensionKind = getExtensionFileKind(localPath);
+
+  if (suppliedMimeType === undefined) {
+    return extensionKind;
+  }
+
+  const mimeKind = getMimeFileKind(suppliedMimeType);
+
+  return extensionKind !== null && extensionKind === mimeKind ? extensionKind : null;
 }
 
 function inferMimeType(localPath: string): string {
@@ -97,7 +124,7 @@ export function createFilesService(
 
       const originalName = basename(input.localPath);
       const mimeType = input.mimeType ?? inferMimeType(input.localPath);
-      const fileKind = getFileKind(input.localPath, mimeType);
+      const fileKind = getFileKind(input.localPath, input.mimeType);
 
       if (fileKind === null) {
         throw new RangeError('Unsupported file type.');
@@ -106,7 +133,7 @@ export function createFilesService(
       const bytes = await readFile(input.localPath);
       const storageKey = createStorageKey(input.localPath);
       const stored = await dependencies.fileVault.put(storageKey, new Blob([bytes]));
-      let registeredFile: FileRow;
+      let registeredFile: FileRow | undefined;
 
       try {
         registeredFile = await repositories.files.registerFile({
@@ -119,31 +146,40 @@ export function createFilesService(
           sizeBytes: stored.sizeBytes,
           metadata: input.metadata ?? {},
         });
+
+        if (fileKind === 'text') {
+          await dependencies.jobQueue.enqueue({
+            type: 'file.ingest',
+            scopeType: 'file',
+            projectId: registeredFile.project_id,
+            sessionId: registeredFile.session_id,
+            fileId: registeredFile.id,
+            userStatus: 'Файл ожидает индексации',
+            details: {
+              fileId: registeredFile.id,
+              projectId: registeredFile.project_id,
+              sessionId: registeredFile.session_id,
+              originalName,
+              mimeType,
+              sha256: stored.sha256,
+              sizeBytes: stored.sizeBytes,
+            },
+          });
+        }
       } catch (error) {
         await dependencies.fileVault.delete(stored.fileId).catch(() => undefined);
+
+        if (registeredFile !== undefined) {
+          await repositories.files
+            .updateFileStatus(registeredFile.id, 'error')
+            .catch(() => undefined);
+        }
 
         throw error;
       }
 
-      if (fileKind === 'text') {
-        await dependencies.jobQueue.enqueue({
-          type: 'file.ingest',
-          scopeType: 'file',
-          projectId: registeredFile.project_id,
-          sessionId: registeredFile.session_id,
-          fileId: registeredFile.id,
-          userStatus: 'Файл ожидает индексации',
-          details: {
-            fileId: registeredFile.id,
-            projectId: registeredFile.project_id,
-            sessionId: registeredFile.session_id,
-            originalName,
-            mimeType,
-            storageKey: stored.fileId,
-            sha256: stored.sha256,
-            sizeBytes: stored.sizeBytes,
-          },
-        });
+      if (registeredFile === undefined) {
+        throw new Error('File registration did not return metadata.');
       }
 
       return mapFile(registeredFile);

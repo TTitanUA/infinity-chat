@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildLocalServicesConfig,
   createFileVaultToken,
+  defaultDevFileVaultToken,
   localServicePorts,
 } from '@main/config/local-services';
 
@@ -33,6 +34,12 @@ describe('local services config', () => {
         token: 'token',
       },
     });
+  });
+
+  it('uses the dev file-vault token when no stored or environment token exists', () => {
+    expect(buildLocalServicesConfig({ fileVaultToken: '' }).fileVault.token).toBe(
+      defaultDevFileVaultToken,
+    );
   });
 
   it('generates a non-empty hidden file-vault token', () => {

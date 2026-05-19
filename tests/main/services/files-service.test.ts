@@ -3,7 +3,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createPostgresKysely } from '@main/db/postgres';
 import { postgresMigrations } from '@main/db/postgres-migrations';
 import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
@@ -12,6 +12,7 @@ import { createPostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import { createFilesService } from '@main/services/files-service';
 import { createPostgresTestDb } from '../db/postgres-test-db';
 import type { FileVaultClient } from '@main/files/file-vault-client';
+import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
 
 class FakeFileVaultClient implements FileVaultClient {
   readonly puts: Array<{ fileId: string; bytes: Buffer }> = [];
@@ -125,8 +126,48 @@ describe('FilesService', () => {
           details_json: expect.objectContaining({
             fileId: dto.id,
             originalName: 'notes.md',
-            storageKey: row?.file_path,
           }),
+        }),
+      ]);
+      expect(jobs[0]?.details_json).not.toHaveProperty('storageKey');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('cleans up vault bytes and marks metadata errored when ingestion enqueue fails', async () => {
+    const fixture = await createFilesFixture();
+    const failingJobQueue = {
+      enqueue: vi.fn().mockRejectedValue(new Error('queue unavailable')),
+      listActive: vi.fn().mockResolvedValue([]),
+    } as unknown as PostgresJobQueue;
+    const service = createFilesService(fixture.repositories, {
+      fileVault: fixture.fileVault,
+      jobQueue: failingJobQueue,
+    });
+
+    try {
+      const localPath = join(fixture.tempDir, 'broken.md');
+      await writeFile(localPath, 'queue failure should clean up', 'utf8');
+
+      await expect(
+        service.registerLocalFile({
+          projectId: fixture.project.id,
+          localPath,
+          mimeType: 'text/markdown',
+        }),
+      ).rejects.toThrow('queue unavailable');
+
+      const stored = fixture.fileVault.puts[0];
+      const rows = await fixture.repositories.files.listProjectFiles(fixture.project.id);
+
+      expect(stored).toBeDefined();
+      expect(fixture.fileVault.deletes).toEqual([stored?.fileId]);
+      expect(await fixture.jobQueue.listActive()).toEqual([]);
+      expect(rows).toEqual([
+        expect.objectContaining({
+          file_path: stored?.fileId,
+          status: 'error',
         }),
       ]);
     } finally {
@@ -173,6 +214,46 @@ describe('FilesService', () => {
       ).rejects.toThrow('Unsupported file type.');
       expect(fixture.fileVault.puts).toEqual([]);
       expect(await fixture.jobQueue.listActive()).toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects spoofed text MIME when the file extension is unsupported', async () => {
+    const fixture = await createFilesFixture();
+
+    try {
+      const localPath = join(fixture.tempDir, 'archive.zip');
+      await writeFile(localPath, Buffer.from('not really text'));
+
+      await expect(
+        fixture.service.registerLocalFile({
+          projectId: fixture.project.id,
+          localPath,
+          mimeType: 'text/plain',
+        }),
+      ).rejects.toThrow('Unsupported file type.');
+      expect(fixture.fileVault.puts).toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects supported extensions with contradictory unsupported MIME', async () => {
+    const fixture = await createFilesFixture();
+
+    try {
+      const localPath = join(fixture.tempDir, 'notes.md');
+      await writeFile(localPath, '# Notes', 'utf8');
+
+      await expect(
+        fixture.service.registerLocalFile({
+          projectId: fixture.project.id,
+          localPath,
+          mimeType: 'application/zip',
+        }),
+      ).rejects.toThrow('Unsupported file type.');
+      expect(fixture.fileVault.puts).toEqual([]);
     } finally {
       await fixture.cleanup();
     }

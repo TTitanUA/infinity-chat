@@ -475,7 +475,7 @@ describe('backend services', () => {
           tokenConfigured: true,
         },
       });
-      expect(token).toMatch(/^[A-Za-z0-9_-]{43,}$/);
+      expect(token).toBe(fixture.backend.localServicesConfig.fileVault.token);
       expect(JSON.stringify(snapshot.localServices)).not.toContain(token);
     } finally {
       await fixture.cleanup();

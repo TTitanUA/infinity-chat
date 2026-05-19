@@ -80,7 +80,7 @@ describe('setup service', () => {
       expect(health.providers.configured).toBe(false);
       await expect(
         fixture.backend.repositories.appSettings.get<string>('localServices.fileVaultToken'),
-      ).resolves.toMatch(/^[A-Za-z0-9_-]{43,}$/);
+      ).resolves.toBe(fixture.backend.localServicesConfig.fileVault.token);
     } finally {
       await fixture.cleanup();
     }

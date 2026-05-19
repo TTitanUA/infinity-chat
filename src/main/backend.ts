@@ -50,7 +50,9 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
       await repositories.appSettings.get<string>(fileVaultTokenSettingKey);
     const localServicesConfig =
       input.localServicesConfig ??
-      buildLocalServicesConfig({ fileVaultToken: storedFileVaultToken ?? '' });
+      buildLocalServicesConfig({
+        fileVaultToken: storedFileVaultToken ?? bootstrapConfig.fileVault.token,
+      });
     const services = createBackendServices(db, repositories, paths, {
       databasePath: formatPostgresDatabasePath(localServicesConfig.postgres),
       localServicesConfig,

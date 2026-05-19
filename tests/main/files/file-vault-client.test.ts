@@ -11,15 +11,19 @@ describe('file-vault client', () => {
     });
     const fileId = `test-${Date.now()}-${crypto.randomUUID()}`;
 
-    const stored = await client.put(fileId, new Blob(['hello vault']));
-    const bytes = await client.get(fileId);
-    const head = await client.head(fileId);
-    await client.delete(fileId);
+    try {
+      const stored = await client.put(fileId, new Blob(['hello vault']));
+      const bytes = await client.get(fileId);
+      const head = await client.head(fileId);
 
-    expect(stored).toMatchObject({ fileId, sizeBytes: 11 });
-    expect(stored.sha256).toMatch(/^[a-f0-9]{64}$/);
-    expect(await bytes.text()).toBe('hello vault');
-    expect(head.sizeBytes).toBe(11);
+      expect(stored).toMatchObject({ fileId, sizeBytes: 11 });
+      expect(stored.sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(await bytes.text()).toBe('hello vault');
+      expect(head.sizeBytes).toBe(11);
+    } finally {
+      await client.delete(fileId);
+    }
+
     await expect(client.get(fileId)).rejects.toBeInstanceOf(FileVaultError);
     await expect(client.get(fileId)).rejects.toMatchObject({ status: 404 });
   });

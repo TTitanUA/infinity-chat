@@ -59,6 +59,9 @@ export function createBackendServices(
     sessions: createSessionsService(repositories),
     setup: createSetupService(paths, repositories, db, providerAdapters, {
       databasePath: options.databasePath,
+      ...(options.localServicesConfig
+        ? { fileVaultToken: options.localServicesConfig.fileVault.token }
+        : {}),
     }),
   };
 }

@@ -7,6 +7,8 @@ export const localServicePorts = {
   pgAdmin: 17004,
 } as const;
 
+export const defaultDevFileVaultToken = 'infinity-dev-file-vault-token';
+
 export interface LocalServicesConfig {
   readonly postgres: {
     readonly host: string;
@@ -62,7 +64,9 @@ export function buildLocalServicesConfig(input: LocalServicesConfigInput): Local
       url:
         process.env.INFINITY_FILE_VAULT_URL ??
         `http://127.0.0.1:${localServicePorts.fileVault}`,
-      token: process.env.INFINITY_FILE_VAULT_TOKEN ?? input.fileVaultToken,
+      token:
+        process.env.INFINITY_FILE_VAULT_TOKEN ??
+        (input.fileVaultToken || defaultDevFileVaultToken),
     },
   };
 }
