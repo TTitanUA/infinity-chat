@@ -241,7 +241,7 @@ describe('SQL migration runner', () => {
       const result = runSqlMigrations(connection.native, sqlMigrations);
       const secondRun = runSqlMigrations(connection.native, sqlMigrations);
 
-      expect(result.appliedMigrationIds).toEqual(['0001_initial_schema']);
+      expect(result.appliedMigrationIds).toEqual(['0001_initial_schema', '0002_file_chunks']);
       expect(secondRun.appliedMigrationIds).toEqual([]);
 
       const projectsTable = connection.native

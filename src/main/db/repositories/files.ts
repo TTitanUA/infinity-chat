@@ -137,31 +137,33 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
     },
 
     async updateFileIngestionState(id, input) {
-      const existing = await db
-        .selectFrom('files')
-        .select('metadata_json')
-        .where('id', '=', id)
-        .executeTakeFirstOrThrow();
-      const currentMetadata = decodeJson<unknown>(existing.metadata_json);
-      const update: Updateable<FilesTable> = {
-        ...(input.status !== undefined ? { status: input.status } : {}),
-        ...(input.metadataPatch !== undefined
-          ? {
-              metadata_json: encodeJson({
-                ...(isJsonObject(currentMetadata) ? currentMetadata : {}),
-                ...input.metadataPatch,
-              }),
-            }
-          : {}),
-        updated_at: nowIso(),
-      };
+      return db.transaction().execute(async (trx) => {
+        const existing = await trx
+          .selectFrom('files')
+          .select('metadata_json')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow();
+        const currentMetadata = decodeJson<unknown>(existing.metadata_json);
+        const update: Updateable<FilesTable> = {
+          ...(input.status !== undefined ? { status: input.status } : {}),
+          ...(input.metadataPatch !== undefined
+            ? {
+                metadata_json: encodeJson({
+                  ...(isJsonObject(currentMetadata) ? currentMetadata : {}),
+                  ...input.metadataPatch,
+                }),
+              }
+            : {}),
+          updated_at: nowIso(),
+        };
 
-      return db
-        .updateTable('files')
-        .set(update)
-        .where('id', '=', id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
+        return trx
+          .updateTable('files')
+          .set(update)
+          .where('id', '=', id)
+          .returningAll()
+          .executeTakeFirstOrThrow();
+      });
     },
 
     listProjectFiles(projectId) {
@@ -175,6 +177,21 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
 
     replaceFileChunks(input) {
       return db.transaction().execute(async (trx) => {
+        const file = await trx
+          .selectFrom('files')
+          .select(['project_id', 'session_id'])
+          .where('id', '=', input.fileId)
+          .executeTakeFirstOrThrow();
+        const sessionId = input.sessionId === undefined ? file.session_id : input.sessionId;
+
+        if (file.project_id !== input.projectId) {
+          throw new Error('file_chunks.file_id project mismatch');
+        }
+
+        if (file.session_id !== sessionId) {
+          throw new Error('file_chunks.session_id project mismatch');
+        }
+
         await trx.deleteFrom('file_chunks').where('file_id', '=', input.fileId).execute();
 
         if (input.chunks.length === 0) {
@@ -188,8 +205,8 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
           return {
             id: createId(),
             file_id: input.fileId,
-            project_id: input.projectId,
-            session_id: input.sessionId ?? null,
+            project_id: file.project_id,
+            session_id: file.session_id,
             chunk_index: chunk.chunkIndex,
             content: chunk.content,
             token_estimate: chunk.tokenEstimate,

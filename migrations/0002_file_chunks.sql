@@ -22,6 +22,64 @@ CREATE INDEX idx_file_chunks_file_index ON file_chunks(file_id, chunk_index);
 CREATE INDEX idx_file_chunks_project ON file_chunks(project_id, file_id);
 CREATE INDEX idx_file_chunks_embedding_status ON file_chunks(embedding_status, updated_at);
 
+CREATE TRIGGER file_chunks_validate_project_scope_insert
+BEFORE INSERT ON file_chunks
+BEGIN
+  SELECT RAISE(ABORT, 'file_chunks.file_id project mismatch')
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM files
+    WHERE files.id = new.file_id
+      AND files.project_id = new.project_id
+  );
+
+  SELECT RAISE(ABORT, 'file_chunks.session_id project mismatch')
+  WHERE (
+      new.session_id IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM sessions
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id = new.project_id
+      )
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = new.file_id
+        AND files.session_id IS NOT new.session_id
+    );
+END;
+
+CREATE TRIGGER file_chunks_validate_project_scope_update
+BEFORE UPDATE OF file_id, project_id, session_id ON file_chunks
+BEGIN
+  SELECT RAISE(ABORT, 'file_chunks.file_id project mismatch')
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM files
+    WHERE files.id = new.file_id
+      AND files.project_id = new.project_id
+  );
+
+  SELECT RAISE(ABORT, 'file_chunks.session_id project mismatch')
+  WHERE (
+      new.session_id IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM sessions
+        WHERE sessions.id = new.session_id
+          AND sessions.project_id = new.project_id
+      )
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = new.file_id
+        AND files.session_id IS NOT new.session_id
+    );
+END;
+
 CREATE VIRTUAL TABLE file_chunks_fts USING fts5(
   chunk_id UNINDEXED,
   file_id UNINDEXED,
