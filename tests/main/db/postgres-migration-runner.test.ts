@@ -1,0 +1,285 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest';
+import { postgresMigrations } from '@main/db/postgres-migrations';
+import {
+  runPostgresMigrations,
+  type PostgresMigration,
+} from '@main/db/postgres-migration-runner';
+import { createPostgresTestDb } from './postgres-test-db';
+
+describe('Postgres migration runner', () => {
+  it('imports the initial Postgres schema migration as raw SQL', () => {
+    expect(postgresMigrations).toHaveLength(1);
+    expect(postgresMigrations[0]).toMatchObject({
+      id: '0001_initial_schema',
+      name: 'initial Postgres schema',
+    });
+    expect(postgresMigrations[0]?.sql).toContain('CREATE TABLE app_settings');
+    expect(postgresMigrations[0]?.sql).toContain('search_vector tsvector');
+  });
+
+  it('applies migrations once and records them in the test schema', async () => {
+    const fixture = await createPostgresTestDb();
+
+    try {
+      const firstRun = await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const secondRun = await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const migrationCount = await fixture.pool.query<{ count: string }>(
+        'SELECT COUNT(*) AS count FROM schema_migrations',
+      );
+      const projectTables = await fixture.pool.query<{ table_name: string }>(
+        `
+          SELECT table_name
+          FROM information_schema.tables
+          WHERE table_schema = $1
+            AND table_type = 'BASE TABLE'
+          ORDER BY table_name
+        `,
+        [fixture.schemaName],
+      );
+
+      expect(firstRun.appliedMigrationIds).toEqual(['0001_initial_schema']);
+      expect(secondRun.appliedMigrationIds).toEqual([]);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(1);
+      expect(projectTables.rows.map((row) => row.table_name)).toEqual(
+        expect.arrayContaining([
+          'app_settings',
+          'providers',
+          'provider_models',
+          'projects',
+          'sessions',
+          'messages',
+          'files',
+          'background_jobs',
+          'memory_items',
+          'memory_events',
+          'memory_candidates',
+          'summaries',
+          'schema_migrations',
+        ]),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('creates Postgres-native column types for converted SQLite fields', async () => {
+    const fixture = await createPostgresTestDb();
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+      const columns = await fixture.pool.query<{
+        table_name: string;
+        column_name: string;
+        data_type: string;
+        udt_name: string;
+        column_default: string | null;
+      }>(
+        `
+          SELECT table_name, column_name, data_type, udt_name, column_default
+          FROM information_schema.columns
+          WHERE table_schema = $1
+            AND (
+              (table_name = 'providers' AND column_name IN ('enabled', 'settings_json', 'created_at'))
+              OR (table_name = 'projects' AND column_name IN ('nsfw', 'tags_json'))
+              OR (table_name = 'messages' AND column_name = 'search_vector')
+            )
+        `,
+        [fixture.schemaName],
+      );
+
+      expect(columns.rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            table_name: 'providers',
+            column_name: 'enabled',
+            data_type: 'boolean',
+          }),
+          expect.objectContaining({
+            table_name: 'providers',
+            column_name: 'settings_json',
+            data_type: 'jsonb',
+          }),
+          expect.objectContaining({
+            table_name: 'providers',
+            column_name: 'created_at',
+            data_type: 'timestamp with time zone',
+          }),
+          expect.objectContaining({
+            table_name: 'projects',
+            column_name: 'nsfw',
+            data_type: 'boolean',
+          }),
+          expect.objectContaining({
+            table_name: 'projects',
+            column_name: 'tags_json',
+            data_type: 'jsonb',
+          }),
+          expect.objectContaining({
+            table_name: 'messages',
+            column_name: 'search_vector',
+            udt_name: 'tsvector',
+          }),
+        ]),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('indexes message content with a generated tsvector and GIN index', async () => {
+    const fixture = await createPostgresTestDb();
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      await fixture.pool.query(`
+        INSERT INTO projects (id, type, title)
+        VALUES ('project-fts', 'chat', 'Postgres Search')
+      `);
+      await fixture.pool.query(`
+        INSERT INTO sessions (id, project_id, title)
+        VALUES ('session-fts', 'project-fts', 'Search Session')
+      `);
+      await fixture.pool.query(`
+        INSERT INTO messages (id, project_id, session_id, order_index, role, content)
+        VALUES ('message-fts', 'project-fts', 'session-fts', 1, 'user', 'needleword searchable text')
+      `);
+
+      const foundMessage = await fixture.pool.query<{ id: string }>(`
+        SELECT id
+        FROM messages
+        WHERE search_vector @@ plainto_tsquery('simple', 'needleword')
+      `);
+      const indexes = await fixture.pool.query<{ indexname: string; indexdef: string }>(
+        `
+          SELECT indexname, indexdef
+          FROM pg_indexes
+          WHERE schemaname = $1
+            AND tablename = 'messages'
+        `,
+        [fixture.schemaName],
+      );
+
+      expect(foundMessage.rows[0]?.id).toBe('message-fts');
+      expect(indexes.rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            indexname: 'idx_messages_search_vector',
+            indexdef: expect.stringContaining('gin'),
+          }),
+        ]),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('keeps project-scope integrity checks from the SQLite schema', async () => {
+    const fixture = await createPostgresTestDb();
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      await fixture.pool.query(`
+        INSERT INTO projects (id, type, title)
+        VALUES ('project-a', 'chat', 'Project A'), ('project-b', 'chat', 'Project B')
+      `);
+      await fixture.pool.query(`
+        INSERT INTO sessions (id, project_id, title)
+        VALUES ('session-a', 'project-a', 'Session A')
+      `);
+
+      await expect(
+        fixture.pool.query(`
+          INSERT INTO messages (id, project_id, session_id, order_index, role, content)
+          VALUES ('cross-project-message', 'project-b', 'session-a', 1, 'user', 'wrong project')
+        `),
+      ).rejects.toThrow(/violates foreign key constraint/i);
+
+      await expect(
+        fixture.pool.query(`
+          INSERT INTO files (
+            id,
+            project_id,
+            session_id,
+            original_name,
+            mime_type,
+            file_path,
+            sha256,
+            size_bytes
+          )
+          VALUES (
+            'cross-project-file',
+            'project-b',
+            'session-a',
+            'note.txt',
+            'text/plain',
+            '/tmp/note.txt',
+            'sha',
+            12
+          )
+        `),
+      ).rejects.toThrow(/files\.session_id project mismatch/i);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rolls back a failing migration and releases the client', async () => {
+    const fixture = await createPostgresTestDb();
+    const failingMigrations: readonly PostgresMigration[] = [
+      {
+        id: '0001_failure',
+        name: 'failing migration',
+        sql: `
+          CREATE TABLE should_rollback (id text PRIMARY KEY);
+          INSERT INTO missing_table (id) VALUES ('1');
+        `,
+      },
+    ];
+
+    try {
+      await expect(runPostgresMigrations(fixture.pool, failingMigrations)).rejects.toThrow();
+
+      const rolledBackTable = await fixture.pool.query<{ table_name: string }>(
+        `
+          SELECT table_name
+          FROM information_schema.tables
+          WHERE table_schema = $1
+            AND table_name = 'should_rollback'
+        `,
+        [fixture.schemaName],
+      );
+      const poolStillUsable = await fixture.pool.query<{ ok: number }>('SELECT 1 AS ok');
+
+      expect(rolledBackTable.rows).toHaveLength(0);
+      expect(poolStillUsable.rows[0]?.ok).toBe(1);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects changed SQL for an already applied migration id', async () => {
+    const fixture = await createPostgresTestDb();
+    const firstMigration: PostgresMigration = {
+      id: '0001_example',
+      name: 'create example table',
+      sql: 'CREATE TABLE example (id text PRIMARY KEY);',
+    };
+    const changedMigration: PostgresMigration = {
+      ...firstMigration,
+      sql: 'CREATE TABLE example (id text PRIMARY KEY, name text NOT NULL);',
+    };
+
+    try {
+      await runPostgresMigrations(fixture.pool, [firstMigration]);
+
+      await expect(runPostgresMigrations(fixture.pool, [changedMigration])).rejects.toThrow(
+        /checksum mismatch/i,
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+});
