@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
 import type { Repositories } from '@main/db/repositories';
 import type { InfinityDatabase } from '@main/db/schema';
+import { createFileVaultClient } from '@main/files/file-vault-client';
 import { createPostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import { createProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { createAppSettingsService } from './app-settings-service';
@@ -32,11 +33,18 @@ export function createBackendServices(
 ) {
   const providerAdapters = options.providerAdapters ?? createProviderAdapterRegistry();
   const jobQueue = createPostgresJobQueue(db, { workerId: 'electron-main' });
+  const filesDependencies =
+    options.localServicesConfig === undefined
+      ? { jobQueue }
+      : {
+          fileVault: createFileVaultClient(options.localServicesConfig.fileVault),
+          jobQueue,
+        };
 
   return {
     appSettings: createAppSettingsService(repositories),
     chatRuntime: createChatRuntimeService(repositories, providerAdapters),
-    files: createFilesService(repositories),
+    files: createFilesService(repositories, filesDependencies),
     health: createHealthService(
       db,
       repositories,

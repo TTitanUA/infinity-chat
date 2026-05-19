@@ -497,7 +497,6 @@ export const fileDtoSchema = z
     sessionId: entityIdSchema.nullable(),
     originalName: nonEmptyTextSchema,
     mimeType: nonEmptyTextSchema,
-    filePath: nonEmptyTextSchema,
     sha256: nonEmptyTextSchema,
     sizeBytes: z.number().int().nonnegative(),
     status: fileStatusSchema,

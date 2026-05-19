@@ -400,6 +400,52 @@ describe('shared IPC contracts', () => {
     });
   });
 
+  it('does not expose internal file paths in renderer file DTOs', () => {
+    const timestamp = '2026-05-18T10:00:00.000Z';
+
+    expect(
+      ipcContracts['files:listProjectFiles'].output.parse([
+        {
+          id: 'file-1',
+          projectId: 'project-1',
+          sessionId: null,
+          originalName: 'notes.md',
+          mimeType: 'text/markdown',
+          sha256: 'a'.repeat(64),
+          sizeBytes: 42,
+          status: 'registered',
+          metadata: {},
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      ]),
+    ).toEqual([
+      expect.not.objectContaining({
+        filePath: expect.anything(),
+        storageKey: expect.anything(),
+      }),
+    ]);
+
+    expect(
+      ipcContracts['files:listProjectFiles'].output.safeParse([
+        {
+          id: 'file-1',
+          projectId: 'project-1',
+          sessionId: null,
+          originalName: 'notes.md',
+          mimeType: 'text/markdown',
+          filePath: 'F:\\secret\\notes.md',
+          sha256: 'a'.repeat(64),
+          sizeBytes: 42,
+          status: 'registered',
+          metadata: {},
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      ]).success,
+    ).toBe(false);
+  });
+
   it('rejects invalid job progress before it reaches services', () => {
     const result = ipcContracts['jobs:update'].input.safeParse({
       id: 'job-1',
