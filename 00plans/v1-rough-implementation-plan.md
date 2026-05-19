@@ -31,6 +31,8 @@
 
 **Completed backend migration:** `00plans/v1-docker-postgres-qdrant-migration-plan.md`.
 
+**Post-migration stages 3-8 summary:** `00plans/v1-stage-3-8-postgres-rewrite-summary.md`.
+
 **Backend baseline rule:** migration to Docker/Postgres/Qdrant/file-vault is complete and is now the current baseline, not a prerequisite to re-run. Any future detailed plan that touches persistence, jobs, search, files, memory, health, setup, providers or services must target the implemented Postgres/Qdrant/file-vault architecture directly. Older pre-migration detailed stage plans are historical and may be used only as UI/product context unless they are rewritten to this backend baseline.
 
 Каждый этап должен завершаться рабочим, запускаемым состоянием приложения и отдельным коммитом.
