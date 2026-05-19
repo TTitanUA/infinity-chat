@@ -1,5 +1,7 @@
 # Stage 4: First Launch Setup And Health Check Implementation Plan
 
+> **Post-migration status:** HISTORICAL. This plan was written before the Docker/Postgres/Qdrant/file-vault cutover. Do not execute it task-by-task. Use it only as UX/product context together with `00plans/v1-rough-implementation-plan.md` and `00plans/v1-stages-0-8-post-migration-audit-and-rewrite-plan.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** реализовать первый вход пользователя в приложение: определение configured/not configured, спокойный setup wizard, стартовый health check и понятный статус при отсутствии провайдера.

@@ -1,5 +1,7 @@
 # Stage 1: UI Shell, Темы И Routing Implementation Plan
 
+> **Post-migration note:** Stage 1 remains executable for shell/routing/UI concepts, but any health copy or fixture mentioning SQLite is historical. Current health UI must show Postgres, Qdrant, file-vault, providers, models and background jobs.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Заменить Stage 0 smoke UI на рабочий визуальный каркас Infinity Chat v1: Windows-style title bar, empty-canvas layout, Infinity Dark theme tokens, базовые Shared UI primitives, русскую i18n-основу и крупные routes через TanStack Router.

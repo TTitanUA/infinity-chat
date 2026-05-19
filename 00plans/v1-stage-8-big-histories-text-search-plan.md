@@ -1,5 +1,7 @@
 # Stage 8: Big Histories And Text Search Implementation Plan
 
+> **Post-migration status:** HISTORICAL. This plan was written before the Docker/Postgres/Qdrant/file-vault cutover. Do not execute it task-by-task. Use it only as UX/product context together with `00plans/v1-rough-implementation-plan.md` and `00plans/v1-stages-0-8-post-migration-audit-and-rewrite-plan.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** подготовить чат к большим историям: виртуализировать список сообщений, добавить lazy-loading старых сообщений, реализовать быстрый FTS5-поиск с контекстом и переходом к найденному сообщению.

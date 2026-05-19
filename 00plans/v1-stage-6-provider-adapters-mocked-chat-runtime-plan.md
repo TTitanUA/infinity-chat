@@ -1,5 +1,7 @@
 # Stage 6: Provider Adapters And Mocked Chat Runtime Implementation Plan
 
+> **Post-migration status:** HISTORICAL. This plan was written before the Docker/Postgres/Qdrant/file-vault cutover. Do not execute it task-by-task. Use it only as UX/product context together with `00plans/v1-rough-implementation-plan.md` and `00plans/v1-stages-0-8-post-migration-audit-and-rewrite-plan.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** построить backend provider adapter layer, подключить deterministic mock streaming runtime и подготовить OpenAI-compatible HTTP/SSE baseline без превращения renderer в provider-aware слой.

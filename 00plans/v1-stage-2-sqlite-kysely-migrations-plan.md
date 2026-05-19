@@ -1,5 +1,7 @@
 # Stage 2: SQLite, Kysely И SQL Migrations Implementation Plan
 
+> **Post-migration status:** HISTORICAL. This plan was written before the Docker/Postgres/Qdrant/file-vault cutover. Do not execute it task-by-task. Use it only as UX/product context together with `00plans/v1-rough-implementation-plan.md` and `00plans/v1-stages-0-8-post-migration-audit-and-rewrite-plan.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Создать локальный persistence layer для Infinity Chat v1: SQLite-файл в Electron `userData`, SQL-first migrations, typed Kysely query layer, базовые repository APIs и тесты миграций/репозиториев.
