@@ -18,7 +18,6 @@ export interface InfinityDatabase {
   sessions: SessionsTable;
   messages: MessagesTable;
   files: FilesTable;
-  file_chunks: FileChunksTable;
   background_jobs: BackgroundJobsTable;
   memory_events: MemoryEventsTable;
   memory_items: MemoryItemsTable;
@@ -114,23 +113,6 @@ export interface FilesTable {
   sha256: string;
   size_bytes: number;
   status: 'registered' | 'parsing' | 'chunking' | 'embedding' | 'indexed' | 'error';
-  metadata_json: JsonTextColumn;
-  created_at: TimestampColumn;
-  updated_at: TimestampColumn;
-}
-
-export interface FileChunksTable {
-  id: string;
-  file_id: string;
-  project_id: string;
-  session_id: string | null;
-  chunk_index: number;
-  content: string;
-  token_estimate: number;
-  char_start: number;
-  char_end: number;
-  embedding_status: 'pending' | 'embedded' | 'error';
-  vector_id: string | null;
   metadata_json: JsonTextColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
@@ -233,8 +215,6 @@ export type NewMessageRow = Insertable<MessagesTable>;
 export type MessageUpdate = Updateable<MessagesTable>;
 export type FileRow = Selectable<FilesTable>;
 export type NewFileRow = Insertable<FilesTable>;
-export type FileChunkRow = Selectable<FileChunksTable>;
-export type NewFileChunkRow = Insertable<FileChunksTable>;
 export type BackgroundJobRow = Selectable<BackgroundJobsTable>;
 export type NewBackgroundJobRow = Insertable<BackgroundJobsTable>;
 export type BackgroundJobUpdate = Updateable<BackgroundJobsTable>;

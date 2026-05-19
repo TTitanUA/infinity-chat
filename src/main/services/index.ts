@@ -1,7 +1,6 @@
 import type { Repositories } from '@main/db/repositories';
 import type { SqliteConnection } from '@main/db/sqlite';
 import { createProviderAdapterRegistry } from '@main/providers/adapter-registry';
-import { createFileIngestionQueue, type FileIngestionQueue } from '@main/files/file-ingestion-queue';
 import { createAppSettingsService } from './app-settings-service';
 import { createFilesService } from './files-service';
 import { createHealthService } from './health-service';
@@ -18,7 +17,6 @@ import { createChatRuntimeService } from './chat-runtime-service';
 
 export type BackendServicesOptions = {
   readonly providerAdapters?: ProviderAdapterRegistry;
-  readonly fileIngestionQueue?: FileIngestionQueue;
 };
 
 export function createBackendServices(
@@ -28,15 +26,11 @@ export function createBackendServices(
   options: BackendServicesOptions = {},
 ) {
   const providerAdapters = options.providerAdapters ?? createProviderAdapterRegistry();
-  const fileIngestionQueue =
-    options.fileIngestionQueue ?? createFileIngestionQueue(repositories, paths);
 
   return {
     appSettings: createAppSettingsService(repositories),
     chatRuntime: createChatRuntimeService(repositories, providerAdapters),
-    files: createFilesService(repositories, paths, {
-      enqueueIngestion: fileIngestionQueue.enqueue,
-    }),
+    files: createFilesService(repositories),
     health: createHealthService(connection, repositories),
     jobs: createJobsService(repositories),
     memory: createMemoryService(repositories),
@@ -45,7 +39,6 @@ export function createBackendServices(
     providers: createProvidersService(repositories, providerAdapters),
     sessions: createSessionsService(repositories),
     setup: createSetupService(paths, repositories, connection.db, providerAdapters),
-    dispose: () => fileIngestionQueue.dispose(),
   };
 }
 

@@ -3,14 +3,8 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
-import { sqlMigrations } from '@main/db/migrations';
-import { runSqlMigrations } from '@main/db/migration-runner';
-import { ensureDatabasePaths } from '@main/db/paths';
-import { createRepositories } from '@main/db/repositories';
-import { openSqliteConnection, closeSqliteConnection } from '@main/db/sqlite';
+import { describe, expect, it } from 'vitest';
 import { createMainBackend } from '@main/backend';
-import { createBackendServices } from '@main/services';
 
 async function createBackendFixture() {
   const userDataPath = join(tmpdir(), `infinity-chat-services-${crypto.randomUUID()}`);
@@ -27,32 +21,6 @@ async function createBackendFixture() {
 }
 
 describe('backend services', () => {
-  it('disposes the file ingestion queue through service lifecycle', async () => {
-    const userDataPath = join(tmpdir(), `infinity-chat-service-dispose-${crypto.randomUUID()}`);
-    await mkdir(userDataPath, { recursive: true });
-    const paths = await ensureDatabasePaths(userDataPath);
-    const connection = openSqliteConnection(paths.dbPath);
-    runSqlMigrations(connection.native, sqlMigrations);
-    const repositories = createRepositories(connection.db);
-    const dispose = vi.fn(async () => undefined);
-    const services = createBackendServices(connection, repositories, paths, {
-      fileIngestionQueue: {
-        enqueue: async () => undefined,
-        drainForTests: async () => undefined,
-        dispose,
-      },
-    });
-
-    try {
-      await services.dispose();
-
-      expect(dispose).toHaveBeenCalledTimes(1);
-    } finally {
-      await closeSqliteConnection(connection);
-      await rm(userDataPath, { force: true, recursive: true });
-    }
-  });
-
   it('stores and returns allowed app settings', async () => {
     const fixture = await createBackendFixture();
 
@@ -470,7 +438,7 @@ describe('backend services', () => {
       expect(health.backgroundJobs.active).toBe(1);
       expect(health.providers.enabledCount).toBe(0);
       expect(health.models.chatConfigured).toBe(false);
-      expect(health.embeddings.configured).toBe(true);
+      expect(health.embeddings.configured).toBe(false);
       expect(health.vision.available).toBe(false);
       expect(health.overall).toBe('warning');
     } finally {
@@ -478,7 +446,7 @@ describe('backend services', () => {
     }
   });
 
-  it('keeps overall health ok when chat is ready without vision', async () => {
+  it('keeps overall health ok when chat is ready without embeddings or vision', async () => {
     const fixture = await createBackendFixture();
 
     try {
@@ -497,7 +465,7 @@ describe('backend services', () => {
       expect(health.database.status).toBe('ok');
       expect(health.providers.configured).toBe(true);
       expect(health.models.chatConfigured).toBe(true);
-      expect(health.embeddings.configured).toBe(true);
+      expect(health.embeddings.configured).toBe(false);
       expect(health.vision.available).toBe(false);
       expect(health.backgroundJobs.active).toBe(0);
       expect(health.overall).toBe('ok');

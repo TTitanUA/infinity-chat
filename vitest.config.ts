@@ -11,7 +11,6 @@ export default defineConfig({
       '@main': resolve(__dirname, 'src/main'),
       '@preload': resolve(__dirname, 'src/preload'),
       '@shared': resolve(__dirname, 'src/shared'),
-      '@workers': resolve(__dirname, 'src/workers'),
     },
   },
   test: {

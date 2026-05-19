@@ -42,10 +42,7 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
       paths,
       repositories,
       services,
-      dispose: async () => {
-        await services.dispose();
-        await closeSqliteConnection(connection);
-      },
+      dispose: () => closeSqliteConnection(connection),
     };
   } catch (error) {
     await closeSqliteConnection(connection);
