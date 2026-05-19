@@ -1,5 +1,5 @@
 import { sql, type Kysely, type Transaction } from 'kysely';
-import { normalizeMessageSearchQuery } from '@main/search/message-search';
+import { searchMessageRows } from '../postgres-search';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
 import type { InfinityDatabase, MessageRow } from '../schema';
@@ -367,42 +367,21 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
     async searchMessages(input) {
       const limit = normalizeLimit(input.limit ?? DEFAULT_SEARCH_LIMIT);
       const contextLimit = normalizeContextLimit(input.contextLimit);
-      const normalizedQuery = normalizeMessageSearchQuery(input.query);
-
-      if (normalizedQuery === null) {
-        return [];
-      }
-
-      const likeQuery = `%${input.query.trim().toLocaleLowerCase('ru-RU')}%`;
-      let query = db
-        .selectFrom('messages')
-        .selectAll()
-        .where(sql<string>`lower(content)`, 'like', likeQuery)
-        .orderBy('created_at', 'asc')
-        .orderBy('order_index', 'asc')
-        .limit(limit);
-
-      if (input.projectId) {
-        query = query.where('project_id', '=', input.projectId);
-      }
-
-      if (input.sessionId) {
-        query = query.where('session_id', '=', input.sessionId);
-      }
-
-      if (input.role) {
-        query = query.where('role', '=', input.role);
-      }
-
-      const rows = await query.execute();
+      const hits = await searchMessageRows(db, {
+        query: input.query,
+        limit,
+        ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+        ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
+        ...(input.role !== undefined ? { role: input.role } : {}),
+      });
 
       return Promise.all(
-        rows.map(async (message) => ({
-          message,
-          rank: 0,
-          snippet: message.content,
-          contextBefore: await listContextBefore(db, message, contextLimit),
-          contextAfter: await listContextAfter(db, message, contextLimit),
+        hits.map(async (hit) => ({
+          message: hit.message,
+          rank: hit.rank,
+          snippet: hit.snippet,
+          contextBefore: await listContextBefore(db, hit.message, contextLimit),
+          contextAfter: await listContextAfter(db, hit.message, contextLimit),
         })),
       );
     },

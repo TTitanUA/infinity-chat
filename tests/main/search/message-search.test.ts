@@ -6,12 +6,12 @@ import {
 } from '@main/search/message-search';
 
 describe('message search helpers', () => {
-  it('builds a conservative prefix FTS query from unicode words', () => {
+  it('builds a conservative Postgres tsquery from unicode words', () => {
     expect(normalizeMessageSearchQuery('  найди странный - символ  ')).toBe(
-      '"найди"* AND "странный"* AND "символ"*',
+      'найди:* & странный:* & символ:*',
     );
     expect(normalizeMessageSearchQuery('"roleplay" OR secret')).toBe(
-      '"roleplay"* AND "OR"* AND "secret"*',
+      'roleplay:* & or:* & secret:*',
     );
   });
 
