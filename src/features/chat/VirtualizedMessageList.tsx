@@ -70,6 +70,7 @@ export function VirtualizedMessageList({
     overscan: 8,
   });
   const virtualItems = rowVirtualizer.getVirtualItems();
+  const totalSize = rowVirtualizer.getTotalSize();
   const firstVirtualIndex = virtualItems[0]?.index;
   const jumpIndex = useMemo(
     () => messages.findIndex((message) => message.id === jumpToMessageId),
@@ -89,9 +90,16 @@ export function VirtualizedMessageList({
       return;
     }
 
-    rowVirtualizer.scrollToIndex(messages.length - 1, { align: 'end' });
+    const element = parentRef.current;
+
+    if (!element) {
+      rowVirtualizer.scrollToIndex(messages.length - 1, { align: 'end' });
+      return;
+    }
+
+    scrollElementTo(element, getBottomScrollTop(element, totalSize));
     shouldStickToBottomRef.current = true;
-  }, [messages.length, rowVirtualizer]);
+  }, [messages.length, rowVirtualizer, totalSize]);
   const updateStickToBottom = useCallback((): void => {
     const element = parentRef.current;
 
@@ -100,8 +108,8 @@ export function VirtualizedMessageList({
       return;
     }
 
-    shouldStickToBottomRef.current = isNearBottom(element, rowVirtualizer.getTotalSize());
-  }, [rowVirtualizer]);
+    shouldStickToBottomRef.current = isNearBottom(element, totalSize);
+  }, [totalSize]);
 
   useEffect(() => {
     if (
@@ -167,7 +175,7 @@ export function VirtualizedMessageList({
       <div
         className={styles.virtualMessageStack}
         data-testid="virtualized-message-spacer"
-        style={{ height: rowVirtualizer.getTotalSize() }}
+        style={{ height: totalSize }}
       >
         {virtualItems.map((virtualRow) => {
           const message = messages[virtualRow.index];
@@ -211,6 +219,25 @@ function ConnectedVirtualMessageItem({
   const streaming = useChatUiStore(selectIsMessageStreaming(sessionId, message.id));
 
   return <ChatMessageItem highlighted={highlighted} message={message} streaming={streaming} />;
+}
+
+function getBottomScrollTop(element: HTMLElement, virtualTotalSize: number): number {
+  const viewportHeight = element.clientHeight || element.getBoundingClientRect().height || 640;
+  const scrollableHeight = Math.max(element.scrollHeight, virtualTotalSize);
+
+  return Math.max(scrollableHeight - viewportHeight, 0);
+}
+
+function scrollElementTo(element: HTMLElement, top: number): void {
+  if (typeof element.scrollTo === 'function') {
+    element.scrollTo({
+      top,
+      behavior: 'auto',
+    });
+    return;
+  }
+
+  element.scrollTop = top;
 }
 
 function isNearBottom(element: HTMLElement, virtualTotalSize: number): boolean {

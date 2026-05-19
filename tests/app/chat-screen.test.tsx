@@ -495,7 +495,7 @@ describe('ChatScreen', () => {
     renderChat();
 
     await waitFor(() => {
-      expect(scrollTo).toHaveBeenCalled();
+      expect(getMaxScrollTop(scrollTo)).toBeGreaterThan(0);
     });
     scrollTo.mockClear();
 
@@ -618,3 +618,19 @@ describe('ChatScreen', () => {
     ).toBeInTheDocument();
   });
 });
+
+function getMaxScrollTop(scrollTo: ReturnType<typeof vi.fn>): number {
+  return scrollTo.mock.calls.reduce((maxScrollTop, call) => {
+    const [options] = call;
+
+    if (typeof options === 'object' && options !== null && 'top' in options) {
+      const top = options.top;
+
+      if (typeof top === 'number') {
+        return Math.max(maxScrollTop, top);
+      }
+    }
+
+    return maxScrollTop;
+  }, 0);
+}
