@@ -12,6 +12,7 @@ import { importSqliteToPostgres } from '@main/migration/sqlite-to-postgres';
 import { createPostgresTestDb } from '../db/postgres-test-db';
 
 const legacySchemaPath = resolve('migrations/0001_initial_schema.sql');
+const postgresTestTimeoutMs = 30_000;
 
 type ImportTable =
   | 'app_settings'
@@ -27,7 +28,9 @@ type ImportTable =
   | 'memory_candidates'
   | 'summaries';
 
-async function createLegacySqliteDb(): Promise<{ readonly dbPath: string; readonly cleanup: () => Promise<void> }> {
+async function createLegacySqliteDb(
+  mutate?: (db: DatabaseSync) => void,
+): Promise<{ readonly dbPath: string; readonly cleanup: () => Promise<void> }> {
   const root = await mkdtemp(join(tmpdir(), 'infinity-legacy-sqlite-'));
   const dbPath = join(root, 'legacy.sqlite');
   const legacySchemaSql = await readFile(legacySchemaPath, 'utf8');
@@ -362,6 +365,7 @@ async function createLegacySqliteDb(): Promise<{ readonly dbPath: string; readon
         '2026-01-02T03:04:29.000Z'
       );
     `);
+    mutate?.(db);
   } finally {
     db.close();
   }
@@ -521,5 +525,38 @@ describe('importSqliteToPostgres', () => {
       await fixture.cleanup();
       await legacy.cleanup();
     }
-  });
+  }, postgresTestTimeoutMs);
+
+  it('rejects non-string legacy JSON values and rolls back earlier table imports', async () => {
+    const legacy = await createLegacySqliteDb((db) => {
+      db.prepare("UPDATE files SET metadata_json = X'7B7D' WHERE id = 'file-legacy'").run();
+    });
+    const fixture = await createPostgresTestDb();
+    const postgresDb = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+      await expect(
+        importSqliteToPostgres({
+          sqliteDbPath: legacy.dbPath,
+          postgresDb,
+        }),
+      ).rejects.toThrow(/files\.metadata_json.*file-legacy.*blob/i);
+
+      await expect(Promise.all([
+        countRows(postgresDb, 'app_settings'),
+        countRows(postgresDb, 'providers'),
+        countRows(postgresDb, 'provider_models'),
+        countRows(postgresDb, 'projects'),
+        countRows(postgresDb, 'sessions'),
+        countRows(postgresDb, 'messages'),
+        countRows(postgresDb, 'files'),
+      ])).resolves.toEqual([0, 0, 0, 0, 0, 0, 0]);
+    } finally {
+      await postgresDb.destroy();
+      await fixture.cleanup();
+      await legacy.cleanup();
+    }
+  }, postgresTestTimeoutMs);
 });

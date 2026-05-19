@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { DatabaseSync } from 'node:sqlite';
 import type { Kysely, Transaction } from 'kysely';
 import { jsonb } from '@main/db/json';
@@ -206,18 +207,40 @@ function sqliteRows<T>(db: DatabaseSync, table: string): T[] {
   return db.prepare(`SELECT * FROM ${table}`).all() as T[];
 }
 
-function parseLegacyJson(table: string, column: string, rowId: string, value: unknown): JsonValue {
-  if (typeof value === 'string') {
-    try {
-      return JSON.parse(value) as JsonValue;
-    } catch (error) {
-      throw new Error(`Invalid JSON in legacy SQLite ${table}.${column} for ${rowId}.`, {
-        cause: error,
-      });
-    }
+function observedType(value: unknown): string {
+  if (value === null) {
+    return 'null';
   }
 
-  return value as JsonValue;
+  if (Buffer.isBuffer(value)) {
+    return 'Buffer/blob';
+  }
+
+  if (value instanceof Uint8Array) {
+    return 'Uint8Array/blob';
+  }
+
+  if (Array.isArray(value)) {
+    return 'array';
+  }
+
+  return typeof value;
+}
+
+function parseLegacyJson(table: string, column: string, rowId: string, value: unknown): JsonValue {
+  if (typeof value !== 'string') {
+    throw new Error(
+      `Invalid JSON type in legacy SQLite ${table}.${column} for ${rowId}: expected string, got ${observedType(value)}.`,
+    );
+  }
+
+  try {
+    return JSON.parse(value) as JsonValue;
+  } catch (error) {
+    throw new Error(`Invalid JSON in legacy SQLite ${table}.${column} for ${rowId}.`, {
+      cause: error,
+    });
+  }
 }
 
 function parseNullableLegacyJson(

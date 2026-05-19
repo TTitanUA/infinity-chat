@@ -18,6 +18,5 @@ export default defineConfig({
     globals: true,
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     setupFiles: ['./tests/setup/vitest.setup.ts'],
-    testTimeout: 30_000,
   },
 });
