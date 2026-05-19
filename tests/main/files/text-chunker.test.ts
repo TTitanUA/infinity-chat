@@ -17,9 +17,31 @@ describe('text chunker', () => {
         content: '# Title\n\nShort body.',
         charStart: 0,
         charEnd: 20,
-        tokenEstimate: 5,
+        tokenEstimate: 6,
       },
     ]);
+  });
+
+  it('estimates tokens with the direct v1 whitespace formula', () => {
+    const markdownChunk = chunkTextForRag('# Title\n\nShort body.', {
+      targetChars: 1200,
+      overlapChars: 180,
+      minChunkChars: 120,
+    });
+    const headingOnlyChunk = chunkTextForRag('# Title', {
+      targetChars: 1200,
+      overlapChars: 180,
+      minChunkChars: 120,
+    });
+
+    expect('# Title\n\nShort body.'.trim().split(/\s+/u)).toEqual([
+      '#',
+      'Title',
+      'Short',
+      'body.',
+    ]);
+    expect(markdownChunk[0]?.tokenEstimate).toBe(6);
+    expect(headingOnlyChunk[0]?.tokenEstimate).toBe(3);
   });
 
   it('splits long text and keeps overlap', () => {

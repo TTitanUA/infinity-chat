@@ -77,11 +77,11 @@ function createChunk(
 }
 
 function estimateTokens(content: string): number {
-  const normalized = content.trim().replace(/^#+\s+/u, '');
+  const trimmedContent = content.trim();
 
-  if (normalized.length === 0) {
+  if (trimmedContent.length === 0) {
     return 0;
   }
 
-  return Math.ceil(normalized.split(/\s+/u).length * 1.35);
+  return Math.ceil(trimmedContent.split(/\s+/u).length * 1.35);
 }
