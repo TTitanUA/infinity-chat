@@ -439,6 +439,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 9: Files v1 и RAG ingestion pipeline
 
+**Детальный implementation plan:** `00plans/v1-stage-9-files-rag-ingestion-plan.md`.
+
 **Backend baseline:** files/RAG backend architecture реализован через `00plans/v1-docker-postgres-qdrant-migration-plan.md`. Если Stage 9 нужен новый detailed plan, писать его нужно поверх существующих Postgres jobs, file-vault и Qdrant modules, не возвращая удаленный pre-migration plan.
 
 **Цель:** добавить загрузку файлов и первый pipeline индексации.
