@@ -438,7 +438,7 @@ describe('backend services', () => {
       expect(health.backgroundJobs.active).toBe(1);
       expect(health.providers.enabledCount).toBe(0);
       expect(health.models.chatConfigured).toBe(false);
-      expect(health.embeddings.configured).toBe(false);
+      expect(health.embeddings.configured).toBe(true);
       expect(health.vision.available).toBe(false);
       expect(health.overall).toBe('warning');
     } finally {
@@ -446,7 +446,7 @@ describe('backend services', () => {
     }
   });
 
-  it('keeps overall health ok when chat is ready without embeddings or vision', async () => {
+  it('keeps overall health ok when chat is ready without vision', async () => {
     const fixture = await createBackendFixture();
 
     try {
@@ -465,7 +465,7 @@ describe('backend services', () => {
       expect(health.database.status).toBe('ok');
       expect(health.providers.configured).toBe(true);
       expect(health.models.chatConfigured).toBe(true);
-      expect(health.embeddings.configured).toBe(false);
+      expect(health.embeddings.configured).toBe(true);
       expect(health.vision.available).toBe(false);
       expect(health.backgroundJobs.active).toBe(0);
       expect(health.overall).toBe('ok');

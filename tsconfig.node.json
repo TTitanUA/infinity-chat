@@ -17,7 +17,8 @@
     "paths": {
       "@shared/*": ["src/shared/*"],
       "@main/*": ["src/main/*"],
-      "@preload/*": ["src/preload/*"]
+      "@preload/*": ["src/preload/*"],
+      "@workers/*": ["src/workers/*"]
     }
   },
   "include": [

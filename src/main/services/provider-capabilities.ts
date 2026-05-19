@@ -33,8 +33,8 @@ export async function getProviderCapabilitySummary(
     },
     // Provider embedding models are metadata only; readiness belongs to the internal runtime.
     embeddings: {
-      configured: false,
-      count: 0,
+      configured: true,
+      count: 1,
     },
     vision: {
       available: visionCount > 0,
