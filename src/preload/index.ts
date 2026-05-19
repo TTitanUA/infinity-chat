@@ -64,6 +64,7 @@ const bridge: ElectronBridge = {
   },
   files: {
     listProjectFiles: (input) => invokeDomain('files:listProjectFiles', input),
+    selectAndRegister: (input) => invokeDomain('files:selectAndRegister', input),
   },
   memory: {
     listActive: (input) => invokeDomain('memory:listActive', input),

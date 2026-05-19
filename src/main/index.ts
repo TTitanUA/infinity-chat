@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createMainBackend } from '@main/backend';
@@ -140,7 +140,23 @@ ipcMain.handle('window:get-state', (event): WindowState => {
 
 app.whenReady().then(async () => {
   mainBackend = await createMainBackend({ userDataPath: app.getPath('userData') });
-  disposeDomainIpcHandlers = registerIpcHandlers(ipcMain, mainBackend.services);
+  disposeDomainIpcHandlers = registerIpcHandlers(ipcMain, mainBackend.services, {
+    nativeFiles: {
+      showOpenFileDialog: (event) =>
+        dialog.showOpenDialog(windowFromEvent(event as Electron.IpcMainInvokeEvent), {
+          title: 'Выберите файл',
+          properties: ['openFile', 'multiSelections'],
+          filters: [
+            {
+              name: 'Поддерживаемые файлы',
+              extensions: ['txt', 'md', 'jpg', 'jpeg', 'png', 'webp', 'gif'],
+            },
+            { name: 'Текст для RAG', extensions: ['txt', 'md'] },
+            { name: 'Изображения', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] },
+          ],
+        }),
+    },
+  });
   createMainWindow();
 
   app.on('activate', () => {

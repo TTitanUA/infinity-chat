@@ -97,6 +97,9 @@ export type FilesBridge = {
   readonly listProjectFiles: (
     input: IpcRequest<'files:listProjectFiles'>,
   ) => Promise<IpcResponse<'files:listProjectFiles'>>;
+  readonly selectAndRegister: (
+    input: IpcRequest<'files:selectAndRegister'>,
+  ) => Promise<IpcResponse<'files:selectAndRegister'>>;
 };
 
 export type MemoryBridge = {

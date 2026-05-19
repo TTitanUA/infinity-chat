@@ -461,6 +461,7 @@ describe('shared IPC contracts', () => {
           sessionId: null,
           originalName: 'notes.md',
           mimeType: 'text/markdown',
+          kind: 'rag-text',
           sha256: 'a'.repeat(64),
           sizeBytes: 42,
           status: 'registered',
@@ -484,6 +485,7 @@ describe('shared IPC contracts', () => {
           sessionId: null,
           originalName: 'notes.md',
           mimeType: 'text/markdown',
+          kind: 'rag-text',
           filePath: 'F:\\secret\\notes.md',
           sha256: 'a'.repeat(64),
           sizeBytes: 42,
@@ -494,6 +496,35 @@ describe('shared IPC contracts', () => {
         },
       ]).success,
     ).toBe(false);
+  });
+
+  it('validates safe file selection contracts without local paths', () => {
+    expect(isIpcChannel('files:selectAndRegister')).toBe(true);
+
+    const timestamp = '2026-05-19T10:00:00.000Z';
+    const output = ipcContracts['files:selectAndRegister'].output.parse({
+      cancelled: false,
+      files: [
+        {
+          id: 'file-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          originalName: 'notes.md',
+          mimeType: 'text/markdown',
+          kind: 'rag-text',
+          sha256: 'a'.repeat(64),
+          sizeBytes: 42,
+          status: 'registered',
+          metadata: {},
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      ],
+      rejected: [],
+    });
+
+    expect(output.files[0]).not.toHaveProperty('filePath');
+    expect(output.files[0]).not.toHaveProperty('storageKey');
   });
 
   it('rejects invalid job progress before it reaches services', () => {

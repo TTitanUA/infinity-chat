@@ -95,6 +95,10 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('files:listProjectFiles', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'files:selectAndRegister',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:listActive', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:createManual', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('jobs:create', expect.any(Function));
@@ -113,6 +117,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:search');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('files:listProjectFiles');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('files:selectAndRegister');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:listActive');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:createManual');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('jobs:create');
@@ -374,6 +379,35 @@ describe('registerIpcHandlers', () => {
       pinned: false,
     });
   });
+
+  it('opens native file dialog before registering local files', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    const nativeFiles = {
+      showOpenFileDialog: vi.fn(async () => ({
+        canceled: false,
+        filePaths: ['F:\\notes.md'],
+      })),
+    };
+
+    registerIpcHandlers(mock.ipcMain, services, { nativeFiles });
+
+    const envelope = await mock.handlers.get('files:selectAndRegister')?.(
+      { sender: { id: 1 } },
+      { projectId: 'project-1', sessionId: 'session-1' },
+    );
+
+    expect(nativeFiles.showOpenFileDialog).toHaveBeenCalled();
+    expect(services.files.registerLocalFiles).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      localPaths: ['F:\\notes.md'],
+    });
+    expect(envelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({ cancelled: false }),
+    });
+  });
 });
 
 const messageDto = {
@@ -429,6 +463,11 @@ function createServicesMock(): ServicesMock {
     },
     files: {
       listProjectFiles: vi.fn(),
+      registerLocalFiles: vi.fn().mockResolvedValue({
+        cancelled: false,
+        files: [],
+        rejected: [],
+      }),
     },
     health: {
       get: vi.fn().mockResolvedValue({

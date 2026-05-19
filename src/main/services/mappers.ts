@@ -124,6 +124,7 @@ export function mapFile(row: FileRow): IpcResponse<'files:listProjectFiles'>[num
     sessionId: row.session_id,
     originalName: row.original_name,
     mimeType: row.mime_type,
+    kind: row.kind,
     sha256: row.sha256,
     sizeBytes: row.size_bytes,
     status: row.status,

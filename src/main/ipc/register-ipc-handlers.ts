@@ -3,6 +3,7 @@ import {
   ipcContracts,
   type IpcChannel,
   type IpcEnvelope,
+  type IpcResponse,
 } from '@shared/ipc';
 import type { BackendServices } from '@main/services';
 import { toUserFacingError } from './error-mapping';
@@ -15,7 +16,7 @@ export type IpcMainLike = {
   readonly removeHandler: (channel: string) => void;
 };
 
-type IpcEventLike = {
+export type IpcEventLike = {
   readonly sender?: {
     readonly send: (channel: string, payload: unknown) => void;
   };
@@ -23,11 +24,40 @@ type IpcEventLike = {
 
 type DomainHandler = (payload: unknown, event: IpcEventLike) => Promise<IpcEnvelope<unknown>>;
 
+export type NativeFileDialogAdapter = {
+  readonly showOpenFileDialog: (
+    event: IpcEventLike,
+  ) => Promise<{ readonly canceled: boolean; readonly filePaths: readonly string[] }>;
+};
+
+export type IpcHandlerAdapters = {
+  readonly nativeFiles?: NativeFileDialogAdapter;
+};
+
+type FileRegistrationService = BackendServices['files'] & {
+  readonly registerLocalFiles: (input: {
+    readonly projectId: string;
+    readonly sessionId: string | null;
+    readonly localPaths: readonly string[];
+  }) => Promise<IpcResponse<'files:selectAndRegister'>>;
+};
+
 function ok<T>(data: T): IpcEnvelope<T> {
   return { ok: true, data };
 }
 
-function createHandlers(services: BackendServices): Record<IpcChannel, DomainHandler> {
+function getFileRegistrationService(services: BackendServices): FileRegistrationService {
+  if ('registerLocalFiles' in services.files) {
+    return services.files as FileRegistrationService;
+  }
+
+  throw new Error('File registration service is unavailable.');
+}
+
+function createHandlers(
+  services: BackendServices,
+  adapters: IpcHandlerAdapters,
+): Record<IpcChannel, DomainHandler> {
   return {
     'setup:getStatus': async (payload) => {
       ipcContracts['setup:getStatus'].input.parse(payload);
@@ -129,6 +159,27 @@ function createHandlers(services: BackendServices): Record<IpcChannel, DomainHan
           ipcContracts['files:listProjectFiles'].input.parse(payload),
         ),
       ),
+    'files:selectAndRegister': async (payload, event) => {
+      const parsed = ipcContracts['files:selectAndRegister'].input.parse(payload);
+
+      if (adapters.nativeFiles === undefined) {
+        throw new Error('Native file dialog is unavailable.');
+      }
+
+      const selection = await adapters.nativeFiles.showOpenFileDialog(event);
+
+      if (selection.canceled || selection.filePaths.length === 0) {
+        return ok({ cancelled: true, files: [], rejected: [] });
+      }
+
+      return ok(
+        await getFileRegistrationService(services).registerLocalFiles({
+          projectId: parsed.projectId,
+          sessionId: parsed.sessionId ?? null,
+          localPaths: selection.filePaths,
+        }),
+      );
+    },
     'memory:listActive': async (payload) =>
       ok(await services.memory.listActive(ipcContracts['memory:listActive'].input.parse(payload))),
     'memory:createManual': async (payload) =>
@@ -148,8 +199,12 @@ function createHandlers(services: BackendServices): Record<IpcChannel, DomainHan
   };
 }
 
-export function registerIpcHandlers(ipcMain: IpcMainLike, services: BackendServices): () => void {
-  const handlers = createHandlers(services);
+export function registerIpcHandlers(
+  ipcMain: IpcMainLike,
+  services: BackendServices,
+  adapters: IpcHandlerAdapters = {},
+): () => void {
+  const handlers = createHandlers(services, adapters);
   const channels = Object.keys(handlers) as IpcChannel[];
 
   for (const channel of channels) {

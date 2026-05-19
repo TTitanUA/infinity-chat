@@ -12,6 +12,7 @@ export const messageRoleSchema = z.enum(['system', 'user', 'assistant', 'tool'])
 export const messageStatusSchema = z.enum(['pending', 'streaming', 'complete', 'error']);
 export const providerKindSchema = z.enum(['mock', 'openai-compatible']);
 export const providerModelTypeSchema = z.enum(['chat', 'embedding', 'vision']);
+export const fileKindSchema = z.enum(['unknown', 'rag-text', 'image-attachment']);
 export const fileStatusSchema = z.enum([
   'registered',
   'parsing',
@@ -499,6 +500,7 @@ export const fileDtoSchema = z
     sessionId: entityIdSchema.nullable(),
     originalName: nonEmptyTextSchema,
     mimeType: nonEmptyTextSchema,
+    kind: fileKindSchema,
     sha256: nonEmptyTextSchema,
     sizeBytes: z.number().int().nonnegative(),
     status: fileStatusSchema,
@@ -511,6 +513,28 @@ export const fileDtoSchema = z
 export const listProjectFilesInputSchema = z
   .object({
     projectId: entityIdSchema,
+  })
+  .strict();
+
+export const selectAndRegisterFilesInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema.nullable().optional(),
+  })
+  .strict();
+
+export const rejectedFileDtoSchema = z
+  .object({
+    originalName: nonEmptyTextSchema,
+    message: nonEmptyTextSchema,
+  })
+  .strict();
+
+export const selectAndRegisterFilesResultSchema = z
+  .object({
+    cancelled: z.boolean(),
+    files: z.array(fileDtoSchema),
+    rejected: z.array(rejectedFileDtoSchema),
   })
   .strict();
 
@@ -700,6 +724,10 @@ export const ipcContracts = {
   'files:listProjectFiles': {
     input: listProjectFilesInputSchema,
     output: z.array(fileDtoSchema),
+  },
+  'files:selectAndRegister': {
+    input: selectAndRegisterFilesInputSchema,
+    output: selectAndRegisterFilesResultSchema,
   },
   'memory:listActive': {
     input: listActiveMemoryInputSchema,
