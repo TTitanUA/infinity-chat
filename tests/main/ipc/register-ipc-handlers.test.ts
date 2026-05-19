@@ -94,6 +94,9 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:listPage', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('files:listProjectFiles', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:listActive', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:createManual', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('jobs:create', expect.any(Function));
 
     dispose();
@@ -109,6 +112,9 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:search');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('files:listProjectFiles');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:listActive');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:createManual');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('jobs:create');
   });
 
@@ -332,6 +338,41 @@ describe('registerIpcHandlers', () => {
     expect(services.messages.listPage).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: 'session-1', limit: 25 }),
     );
+  });
+
+  it('routes files and memory requests through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    await mock.handlers.get('files:listProjectFiles')?.({}, { projectId: 'project-1' });
+    await mock.handlers.get('memory:listActive')?.(
+      {},
+      { scopeType: 'project', projectId: 'project-1' },
+    );
+    await mock.handlers.get('memory:createManual')?.(
+      {},
+      {
+        scopeType: 'project',
+        projectId: 'project-1',
+        type: 'note',
+        content: 'Remember this.',
+      },
+    );
+
+    expect(services.files.listProjectFiles).toHaveBeenCalledWith({ projectId: 'project-1' });
+    expect(services.memory.listActive).toHaveBeenCalledWith({
+      scopeType: 'project',
+      projectId: 'project-1',
+    });
+    expect(services.memory.createManual).toHaveBeenCalledWith({
+      scopeType: 'project',
+      projectId: 'project-1',
+      type: 'note',
+      content: 'Remember this.',
+      priority: 0,
+      pinned: false,
+    });
   });
 });
 

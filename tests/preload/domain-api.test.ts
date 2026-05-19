@@ -57,6 +57,14 @@ describe('preload domain API bridge', () => {
       projectId: 'project-1',
       sessionId: 'session-1',
     });
+    await bridge.files.listProjectFiles({ projectId: 'project-1' });
+    await bridge.memory.listActive({ scopeType: 'project', projectId: 'project-1' });
+    await bridge.memory.createManual({
+      scopeType: 'project',
+      projectId: 'project-1',
+      type: 'note',
+      content: 'Remember this.',
+    });
     await bridge.health.get();
     await bridge.jobs.listActive();
 
@@ -83,8 +91,21 @@ describe('preload domain API bridge', () => {
       projectId: 'project-1',
       sessionId: 'session-1',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'health:get', undefined);
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(9, 'jobs:listActive', undefined);
+    expect(electronMock.invoke).toHaveBeenCalledWith('files:listProjectFiles', {
+      projectId: 'project-1',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:listActive', {
+      scopeType: 'project',
+      projectId: 'project-1',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:createManual', {
+      scopeType: 'project',
+      projectId: 'project-1',
+      type: 'note',
+      content: 'Remember this.',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(11, 'health:get', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(12, 'jobs:listActive', undefined);
   });
 
   it('maps Stage 6 provider and chat runtime methods to fixed IPC channels', async () => {
