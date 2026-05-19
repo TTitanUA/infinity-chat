@@ -38,6 +38,23 @@ export type ImportSqliteToPostgresResult = {
 };
 
 type ImportTransaction = Transaction<InfinityDatabase>;
+const LEGACY_IMPORT_BATCH_SIZE = 500;
+
+type LegacyTableName =
+  | 'app_settings'
+  | 'providers'
+  | 'provider_models'
+  | 'projects'
+  | 'sessions'
+  | 'messages'
+  | 'files'
+  | 'background_jobs'
+  | 'memory_items'
+  | 'memory_events'
+  | 'memory_candidates'
+  | 'summaries';
+
+type ChunkInserter<T> = (tx: ImportTransaction, rows: readonly T[]) => Promise<number>;
 
 type LegacyAppSetting = {
   readonly key: string;
@@ -203,8 +220,31 @@ type LegacySummary = {
   readonly updated_at: string;
 };
 
-function sqliteRows<T>(db: DatabaseSync, table: string): T[] {
-  return db.prepare(`SELECT * FROM ${table}`).all() as T[];
+function sqliteRows<T>(db: DatabaseSync, table: LegacyTableName, offset: number): T[] {
+  return db
+    .prepare(`SELECT * FROM ${table} ORDER BY rowid LIMIT ? OFFSET ?`)
+    .all(LEGACY_IMPORT_BATCH_SIZE, offset) as T[];
+}
+
+async function importLegacyTable<T>(
+  sqliteDb: DatabaseSync,
+  tx: ImportTransaction,
+  table: LegacyTableName,
+  insertChunk: ChunkInserter<T>,
+): Promise<number> {
+  let offset = 0;
+  let insertedCount = 0;
+
+  while (true) {
+    const rows = sqliteRows<T>(sqliteDb, table, offset);
+
+    if (rows.length === 0) {
+      return insertedCount;
+    }
+
+    insertedCount += await insertChunk(tx, rows);
+    offset += rows.length;
+  }
 }
 
 function observedType(value: unknown): string {
@@ -647,34 +687,24 @@ export async function importSqliteToPostgres(
   });
 
   try {
-    const legacyRows = {
-      appSettings: sqliteRows<LegacyAppSetting>(sqliteDb, 'app_settings'),
-      providers: sqliteRows<LegacyProvider>(sqliteDb, 'providers'),
-      providerModels: sqliteRows<LegacyProviderModel>(sqliteDb, 'provider_models'),
-      projects: sqliteRows<LegacyProject>(sqliteDb, 'projects'),
-      sessions: sqliteRows<LegacySession>(sqliteDb, 'sessions'),
-      messages: sqliteRows<LegacyMessage>(sqliteDb, 'messages'),
-      files: sqliteRows<LegacyFile>(sqliteDb, 'files'),
-      backgroundJobs: sqliteRows<LegacyBackgroundJob>(sqliteDb, 'background_jobs'),
-      memoryItems: sqliteRows<LegacyMemoryItem>(sqliteDb, 'memory_items'),
-      memoryEvents: sqliteRows<LegacyMemoryEvent>(sqliteDb, 'memory_events'),
-      memoryCandidates: sqliteRows<LegacyMemoryCandidate>(sqliteDb, 'memory_candidates'),
-      summaries: sqliteRows<LegacySummary>(sqliteDb, 'summaries'),
-    };
-
-    return input.postgresDb.transaction().execute(async (tx) => ({
-      appSettings: await insertAppSettings(tx, legacyRows.appSettings),
-      providers: await insertProviders(tx, legacyRows.providers),
-      providerModels: await insertProviderModels(tx, legacyRows.providerModels),
-      projects: await insertProjects(tx, legacyRows.projects),
-      sessions: await insertSessions(tx, legacyRows.sessions),
-      messages: await insertMessages(tx, legacyRows.messages),
-      files: await insertFiles(tx, legacyRows.files),
-      backgroundJobs: await insertBackgroundJobs(tx, legacyRows.backgroundJobs),
-      memoryItems: await insertMemoryItems(tx, legacyRows.memoryItems),
-      memoryEvents: await insertMemoryEvents(tx, legacyRows.memoryEvents),
-      memoryCandidates: await insertMemoryCandidates(tx, legacyRows.memoryCandidates),
-      summaries: await insertSummaries(tx, legacyRows.summaries),
+    return await input.postgresDb.transaction().execute(async (tx) => ({
+      appSettings: await importLegacyTable(sqliteDb, tx, 'app_settings', insertAppSettings),
+      providers: await importLegacyTable(sqliteDb, tx, 'providers', insertProviders),
+      providerModels: await importLegacyTable(sqliteDb, tx, 'provider_models', insertProviderModels),
+      projects: await importLegacyTable(sqliteDb, tx, 'projects', insertProjects),
+      sessions: await importLegacyTable(sqliteDb, tx, 'sessions', insertSessions),
+      messages: await importLegacyTable(sqliteDb, tx, 'messages', insertMessages),
+      files: await importLegacyTable(sqliteDb, tx, 'files', insertFiles),
+      backgroundJobs: await importLegacyTable(sqliteDb, tx, 'background_jobs', insertBackgroundJobs),
+      memoryItems: await importLegacyTable(sqliteDb, tx, 'memory_items', insertMemoryItems),
+      memoryEvents: await importLegacyTable(sqliteDb, tx, 'memory_events', insertMemoryEvents),
+      memoryCandidates: await importLegacyTable(
+        sqliteDb,
+        tx,
+        'memory_candidates',
+        insertMemoryCandidates,
+      ),
+      summaries: await importLegacyTable(sqliteDb, tx, 'summaries', insertSummaries),
     }));
   } finally {
     sqliteDb.close();

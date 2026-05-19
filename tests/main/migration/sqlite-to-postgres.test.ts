@@ -13,6 +13,7 @@ import { createPostgresTestDb } from '../db/postgres-test-db';
 
 const legacySchemaPath = resolve('migrations/0001_initial_schema.sql');
 const postgresTestTimeoutMs = 30_000;
+const largeMessageCount = 6_000;
 
 type ImportTable =
   | 'app_settings'
@@ -584,6 +585,63 @@ describe('importSqliteToPostgres', () => {
         countRows(postgresDb, 'providers'),
         countRows(postgresDb, 'provider_models'),
       ])).resolves.toEqual([0, 0, 0]);
+    } finally {
+      await postgresDb.destroy();
+      await fixture.cleanup();
+      await legacy.cleanup();
+    }
+  }, postgresTestTimeoutMs);
+
+  it('imports large legacy message tables without exceeding Postgres parameter limits', async () => {
+    const legacy = await createLegacySqliteDb((db) => {
+      db.exec('BEGIN;');
+      const insertMessage = db.prepare(`
+        INSERT INTO messages (
+          id,
+          project_id,
+          session_id,
+          order_index,
+          role,
+          status,
+          content,
+          metadata_json,
+          token_count,
+          created_at,
+          updated_at
+        )
+        VALUES (?, 'project-legacy', 'session-legacy', ?, 'user', 'complete', ?, '{}', 1, ?, ?)
+      `);
+
+      try {
+        for (let index = 2; index < largeMessageCount; index += 1) {
+          insertMessage.run(
+            `message-bulk-${index}`,
+            index,
+            `Bulk legacy message ${index}`,
+            '2026-01-03T00:00:00.000Z',
+            '2026-01-03T00:00:00.000Z',
+          );
+        }
+
+        db.exec('COMMIT;');
+      } catch (error) {
+        db.exec('ROLLBACK;');
+        throw error;
+      }
+    });
+    const fixture = await createPostgresTestDb();
+    const postgresDb = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+      const result = await importSqliteToPostgres({
+        sqliteDbPath: legacy.dbPath,
+        postgresDb,
+      });
+
+      expect(result.messages).toBe(largeMessageCount);
+      await expect(countRows(postgresDb, 'messages')).resolves.toBe(largeMessageCount);
     } finally {
       await postgresDb.destroy();
       await fixture.cleanup();
