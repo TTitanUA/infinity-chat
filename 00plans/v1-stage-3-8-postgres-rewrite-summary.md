@@ -16,7 +16,7 @@ This file is the compact current replacement for the pre-migration detailed plan
 - Safe preload bridge in `src/preload/index.ts`.
 - IPC handlers in `src/main/ipc/register-ipc-handlers.ts`.
 - Services in `src/main/services`.
-- Missing follow-up: explicit preload tests for files and memory bridge methods.
+- Preload and IPC handler tests cover files and memory bridge methods.
 
 ## Stage 4 Current Scope
 

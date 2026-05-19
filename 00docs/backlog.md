@@ -4,10 +4,12 @@
 
 ### Custom data directory
 
-For v1 Stage 2, keep the SQLite database in the default Electron user data directory:
+Current post-migration storage baseline:
 
 ```text
-app.getPath('userData')/data/infinity.sqlite
+Postgres: relational state
+Qdrant: vector data
+file-vault: blobs and files
 ```
 
 Future idea: allow the user to choose a custom data root during setup or in advanced settings.
@@ -16,17 +18,17 @@ Potential layout:
 
 ```text
 <custom-data-root>/
-  infinity.sqlite
+  postgres/
+  qdrant/
+  file-vault/
   files/
-  lancedb/
   backups/
 ```
 
 Notes:
 
 - Store only a small bootstrap config in Electron `userData` if a custom data root is selected.
-- Keep `userData/data` as the default for simple first launch.
-- Do not use a folder named `databases` under Electron `userData`, because Electron has cleanup behavior related to the old WebSQL directory.
+- Keep SQLite references limited to legacy import/source data and tests that exercise that import path.
 - Revisit this when implementing setup data-location controls, backup/export, or portable mode.
 
 ## Future Chat History Performance
@@ -47,7 +49,7 @@ Potential direction:
   reload them on demand.
 - Preserve bottom-pinned behavior for the newest messages and avoid forcing a full-history fetch when
   restoring a session.
-- Keep SQLite queries cursor-based and capped by the IPC/repository limits.
+- Keep Postgres queries cursor-based and capped by the IPC/repository limits.
 - Add stress tests for sessions with 1,000 / 10,000 / 100,000 stored messages to verify startup does
   not fetch all rows and renderer memory remains bounded after extensive scrolling.
 
