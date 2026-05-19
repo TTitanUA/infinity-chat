@@ -1,11 +1,7 @@
-import { sql, type Kysely, type RawBuilder } from 'kysely';
-import {
-  normalizeMessageSearchQuery,
-  SEARCH_HIT_CLOSE,
-  SEARCH_HIT_OPEN,
-} from '@main/search/message-search';
+import { sql, type Kysely } from 'kysely';
+import { normalizeMessageSearchQuery } from '@main/search/message-search';
 import { createId, nowIso } from '../ids';
-import { encodeJson } from '../json';
+import { jsonb } from '../json';
 import type { InfinityDatabase, MessageRow } from '../schema';
 
 export type AppendMessageInput = {
@@ -221,7 +217,7 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
             role: input.role,
             status: input.status ?? 'complete',
             content: input.content,
-            metadata_json: encodeJson(input.metadata ?? {}),
+            metadata_json: jsonb(input.metadata ?? {}),
             token_count: input.tokenCount ?? null,
             created_at: timestamp,
             updated_at: timestamp,
@@ -262,7 +258,7 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
             role: 'assistant',
             status: 'streaming',
             content: '',
-            metadata_json: encodeJson(input.metadata ?? {}),
+            metadata_json: jsonb(input.metadata ?? {}),
             token_count: null,
             created_at: timestamp,
             updated_at: timestamp,
@@ -280,7 +276,7 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         .set({
           ...(input.content !== undefined ? { content: input.content } : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),
-          ...(input.metadata !== undefined ? { metadata_json: encodeJson(input.metadata) } : {}),
+          ...(input.metadata !== undefined ? { metadata_json: jsonb(input.metadata) } : {}),
           ...(input.tokenCount !== undefined ? { token_count: input.tokenCount } : {}),
           updated_at: timestamp,
         })
@@ -368,51 +364,34 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         return [];
       }
 
-      const filters: RawBuilder<unknown>[] = [sql`messages_fts MATCH ${normalizedQuery}`];
+      const likeQuery = `%${input.query.trim().toLocaleLowerCase('ru-RU')}%`;
+      let query = db
+        .selectFrom('messages')
+        .selectAll()
+        .where(sql<string>`lower(content)`, 'like', likeQuery)
+        .orderBy('created_at', 'asc')
+        .orderBy('order_index', 'asc')
+        .limit(limit);
 
       if (input.projectId) {
-        filters.push(sql`m.project_id = ${input.projectId}`);
+        query = query.where('project_id', '=', input.projectId);
       }
 
       if (input.sessionId) {
-        filters.push(sql`m.session_id = ${input.sessionId}`);
+        query = query.where('session_id', '=', input.sessionId);
       }
 
       if (input.role) {
-        filters.push(sql`m.role = ${input.role}`);
+        query = query.where('role', '=', input.role);
       }
 
-      const result = await sql<{
-        id: string;
-        project_id: string;
-        session_id: string;
-        order_index: number;
-        role: MessageRow['role'];
-        status: MessageRow['status'];
-        content: string;
-        metadata_json: string;
-        token_count: number | null;
-        created_at: string;
-        updated_at: string;
-        rank: number;
-        snippet: string;
-      }>`
-        SELECT
-          m.*,
-          rank,
-          snippet(messages_fts, 4, ${SEARCH_HIT_OPEN}, ${SEARCH_HIT_CLOSE}, '...', 12) AS snippet
-        FROM messages_fts
-        INNER JOIN messages AS m ON m.id = messages_fts.message_id
-        WHERE ${sql.join(filters, sql` AND `)}
-        ORDER BY rank, m.created_at ASC, m.order_index ASC
-        LIMIT ${limit}
-      `.execute(db);
+      const rows = await query.execute();
 
       return Promise.all(
-        result.rows.map(async ({ rank, snippet, ...message }) => ({
+        rows.map(async (message) => ({
           message,
-          rank,
-          snippet,
+          rank: 0,
+          snippet: message.content,
           contextBefore: await listContextBefore(db, message, contextLimit),
           contextAfter: await listContextAfter(db, message, contextLimit),
         })),

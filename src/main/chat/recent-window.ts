@@ -50,5 +50,9 @@ function compareMessageRowsForDisplay(first: MessageRow, second: MessageRow): nu
     return orderDifference;
   }
 
-  return first.created_at.localeCompare(second.created_at);
+  return timestampSortValue(first.created_at).localeCompare(timestampSortValue(second.created_at));
+}
+
+function timestampSortValue(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : value;
 }

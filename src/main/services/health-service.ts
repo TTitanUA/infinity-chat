@@ -1,7 +1,9 @@
+import { sql, type Kysely } from 'kysely';
+import type { LocalServicesConfig } from '@main/config/local-services';
+import { buildLocalServicesConfig } from '@main/config/local-services';
+import type { InfinityDatabase } from '@main/db/schema';
 import type { Repositories } from '@main/db/repositories';
-import type { SqliteConnection } from '@main/db/sqlite';
 import type { IpcResponse } from '@shared/ipc';
-import { buildLocalServicesConfig, type LocalServicesConfig } from '@main/config/local-services';
 import { getProviderCapabilitySummary } from './provider-capabilities';
 
 const fileVaultTokenSettingKey = 'localServices.fileVaultToken';
@@ -36,8 +38,9 @@ export type HealthService = {
 };
 
 export function createHealthService(
-  connection: SqliteConnection,
+  db: Kysely<InfinityDatabase>,
   repositories: Repositories,
+  databasePath: string,
   localServicesConfig?: LocalServicesConfig,
 ): HealthService {
   function isValidUrl(value: string): boolean {
@@ -51,12 +54,20 @@ export function createHealthService(
   }
 
   async function buildLocalServicesHealth(): Promise<LocalServicesHealthSnapshot> {
+    const storedFileVaultToken =
+      (await repositories.appSettings.get<string>(fileVaultTokenSettingKey)) ?? '';
+    const configuredFileVaultToken = localServicesConfig?.fileVault.token ?? '';
     const fileVaultToken =
-      localServicesConfig?.fileVault.token ??
-      (await repositories.appSettings.get<string>(fileVaultTokenSettingKey)) ??
-      '';
-    const config =
-      localServicesConfig ?? buildLocalServicesConfig({ fileVaultToken });
+      configuredFileVaultToken.trim().length > 0 ? configuredFileVaultToken : storedFileVaultToken;
+    const config = localServicesConfig
+      ? {
+          ...localServicesConfig,
+          fileVault: {
+            ...localServicesConfig.fileVault,
+            token: process.env.INFINITY_FILE_VAULT_TOKEN ?? fileVaultToken,
+          },
+        }
+      : buildLocalServicesConfig({ fileVaultToken });
     const postgresConfigured =
       config.postgres.host.trim().length > 0 &&
       Number.isInteger(config.postgres.port) &&
@@ -89,9 +100,8 @@ export function createHealthService(
   }
 
   async function buildPublicHealth(): Promise<IpcResponse<'health:get'>> {
-    const databaseOk =
-      (connection.native.prepare('SELECT 1 AS ok').get() as { ok?: number } | undefined)?.ok ===
-      1;
+    const databaseResult = await sql<{ ok: number }>`SELECT 1 AS ok`.execute(db);
+    const databaseOk = databaseResult.rows[0]?.ok === 1;
     const activeJobs = await repositories.jobs.listActiveJobs();
     const capabilitySummary = await getProviderCapabilitySummary(repositories);
     const overall =
@@ -106,7 +116,7 @@ export function createHealthService(
       overall: databaseOk ? overall : 'error',
       database: {
         status: databaseOk ? 'ok' : 'error',
-        path: connection.databasePath,
+        path: databasePath,
       },
       ...capabilitySummary,
       backgroundJobs: {

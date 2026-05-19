@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import type { ProviderAdapter } from '@main/providers/types';
+import { createPostgresTestDb } from '../db/postgres-test-db';
 
 function createProviderAdapters(models: Awaited<ReturnType<ProviderAdapter['listModels']>>) {
   const adapter: ProviderAdapter = {
@@ -24,12 +25,18 @@ function createProviderAdapters(models: Awaited<ReturnType<ProviderAdapter['list
 async function createBackendFixture(providerAdapters?: ProviderAdapterRegistry) {
   const userDataPath = join(tmpdir(), `infinity-chat-providers-${crypto.randomUUID()}`);
   await mkdir(userDataPath, { recursive: true });
-  const backend = await createMainBackend({ providerAdapters, userDataPath });
+  const postgres = await createPostgresTestDb();
+  const backend = await createMainBackend({
+    postgresPool: postgres.pool,
+    providerAdapters,
+    userDataPath,
+  });
 
   return {
     backend,
     cleanup: async () => {
       await backend.dispose();
+      await postgres.cleanup();
       await rm(userDataPath, { force: true, recursive: true });
     },
   };
@@ -63,7 +70,12 @@ describe('provider settings service', () => {
       );
       expect(JSON.stringify(provider.settings)).not.toContain('secret-key');
       expect(JSON.stringify(providers)).not.toContain('secret-key');
-      expect(stored?.settings_json).toContain('secret-key');
+      expect(stored?.settings_json).toEqual(
+        expect.objectContaining({
+          apiKey: 'secret-key',
+          timeoutMs: 30000,
+        }),
+      );
     } finally {
       await fixture.cleanup();
     }
@@ -93,8 +105,12 @@ describe('provider settings service', () => {
           }),
         }),
       );
-      expect(stored?.settings_json).toContain('"timeoutMs":30000');
-      expect(stored?.settings_json).not.toContain('externalDataNoticeAcceptedAt');
+      expect(stored?.settings_json).toEqual(
+        expect.objectContaining({
+          timeoutMs: 30000,
+        }),
+      );
+      expect(JSON.stringify(stored?.settings_json)).not.toContain('externalDataNoticeAcceptedAt');
     } finally {
       await fixture.cleanup();
     }

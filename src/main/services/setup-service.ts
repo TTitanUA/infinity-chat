@@ -2,7 +2,7 @@ import type { Kysely } from 'kysely';
 import type { DatabasePaths } from '@main/db/paths';
 import type { Repositories } from '@main/db/repositories';
 import { createId, nowIso } from '@main/db/ids';
-import { encodeJson } from '@main/db/json';
+import { jsonb } from '@main/db/json';
 import type { InfinityDatabase } from '@main/db/schema';
 import { createFileVaultToken } from '@main/config/local-services';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
@@ -49,6 +49,7 @@ export function createSetupService(
   repositories: Repositories,
   db: Kysely<InfinityDatabase>,
   adapterRegistry: ProviderAdapterRegistry,
+  options?: { readonly databasePath?: string },
 ): SetupService {
   let completionQueue: Promise<void> = Promise.resolve();
 
@@ -67,7 +68,7 @@ export function createSetupService(
       configured: await getConfigured(),
       locale: await getLocale(),
       dataDirectory: paths.dataDir,
-      databasePath: paths.dbPath,
+      databasePath: options?.databasePath ?? paths.dbPath,
       ...(await getProviderCapabilitySummary(repositories)),
     };
   }
@@ -88,8 +89,8 @@ export function createSetupService(
         name: input.openAiCompatibleProvider.name,
         kind: 'openai-compatible',
         base_url: input.openAiCompatibleProvider.baseUrl,
-        enabled: input.openAiCompatibleProvider.enabled ? 1 : 0,
-        settings_json: encodeJson(providerSettings),
+        enabled: input.openAiCompatibleProvider.enabled,
+        settings_json: jsonb(providerSettings),
         created_at: timestamp,
         updated_at: timestamp,
       })
@@ -104,9 +105,9 @@ export function createSetupService(
           name: model.name,
           model_type: model.modelType,
           context_window: model.contextWindow,
-          supports_streaming: model.supportsStreaming ? 1 : 0,
-          supports_vision: model.supportsVision ? 1 : 0,
-          supports_embeddings: model.supportsEmbeddings ? 1 : 0,
+          supports_streaming: model.supportsStreaming,
+          supports_vision: model.supportsVision,
+          supports_embeddings: model.supportsEmbeddings,
           created_at: timestamp,
           updated_at: timestamp,
         })
@@ -124,12 +125,12 @@ export function createSetupService(
       .insertInto('app_settings')
       .values({
         key,
-        value_json: encodeJson(value),
+        value_json: jsonb(value),
         updated_at: timestamp,
       })
       .onConflict((oc) =>
         oc.column('key').doUpdateSet({
-          value_json: encodeJson(value),
+          value_json: jsonb(value),
           updated_at: timestamp,
         }),
       )

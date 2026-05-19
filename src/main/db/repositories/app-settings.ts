@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import { nowIso } from '../ids';
-import { decodeJson, encodeJson } from '../json';
+import { decodeJson, jsonb } from '../json';
 import type { InfinityDatabase } from '../schema';
 
 export type AppSettingsRepository = {
@@ -27,12 +27,12 @@ export function createAppSettingsRepository(db: Kysely<InfinityDatabase>): AppSe
         .insertInto('app_settings')
         .values({
           key,
-          value_json: encodeJson(value),
+          value_json: jsonb(value),
           updated_at: updatedAt,
         })
         .onConflict((oc) =>
           oc.column('key').doUpdateSet({
-            value_json: encodeJson(value),
+            value_json: jsonb(value),
             updated_at: updatedAt,
           }),
         )

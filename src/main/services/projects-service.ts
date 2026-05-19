@@ -8,9 +8,7 @@ export type ProjectsService = {
   list(): Promise<IpcResponse<'projects:list'>>;
   get(input: IpcRequest<'projects:get'>): Promise<IpcResponse<'projects:get'>>;
   create(input: IpcRequest<'projects:create'>): Promise<IpcResponse<'projects:create'>>;
-  createChat(
-    input: IpcRequest<'projects:createChat'>,
-  ): Promise<IpcResponse<'projects:createChat'>>;
+  createChat(input: IpcRequest<'projects:createChat'>): Promise<IpcResponse<'projects:createChat'>>;
 };
 
 export function createProjectsService(repositories: Repositories): ProjectsService {
@@ -87,6 +85,10 @@ export function createProjectsService(repositories: Repositories): ProjectsServi
   };
 }
 
+function isDbTrue(value: unknown): boolean {
+  return value === true || value === 1;
+}
+
 type ChatModelSelectionInput = {
   readonly providerId?: string | null;
   readonly chatModelId?: string | null;
@@ -112,7 +114,7 @@ async function validateChatModelSelection(
   const provider = (await repositories.providers.listProviders()).find(
     (candidate) => candidate.id === providerId,
   );
-  if (!provider || provider.enabled !== 1) {
+  if (!provider || !isDbTrue(provider.enabled)) {
     throw new RangeError('Выбранный провайдер недоступен.');
   }
 
@@ -133,7 +135,7 @@ async function validateChatModelSelection(
     const embeddingModel = providerModels.find((model) => model.id === embeddingModelId);
     if (
       !embeddingModel ||
-      (embeddingModel.model_type !== 'embedding' && embeddingModel.supports_embeddings !== 1)
+      (embeddingModel.model_type !== 'embedding' && !isDbTrue(embeddingModel.supports_embeddings))
     ) {
       throw new RangeError('Выбранная embedding-модель не поддерживает embeddings.');
     }

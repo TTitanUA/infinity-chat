@@ -5,16 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createMainBackend } from '@main/backend';
+import { createPostgresTestDb } from '../db/postgres-test-db';
 
 async function createBackendFixture() {
   const userDataPath = join(tmpdir(), `infinity-chat-services-${crypto.randomUUID()}`);
   await mkdir(userDataPath, { recursive: true });
-  const backend = await createMainBackend({ userDataPath });
+  const postgres = await createPostgresTestDb();
+  const backend = await createMainBackend({ postgresPool: postgres.pool, userDataPath });
 
   return {
     backend,
     cleanup: async () => {
       await backend.dispose();
+      await postgres.cleanup();
       await rm(userDataPath, { force: true, recursive: true });
     },
   };
@@ -238,9 +241,7 @@ describe('backend services', () => {
           providerId: provider.id,
           chatModelId: embeddingModel.id,
         }),
-      ).rejects.toThrow(
-        new RangeError('Выбранная модель чата недоступна для этого провайдера.'),
-      );
+      ).rejects.toThrow(new RangeError('Выбранная модель чата недоступна для этого провайдера.'));
       await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
     } finally {
       await fixture.cleanup();
@@ -297,9 +298,7 @@ describe('backend services', () => {
           providerId: selectedProvider.id,
           chatModelId: otherProviderChatModel.id,
         }),
-      ).rejects.toThrow(
-        new RangeError('Выбранная модель чата недоступна для этого провайдера.'),
-      );
+      ).rejects.toThrow(new RangeError('Выбранная модель чата недоступна для этого провайдера.'));
       await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
     } finally {
       await fixture.cleanup();
@@ -355,9 +354,7 @@ describe('backend services', () => {
           chatModelId: chatOnlyModel.id,
           embeddingModelId: chatOnlyModel.id,
         }),
-      ).rejects.toThrow(
-        new RangeError('Выбранная embedding-модель не поддерживает embeddings.'),
-      );
+      ).rejects.toThrow(new RangeError('Выбранная embedding-модель не поддерживает embeddings.'));
       await expect(fixture.backend.services.projects.list()).resolves.toEqual([]);
     } finally {
       await fixture.cleanup();

@@ -1,4 +1,7 @@
-export function encodeJson(value: unknown): string {
+import { sql, type RawBuilder } from 'kysely';
+import type { JsonValue } from './schema';
+
+export function encodeJson(value: unknown): JsonValue {
   let encoded: string | undefined;
 
   try {
@@ -11,9 +14,21 @@ export function encodeJson(value: unknown): string {
     throw new TypeError('Value must be JSON-serializable.');
   }
 
-  return encoded;
+  return JSON.parse(encoded) as JsonValue;
 }
 
-export function decodeJson<T>(value: string): T {
-  return JSON.parse(value) as T;
+export function decodeJson<T>(value: unknown): T {
+  if (typeof value !== 'string') {
+    return value as T;
+  }
+
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return value as T;
+  }
+}
+
+export function jsonb(value: unknown): RawBuilder<JsonValue> {
+  return sql`${JSON.stringify(encodeJson(value))}::jsonb`;
 }

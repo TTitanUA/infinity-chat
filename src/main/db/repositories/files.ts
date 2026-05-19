@@ -1,6 +1,6 @@
 import type { Kysely, Updateable } from 'kysely';
 import { createId, nowIso } from '../ids';
-import { encodeJson } from '../json';
+import { jsonb } from '../json';
 import type { FileRow, FilesTable, InfinityDatabase } from '../schema';
 
 export type RegisterFileInput = {
@@ -38,7 +38,7 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
           sha256: input.sha256,
           size_bytes: input.sizeBytes,
           status: 'registered',
-          metadata_json: encodeJson(input.metadata ?? {}),
+          metadata_json: jsonb(input.metadata ?? {}),
           created_at: timestamp,
           updated_at: timestamp,
         })

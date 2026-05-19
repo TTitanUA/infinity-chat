@@ -15,8 +15,20 @@ import type { IpcResponse, JsonValue } from '@shared/ipc';
 type ProjectDto = NonNullable<IpcResponse<'projects:get'>>;
 type SessionDto = NonNullable<IpcResponse<'sessions:get'>>;
 
-function decodeJsonValue(value: string): JsonValue {
+function decodeJsonValue(value: unknown): JsonValue {
   return decodeJson<JsonValue>(value);
+}
+
+function mapTimestamp(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
+
+function mapNullableTimestamp(value: Date | string | null): string | null {
+  return value === null ? null : mapTimestamp(value);
+}
+
+function mapDbBoolean(value: unknown): boolean {
+  return value === true || value === 1;
 }
 
 function redactProviderSettings(row: ProviderRow): JsonValue {
@@ -35,14 +47,14 @@ export function mapProject(row: ProjectRow): ProjectDto {
     type: row.type,
     title: row.title,
     language: row.language,
-    nsfw: row.nsfw === 1,
+    nsfw: mapDbBoolean(row.nsfw),
     tags: decodeJson<string[]>(row.tags_json),
     providerId: row.provider_id,
     chatModelId: row.chat_model_id,
     embeddingModelId: row.embedding_model_id,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    lastOpenedAt: row.last_opened_at,
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
+    lastOpenedAt: mapNullableTimestamp(row.last_opened_at),
   };
 }
 
@@ -53,9 +65,9 @@ export function mapSession(row: SessionRow): SessionDto {
     title: row.title,
     status: row.status,
     settings: decodeJsonValue(row.settings_json),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    lastMessageAt: row.last_message_at,
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
+    lastMessageAt: mapNullableTimestamp(row.last_message_at),
   };
 }
 
@@ -70,8 +82,8 @@ export function mapMessage(row: MessageRow): IpcResponse<'messages:append'> {
     content: row.content,
     metadata: decodeJsonValue(row.metadata_json),
     tokenCount: row.token_count,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
   };
 }
 
@@ -81,10 +93,10 @@ export function mapProvider(row: ProviderRow): IpcResponse<'providers:list'>[num
     name: row.name,
     kind: row.kind,
     baseUrl: row.base_url,
-    enabled: row.enabled === 1,
+    enabled: mapDbBoolean(row.enabled),
     settings: redactProviderSettings(row),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
   };
 }
 
@@ -97,11 +109,11 @@ export function mapProviderModel(
     name: row.name,
     modelType: row.model_type,
     contextWindow: row.context_window,
-    supportsStreaming: row.supports_streaming === 1,
-    supportsVision: row.supports_vision === 1,
-    supportsEmbeddings: row.supports_embeddings === 1,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    supportsStreaming: mapDbBoolean(row.supports_streaming),
+    supportsVision: mapDbBoolean(row.supports_vision),
+    supportsEmbeddings: mapDbBoolean(row.supports_embeddings),
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
   };
 }
 
@@ -117,8 +129,8 @@ export function mapFile(row: FileRow): IpcResponse<'files:listProjectFiles'>[num
     sizeBytes: row.size_bytes,
     status: row.status,
     metadata: decodeJsonValue(row.metadata_json),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
   };
 }
 
@@ -135,11 +147,11 @@ export function mapMemoryItem(row: MemoryItemRow): IpcResponse<'memory:listActiv
     sourceType: row.source_type,
     sourceMessageId: row.source_message_id,
     sourceFileId: row.source_file_id,
-    pinned: row.pinned === 1,
+    pinned: mapDbBoolean(row.pinned),
     confidence: row.confidence,
     metadata: decodeJsonValue(row.metadata_json),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
   };
 }
 
@@ -156,9 +168,9 @@ export function mapBackgroundJob(row: BackgroundJobRow): IpcResponse<'jobs:creat
     userStatus: row.user_status,
     details: decodeJsonValue(row.details_json),
     error: row.error_json === null ? null : decodeJsonValue(row.error_json),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    startedAt: row.started_at,
-    finishedAt: row.finished_at,
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
+    startedAt: mapNullableTimestamp(row.started_at),
+    finishedAt: mapNullableTimestamp(row.finished_at),
   };
 }

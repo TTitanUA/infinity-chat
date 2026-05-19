@@ -10,7 +10,7 @@ export async function getProviderCapabilitySummary(
   repositories: Repositories,
 ): Promise<ProviderCapabilitySummary> {
   const providers = await repositories.providers.listProviders();
-  const enabledProviders = providers.filter((provider) => provider.enabled === 1);
+  const enabledProviders = providers.filter((provider) => isDbTrue(provider.enabled));
   const models = (
     await Promise.all(
       enabledProviders.map((provider) => repositories.providers.listModels(provider.id)),
@@ -18,7 +18,7 @@ export async function getProviderCapabilitySummary(
   ).flat();
   const chatCount = models.filter((model) => model.model_type === 'chat').length;
   const visionCount = models.filter(
-    (model) => model.model_type === 'vision' || model.supports_vision === 1,
+    (model) => model.model_type === 'vision' || isDbTrue(model.supports_vision),
   ).length;
 
   return {
@@ -41,4 +41,8 @@ export async function getProviderCapabilitySummary(
       count: visionCount,
     },
   };
+}
+
+function isDbTrue(value: unknown): boolean {
+  return value === true || value === 1;
 }

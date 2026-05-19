@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
-import { encodeJson } from '../json';
+import { jsonb } from '../json';
 import type {
   InfinityDatabase,
   MemoryCandidateRow,
@@ -114,9 +114,9 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
           source_type: input.sourceType ?? 'manual',
           source_message_id: input.sourceMessageId ?? null,
           source_file_id: input.sourceFileId ?? null,
-          pinned: input.pinned ? 1 : 0,
+          pinned: input.pinned ?? false,
           confidence: input.confidence ?? null,
-          metadata_json: encodeJson(input.metadata ?? {}),
+          metadata_json: jsonb(input.metadata ?? {}),
           created_at: timestamp,
           updated_at: timestamp,
         })
@@ -133,7 +133,7 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
           project_id: input.projectId ?? null,
           session_id: input.sessionId ?? null,
           event_type: input.eventType,
-          payload_json: encodeJson(input.payload ?? {}),
+          payload_json: jsonb(input.payload ?? {}),
           created_at: nowIso(),
         })
         .returningAll()
@@ -159,7 +159,7 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
           source_message_id: input.sourceMessageId ?? null,
           source_file_id: input.sourceFileId ?? null,
           status: 'pending',
-          metadata_json: encodeJson(input.metadata ?? {}),
+          metadata_json: jsonb(input.metadata ?? {}),
           created_at: timestamp,
           updated_at: timestamp,
         })

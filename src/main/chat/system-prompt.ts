@@ -1,5 +1,5 @@
 import { decodeJson } from '@main/db/json';
-import type { ProjectRow, SessionRow } from '@main/db/schema';
+import type { JsonValue, ProjectRow, SessionRow } from '@main/db/schema';
 
 type ProjectSettings = {
   readonly chat?: {
@@ -31,7 +31,7 @@ export function buildProjectSettingsPrompt(project: ProjectRow): string {
   ].join('\n');
 }
 
-function decodeProjectSettings(settingsJson: string): ProjectSettings {
+function decodeProjectSettings(settingsJson: JsonValue): ProjectSettings {
   try {
     const value = decodeJson<unknown>(settingsJson);
 
@@ -60,10 +60,7 @@ function isProjectSettings(value: unknown): value is ProjectSettings {
     return false;
   }
 
-  return (
-    isOptionalBoolean(chat.memoryEnabled) &&
-    isOptionalBoolean(chat.filesEnabled)
-  );
+  return isOptionalBoolean(chat.memoryEnabled) && isOptionalBoolean(chat.filesEnabled);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

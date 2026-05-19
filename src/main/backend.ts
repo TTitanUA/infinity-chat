@@ -1,18 +1,23 @@
+import type pg from 'pg';
+import type { Kysely } from 'kysely';
+import { buildLocalServicesConfig, type LocalServicesConfig } from './config/local-services';
 import { ensureDatabasePaths } from './db/paths';
-import { runSqlMigrations } from './db/migration-runner';
-import { sqlMigrations } from './db/migrations';
+import { createPostgresKysely, createPostgresPool } from './db/postgres';
+import { runPostgresMigrations } from './db/postgres-migration-runner';
+import { postgresMigrations } from './db/postgres-migrations';
 import { createRepositories } from './db/repositories';
-import { closeSqliteConnection, openSqliteConnection } from './db/sqlite';
 import { createBackendServices } from './services';
 import type { DatabasePaths } from './db/paths';
 import type { Repositories } from './db/repositories';
-import type { SqliteConnection } from './db/sqlite';
+import type { InfinityDatabase } from './db/schema';
 import type { BackendServices } from './services';
 import type { ProviderAdapterRegistry } from './providers/adapter-registry';
 
 export type MainBackend = {
-  readonly connection: SqliteConnection;
+  readonly db: Kysely<InfinityDatabase>;
+  readonly postgresPool: pg.Pool;
   readonly paths: DatabasePaths;
+  readonly localServicesConfig: LocalServicesConfig;
   readonly repositories: Repositories;
   readonly services: BackendServices;
   readonly dispose: () => Promise<void>;
@@ -21,31 +26,51 @@ export type MainBackend = {
 export type CreateMainBackendInput = {
   readonly userDataPath: string;
   readonly providerAdapters?: ProviderAdapterRegistry;
+  readonly postgresPool?: pg.Pool;
+  readonly localServicesConfig?: LocalServicesConfig;
 };
+
+const fileVaultTokenSettingKey = 'localServices.fileVaultToken';
+
+function formatPostgresDatabasePath(config: LocalServicesConfig['postgres']): string {
+  return `postgres://${config.host}:${config.port}/${config.database}`;
+}
 
 export async function createMainBackend(input: CreateMainBackendInput): Promise<MainBackend> {
   const paths = await ensureDatabasePaths(input.userDataPath);
-  const connection = openSqliteConnection(paths.dbPath);
+  const bootstrapConfig =
+    input.localServicesConfig ?? buildLocalServicesConfig({ fileVaultToken: '' });
+  const postgresPool = input.postgresPool ?? createPostgresPool(bootstrapConfig.postgres);
+  const db = createPostgresKysely(postgresPool);
 
   try {
-    runSqlMigrations(connection.native, sqlMigrations);
-    const repositories = createRepositories(connection.db);
-    const services = createBackendServices(
-      connection,
-      repositories,
-      paths,
-      input.providerAdapters ? { providerAdapters: input.providerAdapters } : {},
-    );
+    await runPostgresMigrations(postgresPool, postgresMigrations);
+    const repositories = createRepositories(db);
+    const storedFileVaultToken =
+      await repositories.appSettings.get<string>(fileVaultTokenSettingKey);
+    const localServicesConfig =
+      input.localServicesConfig ??
+      buildLocalServicesConfig({ fileVaultToken: storedFileVaultToken ?? '' });
+    const services = createBackendServices(db, repositories, paths, {
+      databasePath: formatPostgresDatabasePath(localServicesConfig.postgres),
+      localServicesConfig,
+      ...(input.providerAdapters ? { providerAdapters: input.providerAdapters } : {}),
+    });
 
     return {
-      connection,
+      db,
+      postgresPool,
       paths,
+      localServicesConfig,
       repositories,
       services,
-      dispose: () => closeSqliteConnection(connection),
+      dispose: async () => {
+        await db.destroy();
+      },
     };
   } catch (error) {
-    await closeSqliteConnection(connection);
+    await db.destroy();
+
     throw error;
   }
 }

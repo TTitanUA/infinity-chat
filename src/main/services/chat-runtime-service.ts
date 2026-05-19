@@ -27,6 +27,10 @@ export function createChatRuntimeService(
   repositories: Repositories,
   adapterRegistry: ProviderAdapterRegistry,
 ): ChatRuntimeService {
+  function isDbTrue(value: unknown): boolean {
+    return value === true || value === 1;
+  }
+
   return {
     async sendMessage(input, emit) {
       const parsed = ipcContracts['chatRuntime:sendMessage'].input.parse(input);
@@ -45,7 +49,12 @@ export function createChatRuntimeService(
       const models = await repositories.providers.listModels(provider?.id ?? '');
       const chatModel = models.find((model) => model.id === project.chat_model_id);
 
-      if (!provider || provider.enabled !== 1 || !chatModel || chatModel.model_type !== 'chat') {
+      if (
+        !provider ||
+        !isDbTrue(provider.enabled) ||
+        !chatModel ||
+        chatModel.model_type !== 'chat'
+      ) {
         throw new RangeError('Выбранная модель чата недоступна.');
       }
 

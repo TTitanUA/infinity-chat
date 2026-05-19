@@ -43,6 +43,18 @@ function quoteIdentifier(identifier: string): string {
   return `"${identifier}"`;
 }
 
+async function endPoolIfOpen(pool: Pool): Promise<void> {
+  try {
+    await pool.end();
+  } catch (error) {
+    if (error instanceof Error && /end on pool more than once/i.test(error.message)) {
+      return;
+    }
+
+    throw error;
+  }
+}
+
 export async function createPostgresTestDb(): Promise<PostgresTestDb> {
   const config = getPostgresTestConfig();
   const schemaName = createSchemaName();
@@ -60,9 +72,9 @@ export async function createPostgresTestDb(): Promise<PostgresTestDb> {
     pool,
     schemaName,
     cleanup: async () => {
-      await pool.end();
+      await endPoolIfOpen(pool);
       await adminPool.query(`DROP SCHEMA IF EXISTS ${quotedSchemaName} CASCADE`);
-      await adminPool.end();
+      await endPoolIfOpen(adminPool);
     },
   };
 }

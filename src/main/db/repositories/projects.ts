@@ -1,6 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
-import { encodeJson } from '../json';
+import { jsonb } from '../json';
 import type { InfinityDatabase, ProjectRow, SessionRow } from '../schema';
 
 export type CreateProjectInput = {
@@ -42,12 +42,12 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
           type: input.type,
           title: input.title,
           language: input.language ?? 'ru',
-          nsfw: input.nsfw ? 1 : 0,
-          tags_json: encodeJson(input.tags),
+          nsfw: input.nsfw ?? false,
+          tags_json: jsonb(input.tags),
           provider_id: input.providerId ?? null,
           chat_model_id: input.chatModelId ?? null,
           embedding_model_id: input.embeddingModelId ?? null,
-          settings_json: encodeJson(input.settings ?? {}),
+          settings_json: jsonb(input.settings ?? {}),
           created_at: timestamp,
           updated_at: timestamp,
           last_opened_at: null,
@@ -66,12 +66,12 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
             type: input.type,
             title: input.title,
             language: input.language ?? 'ru',
-            nsfw: input.nsfw ? 1 : 0,
-            tags_json: encodeJson(input.tags),
+            nsfw: input.nsfw ?? false,
+            tags_json: jsonb(input.tags),
             provider_id: input.providerId ?? null,
             chat_model_id: input.chatModelId ?? null,
             embedding_model_id: input.embeddingModelId ?? null,
-            settings_json: encodeJson(input.settings ?? {}),
+            settings_json: jsonb(input.settings ?? {}),
             created_at: projectTimestamp,
             updated_at: projectTimestamp,
             last_opened_at: null,
@@ -87,7 +87,7 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
             project_id: project.id,
             title: input.defaultSessionTitle,
             status: 'active',
-            settings_json: encodeJson(input.defaultSessionSettings ?? {}),
+            settings_json: jsonb(input.defaultSessionSettings ?? {}),
             created_at: sessionTimestamp,
             updated_at: sessionTimestamp,
             last_message_at: null,

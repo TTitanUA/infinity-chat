@@ -1,16 +1,29 @@
 import type { ColumnType, Insertable, Selectable, Updateable } from 'kysely';
 
-export type TimestampColumn = ColumnType<string, string | undefined, string | undefined>;
-export type NullableTimestampColumn = ColumnType<
-  string | null,
-  string | null | undefined,
-  string | null
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonValue = JsonPrimitive | JsonValue[] | { readonly [key: string]: JsonValue };
+
+export type TimestampValue = Date | string;
+export type TimestampColumn = ColumnType<
+  TimestampValue,
+  TimestampValue | undefined,
+  TimestampValue | undefined
 >;
-export type JsonTextColumn = ColumnType<string, string | undefined, string>;
-export type BooleanIntColumn = ColumnType<0 | 1, 0 | 1 | undefined, 0 | 1>;
+export type NullableTimestampColumn = ColumnType<
+  TimestampValue | null,
+  TimestampValue | null | undefined,
+  TimestampValue | null
+>;
+export type JsonColumn = ColumnType<JsonValue, JsonValue | undefined, JsonValue>;
+export type NullableJsonColumn = ColumnType<
+  JsonValue | null,
+  JsonValue | null | undefined,
+  JsonValue | null
+>;
+export type BooleanColumn = ColumnType<boolean, boolean | undefined, boolean>;
 
 export interface InfinityDatabase {
-  _migrations: MigrationsTable;
+  schema_migrations: MigrationsTable;
   app_settings: AppSettingsTable;
   providers: ProvidersTable;
   provider_models: ProviderModelsTable;
@@ -34,7 +47,7 @@ export interface MigrationsTable {
 
 export interface AppSettingsTable {
   key: string;
-  value_json: JsonTextColumn;
+  value_json: JsonColumn;
   updated_at: TimestampColumn;
 }
 
@@ -43,8 +56,8 @@ export interface ProvidersTable {
   name: string;
   kind: 'mock' | 'openai-compatible';
   base_url: string | null;
-  enabled: BooleanIntColumn;
-  settings_json: JsonTextColumn;
+  enabled: BooleanColumn;
+  settings_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }
@@ -55,9 +68,9 @@ export interface ProviderModelsTable {
   name: string;
   model_type: 'chat' | 'embedding' | 'vision';
   context_window: number | null;
-  supports_streaming: BooleanIntColumn;
-  supports_vision: BooleanIntColumn;
-  supports_embeddings: BooleanIntColumn;
+  supports_streaming: BooleanColumn;
+  supports_vision: BooleanColumn;
+  supports_embeddings: BooleanColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }
@@ -67,12 +80,12 @@ export interface ProjectsTable {
   type: 'chat' | 'interactive-story' | 'roleplay';
   title: string;
   language: string;
-  nsfw: BooleanIntColumn;
-  tags_json: JsonTextColumn;
+  nsfw: BooleanColumn;
+  tags_json: JsonColumn;
   provider_id: string | null;
   chat_model_id: string | null;
   embedding_model_id: string | null;
-  settings_json: JsonTextColumn;
+  settings_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
   last_opened_at: NullableTimestampColumn;
@@ -83,7 +96,7 @@ export interface SessionsTable {
   project_id: string;
   title: string;
   status: 'active' | 'archived';
-  settings_json: JsonTextColumn;
+  settings_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
   last_message_at: NullableTimestampColumn;
@@ -97,7 +110,7 @@ export interface MessagesTable {
   role: 'system' | 'user' | 'assistant' | 'tool';
   status: 'pending' | 'streaming' | 'complete' | 'error';
   content: string;
-  metadata_json: JsonTextColumn;
+  metadata_json: JsonColumn;
   token_count: number | null;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
@@ -113,7 +126,7 @@ export interface FilesTable {
   sha256: string;
   size_bytes: number;
   status: 'registered' | 'parsing' | 'chunking' | 'embedding' | 'indexed' | 'error';
-  metadata_json: JsonTextColumn;
+  metadata_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }
@@ -128,8 +141,8 @@ export interface BackgroundJobsTable {
   file_id: string | null;
   progress: number;
   user_status: string;
-  details_json: JsonTextColumn;
-  error_json: string | null;
+  details_json: JsonColumn;
+  error_json: NullableJsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
   started_at: NullableTimestampColumn;
@@ -148,9 +161,9 @@ export interface MemoryItemsTable {
   source_type: 'manual' | 'message' | 'file' | 'summary';
   source_message_id: string | null;
   source_file_id: string | null;
-  pinned: BooleanIntColumn;
+  pinned: BooleanColumn;
   confidence: number | null;
-  metadata_json: JsonTextColumn;
+  metadata_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }
@@ -161,7 +174,7 @@ export interface MemoryEventsTable {
   project_id: string | null;
   session_id: string | null;
   event_type: string;
-  payload_json: JsonTextColumn;
+  payload_json: JsonColumn;
   created_at: TimestampColumn;
 }
 
@@ -177,7 +190,7 @@ export interface MemoryCandidatesTable {
   source_message_id: string | null;
   source_file_id: string | null;
   status: 'pending' | 'approved' | 'rejected' | 'edited';
-  metadata_json: JsonTextColumn;
+  metadata_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }
@@ -191,7 +204,7 @@ export interface SummariesTable {
   content: string;
   range_start_message_id: string | null;
   range_end_message_id: string | null;
-  metadata_json: JsonTextColumn;
+  metadata_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }

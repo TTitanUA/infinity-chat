@@ -26,6 +26,10 @@ export function createProvidersService(
   repositories: Repositories,
   adapterRegistry: ProviderAdapterRegistry,
 ): ProvidersService {
+  function isDbTrue(value: unknown): boolean {
+    return value === true || value === 1;
+  }
+
   function buildOpenAiCompatibleSettings(
     parsed: ReturnType<(typeof ipcContracts)['providers:saveOpenAiCompatible']['input']['parse']>,
   ): Record<string, JsonValue> {
@@ -35,9 +39,7 @@ export function createProvidersService(
       providerLocation: parsed.providerLocation,
       timeoutMs: parsed.timeoutMs,
       capabilityOverrides: capabilityOverridesToJson(parsed.capabilityOverrides),
-      ...(parsed.providerLocation === 'external'
-        ? { externalDataNoticeAcceptedAt: nowIso() }
-        : {}),
+      ...(parsed.providerLocation === 'external' ? { externalDataNoticeAcceptedAt: nowIso() } : {}),
     };
   }
 
@@ -91,7 +93,7 @@ export function createProvidersService(
       const parsed = ipcContracts['providers:syncModels'].input.parse(input);
       const provider = await repositories.providers.getProvider(parsed.providerId);
 
-      if (!provider || provider.enabled !== 1) {
+      if (!provider || !isDbTrue(provider.enabled)) {
         throw new RangeError('Выбранный провайдер недоступен.');
       }
 

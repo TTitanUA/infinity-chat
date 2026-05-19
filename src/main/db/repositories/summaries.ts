@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
-import { encodeJson } from '../json';
+import { jsonb } from '../json';
 import type { InfinityDatabase, SummaryRow } from '../schema';
 
 export type CreateSummaryInput = {
@@ -35,7 +35,7 @@ export function createSummariesRepository(db: Kysely<InfinityDatabase>): Summari
           content: input.content,
           range_start_message_id: input.rangeStartMessageId ?? null,
           range_end_message_id: input.rangeEndMessageId ?? null,
-          metadata_json: encodeJson(input.metadata ?? {}),
+          metadata_json: jsonb(input.metadata ?? {}),
           created_at: timestamp,
           updated_at: timestamp,
         })

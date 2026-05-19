@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import type { ProviderAdapter } from '@main/providers/types';
+import { createPostgresTestDb } from '../db/postgres-test-db';
 
 function createProviderAdapters(models: Awaited<ReturnType<ProviderAdapter['listModels']>>) {
   const adapter: ProviderAdapter = {
@@ -24,12 +25,18 @@ function createProviderAdapters(models: Awaited<ReturnType<ProviderAdapter['list
 async function createBackendFixture(providerAdapters?: ProviderAdapterRegistry) {
   const userDataPath = join(tmpdir(), `infinity-chat-setup-${crypto.randomUUID()}`);
   await mkdir(userDataPath, { recursive: true });
-  const backend = await createMainBackend({ providerAdapters, userDataPath });
+  const postgres = await createPostgresTestDb();
+  const backend = await createMainBackend({
+    postgresPool: postgres.pool,
+    providerAdapters,
+    userDataPath,
+  });
 
   return {
     backend,
     cleanup: async () => {
       await backend.dispose();
+      await postgres.cleanup();
       await rm(userDataPath, { force: true, recursive: true });
     },
   };
@@ -44,7 +51,7 @@ describe('setup service', () => {
         configured: false,
         locale: 'ru',
         dataDirectory: expect.stringContaining('data'),
-        databasePath: expect.stringContaining('infinity.sqlite'),
+        databasePath: 'postgres://127.0.0.1:17001/infinity_chat',
         providers: {
           configured: false,
           count: 0,

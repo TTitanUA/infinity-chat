@@ -1,7 +1,7 @@
 import type { Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
-import { encodeJson } from '../json';
-import type { BackgroundJobRow, BackgroundJobUpdate, InfinityDatabase } from '../schema';
+import { jsonb } from '../json';
+import type { BackgroundJobRow, InfinityDatabase } from '../schema';
 
 export type CreateJobInput = {
   readonly type: string;
@@ -71,7 +71,7 @@ export function createJobsRepository(db: Kysely<InfinityDatabase>): JobsReposito
           file_id: input.fileId ?? null,
           progress: 0,
           user_status: input.userStatus,
-          details_json: encodeJson(input.details ?? {}),
+          details_json: jsonb(input.details ?? {}),
           error_json: null,
           created_at: timestamp,
           updated_at: timestamp,
@@ -85,9 +85,9 @@ export function createJobsRepository(db: Kysely<InfinityDatabase>): JobsReposito
     async updateJob(id, input) {
       const currentJob = await getJobById(id);
       const timestamp = nowIso();
-      const update: BackgroundJobUpdate = {
+      let updateQuery = db.updateTable('background_jobs').set({
         updated_at: timestamp,
-      };
+      });
 
       if (input.status !== undefined) {
         if (
@@ -98,10 +98,10 @@ export function createJobsRepository(db: Kysely<InfinityDatabase>): JobsReposito
           throw new Error('Cannot transition a terminal background job back to an active status.');
         }
 
-        update.status = input.status;
+        updateQuery = updateQuery.set({ status: input.status });
 
         if (input.status === 'running' && currentJob?.started_at === null) {
-          update.started_at = timestamp;
+          updateQuery = updateQuery.set({ started_at: timestamp });
         }
 
         if (
@@ -109,32 +109,29 @@ export function createJobsRepository(db: Kysely<InfinityDatabase>): JobsReposito
           input.status === 'failed' ||
           input.status === 'cancelled'
         ) {
-          update.finished_at = timestamp;
+          updateQuery = updateQuery.set({ finished_at: timestamp });
         }
       }
 
       if (input.progress !== undefined) {
-        update.progress = clampProgress(input.progress);
+        updateQuery = updateQuery.set({ progress: clampProgress(input.progress) });
       }
 
       if (input.userStatus !== undefined) {
-        update.user_status = input.userStatus;
+        updateQuery = updateQuery.set({ user_status: input.userStatus });
       }
 
       if (input.details !== undefined) {
-        update.details_json = encodeJson(input.details);
+        updateQuery = updateQuery.set({ details_json: jsonb(input.details) });
       }
 
       if (input.error !== undefined) {
-        update.error_json = input.error === null ? null : encodeJson(input.error);
+        updateQuery = updateQuery.set({
+          error_json: input.error === null ? null : jsonb(input.error),
+        });
       }
 
-      return db
-        .updateTable('background_jobs')
-        .set(update)
-        .where('id', '=', id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
+      return updateQuery.where('id', '=', id).returningAll().executeTakeFirstOrThrow();
     },
 
     getJob: getJobById,

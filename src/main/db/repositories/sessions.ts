@@ -1,6 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
-import { encodeJson } from '../json';
+import { jsonb } from '../json';
 import type { InfinityDatabase, SessionRow } from '../schema';
 
 export type CreateSessionInput = {
@@ -27,7 +27,7 @@ export function createSessionsRepository(db: Kysely<InfinityDatabase>): Sessions
           project_id: input.projectId,
           title: input.title,
           status: 'active',
-          settings_json: encodeJson(input.settings ?? {}),
+          settings_json: jsonb(input.settings ?? {}),
           created_at: timestamp,
           updated_at: timestamp,
           last_message_at: null,

@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
-import { encodeJson } from '../json';
+import { jsonb } from '../json';
 import type { InfinityDatabase, ProviderModelRow, ProviderRow } from '../schema';
 
 type BooleanInput = 0 | 1 | boolean;
@@ -46,12 +46,12 @@ export type ProvidersRepository = {
   listModels(providerId: string): Promise<ProviderModelRow[]>;
 };
 
-function toBooleanInt(value: BooleanInput | undefined, defaultValue: 0 | 1): 0 | 1 {
+function toBoolean(value: BooleanInput | undefined, defaultValue: boolean): boolean {
   if (value === undefined) {
     return defaultValue;
   }
 
-  return value === true || value === 1 ? 1 : 0;
+  return value === true || value === 1;
 }
 
 export function createProvidersRepository(db: Kysely<InfinityDatabase>): ProvidersRepository {
@@ -66,8 +66,8 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
           name: input.name,
           kind: input.kind,
           base_url: input.baseUrl ?? null,
-          enabled: toBooleanInt(input.enabled, 1),
-          settings_json: encodeJson(input.settings ?? {}),
+          enabled: toBoolean(input.enabled, true),
+          settings_json: jsonb(input.settings ?? {}),
           created_at: timestamp,
           updated_at: timestamp,
         })
@@ -86,9 +86,9 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
           name: input.name,
           model_type: input.modelType,
           context_window: input.contextWindow ?? null,
-          supports_streaming: input.supportsStreaming ? 1 : 0,
-          supports_vision: input.supportsVision ? 1 : 0,
-          supports_embeddings: input.supportsEmbeddings ? 1 : 0,
+          supports_streaming: input.supportsStreaming ?? false,
+          supports_vision: input.supportsVision ?? false,
+          supports_embeddings: input.supportsEmbeddings ?? false,
           created_at: timestamp,
           updated_at: timestamp,
         })
@@ -111,8 +111,8 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
         .set({
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.baseUrl !== undefined ? { base_url: input.baseUrl } : {}),
-          ...(input.enabled !== undefined ? { enabled: toBooleanInt(input.enabled, 1) } : {}),
-          ...(input.settings !== undefined ? { settings_json: encodeJson(input.settings) } : {}),
+          ...(input.enabled !== undefined ? { enabled: toBoolean(input.enabled, true) } : {}),
+          ...(input.settings !== undefined ? { settings_json: jsonb(input.settings) } : {}),
           updated_at: timestamp,
         })
         .where('id', '=', input.id)
@@ -122,7 +122,10 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
 
     async replaceModels(input) {
       return db.transaction().execute(async (trx) => {
-        await trx.deleteFrom('provider_models').where('provider_id', '=', input.providerId).execute();
+        await trx
+          .deleteFrom('provider_models')
+          .where('provider_id', '=', input.providerId)
+          .execute();
 
         const rows: ProviderModelRow[] = [];
 
@@ -137,9 +140,9 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
                 name: model.name,
                 model_type: model.modelType,
                 context_window: model.contextWindow ?? null,
-                supports_streaming: model.supportsStreaming ? 1 : 0,
-                supports_vision: model.supportsVision ? 1 : 0,
-                supports_embeddings: model.supportsEmbeddings ? 1 : 0,
+                supports_streaming: model.supportsStreaming ?? false,
+                supports_vision: model.supportsVision ?? false,
+                supports_embeddings: model.supportsEmbeddings ?? false,
                 created_at: timestamp,
                 updated_at: timestamp,
               })

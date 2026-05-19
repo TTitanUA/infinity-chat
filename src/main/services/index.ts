@@ -1,5 +1,7 @@
+import type { Kysely } from 'kysely';
+import type { LocalServicesConfig } from '@main/config/local-services';
 import type { Repositories } from '@main/db/repositories';
-import type { SqliteConnection } from '@main/db/sqlite';
+import type { InfinityDatabase } from '@main/db/schema';
 import { createProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { createAppSettingsService } from './app-settings-service';
 import { createFilesService } from './files-service';
@@ -17,13 +19,15 @@ import { createChatRuntimeService } from './chat-runtime-service';
 
 export type BackendServicesOptions = {
   readonly providerAdapters?: ProviderAdapterRegistry;
+  readonly localServicesConfig?: LocalServicesConfig;
+  readonly databasePath: string;
 };
 
 export function createBackendServices(
-  connection: SqliteConnection,
+  db: Kysely<InfinityDatabase>,
   repositories: Repositories,
   paths: DatabasePaths,
-  options: BackendServicesOptions = {},
+  options: BackendServicesOptions,
 ) {
   const providerAdapters = options.providerAdapters ?? createProviderAdapterRegistry();
 
@@ -31,14 +35,21 @@ export function createBackendServices(
     appSettings: createAppSettingsService(repositories),
     chatRuntime: createChatRuntimeService(repositories, providerAdapters),
     files: createFilesService(repositories),
-    health: createHealthService(connection, repositories),
+    health: createHealthService(
+      db,
+      repositories,
+      options.databasePath,
+      options.localServicesConfig,
+    ),
     jobs: createJobsService(repositories),
     memory: createMemoryService(repositories),
     messages: createMessagesService(repositories),
     projects: createProjectsService(repositories),
     providers: createProvidersService(repositories, providerAdapters),
     sessions: createSessionsService(repositories),
-    setup: createSetupService(paths, repositories, connection.db, providerAdapters),
+    setup: createSetupService(paths, repositories, db, providerAdapters, {
+      databasePath: options.databasePath,
+    }),
   };
 }
 
