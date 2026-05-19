@@ -43,6 +43,9 @@ const electronMock = vi.hoisted(() => {
     BrowserWindow,
     app,
     appHandlers,
+    dialog: {
+      showOpenDialog: vi.fn(),
+    },
     ipcMain: {
       handle: vi.fn(),
     },
@@ -96,6 +99,7 @@ vi.mock('electron', () => {
   return {
     BrowserWindow: electronMock.BrowserWindow,
     app: electronMock.app,
+    dialog: electronMock.dialog,
     ipcMain: electronMock.ipcMain,
     shell: electronMock.shell,
   };
@@ -191,6 +195,11 @@ describe('main process renderer loading', () => {
     expect(ipcRegistrationMock.registerIpcHandlers).toHaveBeenCalledWith(
       electronMock.ipcMain,
       backendMock.backend.services,
+      expect.objectContaining({
+        nativeFiles: {
+          showOpenFileDialog: expect.any(Function),
+        },
+      }),
     );
   });
 
