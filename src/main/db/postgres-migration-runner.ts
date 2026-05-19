@@ -30,6 +30,10 @@ async function ensureMigrationsTable(client: PoolClient): Promise<void> {
   `);
 }
 
+async function lockMigrations(client: PoolClient): Promise<void> {
+  await client.query('SELECT pg_advisory_xact_lock(1947337040, 1)');
+}
+
 export async function runPostgresMigrations(
   pool: Pool,
   migrations: readonly PostgresMigration[],
@@ -38,27 +42,29 @@ export async function runPostgresMigrations(
   const appliedMigrationIds: string[] = [];
 
   try {
-    await ensureMigrationsTable(client);
-
     for (const migration of migrations) {
       const checksum = checksumSql(migration.sql);
-      const existing = await client.query<MigrationRow>(
-        'SELECT checksum FROM schema_migrations WHERE id = $1',
-        [migration.id],
-      );
-
-      if (existing.rows[0]) {
-        if (existing.rows[0].checksum !== checksum) {
-          throw new Error(`Migration checksum mismatch for ${migration.id}.`);
-        }
-
-        continue;
-      }
 
       await client.query('BEGIN');
 
       try {
-        await client.query('LOCK TABLE schema_migrations IN SHARE ROW EXCLUSIVE MODE');
+        await lockMigrations(client);
+        await ensureMigrationsTable(client);
+
+        const existing = await client.query<MigrationRow>(
+          'SELECT checksum FROM schema_migrations WHERE id = $1',
+          [migration.id],
+        );
+
+        if (existing.rows[0]) {
+          if (existing.rows[0].checksum !== checksum) {
+            throw new Error(`Migration checksum mismatch for ${migration.id}.`);
+          }
+
+          await client.query('COMMIT');
+          continue;
+        }
+
         await client.query(migration.sql);
         await client.query(
           'INSERT INTO schema_migrations (id, name, checksum) VALUES ($1, $2, $3)',

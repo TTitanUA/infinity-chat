@@ -64,6 +64,47 @@ describe('Postgres migration runner', () => {
     }
   });
 
+  it('serializes concurrent migration runners against the same schema', async () => {
+    const fixture = await createPostgresTestDb();
+    const migrations: readonly PostgresMigration[] = [
+      {
+        id: '0001_concurrent',
+        name: 'create concurrent example table',
+        sql: `
+          CREATE TABLE concurrent_example (id text PRIMARY KEY);
+          SELECT pg_sleep(0.2);
+        `,
+      },
+    ];
+
+    try {
+      const [firstRun, secondRun] = await Promise.all([
+        runPostgresMigrations(fixture.pool, migrations),
+        runPostgresMigrations(fixture.pool, migrations),
+      ]);
+      const migrationCount = await fixture.pool.query<{ count: string }>(
+        'SELECT COUNT(*) AS count FROM schema_migrations',
+      );
+      const tables = await fixture.pool.query<{ table_name: string }>(
+        `
+          SELECT table_name
+          FROM information_schema.tables
+          WHERE table_schema = $1
+            AND table_name = 'concurrent_example'
+        `,
+        [fixture.schemaName],
+      );
+
+      expect([firstRun.appliedMigrationIds, secondRun.appliedMigrationIds]).toEqual(
+        expect.arrayContaining([['0001_concurrent'], []]),
+      );
+      expect(Number(migrationCount.rows[0]?.count)).toBe(1);
+      expect(tables.rows).toHaveLength(1);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('creates Postgres-native column types for converted SQLite fields', async () => {
     const fixture = await createPostgresTestDb();
 
