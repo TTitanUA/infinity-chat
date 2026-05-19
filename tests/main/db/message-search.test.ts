@@ -117,6 +117,7 @@ describe('Postgres message search', () => {
 
     expect(results).toHaveLength(1);
     expect(results[0]?.message.id).toBe(fixture!.target.id);
+    expect(results[0]?.message).not.toHaveProperty('search_vector');
     expect(results[0]?.snippet).toContain(SEARCH_HIT_OPEN);
     expect(results[0]?.snippet).toContain(SEARCH_HIT_CLOSE);
     expect(results[0]?.contextBefore[0]?.content).toBe('Контекст до поиска');
@@ -164,6 +165,12 @@ describe('Postgres message search', () => {
       sessionId: fixture!.sessionA.id,
       role: 'assistant',
       content: 'alphaXomega should not match an underscore query',
+    });
+    await fixture!.repos.messages.appendMessage({
+      projectId: fixture!.projectA.id,
+      sessionId: fixture!.sessionA.id,
+      role: 'assistant',
+      content: 'alpha omega should not match an underscore query either',
     });
 
     await expect(

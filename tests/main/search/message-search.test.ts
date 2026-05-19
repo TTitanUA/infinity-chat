@@ -18,6 +18,7 @@ describe('message search helpers', () => {
   it('rejects input without searchable tokens', () => {
     expect(normalizeMessageSearchQuery('---')).toBeNull();
     expect(normalizeMessageSearchQuery('')).toBeNull();
+    expect(normalizeMessageSearchQuery('alpha_omega')).toBeNull();
   });
 
   it('uses non-rendered snippet markers', () => {

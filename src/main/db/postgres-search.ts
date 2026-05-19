@@ -20,6 +20,20 @@ export type SearchMessageRow = {
   readonly snippet: string;
 };
 
+const MESSAGE_SEARCH_COLUMNS = [
+  'id',
+  'project_id',
+  'session_id',
+  'order_index',
+  'role',
+  'status',
+  'content',
+  'metadata_json',
+  'token_count',
+  'created_at',
+  'updated_at',
+] as const;
+
 function postgresTsQuery(normalizedQuery: string): RawBuilder<unknown> {
   return sql`to_tsquery('simple'::regconfig, ${normalizedQuery})`;
 }
@@ -60,7 +74,7 @@ export async function searchMessageRows(
   const snippet = headlineSearchContent(normalizedQuery);
   let query = db
     .selectFrom('messages')
-    .selectAll('messages')
+    .select(MESSAGE_SEARCH_COLUMNS)
     .select([rank.as('rank'), snippet.as('snippet')])
     .where(sql<boolean>`search_vector @@ ${tsQuery}`)
     .orderBy(rank, 'desc')
@@ -83,12 +97,22 @@ export async function searchMessageRows(
   const rows = await query.execute();
 
   return rows.map((row) => {
-    const { rank: rowRank, snippet: rowSnippet, ...message } = row;
-
     return {
-      message: message as MessageRow,
-      rank: Number(rowRank),
-      snippet: rowSnippet,
+      message: {
+        id: row.id,
+        project_id: row.project_id,
+        session_id: row.session_id,
+        order_index: row.order_index,
+        role: row.role,
+        status: row.status,
+        content: row.content,
+        metadata_json: row.metadata_json,
+        token_count: row.token_count,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+      },
+      rank: Number(row.rank),
+      snippet: row.snippet,
     };
   });
 }
