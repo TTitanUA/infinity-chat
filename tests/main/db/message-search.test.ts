@@ -121,7 +121,9 @@ describe('Postgres message search', () => {
     expect(results[0]?.snippet).toContain(SEARCH_HIT_OPEN);
     expect(results[0]?.snippet).toContain(SEARCH_HIT_CLOSE);
     expect(results[0]?.contextBefore[0]?.content).toBe('Контекст до поиска');
+    expect(results[0]?.contextBefore[0]).not.toHaveProperty('search_vector');
     expect(results[0]?.contextAfter[0]?.content).toBe('Контекст после поиска');
+    expect(results[0]?.contextAfter[0]).not.toHaveProperty('search_vector');
   });
 
   it('keeps search_vector synchronized after message updates', async () => {

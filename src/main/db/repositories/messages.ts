@@ -84,12 +84,42 @@ const DEFAULT_CONTEXT_LIMIT = 2;
 const MAX_MESSAGE_LIMIT = 100;
 const MAX_CONTEXT_LIMIT = 5;
 
+const MESSAGE_ROW_COLUMNS = [
+  'id',
+  'project_id',
+  'session_id',
+  'order_index',
+  'role',
+  'status',
+  'content',
+  'metadata_json',
+  'token_count',
+  'created_at',
+  'updated_at',
+] as const;
+
 function normalizeLimit(limit: number): number {
   if (!Number.isFinite(limit) || limit <= 0) {
     throw new RangeError('Message query limit must be a positive finite number.');
   }
 
   return Math.min(Math.floor(limit), MAX_MESSAGE_LIMIT);
+}
+
+function toMessageRow(row: MessageRow): MessageRow {
+  return {
+    id: row.id,
+    project_id: row.project_id,
+    session_id: row.session_id,
+    order_index: row.order_index,
+    role: row.role,
+    status: row.status,
+    content: row.content,
+    metadata_json: row.metadata_json,
+    token_count: row.token_count,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
 }
 
 function normalizeContextLimit(limit: number | undefined): number {
@@ -165,14 +195,14 @@ async function listContextBefore(
 
   const rows = await db
     .selectFrom('messages')
-    .selectAll()
+    .select(MESSAGE_ROW_COLUMNS)
     .where('session_id', '=', message.session_id)
     .where('order_index', '<', message.order_index)
     .orderBy('order_index', 'desc')
     .limit(limit)
     .execute();
 
-  return rows.reverse();
+  return rows.map(toMessageRow).reverse();
 }
 
 async function listContextAfter(
@@ -184,14 +214,16 @@ async function listContextAfter(
     return [];
   }
 
-  return db
+  const rows = await db
     .selectFrom('messages')
-    .selectAll()
+    .select(MESSAGE_ROW_COLUMNS)
     .where('session_id', '=', message.session_id)
     .where('order_index', '>', message.order_index)
     .orderBy('order_index', 'asc')
     .limit(limit)
     .execute();
+
+  return rows.map(toMessageRow);
 }
 
 async function lockSessionMessageOrder(
@@ -229,7 +261,7 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
             created_at: timestamp,
             updated_at: timestamp,
           })
-          .returningAll()
+          .returning(MESSAGE_ROW_COLUMNS)
           .executeTakeFirstOrThrow();
 
         await trx
@@ -242,7 +274,7 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
           .where('project_id', '=', input.projectId)
           .execute();
 
-        return message;
+        return toMessageRow(message);
       });
     },
 
@@ -252,7 +284,7 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
 
         await lockSessionMessageOrder(trx, input.sessionId);
 
-        return trx
+        const message = await trx
           .insertInto('messages')
           .values({
             id: createId(),
@@ -272,15 +304,17 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
             created_at: timestamp,
             updated_at: timestamp,
           })
-          .returningAll()
+          .returning(MESSAGE_ROW_COLUMNS)
           .executeTakeFirstOrThrow();
+
+        return toMessageRow(message);
       });
     },
 
     async updateMessage(input) {
       const timestamp = nowIso();
 
-      return db
+      const message = await db
         .updateTable('messages')
         .set({
           ...(input.content !== undefined ? { content: input.content } : {}),
@@ -290,28 +324,30 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
           updated_at: timestamp,
         })
         .where('id', '=', input.id)
-        .returningAll()
+        .returning(MESSAGE_ROW_COLUMNS)
         .executeTakeFirstOrThrow();
+
+      return toMessageRow(message);
     },
 
     async listRecentMessages(sessionId, limit) {
       const normalizedLimit = normalizeLimit(limit);
       const messages = await db
         .selectFrom('messages')
-        .selectAll()
+        .select(MESSAGE_ROW_COLUMNS)
         .where('session_id', '=', sessionId)
         .orderBy('order_index', 'desc')
         .limit(normalizedLimit)
         .execute();
 
-      return messages.reverse();
+      return messages.map(toMessageRow).reverse();
     },
 
     async listMessagePage(input) {
       const limit = normalizeLimit(input.limit ?? DEFAULT_MESSAGE_PAGE_LIMIT);
       let query = db
         .selectFrom('messages')
-        .selectAll()
+        .select(MESSAGE_ROW_COLUMNS)
         .where('session_id', '=', input.sessionId)
         .orderBy('order_index', 'desc')
         .limit(limit);
@@ -320,7 +356,7 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         query = query.where('order_index', '<', input.beforeOrderIndex);
       }
 
-      const messages = (await query.execute()).reverse();
+      const messages = (await query.execute()).map(toMessageRow).reverse();
 
       if (messages.length === 0) {
         return buildMessagePage([], false, input.beforeOrderIndex !== undefined);
@@ -347,20 +383,21 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
       const afterLimit = normalizeLimit(input.afterLimit ?? 20);
       const target = await db
         .selectFrom('messages')
-        .selectAll()
+        .select(MESSAGE_ROW_COLUMNS)
         .where('id', '=', input.messageId)
         .executeTakeFirstOrThrow();
-      const contextBefore = await listContextBefore(db, target, beforeLimit);
-      const contextAfter = await listContextAfter(db, target, afterLimit);
-      const messages = [...contextBefore, target, ...contextAfter];
-      const oldestOrderIndex = messages[0]?.order_index ?? target.order_index;
-      const newestOrderIndex = messages.at(-1)?.order_index ?? target.order_index;
+      const targetMessage = toMessageRow(target);
+      const contextBefore = await listContextBefore(db, targetMessage, beforeLimit);
+      const contextAfter = await listContextAfter(db, targetMessage, afterLimit);
+      const messages = [...contextBefore, targetMessage, ...contextAfter];
+      const oldestOrderIndex = messages[0]?.order_index ?? targetMessage.order_index;
+      const newestOrderIndex = messages.at(-1)?.order_index ?? targetMessage.order_index;
 
       return buildMessagePage(
         messages,
-        await hasMessageBefore(db, target.session_id, oldestOrderIndex),
-        await hasMessageAfter(db, target.session_id, newestOrderIndex),
-        target.id,
+        await hasMessageBefore(db, targetMessage.session_id, oldestOrderIndex),
+        await hasMessageAfter(db, targetMessage.session_id, newestOrderIndex),
+        targetMessage.id,
       );
     },
 
