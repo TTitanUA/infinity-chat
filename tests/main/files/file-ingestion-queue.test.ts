@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createFileIngestionQueue } from '@main/files/file-ingestion-queue';
+import { runFileIngestionPipeline } from '@main/files/file-ingestion-pipeline';
 import type { DatabasePaths } from '@main/db/paths';
 import type { Repositories } from '@main/db/repositories';
 import type { FileIngestionTaskResult } from '../../../src/workers/file-ingestion-task';
@@ -78,6 +79,91 @@ describe('file ingestion queue', () => {
     ]);
     expect(addedVectors).toEqual([expect.objectContaining({ id: 'vector-1' })]);
   });
+
+  it('marks the file and job failed when vector store initialization fails', async () => {
+    const statusUpdates: string[] = [];
+    const jobUpdates: string[] = [];
+    const ingestionErrors: unknown[] = [];
+    const jobErrors: unknown[] = [];
+    const repositories = createQueueRepositories({
+      onFileIngestionState: (status) => {
+        statusUpdates.push(status);
+      },
+      onJobUpdate: (status) => {
+        jobUpdates.push(status);
+      },
+      onFileMetadataPatch: (metadataPatch) => {
+        ingestionErrors.push(metadataPatch.ingestionError);
+      },
+      onJobError: (error) => {
+        jobErrors.push(error);
+      },
+    });
+    const queue = createFileIngestionQueue(repositories, createPaths(), {
+      createVectorStore: async () => {
+        throw new Error('Vector store unavailable');
+      },
+      createWorker: () => createFakeWorker([], createTaskResult()),
+      resolveWorkerUrl: () => new URL('file:///file-ingestion-worker.js'),
+    });
+
+    await queue.enqueue({
+      fileId: 'file-1',
+      jobId: 'job-1',
+      projectId: 'project-1',
+      sessionId: null,
+      originalName: 'notes.md',
+      sha256: 'hash',
+      filePath: 'unused-by-fake-worker.md',
+    });
+    await queue.drainForTests();
+
+    expect(statusUpdates).toContain('error');
+    expect(jobUpdates).toContain('failed');
+    expect(ingestionErrors).toContain('Vector store unavailable');
+    expect(jobErrors).toContainEqual({ message: 'Vector store unavailable' });
+  });
+
+  it('keeps existing chunks when LanceDB write fails', async () => {
+    const existingChunks = ['existing chunk'];
+    const statusUpdates: string[] = [];
+    const jobUpdates: string[] = [];
+    const repositories = createQueueRepositories({
+      onFileIngestionState: (status) => {
+        statusUpdates.push(status);
+      },
+      onJobUpdate: (status) => {
+        jobUpdates.push(status);
+      },
+      onReplaceChunks: (chunks) => {
+        existingChunks.splice(0, existingChunks.length, ...chunks.map((chunk) => chunk.content));
+      },
+    });
+
+    await expect(
+      runFileIngestionPipeline({
+        fileId: 'file-1',
+        jobId: 'job-1',
+        projectId: 'project-1',
+        sessionId: null,
+        originalName: 'notes.md',
+        sha256: 'hash',
+        filePath: 'unused-by-fake-worker.md',
+        repositories,
+        vectorStore: {
+          deleteFileChunks: async () => undefined,
+          addFileChunks: async () => {
+            throw new Error('LanceDB add failed');
+          },
+        },
+        runTask: async () => createTaskResult('new failed-attempt chunk'),
+      }),
+    ).rejects.toThrow('LanceDB add failed');
+
+    expect(statusUpdates).toContain('error');
+    expect(jobUpdates).toContain('failed');
+    expect(existingChunks).toEqual(['existing chunk']);
+  });
 });
 
 type FakeWorkerListener = (payload: unknown) => void;
@@ -88,10 +174,7 @@ type FakeWorker = {
   readonly terminate: () => Promise<number>;
 };
 
-function createFakeWorker(
-  messages: unknown[],
-  taskResult: FileIngestionTaskResult,
-): FakeWorker {
+function createFakeWorker(messages: unknown[], taskResult: FileIngestionTaskResult): FakeWorker {
   const listeners = new Map<string, FakeWorkerListener>();
   const worker: FakeWorker = {
     postMessage(message) {
@@ -111,34 +194,94 @@ function createFakeWorker(
   return worker;
 }
 
-function createQueueRepositories(): Repositories {
+type QueueRepositoryOptions = {
+  readonly onFileIngestionState?: (status: string) => void;
+  readonly onFileMetadataPatch?: (metadataPatch: Record<string, unknown>) => void;
+  readonly onJobError?: (error: unknown) => void;
+  readonly onJobUpdate?: (status: string) => void;
+  readonly onReplaceChunks?: (
+    chunks: readonly {
+      readonly content: string;
+    }[],
+  ) => void;
+};
+
+function createQueueRepositories(options: QueueRepositoryOptions = {}): Repositories {
   return {
     jobs: {
-      updateJob: async (id, input) => ({
-        id,
-        type: 'file.ingestion',
-        status: input.status ?? 'running',
-        scope_type: 'file',
-        project_id: 'project-1',
-        session_id: null,
-        file_id: 'file-1',
-        progress: input.progress ?? 0,
-        user_status: input.userStatus ?? 'running',
-        details_json: '{}',
-        error_json: null,
-        created_at: '2026-01-01T00:00:00.000Z',
-        updated_at: '2026-01-01T00:00:00.000Z',
-        started_at: null,
-        finished_at: null,
-      }),
+      updateJob: async (id, input) => {
+        options.onJobUpdate?.(input.status ?? 'running');
+        options.onJobError?.(input.error);
+
+        return {
+          id,
+          type: 'file.ingestion',
+          status: input.status ?? 'running',
+          scope_type: 'file',
+          project_id: 'project-1',
+          session_id: null,
+          file_id: 'file-1',
+          progress: input.progress ?? 0,
+          user_status: input.userStatus ?? 'running',
+          details_json: '{}',
+          error_json: input.error === undefined ? null : JSON.stringify(input.error),
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: '2026-01-01T00:00:00.000Z',
+          started_at: null,
+          finished_at: null,
+        };
+      },
     },
     files: {
       updateFileStatus: async (id, status) => createFileRow(id, status),
-      updateFileIngestionState: async (id, input) =>
-        createFileRow(id, input.status ?? 'registered'),
-      replaceFileChunks: async () => [],
+      updateFileIngestionState: async (id, input) => {
+        options.onFileIngestionState?.(input.status ?? 'registered');
+        options.onFileMetadataPatch?.(input.metadataPatch ?? {});
+
+        return createFileRow(id, input.status ?? 'registered');
+      },
+      replaceFileChunks: async (input) => {
+        options.onReplaceChunks?.(input.chunks);
+
+        return [];
+      },
     },
   } as unknown as Repositories;
+}
+
+function createTaskResult(content = 'Worker chunk'): FileIngestionTaskResult {
+  return {
+    fileId: 'file-1',
+    projectId: 'project-1',
+    sessionId: null,
+    lineCount: 1,
+    chunks: [
+      {
+        chunkIndex: 0,
+        content,
+        charStart: 0,
+        charEnd: content.length,
+        tokenEstimate: 2,
+      },
+    ],
+    vectorRows: [
+      {
+        id: 'vector-1',
+        fileId: 'file-1',
+        projectId: 'project-1',
+        sessionId: null,
+        chunkIndex: 0,
+        content,
+        sourceName: 'notes.md',
+        sha256: 'hash',
+        charStart: 0,
+        charEnd: content.length,
+        vector: Array.from({ length: 64 }, (_, index) => (index === 0 ? 1 : 0)),
+        embeddingRuntime: 'local-hash-v1',
+        embeddingVersion: 1,
+      },
+    ],
+  };
 }
 
 function createFileRow(

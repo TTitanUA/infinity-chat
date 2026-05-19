@@ -89,11 +89,15 @@ export function createFileIngestionWorkerTaskRunner(
           settle(() => rejectPromise(error));
         })
         .once('exit', (code) => {
-          if (code !== 0) {
-            settle(() =>
-              rejectPromise(new Error(`File ingestion worker stopped unexpectedly with code ${code}.`)),
-            );
+          if (settled) {
+            return;
           }
+
+          const error =
+            code === 0
+              ? new Error('File ingestion worker exited without a response.')
+              : new Error(`File ingestion worker stopped unexpectedly with code ${code}.`);
+          settle(() => rejectPromise(error));
         });
 
       worker.postMessage(input);

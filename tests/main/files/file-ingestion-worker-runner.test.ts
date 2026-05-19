@@ -3,7 +3,11 @@
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { resolveFileIngestionWorkerUrl } from '@main/files/file-ingestion-worker-runner';
+import {
+  createFileIngestionWorkerTaskRunner,
+  resolveFileIngestionWorkerUrl,
+} from '@main/files/file-ingestion-worker-runner';
+import type { RunFileIngestionTaskInput } from '../../../src/workers/file-ingestion-task';
 
 describe('file ingestion worker runner', () => {
   it('uses an explicit worker path override when provided', () => {
@@ -45,4 +49,53 @@ describe('file ingestion worker runner', () => {
       }),
     ).toThrow('Unable to resolve file ingestion worker');
   });
+
+  it('rejects when a worker exits cleanly without posting a response', async () => {
+    const runTask = createFileIngestionWorkerTaskRunner({
+      createWorker: () => createExitOnlyWorker(),
+      resolveWorkerUrl: () => new URL('file:///file-ingestion-worker.js'),
+    });
+    const result = Promise.race([
+      runTask({
+        fileId: 'file-1',
+        projectId: 'project-1',
+        sessionId: null,
+        originalName: 'notes.md',
+        sha256: 'hash',
+        filePath: 'notes.md',
+      }),
+      new Promise((resolvePromise) => {
+        setTimeout(() => resolvePromise('timed out'), 10);
+      }),
+    ]);
+
+    await expect(result).rejects.toThrow('exited without a response');
+  });
 });
+
+type FakeWorkerListener = (payload: unknown) => void;
+
+type FakeWorker = {
+  readonly postMessage: (message: RunFileIngestionTaskInput) => void;
+  readonly once: (event: string, listener: FakeWorkerListener) => FakeWorker;
+  readonly terminate: () => Promise<number>;
+};
+
+function createExitOnlyWorker(): FakeWorker {
+  const listeners = new Map<string, FakeWorkerListener>();
+  const worker: FakeWorker = {
+    postMessage() {
+      queueMicrotask(() => listeners.get('exit')?.(0));
+    },
+    once(event, listener) {
+      listeners.set(event, listener);
+
+      return worker;
+    },
+    async terminate() {
+      return 0;
+    },
+  };
+
+  return worker;
+}

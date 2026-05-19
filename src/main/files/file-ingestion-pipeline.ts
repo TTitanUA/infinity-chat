@@ -12,7 +12,10 @@ import type {
 export type RunFileIngestionPipelineInput = RunFileIngestionTaskInput & {
   readonly jobId: string;
   readonly repositories: Repositories;
-  readonly vectorStore: Pick<LanceDbFileChunkStore, 'addFileChunks' | 'deleteFileChunks'>;
+  readonly vectorStore?: Pick<LanceDbFileChunkStore, 'addFileChunks' | 'deleteFileChunks'>;
+  readonly getVectorStore?: () => Promise<
+    Pick<LanceDbFileChunkStore, 'addFileChunks' | 'deleteFileChunks'>
+  >;
   readonly runTask?: FileIngestionTaskRunner;
 };
 
@@ -38,6 +41,12 @@ export async function runFileIngestionPipeline(
     await input.repositories.files.updateFileStatus(input.fileId, 'parsing');
 
     const result: FileIngestionTaskResult = await runTask(taskInput);
+    const vectorStore =
+      input.vectorStore ?? (input.getVectorStore !== undefined ? await input.getVectorStore() : null);
+
+    if (vectorStore === null) {
+      throw new Error('File ingestion vector store is not configured.');
+    }
 
     await input.repositories.files.updateFileStatus(input.fileId, 'chunking');
     await input.repositories.jobs.updateJob(input.jobId, {
@@ -49,6 +58,12 @@ export async function runFileIngestionPipeline(
       progress: 0.65,
       userStatus: 'Создаём embeddings',
     });
+
+    if (result.vectorRows.length > 0) {
+      await vectorStore.addFileChunks(result.vectorRows);
+    } else {
+      await vectorStore.deleteFileChunks(input.fileId);
+    }
 
     await input.repositories.files.replaceFileChunks({
       fileId: input.fileId,
@@ -64,8 +79,6 @@ export async function runFileIngestionPipeline(
           result.vectorRows.find((row) => row.chunkIndex === chunk.chunkIndex)?.id ?? null,
       })),
     });
-    await input.vectorStore.deleteFileChunks(input.fileId);
-    await input.vectorStore.addFileChunks(result.vectorRows);
 
     const firstVector = result.vectorRows[0];
     await input.repositories.files.updateFileIngestionState(input.fileId, {

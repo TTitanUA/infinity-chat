@@ -70,7 +70,7 @@ export function createFileIngestionQueue(
           await runPipeline({
             ...input,
             repositories,
-            vectorStore: await getVectorStore(),
+            getVectorStore,
             runTask: getTaskRunner(),
           });
         })
