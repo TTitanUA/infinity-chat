@@ -32,6 +32,7 @@
 - Renderer code never connects to Postgres, Qdrant, file-vault, Docker, or Node APIs directly.
 - Any service exposed to the host must bind to `127.0.0.1` and use approved ports from `00docs/docker-backend-stack-v1.md`.
 - Background jobs are durable Postgres rows; Redis is not part of v1 unless architecture docs change.
+- Only dev/local generated tokens or hidden/encrypted local settings may be stored for local services. Production service secrets must come from environment/config, and renderer DTOs/logs must never expose secrets.
 
 ## TypeScript
 

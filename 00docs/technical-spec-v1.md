@@ -208,7 +208,7 @@ IPC должен быть typed и ограниченным.
 
 Postgres хранит canonical state приложения:
 
-- настройки приложения и локальные service secrets;
+- настройки приложения, dev/local generated tokens и hidden/encrypted local settings для локальных service secrets;
 - провайдеры и модели;
 - проекты;
 - сессии;
@@ -218,6 +218,8 @@ Postgres хранит canonical state приложения:
 - memory events, items и candidates;
 - summaries;
 - story/RP entities, events и relations.
+
+Production service secrets берутся из environment/config и не должны храниться в Postgres как canonical domain data. Renderer DTOs, UI state и logs никогда не должны раскрывать secrets, tokens, passwords или connection strings.
 
 Причины выбора:
 

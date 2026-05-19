@@ -31,6 +31,8 @@
 
 **Migration plan:** `00plans/v1-docker-postgres-qdrant-migration-plan.md`.
 
+**Backend migration rule:** for any stage touching persistence, jobs, search, files, memory, health, setup, providers or services, execute `00plans/v1-docker-postgres-qdrant-migration-plan.md` first. Older pre-migration detailed stage plans are historical and may be used only as UI/product context unless they are rewritten to the Docker/Postgres/Qdrant/file-vault architecture.
+
 Каждый этап должен завершаться рабочим, запускаемым состоянием приложения и отдельным коммитом.
 
 ## State management strategy
@@ -152,7 +154,7 @@ Zustand нужен для v1, но вводится не как замена per
 - Сделать SQL-first Postgres migration runner в `migrations/postgres`.
 - Создать базовые таблицы:
   - app settings;
-  - local service secrets;
+  - dev/local generated tokens and hidden/encrypted local settings for local services;
   - providers;
   - provider models;
   - projects;
@@ -181,10 +183,11 @@ Zustand нужен для v1, но вводится не как замена per
 - Нужно не смешивать UI state и domain persistence.
 - Postgres full-text search может потребовать отдельной схемы индексации и обновления.
 - SQLite остается только как legacy import source в migration plan, не как target v1 persistence.
+- Production service secrets берутся из environment/config; renderer DTOs и logs не раскрывают tokens, passwords или connection strings.
 
 ## Stage 3: IPC boundary и backend services
 
-**Детальный implementation plan:** `00plans/v1-stage-3-ipc-boundary-backend-services-plan.md`.
+**Исторический detailed plan:** `00plans/v1-stage-3-ipc-boundary-backend-services-plan.md` можно использовать только как UI/product context. Для backend services, IPC contracts вокруг services и jobs сначала выполнять Docker/Postgres/Qdrant migration plan.
 
 **Цель:** создать безопасный typed bridge между renderer и main process.
 
@@ -225,7 +228,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 4: First launch setup и health check
 
-**Детальный implementation plan:** `00plans/v1-stage-4-first-launch-setup-health-check-plan.md`.
+**Исторический detailed plan:** `00plans/v1-stage-4-first-launch-setup-health-check-plan.md` можно использовать только как UI/product context. Для setup, health и local service readiness сначала выполнять Docker/Postgres/Qdrant migration plan.
 
 **Цель:** реализовать первый пользовательский вход в приложение.
 
@@ -262,7 +265,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 5: Projects screen и Create Project wizard
 
-**Детальный implementation plan:** `00plans/v1-stage-5-projects-screen-create-project-wizard-plan.md`.
+**Исторический detailed plan:** `00plans/v1-stage-5-projects-screen-create-project-wizard-plan.md` можно использовать только как UI/product context. Для project/session persistence сначала выполнять Docker/Postgres/Qdrant migration plan.
 
 **Цель:** реализовать пользовательскую модель проектов.
 
@@ -302,8 +305,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 6: Provider adapters и mocked chat runtime
 
-**Детальный implementation plan:** `00plans/v1-stage-6-provider-adapters-mocked-chat-runtime-plan.md`.
-**Hotfix implementation plan:** `00plans/v1-stage-6-1-openai-compatible-first-run-setup-plan.md`.
+**Исторический detailed plan:** `00plans/v1-stage-6-provider-adapters-mocked-chat-runtime-plan.md` можно использовать только как provider UI/product context. Для provider/model persistence и setup integration сначала выполнять Docker/Postgres/Qdrant migration plan.
+**Исторический hotfix plan:** `00plans/v1-stage-6-1-openai-compatible-first-run-setup-plan.md` можно использовать только как context, если он не конфликтует с Docker/Postgres/Qdrant migration plan.
 
 **Цель:** построить слой провайдеров и сначала подключить его к mock-провайдеру.
 
@@ -334,7 +337,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 7: Chat screen, composer и messages
 
-**Детальный implementation plan:** `00plans/v1-stage-7-chat-screen-composer-messages-plan.md`.
+**Исторический detailed plan:** `00plans/v1-stage-7-chat-screen-composer-messages-plan.md` можно использовать только как chat UI/product context. Для messages persistence, context assembly storage и service boundaries сначала выполнять Docker/Postgres/Qdrant migration plan.
 
 **Цель:** реализовать основной чатовый опыт.
 
@@ -376,7 +379,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 8: Большие истории и текстовый поиск
 
-**Детальный implementation plan:** `00plans/v1-stage-8-big-histories-text-search-plan.md`.
+**Исторический detailed plan:** `00plans/v1-stage-8-big-histories-text-search-plan.md` superseded for search/backend architecture. Для text search выполнять Docker/Postgres/Qdrant migration plan; старый план можно читать только как UX context.
 
 **Цель:** подготовить приложение к большому количеству сообщений.
 
@@ -407,7 +410,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 9: Files v1 и RAG ingestion pipeline
 
-**Детальный implementation plan:** `00plans/v1-stage-9-files-rag-ingestion-pipeline-plan.md`.
+**Исторический detailed plan:** `00plans/v1-stage-9-files-rag-ingestion-pipeline-plan.md` superseded for files/RAG backend architecture. Для files, jobs, Qdrant и file-vault выполнять Docker/Postgres/Qdrant migration plan; старый план можно читать только как UX context.
 
 **Цель:** добавить загрузку файлов и первый pipeline индексации.
 
@@ -587,7 +590,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 **Риски:**
 
-- Docker Compose и local service secrets должны быть проверены на Windows.
+- Docker Compose и local service token/config handling должны быть проверены на Windows.
 - Нужно проверить Windows в первую очередь, потому что top bar и desktop UX ориентированы на Windows.
 
 ## Что считается v1 done
