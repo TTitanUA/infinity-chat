@@ -53,13 +53,16 @@ services:
       retries: 10
 
   pgadmin:
-    image: ${INFINITY_PGADMIN_IMAGE:-dpage/pgadmin4:latest}
+    build:
+      context: ./docker/pgadmin
+      args:
+        PGADMIN_BASE_IMAGE: ${INFINITY_PGADMIN_IMAGE:-dpage/pgadmin4:latest}
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      PGADMIN_DEFAULT_EMAIL: dev@infinity.local
+      PGADMIN_DEFAULT_EMAIL: dev@infinitychat.dev
       PGADMIN_DEFAULT_PASSWORD: infinity_dev
       PGADMIN_CONFIG_SERVER_MODE: "False"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"

@@ -73,6 +73,14 @@ pgAdmin runs with:
 - `PGADMIN_CONFIG_SERVER_MODE=False` to avoid the pgAdmin login screen.
 - `PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED=False` to avoid the master password
   prompt.
+- `PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD` kept only because the
+  container bootstrap validates them; users do not log in with these values in
+  dev mode.
+- `docker/pgadmin/servers.json` copied into the dev pgAdmin image at
+  `/pgadmin4/servers.json` to register the dev Postgres server automatically.
+- `docker/pgadmin/pgpass` copied into the dev pgAdmin image at `/pgpass` with
+  `0600` permissions so libpq accepts it and the registered dev server can
+  connect without an interactive password prompt.
 
 The dev credentials are intentionally local-only and must not be reused for
 production.
