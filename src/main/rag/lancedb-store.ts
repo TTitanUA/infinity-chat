@@ -33,6 +33,7 @@ export type FileChunkSearchResult = FileChunkVectorRow & {
 export type LanceDbFileChunkStore = {
   readonly addFileChunks: (rows: readonly FileChunkVectorRow[]) => Promise<void>;
   readonly deleteFileChunks: (fileId: string) => Promise<void>;
+  readonly listFileChunks: (fileId: string) => Promise<FileChunkVectorRow[]>;
   readonly searchFileChunks: (input: FileChunkSearchInput) => Promise<FileChunkSearchResult[]>;
 };
 
@@ -57,6 +58,15 @@ export async function createLanceDbFileChunkStore(
       });
   await validateTableDimension(table, options.dimension);
 
+  async function listFileChunks(fileId: string): Promise<FileChunkVectorRow[]> {
+    const rows = (await table
+      .query()
+      .where(`fileId = ${toSqlString(fileId)}`)
+      .toArray()) as readonly unknown[];
+
+    return rows.map(toSearchResult);
+  }
+
   return {
     async addFileChunks(rows) {
       if (rows.length === 0) {
@@ -67,15 +77,33 @@ export async function createLanceDbFileChunkStore(
         validateVectorDimension(row.vector, options.dimension);
       }
 
-      for (const fileId of new Set(rows.map((row) => row.fileId))) {
-        await table.delete(`fileId = ${toSqlString(fileId)}`);
-      }
+      const fileIds = Array.from(new Set(rows.map((row) => row.fileId)));
+      const existingRows = (
+        await Promise.all(fileIds.map((fileId) => listFileChunks(fileId)))
+      ).flat();
 
-      await table.add(lancedb.makeArrowTable(rows.map(toLanceDbRecord), { schema }));
+      try {
+        for (const fileId of fileIds) {
+          await table.delete(`fileId = ${toSqlString(fileId)}`);
+        }
+
+        await table.add(lancedb.makeArrowTable(rows.map(toLanceDbRecord), { schema }));
+      } catch (error) {
+        for (const fileId of fileIds) {
+          await table.delete(`fileId = ${toSqlString(fileId)}`);
+        }
+
+        if (existingRows.length > 0) {
+          await table.add(lancedb.makeArrowTable(existingRows.map(toLanceDbRecord), { schema }));
+        }
+
+        throw error;
+      }
     },
     async deleteFileChunks(fileId) {
       await table.delete(`fileId = ${toSqlString(fileId)}`);
     },
+    listFileChunks,
     async searchFileChunks(input) {
       validateVectorDimension(input.vector, options.dimension);
 

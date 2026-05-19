@@ -1,10 +1,19 @@
 // @vitest-environment node
 
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createFileIngestionQueue } from '@main/files/file-ingestion-queue';
 import { runFileIngestionPipeline } from '@main/files/file-ingestion-pipeline';
+import { sqlMigrations } from '@main/db/migrations';
+import { runSqlMigrations } from '@main/db/migration-runner';
 import type { DatabasePaths } from '@main/db/paths';
+import { ensureDatabasePaths } from '@main/db/paths';
+import { createRepositories } from '@main/db/repositories';
 import type { Repositories } from '@main/db/repositories';
+import { openSqliteConnection, closeSqliteConnection } from '@main/db/sqlite';
+import { createLanceDbFileChunkStore } from '@main/rag/lancedb-store';
 import type { FileIngestionTaskResult } from '../../../src/workers/file-ingestion-task';
 
 describe('file ingestion queue', () => {
@@ -50,6 +59,7 @@ describe('file ingestion queue', () => {
           addedVectors.push(...rows);
         },
         deleteFileChunks: async () => undefined,
+        listFileChunks: async () => [],
         searchFileChunks: async () => [],
       }),
       createWorker: () => createFakeWorker(messages, taskResult),
@@ -216,6 +226,7 @@ describe('file ingestion queue', () => {
         repositories,
         vectorStore: {
           deleteFileChunks: async () => undefined,
+          listFileChunks: async () => [],
           addFileChunks: async () => {
             throw new Error('LanceDB add failed');
           },
@@ -259,6 +270,7 @@ describe('file ingestion queue', () => {
           deleteFileChunks: async (fileId) => {
             deletedFileIds.push(fileId);
           },
+          listFileChunks: async () => [],
           addFileChunks: async () => undefined,
         },
         runTask: async () => createTaskResult('new chunk before sqlite failure'),
@@ -268,6 +280,125 @@ describe('file ingestion queue', () => {
     expect(deletedFileIds).toEqual(['file-1']);
     expect(statusUpdates).toContain('error');
     expect(jobUpdates).toContain('failed');
+  });
+
+  it('restores old vectors and chunks when retry fails after vector write', async () => {
+    const root = join(tmpdir(), `infinity-ingestion-rollback-${crypto.randomUUID()}`);
+    const paths = await ensureDatabasePaths(root);
+    const connection = openSqliteConnection(paths.dbPath);
+    runSqlMigrations(connection.native, sqlMigrations);
+    const repositories = createRepositories(connection.db);
+    const vectorStore = await createLanceDbFileChunkStore({
+      vectorDir: paths.vectorDir,
+      dimension: 64,
+    });
+    const project = await repositories.projects.createProject({
+      title: 'Rollback',
+      type: 'chat',
+      tags: [],
+    });
+    const file = await repositories.files.registerFile({
+      projectId: project.id,
+      originalName: 'notes.md',
+      mimeType: 'text/markdown',
+      filePath: 'notes.md',
+      sha256: 'old-hash',
+      sizeBytes: 10,
+      metadata: { kind: 'rag-text' },
+    });
+    const oldRow = createTaskResult('old searchable chunk').vectorRows[0]!;
+    const newResult = createTaskResult('new failed retry chunk');
+    const wrappedRepositories: Repositories = {
+      ...repositories,
+      files: {
+        ...repositories.files,
+        replaceFileChunks: async () => {
+          throw new Error('SQLite replace failed');
+        },
+      },
+    };
+
+    await repositories.files.replaceFileChunks({
+      fileId: file.id,
+      projectId: project.id,
+      sessionId: null,
+      chunks: [
+        {
+          chunkIndex: 0,
+          content: oldRow.content,
+          tokenEstimate: 3,
+          charStart: oldRow.charStart,
+          charEnd: oldRow.charEnd,
+          vectorId: oldRow.id,
+        },
+      ],
+    });
+    await vectorStore.addFileChunks([
+      {
+        ...oldRow,
+        fileId: file.id,
+        projectId: project.id,
+      },
+    ]);
+
+    try {
+      await expect(
+        runFileIngestionPipeline({
+          fileId: file.id,
+          jobId: (
+            await repositories.jobs.createJob({
+              type: 'file.ingestion',
+              userStatus: 'Retry',
+              scopeType: 'file',
+              projectId: project.id,
+              fileId: file.id,
+            })
+          ).id,
+          projectId: project.id,
+          sessionId: null,
+          originalName: 'notes.md',
+          sha256: 'new-hash',
+          filePath: 'notes.md',
+          repositories: wrappedRepositories,
+          vectorStore,
+          runTask: async () => ({
+            ...newResult,
+            fileId: file.id,
+            projectId: project.id,
+            vectorRows: newResult.vectorRows.map((row) => ({
+              ...row,
+              fileId: file.id,
+              projectId: project.id,
+            })),
+          }),
+        }),
+      ).rejects.toThrow('SQLite replace failed');
+
+      await expect(repositories.files.listFileChunks(file.id)).resolves.toEqual([
+        expect.objectContaining({
+          content: oldRow.content,
+          vector_id: oldRow.id,
+        }),
+      ]);
+      const oldVectorResults = await vectorStore.searchFileChunks({
+        projectId: project.id,
+        vector: oldRow.vector,
+        limit: 20,
+      });
+      const newVectorResults = await vectorStore.searchFileChunks({
+        projectId: project.id,
+        vector: newResult.vectorRows[0]?.vector ?? oldRow.vector,
+        limit: 20,
+      });
+
+      expect(oldVectorResults.some((result) => result.id === oldRow.id)).toBe(true);
+      expect(newVectorResults.some((result) => result.content === 'new failed retry chunk')).toBe(
+        false,
+      );
+    } finally {
+      await closeSqliteConnection(connection);
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('rejects malformed worker results before mutating vectors or chunks', async () => {
@@ -301,6 +432,7 @@ describe('file ingestion queue', () => {
           deleteFileChunks: async () => {
             vectorMutations.push('delete');
           },
+          listFileChunks: async () => [],
           addFileChunks: async () => {
             vectorMutations.push('add');
           },

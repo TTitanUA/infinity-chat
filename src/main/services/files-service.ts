@@ -180,33 +180,12 @@ export function createFilesService(
         throw new RangeError('Повторная индексация доступна только для файлов с ошибкой.');
       }
 
-      const activeJobs = await repositories.jobs.listActiveJobs();
-      const hasActiveIngestionJob = activeJobs.some(
-        (job) => job.file_id === file.id && job.type === 'file.ingestion',
-      );
-
-      if (hasActiveIngestionJob) {
-        throw new RangeError('Файл уже ожидает индексации.');
-      }
-
+      const job = await createRetryIngestionJob(repositories, file);
       const updatedFile = await repositories.files.updateFileIngestionState(file.id, {
         status: 'registered',
         metadataPatch: {
           ingestionStage: 'registered',
           ingestionError: null,
-        },
-      });
-      const job = await repositories.jobs.createJob({
-        type: 'file.ingestion',
-        userStatus: 'Файл ожидает переиндексации',
-        scopeType: 'file',
-        projectId: file.project_id,
-        sessionId: file.session_id,
-        fileId: file.id,
-        details: {
-          retry: true,
-          originalName: file.original_name,
-          sha256: file.sha256,
         },
       });
       await dependencies.enqueueIngestion({
@@ -225,6 +204,43 @@ export function createFilesService(
       };
     },
   };
+}
+
+async function createRetryIngestionJob(
+  repositories: Repositories,
+  file: NonNullable<Awaited<ReturnType<Repositories['files']['getFile']>>>,
+) {
+  try {
+    return await repositories.jobs.createJob({
+      type: 'file.ingestion',
+      userStatus: 'Файл ожидает переиндексации',
+      scopeType: 'file',
+      projectId: file.project_id,
+      sessionId: file.session_id,
+      fileId: file.id,
+      details: {
+        retry: true,
+        originalName: file.original_name,
+        sha256: file.sha256,
+      },
+    });
+  } catch (error) {
+    if (isActiveFileIngestionConstraintError(error)) {
+      throw new RangeError('Файл уже ожидает индексации.', { cause: error });
+    }
+
+    throw error;
+  }
+}
+
+function isActiveFileIngestionConstraintError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+
+  const code = 'code' in error ? error.code : undefined;
+
+  return code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT';
 }
 
 function classifySupportedSelection(filePath: string): SupportedFileType {

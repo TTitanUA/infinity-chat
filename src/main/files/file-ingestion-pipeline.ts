@@ -1,5 +1,5 @@
 import type { Repositories } from '@main/db/repositories';
-import type { LanceDbFileChunkStore } from '@main/rag/lancedb-store';
+import type { FileChunkVectorRow, LanceDbFileChunkStore } from '@main/rag/lancedb-store';
 import {
   createFileIngestionWorkerTaskRunner,
   type FileIngestionTaskRunner,
@@ -12,9 +12,12 @@ import type {
 export type RunFileIngestionPipelineInput = RunFileIngestionTaskInput & {
   readonly jobId: string;
   readonly repositories: Repositories;
-  readonly vectorStore?: Pick<LanceDbFileChunkStore, 'addFileChunks' | 'deleteFileChunks'>;
+  readonly vectorStore?: Pick<
+    LanceDbFileChunkStore,
+    'addFileChunks' | 'deleteFileChunks' | 'listFileChunks'
+  >;
   readonly getVectorStore?: () => Promise<
-    Pick<LanceDbFileChunkStore, 'addFileChunks' | 'deleteFileChunks'>
+    Pick<LanceDbFileChunkStore, 'addFileChunks' | 'deleteFileChunks' | 'listFileChunks'>
   >;
   readonly runTask?: FileIngestionTaskRunner;
 };
@@ -25,9 +28,10 @@ export async function runFileIngestionPipeline(
   const runTask = input.runTask ?? createFileIngestionWorkerTaskRunner();
   let vectorStoreForCleanup: Pick<
     LanceDbFileChunkStore,
-    'addFileChunks' | 'deleteFileChunks'
+    'addFileChunks' | 'deleteFileChunks' | 'listFileChunks'
   > | null = null;
-  let vectorsWritten = false;
+  let previousVectorRows: readonly FileChunkVectorRow[] | null = null;
+  let vectorsMutated = false;
   const taskInput: RunFileIngestionTaskInput = {
     fileId: input.fileId,
     projectId: input.projectId,
@@ -54,6 +58,7 @@ export async function runFileIngestionPipeline(
     if (vectorStore === null) {
       throw new Error('File ingestion vector store is not configured.');
     }
+    previousVectorRows = await vectorStore.listFileChunks(input.fileId);
 
     await input.repositories.files.updateFileStatus(input.fileId, 'chunking');
     await input.repositories.jobs.updateJob(input.jobId, {
@@ -68,9 +73,10 @@ export async function runFileIngestionPipeline(
 
     if (result.vectorRows.length > 0) {
       await vectorStore.addFileChunks(result.vectorRows);
-      vectorsWritten = true;
+      vectorsMutated = true;
     } else {
       await vectorStore.deleteFileChunks(input.fileId);
+      vectorsMutated = true;
     }
 
     const vectorRowsByChunkIndex = new Map(
@@ -111,9 +117,13 @@ export async function runFileIngestionPipeline(
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Не удалось обработать файл.';
 
-    if (vectorsWritten && vectorStoreForCleanup !== null) {
+    if (vectorsMutated && vectorStoreForCleanup !== null) {
       try {
-        await vectorStoreForCleanup.deleteFileChunks(input.fileId);
+        if (previousVectorRows !== null && previousVectorRows.length > 0) {
+          await vectorStoreForCleanup.addFileChunks(previousVectorRows);
+        } else {
+          await vectorStoreForCleanup.deleteFileChunks(input.fileId);
+        }
       } catch {
         // Preserve the original ingestion failure while still updating user-visible state below.
       }

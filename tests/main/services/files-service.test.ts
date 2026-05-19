@@ -236,4 +236,48 @@ describe('files service', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('allows only one concurrent retry job for the same errored text file', async () => {
+    const root = join(tmpdir(), `infinity-files-retry-race-${crypto.randomUUID()}`);
+    const userDataPath = join(root, 'user-data');
+    const storedPath = join(root, 'stored', 'notes.md');
+    await mkdir(join(root, 'stored'), { recursive: true });
+    await writeFile(storedPath, '# Notes', 'utf8');
+    const paths = await ensureDatabasePaths(userDataPath);
+    const connection = openSqliteConnection(paths.dbPath);
+    runSqlMigrations(connection.native, sqlMigrations);
+    const repos = createRepositories(connection.db);
+    const project = await repos.projects.createProject({ title: 'Files', type: 'chat', tags: [] });
+    const file = await repos.files.registerFile({
+      projectId: project.id,
+      originalName: 'notes.md',
+      mimeType: 'text/markdown',
+      filePath: storedPath,
+      sha256: 'hash',
+      sizeBytes: 7,
+      metadata: { kind: 'rag-text' },
+    });
+    await repos.files.updateFileStatus(file.id, 'error');
+    const service = createFilesService(repos, paths, {
+      enqueueIngestion: vi.fn(async () => undefined),
+      pickFiles: async () => [],
+    });
+
+    try {
+      const results = await Promise.allSettled([
+        service.retryIngestion({ fileId: file.id }),
+        service.retryIngestion({ fileId: file.id }),
+      ]);
+      const activeFileJobs = (await repos.jobs.listActiveJobs()).filter(
+        (job) => job.file_id === file.id && job.type === 'file.ingestion',
+      );
+
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+      expect(activeFileJobs).toHaveLength(1);
+    } finally {
+      await closeSqliteConnection(connection);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
