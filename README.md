@@ -21,6 +21,25 @@ Run the Electron app in development mode:
 npm run dev
 ```
 
+## Local Backend Stack
+
+Start development services:
+
+```powershell
+npm run docker:dev:up
+```
+
+Open viewers:
+
+- pgAdmin: http://127.0.0.1:17004
+- Qdrant dashboard: http://127.0.0.1:17002/dashboard
+
+Stop services:
+
+```powershell
+npm run docker:dev:down
+```
+
 Validate Stage 0:
 
 ```powershell

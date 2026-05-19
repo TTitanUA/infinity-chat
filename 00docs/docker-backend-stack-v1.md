@@ -85,6 +85,27 @@ pgAdmin runs with:
 The dev credentials are intentionally local-only and must not be reused for
 production.
 
+## Developer Workflow
+
+Start the development backend stack with:
+
+```powershell
+npm run docker:dev:up
+```
+
+Check running services with `npm run docker:dev:ps`. Health checks are available
+at `http://127.0.0.1:17003/health` for file-vault and
+`http://127.0.0.1:17002/healthz` for Qdrant.
+
+Open pgAdmin at `http://127.0.0.1:17004` and the Qdrant dashboard at
+`http://127.0.0.1:17002/dashboard`.
+
+Stop the development stack with:
+
+```powershell
+npm run docker:dev:down
+```
+
 ## Prod Compose
 
 `docker-compose.prod.yml` runs only runtime services:
