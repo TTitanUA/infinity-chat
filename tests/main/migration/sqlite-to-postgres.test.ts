@@ -559,4 +559,35 @@ describe('importSqliteToPostgres', () => {
       await legacy.cleanup();
     }
   }, postgresTestTimeoutMs);
+
+  it('rejects invalid legacy boolean values and rolls back earlier table imports', async () => {
+    const legacy = await createLegacySqliteDb((db) => {
+      db.exec('PRAGMA ignore_check_constraints = ON;');
+      db.prepare("UPDATE providers SET enabled = 2 WHERE id = 'provider-legacy'").run();
+      db.exec('PRAGMA ignore_check_constraints = OFF;');
+    });
+    const fixture = await createPostgresTestDb();
+    const postgresDb = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+      await expect(
+        importSqliteToPostgres({
+          sqliteDbPath: legacy.dbPath,
+          postgresDb,
+        }),
+      ).rejects.toThrow(/providers\.enabled.*provider-legacy/i);
+
+      await expect(Promise.all([
+        countRows(postgresDb, 'app_settings'),
+        countRows(postgresDb, 'providers'),
+        countRows(postgresDb, 'provider_models'),
+      ])).resolves.toEqual([0, 0, 0]);
+    } finally {
+      await postgresDb.destroy();
+      await fixture.cleanup();
+      await legacy.cleanup();
+    }
+  }, postgresTestTimeoutMs);
 });
