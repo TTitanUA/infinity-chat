@@ -23,7 +23,7 @@ This file is the compact current replacement for the pre-migration detailed plan
 - Setup status and completion in `src/main/services/setup-service.ts`.
 - Startup gate in `src/app/bootstrap/StartupGate.tsx`.
 - Health screen in `src/features/health/HealthScreen.tsx`.
-- Missing follow-up: live Qdrant/file-vault health probes.
+- Live Qdrant/file-vault health probes in `src/main/config/local-service-health.ts`.
 
 ## Stage 5 Current Scope
 
