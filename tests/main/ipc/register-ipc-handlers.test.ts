@@ -501,7 +501,7 @@ function createServicesMock(): ServicesMock {
         configured: false,
         locale: 'ru',
         dataDirectory: 'F:\\mock\\data',
-        databasePath: 'F:\\mock\\data\\infinity.sqlite',
+        databasePath: 'postgres://127.0.0.1:17001/infinity_chat',
         providers: { configured: false, count: 0, enabledCount: 0 },
         models: { chatConfigured: false, chatCount: 0 },
         embeddings: { configured: false, count: 0 },

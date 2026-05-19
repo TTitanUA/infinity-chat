@@ -1,13 +1,13 @@
 import type pg from 'pg';
 import type { Kysely } from 'kysely';
 import { buildLocalServicesConfig, type LocalServicesConfig } from './config/local-services';
-import { ensureDatabasePaths } from './db/paths';
+import { ensureLocalDataPaths } from './db/paths';
 import { createPostgresKysely, createPostgresPool } from './db/postgres';
 import { runPostgresMigrations } from './db/postgres-migration-runner';
 import { postgresMigrations } from './db/postgres-migrations';
 import { createRepositories } from './db/repositories';
 import { createBackendServices } from './services';
-import type { DatabasePaths } from './db/paths';
+import type { LocalDataPaths } from './db/paths';
 import type { Repositories } from './db/repositories';
 import type { InfinityDatabase } from './db/schema';
 import type { BackendServices } from './services';
@@ -16,7 +16,7 @@ import type { ProviderAdapterRegistry } from './providers/adapter-registry';
 export type MainBackend = {
   readonly db: Kysely<InfinityDatabase>;
   readonly postgresPool: pg.Pool;
-  readonly paths: DatabasePaths;
+  readonly paths: LocalDataPaths;
   readonly localServicesConfig: LocalServicesConfig;
   readonly repositories: Repositories;
   readonly services: BackendServices;
@@ -37,7 +37,7 @@ function formatPostgresDatabasePath(config: LocalServicesConfig['postgres']): st
 }
 
 export async function createMainBackend(input: CreateMainBackendInput): Promise<MainBackend> {
-  const paths = await ensureDatabasePaths(input.userDataPath);
+  const paths = await ensureLocalDataPaths(input.userDataPath);
   const bootstrapConfig =
     input.localServicesConfig ?? buildLocalServicesConfig({ fileVaultToken: '' });
   const postgresPool = input.postgresPool ?? createPostgresPool(bootstrapConfig.postgres);

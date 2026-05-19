@@ -1,32 +1,39 @@
 // @vitest-environment node
 
-import { mkdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ensureDatabasePaths, resolveDatabasePaths } from '@main/db/paths';
+import {
+  ensureLocalDataPaths,
+  resolveLegacySqliteImportPath,
+  resolveLocalDataPaths,
+} from '@main/db/paths';
 
-describe('database paths', () => {
-  it('resolves the Stage 2 database under userData/data', () => {
-    const userDataPath = 'C:\\Users\\tester\\AppData\\Roaming\\Infinity Chat';
-    const paths = resolveDatabasePaths(userDataPath);
+describe('local data paths', () => {
+  it('resolves app data paths without naming SQLite as the runtime database', () => {
+    const paths = resolveLocalDataPaths('C:\\Users\\tester\\AppData\\Roaming\\Infinity Chat');
 
-    expect(paths.dataDir).toBe(join(userDataPath, 'data'));
-    expect(paths.dbPath).toBe(join(userDataPath, 'data', 'infinity.sqlite'));
+    expect(paths.dataDir).toBe('C:\\Users\\tester\\AppData\\Roaming\\Infinity Chat\\data');
+    expect(Object.keys(paths)).toEqual(['dataDir']);
   });
 
-  it('creates the data directory without creating the database file', async () => {
-    const root = join(tmpdir(), `infinity-chat-paths-${crypto.randomUUID()}`);
-    await mkdir(root, { recursive: true });
+  it('keeps the legacy SQLite import path explicit', () => {
+    expect(resolveLegacySqliteImportPath('C:\\profile')).toBe('C:\\profile\\data\\infinity.sqlite');
+  });
+
+  it('creates the app data directory only', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'infinity-paths-'));
 
     try {
-      const paths = await ensureDatabasePaths(root);
-      const dataDirStats = await stat(paths.dataDir);
+      const paths = await ensureLocalDataPaths(root);
 
-      expect(paths.dataDir.endsWith('data')).toBe(true);
-      expect(dataDirStats.isDirectory()).toBe(true);
-      expect(paths.dbPath.endsWith('infinity.sqlite')).toBe(true);
-      await expect(stat(paths.dbPath)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(stat(paths.dataDir)).resolves.toMatchObject({
+        isDirectory: expect.any(Function),
+      });
+      await expect(stat(resolveLegacySqliteImportPath(root))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
     } finally {
       await rm(root, { force: true, recursive: true });
     }

@@ -24,7 +24,7 @@ function setupStatus(configured = true): IpcResponse<'setup:getStatus'> {
   return {
     configured,
     dataDirectory: 'F:\\mock-user-data\\data',
-    databasePath: 'F:\\mock-user-data\\data\\infinity.sqlite',
+    databasePath: 'postgres://127.0.0.1:17001/infinity_chat',
     embeddings: {
       configured: false,
       count: 0,

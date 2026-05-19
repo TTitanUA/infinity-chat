@@ -2,24 +2,26 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const dataDirectoryName = 'data';
-const databaseFileName = 'infinity.sqlite';
+const legacySqliteDatabaseFileName = 'infinity.sqlite';
 
-export type DatabasePaths = {
+export type LocalDataPaths = {
   readonly dataDir: string;
-  readonly dbPath: string;
 };
 
-export function resolveDatabasePaths(userDataPath: string): DatabasePaths {
-  const dataDir = join(userDataPath, dataDirectoryName);
+export type DatabasePaths = LocalDataPaths;
 
+export function resolveLocalDataPaths(userDataPath: string): LocalDataPaths {
   return {
-    dataDir,
-    dbPath: join(dataDir, databaseFileName),
+    dataDir: join(userDataPath, dataDirectoryName),
   };
 }
 
-export async function ensureDatabasePaths(userDataPath: string): Promise<DatabasePaths> {
-  const paths = resolveDatabasePaths(userDataPath);
+export function resolveLegacySqliteImportPath(userDataPath: string): string {
+  return join(resolveLocalDataPaths(userDataPath).dataDir, legacySqliteDatabaseFileName);
+}
+
+export async function ensureLocalDataPaths(userDataPath: string): Promise<LocalDataPaths> {
+  const paths = resolveLocalDataPaths(userDataPath);
   await mkdir(paths.dataDir, { recursive: true });
 
   return paths;

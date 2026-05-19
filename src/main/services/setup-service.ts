@@ -1,5 +1,5 @@
 import type { Kysely } from 'kysely';
-import type { DatabasePaths } from '@main/db/paths';
+import type { LocalDataPaths } from '@main/db/paths';
 import type { Repositories } from '@main/db/repositories';
 import { createId, nowIso } from '@main/db/ids';
 import { jsonb } from '@main/db/json';
@@ -45,7 +45,7 @@ function buildOpenAiCompatibleSettings(
 }
 
 export function createSetupService(
-  paths: DatabasePaths,
+  paths: LocalDataPaths,
   repositories: Repositories,
   db: Kysely<InfinityDatabase>,
   adapterRegistry: ProviderAdapterRegistry,
@@ -68,7 +68,7 @@ export function createSetupService(
       configured: await getConfigured(),
       locale: await getLocale(),
       dataDirectory: paths.dataDir,
-      databasePath: options?.databasePath ?? paths.dbPath,
+      databasePath: options?.databasePath ?? paths.dataDir,
       ...(await getProviderCapabilitySummary(repositories)),
     };
   }
