@@ -8,9 +8,132 @@ import {
 } from '@main/db/postgres-migration-runner';
 import { createPostgresTestDb } from './postgres-test-db';
 
+const originalFilesAndChunksSql = `ALTER TABLE files
+ADD COLUMN IF NOT EXISTS storage_key text,
+ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'unknown'
+  CHECK (kind IN ('unknown', 'rag-text', 'image-attachment'));
+
+CREATE TABLE IF NOT EXISTS file_chunks (
+  id text PRIMARY KEY,
+  file_id text NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  session_id text REFERENCES sessions(id) ON DELETE SET NULL,
+  chunk_index integer NOT NULL,
+  content text NOT NULL,
+  token_estimate integer NOT NULL,
+  char_start integer NOT NULL,
+  char_end integer NOT NULL,
+  embedding_status text NOT NULL DEFAULT 'pending'
+    CHECK (embedding_status IN ('pending', 'embedded', 'error')),
+  vector_id text,
+  metadata_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  search_vector tsvector GENERATED ALWAYS AS (to_tsvector('simple', content)) STORED,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (file_id, chunk_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_file_chunks_file_index ON file_chunks(file_id, chunk_index);
+CREATE INDEX IF NOT EXISTS idx_file_chunks_project ON file_chunks(project_id, file_id);
+CREATE INDEX IF NOT EXISTS idx_file_chunks_search ON file_chunks USING gin(search_vector);
+`;
+
+async function seedFileChunkScopeFixture(fixture: Awaited<ReturnType<typeof createPostgresTestDb>>) {
+  await fixture.pool.query(`
+    INSERT INTO projects (id, type, title)
+    VALUES ('project-a', 'chat', 'Project A'), ('project-b', 'chat', 'Project B')
+  `);
+  await fixture.pool.query(`
+    INSERT INTO sessions (id, project_id, title)
+    VALUES
+      ('session-a', 'project-a', 'Session A'),
+      ('session-b', 'project-b', 'Session B')
+  `);
+  await fixture.pool.query(`
+    INSERT INTO files (
+      id,
+      project_id,
+      session_id,
+      original_name,
+      mime_type,
+      file_path,
+      sha256,
+      size_bytes
+    )
+    VALUES (
+      'file-a',
+      'project-a',
+      'session-a',
+      'note.txt',
+      'text/plain',
+      'vault-file-a',
+      'sha',
+      12
+    )
+  `);
+}
+
+async function expectFileChunkScopeProtection(
+  fixture: Awaited<ReturnType<typeof createPostgresTestDb>>,
+) {
+  await expect(
+    fixture.pool.query(`
+      INSERT INTO file_chunks (
+        id,
+        file_id,
+        project_id,
+        session_id,
+        chunk_index,
+        content,
+        token_estimate,
+        char_start,
+        char_end
+      )
+      VALUES (
+        'chunk-wrong-project',
+        'file-a',
+        'project-b',
+        'session-b',
+        0,
+        'wrong project',
+        3,
+        0,
+        13
+      )
+    `),
+  ).rejects.toThrow(/file_chunks\.file_id project mismatch/i);
+
+  await expect(
+    fixture.pool.query(`
+      INSERT INTO file_chunks (
+        id,
+        file_id,
+        project_id,
+        session_id,
+        chunk_index,
+        content,
+        token_estimate,
+        char_start,
+        char_end
+      )
+      VALUES (
+        'chunk-wrong-session',
+        'file-a',
+        'project-a',
+        'session-b',
+        0,
+        'wrong session',
+        3,
+        0,
+        13
+      )
+    `),
+  ).rejects.toThrow(/file_chunks\.session_id project mismatch/i);
+}
+
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(3);
+    expect(postgresMigrations).toHaveLength(4);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -22,6 +145,13 @@ describe('Postgres migration runner', () => {
       name: 'files and RAG chunks',
     });
     expect(postgresMigrations[2]?.sql).toContain('CREATE TABLE IF NOT EXISTS file_chunks');
+    expect(postgresMigrations[3]).toMatchObject({
+      id: '0004_file_chunks_scope_integrity',
+      name: 'file chunks scope integrity',
+    });
+    expect(postgresMigrations[3]?.sql).toContain(
+      'CREATE OR REPLACE FUNCTION validate_file_chunks_project_scope',
+    );
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -48,9 +178,10 @@ describe('Postgres migration runner', () => {
         '0001_initial_schema',
         '0002_jobs_claiming',
         '0003_files_and_chunks',
+        '0004_file_chunks_scope_integrity',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(3);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(4);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -282,92 +413,34 @@ describe('Postgres migration runner', () => {
 
     try {
       await runPostgresMigrations(fixture.pool, postgresMigrations);
-      await fixture.pool.query(`
-        INSERT INTO projects (id, type, title)
-        VALUES ('project-a', 'chat', 'Project A'), ('project-b', 'chat', 'Project B')
-      `);
-      await fixture.pool.query(`
-        INSERT INTO sessions (id, project_id, title)
-        VALUES
-          ('session-a', 'project-a', 'Session A'),
-          ('session-b', 'project-b', 'Session B')
-      `);
-      await fixture.pool.query(`
-        INSERT INTO files (
-          id,
-          project_id,
-          session_id,
-          original_name,
-          mime_type,
-          file_path,
-          sha256,
-          size_bytes
-        )
-        VALUES (
-          'file-a',
-          'project-a',
-          'session-a',
-          'note.txt',
-          'text/plain',
-          'vault-file-a',
-          'sha',
-          12
-        )
-      `);
+      await seedFileChunkScopeFixture(fixture);
+      await expectFileChunkScopeProtection(fixture);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 
-      await expect(
-        fixture.pool.query(`
-          INSERT INTO file_chunks (
-            id,
-            file_id,
-            project_id,
-            session_id,
-            chunk_index,
-            content,
-            token_estimate,
-            char_start,
-            char_end
-          )
-          VALUES (
-            'chunk-wrong-project',
-            'file-a',
-            'project-b',
-            'session-b',
-            0,
-            'wrong project',
-            3,
-            0,
-            13
-          )
-        `),
-      ).rejects.toThrow(/file_chunks\.file_id project mismatch/i);
+  it('upgrades databases that already applied the original 0003 checksum', async () => {
+    const fixture = await createPostgresTestDb();
+    const migrationsThroughOriginal0003: readonly PostgresMigration[] = [
+      postgresMigrations[0] as PostgresMigration,
+      postgresMigrations[1] as PostgresMigration,
+      {
+        id: '0003_files_and_chunks',
+        name: 'files and RAG chunks',
+        sql: originalFilesAndChunksSql,
+      },
+    ];
 
-      await expect(
-        fixture.pool.query(`
-          INSERT INTO file_chunks (
-            id,
-            file_id,
-            project_id,
-            session_id,
-            chunk_index,
-            content,
-            token_estimate,
-            char_start,
-            char_end
-          )
-          VALUES (
-            'chunk-wrong-session',
-            'file-a',
-            'project-a',
-            'session-b',
-            0,
-            'wrong session',
-            3,
-            0,
-            13
-          )
-        `),
-      ).rejects.toThrow(/file_chunks\.session_id project mismatch/i);
+    try {
+      await runPostgresMigrations(fixture.pool, migrationsThroughOriginal0003);
+
+      const upgrade = await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+      expect(upgrade.appliedMigrationIds).toEqual(['0004_file_chunks_scope_integrity']);
+
+      await seedFileChunkScopeFixture(fixture);
+      await expectFileChunkScopeProtection(fixture);
     } finally {
       await fixture.cleanup();
     }

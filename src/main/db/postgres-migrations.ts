@@ -2,6 +2,7 @@ import type { PostgresMigration } from './postgres-migration-runner';
 import initialSchemaSql from '../../../migrations/postgres/0001_initial_schema.sql?raw';
 import jobsClaimingSql from '../../../migrations/postgres/0002_jobs_claiming.sql?raw';
 import filesAndChunksSql from '../../../migrations/postgres/0003_files_and_chunks.sql?raw';
+import fileChunksScopeIntegritySql from '../../../migrations/postgres/0004_file_chunks_scope_integrity.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -18,5 +19,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0003_files_and_chunks',
     name: 'files and RAG chunks',
     sql: filesAndChunksSql,
+  },
+  {
+    id: '0004_file_chunks_scope_integrity',
+    name: 'file chunks scope integrity',
+    sql: fileChunksScopeIntegritySql,
   },
 ];
