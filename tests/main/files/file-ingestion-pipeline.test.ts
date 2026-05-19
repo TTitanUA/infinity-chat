@@ -1,0 +1,205 @@
+// @vitest-environment node
+
+import { describe, expect, it, vi } from 'vitest';
+import { runFileIngestionPipeline } from '@main/files/file-ingestion-pipeline';
+import type { FileRow } from '@main/db/schema';
+import type { FileVaultClient } from '@main/files/file-vault-client';
+import type { SemanticIndex, SemanticPoint } from '@main/rag/semantic-index';
+
+function createFileRow(overrides: Partial<FileRow> = {}): FileRow {
+  return {
+    id: 'fixture-file',
+    project_id: 'project-1',
+    session_id: 'session-1',
+    original_name: 'notes.md',
+    mime_type: 'text/markdown',
+    file_path: 'vault-file-id',
+    storage_key: 'vault-storage-key',
+    kind: 'rag-text',
+    sha256: 'a'.repeat(64),
+    size_bytes: 64,
+    status: 'registered',
+    metadata_json: {},
+    created_at: '2026-05-19T00:00:00.000Z',
+    updated_at: '2026-05-19T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function createFixture() {
+  const statuses: FileRow['status'][] = [];
+  const calls: string[] = [];
+  const replacedChunks: unknown[] = [];
+  const upserts: Array<{ collection: string; points: readonly SemanticPoint[] }> = [];
+  const deleted: Array<{ collection: string; ids: readonly string[] }> = [];
+  const fileRow = createFileRow();
+  const repositories = {
+    files: {
+      getFile: vi.fn(async () => fileRow),
+      updateFileStatus: vi.fn(async (_fileId: string, status: FileRow['status']) => {
+        calls.push(`status:${status}`);
+        statuses.push(status);
+
+        return createFileRow({ status });
+      }),
+      replaceFileChunks: vi.fn(async (input: { readonly chunks: readonly unknown[] }) => {
+        calls.push('replace-chunks');
+        replacedChunks.push(...input.chunks);
+
+        return input.chunks;
+      }),
+    },
+  };
+  const semanticIndex: SemanticIndex = {
+    async upsert(collection, points) {
+      calls.push('upsert-vectors');
+      upserts.push({ collection, points });
+    },
+    async search() {
+      return [];
+    },
+    async deleteByIds(collection, ids) {
+      calls.push('delete-vectors');
+      deleted.push({ collection, ids });
+    },
+  };
+
+  return {
+    calls,
+    deleted,
+    fileRow,
+    repositories,
+    replacedChunks,
+    semanticIndex,
+    statuses,
+    upserts,
+  };
+}
+
+describe('file ingestion pipeline', () => {
+  it('indexes worker text payloads into Postgres chunks and Qdrant vectors', async () => {
+    const fixture = createFixture();
+
+    const result = await runFileIngestionPipeline({
+      fileId: 'fixture-file',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      originalName: 'notes.md',
+      text: '# Notes\n\nPostgres and Qdrant are the new memory substrate.',
+      embeddingRuntime: {
+        name: 'local-hash-v1',
+        version: '1',
+        dimensions: 64,
+        embed: async (texts) =>
+          texts.map(() => Array.from({ length: 64 }, (_, index) => index / 64)),
+      },
+      repositories: fixture.repositories,
+      semanticIndex: fixture.semanticIndex,
+      collectionName: 'knowledge_chunks',
+    });
+
+    expect(result.chunkCount).toBeGreaterThan(0);
+    expect(result.vectorIds).toEqual(['fixture-file:chunk:0']);
+    expect(fixture.statuses).toEqual(['parsing', 'chunking', 'embedding', 'indexed']);
+    expect(fixture.calls).toEqual([
+      'status:parsing',
+      'status:chunking',
+      'status:embedding',
+      'upsert-vectors',
+      'replace-chunks',
+      'status:indexed',
+    ]);
+    expect(fixture.replacedChunks).toEqual([
+      expect.objectContaining({
+        id: 'fixture-file:chunk:0',
+        fileId: 'fixture-file',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        chunkIndex: 0,
+        content: '# Notes\n\nPostgres and Qdrant are the new memory substrate.',
+        vectorId: 'fixture-file:chunk:0',
+      }),
+    ]);
+    expect(fixture.upserts).toEqual([
+      {
+        collection: 'knowledge_chunks',
+        points: [
+          expect.objectContaining({
+            id: 'fixture-file:chunk:0',
+            vector: expect.arrayContaining([0, 1 / 64, 2 / 64]),
+            payload: {
+              fileId: 'fixture-file',
+              projectId: 'project-1',
+              sessionId: 'session-1',
+              chunkIndex: 0,
+              sourceType: 'file',
+              originalName: 'notes.md',
+            },
+          }),
+        ],
+      },
+    ]);
+    expect(fixture.upserts[0]?.points[0]?.payload).not.toHaveProperty('storageKey');
+    expect(fixture.upserts[0]?.points[0]?.payload).not.toHaveProperty('filePath');
+  });
+
+  it('reads bytes from file-vault when text is not provided', async () => {
+    const fixture = createFixture();
+    const fileVault = {
+      get: vi.fn(async () => new Blob(['# Vault\n\nRead through file-vault.'])),
+    } as unknown as FileVaultClient;
+
+    await runFileIngestionPipeline({
+      fileId: 'fixture-file',
+      embeddingRuntime: {
+        name: 'local-hash-v1',
+        version: '1',
+        dimensions: 2,
+        embed: async (texts) => texts.map(() => [0.25, 0.75]),
+      },
+      repositories: fixture.repositories,
+      semanticIndex: fixture.semanticIndex,
+      fileVault,
+      collectionName: 'knowledge_chunks',
+    });
+
+    expect(fileVault.get).toHaveBeenCalledWith('vault-storage-key');
+    expect(fixture.replacedChunks).toEqual([
+      expect.objectContaining({
+        content: '# Vault\n\nRead through file-vault.',
+      }),
+    ]);
+  });
+
+  it('rolls back Qdrant vectors when replacing Postgres chunks fails', async () => {
+    const fixture = createFixture();
+    fixture.repositories.files.replaceFileChunks.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(
+      runFileIngestionPipeline({
+        fileId: 'fixture-file',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        originalName: 'notes.md',
+        text: 'Rollback after vector upsert.',
+        embeddingRuntime: {
+          name: 'local-hash-v1',
+          version: '1',
+          dimensions: 3,
+          embed: async (texts) => texts.map(() => [0.1, 0.2, 0.3]),
+        },
+        repositories: fixture.repositories,
+        semanticIndex: fixture.semanticIndex,
+        collectionName: 'knowledge_chunks',
+      }),
+    ).rejects.toThrow('db down');
+
+    expect(fixture.deleted).toEqual([
+      {
+        collection: 'knowledge_chunks',
+        ids: ['fixture-file:chunk:0'],
+      },
+    ]);
+    expect(fixture.statuses).toEqual(['parsing', 'chunking', 'embedding', 'error']);
+  });
+});

@@ -27,7 +27,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
 export type Repositories = ReturnType<typeof createRepositories>;
 
 export type { AppSettingsRepository } from './app-settings';
-export type { FilesRepository, RegisterFileInput } from './files';
+export type { FilesRepository, RegisterFileInput, ReplaceFileChunkInput } from './files';
 export type { CreateJobInput, JobsRepository, UpdateJobInput } from './jobs';
 export type {
   AddMemoryEventInput,

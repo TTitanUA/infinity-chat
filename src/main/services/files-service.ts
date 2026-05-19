@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Repositories } from '@main/db/repositories';
 import type { FileRow } from '@main/db/schema';
+import { detectSupportedFileKind, inferMimeType } from '@main/files/file-types';
 import type { FileVaultClient } from '@main/files/file-vault-client';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
@@ -30,78 +31,6 @@ export type FilesServiceDependencies = {
   readonly jobQueue?: PostgresJobQueue;
 };
 
-const textExtensions = new Set(['.txt', '.md']);
-const textMimeTypes = new Set(['text/plain', 'text/markdown', 'text/x-markdown']);
-const imageExtensions = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
-const imageMimeTypes = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-]);
-
-type SupportedFileKind = 'text' | 'image';
-
-function getExtensionFileKind(localPath: string): SupportedFileKind | null {
-  const extension = extname(localPath).toLowerCase();
-
-  if (textExtensions.has(extension)) {
-    return 'text';
-  }
-
-  if (imageExtensions.has(extension)) {
-    return 'image';
-  }
-
-  return null;
-}
-
-function getMimeFileKind(mimeType: string): SupportedFileKind | null {
-  const normalizedMimeType = mimeType.toLowerCase();
-
-  if (textMimeTypes.has(normalizedMimeType)) {
-    return 'text';
-  }
-
-  if (imageMimeTypes.has(normalizedMimeType)) {
-    return 'image';
-  }
-
-  return null;
-}
-
-function getFileKind(localPath: string, suppliedMimeType?: string): SupportedFileKind | null {
-  const extensionKind = getExtensionFileKind(localPath);
-
-  if (suppliedMimeType === undefined) {
-    return extensionKind;
-  }
-
-  const mimeKind = getMimeFileKind(suppliedMimeType);
-
-  return extensionKind !== null && extensionKind === mimeKind ? extensionKind : null;
-}
-
-function inferMimeType(localPath: string): string {
-  switch (extname(localPath).toLowerCase()) {
-    case '.md':
-      return 'text/markdown';
-    case '.txt':
-      return 'text/plain';
-    case '.jpg':
-    case '.jpeg':
-      return 'image/jpeg';
-    case '.png':
-      return 'image/png';
-    case '.webp':
-      return 'image/webp';
-    case '.gif':
-      return 'image/gif';
-    default:
-      return 'application/octet-stream';
-  }
-}
-
 function createStorageKey(localPath: string): string {
   return `file-${randomUUID()}${extname(localPath).toLowerCase()}`;
 }
@@ -124,7 +53,7 @@ export function createFilesService(
 
       const originalName = basename(input.localPath);
       const mimeType = input.mimeType ?? inferMimeType(input.localPath);
-      const fileKind = getFileKind(input.localPath, input.mimeType);
+      const fileKind = detectSupportedFileKind(input.localPath, input.mimeType);
 
       if (fileKind === null) {
         throw new RangeError('Unsupported file type.');
@@ -142,12 +71,14 @@ export function createFilesService(
           originalName,
           mimeType,
           filePath: stored.fileId,
+          storageKey: stored.fileId,
+          kind: fileKind,
           sha256: stored.sha256,
           sizeBytes: stored.sizeBytes,
           metadata: input.metadata ?? {},
         });
 
-        if (fileKind === 'text') {
+        if (fileKind === 'rag-text') {
           await dependencies.jobQueue.enqueue({
             type: 'file.ingest',
             scopeType: 'file',

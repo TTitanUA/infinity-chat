@@ -1,7 +1,7 @@
 import type { Kysely, Updateable } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
-import type { FileRow, FilesTable, InfinityDatabase } from '../schema';
+import type { FileChunkRow, FileRow, FilesTable, InfinityDatabase } from '../schema';
 
 export type RegisterFileInput = {
   readonly projectId: string;
@@ -9,8 +9,25 @@ export type RegisterFileInput = {
   readonly originalName: string;
   readonly mimeType: string;
   readonly filePath: string;
+  readonly storageKey?: string | null;
+  readonly kind?: FileRow['kind'];
   readonly sha256: string;
   readonly sizeBytes: number;
+  readonly metadata?: unknown;
+};
+
+export type ReplaceFileChunkInput = {
+  readonly id: string;
+  readonly fileId: string;
+  readonly projectId: string;
+  readonly sessionId: string | null;
+  readonly chunkIndex: number;
+  readonly content: string;
+  readonly tokenEstimate: number;
+  readonly charStart: number;
+  readonly charEnd: number;
+  readonly embeddingStatus: FileChunkRow['embedding_status'];
+  readonly vectorId: string | null;
   readonly metadata?: unknown;
 };
 
@@ -18,6 +35,10 @@ export type FilesRepository = {
   registerFile(input: RegisterFileInput): Promise<FileRow>;
   getFile(id: string): Promise<FileRow | null>;
   updateFileStatus(id: string, status: FileRow['status']): Promise<FileRow>;
+  replaceFileChunks(input: {
+    readonly fileId: string;
+    readonly chunks: readonly ReplaceFileChunkInput[];
+  }): Promise<FileChunkRow[]>;
   listProjectFiles(projectId: string): Promise<FileRow[]>;
 };
 
@@ -35,6 +56,8 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
           original_name: input.originalName,
           mime_type: input.mimeType,
           file_path: input.filePath,
+          storage_key: input.storageKey ?? null,
+          kind: input.kind ?? 'unknown',
           sha256: input.sha256,
           size_bytes: input.sizeBytes,
           status: 'registered',
@@ -64,6 +87,41 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
         .where('id', '=', id)
         .returningAll()
         .executeTakeFirstOrThrow();
+    },
+
+    replaceFileChunks(input) {
+      const timestamp = nowIso();
+
+      return db.transaction().execute(async (trx) => {
+        await trx.deleteFrom('file_chunks').where('file_id', '=', input.fileId).execute();
+
+        if (input.chunks.length === 0) {
+          return [];
+        }
+
+        return trx
+          .insertInto('file_chunks')
+          .values(
+            input.chunks.map((chunk) => ({
+              id: chunk.id,
+              file_id: chunk.fileId,
+              project_id: chunk.projectId,
+              session_id: chunk.sessionId,
+              chunk_index: chunk.chunkIndex,
+              content: chunk.content,
+              token_estimate: chunk.tokenEstimate,
+              char_start: chunk.charStart,
+              char_end: chunk.charEnd,
+              embedding_status: chunk.embeddingStatus,
+              vector_id: chunk.vectorId,
+              metadata_json: jsonb(chunk.metadata ?? {}),
+              created_at: timestamp,
+              updated_at: timestamp,
+            })),
+          )
+          .returningAll()
+          .execute();
+      });
     },
 
     listProjectFiles(projectId) {

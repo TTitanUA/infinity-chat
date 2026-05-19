@@ -104,8 +104,11 @@ describe('FilesService', () => {
       );
       expect(row?.file_path).toBe(fixture.fileVault.puts[0]?.fileId);
       expect(row?.file_path).not.toBe(localPath);
+      expect(row?.storage_key).toBe(fixture.fileVault.puts[0]?.fileId);
+      expect(row?.kind).toBe('rag-text');
       expect(dto).not.toHaveProperty('filePath');
       expect(dto).not.toHaveProperty('storageKey');
+      expect(dto).not.toHaveProperty('kind');
       expect(dto).toEqual(
         expect.objectContaining({
           id: row?.id,

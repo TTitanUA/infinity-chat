@@ -9,14 +9,19 @@ import {
 import { createPostgresTestDb } from './postgres-test-db';
 
 describe('Postgres migration runner', () => {
-  it('imports the initial Postgres schema migration as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(1);
+  it('imports Postgres schema migrations as raw SQL', () => {
+    expect(postgresMigrations).toHaveLength(3);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
     });
     expect(postgresMigrations[0]?.sql).toContain('CREATE TABLE app_settings');
     expect(postgresMigrations[0]?.sql).toContain('search_vector tsvector');
+    expect(postgresMigrations[2]).toMatchObject({
+      id: '0003_files_and_chunks',
+      name: 'files and RAG chunks',
+    });
+    expect(postgresMigrations[2]?.sql).toContain('CREATE TABLE IF NOT EXISTS file_chunks');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -39,9 +44,13 @@ describe('Postgres migration runner', () => {
         [fixture.schemaName],
       );
 
-      expect(firstRun.appliedMigrationIds).toEqual(['0001_initial_schema']);
+      expect(firstRun.appliedMigrationIds).toEqual([
+        '0001_initial_schema',
+        '0002_jobs_claiming',
+        '0003_files_and_chunks',
+      ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(1);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(3);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -51,6 +60,7 @@ describe('Postgres migration runner', () => {
           'sessions',
           'messages',
           'files',
+          'file_chunks',
           'background_jobs',
           'memory_items',
           'memory_events',
