@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { MemoryItemRow, StoryEntityRow, StoryEventRow, SummaryRow } from '@main/db/schema';
 import {
@@ -15,8 +16,9 @@ const timestamp = '2026-05-19T10:00:00.000Z';
 describe('semantic memory index mappers', () => {
   it('maps story entities to narrative entity points without raw attributes', () => {
     const vector = [0.1, 0.2] as const;
+    const entityId = randomUUID();
     const row: StoryEntityRow = {
-      id: 'entity-1',
+      id: entityId,
       project_id: 'project-1',
       kind_id: 'character',
       name: 'Алиса',
@@ -33,11 +35,11 @@ describe('semantic memory index mappers', () => {
     expect(mapped).toEqual({
       collection: qdrantCollections.narrativeEntities,
       point: {
-        id: 'entity-1',
+        id: entityId,
         vector: [0.1, 0.2],
         payload: {
           sourceType: 'story-entity',
-          entityId: 'entity-1',
+          entityId,
           projectId: 'project-1',
           kindId: 'character',
           status: 'active',
@@ -51,8 +53,9 @@ describe('semantic memory index mappers', () => {
   });
 
   it('maps story events to narrative event points with stable backrefs', () => {
+    const eventId = randomUUID();
     const row: StoryEventRow = {
-      id: 'event-1',
+      id: eventId,
       project_id: 'project-1',
       session_id: 'session-1',
       scene_key: 'gate',
@@ -68,11 +71,11 @@ describe('semantic memory index mappers', () => {
 
     expect(mapped.collection).toBe(qdrantCollections.narrativeEvents);
     expect(mapped.point).toEqual({
-      id: 'event-1',
+      id: eventId,
       vector: [0.3, 0.4],
       payload: {
         sourceType: 'story-event',
-        eventId: 'event-1',
+        eventId,
         projectId: 'project-1',
         sessionId: 'session-1',
         sourceMessageId: 'message-1',
@@ -85,8 +88,10 @@ describe('semantic memory index mappers', () => {
   });
 
   it('maps memory items and summaries to their expected collections', () => {
+    const memoryId = randomUUID();
+    const summaryId = randomUUID();
     const memory: MemoryItemRow = {
-      id: 'memory-1',
+      id: memoryId,
       scope_type: 'project',
       project_id: 'project-1',
       session_id: null,
@@ -104,7 +109,7 @@ describe('semantic memory index mappers', () => {
       updated_at: timestamp,
     };
     const summary: SummaryRow = {
-      id: 'summary-1',
+      id: summaryId,
       project_id: 'project-1',
       session_id: 'session-1',
       kind: 'session',
@@ -123,11 +128,11 @@ describe('semantic memory index mappers', () => {
     expect(memoryPoint).toEqual({
       collection: qdrantCollections.memories,
       point: {
-        id: 'memory-1',
+        id: memoryId,
         vector: [0.5],
         payload: {
           sourceType: 'memory-item',
-          memoryItemId: 'memory-1',
+          memoryItemId: memoryId,
           projectId: 'project-1',
           scopeType: 'project',
           memoryType: 'fact',
@@ -142,11 +147,11 @@ describe('semantic memory index mappers', () => {
     expect(summaryPoint).toEqual({
       collection: qdrantCollections.conversationContext,
       point: {
-        id: 'summary-1',
+        id: summaryId,
         vector: [0.6],
         payload: {
           sourceType: 'summary',
-          summaryId: 'summary-1',
+          summaryId,
           projectId: 'project-1',
           sessionId: 'session-1',
           kind: 'session',
@@ -160,5 +165,22 @@ describe('semantic memory index mappers', () => {
     expect(memoryPoint.point.payload).not.toHaveProperty('metadata_json');
     expect(summaryPoint.point.payload).not.toHaveProperty('content');
     expect(summaryPoint.point.payload).not.toHaveProperty('metadata_json');
+  });
+
+  it('rejects non-UUID row ids before creating Qdrant points', () => {
+    const row: StoryEntityRow = {
+      id: 'entity-1',
+      project_id: 'project-1',
+      kind_id: 'character',
+      name: 'Алиса',
+      summary: '',
+      visibility: 'private',
+      status: 'active',
+      attributes_json: {},
+      created_at: timestamp,
+      updated_at: timestamp,
+    };
+
+    expect(() => toStoryEntityPoint(row, [0.1])).toThrow(/semantic point id must be a uuid/i);
   });
 });

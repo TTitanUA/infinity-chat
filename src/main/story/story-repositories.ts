@@ -109,6 +109,7 @@ function createStoryEntitiesRepository(db: Kysely<InfinityDatabase>): StoryEntit
         .selectAll()
         .where('project_id', '=', projectId)
         .orderBy('created_at', 'asc')
+        .orderBy('id', 'asc')
         .execute();
     },
   };
@@ -168,6 +169,7 @@ function createStoryEventsRepository(db: Kysely<InfinityDatabase>): StoryEventsR
         .selectAll()
         .where('project_id', '=', projectId)
         .orderBy('created_at', 'desc')
+        .orderBy('id', 'asc')
         .execute();
 
       if (events.length === 0) {
@@ -228,6 +230,7 @@ function createStoryRelationsRepository(db: Kysely<InfinityDatabase>): StoryRela
         .selectAll()
         .where('project_id', '=', projectId)
         .orderBy('created_at', 'desc')
+        .orderBy('id', 'asc')
         .execute();
     },
   };

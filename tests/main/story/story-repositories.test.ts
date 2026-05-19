@@ -141,6 +141,12 @@ describe('Story repositories', () => {
         projectId: projectB.id,
         title: 'Сцена B',
       });
+      const messageB = await repos.messages.appendMessage({
+        projectId: projectB.id,
+        sessionId: sessionB.id,
+        role: 'assistant',
+        content: 'Сообщение из другого мира.',
+      });
       const entityA = await storyRepos.entities.create({
         projectId: projectA.id,
         kindId: 'character',
@@ -163,6 +169,14 @@ describe('Story repositories', () => {
       await expect(
         storyRepos.events.create({
           projectId: projectA.id,
+          summary: 'Событие пытается использовать чужое сообщение.',
+          sourceMessageId: messageB.id,
+        }),
+      ).rejects.toThrow(/story_events\.source_message_id project mismatch/i);
+
+      await expect(
+        storyRepos.events.create({
+          projectId: projectA.id,
           summary: 'Событие пытается связать чужую сущность.',
           entityLinks: [{ entityId: entityB.id, role: 'mentioned' }],
         }),
@@ -176,6 +190,15 @@ describe('Story repositories', () => {
           relationType: 'knows',
         }),
       ).rejects.toThrow(/story_relations\.target_entity_id project mismatch/i);
+
+      await expect(
+        storyRepos.relations.create({
+          projectId: projectA.id,
+          sourceEntityId: entityB.id,
+          targetEntityId: entityA.id,
+          relationType: 'knows',
+        }),
+      ).rejects.toThrow(/story_relations\.source_entity_id project mismatch/i);
     } finally {
       await db.destroy();
       await fixture.cleanup();

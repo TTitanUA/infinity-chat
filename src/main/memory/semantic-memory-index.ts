@@ -12,6 +12,17 @@ export type SemanticIndexedPoint = {
 
 type Payload = Record<string, SemanticPayloadValue>;
 
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function assertQdrantPointId(id: string): string {
+  if (!uuidPattern.test(id)) {
+    throw new Error('Semantic point id must be a UUID.');
+  }
+
+  return id;
+}
+
 function copyVector(vector: readonly number[]): number[] {
   return [...vector];
 }
@@ -33,14 +44,16 @@ export function toStoryEntityPoint(
   row: StoryEntityRow,
   vector: readonly number[],
 ): SemanticIndexedPoint {
+  const pointId = assertQdrantPointId(row.id);
+
   return {
     collection: qdrantCollections.narrativeEntities,
     point: {
-      id: row.id,
+      id: pointId,
       vector: copyVector(vector),
       payload: {
         sourceType: 'story-entity',
-        entityId: row.id,
+        entityId: pointId,
         projectId: row.project_id,
         kindId: row.kind_id,
         status: row.status,
@@ -54,15 +67,17 @@ export function toStoryEventPoint(
   row: StoryEventRow,
   vector: readonly number[],
 ): SemanticIndexedPoint {
+  const pointId = assertQdrantPointId(row.id);
+
   return {
     collection: qdrantCollections.narrativeEvents,
     point: {
-      id: row.id,
+      id: pointId,
       vector: copyVector(vector),
       payload: withOptionalPayload(
         {
           sourceType: 'story-event',
-          eventId: row.id,
+          eventId: pointId,
           projectId: row.project_id,
           status: row.status,
         },
@@ -80,15 +95,17 @@ export function toMemoryItemPoint(
   row: MemoryItemRow,
   vector: readonly number[],
 ): SemanticIndexedPoint {
+  const pointId = assertQdrantPointId(row.id);
+
   return {
     collection: qdrantCollections.memories,
     point: {
-      id: row.id,
+      id: pointId,
       vector: copyVector(vector),
       payload: withOptionalPayload(
         {
           sourceType: 'memory-item',
-          memoryItemId: row.id,
+          memoryItemId: pointId,
           scopeType: row.scope_type,
           memoryType: row.type,
           status: row.status,
@@ -108,15 +125,17 @@ export function toMemoryItemPoint(
 }
 
 export function toSummaryPoint(row: SummaryRow, vector: readonly number[]): SemanticIndexedPoint {
+  const pointId = assertQdrantPointId(row.id);
+
   return {
     collection: qdrantCollections.conversationContext,
     point: {
-      id: row.id,
+      id: pointId,
       vector: copyVector(vector),
       payload: withOptionalPayload(
         {
           sourceType: 'summary',
-          summaryId: row.id,
+          summaryId: pointId,
           projectId: row.project_id,
           kind: row.kind,
           status: row.status,
