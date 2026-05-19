@@ -18,6 +18,11 @@ export type SetupService = {
   complete(input: IpcRequest<'setup:complete'>): Promise<IpcResponse<'setup:complete'>>;
 };
 
+type SetupServiceOptions = {
+  readonly databasePath: string;
+  readonly fileVaultToken?: string;
+};
+
 type ParsedSetupInput = ReturnType<(typeof ipcContracts)['setup:complete']['input']['parse']>;
 type OpenAiCompatibleSetupInput = Extract<
   ParsedSetupInput,
@@ -49,7 +54,7 @@ export function createSetupService(
   repositories: Repositories,
   db: Kysely<InfinityDatabase>,
   adapterRegistry: ProviderAdapterRegistry,
-  options?: { readonly databasePath?: string; readonly fileVaultToken?: string },
+  options: SetupServiceOptions,
 ): SetupService {
   let completionQueue: Promise<void> = Promise.resolve();
 
@@ -68,7 +73,7 @@ export function createSetupService(
       configured: await getConfigured(),
       locale: await getLocale(),
       dataDirectory: paths.dataDir,
-      databasePath: options?.databasePath ?? paths.dataDir,
+      databasePath: options.databasePath,
       ...(await getProviderCapabilitySummary(repositories)),
     };
   }
@@ -144,7 +149,7 @@ export function createSetupService(
     const existingFileVaultToken =
       await repositories.appSettings.get<string>(fileVaultTokenSettingKey);
     const fileVaultToken =
-      existingFileVaultToken ?? options?.fileVaultToken ?? createFileVaultToken();
+      existingFileVaultToken ?? options.fileVaultToken ?? createFileVaultToken();
     let syncedModels: readonly ProviderModelDescriptor[] = [];
 
     if (parsed.providerMode === 'openai-compatible') {

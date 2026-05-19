@@ -8,8 +8,6 @@ export type LocalDataPaths = {
   readonly dataDir: string;
 };
 
-export type DatabasePaths = LocalDataPaths;
-
 export function resolveLocalDataPaths(userDataPath: string): LocalDataPaths {
   return {
     dataDir: join(userDataPath, dataDirectoryName),

@@ -15,7 +15,7 @@ import { createProjectsService } from './projects-service';
 import { createProvidersService } from './providers-service';
 import { createSessionsService } from './sessions-service';
 import { createSetupService } from './setup-service';
-import type { DatabasePaths } from '@main/db/paths';
+import type { LocalDataPaths } from '@main/db/paths';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { createChatRuntimeService } from './chat-runtime-service';
 
@@ -28,7 +28,7 @@ export type BackendServicesOptions = {
 export function createBackendServices(
   db: Kysely<InfinityDatabase>,
   repositories: Repositories,
-  paths: DatabasePaths,
+  paths: LocalDataPaths,
   options: BackendServicesOptions,
 ) {
   const providerAdapters = options.providerAdapters ?? createProviderAdapterRegistry();
