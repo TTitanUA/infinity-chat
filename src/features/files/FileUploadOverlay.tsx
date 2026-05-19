@@ -1,0 +1,228 @@
+import type { JSX } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Paperclip, Upload, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { IpcResponse } from '@shared/ipc';
+import { Badge, Button, IconButton, ModalSurface, StatusChip } from '@shared/ui';
+import {
+  describeFileKind,
+  describeFileStatus,
+  formatFileSize,
+  getVisionWarning,
+} from './file-status-model';
+import { filesQueryKeys } from './files-query-keys';
+import styles from './FileUploadOverlay.module.css';
+
+type FileDto = IpcResponse<'files:listProjectFiles'>[number];
+type JobDto = IpcResponse<'jobs:listActive'>[number];
+type RejectedFile = IpcResponse<'files:selectAndRegister'>['rejected'][number];
+
+type FileUploadOverlayProps = {
+  readonly onClose: () => void;
+  readonly projectId: string;
+  readonly sessionId: string;
+};
+
+export function FileUploadOverlay({
+  onClose,
+  projectId,
+  sessionId,
+}: FileUploadOverlayProps): JSX.Element {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [rejectedFiles, setRejectedFiles] = useState<readonly RejectedFile[]>([]);
+  const filesQuery = useQuery({
+    queryKey: filesQueryKeys.projectFiles(projectId),
+    queryFn: () => window.infinity.files.listProjectFiles({ projectId }),
+  });
+  const activeJobsQuery = useQuery({
+    queryKey: filesQueryKeys.activeJobs(),
+    queryFn: () => window.infinity.jobs.listActive(),
+    refetchInterval: 1500,
+  });
+  const activeJobsByFileId = useMemo(
+    () => mapActiveFileJobs(activeJobsQuery.data ?? [], projectId),
+    [activeJobsQuery.data, projectId],
+  );
+  const uploadMutation = useMutation({
+    mutationFn: () => window.infinity.files.selectAndRegister({ projectId, sessionId }),
+    onError: () => {
+      setRejectedFiles([
+        { originalName: t('files.rejectedTitle'), message: t('files.uploadError') },
+      ]);
+    },
+    onSuccess: (result) => {
+      setRejectedFiles(result.rejected);
+
+      if (!result.cancelled) {
+        void queryClient.invalidateQueries({ queryKey: filesQueryKeys.projectFiles(projectId) });
+        void queryClient.invalidateQueries({ queryKey: filesQueryKeys.activeJobs() });
+      }
+    },
+  });
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  return (
+    <div className={styles.backdrop}>
+      <ModalSurface
+        aria-modal="true"
+        className={styles.surface}
+        labelledBy="files-title"
+        role="dialog"
+      >
+        <header className={styles.header}>
+          <div className={styles.titleBlock}>
+            <h2 id="files-title">{t('files.title')}</h2>
+            <p>{t('files.description')}</p>
+          </div>
+          <IconButton label={t('files.close')} onClick={onClose}>
+            <X size={17} aria-hidden="true" />
+          </IconButton>
+        </header>
+
+        <div className={styles.toolbar}>
+          <Button
+            disabled={uploadMutation.isPending}
+            onClick={() => uploadMutation.mutate()}
+            variant="primary"
+          >
+            <Upload size={16} aria-hidden="true" />
+            {t('files.add')}
+          </Button>
+          <p className={styles.note}>{t('files.supported')}</p>
+        </div>
+
+        <RejectedFiles files={rejectedFiles} />
+        <FileList
+          activeJobsByFileId={activeJobsByFileId}
+          files={filesQuery.data ?? []}
+          isError={filesQuery.isError}
+          isLoading={filesQuery.isLoading}
+        />
+      </ModalSurface>
+    </div>
+  );
+}
+
+function RejectedFiles({ files }: { readonly files: readonly RejectedFile[] }): JSX.Element | null {
+  const { t } = useTranslation();
+
+  if (files.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className={styles.rejectedList} role="status">
+      <strong>{t('files.rejectedTitle')}</strong>
+      {files.map((file) => (
+        <p key={`${file.originalName}:${file.message}`}>
+          <span>{file.originalName}</span>
+          {file.message}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function FileList({
+  activeJobsByFileId,
+  files,
+  isError,
+  isLoading,
+}: {
+  readonly activeJobsByFileId: ReadonlyMap<string, JobDto>;
+  readonly files: readonly FileDto[];
+  readonly isError: boolean;
+  readonly isLoading: boolean;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  if (isLoading) {
+    return <p className={styles.quietState}>{t('files.loading')}</p>;
+  }
+
+  if (isError) {
+    return (
+      <div className={styles.quietState}>
+        <StatusChip dotLabel={t('files.loadError')} tone="warning">
+          {t('files.loadError')}
+        </StatusChip>
+      </div>
+    );
+  }
+
+  if (files.length === 0) {
+    return (
+      <div className={styles.emptyState}>
+        <Paperclip size={18} aria-hidden="true" />
+        <p>{t('files.empty')}</p>
+      </div>
+    );
+  }
+
+  return (
+    <ol className={styles.list}>
+      {files.map((file) => (
+        <FileRow activeJob={activeJobsByFileId.get(file.id)} file={file} key={file.id} />
+      ))}
+    </ol>
+  );
+}
+
+function FileRow({
+  activeJob,
+  file,
+}: {
+  readonly activeJob: JobDto | undefined;
+  readonly file: FileDto;
+}): JSX.Element {
+  const status = describeFileStatus({ activeJob, file });
+  const visionWarning = getVisionWarning(file);
+
+  return (
+    <li className={styles.row}>
+      <div className={styles.identity}>
+        <span className={styles.name}>{file.originalName}</span>
+        <span className={styles.meta}>{formatFileSize(file.sizeBytes)}</span>
+        {status.detail === null ? null : <p className={styles.detail}>{status.detail}</p>}
+        {visionWarning === null ? null : <p className={styles.detail}>{visionWarning}</p>}
+      </div>
+      <div className={styles.badges}>
+        <Badge>{describeFileKind(file)}</Badge>
+        <StatusChip dotLabel={status.label} tone={status.tone}>
+          {status.label}
+        </StatusChip>
+      </div>
+    </li>
+  );
+}
+
+function mapActiveFileJobs(
+  jobs: readonly JobDto[],
+  projectId: string,
+): ReadonlyMap<string, JobDto> {
+  const byFileId = new Map<string, JobDto>();
+
+  for (const job of jobs) {
+    if (job.type !== 'file.ingest' || job.projectId !== projectId || job.fileId === null) {
+      continue;
+    }
+
+    byFileId.set(job.fileId, job);
+  }
+
+  return byFileId;
+}

@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { selectActiveOverlay, useUiStore } from '@app/state';
+import { FileUploadOverlay } from '@features/files';
 import type { ChatStreamEvent, UserFacingError } from '@shared/ipc';
 import { IconButton } from '@shared/ui';
 import {
@@ -137,7 +138,11 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
         clearMessageStreaming(sessionId, result.failedStreamingMessageId);
       }
 
-      if (event.type === 'failed' && event.projectId === projectId && event.sessionId === sessionId) {
+      if (
+        event.type === 'failed' &&
+        event.projectId === projectId &&
+        event.sessionId === sessionId
+      ) {
         setRuntimeError(toStableUserFacingError(event.error));
       }
     });
@@ -225,7 +230,12 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
         onLoadOlder={handleLoadOlder}
         sessionId={sessionId}
       />
-      <ChatComposer disabled={sendMutation.isPending} onSend={handleSend} sessionId={sessionId} />
+      <ChatComposer
+        disabled={sendMutation.isPending}
+        onOpenFiles={() => openOverlay('files')}
+        onSend={handleSend}
+        sessionId={sessionId}
+      />
       {activeOverlay === 'search' ? (
         <ChatSearchOverlay
           onClose={closeOverlay}
@@ -233,6 +243,9 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
           projectId={projectId}
           sessionId={sessionId}
         />
+      ) : null}
+      {activeOverlay === 'files' ? (
+        <FileUploadOverlay onClose={closeOverlay} projectId={projectId} sessionId={sessionId} />
       ) : null}
     </section>
   );

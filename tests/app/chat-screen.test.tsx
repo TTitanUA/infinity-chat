@@ -126,6 +126,15 @@ function installInfinityMock(options: {
         }),
         sendMessage: vi.fn(options.sendMessage ?? (async () => defaultSendResult())),
       },
+      files: {
+        listProjectFiles: vi.fn(async () => []),
+        selectAndRegister: vi.fn(async () => ({ cancelled: false, files: [], rejected: [] })),
+      },
+      jobs: {
+        create: vi.fn(),
+        update: vi.fn(),
+        listActive: vi.fn(async () => []),
+      },
     } satisfies Partial<ElectronBridge>,
   });
 }
@@ -406,7 +415,7 @@ describe('ChatScreen', () => {
     expect(screen.queryByText('Чужой ответ')).not.toBeInTheDocument();
   });
 
-  it('renders composer affordances and toggles the attachment placeholder', () => {
+  it('renders composer affordances and opens the files overlay', async () => {
     renderChat();
 
     expect(screen.getByRole('button', { name: 'Прикрепить' })).toBeInTheDocument();
@@ -416,7 +425,10 @@ describe('ChatScreen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Прикрепить' }));
 
-    expect(screen.getByText('Вложения появятся в Stage 9.')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Файлы проекта' })).toBeInTheDocument();
+    expect(window.infinity.files.listProjectFiles).toHaveBeenCalledWith({
+      projectId: 'project-1',
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Макросы' }));
     fireEvent.click(screen.getByRole('button', { name: 'Подсказки' }));
@@ -454,7 +466,9 @@ describe('ChatScreen', () => {
     expect(messageListRule).toMatch(/(?:^|\n)\s*overflow-y:\s*auto;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*padding:\s*78px 24px 30px;/);
     expect(messageStackRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
-    expect(messageStackRule).toMatch(/(?:^|\n)\s*width:\s*min\(var\(--chat-column-width\),\s*100%\);/);
+    expect(messageStackRule).toMatch(
+      /(?:^|\n)\s*width:\s*min\(var\(--chat-column-width\),\s*100%\);/,
+    );
     expect(messageStackRule).toMatch(/(?:^|\n)\s*margin-top:\s*auto;/);
     expect(composerFormRule).toMatch(/(?:^|\n)\s*align-self:\s*end;/);
   });
@@ -571,8 +585,8 @@ describe('ChatScreen', () => {
     const messageListRule =
       chatScreenCss.match(/\.messageList\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
     const scrollbarThumbRule =
-      chatScreenCss.match(/\.messageList::-webkit-scrollbar-thumb\s*{(?<body>[^}]*)}/s)
-        ?.groups?.body ?? '';
+      chatScreenCss.match(/\.messageList::-webkit-scrollbar-thumb\s*{(?<body>[^}]*)}/s)?.groups
+        ?.body ?? '';
 
     expect(messageListRule).toMatch(/(?:^|\n)\s*scrollbar-width:\s*thin;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*scrollbar-color:[^;]*transparent;/);

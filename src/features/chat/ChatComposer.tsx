@@ -2,26 +2,28 @@ import type { ChangeEvent, FormEvent, JSX, KeyboardEvent } from 'react';
 import { Command, Paperclip, Send, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ComposerBase, IconButton } from '@shared/ui';
-import { selectChatDraft, selectIsAttachmentTrayOpen, useChatUiStore } from './state';
+import { selectChatDraft, useChatUiStore } from './state';
 import styles from './ChatScreen.module.css';
 
 type ChatComposerProps = {
   readonly sessionId: string;
   readonly disabled: boolean;
+  readonly onOpenFiles: () => void;
   readonly onSend: (content: string) => void;
 };
 
-export function ChatComposer({ sessionId, disabled, onSend }: ChatComposerProps): JSX.Element {
+export function ChatComposer({
+  sessionId,
+  disabled,
+  onOpenFiles,
+  onSend,
+}: ChatComposerProps): JSX.Element {
   const { t } = useTranslation();
   const draft = useChatUiStore(selectChatDraft(sessionId));
-  const attachmentTrayOpen = useChatUiStore(selectIsAttachmentTrayOpen(sessionId));
-  const macrosOpen = useChatUiStore(
-    (state) => state.macrosOpenBySessionId[sessionId] ?? false,
-  );
+  const macrosOpen = useChatUiStore((state) => state.macrosOpenBySessionId[sessionId] ?? false);
   const suggestionsOpen = useChatUiStore(
     (state) => state.suggestionsOpenBySessionId[sessionId] ?? false,
   );
-  const setAttachmentTrayOpen = useChatUiStore((state) => state.setAttachmentTrayOpen);
   const setDraft = useChatUiStore((state) => state.setDraft);
   const setMacrosOpen = useChatUiStore((state) => state.setMacrosOpen);
   const setSuggestionsOpen = useChatUiStore((state) => state.setSuggestionsOpen);
@@ -68,11 +70,7 @@ export function ChatComposer({ sessionId, disabled, onSend }: ChatComposerProps)
         value={draft}
         leadingActions={
           <>
-            <IconButton
-              aria-expanded={attachmentTrayOpen}
-              label={t('composer.attach')}
-              onClick={() => setAttachmentTrayOpen(sessionId, !attachmentTrayOpen)}
-            >
+            <IconButton label={t('composer.attach')} onClick={onOpenFiles}>
               <Paperclip size={17} aria-hidden="true" />
             </IconButton>
             <IconButton
@@ -97,9 +95,6 @@ export function ChatComposer({ sessionId, disabled, onSend }: ChatComposerProps)
           </IconButton>
         }
       />
-      {attachmentTrayOpen ? (
-        <div className={styles.composerPopover}>{t('chat.attachmentPlaceholder')}</div>
-      ) : null}
       {macrosOpen ? (
         <div className={styles.composerPopover}>{t('chat.macrosPlaceholder')}</div>
       ) : null}

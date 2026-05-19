@@ -1,0 +1,164 @@
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: start center;
+  padding: 76px 24px 24px;
+  background: color-mix(in srgb, var(--color-app-bg) 68%, transparent);
+}
+
+.surface {
+  display: grid;
+  width: min(760px, 100%);
+  max-height: min(700px, calc(100vh - 120px));
+  gap: 18px;
+  overflow: hidden;
+  padding: 22px;
+}
+
+.header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.titleBlock {
+  display: grid;
+  gap: 4px;
+}
+
+.titleBlock h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 20px;
+  font-weight: 640;
+  letter-spacing: 0;
+}
+
+.titleBlock p,
+.note,
+.meta,
+.detail {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbar button {
+  gap: 8px;
+}
+
+.list {
+  display: grid;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 2px 0 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  padding: 12px 0 0;
+}
+
+.identity {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.name {
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-content: start;
+  justify-content: end;
+  gap: 6px;
+}
+
+.quietState,
+.emptyState {
+  display: grid;
+  min-height: 150px;
+  place-items: center;
+  margin: 0;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.emptyState {
+  align-content: center;
+  gap: 10px;
+}
+
+.emptyState p {
+  margin: 0;
+}
+
+.rejectedList {
+  display: grid;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 48%, transparent);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-warning) 9%, transparent);
+}
+
+.rejectedList strong {
+  color: var(--color-warning);
+  font-size: 13px;
+}
+
+.rejectedList p {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.rejectedList span {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .backdrop {
+    padding: 58px 16px 16px;
+  }
+
+  .toolbar,
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toolbar {
+    display: grid;
+    align-items: start;
+  }
+
+  .badges {
+    justify-content: start;
+  }
+}

@@ -2,7 +2,6 @@ import { create } from 'zustand';
 
 export type ChatUiStoreState = {
   readonly draftsBySessionId: Readonly<Record<string, string>>;
-  readonly attachmentTrayOpenBySessionId: Readonly<Record<string, boolean>>;
   readonly macrosOpenBySessionId: Readonly<Record<string, boolean>>;
   readonly suggestionsOpenBySessionId: Readonly<Record<string, boolean>>;
   readonly streamingMessageIdsBySessionId: Readonly<Record<string, readonly string[]>>;
@@ -11,7 +10,6 @@ export type ChatUiStoreState = {
   readonly clearMessageStreaming: (sessionId: string, messageId: string) => void;
   readonly markMessageStreaming: (sessionId: string, messageId: string) => void;
   readonly resetChatUiState: () => void;
-  readonly setAttachmentTrayOpen: (sessionId: string, open: boolean) => void;
   readonly setDraft: (sessionId: string, draft: string) => void;
   readonly setFocusedMessageId: (messageId: string | null) => void;
   readonly setMacrosOpen: (sessionId: string, open: boolean) => void;
@@ -20,14 +18,12 @@ export type ChatUiStoreState = {
 
 const initialChatUiState = {
   draftsBySessionId: {},
-  attachmentTrayOpenBySessionId: {},
   macrosOpenBySessionId: {},
   suggestionsOpenBySessionId: {},
   streamingMessageIdsBySessionId: {},
   focusedMessageId: null,
 } satisfies Pick<
   ChatUiStoreState,
-  | 'attachmentTrayOpenBySessionId'
   | 'draftsBySessionId'
   | 'focusedMessageId'
   | 'macrosOpenBySessionId'
@@ -69,13 +65,6 @@ export const useChatUiStore = create<ChatUiStoreState>()((set) => ({
       };
     }),
   resetChatUiState: () => set(initialChatUiState),
-  setAttachmentTrayOpen: (sessionId, open) =>
-    set((state) => ({
-      attachmentTrayOpenBySessionId: {
-        ...state.attachmentTrayOpenBySessionId,
-        [sessionId]: open,
-      },
-    })),
   setDraft: (sessionId, draft) =>
     set((state) => ({
       draftsBySessionId: {
@@ -104,11 +93,6 @@ export const selectChatDraft =
   (sessionId: string) =>
   (state: ChatUiStoreState): string =>
     state.draftsBySessionId[sessionId] ?? '';
-
-export const selectIsAttachmentTrayOpen =
-  (sessionId: string) =>
-  (state: ChatUiStoreState): boolean =>
-    state.attachmentTrayOpenBySessionId[sessionId] ?? false;
 
 export const selectIsMessageStreaming =
   (sessionId: string, messageId: string) =>

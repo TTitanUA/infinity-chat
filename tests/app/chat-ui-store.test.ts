@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  selectChatDraft,
-  selectIsAttachmentTrayOpen,
-  selectIsMessageStreaming,
-  useChatUiStore,
-} from '@features/chat/state';
+import { selectChatDraft, selectIsMessageStreaming, useChatUiStore } from '@features/chat/state';
 
 describe('useChatUiStore', () => {
   afterEach(() => {
@@ -21,13 +16,13 @@ describe('useChatUiStore', () => {
   });
 
   it('tracks composer affordances by session', () => {
-    useChatUiStore.getState().setAttachmentTrayOpen('session-1', true);
     useChatUiStore.getState().setMacrosOpen('session-1', true);
     useChatUiStore.getState().setSuggestionsOpen('session-2', true);
 
-    expect(selectIsAttachmentTrayOpen('session-1')(useChatUiStore.getState())).toBe(true);
     expect(useChatUiStore.getState().macrosOpenBySessionId['session-1']).toBe(true);
     expect(useChatUiStore.getState().suggestionsOpenBySessionId['session-2']).toBe(true);
+    expect('files' in useChatUiStore.getState()).toBe(false);
+    expect('backgroundJobs' in useChatUiStore.getState()).toBe(false);
   });
 
   it('tracks transient streaming ids and clears them', () => {

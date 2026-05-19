@@ -273,7 +273,6 @@ export const resources = {
         historyLoadError: 'Не удалось загрузить историю сообщений.',
         emptyTitle: 'Начните разговор',
         emptyDescription: 'Сообщения появятся здесь после первого запроса.',
-        attachmentPlaceholder: 'Вложения появятся в Stage 9.',
         macrosPlaceholder: 'Макросы появятся в расширенном режиме.',
         suggestionsPlaceholder: 'Подсказки появятся после настройки сценариев.',
         copyMessage: 'Скопировать сообщение',
@@ -302,6 +301,19 @@ export const resources = {
         searchError: 'Не удалось выполнить поиск.',
         searchJump: 'Перейти к сообщению',
         searchJumping: 'Открываем сообщение...',
+      },
+      files: {
+        title: 'Файлы проекта',
+        description:
+          'Текстовые файлы индексируются локально. Изображения сохраняются как вложения.',
+        add: 'Добавить файл',
+        close: 'Закрыть файлы',
+        loading: 'Загружаем файлы...',
+        loadError: 'Не удалось загрузить файлы.',
+        uploadError: 'Не удалось добавить файл.',
+        empty: 'Файлы пока не добавлены',
+        supported: 'Поддерживаются txt, md, jpg, png, webp и gif.',
+        rejectedTitle: 'Файл не добавлен',
       },
       providers: {
         externalNotice:
