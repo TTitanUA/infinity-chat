@@ -43,7 +43,10 @@ export async function copySelectedFileIntoProjectStorage(
 }
 
 function sanitizePathSegment(value: string): string {
-  const sanitized = value.replace(/[^ a-zA-Z0-9._-]/gu, '_').trim();
+  const sanitized = value
+    .replace(/[^ a-zA-Z0-9._-]/gu, '_')
+    .replace(/\.\.+/gu, '.')
+    .trim();
 
   if (sanitized.length === 0 || sanitized === '.' || sanitized === '..') {
     return 'file';

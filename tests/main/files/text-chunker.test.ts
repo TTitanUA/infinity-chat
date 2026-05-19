@@ -34,12 +34,7 @@ describe('text chunker', () => {
       minChunkChars: 120,
     });
 
-    expect('# Title\n\nShort body.'.trim().split(/\s+/u)).toEqual([
-      '#',
-      'Title',
-      'Short',
-      'body.',
-    ]);
+    expect('# Title\n\nShort body.'.trim().split(/\s+/u)).toEqual(['#', 'Title', 'Short', 'body.']);
     expect(markdownChunk[0]?.tokenEstimate).toBe(6);
     expect(headingOnlyChunk[0]?.tokenEstimate).toBe(3);
   });
@@ -57,5 +52,36 @@ describe('text chunker', () => {
     expect(chunks[0]?.chunkIndex).toBe(0);
     expect(chunks[1]?.charStart).toBeLessThan(chunks[0]?.charEnd ?? 0);
     expect(chunks.every((chunk) => chunk.content.length <= 1100)).toBe(true);
+  });
+
+  it('throws for invalid chunking options before chunking', () => {
+    expect(() =>
+      chunkTextForRag('', {
+        targetChars: 0,
+        overlapChars: 0,
+        minChunkChars: 1,
+      }),
+    ).toThrow(new RangeError('targetChars must be a positive finite number'));
+    expect(() =>
+      chunkTextForRag('', {
+        targetChars: 100,
+        overlapChars: -1,
+        minChunkChars: 1,
+      }),
+    ).toThrow(new RangeError('overlapChars must be a non-negative finite number'));
+    expect(() =>
+      chunkTextForRag('', {
+        targetChars: 100,
+        overlapChars: 0,
+        minChunkChars: 0,
+      }),
+    ).toThrow(new RangeError('minChunkChars must be a positive finite number'));
+    expect(() =>
+      chunkTextForRag('', {
+        targetChars: 100,
+        overlapChars: 100,
+        minChunkChars: 1,
+      }),
+    ).toThrow(new RangeError('overlapChars must be less than targetChars'));
   });
 });

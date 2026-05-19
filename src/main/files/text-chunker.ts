@@ -13,6 +13,8 @@ export type RagTextChunk = {
 };
 
 export function chunkTextForRag(text: string, options: TextChunkerOptions): RagTextChunk[] {
+  validateOptions(options);
+
   if (text.length === 0) {
     return [];
   }
@@ -42,6 +44,24 @@ export function chunkTextForRag(text: string, options: TextChunkerOptions): RagT
   }
 
   return chunks;
+}
+
+function validateOptions(options: TextChunkerOptions): void {
+  if (!Number.isFinite(options.targetChars) || options.targetChars <= 0) {
+    throw new RangeError('targetChars must be a positive finite number');
+  }
+
+  if (!Number.isFinite(options.overlapChars) || options.overlapChars < 0) {
+    throw new RangeError('overlapChars must be a non-negative finite number');
+  }
+
+  if (!Number.isFinite(options.minChunkChars) || options.minChunkChars <= 0) {
+    throw new RangeError('minChunkChars must be a positive finite number');
+  }
+
+  if (options.overlapChars >= options.targetChars) {
+    throw new RangeError('overlapChars must be less than targetChars');
+  }
 }
 
 function findChunkEnd(
