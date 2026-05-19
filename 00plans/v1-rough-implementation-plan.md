@@ -4,9 +4,9 @@
 
 **Goal:** собрать v1 local-first desktop-приложения Infinity Chat с базовым `Chat`-типом проекта, проектами, настройками, провайдерами, сообщениями, поиском, файлами/RAG и первой версией памяти.
 
-**Architecture:** Electron-приложение с React renderer, Node/Electron main process как orchestration layer, SQLite как canonical database, Kysely как query layer, SQL-first migrations, SQLite FTS5 для текстового поиска и LanceDB для vector/RAG memory. Тяжелые операции выносятся в workers/utilityProcess/sidecar boundary.
+**Architecture:** Electron-приложение с React renderer, Node/Electron main process как orchestration layer, Docker Compose backend stack, Postgres как canonical database, Qdrant как semantic/vector memory index, custom file-vault для bytes и Postgres-backed durable jobs. Renderer работает только через typed IPC; тяжелая обработка уходит в worker/container boundary.
 
-**Tech Stack:** Electron, React, TypeScript, Vite/electron-vite, CSS Modules, CSS custom properties, TanStack Router, TanStack Query, Zustand, React Hook Form, Zod, i18next/react-i18next, SQLite, Kysely, LanceDB, Vitest, React Testing Library, Playwright.
+**Tech Stack:** Electron, React, TypeScript, Vite/electron-vite, CSS Modules, CSS custom properties, TanStack Router, TanStack Query, Zustand, React Hook Form, Zod, i18next/react-i18next, Postgres, Kysely, Qdrant, custom file-vault, Docker Compose, Vitest, React Testing Library, Playwright.
 
 ---
 
@@ -29,6 +29,8 @@
 5. затем поиск, файлы/RAG и память;
 6. затем визуальная полировка, smoke/e2e и упаковка.
 
+**Migration plan:** `00plans/v1-docker-postgres-qdrant-migration-plan.md`.
+
 Каждый этап должен завершаться рабочим, запускаемым состоянием приложения и отдельным коммитом.
 
 ## State management strategy
@@ -39,7 +41,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 Границы ответственности:
 
-- SQLite через Electron main/backend остается canonical state для проектов, сессий, сообщений, памяти, файлов, настроек, provider/model configuration и background jobs.
+- Postgres через Electron main/backend service layer остается canonical state для проектов, сессий, сообщений, памяти, файлов, настроек, provider/model configuration и background jobs.
 - TanStack Query отвечает за async/server-like state поверх typed IPC.
 - Zustand отвечает за локальное состояние интерфейса, которое пересекает компоненты, routes, overlays или keyboard shortcuts.
 - Простое состояние одного компонента остается на `useState`.
@@ -136,19 +138,21 @@ Zustand нужен для v1, но вводится не как замена per
 - Есть соблазн добавить sidebar для удобства разработки; для v1 это запрещено без отдельного решения.
 - Нужно не расплодить прямые цвета в CSS Modules.
 
-## Stage 2: SQLite, Kysely и SQL migrations
+## Stage 2: Docker backend stack, Postgres, Kysely и SQL migrations
 
-**Детальный implementation plan:** `00plans/v1-stage-2-sqlite-kysely-migrations-plan.md`.
+**Детальный implementation plan:** старый план `00plans/v1-stage-2-sqlite-kysely-migrations-plan.md` superseded by `00plans/v1-docker-postgres-qdrant-migration-plan.md`.
 
-**Цель:** создать локальный persistence layer.
+**Цель:** создать локальный Docker-backed persistence layer.
 
 **Основные работы:**
 
-- Подключить SQLite.
+- Поднять dev/prod Docker Compose backend stack.
+- Подключить Postgres.
 - Подключить Kysely.
-- Сделать SQL-first migration runner.
+- Сделать SQL-first Postgres migration runner в `migrations/postgres`.
 - Создать базовые таблицы:
   - app settings;
+  - local service secrets;
   - providers;
   - provider models;
   - projects;
@@ -160,8 +164,9 @@ Zustand нужен для v1, но вводится не как замена per
   - memory items;
   - memory candidates;
   - summaries.
+- Добавить foundation-таблицы для story/RP entities, events и relations.
 - Создать служебные индексы.
-- Добавить начальную FTS5-структуру для сообщений.
+- Добавить начальную Postgres full-text search структуру для сообщений.
 - Добавить repository/service layer для доступа к данным.
 
 **Acceptance criteria:**
@@ -169,12 +174,13 @@ Zustand нужен для v1, но вводится не как замена per
 - Миграции применяются к пустой базе.
 - Повторный запуск миграций безопасен.
 - Unit tests покрывают migration runner и базовые repository операции.
-- База создается в локальной user data директории приложения.
+- Postgres доступен только через approved localhost/Docker Compose настройки.
 
 **Риски:**
 
 - Нужно не смешивать UI state и domain persistence.
-- FTS5 может потребовать отдельной схемы синхронизации с таблицей сообщений.
+- Postgres full-text search может потребовать отдельной схемы индексации и обновления.
+- SQLite остается только как legacy import source в migration plan, не как target v1 persistence.
 
 ## Stage 3: IPC boundary и backend services
 
@@ -201,7 +207,7 @@ Zustand нужен для v1, но вводится не как замена per
   - memory.
 - Добавить Zod-валидацию входных данных.
 - Реализовать единый формат ошибок для UI.
-- Реализовать базовую систему background jobs в SQLite.
+- Реализовать базовую систему durable background jobs в Postgres.
 
 **Acceptance criteria:**
 
@@ -312,7 +318,7 @@ Zustand нужен для v1, но вводится не как замена per
   - vision capability flag;
   - error normalization.
 - Реализовать предупреждение для внешнего провайдера.
-- Сохранить provider/model настройки в SQLite.
+- Сохранить provider/model настройки в Postgres.
 
 **Acceptance criteria:**
 
@@ -348,7 +354,7 @@ Zustand нужен для v1, но вводится не как замена per
   - macros/suggestions affordance;
   - disabled/loading states.
 - Хранить composer draft, pending attachment UI и transient streaming markers в feature-level Zustand store только как UI state.
-- Сохранять сообщения в SQLite.
+- Сохранять сообщения в Postgres.
 - Добавить recent window builder.
 - Добавить простой context assembler v0:
   - system prompt;
@@ -378,7 +384,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 - Добавить виртуализацию message list.
 - Добавить lazy-loading старых сообщений.
-- Настроить SQLite FTS5 для сообщений.
+- Настроить Postgres full-text search для сообщений.
 - Реализовать search overlay:
   - строка поиска;
   - результаты;
@@ -397,6 +403,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 - Виртуализация и jump-to-result могут конфликтовать.
 - Нужно тестировать на искусственно больших историях.
+- Старый Stage 8 search plan с SQLite/FTS5 должен считаться superseded by Docker/Postgres migration plan.
 
 ## Stage 9: Files v1 и RAG ingestion pipeline
 
@@ -409,14 +416,15 @@ Zustand нужен для v1, но вводится не как замена per
 - Реализовать file upload modal.
 - Поддержать `txt` и `md` для RAG.
 - Зарегистрировать изображения `jpg/png/webp/gif` как вложения с vision capability check.
-- Реализовать file records в SQLite.
-- Реализовать background pipeline:
+- Реализовать file metadata и ingestion state в Postgres.
+- Реализовать byte storage через custom file-vault.
+- Реализовать background pipeline через durable Postgres jobs:
   - register;
   - parse;
   - chunk;
   - embedding job через внутренний локальный embedding runtime приложения;
-  - write to LanceDB;
-  - update status.
+  - write semantic points to Qdrant;
+  - update Postgres status and metadata.
 - Реализовать file status UI.
 
 **Acceptance criteria:**
@@ -429,8 +437,9 @@ Zustand нужен для v1, но вводится не как замена per
 
 **Риски:**
 
-- LanceDB integration может потребовать отдельной настройки упаковки Electron.
+- Qdrant/file-vault требуют доступного Docker backend stack и health diagnostics.
 - Embeddings provider может быть не настроен; UI должен это объяснять.
+- Старый Stage 9 plan был начат до Docker/Postgres/Qdrant cutover и должен сверяться с migration plan.
 
 ## Stage 10: Memory v1
 
@@ -447,6 +456,8 @@ Zustand нужен для v1, но вводится не как замена per
   - timestamps;
   - source message/file link.
 - Реализовать memory events.
+- Хранить canonical memory rows, events, candidates и summaries в Postgres.
+- Индексировать relevant memory/story points в Qdrant как rebuildable semantic index.
 - Реализовать memory review modal:
   - список записей;
   - candidates;
@@ -477,6 +488,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 - Автоматическое извлечение памяти на локальных моделях может быть нестабильным.
 - В v1 лучше сделать candidates надежнее, чем пытаться сделать “умную память” полностью автоматической.
+- Story/RP foundations требуют relational integrity и audit trail, поэтому не должны уходить в embedded-only storage.
 
 ## Stage 11: Settings, command palette и overlays
 
@@ -561,9 +573,9 @@ Zustand нужен для v1, но вводится не как замена per
 - Настроить production build.
 - Настроить упаковку Electron.
 - Проверить user data directory.
-- Проверить миграции на чистом профиле.
+- Проверить Docker backend stack и Postgres migrations на чистом профиле.
 - Проверить повторный запуск приложения.
-- Проверить базовый backup/export сценарий для SQLite-файла или директории данных.
+- Проверить базовый backup/export сценарий для Postgres data, file-vault volume и пользовательской директории данных.
 - Подготовить short release checklist.
 
 **Acceptance criteria:**
@@ -575,7 +587,7 @@ Zustand нужен для v1, но вводится не как замена per
 
 **Риски:**
 
-- Native dependencies SQLite/LanceDB могут потребовать отдельной настройки упаковки.
+- Docker Compose и local service secrets должны быть проверены на Windows.
 - Нужно проверить Windows в первую очередь, потому что top bar и desktop UX ориентированы на Windows.
 
 ## Что считается v1 done
@@ -604,7 +616,6 @@ v1 можно считать готовой, если пользователь �
 - Graph memory.
 - Полноценный agentic memory manager.
 - Multi-user/server deployment.
-- Postgres/Qdrant production mode.
 - Несколько поставляемых локалей.
 - Сложные игровые механики.
 - Полноценная автоматическая memory conflict resolution.
@@ -613,14 +624,14 @@ v1 можно считать готовой, если пользователь �
 
 - `chore: scaffold electron react app`
 - `feat: add app shell and theme tokens`
-- `feat: add sqlite kysely persistence`
+- `feat: add docker postgres persistence`
 - `feat: add typed ipc boundary`
 - `feat: add setup and health flows`
 - `feat: add projects and create project wizard`
 - `feat: add provider adapters and mock streaming`
 - `feat: add chat screen and message persistence`
-- `feat: add message search`
-- `feat: add file ingestion pipeline`
+- `feat: add postgres message search`
+- `feat: add docker-backed file ingestion pipeline`
 - `feat: add memory review and context assembler`
 - `feat: add settings and command palette`
 - `test: add electron smoke coverage`

@@ -29,9 +29,9 @@ Node.js/Electron backend в v1 используется как orchestration lay
 
 - управление приложением;
 - IPC;
-- доступ к локальной базе;
-- файловые операции;
-- очередь фоновых задач;
+- координацию доступа к локальному Postgres;
+- координацию file-vault для файловых bytes;
+- durable background jobs в Postgres;
 - adapters к AI-провайдерам;
 - сборку контекста;
 - координацию memory pipeline.
@@ -42,8 +42,8 @@ Node.js/Electron backend в v1 используется как orchestration lay
 
 - `worker_threads`;
 - Electron `utilityProcess`;
-- отдельный sidecar-процесс;
-- внешний локальный сервис, если это потребуется позже.
+- отдельный worker/container boundary;
+- локальные Docker-сервисы для storage, semantic index и file bytes.
 
 Такой подход должен позволить не упереться в Node.js при добавлении следующих типов проектов и агентной памяти.
 
@@ -57,7 +57,7 @@ Node.js/Electron backend в v1 используется как orchestration lay
 
 - зрелая desktop-экосистема;
 - удобная интеграция с Node.js;
-- проще работать с локальными файлами, SQLite, workers и streaming;
+- проще работать с локальными файлами, локальными Docker-сервисами, workers и streaming;
 - весь основной стек можно держать в TypeScript;
 - проще быстро итеративно развивать memory core.
 
@@ -155,7 +155,7 @@ Zustand нельзя использовать для:
 - background jobs как canonical состояния;
 - данных, которые должны переживать restart без явного persistence-контракта.
 
-Persistent state по умолчанию идет через SQLite/backend и IPC. `zustand/persist` можно подключать только для явно UI-only данных с versioned migration и `partialize`; для v1 предпочтительнее сохранять пользовательские настройки через backend `app_settings`, а не через renderer `localStorage`.
+Persistent state по умолчанию идет через Postgres/backend и IPC. `zustand/persist` можно подключать только для явно UI-only данных с versioned migration и `partialize`; для v1 предпочтительнее сохранять пользовательские настройки через backend `app_settings`, а не через renderer `localStorage`.
 
 Структура store:
 
@@ -204,31 +204,27 @@ IPC должен быть typed и ограниченным.
 
 ### Canonical database
 
-Выбор v1: `SQLite`.
+Выбор v1: `Postgres` в локальном Docker Compose stack.
 
-SQLite хранит canonical state приложения:
+Postgres хранит canonical state приложения:
 
-- настройки приложения;
-- провайдеры;
+- настройки приложения и локальные service secrets;
+- провайдеры и модели;
 - проекты;
 - сессии;
 - сообщения;
-- файлы;
-- memory events;
-- memory items;
-- memory candidates;
-- summaries;
+- файлы и metadata;
 - background jobs;
-- статусы индексации;
-- user/project/session settings.
+- memory events, items и candidates;
+- summaries;
+- story/RP entities, events и relations.
 
 Причины выбора:
 
-- local-first без отдельного сервера;
-- низкий порог входа;
-- простое резервное копирование;
-- достаточно для single-user desktop v1;
-- поддержка FTS5 для поиска.
+- память и storytelling/RP требуют строгой целостности, связей, транзакций и audit trail;
+- тяжелые native/storage процессы не должны жить внутри Electron host;
+- Postgres хорошо совмещает relational model и `jsonb` для гибких story attributes;
+- Docker держит тяжелые сервисы изолированно от host.
 
 ### Query layer
 
@@ -240,7 +236,7 @@ SQLite хранит canonical state приложения:
 - меньше ORM-магии;
 - проще агентная разработка;
 - проще читать и исправлять запросы;
-- хорошо подходит для event log, projections, FTS и сложных выборок;
+- хорошо подходит для event log, projections, full-text search и сложных выборок;
 - проще использовать raw SQL там, где это нужно.
 
 ### Миграции
@@ -249,14 +245,15 @@ SQLite хранит canonical state приложения:
 
 Правила:
 
-- миграции пишутся SQL-файлами;
+- миграции Postgres пишутся SQL-файлами в `migrations/postgres`;
 - Kysely используется для runtime-запросов;
 - схема БД должна быть явно читаемой без знания ORM DSL;
-- нестандартные возможности SQLite не прячутся за абстракцией.
+- возможности Postgres не прячутся за абстракцией там, где важна читаемость.
 
 Особенно важно сохранить свободу для:
 
-- FTS5;
+- full-text search;
+- `jsonb`;
 - индексов;
 - views;
 - triggers, если они понадобятся;
@@ -267,9 +264,9 @@ SQLite хранит canonical state приложения:
 
 ### Текстовый поиск
 
-Выбор v1: `SQLite FTS5`.
+Выбор v1: `Postgres full-text search`.
 
-FTS5 используется для:
+Postgres full-text search используется для:
 
 - поиска по сообщениям;
 - поиска по загруженным текстовым файлам;
@@ -285,16 +282,18 @@ FTS5 используется для:
 
 ### Семантический поиск
 
-Выбор v1: `LanceDB`.
+Выбор v1: `Qdrant` в локальном Docker Compose stack.
 
-LanceDB используется как embedded vector store для:
+Qdrant хранит rebuildable semantic indexes для:
 
-- embeddings сообщений;
-- embeddings чанков файлов;
-- embeddings summary;
-- embeddings memory items.
+- chunks файлов;
+- long-term memories;
+- story/RP entities;
+- story/RP events;
+- conversation summaries;
+- memory deduplication.
 
-LanceDB отвечает только за хранение и поиск векторов. Генерация embeddings в v1 не должна зависеть от выбранного AI-провайдера чата.
+Postgres остается source of truth. Qdrant points всегда содержат stable IDs, которые указывают на строки Postgres. Генерация embeddings в v1 не должна зависеть от выбранного AI-провайдера чата.
 
 Базовое решение для embeddings:
 
@@ -308,17 +307,16 @@ LanceDB отвечает только за хранение и поиск век
 
 Причины выбора:
 
-- подходит для embedded/local-first сценария;
-- не требует отдельного сервера в базовом режиме;
-- хорошо ложится на RAG и memory retrieval;
-- не заставляет тащить Postgres/Qdrant в v1.
+- специализированный vector index лучше отделяет semantic retrieval от canonical domain data;
+- Qdrant подходит для RAG, long-term memory и story/RP retrieval;
+- Postgres остается каноническим источником, а Qdrant можно пересобрать из durable rows;
+- Docker изолирует тяжелый storage/indexing runtime от Electron host.
 
 Альтернативы:
 
-- `Qdrant` - сильный вариант для server/advanced mode, но не базовый v1;
-- `pgvector` - имеет смысл при Postgres, но Postgres не выбран для v1;
-- `Chroma` - возможная альтернатива, но хуже совпадает с целью минимального локального runtime;
-- `sqlite-vec` - интересный fallback/исследовательский вариант, но не основной выбор v1.
+- `pgvector` - не входит в v1, чтобы не смешивать canonical DB и semantic index;
+- `Chroma` - возможная альтернатива, но Qdrant лучше совпадает с выбранным Docker stack;
+- embedded vector store - не используется как target v1, потому что storage/indexing не должен утяжелять Electron host.
 
 ## Память
 
@@ -341,7 +339,7 @@ LanceDB отвечает только за хранение и поиск век
 
 ### Message log
 
-Полный журнал сообщений хранится в SQLite.
+Полный журнал сообщений хранится в Postgres.
 
 Он нужен для:
 
@@ -370,7 +368,7 @@ Summary используется для сжатого состояния ста
 
 ### Structured memory
 
-Structured memory хранится в SQLite как редактируемые записи.
+Structured memory хранится в Postgres как редактируемые записи.
 
 Примеры типов:
 
@@ -475,8 +473,8 @@ Context assembler должен быть отдельным модулем, ко�
 2. извлечение содержимого или metadata;
 3. chunking;
 4. embeddings;
-5. запись в LanceDB;
-6. обновление статуса.
+5. запись semantic points в Qdrant;
+6. обновление статуса и metadata в Postgres.
 
 ## AI providers
 
@@ -500,7 +498,9 @@ UI не должен напрямую знать детали конкретно
 
 ## Background jobs
 
-Фоновые задачи хранятся в SQLite.
+Фоновые задачи хранятся в Postgres и исполняются worker-процессом.
+
+Worker claims jobs через `FOR UPDATE SKIP LOCKED`, пишет progress/result/error обратно в Postgres, а `LISTEN/NOTIFY` используется только как wake-up механизм. Redis не входит в v1.
 
 Типы задач v1:
 
@@ -607,8 +607,9 @@ Smoke-сценарии:
 - полноценный graph memory;
 - полноценный agentic memory manager;
 - multi-user/server deployment;
-- Postgres как обязательная БД;
-- Qdrant как обязательный vector store;
+- Redis;
+- MinIO;
+- pgvector;
 - Tauri;
 - поддержка нескольких локалей в поставке;
 - сложные игровые механики `AI Roleplay`.
@@ -629,10 +630,12 @@ Smoke-сценарии:
 - Forms: `React Hook Form`.
 - Validation: `Zod`.
 - i18n: `i18next + react-i18next`.
-- Canonical DB: `SQLite`.
+- Canonical DB: `Postgres` в локальном Docker Compose stack.
 - Query builder: `Kysely`.
-- Migrations: SQL-first migrations.
-- Text search: `SQLite FTS5`.
-- Vector store: `LanceDB`.
+- Migrations: SQL-first Postgres migrations in `migrations/postgres`.
+- Text search: `Postgres full-text search`.
+- Vector store: `Qdrant` в локальном Docker Compose stack.
+- File storage: custom `file-vault`.
+- Background jobs: durable Postgres jobs claimed by worker.
 - Memory architecture: event-sourced hybrid memory.
 - Tests: `Vitest`, `React Testing Library`, experimental `Playwright` for Electron smoke/e2e.

@@ -10,7 +10,7 @@
 - Shared renderer/domain utilities live in `src/shared`.
 - Feature code lives in `src/features/<feature-name>`.
 - Long-running or heavy work belongs in `src/workers` or a future Electron utility process boundary.
-- SQL-first migrations live in `migrations`.
+- SQL-first Postgres migrations live in `migrations/postgres`.
 
 ## Package Manager
 
@@ -26,6 +26,13 @@
 - `BrowserWindow` must keep `contextIsolation: true` and `nodeIntegration: false`.
 - New IPC handlers must validate renderer input before touching filesystem, database, provider adapters, or OS APIs.
 
+## Backend Persistence And Local Services
+
+- Canonical domain persistence lives in Postgres through the main/backend service layer.
+- Renderer code never connects to Postgres, Qdrant, file-vault, Docker, or Node APIs directly.
+- Any service exposed to the host must bind to `127.0.0.1` and use approved ports from `00docs/docker-backend-stack-v1.md`.
+- Background jobs are durable Postgres rows; Redis is not part of v1 unless architecture docs change.
+
 ## TypeScript
 
 - Keep `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes` enabled.
@@ -36,7 +43,7 @@
 
 - Use local React state for state that belongs to one component and has no cross-route or cross-overlay lifecycle.
 - Use Zustand only for renderer-local UI state that is shared across components, routes, overlays, or keyboard shortcuts.
-- Do not store canonical domain data in Zustand. Projects, sessions, messages, files, memory, provider settings, app settings, and background jobs belong to the backend/SQLite layer and are read through typed IPC plus async state tooling.
+- Do not store canonical domain data in Zustand. Projects, sessions, messages, files, memory, provider settings, app settings, and background jobs belong to the backend/Postgres layer and are read through typed IPC plus async state tooling.
 - Keep app-level UI stores in `src/app/state`; keep feature-specific UI stores in `src/features/<feature>/state`.
 - Export typed selectors/actions from stores and subscribe to the smallest state slice a component needs.
 - Do not add `zustand/persist` without a documented versioned persistence decision. User settings should normally persist through backend `app_settings`.
