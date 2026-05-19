@@ -24,6 +24,10 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
+          'workers/file-ingestion-worker': resolve(
+            __dirname,
+            'src/workers/file-ingestion-worker.ts',
+          ),
         },
       },
     },
