@@ -70,12 +70,34 @@ function assertDetailsPatch(value: Readonly<Record<string, unknown>>): void {
   }
 }
 
+function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function isTerminalStatus(status: BackgroundJobRow['status']): boolean {
   return status === 'succeeded' || status === 'failed' || status === 'cancelled';
 }
 
 function isActiveStatus(status: BackgroundJobRow['status']): boolean {
   return status === 'queued' || status === 'running';
+}
+
+const terminalStatuses: readonly BackgroundJobRow['status'][] = [
+  'succeeded',
+  'failed',
+  'cancelled',
+];
+
+const ownedRunningErrorMessage = 'Job is not running for this worker.';
+const terminalTransitionErrorMessage =
+  'Cannot transition a terminal background job back to an active status.';
+
+function createOwnedRunningError(): Error {
+  return new Error(ownedRunningErrorMessage);
+}
+
+function createMissingJobError(): Error {
+  return new Error('Background job not found.');
 }
 
 export function createPostgresJobQueue(
@@ -156,30 +178,58 @@ export function createPostgresJobQueue(
     },
 
     async updateProgress(jobId, input) {
-      let updateQuery = db
-        .updateTable('background_jobs')
-        .set({
-          progress: clampProgress(input.progress),
-          updated_at: sql`now()`,
-        })
-        .where('id', '=', jobId);
+      return db.transaction().execute(async (trx) => {
+        const ownedJob = await trx
+          .selectFrom('background_jobs')
+          .select(['id', 'details_json'])
+          .where('id', '=', jobId)
+          .where('status', '=', 'running')
+          .where('locked_by', '=', workerId)
+          .forUpdate()
+          .executeTakeFirst();
 
-      if (input.userStatus !== undefined) {
-        updateQuery = updateQuery.set({ user_status: input.userStatus });
-      }
+        if (ownedJob === undefined) {
+          throw createOwnedRunningError();
+        }
 
-      if (input.detailsPatch !== undefined) {
-        assertDetailsPatch(input.detailsPatch);
-        updateQuery = updateQuery.set({
-          details_json: sql`coalesce(details_json, '{}'::jsonb) || ${jsonb(input.detailsPatch)}`,
-        });
-      }
+        let updateQuery = trx
+          .updateTable('background_jobs')
+          .set({
+            progress: clampProgress(input.progress),
+            updated_at: sql`now()`,
+          })
+          .where('id', '=', jobId)
+          .where('status', '=', 'running')
+          .where('locked_by', '=', workerId);
 
-      return updateQuery.returningAll().executeTakeFirstOrThrow();
+        if (input.userStatus !== undefined) {
+          updateQuery = updateQuery.set({ user_status: input.userStatus });
+        }
+
+        if (input.detailsPatch !== undefined) {
+          assertDetailsPatch(input.detailsPatch);
+
+          if (!isJsonObject(ownedJob.details_json)) {
+            throw new TypeError('Job details must be a JSON object before patching.');
+          }
+
+          updateQuery = updateQuery.set({
+            details_json: sql`details_json || ${jsonb(input.detailsPatch)}`,
+          });
+        }
+
+        const updated = await updateQuery.returningAll().executeTakeFirst();
+
+        if (updated === undefined) {
+          throw createOwnedRunningError();
+        }
+
+        return updated;
+      });
     },
 
     async complete(jobId, result) {
-      return db
+      const completed = await db
         .updateTable('background_jobs')
         .set({
           status: 'succeeded',
@@ -192,12 +242,20 @@ export function createPostgresJobQueue(
           locked_at: null,
         })
         .where('id', '=', jobId)
+        .where('status', '=', 'running')
+        .where('locked_by', '=', workerId)
         .returningAll()
-        .executeTakeFirstOrThrow();
+        .executeTakeFirst();
+
+      if (completed === undefined) {
+        throw createOwnedRunningError();
+      }
+
+      return completed;
     },
 
     async fail(jobId, error) {
-      return db
+      const failed = await db
         .updateTable('background_jobs')
         .set({
           status: sql`CASE WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END`,
@@ -209,29 +267,32 @@ export function createPostgresJobQueue(
           locked_at: null,
         })
         .where('id', '=', jobId)
+        .where('status', '=', 'running')
+        .where('locked_by', '=', workerId)
         .returningAll()
-        .executeTakeFirstOrThrow();
+        .executeTakeFirst();
+
+      if (failed === undefined) {
+        throw createOwnedRunningError();
+      }
+
+      return failed;
     },
 
     async updateJob(jobId, input) {
-      const currentJob = await getJob(jobId);
       let updateQuery = db.updateTable('background_jobs').set({
         updated_at: sql`now()`,
       });
 
       if (input.status !== undefined) {
-        if (
-          currentJob !== null &&
-          isTerminalStatus(currentJob.status) &&
-          isActiveStatus(input.status)
-        ) {
-          throw new Error('Cannot transition a terminal background job back to an active status.');
-        }
-
         updateQuery = updateQuery.set({ status: input.status });
 
-        if (input.status === 'running' && currentJob?.started_at === null) {
-          updateQuery = updateQuery.set({ started_at: sql`now()` });
+        if (isActiveStatus(input.status)) {
+          updateQuery = updateQuery.where('status', 'not in', terminalStatuses);
+        }
+
+        if (input.status === 'running') {
+          updateQuery = updateQuery.set({ started_at: sql`coalesce(started_at, now())` });
         }
 
         if (isTerminalStatus(input.status)) {
@@ -261,7 +322,26 @@ export function createPostgresJobQueue(
         });
       }
 
-      return updateQuery.where('id', '=', jobId).returningAll().executeTakeFirstOrThrow();
+      const updated = await updateQuery
+        .where('id', '=', jobId)
+        .returningAll()
+        .executeTakeFirst();
+
+      if (updated !== undefined) {
+        return updated;
+      }
+
+      const existingJob = await getJob(jobId);
+
+      if (existingJob === null) {
+        throw createMissingJobError();
+      }
+
+      if (input.status !== undefined && isActiveStatus(input.status)) {
+        throw new Error(terminalTransitionErrorMessage);
+      }
+
+      throw createMissingJobError();
     },
 
     getJob,
