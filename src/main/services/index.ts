@@ -45,6 +45,7 @@ export function createBackendServices(
     providers: createProvidersService(repositories, providerAdapters),
     sessions: createSessionsService(repositories),
     setup: createSetupService(paths, repositories, connection.db, providerAdapters),
+    dispose: () => fileIngestionQueue.dispose(),
   };
 }
 

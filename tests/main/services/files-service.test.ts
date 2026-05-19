@@ -157,4 +157,83 @@ describe('files service', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('rejects retry for indexed text files', async () => {
+    const root = join(tmpdir(), `infinity-files-retry-indexed-${crypto.randomUUID()}`);
+    const userDataPath = join(root, 'user-data');
+    const storedPath = join(root, 'stored', 'notes.md');
+    await mkdir(join(root, 'stored'), { recursive: true });
+    await writeFile(storedPath, '# Notes', 'utf8');
+    const paths = await ensureDatabasePaths(userDataPath);
+    const connection = openSqliteConnection(paths.dbPath);
+    runSqlMigrations(connection.native, sqlMigrations);
+    const repos = createRepositories(connection.db);
+    const project = await repos.projects.createProject({ title: 'Files', type: 'chat', tags: [] });
+    const file = await repos.files.registerFile({
+      projectId: project.id,
+      originalName: 'notes.md',
+      mimeType: 'text/markdown',
+      filePath: storedPath,
+      sha256: 'hash',
+      sizeBytes: 7,
+      metadata: { kind: 'rag-text' },
+    });
+    await repos.files.updateFileStatus(file.id, 'indexed');
+    const service = createFilesService(repos, paths, {
+      enqueueIngestion: vi.fn(async () => undefined),
+      pickFiles: async () => [],
+    });
+
+    try {
+      await expect(service.retryIngestion({ fileId: file.id })).rejects.toThrow(
+        new RangeError('Повторная индексация доступна только для файлов с ошибкой.'),
+      );
+    } finally {
+      await closeSqliteConnection(connection);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects retry when an active ingestion job already exists for the file', async () => {
+    const root = join(tmpdir(), `infinity-files-retry-active-${crypto.randomUUID()}`);
+    const userDataPath = join(root, 'user-data');
+    const storedPath = join(root, 'stored', 'notes.md');
+    await mkdir(join(root, 'stored'), { recursive: true });
+    await writeFile(storedPath, '# Notes', 'utf8');
+    const paths = await ensureDatabasePaths(userDataPath);
+    const connection = openSqliteConnection(paths.dbPath);
+    runSqlMigrations(connection.native, sqlMigrations);
+    const repos = createRepositories(connection.db);
+    const project = await repos.projects.createProject({ title: 'Files', type: 'chat', tags: [] });
+    const file = await repos.files.registerFile({
+      projectId: project.id,
+      originalName: 'notes.md',
+      mimeType: 'text/markdown',
+      filePath: storedPath,
+      sha256: 'hash',
+      sizeBytes: 7,
+      metadata: { kind: 'rag-text' },
+    });
+    await repos.files.updateFileStatus(file.id, 'error');
+    await repos.jobs.createJob({
+      type: 'file.ingestion',
+      userStatus: 'Файл ожидает индексации',
+      scopeType: 'file',
+      projectId: project.id,
+      fileId: file.id,
+    });
+    const service = createFilesService(repos, paths, {
+      enqueueIngestion: vi.fn(async () => undefined),
+      pickFiles: async () => [],
+    });
+
+    try {
+      await expect(service.retryIngestion({ fileId: file.id })).rejects.toThrow(
+        new RangeError('Файл уже ожидает индексации.'),
+      );
+    } finally {
+      await closeSqliteConnection(connection);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

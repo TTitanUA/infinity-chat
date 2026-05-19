@@ -176,6 +176,19 @@ export function createFilesService(
         throw new RangeError('Повторная индексация доступна только для текстовых файлов.');
       }
 
+      if (file.status !== 'error') {
+        throw new RangeError('Повторная индексация доступна только для файлов с ошибкой.');
+      }
+
+      const activeJobs = await repositories.jobs.listActiveJobs();
+      const hasActiveIngestionJob = activeJobs.some(
+        (job) => job.file_id === file.id && job.type === 'file.ingestion',
+      );
+
+      if (hasActiveIngestionJob) {
+        throw new RangeError('Файл уже ожидает индексации.');
+      }
+
       const updatedFile = await repositories.files.updateFileIngestionState(file.id, {
         status: 'registered',
         metadataPatch: {

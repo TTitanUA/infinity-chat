@@ -46,6 +46,7 @@ export async function runFileIngestionPipeline(
     await input.repositories.files.updateFileStatus(input.fileId, 'parsing');
 
     const result: FileIngestionTaskResult = await runTask(taskInput);
+    validateTaskResult(taskInput, result);
     const vectorStore =
       input.vectorStore ?? (input.getVectorStore !== undefined ? await input.getVectorStore() : null);
     vectorStoreForCleanup = vectorStore;
@@ -72,6 +73,10 @@ export async function runFileIngestionPipeline(
       await vectorStore.deleteFileChunks(input.fileId);
     }
 
+    const vectorRowsByChunkIndex = new Map(
+      result.vectorRows.map((row) => [row.chunkIndex, row] as const),
+    );
+
     await input.repositories.files.replaceFileChunks({
       fileId: input.fileId,
       projectId: input.projectId,
@@ -82,8 +87,7 @@ export async function runFileIngestionPipeline(
         tokenEstimate: chunk.tokenEstimate,
         charStart: chunk.charStart,
         charEnd: chunk.charEnd,
-        vectorId:
-          result.vectorRows.find((row) => row.chunkIndex === chunk.chunkIndex)?.id ?? null,
+        vectorId: vectorRowsByChunkIndex.get(chunk.chunkIndex)?.id ?? null,
       })),
     });
 
@@ -126,5 +130,52 @@ export async function runFileIngestionPipeline(
     });
 
     throw error;
+  }
+}
+
+function validateTaskResult(
+  input: RunFileIngestionTaskInput,
+  result: FileIngestionTaskResult,
+): void {
+  const sessionId = input.sessionId ?? null;
+
+  if (
+    result.fileId !== input.fileId ||
+    result.projectId !== input.projectId ||
+    result.sessionId !== sessionId
+  ) {
+    throw new Error('File ingestion worker returned mismatched file metadata.');
+  }
+
+  const chunkIndexes = new Set<number>();
+
+  for (const chunk of result.chunks) {
+    if (chunkIndexes.has(chunk.chunkIndex)) {
+      throw new Error('File ingestion worker returned duplicate chunk indexes.');
+    }
+
+    chunkIndexes.add(chunk.chunkIndex);
+  }
+
+  const vectorChunkIndexes = new Set<number>();
+
+  for (const row of result.vectorRows) {
+    if (row.fileId !== input.fileId || row.projectId !== input.projectId || row.sessionId !== sessionId) {
+      throw new Error('File ingestion worker returned mismatched file metadata.');
+    }
+
+    if (!chunkIndexes.has(row.chunkIndex)) {
+      throw new Error('File ingestion worker returned a vector for an unknown chunk.');
+    }
+
+    if (vectorChunkIndexes.has(row.chunkIndex)) {
+      throw new Error('File ingestion worker returned duplicate vectors for a chunk.');
+    }
+
+    vectorChunkIndexes.add(row.chunkIndex);
+  }
+
+  if (vectorChunkIndexes.size !== chunkIndexes.size) {
+    throw new Error('File ingestion worker returned incomplete vector rows.');
   }
 }

@@ -19,6 +19,7 @@ export type QueueFileIngestionInput = RunFileIngestionTaskInput & {
 export type FileIngestionQueue = {
   readonly enqueue: (input: QueueFileIngestionInput) => Promise<void>;
   readonly drainForTests: () => Promise<void>;
+  readonly dispose: () => Promise<void>;
 };
 
 export type CreateFileIngestionQueueDependencies = {
@@ -38,6 +39,7 @@ export function createFileIngestionQueue(
   let drainTasks: Promise<void>[] = [];
   let vectorStorePromise: Promise<LanceDbFileChunkStore> | null = null;
   let taskRunner: FileIngestionTaskRunner | null = null;
+  let disposed = false;
   const runPipeline = dependencies.runPipeline ?? runFileIngestionPipeline;
 
   function getVectorStore(): Promise<LanceDbFileChunkStore> {
@@ -66,6 +68,10 @@ export function createFileIngestionQueue(
 
   return {
     async enqueue(input) {
+      if (disposed) {
+        throw new Error('File ingestion queue is disposed.');
+      }
+
       const task = tail.then(async () => {
         await runPipeline({
           ...input,
@@ -87,6 +93,14 @@ export function createFileIngestionQueue(
       if (rejected !== undefined && rejected.status === 'rejected') {
         throw rejected.reason;
       }
+    },
+
+    async dispose() {
+      disposed = true;
+      const tasks = drainTasks;
+      drainTasks = [];
+      await Promise.allSettled(tasks);
+      await tail.catch(() => undefined);
     },
   };
 }

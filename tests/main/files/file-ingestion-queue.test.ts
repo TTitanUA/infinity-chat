@@ -147,6 +147,47 @@ describe('file ingestion queue', () => {
     await expect(queue.drainForTests()).rejects.toThrow('Vector store unavailable');
   });
 
+  it('dispose waits for queued work and rejects later enqueue attempts', async () => {
+    let finishPipeline: (() => void) | null = null;
+    const completed: string[] = [];
+    const queue = createFileIngestionQueue(createQueueRepositories(), createPaths(), {
+      runPipeline: async () => {
+        await new Promise<void>((resolvePromise) => {
+          finishPipeline = resolvePromise;
+        });
+        completed.push('done');
+      },
+    });
+
+    await queue.enqueue({
+      fileId: 'file-1',
+      jobId: 'job-1',
+      projectId: 'project-1',
+      sessionId: null,
+      originalName: 'notes.md',
+      sha256: 'hash',
+      filePath: 'unused-by-fake-worker.md',
+    });
+    const disposed = queue.dispose();
+
+    await Promise.resolve();
+    expect(completed).toEqual([]);
+    finishPipeline?.();
+    await disposed;
+    expect(completed).toEqual(['done']);
+    await expect(
+      queue.enqueue({
+        fileId: 'file-2',
+        jobId: 'job-2',
+        projectId: 'project-1',
+        sessionId: null,
+        originalName: 'notes.md',
+        sha256: 'hash-2',
+        filePath: 'unused-by-fake-worker.md',
+      }),
+    ).rejects.toThrow('File ingestion queue is disposed.');
+  });
+
   it('keeps existing chunks when LanceDB write fails', async () => {
     const existingChunks = ['existing chunk'];
     const statusUpdates: string[] = [];
@@ -225,6 +266,61 @@ describe('file ingestion queue', () => {
     ).rejects.toThrow('SQLite replace failed');
 
     expect(deletedFileIds).toEqual(['file-1']);
+    expect(statusUpdates).toContain('error');
+    expect(jobUpdates).toContain('failed');
+  });
+
+  it('rejects malformed worker results before mutating vectors or chunks', async () => {
+    const statusUpdates: string[] = [];
+    const jobUpdates: string[] = [];
+    const vectorMutations: string[] = [];
+    const replacedChunks: string[] = [];
+    const repositories = createQueueRepositories({
+      onFileIngestionState: (status) => {
+        statusUpdates.push(status);
+      },
+      onJobUpdate: (status) => {
+        jobUpdates.push(status);
+      },
+      onReplaceChunks: (chunks) => {
+        replacedChunks.push(...chunks.map((chunk) => chunk.content));
+      },
+    });
+
+    await expect(
+      runFileIngestionPipeline({
+        fileId: 'file-1',
+        jobId: 'job-1',
+        projectId: 'project-1',
+        sessionId: null,
+        originalName: 'notes.md',
+        sha256: 'hash',
+        filePath: 'unused-by-fake-worker.md',
+        repositories,
+        vectorStore: {
+          deleteFileChunks: async () => {
+            vectorMutations.push('delete');
+          },
+          addFileChunks: async () => {
+            vectorMutations.push('add');
+          },
+        },
+        runTask: async () => ({
+          ...createTaskResult('malformed chunk'),
+          fileId: 'other-file',
+          vectorRows: [
+            {
+              ...createTaskResult('malformed chunk').vectorRows[0]!,
+              fileId: 'other-file',
+              projectId: 'other-project',
+            },
+          ],
+        }),
+      }),
+    ).rejects.toThrow('File ingestion worker returned mismatched file metadata.');
+
+    expect(vectorMutations).toEqual([]);
+    expect(replacedChunks).toEqual([]);
     expect(statusUpdates).toContain('error');
     expect(jobUpdates).toContain('failed');
   });
