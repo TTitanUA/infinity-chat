@@ -89,10 +89,46 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
         .executeTakeFirstOrThrow();
     },
 
-    replaceFileChunks(input) {
+    async replaceFileChunks(input) {
       const timestamp = nowIso();
 
+      for (const chunk of input.chunks) {
+        if (chunk.fileId !== input.fileId) {
+          throw new Error('Replacement chunk fileId must match replacement fileId.');
+        }
+      }
+
       return db.transaction().execute(async (trx) => {
+        const file = await trx
+          .selectFrom('files')
+          .select(['id', 'project_id'])
+          .where('id', '=', input.fileId)
+          .forUpdate()
+          .executeTakeFirst();
+
+        if (file === undefined) {
+          throw new Error('File not found for chunk replacement.');
+        }
+
+        for (const chunk of input.chunks) {
+          if (chunk.projectId !== file.project_id) {
+            throw new Error('Replacement chunk projectId must match file projectId.');
+          }
+
+          if (chunk.sessionId !== null) {
+            const session = await trx
+              .selectFrom('sessions')
+              .select('id')
+              .where('id', '=', chunk.sessionId)
+              .where('project_id', '=', file.project_id)
+              .executeTakeFirst();
+
+            if (session === undefined) {
+              throw new Error('Replacement chunk sessionId must belong to file project.');
+            }
+          }
+        }
+
         await trx.deleteFrom('file_chunks').where('file_id', '=', input.fileId).execute();
 
         if (input.chunks.length === 0) {

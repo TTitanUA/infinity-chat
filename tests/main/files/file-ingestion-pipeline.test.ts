@@ -6,6 +6,9 @@ import type { FileRow } from '@main/db/schema';
 import type { FileVaultClient } from '@main/files/file-vault-client';
 import type { SemanticIndex, SemanticPoint } from '@main/rag/semantic-index';
 
+const uuidLikePattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function createFileRow(overrides: Partial<FileRow> = {}): FileRow {
   return {
     id: 'fixture-file',
@@ -99,7 +102,7 @@ describe('file ingestion pipeline', () => {
     });
 
     expect(result.chunkCount).toBeGreaterThan(0);
-    expect(result.vectorIds).toEqual(['fixture-file:chunk:0']);
+    expect(result.vectorIds).toEqual([expect.stringMatching(uuidLikePattern)]);
     expect(fixture.statuses).toEqual(['parsing', 'chunking', 'embedding', 'indexed']);
     expect(fixture.calls).toEqual([
       'status:parsing',
@@ -111,13 +114,13 @@ describe('file ingestion pipeline', () => {
     ]);
     expect(fixture.replacedChunks).toEqual([
       expect.objectContaining({
-        id: 'fixture-file:chunk:0',
+        id: expect.stringMatching(uuidLikePattern),
         fileId: 'fixture-file',
         projectId: 'project-1',
         sessionId: 'session-1',
         chunkIndex: 0,
         content: '# Notes\n\nPostgres and Qdrant are the new memory substrate.',
-        vectorId: 'fixture-file:chunk:0',
+        vectorId: result.vectorIds[0],
       }),
     ]);
     expect(fixture.upserts).toEqual([
@@ -125,7 +128,7 @@ describe('file ingestion pipeline', () => {
         collection: 'knowledge_chunks',
         points: [
           expect.objectContaining({
-            id: 'fixture-file:chunk:0',
+            id: result.vectorIds[0],
             vector: expect.arrayContaining([0, 1 / 64, 2 / 64]),
             payload: {
               fileId: 'fixture-file',
@@ -175,6 +178,8 @@ describe('file ingestion pipeline', () => {
     const fixture = createFixture();
     fixture.repositories.files.replaceFileChunks.mockRejectedValueOnce(new Error('db down'));
 
+    const oldVectorId = 'fixture-file:chunk:0';
+
     await expect(
       runFileIngestionPipeline({
         fileId: 'fixture-file',
@@ -194,12 +199,87 @@ describe('file ingestion pipeline', () => {
       }),
     ).rejects.toThrow('db down');
 
+    const newVectorIds = fixture.upserts[0]?.points.map((point) => point.id) ?? [];
+
+    expect(newVectorIds).toEqual([expect.stringMatching(uuidLikePattern)]);
+    expect(newVectorIds).not.toContain(oldVectorId);
     expect(fixture.deleted).toEqual([
       {
         collection: 'knowledge_chunks',
-        ids: ['fixture-file:chunk:0'],
+        ids: newVectorIds,
       },
     ]);
     expect(fixture.statuses).toEqual(['parsing', 'chunking', 'embedding', 'error']);
+  });
+
+  it('does not delete vectors when Qdrant upsert fails', async () => {
+    const fixture = createFixture();
+    fixture.semanticIndex.upsert = vi.fn(async () => {
+      throw new Error('qdrant down');
+    });
+
+    await expect(
+      runFileIngestionPipeline({
+        fileId: 'fixture-file',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        originalName: 'notes.md',
+        text: 'No rollback before upsert succeeds.',
+        embeddingRuntime: {
+          name: 'local-hash-v1',
+          version: '1',
+          dimensions: 3,
+          embed: async (texts) => texts.map(() => [0.1, 0.2, 0.3]),
+        },
+        repositories: fixture.repositories,
+        semanticIndex: fixture.semanticIndex,
+        collectionName: 'knowledge_chunks',
+      }),
+    ).rejects.toThrow('qdrant down');
+
+    expect(fixture.deleted).toEqual([]);
+    expect(fixture.statuses).toEqual(['parsing', 'chunking', 'embedding', 'error']);
+  });
+
+  it('marks file and job failed even when vector rollback cleanup fails', async () => {
+    const fixture = createFixture();
+    fixture.repositories.files.replaceFileChunks.mockRejectedValueOnce(new Error('db down'));
+    fixture.semanticIndex.deleteByIds = vi.fn(async () => {
+      throw new Error('cleanup down');
+    });
+    const jobQueue = {
+      complete: vi.fn(),
+      fail: vi.fn(),
+    };
+
+    await expect(
+      runFileIngestionPipeline({
+        fileId: 'fixture-file',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        originalName: 'notes.md',
+        text: 'Cleanup failure still marks file error.',
+        embeddingRuntime: {
+          name: 'local-hash-v1',
+          version: '1',
+          dimensions: 3,
+          embed: async (texts) => texts.map(() => [0.1, 0.2, 0.3]),
+        },
+        repositories: fixture.repositories,
+        semanticIndex: fixture.semanticIndex,
+        collectionName: 'knowledge_chunks',
+        jobQueue,
+        jobId: 'job-1',
+      }),
+    ).rejects.toThrow('db down');
+
+    expect(fixture.statuses).toEqual(['parsing', 'chunking', 'embedding', 'error']);
+    expect(jobQueue.fail).toHaveBeenCalledWith(
+      'job-1',
+      expect.objectContaining({
+        message: 'db down',
+        cleanupError: expect.objectContaining({ message: 'cleanup down' }),
+      }),
+    );
   });
 });

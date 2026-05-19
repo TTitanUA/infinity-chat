@@ -23,7 +23,13 @@ export async function claimAndRunFileIngestionJob(
 ): Promise<FileIngestionPipelineResult | null> {
   const job = await dependencies.jobQueue.claimNext(['file.ingest']);
 
-  if (job === null || job.file_id === null) {
+  if (job === null) {
+    return null;
+  }
+
+  if (job.file_id === null) {
+    await dependencies.jobQueue.fail(job.id, new Error('Claimed file.ingest job is missing file_id.'));
+
     return null;
   }
 

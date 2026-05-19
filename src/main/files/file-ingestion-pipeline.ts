@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ReplaceFileChunkInput } from '@main/db/repositories';
 import type { FileChunkRow, FileRow } from '@main/db/schema';
 import type { FileVaultClient } from '@main/files/file-vault-client';
@@ -118,9 +119,10 @@ function createPoint(
   context: FileContext,
   chunk: ReturnType<typeof chunkText>[number],
   vector: readonly number[],
+  vectorId: string,
 ): SemanticPoint {
   return {
-    id: `${context.fileId}:chunk:${chunk.chunkIndex}`,
+    id: vectorId,
     vector,
     payload: {
       fileId: context.fileId,
@@ -162,13 +164,46 @@ function createChunkRow(
 }
 
 async function markFileError(input: RunFileIngestionPipelineInput): Promise<void> {
-  await input.repositories.files.updateFileStatus(input.fileId, 'error').catch(() => undefined);
+  try {
+    await input.repositories.files.updateFileStatus(input.fileId, 'error');
+  } catch {
+    return undefined;
+  }
 }
 
 async function failJob(input: RunFileIngestionPipelineInput, error: unknown): Promise<void> {
   if (input.jobQueue !== undefined && input.jobId !== undefined) {
-    await input.jobQueue.fail(input.jobId, error).catch(() => undefined);
+    try {
+      await input.jobQueue.fail(input.jobId, error);
+    } catch {
+      return undefined;
+    }
   }
+}
+
+function serializeError(error: unknown): { readonly name: string; readonly message: string } {
+  if (error instanceof Error) {
+    return {
+      name: error.name,
+      message: error.message,
+    };
+  }
+
+  return {
+    name: 'Error',
+    message: String(error),
+  };
+}
+
+function createFailureContext(error: unknown, cleanupError?: unknown): unknown {
+  if (cleanupError === undefined) {
+    return error;
+  }
+
+  return {
+    ...serializeError(error),
+    cleanupError: serializeError(cleanupError),
+  };
 }
 
 export async function runFileIngestionPipeline(
@@ -176,7 +211,7 @@ export async function runFileIngestionPipeline(
 ): Promise<FileIngestionPipelineResult> {
   const file = await input.repositories.files.getFile(input.fileId);
   const context = resolveFileContext(input, file);
-  let upsertedVectorIds: readonly string[] = [];
+  let rollbackVectorIds: readonly string[] = [];
   let replacedPostgresChunks = false;
 
   try {
@@ -194,16 +229,30 @@ export async function runFileIngestionPipeline(
     const embeddings = await input.embeddingRuntime.embed(chunks.map((chunk) => chunk.content));
     assertEmbeddings(chunks.length, embeddings, input.embeddingRuntime.dimensions);
 
-    const points = chunks.map((chunk, index) =>
-      createPoint(context, chunk, embeddings[index] ?? []),
+    const chunkPlans = chunks.map((chunk, index) => {
+      const vector = embeddings[index];
+
+      if (vector === undefined) {
+        throw new Error('Embedding count does not match chunk count.');
+      }
+
+      return {
+        chunk,
+        vector,
+        vectorId: randomUUID(),
+      };
+    });
+    const vectorIds = chunkPlans.map((plan) => plan.vectorId);
+    const points = chunkPlans.map((plan) =>
+      createPoint(context, plan.chunk, plan.vector, plan.vectorId),
     );
-    upsertedVectorIds = points.map((point) => point.id);
 
     await input.semanticIndex.upsert(input.collectionName, points);
+    rollbackVectorIds = vectorIds;
     await input.repositories.files.replaceFileChunks({
       fileId: input.fileId,
-      chunks: chunks.map((chunk, index) =>
-        createChunkRow(context, chunk, points[index]?.id ?? '', input.embeddingRuntime),
+      chunks: chunkPlans.map((plan) =>
+        createChunkRow(context, plan.chunk, plan.vectorId, input.embeddingRuntime),
       ),
     });
     replacedPostgresChunks = true;
@@ -211,7 +260,7 @@ export async function runFileIngestionPipeline(
     const result = {
       fileId: input.fileId,
       chunkCount: chunks.length,
-      vectorIds: upsertedVectorIds,
+      vectorIds,
     };
 
     await input.repositories.files.updateFileStatus(input.fileId, 'indexed');
@@ -222,12 +271,20 @@ export async function runFileIngestionPipeline(
 
     return result;
   } catch (error) {
-    if (upsertedVectorIds.length > 0 && !replacedPostgresChunks) {
-      await input.semanticIndex.deleteByIds(input.collectionName, upsertedVectorIds);
+    let cleanupError: unknown;
+
+    if (rollbackVectorIds.length > 0 && !replacedPostgresChunks) {
+      try {
+        await input.semanticIndex.deleteByIds(input.collectionName, rollbackVectorIds);
+      } catch (caughtCleanupError) {
+        cleanupError = caughtCleanupError;
+      }
     }
 
+    const failureContext = createFailureContext(error, cleanupError);
+
     await markFileError(input);
-    await failJob(input, error);
+    await failJob(input, failureContext);
     throw error;
   }
 }

@@ -277,6 +277,102 @@ describe('Postgres migration runner', () => {
     }
   });
 
+  it('keeps file chunk project and session scope aligned with files', async () => {
+    const fixture = await createPostgresTestDb();
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      await fixture.pool.query(`
+        INSERT INTO projects (id, type, title)
+        VALUES ('project-a', 'chat', 'Project A'), ('project-b', 'chat', 'Project B')
+      `);
+      await fixture.pool.query(`
+        INSERT INTO sessions (id, project_id, title)
+        VALUES
+          ('session-a', 'project-a', 'Session A'),
+          ('session-b', 'project-b', 'Session B')
+      `);
+      await fixture.pool.query(`
+        INSERT INTO files (
+          id,
+          project_id,
+          session_id,
+          original_name,
+          mime_type,
+          file_path,
+          sha256,
+          size_bytes
+        )
+        VALUES (
+          'file-a',
+          'project-a',
+          'session-a',
+          'note.txt',
+          'text/plain',
+          'vault-file-a',
+          'sha',
+          12
+        )
+      `);
+
+      await expect(
+        fixture.pool.query(`
+          INSERT INTO file_chunks (
+            id,
+            file_id,
+            project_id,
+            session_id,
+            chunk_index,
+            content,
+            token_estimate,
+            char_start,
+            char_end
+          )
+          VALUES (
+            'chunk-wrong-project',
+            'file-a',
+            'project-b',
+            'session-b',
+            0,
+            'wrong project',
+            3,
+            0,
+            13
+          )
+        `),
+      ).rejects.toThrow(/file_chunks\.file_id project mismatch/i);
+
+      await expect(
+        fixture.pool.query(`
+          INSERT INTO file_chunks (
+            id,
+            file_id,
+            project_id,
+            session_id,
+            chunk_index,
+            content,
+            token_estimate,
+            char_start,
+            char_end
+          )
+          VALUES (
+            'chunk-wrong-session',
+            'file-a',
+            'project-a',
+            'session-b',
+            0,
+            'wrong session',
+            3,
+            0,
+            13
+          )
+        `),
+      ).rejects.toThrow(/file_chunks\.session_id project mismatch/i);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('rolls back a failing migration and releases the client', async () => {
     const fixture = await createPostgresTestDb();
     const failingMigrations: readonly PostgresMigration[] = [
