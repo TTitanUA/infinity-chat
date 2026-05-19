@@ -37,6 +37,11 @@ export interface InfinityDatabase {
   memory_items: MemoryItemsTable;
   memory_candidates: MemoryCandidatesTable;
   summaries: SummariesTable;
+  story_entity_kinds: StoryEntityKindsTable;
+  story_entities: StoryEntitiesTable;
+  story_events: StoryEventsTable;
+  story_event_entities: StoryEventEntitiesTable;
+  story_relations: StoryRelationsTable;
 }
 
 export interface MigrationsTable {
@@ -236,6 +241,66 @@ export interface SummariesTable {
   updated_at: TimestampColumn;
 }
 
+export interface StoryEntityKindsTable {
+  id: string;
+  label: string;
+  created_at: TimestampColumn;
+}
+
+export interface StoryEntitiesTable {
+  id: string;
+  project_id: string;
+  kind_id:
+    | 'character'
+    | 'location'
+    | 'faction'
+    | 'item'
+    | 'quest'
+    | 'rule'
+    | 'species'
+    | 'magic-system';
+  name: string;
+  summary: string;
+  visibility: 'private' | 'assistant-visible' | 'user-visible';
+  status: 'active' | 'archived' | 'deleted';
+  attributes_json: JsonColumn;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
+export interface StoryEventsTable {
+  id: string;
+  project_id: string;
+  session_id: string | null;
+  scene_key: string | null;
+  story_time: string | null;
+  status: 'draft' | 'canon' | 'alternate' | 'archived';
+  summary: string;
+  source_message_id: string | null;
+  attributes_json: JsonColumn;
+  created_at: TimestampColumn;
+}
+
+export interface StoryEventEntitiesTable {
+  event_id: string;
+  entity_id: string;
+  role: string;
+}
+
+export interface StoryRelationsTable {
+  id: string;
+  project_id: string;
+  source_entity_id: string;
+  target_entity_id: string;
+  relation_type: string;
+  strength: number;
+  status: 'active' | 'archived' | 'deleted';
+  visibility: 'private' | 'assistant-visible' | 'user-visible';
+  attributes_json: JsonColumn;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
 export type AppSettingRow = Selectable<AppSettingsTable>;
 export type NewAppSettingRow = Insertable<AppSettingsTable>;
 export type AppSettingUpdate = Updateable<AppSettingsTable>;
@@ -268,3 +333,12 @@ export type MemoryCandidateRow = Selectable<MemoryCandidatesTable>;
 export type NewMemoryCandidateRow = Insertable<MemoryCandidatesTable>;
 export type SummaryRow = Selectable<SummariesTable>;
 export type NewSummaryRow = Insertable<SummariesTable>;
+export type StoryEntityKindRow = Selectable<StoryEntityKindsTable>;
+export type StoryEntityRow = Selectable<StoryEntitiesTable>;
+export type NewStoryEntityRow = Insertable<StoryEntitiesTable>;
+export type StoryEventRow = Selectable<StoryEventsTable>;
+export type NewStoryEventRow = Insertable<StoryEventsTable>;
+export type StoryEventEntityRow = Selectable<StoryEventEntitiesTable>;
+export type NewStoryEventEntityRow = Insertable<StoryEventEntitiesTable>;
+export type StoryRelationRow = Selectable<StoryRelationsTable>;
+export type NewStoryRelationRow = Insertable<StoryRelationsTable>;

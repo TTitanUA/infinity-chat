@@ -3,6 +3,7 @@ import initialSchemaSql from '../../../migrations/postgres/0001_initial_schema.s
 import jobsClaimingSql from '../../../migrations/postgres/0002_jobs_claiming.sql?raw';
 import filesAndChunksSql from '../../../migrations/postgres/0003_files_and_chunks.sql?raw';
 import fileChunksScopeIntegritySql from '../../../migrations/postgres/0004_file_chunks_scope_integrity.sql?raw';
+import storyMemoryFoundationsSql from '../../../migrations/postgres/0005_story_memory_foundations.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -24,5 +25,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0004_file_chunks_scope_integrity',
     name: 'file chunks scope integrity',
     sql: fileChunksScopeIntegritySql,
+  },
+  {
+    id: '0005_story_memory_foundations',
+    name: 'story memory foundations',
+    sql: storyMemoryFoundationsSql,
   },
 ];

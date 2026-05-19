@@ -133,7 +133,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(4);
+    expect(postgresMigrations).toHaveLength(5);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -151,6 +151,14 @@ describe('Postgres migration runner', () => {
     });
     expect(postgresMigrations[3]?.sql).toContain(
       'CREATE OR REPLACE FUNCTION validate_file_chunks_project_scope',
+    );
+    expect(postgresMigrations[4]).toMatchObject({
+      id: '0005_story_memory_foundations',
+      name: 'story memory foundations',
+    });
+    expect(postgresMigrations[4]?.sql).toContain('CREATE TABLE IF NOT EXISTS story_entities');
+    expect(postgresMigrations[4]?.sql).toContain(
+      'CREATE OR REPLACE FUNCTION validate_story_relations_project_scope',
     );
   });
 
@@ -179,9 +187,10 @@ describe('Postgres migration runner', () => {
         '0002_jobs_claiming',
         '0003_files_and_chunks',
         '0004_file_chunks_scope_integrity',
+        '0005_story_memory_foundations',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(4);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(5);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -197,6 +206,11 @@ describe('Postgres migration runner', () => {
           'memory_events',
           'memory_candidates',
           'summaries',
+          'story_entity_kinds',
+          'story_entities',
+          'story_events',
+          'story_event_entities',
+          'story_relations',
           'schema_migrations',
         ]),
       );
@@ -437,7 +451,10 @@ describe('Postgres migration runner', () => {
 
       const upgrade = await runPostgresMigrations(fixture.pool, postgresMigrations);
 
-      expect(upgrade.appliedMigrationIds).toEqual(['0004_file_chunks_scope_integrity']);
+      expect(upgrade.appliedMigrationIds).toEqual([
+        '0004_file_chunks_scope_integrity',
+        '0005_story_memory_foundations',
+      ]);
 
       await seedFileChunkScopeFixture(fixture);
       await expectFileChunkScopeProtection(fixture);
