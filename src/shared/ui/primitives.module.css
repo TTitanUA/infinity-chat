@@ -22,10 +22,16 @@
 }
 
 .button {
+  gap: 8px;
   min-height: 38px;
   border-radius: var(--radius-sm);
   padding: 0 16px;
   font-weight: 560;
+  white-space: nowrap;
+}
+
+.button > svg {
+  flex: 0 0 auto;
 }
 
 .primary {

@@ -10,9 +10,10 @@
 
 .surface {
   display: grid;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
   width: min(860px, 100%);
   max-height: calc(100vh - 120px);
-  gap: 16px;
+  gap: 14px;
   overflow: hidden;
   padding: 22px;
 }
@@ -50,7 +51,7 @@
 
 .toolbar {
   display: flex;
-  align-items: center;
+  align-items: start;
   justify-content: space-between;
   gap: 12px;
 }
@@ -66,13 +67,25 @@
 
 .toolbarActions {
   justify-content: end;
+  min-width: max-content;
+}
+
+.toolbarActions button {
+  min-width: 190px;
 }
 
 .form {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(130px, 160px) minmax(92px, 112px) auto;
-  gap: 10px;
+  grid-template-columns:
+    minmax(260px, 2fr)
+    minmax(150px, 1fr)
+    minmax(112px, 0.75fr)
+    minmax(120px, 0.75fr);
+  gap: 10px 12px;
   align-items: end;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  padding: 12px 0 14px;
 }
 
 .field,
@@ -87,7 +100,16 @@
 .checkField {
   grid-template-columns: auto 1fr;
   align-items: center;
-  align-self: center;
+  align-self: start;
+  grid-column: 1 / span 2;
+  min-height: 38px;
+  padding-top: 7px;
+}
+
+.form > button {
+  grid-column: 3 / span 2;
+  justify-self: start;
+  min-width: 160px;
 }
 
 .field textarea,
@@ -124,6 +146,7 @@
   min-height: 0;
   overflow-y: auto;
   margin: 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
   padding: 0 2px 0 0;
   list-style: none;
 }
@@ -134,6 +157,10 @@
   gap: 10px 14px;
   border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
   padding: 12px 0;
+}
+
+.row:first-child {
+  border-top: 0;
 }
 
 .identity {
@@ -163,9 +190,17 @@
 .emptyState,
 .quietState {
   display: grid;
-  min-height: 150px;
-  place-items: center;
+  min-height: 220px;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
   text-align: center;
+}
+
+.emptyState svg,
+.statusRow svg {
+  flex: 0 0 auto;
 }
 
 .errorRow {
@@ -192,6 +227,17 @@
 
   .form {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .checkField,
+  .form > button {
+    grid-column: auto;
+  }
+
+  .form > button,
+  .toolbarActions,
+  .toolbarActions button {
+    width: 100%;
   }
 
   .toolbarActions,

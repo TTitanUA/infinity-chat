@@ -440,6 +440,7 @@ Zustand нужен для v1, но вводится не как замена per
 ## Stage 9: Files v1 и RAG ingestion pipeline
 
 **Детальный implementation plan:** `00plans/v1-stage-9-files-rag-ingestion-plan.md`.
+**Follow-up implementation plan:** `00plans/v1-stage-9-5-file-aware-chat-and-at-mentions-plan.md`.
 
 **Backend baseline:** files/RAG backend architecture реализован через `00plans/v1-docker-postgres-qdrant-migration-plan.md`. Если Stage 9 нужен новый detailed plan, писать его нужно поверх существующих Postgres jobs, file-vault и Qdrant modules, не возвращая удаленный pre-migration plan.
 
@@ -464,6 +465,10 @@ Zustand нужен для v1, но вводится не как замена per
   - найти релевантные `knowledge_chunks` по `projectId/sessionId`;
   - добавить выдержки из индексированных файлов в provider context;
   - залогировать выбранные chunks в журнал.
+- Подготовить file-aware chat follow-up:
+  - отвечать на вопросы вида `Какие файлы у тебя есть?` через безопасный manifest загруженных файлов проекта;
+  - добавить `@file` macro в composer для явного указания файла в вопросе;
+  - передавать выбранные file ids в chat runtime, чтобы RAG ограничивался указанными файлами.
 - Реализовать file status UI.
 
 **Acceptance criteria:**
@@ -471,6 +476,8 @@ Zustand нужен для v1, но вводится не как замена per
 - Пользователь может прикрепить `txt/md`.
 - Файл проходит индексацию как background job.
 - После статуса `Индекс готов` чат может ответить на вопрос по содержимому индексированного файла.
+- После Stage 9.5 чат может ответить на вопрос о списке доступных файлов без hallucinated inventory.
+- После Stage 9.5 пользователь может написать `@test-file.md расскажи о чем этот файл`, и runtime ограничит file context выбранным файлом.
 - Индексация не требует embedding-модели выбранного chat-провайдера.
 - Статус виден тихо и раскрывается по клику.
 - Ошибки parsing/indexing показываются понятно.
@@ -480,6 +487,52 @@ Zustand нужен для v1, но вводится не как замена per
 - Qdrant/file-vault требуют доступного Docker backend stack и health diagnostics.
 - Embeddings provider может быть не настроен; UI должен это объяснять.
 - Старый Stage 9 plan был начат до Docker/Postgres/Qdrant cutover и больше не является execution source.
+
+## Stage 9.5: File-aware chat queries и @ file mentions
+
+**Детальный implementation plan:** `00plans/v1-stage-9-5-file-aware-chat-and-at-mentions-plan.md`.
+
+**Цель:** сделать файлы адресуемыми в чате не только через semantic RAG, но и через явный file inventory/context control.
+
+**Основные работы:**
+
+- Научить chat runtime распознавать вопросы о доступных файлах:
+  - `Какие файлы у тебя есть?`;
+  - `Что загружено в проект?`;
+  - `list files`.
+- Добавлять в provider context безопасный file manifest:
+  - имя файла;
+  - тип;
+  - статус индексации;
+  - размер;
+  - количество indexed chunks.
+- Не добавлять в manifest:
+  - local paths;
+  - storage keys;
+  - file-vault tokens;
+  - Qdrant vector ids;
+  - backend-only fields.
+- Расширить `chatRuntime:sendMessage` полем `referencedFileIds`.
+- Реализовать `@` suggestions в composer:
+  - typing `@` открывает список файлов проекта;
+  - выбор `@test-file.md` сохраняет canonical file id;
+  - send передает `referencedFileIds` вместе с текстом.
+- Ограничить file RAG выбранными файлами, если пользователь явно указал `@file`.
+- Для raw `@filename` без выбора suggestion делать auto-resolve только при единственном точном совпадении.
+
+**Acceptance criteria:**
+
+- Вопрос `Какие файлы у тебя есть?` возвращает безопасный список файлов проекта, а не случайные RAG chunks.
+- Вопрос `@test-file.md расскажи о чем этот файл` использует контекст именно этого файла.
+- Если файл не проиндексирован, чат честно сообщает, что indexed text context еще недоступен.
+- UI не показывает local paths, storage keys, vector ids или service secrets.
+- Canonical file rows остаются в Postgres/TanStack Query; Zustand хранит только transient composer mention state.
+
+**Риски:**
+
+- Модель может продолжать hallucinate inventory, если manifest не включать детерминированно.
+- Raw `@filename` может быть неоднозначным; нужно требовать exact unique match или user selection.
+- Explicit file context может разрастись; нужны лимиты на количество referenced files and chunks per file.
 
 ## Stage 10: Memory v1
 
@@ -648,6 +701,8 @@ v1 можно считать готовой, если пользователь �
 - сохранять историю;
 - искать по истории;
 - загрузить `txt/md` файл для RAG;
+- спросить чат, какие файлы доступны в проекте;
+- явно сослаться на файл через `@filename` в composer;
 - видеть статус фоновых задач;
 - открыть и отредактировать память;
 - открыть настройки;
