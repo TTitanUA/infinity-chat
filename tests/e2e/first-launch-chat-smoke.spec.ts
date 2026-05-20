@@ -1,7 +1,9 @@
+import { dirname } from 'node:path';
 import { expect, test } from './support/electron-test';
 
 test('first launch, setup, health, chat, file upload, search and settings flow works', async ({
   e2eDb,
+  fixtureFilePath,
   page,
 }) => {
   await expect(page.getByRole('heading', { name: 'Первичная настройка' })).toBeVisible();
@@ -49,12 +51,16 @@ test('first launch, setup, health, chat, file upload, search and settings flow w
   await expect(page.getByText('Mock ответ: smoke ping')).toBeVisible();
 
   await page.getByRole('button', { name: 'Прикрепить' }).click();
-  await expect(page.getByRole('dialog', { name: 'Файлы проекта' })).toBeVisible();
+  const filesDialog = page.getByRole('dialog', { name: 'Файлы проекта' });
+  await expect(filesDialog).toBeVisible();
   await page.getByRole('button', { name: 'Добавить файл' }).click();
   await expect(page.getByText('smoke-notes.md')).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Файлы проекта' })).not.toContainText(
-    'INFINITY_E2E_FILE_PICKER_PATHS',
-  );
+  await expect(filesDialog).not.toContainText(fixtureFilePath);
+  await expect(filesDialog).not.toContainText(dirname(fixtureFilePath));
+  await expect(filesDialog).not.toContainText('infinity_e2e_');
+  await expect(filesDialog).not.toContainText('INFINITY_E2E_FILE_PICKER_PATHS');
+  await expect(filesDialog).not.toContainText('INFINITY_USER_DATA_PATH');
+  await expect(filesDialog).not.toContainText('INFINITY_POSTGRES_SEARCH_PATH');
   await page.getByRole('button', { name: 'Закрыть файлы' }).click();
 
   await page.keyboard.press('Control+F');
