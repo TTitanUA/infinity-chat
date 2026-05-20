@@ -93,6 +93,7 @@ function backgroundJob(overrides: Partial<BackgroundJobRow> = {}): BackgroundJob
 function createMemoryRepositoryMock(): MemoryRepository {
   return {
     createMemoryItem: vi.fn(),
+    createMemoryItemWithEvent: vi.fn(),
     addMemoryEvent: vi.fn(),
     createMemoryCandidate: vi.fn(),
     listActiveMemory: vi.fn(),
@@ -100,7 +101,9 @@ function createMemoryRepositoryMock(): MemoryRepository {
     listMemoryItemsByIds: vi.fn(),
     listProjectMemory: vi.fn(),
     updateMemoryItem: vi.fn(),
+    updateMemoryItemWithEvents: vi.fn(),
     softDeleteMemoryItem: vi.fn(),
+    softDeleteMemoryItemWithEvent: vi.fn(),
     listCandidates: vi.fn(),
     approveCandidate: vi.fn(),
     rejectCandidate: vi.fn(),
@@ -122,8 +125,10 @@ describe('memory service lifecycle', () => {
     const item = memoryItem({ id: 'created-memory', content: 'Manual memory.' });
     const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
     const { memory, service } = createService(undefined, memoryIndex);
-    vi.mocked(memory.createMemoryItem).mockResolvedValue(item);
-    vi.mocked(memory.addMemoryEvent).mockResolvedValue(memoryEvent({ event_type: 'memory.created' }));
+    vi.mocked(memory.createMemoryItemWithEvent).mockResolvedValue({
+      memoryItem: item,
+      event: memoryEvent({ event_type: 'memory.created' }),
+    });
 
     const result = await service.createManual({
       scopeType: 'project',
@@ -133,13 +138,21 @@ describe('memory service lifecycle', () => {
     });
 
     expect(result.id).toBe('created-memory');
-    expect(memory.addMemoryEvent).toHaveBeenCalledWith({
-      eventType: 'memory.created',
-      memoryItemId: item.id,
-      projectId: item.project_id,
-      sessionId: item.session_id,
-      payload: { memoryItemId: item.id },
-    });
+    expect(memory.createMemoryItemWithEvent).toHaveBeenCalledWith(
+      {
+        scopeType: 'project',
+        type: 'note',
+        priority: 0,
+        content: 'Manual memory.',
+        sourceType: 'manual',
+        pinned: false,
+        projectId: 'project-1',
+      },
+      {
+        eventType: 'memory.created',
+      },
+    );
+    expect(memory.addMemoryEvent).not.toHaveBeenCalled();
     expect(memoryIndex.upsertItem).toHaveBeenCalledWith(item);
   });
 
@@ -149,8 +162,13 @@ describe('memory service lifecycle', () => {
     const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
     const { memory, service } = createService(undefined, memoryIndex);
     vi.mocked(memory.getMemoryItem).mockResolvedValue(before);
-    vi.mocked(memory.updateMemoryItem).mockResolvedValue(after);
-    vi.mocked(memory.addMemoryEvent).mockResolvedValue(memoryEvent({ event_type: 'memory.updated' }));
+    vi.mocked(memory.updateMemoryItemWithEvents).mockResolvedValue({
+      memoryItem: after,
+      events: [
+        memoryEvent({ event_type: 'memory.updated' }),
+        memoryEvent({ event_type: 'memory.pinned' }),
+      ],
+    });
 
     const result = await service.update({
       id: before.id,
@@ -160,20 +178,19 @@ describe('memory service lifecycle', () => {
     });
 
     expect(result).toMatchObject({ id: before.id, content: 'Updated.', priority: 4, pinned: true });
-    expect(memory.addMemoryEvent).toHaveBeenCalledWith({
-      eventType: 'memory.updated',
-      memoryItemId: after.id,
-      projectId: after.project_id,
-      sessionId: after.session_id,
-      payload: { memoryItemId: after.id },
-    });
-    expect(memory.addMemoryEvent).toHaveBeenCalledWith({
-      eventType: 'memory.pinned',
-      memoryItemId: after.id,
-      projectId: after.project_id,
-      sessionId: after.session_id,
-      payload: { memoryItemId: after.id },
-    });
+    expect(memory.updateMemoryItemWithEvents).toHaveBeenCalledWith(
+      {
+        id: before.id,
+        content: 'Updated.',
+        priority: 4,
+        pinned: true,
+      },
+      [
+        { eventType: 'memory.updated', memoryItemId: before.id, payload: { memoryItemId: before.id } },
+        { eventType: 'memory.pinned', memoryItemId: before.id, payload: { memoryItemId: before.id } },
+      ],
+    );
+    expect(memory.addMemoryEvent).not.toHaveBeenCalled();
     expect(memoryIndex.upsertItem).toHaveBeenCalledWith(after);
   });
 
@@ -181,19 +198,20 @@ describe('memory service lifecycle', () => {
     const deleted = memoryItem({ status: 'deleted', pinned: false });
     const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
     const { memory, service } = createService(undefined, memoryIndex);
-    vi.mocked(memory.softDeleteMemoryItem).mockResolvedValue(deleted);
-    vi.mocked(memory.addMemoryEvent).mockResolvedValue(memoryEvent({ event_type: 'memory.deleted' }));
+    vi.mocked(memory.softDeleteMemoryItemWithEvent).mockResolvedValue({
+      memoryItem: deleted,
+      event: memoryEvent({ event_type: 'memory.deleted' }),
+    });
 
     const result = await service.delete({ id: deleted.id });
 
     expect(result.status).toBe('deleted');
-    expect(memory.addMemoryEvent).toHaveBeenCalledWith({
+    expect(memory.softDeleteMemoryItemWithEvent).toHaveBeenCalledWith(deleted.id, {
       eventType: 'memory.deleted',
       memoryItemId: deleted.id,
-      projectId: deleted.project_id,
-      sessionId: deleted.session_id,
       payload: { memoryItemId: deleted.id },
     });
+    expect(memory.addMemoryEvent).not.toHaveBeenCalled();
     expect(memoryIndex.deleteItem).toHaveBeenCalledWith(deleted.id);
   });
 
@@ -268,16 +286,24 @@ describe('memory service lifecycle', () => {
       deleteItem: vi.fn().mockRejectedValue(new Error('index unavailable')),
     };
     const { memory, service } = createService(undefined, memoryIndex);
-    vi.mocked(memory.createMemoryItem).mockResolvedValue(item);
+    vi.mocked(memory.createMemoryItemWithEvent).mockResolvedValue({
+      memoryItem: item,
+      event: memoryEvent({ event_type: 'memory.created' }),
+    });
     vi.mocked(memory.getMemoryItem).mockResolvedValue(item);
-    vi.mocked(memory.updateMemoryItem).mockResolvedValue(updated);
-    vi.mocked(memory.softDeleteMemoryItem).mockResolvedValue(deleted);
+    vi.mocked(memory.updateMemoryItemWithEvents).mockResolvedValue({
+      memoryItem: updated,
+      events: [memoryEvent({ event_type: 'memory.updated' })],
+    });
+    vi.mocked(memory.softDeleteMemoryItemWithEvent).mockResolvedValue({
+      memoryItem: deleted,
+      event: memoryEvent({ event_type: 'memory.deleted' }),
+    });
     vi.mocked(memory.approveCandidate).mockResolvedValue({
       candidate: memoryCandidate({ status: 'approved' }),
       memoryItem: approved,
       events: [],
     });
-    vi.mocked(memory.addMemoryEvent).mockResolvedValue(memoryEvent());
 
     await expect(
       service.createManual({ scopeType: 'user', type: 'note', content: 'Manual memory.' }),
@@ -291,11 +317,20 @@ describe('memory service lifecycle', () => {
     });
   });
 
-  it('does not swallow manual lifecycle audit event insertion failures', async () => {
-    const item = memoryItem();
+  it('does not index manual lifecycle rows when the transactional repository write fails', async () => {
+    const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
+    const { memory, service } = createService(undefined, memoryIndex);
+    vi.mocked(memory.createMemoryItemWithEvent).mockRejectedValue(new Error('audit failed'));
+
+    await expect(
+      service.createManual({ scopeType: 'user', type: 'note', content: 'Manual memory.' }),
+    ).rejects.toThrow('audit failed');
+    expect(memoryIndex.upsertItem).not.toHaveBeenCalled();
+  });
+
+  it('does not swallow manual lifecycle transactional failures', async () => {
     const { memory, service } = createService();
-    vi.mocked(memory.createMemoryItem).mockResolvedValue(item);
-    vi.mocked(memory.addMemoryEvent).mockRejectedValue(new Error('audit failed'));
+    vi.mocked(memory.createMemoryItemWithEvent).mockRejectedValue(new Error('audit failed'));
 
     await expect(
       service.createManual({ scopeType: 'user', type: 'note', content: 'Manual memory.' }),

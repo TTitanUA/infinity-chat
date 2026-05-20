@@ -1,4 +1,4 @@
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
 import type {
@@ -99,6 +99,21 @@ export type ApproveMemoryCandidateResult = {
   readonly events: readonly [MemoryEventRow, MemoryEventRow];
 };
 
+export type CreateMemoryItemWithEventResult = {
+  readonly memoryItem: MemoryItemRow;
+  readonly event: MemoryEventRow;
+};
+
+export type UpdateMemoryItemWithEventsResult = {
+  readonly memoryItem: MemoryItemRow;
+  readonly events: readonly MemoryEventRow[];
+};
+
+export type SoftDeleteMemoryItemWithEventResult = {
+  readonly memoryItem: MemoryItemRow;
+  readonly event: MemoryEventRow;
+};
+
 export type RejectMemoryCandidateResult = {
   readonly candidate: MemoryCandidateRow;
   readonly event: MemoryEventRow;
@@ -106,6 +121,10 @@ export type RejectMemoryCandidateResult = {
 
 export type MemoryRepository = {
   createMemoryItem(input: CreateMemoryItemInput): Promise<MemoryItemRow>;
+  createMemoryItemWithEvent(
+    input: CreateMemoryItemInput,
+    event: AddMemoryEventInput,
+  ): Promise<CreateMemoryItemWithEventResult>;
   addMemoryEvent(input: AddMemoryEventInput): Promise<MemoryEventRow>;
   createMemoryCandidate(input: CreateMemoryCandidateInput): Promise<MemoryCandidateRow>;
   listActiveMemory(input: ListActiveMemoryInput): Promise<MemoryItemRow[]>;
@@ -113,7 +132,15 @@ export type MemoryRepository = {
   listMemoryItemsByIds(ids: readonly string[]): Promise<MemoryItemRow[]>;
   listProjectMemory(input: ListProjectMemoryInput): Promise<MemoryItemRow[]>;
   updateMemoryItem(input: UpdateMemoryItemInput): Promise<MemoryItemRow>;
+  updateMemoryItemWithEvents(
+    input: UpdateMemoryItemInput,
+    events: readonly AddMemoryEventInput[],
+  ): Promise<UpdateMemoryItemWithEventsResult>;
   softDeleteMemoryItem(id: string): Promise<MemoryItemRow>;
+  softDeleteMemoryItemWithEvent(
+    id: string,
+    event: AddMemoryEventInput,
+  ): Promise<SoftDeleteMemoryItemWithEventResult>;
   listCandidates(input: ListMemoryCandidatesInput): Promise<MemoryCandidateRow[]>;
   approveCandidate(input: ApproveMemoryCandidateInput): Promise<ApproveMemoryCandidateResult>;
   rejectCandidate(input: RejectMemoryCandidateInput): Promise<RejectMemoryCandidateResult>;
@@ -159,51 +186,145 @@ function asJsonObject(value: unknown): Record<string, unknown> {
   return {};
 }
 
+type MemoryDbExecutor = Kysely<InfinityDatabase> | Transaction<InfinityDatabase>;
+
+function eventPayloadWithMemoryItemId(
+  input: AddMemoryEventInput,
+  memoryItem: MemoryItemRow,
+): unknown {
+  if (input.payload !== undefined) {
+    return input.payload;
+  }
+
+  return { memoryItemId: memoryItem.id };
+}
+
+async function insertMemoryItem(
+  executor: MemoryDbExecutor,
+  input: CreateMemoryItemInput,
+): Promise<MemoryItemRow> {
+  validateMemoryScope(input);
+
+  const timestamp = nowIso();
+
+  return executor
+    .insertInto('memory_items')
+    .values({
+      id: createId(),
+      scope_type: input.scopeType,
+      project_id: input.projectId ?? null,
+      session_id: input.sessionId ?? null,
+      type: input.type,
+      status: 'active',
+      priority: input.priority ?? 0,
+      content: input.content,
+      source_type: input.sourceType ?? 'manual',
+      source_message_id: input.sourceMessageId ?? null,
+      source_file_id: input.sourceFileId ?? null,
+      pinned: input.pinned ?? false,
+      confidence: input.confidence ?? null,
+      metadata_json: jsonb(input.metadata ?? {}),
+      created_at: timestamp,
+      updated_at: timestamp,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+function updateMemoryItemQuery(executor: MemoryDbExecutor, input: UpdateMemoryItemInput) {
+  let query = executor.updateTable('memory_items').set({
+    updated_at: nowIso(),
+  });
+
+  if (input.type !== undefined) {
+    query = query.set({ type: input.type });
+  }
+
+  if (input.content !== undefined) {
+    query = query.set({ content: input.content });
+  }
+
+  if (input.priority !== undefined) {
+    query = query.set({ priority: input.priority });
+  }
+
+  if (input.pinned !== undefined) {
+    query = query.set({ pinned: input.pinned });
+  }
+
+  if (input.status !== undefined) {
+    query = query.set({ status: input.status });
+  }
+
+  if (input.metadata !== undefined) {
+    query = query.set({ metadata_json: jsonb(input.metadata) });
+  }
+
+  return query.where('id', '=', input.id).returningAll().executeTakeFirstOrThrow();
+}
+
+async function softDeleteMemoryItemQuery(
+  executor: MemoryDbExecutor,
+  id: string,
+): Promise<MemoryItemRow> {
+  return executor
+    .updateTable('memory_items')
+    .set({
+      status: 'deleted',
+      pinned: false,
+      updated_at: nowIso(),
+    })
+    .where('id', '=', id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+async function insertMemoryEvent(
+  executor: MemoryDbExecutor,
+  input: AddMemoryEventInput,
+): Promise<MemoryEventRow> {
+  return executor
+    .insertInto('memory_events')
+    .values({
+      id: createId(),
+      memory_item_id: input.memoryItemId ?? null,
+      project_id: input.projectId ?? null,
+      session_id: input.sessionId ?? null,
+      event_type: input.eventType,
+      payload_json: jsonb(input.payload ?? {}),
+      created_at: nowIso(),
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+function eventForMemoryItem(input: AddMemoryEventInput, memoryItem: MemoryItemRow): AddMemoryEventInput {
+  return {
+    eventType: input.eventType,
+    memoryItemId: input.memoryItemId ?? memoryItem.id,
+    projectId: input.projectId ?? memoryItem.project_id,
+    sessionId: input.sessionId ?? memoryItem.session_id,
+    payload: eventPayloadWithMemoryItemId(input, memoryItem),
+  };
+}
+
 export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepository {
   return {
     async createMemoryItem(input) {
-      validateMemoryScope(input);
+      return insertMemoryItem(db, input);
+    },
 
-      const timestamp = nowIso();
+    createMemoryItemWithEvent(input, event) {
+      return db.transaction().execute(async (trx) => {
+        const memoryItem = await insertMemoryItem(trx, input);
+        const createdEvent = await insertMemoryEvent(trx, eventForMemoryItem(event, memoryItem));
 
-      return db
-        .insertInto('memory_items')
-        .values({
-          id: createId(),
-          scope_type: input.scopeType,
-          project_id: input.projectId ?? null,
-          session_id: input.sessionId ?? null,
-          type: input.type,
-          status: 'active',
-          priority: input.priority ?? 0,
-          content: input.content,
-          source_type: input.sourceType ?? 'manual',
-          source_message_id: input.sourceMessageId ?? null,
-          source_file_id: input.sourceFileId ?? null,
-          pinned: input.pinned ?? false,
-          confidence: input.confidence ?? null,
-          metadata_json: jsonb(input.metadata ?? {}),
-          created_at: timestamp,
-          updated_at: timestamp,
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow();
+        return { memoryItem, event: createdEvent };
+      });
     },
 
     async addMemoryEvent(input) {
-      return db
-        .insertInto('memory_events')
-        .values({
-          id: createId(),
-          memory_item_id: input.memoryItemId ?? null,
-          project_id: input.projectId ?? null,
-          session_id: input.sessionId ?? null,
-          event_type: input.eventType,
-          payload_json: jsonb(input.payload ?? {}),
-          created_at: nowIso(),
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow();
+      return insertMemoryEvent(db, input);
     },
 
     async createMemoryCandidate(input) {
@@ -315,57 +436,40 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
       query = query
         .orderBy('pinned', 'desc')
         .orderBy('priority', 'desc')
-        .orderBy('updated_at', 'desc');
+        .orderBy('updated_at', 'desc')
+        .orderBy('id', 'desc');
 
       return query.execute();
     },
 
     updateMemoryItem(input) {
-      let query = db.updateTable('memory_items').set({
-        updated_at: nowIso(),
+      return updateMemoryItemQuery(db, input);
+    },
+
+    updateMemoryItemWithEvents(input, events) {
+      return db.transaction().execute(async (trx) => {
+        const memoryItem = await updateMemoryItemQuery(trx, input);
+        const insertedEvents: MemoryEventRow[] = [];
+
+        for (const event of events) {
+          insertedEvents.push(await insertMemoryEvent(trx, eventForMemoryItem(event, memoryItem)));
+        }
+
+        return { memoryItem, events: insertedEvents };
       });
-
-      if (input.type !== undefined) {
-        query = query.set({ type: input.type });
-      }
-
-      if (input.content !== undefined) {
-        query = query.set({ content: input.content });
-      }
-
-      if (input.priority !== undefined) {
-        query = query.set({ priority: input.priority });
-      }
-
-      if (input.pinned !== undefined) {
-        query = query.set({ pinned: input.pinned });
-      }
-
-      if (input.status !== undefined) {
-        query = query.set({ status: input.status });
-      }
-
-      if (input.metadata !== undefined) {
-        query = query.set({ metadata_json: jsonb(input.metadata) });
-      }
-
-      return query
-        .where('id', '=', input.id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
     },
 
     softDeleteMemoryItem(id) {
-      return db
-        .updateTable('memory_items')
-        .set({
-          status: 'deleted',
-          pinned: false,
-          updated_at: nowIso(),
-        })
-        .where('id', '=', id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
+      return softDeleteMemoryItemQuery(db, id);
+    },
+
+    softDeleteMemoryItemWithEvent(id, event) {
+      return db.transaction().execute(async (trx) => {
+        const memoryItem = await softDeleteMemoryItemQuery(trx, id);
+        const deletedEvent = await insertMemoryEvent(trx, eventForMemoryItem(event, memoryItem));
+
+        return { memoryItem, event: deletedEvent };
+      });
     },
 
     listCandidates(input) {
@@ -382,7 +486,7 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         );
       }
 
-      return query.orderBy('updated_at', 'desc').execute();
+      return query.orderBy('updated_at', 'desc').orderBy('id', 'desc').execute();
     },
 
     approveCandidate(input) {

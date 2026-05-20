@@ -78,31 +78,26 @@ export function createMemoryService(
     async createManual(input) {
       const parsed = ipcContracts['memory:createManual'].input.parse(input);
 
-      const item = await repositories.memory.createMemoryItem({
-        scopeType: parsed.scopeType,
-        type: parsed.type,
-        priority: parsed.priority,
-        content: parsed.content,
-        sourceType: 'manual',
-        pinned: parsed.pinned,
-        ...(parsed.projectId !== undefined ? { projectId: parsed.projectId } : {}),
-        ...(parsed.sessionId !== undefined ? { sessionId: parsed.sessionId } : {}),
-        ...(parsed.sourceFileId !== undefined ? { sourceFileId: parsed.sourceFileId } : {}),
-        ...(parsed.confidence !== undefined ? { confidence: parsed.confidence } : {}),
-        ...(parsed.metadata !== undefined ? { metadata: parsed.metadata } : {}),
-      });
+      const created = await repositories.memory.createMemoryItemWithEvent(
+        {
+          scopeType: parsed.scopeType,
+          type: parsed.type,
+          priority: parsed.priority,
+          content: parsed.content,
+          sourceType: 'manual',
+          pinned: parsed.pinned,
+          ...(parsed.projectId !== undefined ? { projectId: parsed.projectId } : {}),
+          ...(parsed.sessionId !== undefined ? { sessionId: parsed.sessionId } : {}),
+          ...(parsed.sourceFileId !== undefined ? { sourceFileId: parsed.sourceFileId } : {}),
+          ...(parsed.confidence !== undefined ? { confidence: parsed.confidence } : {}),
+          ...(parsed.metadata !== undefined ? { metadata: parsed.metadata } : {}),
+        },
+        {
+          eventType: 'memory.created',
+        },
+      );
+      const item = created.memoryItem;
 
-      await repositories.memory.addMemoryEvent({
-        eventType: 'memory.created',
-        memoryItemId: item.id,
-        projectId: item.project_id,
-        sessionId: item.session_id,
-        payload: eventPayload(item.id),
-      });
-
-      // Manual item lifecycle writes stay explicit in Stage 3. Event insertion failures are
-      // intentionally allowed to abort the user operation; candidate approval remains the atomic
-      // repository transaction because it mutates candidate status and creates an item together.
       if (memoryIndex !== undefined) {
         await ignoreIndexingFailure(memoryIndex.upsertItem(item));
       }
@@ -125,7 +120,23 @@ export function createMemoryService(
     async update(input) {
       const parsed = ipcContracts['memory:update'].input.parse(input);
       const before = await repositories.memory.getMemoryItem(parsed.id);
-      const updated = await repositories.memory.updateMemoryItem({
+      const events = [
+        {
+          eventType: 'memory.updated',
+          memoryItemId: parsed.id,
+          payload: eventPayload(parsed.id),
+        },
+      ];
+
+      if (before !== null && parsed.pinned !== undefined && before.pinned !== parsed.pinned) {
+        events.push({
+          eventType: parsed.pinned ? 'memory.pinned' : 'memory.unpinned',
+          memoryItemId: parsed.id,
+          payload: eventPayload(parsed.id),
+        });
+      }
+
+      const updatedResult = await repositories.memory.updateMemoryItemWithEvents({
         id: parsed.id,
         ...(parsed.type !== undefined ? { type: parsed.type } : {}),
         ...(parsed.content !== undefined ? { content: parsed.content } : {}),
@@ -133,25 +144,8 @@ export function createMemoryService(
         ...(parsed.pinned !== undefined ? { pinned: parsed.pinned } : {}),
         ...(parsed.status !== undefined ? { status: parsed.status } : {}),
         ...(parsed.metadata !== undefined ? { metadata: parsed.metadata } : {}),
-      });
-
-      await repositories.memory.addMemoryEvent({
-        eventType: 'memory.updated',
-        memoryItemId: updated.id,
-        projectId: updated.project_id,
-        sessionId: updated.session_id,
-        payload: eventPayload(updated.id),
-      });
-
-      if (before !== null && before.pinned !== updated.pinned) {
-        await repositories.memory.addMemoryEvent({
-          eventType: updated.pinned ? 'memory.pinned' : 'memory.unpinned',
-          memoryItemId: updated.id,
-          projectId: updated.project_id,
-          sessionId: updated.session_id,
-          payload: eventPayload(updated.id),
-        });
-      }
+      }, events);
+      const updated = updatedResult.memoryItem;
 
       if (memoryIndex !== undefined) {
         if (updated.status === 'active') {
@@ -166,15 +160,12 @@ export function createMemoryService(
 
     async delete(input) {
       const parsed = ipcContracts['memory:delete'].input.parse(input);
-      const deleted = await repositories.memory.softDeleteMemoryItem(parsed.id);
-
-      await repositories.memory.addMemoryEvent({
+      const deletedResult = await repositories.memory.softDeleteMemoryItemWithEvent(parsed.id, {
         eventType: 'memory.deleted',
-        memoryItemId: deleted.id,
-        projectId: deleted.project_id,
-        sessionId: deleted.session_id,
-        payload: eventPayload(deleted.id),
+        memoryItemId: parsed.id,
+        payload: eventPayload(parsed.id),
       });
+      const deleted = deletedResult.memoryItem;
 
       if (memoryIndex !== undefined) {
         await ignoreIndexingFailure(memoryIndex.deleteItem(deleted.id));

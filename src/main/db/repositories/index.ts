@@ -47,13 +47,16 @@ export type {
   ApproveMemoryCandidateInput,
   CreateMemoryCandidateInput,
   CreateMemoryItemInput,
+  CreateMemoryItemWithEventResult,
   ListActiveMemoryInput,
   ListMemoryCandidatesInput,
   ListMemoryEventsInput,
   ListProjectMemoryInput,
   MemoryRepository,
   RejectMemoryCandidateInput,
+  SoftDeleteMemoryItemWithEventResult,
   UpdateMemoryItemInput,
+  UpdateMemoryItemWithEventsResult,
 } from './memory';
 export type {
   AppendMessageInput,

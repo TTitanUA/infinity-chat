@@ -163,6 +163,70 @@ describe('memory repository lifecycle', () => {
     }
   });
 
+  it('rolls back manual memory creation when audit event insertion fails', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      await expect(
+        repos.memory.createMemoryItemWithEvent(
+          {
+            scopeType: 'user',
+            type: 'note',
+            content: 'Manual memory without audit must not persist.',
+          },
+          {
+            eventType: 'memory.created',
+            projectId: 'missing-project',
+            payload: { memoryItemId: 'created-inside-transaction' },
+          },
+        ),
+      ).rejects.toThrow();
+
+      const rows = await repos.memory.listActiveMemory({ scopeType: 'user' });
+
+      expect(rows.map((row) => row.content)).not.toContain(
+        'Manual memory without audit must not persist.',
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rolls back manual memory updates when audit event insertion fails', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const item = await repos.memory.createMemoryItem({
+        scopeType: 'user',
+        type: 'note',
+        content: 'Original manual memory.',
+      });
+
+      await expect(
+        repos.memory.updateMemoryItemWithEvents(
+          {
+            id: item.id,
+            content: 'Updated without audit.',
+          },
+          [
+            {
+              eventType: 'memory.updated',
+              memoryItemId: item.id,
+              projectId: 'missing-project',
+              payload: { memoryItemId: item.id },
+            },
+          ],
+        ),
+      ).rejects.toThrow();
+
+      const persisted = await repos.memory.getMemoryItem(item.id);
+
+      expect(persisted?.content).toBe('Original manual memory.');
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('soft deletes memory items without returning them from project lists', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -188,6 +252,33 @@ describe('memory repository lifecycle', () => {
 
       expect(deleted).toMatchObject({ id: item.id, status: 'deleted', pinned: false });
       expect(listed.map((row) => row.id)).not.toContain(item.id);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rolls back manual memory deletion when audit event insertion fails', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const item = await repos.memory.createMemoryItem({
+        scopeType: 'user',
+        type: 'note',
+        content: 'Delete rollback memory.',
+      });
+
+      await expect(
+        repos.memory.softDeleteMemoryItemWithEvent(item.id, {
+          eventType: 'memory.deleted',
+          memoryItemId: item.id,
+          projectId: 'missing-project',
+          payload: { memoryItemId: item.id },
+        }),
+      ).rejects.toThrow();
+
+      const persisted = await repos.memory.getMemoryItem(item.id);
+
+      expect(persisted).toMatchObject({ id: item.id, status: 'active', pinned: false });
     } finally {
       await cleanup();
     }
