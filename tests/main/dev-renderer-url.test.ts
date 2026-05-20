@@ -128,6 +128,15 @@ async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
 }
 
+function restoreEnvValue(key: string, value: string | undefined): void {
+  if (value === undefined) {
+    delete process.env[key];
+    return;
+  }
+
+  process.env[key] = value;
+}
+
 describe('main process renderer loading', () => {
   const originalRendererUrl = process.env.ELECTRON_RENDERER_URL;
   const originalE2e = process.env.INFINITY_E2E;
@@ -141,9 +150,9 @@ describe('main process renderer loading', () => {
   });
 
   afterEach(() => {
-    process.env.ELECTRON_RENDERER_URL = originalRendererUrl;
-    process.env.INFINITY_E2E = originalE2e;
-    process.env.INFINITY_USER_DATA_PATH = originalUserDataPath;
+    restoreEnvValue('ELECTRON_RENDERER_URL', originalRendererUrl);
+    restoreEnvValue('INFINITY_E2E', originalE2e);
+    restoreEnvValue('INFINITY_USER_DATA_PATH', originalUserDataPath);
   });
 
   it('loads the nested renderer HTML entry in development', async () => {

@@ -7,6 +7,7 @@ const { Pool } = pg;
 
 type PostgresPoolEnv = {
   readonly [key: string]: string | undefined;
+  readonly INFINITY_E2E?: string;
   readonly INFINITY_POSTGRES_SEARCH_PATH?: string;
 };
 
@@ -22,7 +23,7 @@ export function buildPostgresPoolConfig(
   config: LocalServicesConfig['postgres'],
   env: PostgresPoolEnv = process.env,
 ): pg.PoolConfig {
-  const searchPath = env.INFINITY_POSTGRES_SEARCH_PATH;
+  const searchPath = env.INFINITY_E2E === '1' ? env.INFINITY_POSTGRES_SEARCH_PATH : undefined;
 
   return {
     host: config.host,
