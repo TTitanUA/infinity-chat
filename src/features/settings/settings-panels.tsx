@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components -- Settings tab metadata is colocated with panel rendering. */
 import type { JSX, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {

@@ -1,7 +1,6 @@
 import type { JSX } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { LucideIcon } from 'lucide-react';
 import { FileText, FolderOpen, Search, Settings, Sparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { UiOverlay } from '@app/state';
@@ -35,7 +34,7 @@ export function CommandPalette({
   const { t } = useTranslation();
   const query = useUiStore(selectCommandPaletteQuery);
   const setQuery = useUiStore(selectSetCommandPaletteQuery);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [preferredActiveIndex, setPreferredActiveIndex] = useState(0);
   const projectsQuery = useQuery({
     queryKey: ['command-palette', 'projects'],
     queryFn: () => window.infinity.projects.list(),
@@ -53,11 +52,8 @@ export function CommandPalette({
     () => filterCommandPaletteCommands(commands, query),
     [commands, query],
   );
+  const activeIndex = getSafeCommandIndex(filteredCommands, preferredActiveIndex);
   const activeCommand = filteredCommands[activeIndex];
-
-  useEffect(() => {
-    setActiveIndex(getNextCommandIndex(filteredCommands, -1, 1));
-  }, [filteredCommands]);
 
   function execute(command: CommandPaletteCommand | undefined): void {
     if (!command || command.disabled) {
@@ -82,13 +78,13 @@ export function CommandPalette({
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((current) => getNextCommandIndex(filteredCommands, current, 1));
+      setPreferredActiveIndex(getNextCommandIndex(filteredCommands, activeIndex, 1));
       return;
     }
 
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((current) => getNextCommandIndex(filteredCommands, current, -1));
+      setPreferredActiveIndex(getNextCommandIndex(filteredCommands, activeIndex, -1));
       return;
     }
 
@@ -159,8 +155,6 @@ function CommandRow({
   readonly onExecute: () => void;
   readonly selected: boolean;
 }): JSX.Element {
-  const Icon = getCommandIcon(command.id);
-
   return (
     <li
       aria-disabled={command.disabled ? 'true' : undefined}
@@ -169,7 +163,7 @@ function CommandRow({
       onClick={command.disabled ? undefined : onExecute}
       role="option"
     >
-      <Icon size={17} aria-hidden="true" />
+      <CommandIcon commandId={command.id} />
       <span className={styles.commandText}>
         <strong>{command.title}</strong>
         <span>{command.disabledReason ?? command.description}</span>
@@ -179,22 +173,33 @@ function CommandRow({
   );
 }
 
-function getCommandIcon(commandId: string): LucideIcon {
+function CommandIcon({ commandId }: { readonly commandId: string }): JSX.Element {
   if (commandId.startsWith('project:') || commandId === 'route:projects') {
-    return FolderOpen;
+    return <FolderOpen size={17} aria-hidden="true" />;
   }
 
   if (commandId === 'route:new-project') {
-    return Sparkles;
+    return <Sparkles size={17} aria-hidden="true" />;
   }
 
   if (commandId.includes('search')) {
-    return Search;
+    return <Search size={17} aria-hidden="true" />;
   }
 
   if (commandId.includes('files') || commandId.includes('background')) {
-    return FileText;
+    return <FileText size={17} aria-hidden="true" />;
   }
 
-  return Settings;
+  return <Settings size={17} aria-hidden="true" />;
+}
+
+function getSafeCommandIndex(
+  commands: readonly CommandPaletteCommand[],
+  preferredIndex: number,
+): number {
+  if (!commands[preferredIndex]?.disabled) {
+    return preferredIndex;
+  }
+
+  return getNextCommandIndex(commands, -1, 1);
 }
