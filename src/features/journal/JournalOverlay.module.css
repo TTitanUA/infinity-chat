@@ -122,6 +122,41 @@
   list-style: none;
 }
 
+.list,
+.payload {
+  scrollbar-color: color-mix(in srgb, var(--color-accent) 44%, transparent) transparent;
+  scrollbar-width: thin;
+}
+
+.list::-webkit-scrollbar,
+.payload::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.list::-webkit-scrollbar-track,
+.payload::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.list::-webkit-scrollbar-thumb,
+.payload::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+  background-color: color-mix(in srgb, var(--color-accent) 44%, transparent);
+}
+
+.list::-webkit-scrollbar-thumb:hover,
+.payload::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--color-accent-strong) 62%, transparent);
+}
+
+.list::-webkit-scrollbar-corner,
+.payload::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 .row {
   display: grid;
   gap: 8px;
