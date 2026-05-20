@@ -204,6 +204,8 @@ export function MemoryReviewOverlay({
     },
   });
 
+  const isEditedMemoryActionPending =
+    draft.editingMemoryId !== null && pendingMemoryActionIds.has(draft.editingMemoryId);
   const hasLoadError = projectMemoryQuery.isError || candidatesQuery.isError || eventsQuery.isError;
   const hasMutationError =
     createManualMutation.isError ||
@@ -242,6 +244,10 @@ export function MemoryReviewOverlay({
     }
 
     if (draft.editingMemoryId !== null) {
+      if (isEditedMemoryActionPending) {
+        return;
+      }
+
       formUpdateMutation.mutate({
         id: draft.editingMemoryId,
         content,
@@ -317,7 +323,9 @@ export function MemoryReviewOverlay({
 
         <MemoryForm
           draft={draft}
-          isPending={createManualMutation.isPending || formUpdateMutation.isPending}
+          isPending={
+            createManualMutation.isPending || formUpdateMutation.isPending || isEditedMemoryActionPending
+          }
           onChange={patchDraft}
           onSubmit={handleSubmit}
         />

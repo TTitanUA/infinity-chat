@@ -366,6 +366,45 @@ describe('MemoryReviewOverlay', () => {
     pinUpdate.resolve(memoryItem({ pinned: true }));
   });
 
+  it('blocks edit form save while the edited memory row pin update is pending', async () => {
+    const pinUpdate = createDeferred<MemoryItem>();
+    installInfinityMock();
+    vi.mocked(window.infinity.memory.update).mockReturnValue(pinUpdate.promise);
+    renderOverlay();
+
+    const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
+    const memoryRow = row.closest('li');
+    expect(memoryRow).not.toBeNull();
+    const rowControls = within(memoryRow as HTMLElement);
+
+    fireEvent.click(rowControls.getByRole('button', { name: 'Изменить' }));
+    fireEvent.change(screen.getByLabelText('Текст записи памяти'), {
+      target: { value: 'Пользователь предпочитает предельно краткие ответы.' },
+    });
+    const saveButton = screen.getByRole('button', { name: 'Сохранить' });
+
+    fireEvent.click(rowControls.getByRole('button', { name: 'Закрепить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.update).toHaveBeenCalledWith({
+        id: 'memory-1',
+        pinned: true,
+      });
+    });
+    expect(saveButton).toBeDisabled();
+
+    fireEvent.click(saveButton);
+
+    expect(window.infinity.memory.update).toHaveBeenCalledTimes(1);
+    expect(window.infinity.memory.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: 'Пользователь предпочитает предельно краткие ответы.',
+        id: 'memory-1',
+      }),
+    );
+    pinUpdate.resolve(memoryItem({ pinned: true }));
+  });
+
   it('disables pin and delete for a memory row while its delete is pending', async () => {
     const deletion = createDeferred<MemoryItem>();
     installInfinityMock();
