@@ -1,0 +1,130 @@
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+
+const { Pool } = pg;
+
+type PostgresConfig = {
+  readonly database: string;
+  readonly host: string;
+  readonly password: string;
+  readonly port: number;
+  readonly user: string;
+};
+
+export type SeededMockProvider = {
+  readonly chatModelId: string;
+  readonly providerId: string;
+};
+
+export type E2ePostgresSchema = {
+  readonly cleanup: () => Promise<void>;
+  readonly pool: pg.Pool;
+  readonly schemaName: string;
+  readonly seedMockProvider: () => Promise<SeededMockProvider>;
+};
+
+function getConfig(): PostgresConfig {
+  return {
+    database: process.env.INFINITY_POSTGRES_DB ?? 'infinity_chat',
+    host: process.env.INFINITY_POSTGRES_HOST ?? '127.0.0.1',
+    password: process.env.INFINITY_POSTGRES_PASSWORD ?? 'infinity_dev',
+    port: Number.parseInt(process.env.INFINITY_POSTGRES_PORT ?? '17001', 10),
+    user: process.env.INFINITY_POSTGRES_USER ?? 'infinity',
+  };
+}
+
+function createSchemaName(): string {
+  return `infinity_e2e_${randomUUID().replaceAll('-', '_')}`;
+}
+
+function quoteIdentifier(identifier: string): string {
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(identifier)) {
+    throw new Error(`Unsafe Postgres identifier: ${identifier}`);
+  }
+
+  return `"${identifier}"`;
+}
+
+async function endPool(pool: pg.Pool): Promise<void> {
+  await pool.end().catch((error: unknown) => {
+    if (error instanceof Error && /end on pool more than once/i.test(error.message)) {
+      return;
+    }
+
+    throw error;
+  });
+}
+
+async function seedMockProvider(pool: pg.Pool): Promise<SeededMockProvider> {
+  const providerId = `e2e-mock-provider-${randomUUID()}`;
+  const chatModelId = `e2e-mock-chat-${randomUUID()}`;
+  const timestamp = new Date().toISOString();
+
+  await pool.query(
+    `
+      INSERT INTO providers (id, name, kind, base_url, enabled, settings_json, created_at, updated_at)
+      VALUES ($1, 'E2E Mock Provider', 'mock', NULL, true, '{}'::jsonb, $2, $2)
+    `,
+    [providerId, timestamp],
+  );
+
+  await pool.query(
+    `
+      INSERT INTO provider_models (
+        id,
+        provider_id,
+        name,
+        model_type,
+        context_window,
+        supports_streaming,
+        supports_vision,
+        supports_embeddings,
+        created_at,
+        updated_at
+      )
+      VALUES ($1, $2, 'mock-chat', 'chat', 8192, true, false, false, $3, $3)
+    `,
+    [chatModelId, providerId, timestamp],
+  );
+
+  return { chatModelId, providerId };
+}
+
+export async function createE2ePostgresSchema(): Promise<E2ePostgresSchema> {
+  const config = getConfig();
+  const schemaName = createSchemaName();
+  const quotedSchemaName = quoteIdentifier(schemaName);
+  const adminPool = new Pool(config);
+  let pool: pg.Pool | null = null;
+
+  try {
+    await adminPool.query(`CREATE SCHEMA ${quotedSchemaName}`);
+
+    const e2ePool = new Pool({
+      ...config,
+      options: `-c search_path=${schemaName}`,
+    });
+    pool = e2ePool;
+
+    return {
+      pool: e2ePool,
+      schemaName,
+      cleanup: async () => {
+        await endPool(e2ePool);
+        await adminPool.query(`DROP SCHEMA IF EXISTS ${quotedSchemaName} CASCADE`);
+        await endPool(adminPool);
+      },
+      seedMockProvider: () => seedMockProvider(e2ePool),
+    };
+  } catch (error) {
+    if (pool !== null) {
+      await endPool(pool);
+    }
+
+    await adminPool.query(`DROP SCHEMA IF EXISTS ${quotedSchemaName} CASCADE`).catch(() => {
+      // The original setup error is more useful than a best-effort cleanup failure.
+    });
+    await endPool(adminPool);
+    throw error;
+  }
+}
