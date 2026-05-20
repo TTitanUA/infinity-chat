@@ -163,8 +163,12 @@ describe('MemoryReviewOverlay', () => {
     expect(screen.queryByText('message-internal-id')).not.toBeInTheDocument();
     expect(screen.queryByText('qdrant-internal-id')).not.toBeInTheDocument();
     expect(screen.queryByText('internal-model')).not.toBeInTheDocument();
-    expect(screen.queryByText('event-internal-id')).not.toBeInTheDocument();
     expect(screen.queryByText(localPathSentinel)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'События' }));
+
+    expect(await screen.findByText('Запись создана')).toBeInTheDocument();
+    expect(screen.queryByText('event-internal-id')).not.toBeInTheDocument();
   });
 
   it('creates manual memory from the local form', async () => {
@@ -224,6 +228,45 @@ describe('MemoryReviewOverlay', () => {
       'Пользователь предпочитает краткие ответы.',
     );
     expect(screen.queryByRole('combobox', { name: 'Область' })).not.toBeInTheDocument();
+  });
+
+  it('returns to create mode after deleting the memory being edited', async () => {
+    renderOverlay();
+
+    const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
+    const memoryRow = row.closest('li');
+    expect(memoryRow).not.toBeNull();
+
+    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Изменить' }));
+    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeInTheDocument();
+
+    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.delete).toHaveBeenCalledWith({ id: 'memory-1' });
+    });
+    expect(screen.getByRole('button', { name: 'Добавить' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Новая запись памяти'), {
+      target: { value: 'Новая запись после удаления.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.createManual).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        scopeType: 'project',
+        type: 'fact',
+        priority: 0,
+        content: 'Новая запись после удаления.',
+        pinned: false,
+      });
+    });
+    expect(window.infinity.memory.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'memory-1', content: 'Новая запись после удаления.' }),
+    );
   });
 
   it('approves a candidate and blocks conflicting reject while approval is pending', async () => {

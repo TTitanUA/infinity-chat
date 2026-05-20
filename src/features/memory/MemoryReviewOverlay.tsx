@@ -143,7 +143,8 @@ export function MemoryReviewOverlay({
   });
   const deleteMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:delete'>) => window.infinity.memory.delete(input),
-    onSuccess: () => {
+    onSuccess: (_deleted, input) => {
+      setDraft((current) => (current.editingMemoryId === input.id ? defaultDraft : current));
       void invalidateMemoryQueries();
     },
   });
