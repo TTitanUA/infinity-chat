@@ -3,7 +3,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FileVaultError } from '@main/files/file-vault-client';
 import { registerIpcHandlers } from '@main/ipc/register-ipc-handlers';
+import type { Repositories } from '@main/db/repositories';
 import type { BackendServices } from '@main/services';
+import { createMemoryService } from '@main/services/memory-service';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 
 type CreateChatMock = ReturnType<
@@ -116,6 +118,22 @@ function createIpcMainMock() {
 }
 
 describe('registerIpcHandlers', () => {
+  it('exposes real memory service methods required by typed IPC handlers', async () => {
+    const service = createMemoryService({ memory: {} } as Repositories);
+
+    expect(typeof service.listProjectMemory).toBe('function');
+    expect(typeof service.update).toBe('function');
+    expect(typeof service.delete).toBe('function');
+    expect(typeof service.listCandidates).toBe('function');
+    expect(typeof service.approveCandidate).toBe('function');
+    expect(typeof service.rejectCandidate).toBe('function');
+    expect(typeof service.extractCandidates).toBe('function');
+    expect(typeof service.listEvents).toBe('function');
+    await expect(service.listProjectMemory({ projectId: 'project-1' })).rejects.toThrow(
+      'Memory lifecycle API is not implemented yet.',
+    );
+  });
+
   it('registers domain handlers and disposes them', () => {
     const mock = createIpcMainMock();
     const dispose = registerIpcHandlers(mock.ipcMain, createServicesMock());

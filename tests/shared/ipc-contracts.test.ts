@@ -644,6 +644,72 @@ describe('shared IPC contracts', () => {
     const result = ipcContracts['memory:update'].input.safeParse({ id: 'memory-1' });
 
     expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues).toEqual([
+        expect.objectContaining({
+          message: 'At least one memory item field must be updated.',
+          path: [],
+        }),
+      ]);
+    }
+  });
+
+  it('defaults typed memory v1 input options', () => {
+    expect(
+      ipcContracts['memory:listProjectMemory'].input.parse({
+        projectId: 'project-1',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      includeArchived: false,
+    });
+    expect(
+      ipcContracts['memory:listCandidates'].input.parse({
+        projectId: 'project-1',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      status: 'pending',
+    });
+    expect(
+      ipcContracts['memory:approveCandidate'].input.parse({
+        candidateId: 'candidate-1',
+      }),
+    ).toEqual({
+      candidateId: 'candidate-1',
+      priority: 0,
+      pinned: false,
+    });
+    expect(
+      ipcContracts['memory:extractCandidates'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      limit: 30,
+    });
+    expect(
+      ipcContracts['memory:listEvents'].input.parse({
+        projectId: 'project-1',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      limit: 50,
+    });
+  });
+
+  it('trims memory candidate rejection reasons', () => {
+    expect(
+      ipcContracts['memory:rejectCandidate'].input.parse({
+        candidateId: 'candidate-1',
+        reason: '  duplicate  ',
+      }),
+    ).toEqual({
+      candidateId: 'candidate-1',
+      reason: 'duplicate',
+    });
   });
 
   it('rejects invalid job progress before it reaches services', () => {

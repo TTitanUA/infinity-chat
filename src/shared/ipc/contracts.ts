@@ -701,7 +701,7 @@ export const listProjectMemoryInputSchema = z
   })
   .strict();
 
-export const updateMemoryInputSchema = z
+export const updateMemoryItemInputSchema = z
   .object({
     id: entityIdSchema,
     type: memoryTypeSchema.optional(),
@@ -724,8 +724,8 @@ export const updateMemoryInputSchema = z
     if (!hasUpdate) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Memory update requires at least one field.',
-        path: ['id'],
+        message: 'At least one memory item field must be updated.',
+        path: [],
       });
     }
   });
@@ -757,7 +757,7 @@ export const approveMemoryCandidateInputSchema = z
 export const rejectMemoryCandidateInputSchema = z
   .object({
     candidateId: entityIdSchema,
-    reason: z.string().max(500).optional(),
+    reason: z.string().trim().max(500).optional(),
   })
   .strict();
 
@@ -956,7 +956,7 @@ export const ipcContracts = {
     output: z.array(memoryItemDtoSchema),
   },
   'memory:update': {
-    input: updateMemoryInputSchema,
+    input: updateMemoryItemInputSchema,
     output: memoryItemDtoSchema,
   },
   'memory:delete': {
