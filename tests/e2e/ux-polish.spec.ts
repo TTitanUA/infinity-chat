@@ -4,7 +4,19 @@ test('secondary surfaces fit inside the minimum supported window', async ({
   electronApp,
   page,
 }) => {
-  await resizeMainWindow(electronApp, 900, 700);
+  await resizeMainWindow(electronApp, 900, 620);
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        height: window.innerHeight,
+        width: window.innerWidth,
+      })),
+    )
+    .toEqual({
+      height: 620,
+      width: 900,
+    });
+
   await expect(page.getByRole('heading', { name: 'Первичная настройка' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Открыть настройки' }).click();
