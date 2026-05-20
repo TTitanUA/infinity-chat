@@ -353,6 +353,7 @@ export const resources = {
         },
         form: {
           content: 'Новая запись памяти',
+          editContent: 'Текст записи памяти',
           pinned: 'Закрепить запись',
           priority: 'Приоритет',
           scope: 'Область',

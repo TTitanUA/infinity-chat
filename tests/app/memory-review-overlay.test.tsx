@@ -224,10 +224,51 @@ describe('MemoryReviewOverlay', () => {
 
     fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Изменить' }));
 
-    expect(screen.getByLabelText('Новая запись памяти')).toHaveValue(
+    expect(screen.getByLabelText('Текст записи памяти')).toHaveValue(
       'Пользователь предпочитает краткие ответы.',
     );
+    expect(screen.queryByLabelText('Новая запись памяти')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Область' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the edit draft pinned state in sync with row pin changes for the same item', async () => {
+    renderOverlay();
+
+    const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
+    const memoryRow = row.closest('li');
+    expect(memoryRow).not.toBeNull();
+
+    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Изменить' }));
+    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Закрепить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.update).toHaveBeenCalledWith({
+        id: 'memory-1',
+        pinned: true,
+      });
+    });
+
+    fireEvent.change(screen.getByLabelText('Текст записи памяти'), {
+      target: { value: 'Пользователь предпочитает очень краткие ответы.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.update).toHaveBeenCalledWith({
+        id: 'memory-1',
+        content: 'Пользователь предпочитает очень краткие ответы.',
+        pinned: true,
+        priority: 0,
+        type: 'fact',
+      });
+    });
+    expect(window.infinity.memory.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: 'Пользователь предпочитает очень краткие ответы.',
+        id: 'memory-1',
+        pinned: false,
+      }),
+    );
   });
 
   it('returns to create mode after deleting the memory being edited', async () => {
@@ -267,6 +308,64 @@ describe('MemoryReviewOverlay', () => {
     expect(window.infinity.memory.update).not.toHaveBeenCalledWith(
       expect.objectContaining({ id: 'memory-1', content: 'Новая запись после удаления.' }),
     );
+  });
+
+  it('disables pin and delete for a memory row while its pin update is pending', async () => {
+    const pinUpdate = createDeferred<MemoryItem>();
+    installInfinityMock();
+    vi.mocked(window.infinity.memory.update).mockReturnValue(pinUpdate.promise);
+    renderOverlay();
+
+    const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
+    const memoryRow = row.closest('li');
+    expect(memoryRow).not.toBeNull();
+    const rowControls = within(memoryRow as HTMLElement);
+    const pinButton = rowControls.getByRole('button', { name: 'Закрепить' });
+    const deleteButton = rowControls.getByRole('button', { name: 'Удалить' });
+
+    fireEvent.click(pinButton);
+
+    await waitFor(() => {
+      expect(window.infinity.memory.update).toHaveBeenCalledTimes(1);
+    });
+    expect(pinButton).toBeDisabled();
+    expect(deleteButton).toBeDisabled();
+
+    fireEvent.click(pinButton);
+    fireEvent.click(deleteButton);
+
+    expect(window.infinity.memory.update).toHaveBeenCalledTimes(1);
+    expect(window.infinity.memory.delete).not.toHaveBeenCalled();
+    pinUpdate.resolve(memoryItem({ pinned: true }));
+  });
+
+  it('disables pin and delete for a memory row while its delete is pending', async () => {
+    const deletion = createDeferred<MemoryItem>();
+    installInfinityMock();
+    vi.mocked(window.infinity.memory.delete).mockReturnValue(deletion.promise);
+    renderOverlay();
+
+    const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
+    const memoryRow = row.closest('li');
+    expect(memoryRow).not.toBeNull();
+    const rowControls = within(memoryRow as HTMLElement);
+    const pinButton = rowControls.getByRole('button', { name: 'Закрепить' });
+    const deleteButton = rowControls.getByRole('button', { name: 'Удалить' });
+
+    fireEvent.click(deleteButton);
+
+    await waitFor(() => {
+      expect(window.infinity.memory.delete).toHaveBeenCalledTimes(1);
+    });
+    expect(pinButton).toBeDisabled();
+    expect(deleteButton).toBeDisabled();
+
+    fireEvent.click(pinButton);
+    fireEvent.click(deleteButton);
+
+    expect(window.infinity.memory.update).not.toHaveBeenCalled();
+    expect(window.infinity.memory.delete).toHaveBeenCalledTimes(1);
+    deletion.resolve(memoryItem());
   });
 
   it('approves a candidate and blocks conflicting reject while approval is pending', async () => {
@@ -328,14 +427,24 @@ describe('MemoryReviewOverlay', () => {
     const memoryRow = row.closest('li');
     expect(memoryRow).not.toBeNull();
 
-    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Закрепить' }));
-    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Удалить' }));
+    const rowControls = within(memoryRow as HTMLElement);
+
+    fireEvent.click(rowControls.getByRole('button', { name: 'Закрепить' }));
 
     await waitFor(() => {
       expect(window.infinity.memory.update).toHaveBeenCalledWith({
         id: 'memory-1',
         pinned: true,
       });
+    });
+
+    await waitFor(() => {
+      expect(rowControls.getByRole('button', { name: 'Закрепить' })).not.toBeDisabled();
+    });
+
+    fireEvent.click(rowControls.getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
       expect(window.infinity.memory.delete).toHaveBeenCalledWith({ id: 'memory-1' });
     });
   });

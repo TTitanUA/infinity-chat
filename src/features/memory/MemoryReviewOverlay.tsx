@@ -71,6 +71,9 @@ export function MemoryReviewOverlay({
   const [pendingCandidateIds, setPendingCandidateIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [pendingMemoryActionIds, setPendingMemoryActionIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   const projectMemoryQuery = useQuery({
     queryKey: memoryQueryKeys.projectMemory(projectId, sessionId),
@@ -137,15 +140,33 @@ export function MemoryReviewOverlay({
   });
   const rowPinMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:update'>) => window.infinity.memory.update(input),
-    onSuccess: () => {
-      void invalidateMemoryQueries();
+    onMutate: (input) => {
+      setPendingMemoryActionIds((current) => new Set(current).add(input.id));
+
+      const pinned = input.pinned;
+
+      if (pinned !== undefined) {
+        setDraft((current) =>
+          current.editingMemoryId === input.id ? { ...current, pinned } : current,
+        );
+      }
+    },
+    onSettled: async (_data, _error, input) => {
+      await invalidateMemoryQueries();
+      setPendingMemoryActionIds((current) => withoutId(current, input.id));
     },
   });
   const deleteMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:delete'>) => window.infinity.memory.delete(input),
+    onMutate: (input) => {
+      setPendingMemoryActionIds((current) => new Set(current).add(input.id));
+    },
     onSuccess: (_deleted, input) => {
       setDraft((current) => (current.editingMemoryId === input.id ? defaultDraft : current));
-      void invalidateMemoryQueries();
+    },
+    onSettled: async (_data, _error, input) => {
+      await invalidateMemoryQueries();
+      setPendingMemoryActionIds((current) => withoutId(current, input.id));
     },
   });
   const approveMutation = useMutation({
@@ -156,7 +177,7 @@ export function MemoryReviewOverlay({
     },
     onSettled: async (_data, _error, input) => {
       await invalidateMemoryQueries();
-      setPendingCandidateIds((current) => withoutCandidateId(current, input.candidateId));
+      setPendingCandidateIds((current) => withoutId(current, input.candidateId));
     },
   });
   const rejectMutation = useMutation({
@@ -167,7 +188,7 @@ export function MemoryReviewOverlay({
     },
     onSettled: async (_data, _error, input) => {
       await invalidateMemoryQueries();
-      setPendingCandidateIds((current) => withoutCandidateId(current, input.candidateId));
+      setPendingCandidateIds((current) => withoutId(current, input.candidateId));
     },
   });
   const extractMutation = useMutation({
@@ -331,6 +352,7 @@ export function MemoryReviewOverlay({
             onDelete={(item) => deleteMutation.mutate({ id: item.id })}
             onEdit={startEditing}
             onTogglePin={(item) => rowPinMutation.mutate({ id: item.id, pinned: !item.pinned })}
+            pendingMemoryActionIds={pendingMemoryActionIds}
           />
         ) : null}
         {activeTab === 'candidates' ? (
@@ -364,13 +386,15 @@ function MemoryForm({
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }): JSX.Element {
   const { t } = useTranslation();
+  const contentLabel =
+    draft.editingMemoryId === null ? t('memory.form.content') : t('memory.form.editContent');
 
   return (
     <form className={styles.form} onSubmit={onSubmit}>
       <label className={styles.field}>
-        <span>{t('memory.form.content')}</span>
+        <span>{contentLabel}</span>
         <textarea
-          aria-label={t('memory.form.content')}
+          aria-label={contentLabel}
           onChange={(event) => onChange({ content: event.currentTarget.value })}
           value={draft.content}
         />
@@ -443,12 +467,14 @@ function MemoryItemList({
   onDelete,
   onEdit,
   onTogglePin,
+  pendingMemoryActionIds,
 }: {
   readonly isLoading: boolean;
   readonly items: readonly MemoryItem[];
   readonly onDelete: (item: MemoryItem) => void;
   readonly onEdit: (item: MemoryItem) => void;
   readonly onTogglePin: (item: MemoryItem) => void;
+  readonly pendingMemoryActionIds: ReadonlySet<string>;
 }): JSX.Element {
   const { t } = useTranslation();
 
@@ -467,43 +493,55 @@ function MemoryItemList({
 
   return (
     <ol className={styles.list}>
-      {items.map((item) => (
-        <li className={styles.row} key={item.id}>
-          <div className={styles.identity}>
-            <p className={styles.content}>{item.content}</p>
-            <div className={styles.meta}>
-              <span>{describeMemoryScope(item.scopeType)}</span>
-              <span>{describeMemoryType(item.type)}</span>
-              <span>{buildMemorySourceLabel(item)}</span>
-              <span>{t('memory.priority', { value: item.priority })}</span>
+      {items.map((item) => {
+        const isMemoryActionPending = pendingMemoryActionIds.has(item.id);
+
+        return (
+          <li className={styles.row} key={item.id}>
+            <div className={styles.identity}>
+              <p className={styles.content}>{item.content}</p>
+              <div className={styles.meta}>
+                <span>{describeMemoryScope(item.scopeType)}</span>
+                <span>{describeMemoryType(item.type)}</span>
+                <span>{buildMemorySourceLabel(item)}</span>
+                <span>{t('memory.priority', { value: item.priority })}</span>
+              </div>
+              <div className={styles.badges}>
+                {item.pinned ? <Badge tone="info">{t('memory.pinned')}</Badge> : null}
+                {formatConfidence(item.confidence) === null ? null : (
+                  <Badge>
+                    {t('memory.confidence', { value: formatConfidence(item.confidence) })}
+                  </Badge>
+                )}
+              </div>
             </div>
-            <div className={styles.badges}>
-              {item.pinned ? <Badge tone="info">{t('memory.pinned')}</Badge> : null}
-              {formatConfidence(item.confidence) === null ? null : (
-                <Badge>{t('memory.confidence', { value: formatConfidence(item.confidence) })}</Badge>
-              )}
+            <div className={styles.rowActions}>
+              <IconButton label={t('memory.edit')} onClick={() => onEdit(item)}>
+                <Pencil size={16} aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                disabled={isMemoryActionPending}
+                label={item.pinned ? t('memory.unpin') : t('memory.pin')}
+                onClick={() => onTogglePin(item)}
+              >
+                {item.pinned ? (
+                  <PinOff size={16} aria-hidden="true" />
+                ) : (
+                  <Pin size={16} aria-hidden="true" />
+                )}
+              </IconButton>
+              <IconButton
+                disabled={isMemoryActionPending}
+                label={t('memory.delete')}
+                onClick={() => onDelete(item)}
+                tone="danger"
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </IconButton>
             </div>
-          </div>
-          <div className={styles.rowActions}>
-            <IconButton label={t('memory.edit')} onClick={() => onEdit(item)}>
-              <Pencil size={16} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              label={item.pinned ? t('memory.unpin') : t('memory.pin')}
-              onClick={() => onTogglePin(item)}
-            >
-              {item.pinned ? (
-                <PinOff size={16} aria-hidden="true" />
-              ) : (
-                <Pin size={16} aria-hidden="true" />
-              )}
-            </IconButton>
-            <IconButton label={t('memory.delete')} onClick={() => onDelete(item)} tone="danger">
-              <Trash2 size={16} aria-hidden="true" />
-            </IconButton>
-          </div>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -630,14 +668,14 @@ function toPriority(value: string): number {
   return Number.isFinite(priority) ? priority : 0;
 }
 
-function withoutCandidateId(
-  candidateIds: ReadonlySet<string>,
-  candidateId: string,
+function withoutId(
+  ids: ReadonlySet<string>,
+  id: string,
 ): ReadonlySet<string> {
-  const nextCandidateIds = new Set(candidateIds);
-  nextCandidateIds.delete(candidateId);
+  const nextIds = new Set(ids);
+  nextIds.delete(id);
 
-  return nextCandidateIds;
+  return nextIds;
 }
 
 function formatDateTime(value: string): string {
