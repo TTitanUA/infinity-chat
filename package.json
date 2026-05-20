@@ -18,9 +18,11 @@
     "docker:dev:ps": "docker compose -f docker-compose.dev.yml ps",
     "docker:dev:logs": "docker compose -f docker-compose.dev.yml logs -f",
     "docker:prod:config": "docker compose -f docker-compose.prod.yml config",
+    "test:e2e": "playwright test -c playwright.config.ts --pass-with-no-tests",
+    "test:e2e:build": "npm run build && npm run test:e2e",
     "test:watch": "vitest",
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
     "format": "prettier . --write",
     "format:check": "prettier . --check"
   },
@@ -58,6 +60,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.58.2",
     "@testing-library/jest-dom": "6.9.1",
     "@testing-library/react": "16.3.2",
     "@types/node": "25.8.0",
