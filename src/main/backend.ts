@@ -31,8 +31,6 @@ export type CreateMainBackendInput = {
   readonly localServicesConfig?: LocalServicesConfig;
 };
 
-const fileVaultTokenSettingKey = 'localServices.fileVaultToken';
-
 function formatPostgresDatabasePath(config: LocalServicesConfig['postgres']): string {
   return `postgres://${config.host}:${config.port}/${config.database}`;
 }
@@ -47,12 +45,10 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
   try {
     const migrationResult = await runPostgresMigrations(postgresPool, postgresMigrations);
     const repositories = createRepositories(db);
-    const storedFileVaultToken =
-      await repositories.appSettings.get<string>(fileVaultTokenSettingKey);
     const localServicesConfig =
       input.localServicesConfig ??
       buildLocalServicesConfig({
-        fileVaultToken: storedFileVaultToken ?? bootstrapConfig.fileVault.token,
+        fileVaultToken: bootstrapConfig.fileVault.token,
       });
     const services = createBackendServices(db, repositories, paths, {
       databasePath: formatPostgresDatabasePath(localServicesConfig.postgres),

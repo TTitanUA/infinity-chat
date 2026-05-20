@@ -11,8 +11,8 @@ describe('probeLocalServicesHealth', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('checks Qdrant and file-vault without sending secrets', async () => {
-    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+  it('checks Qdrant and file-vault with an authenticated vault probe', async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const value = String(url);
 
       if (value === 'http://127.0.0.1:17002/healthz') {
@@ -21,6 +21,14 @@ describe('probeLocalServicesHealth', () => {
 
       if (value === 'http://127.0.0.1:17003/health') {
         return Response.json({ ok: true });
+      }
+
+      if (value === 'http://127.0.0.1:17003/files/__infinity_health_probe__') {
+        const authorization = new Headers(init?.headers).get('authorization');
+
+        return new Response('not found', {
+          status: authorization === 'Bearer secret-file-vault' ? 404 : 401,
+        });
       }
 
       return new Response('not found', { status: 404 });
@@ -45,8 +53,45 @@ describe('probeLocalServicesHealth', () => {
         'http://127.0.0.1:17003/health',
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       ],
+      [
+        'http://127.0.0.1:17003/files/__infinity_health_probe__',
+        expect.objectContaining({
+          headers: expect.any(Headers),
+          method: 'HEAD',
+          signal: expect.any(AbortSignal),
+        }),
+      ],
     ]);
-    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain('secret');
+  });
+
+  it('reports file-vault error when the authenticated probe is unauthorized', async () => {
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      const value = String(url);
+
+      if (value === 'http://127.0.0.1:17002/healthz') {
+        return new Response('healthz check passed', { status: 200 });
+      }
+
+      if (value === 'http://127.0.0.1:17003/health') {
+        return Response.json({ ok: true });
+      }
+
+      if (value === 'http://127.0.0.1:17003/files/__infinity_health_probe__') {
+        return new Response('Unauthorized', { status: 401 });
+      }
+
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    await expect(
+      probeLocalServicesHealth({
+        qdrant: { url: 'http://127.0.0.1:17002' },
+        fileVault: { url: 'http://127.0.0.1:17003', token: 'wrong-token' },
+      }),
+    ).resolves.toEqual({
+      qdrant: { status: 'ok' },
+      fileVault: { status: 'error' },
+    });
   });
 
   it('reports errors when service endpoints fail', async () => {
