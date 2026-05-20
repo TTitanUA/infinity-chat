@@ -31,6 +31,7 @@ const electronMock = vi.hoisted(() => {
     getPath: vi.fn(() => 'F:\\mock-user-data'),
     getName: vi.fn(() => 'Infinity Chat'),
     getVersion: vi.fn(() => '0.1.0'),
+    setPath: vi.fn(),
     on: vi.fn((eventName: string, handler: (...args: unknown[]) => unknown) => {
       appHandlers.set(eventName, handler);
       return app;
@@ -129,6 +130,8 @@ async function flushMicrotasks(): Promise<void> {
 
 describe('main process renderer loading', () => {
   const originalRendererUrl = process.env.ELECTRON_RENDERER_URL;
+  const originalE2e = process.env.INFINITY_E2E;
+  const originalUserDataPath = process.env.INFINITY_USER_DATA_PATH;
 
   beforeEach(() => {
     vi.resetModules();
@@ -139,6 +142,8 @@ describe('main process renderer loading', () => {
 
   afterEach(() => {
     process.env.ELECTRON_RENDERER_URL = originalRendererUrl;
+    process.env.INFINITY_E2E = originalE2e;
+    process.env.INFINITY_USER_DATA_PATH = originalUserDataPath;
   });
 
   it('loads the nested renderer HTML entry in development', async () => {
@@ -200,6 +205,23 @@ describe('main process renderer loading', () => {
           showOpenFileDialog: expect.any(Function),
         },
       }),
+    );
+  });
+
+  it('uses an e2e userData path override before backend initialization', async () => {
+    process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
+    process.env.INFINITY_E2E = '1';
+    process.env.INFINITY_USER_DATA_PATH = 'F:\\tmp\\infinity-e2e-user-data';
+
+    await import('../../src/main/index');
+    await waitForMainStartup();
+
+    expect(electronMock.app.setPath).toHaveBeenCalledWith(
+      'userData',
+      'F:\\tmp\\infinity-e2e-user-data',
+    );
+    expect(backendMock.createMainBackend.mock.invocationCallOrder[0]).toBeGreaterThan(
+      electronMock.app.setPath.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
   });
 

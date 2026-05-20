@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createMainBackend } from '@main/backend';
+import { configureE2eUserDataPath, getE2eOpenDialogSelection } from '@main/e2e-runtime';
 import { registerIpcHandlers } from '@main/ipc/register-ipc-handlers';
 import type { MainBackend } from '@main/backend';
 import type { AppInfo, WindowState } from '@shared/lib/electron-api';
@@ -138,12 +139,20 @@ ipcMain.handle('window:get-state', (event): WindowState => {
   return getWindowState(windowFromEvent(event));
 });
 
+configureE2eUserDataPath(app);
+
 app.whenReady().then(async () => {
   mainBackend = await createMainBackend({ userDataPath: app.getPath('userData') });
   disposeDomainIpcHandlers = registerIpcHandlers(ipcMain, mainBackend.services, {
     nativeFiles: {
-      showOpenFileDialog: (event) =>
-        dialog.showOpenDialog(windowFromEvent(event as Electron.IpcMainInvokeEvent), {
+      showOpenFileDialog: (event) => {
+        const e2eSelection = getE2eOpenDialogSelection();
+
+        if (e2eSelection !== null) {
+          return Promise.resolve(e2eSelection);
+        }
+
+        return dialog.showOpenDialog(windowFromEvent(event as Electron.IpcMainInvokeEvent), {
           title: 'Выберите файл',
           properties: ['openFile', 'multiSelections'],
           filters: [
@@ -154,7 +163,8 @@ app.whenReady().then(async () => {
             { name: 'Текст для RAG', extensions: ['txt', 'md'] },
             { name: 'Изображения', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] },
           ],
-        }),
+        });
+      },
     },
   });
   createMainWindow();
