@@ -629,6 +629,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 12: Playwright smoke/e2e и UX-polish
 
+**Детальный implementation plan:** `00plans/v1-stage-12-playwright-smoke-e2e-ux-polish-plan.md`.
+
 **Цель:** проверить основные сценарии как пользовательские flows.
 
 **Основные работы:**
