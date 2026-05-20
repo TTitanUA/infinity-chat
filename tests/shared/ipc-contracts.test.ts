@@ -579,6 +579,73 @@ describe('shared IPC contracts', () => {
     expect(output.files[0]).not.toHaveProperty('storageKey');
   });
 
+  it('knows the typed memory v1 channels', () => {
+    expect(isIpcChannel('memory:listProjectMemory')).toBe(true);
+    expect(isIpcChannel('memory:update')).toBe(true);
+    expect(isIpcChannel('memory:delete')).toBe(true);
+    expect(isIpcChannel('memory:listCandidates')).toBe(true);
+    expect(isIpcChannel('memory:approveCandidate')).toBe(true);
+    expect(isIpcChannel('memory:rejectCandidate')).toBe(true);
+    expect(isIpcChannel('memory:extractCandidates')).toBe(true);
+    expect(isIpcChannel('memory:listEvents')).toBe(true);
+  });
+
+  it('validates memory candidate and event DTOs', () => {
+    const timestamp = '2026-05-20T10:00:00.000Z';
+
+    expect(
+      ipcContracts['memory:listCandidates'].output.parse([
+        {
+          id: 'candidate-1',
+          scopeType: 'session',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          type: 'fact',
+          content: 'User prefers concise answers.',
+          confidence: 0.82,
+          sourceType: 'message',
+          sourceMessageId: 'message-1',
+          sourceFileId: null,
+          status: 'pending',
+          metadata: { reason: 'explicit preference' },
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      ]),
+    ).toEqual([
+      expect.objectContaining({
+        id: 'candidate-1',
+        sourceType: 'message',
+        status: 'pending',
+      }),
+    ]);
+
+    expect(
+      ipcContracts['memory:listEvents'].output.parse([
+        {
+          id: 'event-1',
+          memoryItemId: 'memory-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          eventType: 'memory.created',
+          payload: { source: 'candidate-1' },
+          createdAt: timestamp,
+        },
+      ]),
+    ).toEqual([
+      expect.objectContaining({
+        eventType: 'memory.created',
+        payload: { source: 'candidate-1' },
+      }),
+    ]);
+  });
+
+  it('rejects empty memory updates', () => {
+    const result = ipcContracts['memory:update'].input.safeParse({ id: 'memory-1' });
+
+    expect(result.success).toBe(false);
+  });
+
   it('rejects invalid job progress before it reaches services', () => {
     const result = ipcContracts['jobs:update'].input.safeParse({
       id: 'job-1',

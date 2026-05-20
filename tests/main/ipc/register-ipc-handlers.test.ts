@@ -38,10 +38,55 @@ type SendRuntimeMessageMock = ReturnType<
     ) => Promise<IpcResponse<'chatRuntime:sendMessage'>>
   >
 >;
-type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'projects' | 'providers'> & {
+type MemoryMock = BackendServices['memory'] & {
+  listProjectMemory: ReturnType<
+    typeof vi.fn<
+      (
+        input: IpcRequest<'memory:listProjectMemory'>,
+      ) => Promise<IpcResponse<'memory:listProjectMemory'>>
+    >
+  >;
+  update: ReturnType<
+    typeof vi.fn<(input: IpcRequest<'memory:update'>) => Promise<IpcResponse<'memory:update'>>>
+  >;
+  delete: ReturnType<
+    typeof vi.fn<(input: IpcRequest<'memory:delete'>) => Promise<IpcResponse<'memory:delete'>>>
+  >;
+  listCandidates: ReturnType<
+    typeof vi.fn<
+      (input: IpcRequest<'memory:listCandidates'>) => Promise<IpcResponse<'memory:listCandidates'>>
+    >
+  >;
+  approveCandidate: ReturnType<
+    typeof vi.fn<
+      (
+        input: IpcRequest<'memory:approveCandidate'>,
+      ) => Promise<IpcResponse<'memory:approveCandidate'>>
+    >
+  >;
+  rejectCandidate: ReturnType<
+    typeof vi.fn<
+      (input: IpcRequest<'memory:rejectCandidate'>) => Promise<IpcResponse<'memory:rejectCandidate'>>
+    >
+  >;
+  extractCandidates: ReturnType<
+    typeof vi.fn<
+      (
+        input: IpcRequest<'memory:extractCandidates'>,
+      ) => Promise<IpcResponse<'memory:extractCandidates'>>
+    >
+  >;
+  listEvents: ReturnType<
+    typeof vi.fn<
+      (input: IpcRequest<'memory:listEvents'>) => Promise<IpcResponse<'memory:listEvents'>>
+    >
+  >;
+};
+type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' | 'providers'> & {
   chatRuntime: {
     sendMessage: SendRuntimeMessageMock;
   };
+  memory: MemoryMock;
   projects: BackendServices['projects'] & {
     createChat: CreateChatMock;
   };
@@ -104,6 +149,26 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:listActive', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:createManual', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'memory:listProjectMemory',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:update', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:delete', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:listCandidates', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'memory:approveCandidate',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'memory:rejectCandidate',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'memory:extractCandidates',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:listEvents', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('jobs:create', expect.any(Function));
 
     dispose();
@@ -125,6 +190,14 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('files:selectAndRegister');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:listActive');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:createManual');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:listProjectMemory');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:update');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:delete');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:listCandidates');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:approveCandidate');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:rejectCandidate');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:extractCandidates');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:listEvents');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('jobs:create');
   });
 
@@ -369,6 +442,38 @@ describe('registerIpcHandlers', () => {
         content: 'Remember this.',
       },
     );
+    await mock.handlers.get('memory:listProjectMemory')?.(
+      {},
+      { projectId: 'project-1', sessionId: 'session-1', includeArchived: true },
+    );
+    await mock.handlers.get('memory:update')?.(
+      {},
+      { id: 'memory-1', content: 'Updated memory.', pinned: true },
+    );
+    await mock.handlers.get('memory:delete')?.({}, { id: 'memory-1' });
+    await mock.handlers.get('memory:listCandidates')?.(
+      {},
+      { projectId: 'project-1', sessionId: 'session-1', status: 'pending' },
+    );
+    await mock.handlers.get('memory:approveCandidate')?.(
+      {},
+      {
+        candidateId: 'candidate-1',
+        content: 'Approved memory.',
+        type: 'fact',
+        priority: 3,
+        pinned: true,
+      },
+    );
+    await mock.handlers.get('memory:rejectCandidate')?.(
+      {},
+      { candidateId: 'candidate-2', reason: 'Not useful.' },
+    );
+    await mock.handlers.get('memory:extractCandidates')?.(
+      {},
+      { projectId: 'project-1', sessionId: 'session-1', limit: 10 },
+    );
+    await mock.handlers.get('memory:listEvents')?.({}, { projectId: 'project-1', limit: 20 });
 
     expect(services.files.listProjectFiles).toHaveBeenCalledWith({ projectId: 'project-1' });
     expect(services.memory.listActive).toHaveBeenCalledWith({
@@ -382,6 +487,42 @@ describe('registerIpcHandlers', () => {
       content: 'Remember this.',
       priority: 0,
       pinned: false,
+    });
+    expect(services.memory.listProjectMemory).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      includeArchived: true,
+    });
+    expect(services.memory.update).toHaveBeenCalledWith({
+      id: 'memory-1',
+      content: 'Updated memory.',
+      pinned: true,
+    });
+    expect(services.memory.delete).toHaveBeenCalledWith({ id: 'memory-1' });
+    expect(services.memory.listCandidates).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      status: 'pending',
+    });
+    expect(services.memory.approveCandidate).toHaveBeenCalledWith({
+      candidateId: 'candidate-1',
+      content: 'Approved memory.',
+      type: 'fact',
+      priority: 3,
+      pinned: true,
+    });
+    expect(services.memory.rejectCandidate).toHaveBeenCalledWith({
+      candidateId: 'candidate-2',
+      reason: 'Not useful.',
+    });
+    expect(services.memory.extractCandidates).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      limit: 10,
+    });
+    expect(services.memory.listEvents).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      limit: 20,
     });
   });
 
@@ -591,6 +732,96 @@ function createServicesMock(): ServicesMock {
     memory: {
       createManual: vi.fn(),
       listActive: vi.fn(),
+      listProjectMemory: vi.fn().mockResolvedValue([]),
+      update: vi.fn().mockResolvedValue({
+        id: 'memory-1',
+        scopeType: 'project',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        type: 'note',
+        status: 'active',
+        priority: 0,
+        content: 'Updated memory.',
+        sourceType: 'manual',
+        sourceMessageId: null,
+        sourceFileId: null,
+        pinned: true,
+        confidence: null,
+        metadata: {},
+        createdAt: '2026-05-20T10:00:00.000Z',
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      }),
+      delete: vi.fn().mockResolvedValue({
+        id: 'memory-1',
+        scopeType: 'project',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        type: 'note',
+        status: 'deleted',
+        priority: 0,
+        content: 'Updated memory.',
+        sourceType: 'manual',
+        sourceMessageId: null,
+        sourceFileId: null,
+        pinned: true,
+        confidence: null,
+        metadata: {},
+        createdAt: '2026-05-20T10:00:00.000Z',
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      }),
+      listCandidates: vi.fn().mockResolvedValue([]),
+      approveCandidate: vi.fn().mockResolvedValue({
+        id: 'memory-2',
+        scopeType: 'project',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        type: 'fact',
+        status: 'active',
+        priority: 3,
+        content: 'Approved memory.',
+        sourceType: 'message',
+        sourceMessageId: 'message-1',
+        sourceFileId: null,
+        pinned: true,
+        confidence: 0.8,
+        metadata: {},
+        createdAt: '2026-05-20T10:00:00.000Z',
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      }),
+      rejectCandidate: vi.fn().mockResolvedValue({
+        id: 'candidate-2',
+        scopeType: 'session',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        type: 'note',
+        content: 'Not useful.',
+        confidence: 0.5,
+        sourceType: 'message',
+        sourceMessageId: 'message-1',
+        sourceFileId: null,
+        status: 'rejected',
+        metadata: {},
+        createdAt: '2026-05-20T10:00:00.000Z',
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      }),
+      extractCandidates: vi.fn().mockResolvedValue({
+        id: 'job-1',
+        type: 'memory.extractCandidates',
+        status: 'queued',
+        scopeType: 'session',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        fileId: null,
+        progress: 0,
+        userStatus: 'Queued',
+        details: {},
+        error: null,
+        createdAt: '2026-05-20T10:00:00.000Z',
+        updatedAt: '2026-05-20T10:00:00.000Z',
+        startedAt: null,
+        finishedAt: null,
+      }),
+      listEvents: vi.fn().mockResolvedValue([]),
     },
     messages: {
       append: vi.fn(),

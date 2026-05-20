@@ -3,6 +3,8 @@ import { redactOpenAiCompatibleSettings } from '@main/providers/openai-compatibl
 import type {
   BackgroundJobRow,
   FileRow,
+  MemoryCandidateRow,
+  MemoryEventRow,
   MemoryItemRow,
   MessageRow,
   ProjectRow,
@@ -152,6 +154,39 @@ export function mapMemoryItem(row: MemoryItemRow): IpcResponse<'memory:listActiv
     metadata: decodeJsonValue(row.metadata_json),
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
+  };
+}
+
+export function mapMemoryCandidate(
+  row: MemoryCandidateRow,
+): IpcResponse<'memory:listCandidates'>[number] {
+  return {
+    id: row.id,
+    scopeType: row.scope_type,
+    projectId: row.project_id,
+    sessionId: row.session_id,
+    type: row.type,
+    content: row.content,
+    confidence: row.confidence,
+    sourceType: row.source_type,
+    sourceMessageId: row.source_message_id,
+    sourceFileId: row.source_file_id,
+    status: row.status,
+    metadata: decodeJsonValue(row.metadata_json),
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
+  };
+}
+
+export function mapMemoryEvent(row: MemoryEventRow): IpcResponse<'memory:listEvents'>[number] {
+  return {
+    id: row.id,
+    memoryItemId: row.memory_item_id,
+    projectId: row.project_id,
+    sessionId: row.session_id,
+    eventType: row.event_type,
+    payload: decodeJsonValue(row.payload_json),
+    createdAt: mapTimestamp(row.created_at),
   };
 }
 

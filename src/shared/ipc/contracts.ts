@@ -50,6 +50,15 @@ export const memoryTypeSchema = z.enum([
   'project-state',
   'session-state',
 ]);
+export const memoryItemStatusSchema = z.enum(['active', 'archived', 'deleted']);
+export const memoryCandidateStatusSchema = z.enum([
+  'pending',
+  'approved',
+  'rejected',
+  'edited',
+]);
+export const memorySourceTypeSchema = z.enum(['manual', 'message', 'file', 'summary']);
+export const memoryCandidateSourceTypeSchema = z.enum(['message', 'file', 'summary']);
 
 export const setupProviderModeSchema = z.enum(['skip', 'openai-compatible']);
 export const providerLocationSchema = z.enum(['local', 'external']);
@@ -615,10 +624,10 @@ export const memoryItemDtoSchema = z
     projectId: entityIdSchema.nullable(),
     sessionId: entityIdSchema.nullable(),
     type: memoryTypeSchema,
-    status: z.enum(['active', 'archived', 'deleted']),
+    status: memoryItemStatusSchema,
     priority: z.number().int(),
     content: nonEmptyTextSchema,
-    sourceType: z.enum(['manual', 'message', 'file', 'summary']),
+    sourceType: memorySourceTypeSchema,
     sourceMessageId: entityIdSchema.nullable(),
     sourceFileId: entityIdSchema.nullable(),
     pinned: z.boolean(),
@@ -626,6 +635,37 @@ export const memoryItemDtoSchema = z
     metadata: jsonValueSchema,
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const memoryCandidateDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    scopeType: memoryScopeSchema,
+    projectId: entityIdSchema.nullable(),
+    sessionId: entityIdSchema.nullable(),
+    type: memoryTypeSchema,
+    content: nonEmptyTextSchema,
+    confidence: z.number().min(0).max(1).nullable(),
+    sourceType: memoryCandidateSourceTypeSchema,
+    sourceMessageId: entityIdSchema.nullable(),
+    sourceFileId: entityIdSchema.nullable(),
+    status: memoryCandidateStatusSchema,
+    metadata: jsonValueSchema,
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const memoryEventDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    memoryItemId: entityIdSchema.nullable(),
+    projectId: entityIdSchema.nullable(),
+    sessionId: entityIdSchema.nullable(),
+    eventType: nonEmptyTextSchema,
+    payload: jsonValueSchema,
+    createdAt: isoTimestampSchema,
   })
   .strict();
 
@@ -652,6 +692,102 @@ export const createManualMemoryInputSchema = z
     metadata: jsonValueSchema.optional(),
   })
   .strict();
+
+export const listProjectMemoryInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema.nullable().optional(),
+    includeArchived: z.boolean().default(false),
+  })
+  .strict();
+
+export const updateMemoryInputSchema = z
+  .object({
+    id: entityIdSchema,
+    type: memoryTypeSchema.optional(),
+    content: nonEmptyTextSchema.optional(),
+    priority: z.number().int().optional(),
+    pinned: z.boolean().optional(),
+    status: memoryItemStatusSchema.optional(),
+    metadata: jsonValueSchema.optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    const hasUpdate =
+      input.type !== undefined ||
+      input.content !== undefined ||
+      input.priority !== undefined ||
+      input.pinned !== undefined ||
+      input.status !== undefined ||
+      input.metadata !== undefined;
+
+    if (!hasUpdate) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Memory update requires at least one field.',
+        path: ['id'],
+      });
+    }
+  });
+
+export const deleteMemoryInputSchema = z
+  .object({
+    id: entityIdSchema,
+  })
+  .strict();
+
+export const listMemoryCandidatesInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema.nullable().optional(),
+    status: memoryCandidateStatusSchema.default('pending'),
+  })
+  .strict();
+
+export const approveMemoryCandidateInputSchema = z
+  .object({
+    candidateId: entityIdSchema,
+    content: nonEmptyTextSchema.optional(),
+    type: memoryTypeSchema.optional(),
+    priority: z.number().int().default(0),
+    pinned: z.boolean().default(false),
+  })
+  .strict();
+
+export const rejectMemoryCandidateInputSchema = z
+  .object({
+    candidateId: entityIdSchema,
+    reason: z.string().max(500).optional(),
+  })
+  .strict();
+
+export const extractMemoryCandidatesInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    limit: z.number().int().min(1).max(80).default(30),
+  })
+  .strict();
+
+export const listMemoryEventsInputSchema = z
+  .object({
+    projectId: entityIdSchema.optional(),
+    sessionId: entityIdSchema.optional(),
+    memoryItemId: entityIdSchema.optional(),
+    limit: z.number().int().min(1).max(100).default(50),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.projectId || input.sessionId || input.memoryItemId) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Memory events require projectId, sessionId, or memoryItemId.',
+      path: ['projectId'],
+    });
+  });
 
 export const backgroundJobDtoSchema = z
   .object({
@@ -814,6 +950,38 @@ export const ipcContracts = {
   'memory:createManual': {
     input: createManualMemoryInputSchema,
     output: memoryItemDtoSchema,
+  },
+  'memory:listProjectMemory': {
+    input: listProjectMemoryInputSchema,
+    output: z.array(memoryItemDtoSchema),
+  },
+  'memory:update': {
+    input: updateMemoryInputSchema,
+    output: memoryItemDtoSchema,
+  },
+  'memory:delete': {
+    input: deleteMemoryInputSchema,
+    output: memoryItemDtoSchema,
+  },
+  'memory:listCandidates': {
+    input: listMemoryCandidatesInputSchema,
+    output: z.array(memoryCandidateDtoSchema),
+  },
+  'memory:approveCandidate': {
+    input: approveMemoryCandidateInputSchema,
+    output: memoryItemDtoSchema,
+  },
+  'memory:rejectCandidate': {
+    input: rejectMemoryCandidateInputSchema,
+    output: memoryCandidateDtoSchema,
+  },
+  'memory:extractCandidates': {
+    input: extractMemoryCandidatesInputSchema,
+    output: backgroundJobDtoSchema,
+  },
+  'memory:listEvents': {
+    input: listMemoryEventsInputSchema,
+    output: z.array(memoryEventDtoSchema),
   },
   'jobs:create': {
     input: createJobInputSchema,

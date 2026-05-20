@@ -69,6 +69,42 @@ describe('preload domain API bridge', () => {
       type: 'note',
       content: 'Remember this.',
     });
+    await bridge.memory.listProjectMemory({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      includeArchived: true,
+    });
+    await bridge.memory.update({
+      id: 'memory-1',
+      content: 'Updated memory.',
+      pinned: true,
+    });
+    await bridge.memory.delete({ id: 'memory-1' });
+    await bridge.memory.listCandidates({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      status: 'pending',
+    });
+    await bridge.memory.approveCandidate({
+      candidateId: 'candidate-1',
+      content: 'Approved memory.',
+      type: 'fact',
+      priority: 3,
+      pinned: true,
+    });
+    await bridge.memory.rejectCandidate({
+      candidateId: 'candidate-2',
+      reason: 'Not useful.',
+    });
+    await bridge.memory.extractCandidates({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      limit: 10,
+    });
+    await bridge.memory.listEvents({
+      projectId: 'project-1',
+      limit: 20,
+    });
     await bridge.health.get();
     await bridge.journal.list({ levels: ['error'] });
     await bridge.journal.clear({});
@@ -114,12 +150,48 @@ describe('preload domain API bridge', () => {
       type: 'note',
       content: 'Remember this.',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(12, 'health:get', undefined);
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(13, 'journal:list', {
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:listProjectMemory', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      includeArchived: true,
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:update', {
+      id: 'memory-1',
+      content: 'Updated memory.',
+      pinned: true,
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:delete', { id: 'memory-1' });
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:listCandidates', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      status: 'pending',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:approveCandidate', {
+      candidateId: 'candidate-1',
+      content: 'Approved memory.',
+      type: 'fact',
+      priority: 3,
+      pinned: true,
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:rejectCandidate', {
+      candidateId: 'candidate-2',
+      reason: 'Not useful.',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:extractCandidates', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      limit: 10,
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('memory:listEvents', {
+      projectId: 'project-1',
+      limit: 20,
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(20, 'health:get', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(21, 'journal:list', {
       levels: ['error'],
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(14, 'journal:clear', {});
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(15, 'jobs:listActive', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(22, 'journal:clear', {});
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(23, 'jobs:listActive', undefined);
   });
 
   it('maps Stage 6 provider and chat runtime methods to fixed IPC channels', async () => {

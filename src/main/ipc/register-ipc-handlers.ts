@@ -51,6 +51,33 @@ type FileRegistrationService = BackendServices['files'] & {
   }) => Promise<IpcResponse<'files:selectAndRegister'>>;
 };
 
+type MemoryIpcService = BackendServices['memory'] & {
+  readonly listProjectMemory: (
+    input: IpcRequest<'memory:listProjectMemory'>,
+  ) => Promise<IpcResponse<'memory:listProjectMemory'>>;
+  readonly update: (
+    input: IpcRequest<'memory:update'>,
+  ) => Promise<IpcResponse<'memory:update'>>;
+  readonly delete: (
+    input: IpcRequest<'memory:delete'>,
+  ) => Promise<IpcResponse<'memory:delete'>>;
+  readonly listCandidates: (
+    input: IpcRequest<'memory:listCandidates'>,
+  ) => Promise<IpcResponse<'memory:listCandidates'>>;
+  readonly approveCandidate: (
+    input: IpcRequest<'memory:approveCandidate'>,
+  ) => Promise<IpcResponse<'memory:approveCandidate'>>;
+  readonly rejectCandidate: (
+    input: IpcRequest<'memory:rejectCandidate'>,
+  ) => Promise<IpcResponse<'memory:rejectCandidate'>>;
+  readonly extractCandidates: (
+    input: IpcRequest<'memory:extractCandidates'>,
+  ) => Promise<IpcResponse<'memory:extractCandidates'>>;
+  readonly listEvents: (
+    input: IpcRequest<'memory:listEvents'>,
+  ) => Promise<IpcResponse<'memory:listEvents'>>;
+};
+
 function ok<T>(data: T): IpcEnvelope<T> {
   return { ok: true, data };
 }
@@ -61,6 +88,10 @@ function getFileRegistrationService(services: BackendServices): FileRegistration
   }
 
   throw new Error('File registration service is unavailable.');
+}
+
+function getMemoryIpcService(services: BackendServices): MemoryIpcService {
+  return services.memory as MemoryIpcService;
 }
 
 function createHandlers(
@@ -211,6 +242,54 @@ function createHandlers(
       ok(
         await services.memory.createManual(
           ipcContracts['memory:createManual'].input.parse(payload),
+        ),
+      ),
+    'memory:listProjectMemory': async (payload) =>
+      ok(
+        await getMemoryIpcService(services).listProjectMemory(
+          ipcContracts['memory:listProjectMemory'].input.parse(payload),
+        ),
+      ),
+    'memory:update': async (payload) =>
+      ok(
+        await getMemoryIpcService(services).update(
+          ipcContracts['memory:update'].input.parse(payload),
+        ),
+      ),
+    'memory:delete': async (payload) =>
+      ok(
+        await getMemoryIpcService(services).delete(
+          ipcContracts['memory:delete'].input.parse(payload),
+        ),
+      ),
+    'memory:listCandidates': async (payload) =>
+      ok(
+        await getMemoryIpcService(services).listCandidates(
+          ipcContracts['memory:listCandidates'].input.parse(payload),
+        ),
+      ),
+    'memory:approveCandidate': async (payload) =>
+      ok(
+        await getMemoryIpcService(services).approveCandidate(
+          ipcContracts['memory:approveCandidate'].input.parse(payload),
+        ),
+      ),
+    'memory:rejectCandidate': async (payload) =>
+      ok(
+        await getMemoryIpcService(services).rejectCandidate(
+          ipcContracts['memory:rejectCandidate'].input.parse(payload),
+        ),
+      ),
+    'memory:extractCandidates': async (payload) =>
+      ok(
+        await getMemoryIpcService(services).extractCandidates(
+          ipcContracts['memory:extractCandidates'].input.parse(payload),
+        ),
+      ),
+    'memory:listEvents': async (payload) =>
+      ok(
+        await getMemoryIpcService(services).listEvents(
+          ipcContracts['memory:listEvents'].input.parse(payload),
         ),
       ),
     'jobs:create': async (payload) =>

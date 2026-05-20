@@ -118,6 +118,30 @@ export type MemoryBridge = {
   readonly createManual: (
     input: IpcRequest<'memory:createManual'>,
   ) => Promise<IpcResponse<'memory:createManual'>>;
+  readonly listProjectMemory: (
+    input: IpcRequest<'memory:listProjectMemory'>,
+  ) => Promise<IpcResponse<'memory:listProjectMemory'>>;
+  readonly update: (
+    input: IpcRequest<'memory:update'>,
+  ) => Promise<IpcResponse<'memory:update'>>;
+  readonly delete: (
+    input: IpcRequest<'memory:delete'>,
+  ) => Promise<IpcResponse<'memory:delete'>>;
+  readonly listCandidates: (
+    input: IpcRequest<'memory:listCandidates'>,
+  ) => Promise<IpcResponse<'memory:listCandidates'>>;
+  readonly approveCandidate: (
+    input: IpcRequest<'memory:approveCandidate'>,
+  ) => Promise<IpcResponse<'memory:approveCandidate'>>;
+  readonly rejectCandidate: (
+    input: IpcRequest<'memory:rejectCandidate'>,
+  ) => Promise<IpcResponse<'memory:rejectCandidate'>>;
+  readonly extractCandidates: (
+    input: IpcRequest<'memory:extractCandidates'>,
+  ) => Promise<IpcResponse<'memory:extractCandidates'>>;
+  readonly listEvents: (
+    input: IpcRequest<'memory:listEvents'>,
+  ) => Promise<IpcResponse<'memory:listEvents'>>;
 };
 
 export type JobsBridge = {
