@@ -589,6 +589,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 11: Settings, command palette и overlays
 
+**Детальный implementation plan:** `00plans/v1-stage-11-settings-command-palette-overlays-plan.md`.
+
 **Цель:** собрать управление приложением без нарушения empty-canvas подхода.
 
 **Основные работы:**
