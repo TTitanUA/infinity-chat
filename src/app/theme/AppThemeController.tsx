@@ -2,8 +2,7 @@ import type { JSX } from 'react';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { applyTheme, DEFAULT_THEME_ID, isThemeId } from '@shared/theme/theme';
-
-export const appThemeQueryKey = ['app', 'theme'] as const;
+import { appThemeQueryKey } from './app-theme-query';
 
 export function AppThemeController(): JSX.Element | null {
   const themeQuery = useQuery({

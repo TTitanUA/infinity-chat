@@ -1,1 +1,2 @@
-export { AppThemeController, appThemeQueryKey } from './AppThemeController';
+export { appThemeQueryKey } from './app-theme-query';
+export { AppThemeController } from './AppThemeController';

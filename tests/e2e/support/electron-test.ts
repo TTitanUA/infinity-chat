@@ -15,6 +15,7 @@ type ElectronFixtures = {
 };
 
 export const test = base.extend<ElectronFixtures>({
+  // eslint-disable-next-line no-empty-pattern -- Playwright requires object destructuring for fixture dependencies.
   e2eDb: async ({}, use) => {
     const db = await createE2ePostgresSchema();
 
@@ -26,6 +27,7 @@ export const test = base.extend<ElectronFixtures>({
     }
   },
 
+  // eslint-disable-next-line no-empty-pattern -- Playwright requires object destructuring for fixture dependencies.
   fixtureFilePath: async ({}, use) => {
     const fixtureDir = join(tmpdir(), `infinity-e2e-file-${randomUUID()}`);
     const fixturePath = join(fixtureDir, 'smoke-notes.md');
