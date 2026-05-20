@@ -120,4 +120,26 @@ describe('SettingsSurface', () => {
     expect(useUiStore.getState().settingsMode).toBe('expert');
     expect(screen.getByText('Журнал диагностики')).toBeInTheDocument();
   });
+
+  it('persists and applies a selected interface theme from advanced settings', async () => {
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Интерфейс' }));
+
+    const themeSelect = await screen.findByRole('combobox', { name: 'Тема интерфейса' });
+    fireEvent.change(themeSelect, { target: { value: 'infinity-contrast' } });
+
+    await waitFor(() => {
+      expect(window.infinity.appSettings.set).toHaveBeenCalledWith({
+        key: 'theme',
+        value: 'infinity-contrast',
+      });
+      expect(document.documentElement.dataset.theme).toBe('infinity-contrast');
+    });
+  });
 });

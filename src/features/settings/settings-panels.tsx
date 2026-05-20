@@ -14,8 +14,10 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { appThemeQueryKey } from '@app/theme';
 import type { SettingsMode, UiOverlay } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
+import { applyTheme, isThemeId, themeIds, themeLabels, type ThemeId } from '@shared/theme/theme';
 import { Button, StatusChip } from '@shared/ui';
 import { isVisibleInSettingsMode } from './settings-visibility';
 import styles from './SettingsScreen.module.css';
@@ -278,13 +280,16 @@ function InterfacePanel({ currentMode }: { readonly currentMode: SettingsMode })
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const themeQuery = useQuery({
-    queryKey: ['settings', 'theme'],
+    queryKey: appThemeQueryKey,
     queryFn: () => window.infinity.appSettings.get({ key: 'theme' }),
   });
+  const selectedTheme = isThemeId(themeQuery.data?.value) ? themeQuery.data.value : 'infinity-dark';
   const setThemeMutation = useMutation({
-    mutationFn: () => window.infinity.appSettings.set({ key: 'theme', value: 'infinity-dark' }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['settings', 'theme'] });
+    mutationFn: (themeId: ThemeId) => window.infinity.appSettings.set({ key: 'theme', value: themeId }),
+    onSuccess: async (setting) => {
+      const themeId = isThemeId(setting.value) ? setting.value : 'infinity-dark';
+      applyTheme(themeId);
+      await queryClient.invalidateQueries({ queryKey: appThemeQueryKey });
     },
   });
 
@@ -296,15 +301,26 @@ function InterfacePanel({ currentMode }: { readonly currentMode: SettingsMode })
         value={<Globe2 size={18} aria-hidden="true" />}
       />
       <SettingsRow
-        detail={String(themeQuery.data?.value ?? t('routes.settings.themeValue'))}
+        detail={themeLabels[selectedTheme]}
         title={t('routes.settings.theme')}
         value={
-          <Button
+          <select
+            aria-label={t('routes.settings.themeSelect')}
+            className={styles.select}
             disabled={!isVisibleInSettingsMode('advanced', currentMode) || setThemeMutation.isPending}
-            onClick={() => setThemeMutation.mutate()}
+            onChange={(event) => {
+              if (isThemeId(event.target.value)) {
+                setThemeMutation.mutate(event.target.value);
+              }
+            }}
+            value={selectedTheme}
           >
-            {t('common.done')}
-          </Button>
+            {themeIds.map((themeId) => (
+              <option key={themeId} value={themeId}>
+                {themeLabels[themeId]}
+              </option>
+            ))}
+          </select>
         }
       />
     </div>

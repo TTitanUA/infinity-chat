@@ -123,6 +123,17 @@
   margin-right: 8px;
 }
 
+.select {
+  min-width: 180px;
+  max-width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  padding: 8px 10px;
+  font: inherit;
+}
+
 .quietState {
   display: flex;
   min-height: 180px;

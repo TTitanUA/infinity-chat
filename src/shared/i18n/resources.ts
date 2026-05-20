@@ -261,6 +261,7 @@ export const resources = {
           languageValue: 'Русский',
           theme: 'Тема',
           themeValue: 'Infinity Dark',
+          themeSelect: 'Тема интерфейса',
           mode: 'Режим настроек',
           startupHealth: 'Проверка состояния при запуске',
           startupHealthDescription: 'Проверять провайдеры и индексацию при старте',
