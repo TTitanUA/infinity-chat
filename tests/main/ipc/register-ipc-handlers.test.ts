@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it, vi } from 'vitest';
+import { FileVaultError } from '@main/files/file-vault-client';
 import { registerIpcHandlers } from '@main/ipc/register-ipc-handlers';
 import type { BackendServices } from '@main/services';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
@@ -406,6 +407,35 @@ describe('registerIpcHandlers', () => {
     expect(envelope).toEqual({
       ok: true,
       data: expect.objectContaining({ cancelled: false }),
+    });
+  });
+
+  it('maps file-vault failures to a user-facing unavailable error', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    const nativeFiles = {
+      showOpenFileDialog: vi.fn(async () => ({
+        canceled: false,
+        filePaths: ['F:\\notes.md'],
+      })),
+    };
+    services.files.registerLocalFiles.mockRejectedValueOnce(
+      new FileVaultError('file-vault request failed: network', 0),
+    );
+
+    registerIpcHandlers(mock.ipcMain, services, { nativeFiles });
+
+    const envelope = await mock.handlers.get('files:selectAndRegister')?.(
+      { sender: { id: 1 } },
+      { projectId: 'project-1', sessionId: 'session-1' },
+    );
+
+    expect(envelope).toEqual({
+      ok: false,
+      error: {
+        code: 'unavailable',
+        message: 'Хранилище файлов недоступно.',
+      },
     });
   });
 });

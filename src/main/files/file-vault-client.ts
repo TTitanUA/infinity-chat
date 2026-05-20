@@ -38,6 +38,14 @@ async function ensureOk(response: Response): Promise<void> {
   throw new FileVaultError(`file-vault request failed: ${response.status}`, response.status);
 }
 
+async function fetchFileVault(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    throw new FileVaultError('file-vault request failed: network', 0);
+  }
+}
+
 export function createFileVaultClient(config: FileVaultConfig): FileVaultClient {
   const baseUrl = config.url.replace(/\/+$/, '');
   const headers = {
@@ -50,7 +58,7 @@ export function createFileVaultClient(config: FileVaultConfig): FileVaultClient 
 
   return {
     async put(fileId, body) {
-      const response = await fetch(fileUrl(fileId), {
+      const response = await fetchFileVault(fileUrl(fileId), {
         method: 'PUT',
         headers,
         body,
@@ -61,14 +69,14 @@ export function createFileVaultClient(config: FileVaultConfig): FileVaultClient 
     },
 
     async get(fileId) {
-      const response = await fetch(fileUrl(fileId), { headers });
+      const response = await fetchFileVault(fileUrl(fileId), { headers });
       await ensureOk(response);
 
       return response.blob();
     },
 
     async head(fileId) {
-      const response = await fetch(fileUrl(fileId), {
+      const response = await fetchFileVault(fileUrl(fileId), {
         method: 'HEAD',
         headers,
       });
@@ -78,7 +86,7 @@ export function createFileVaultClient(config: FileVaultConfig): FileVaultClient 
     },
 
     async delete(fileId) {
-      const response = await fetch(fileUrl(fileId), {
+      const response = await fetchFileVault(fileUrl(fileId), {
         method: 'DELETE',
         headers,
       });

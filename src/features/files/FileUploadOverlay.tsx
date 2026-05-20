@@ -47,9 +47,12 @@ export function FileUploadOverlay({
   );
   const uploadMutation = useMutation({
     mutationFn: () => window.infinity.files.selectAndRegister({ projectId, sessionId }),
-    onError: () => {
+    onError: (error) => {
       setRejectedFiles([
-        { originalName: t('files.rejectedTitle'), message: t('files.uploadError') },
+        {
+          originalName: t('files.rejectedTitle'),
+          message: getUploadErrorMessage(error, t('files.uploadError')),
+        },
       ]);
     },
     onSuccess: (result) => {
@@ -225,4 +228,20 @@ function mapActiveFileJobs(
   }
 
   return byFileId;
+}
+
+function getUploadErrorMessage(error: unknown, fallback: string): string {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'userFacing' in error &&
+    typeof error.userFacing === 'object' &&
+    error.userFacing !== null &&
+    'message' in error.userFacing &&
+    typeof error.userFacing.message === 'string'
+  ) {
+    return error.userFacing.message;
+  }
+
+  return fallback;
 }

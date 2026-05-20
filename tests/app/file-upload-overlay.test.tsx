@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
 import { FileUploadOverlay } from '@features/files';
-import type { IpcResponse } from '@shared/ipc';
+import { InfinityApiError, type IpcResponse } from '@shared/ipc';
 
 function file(
   overrides: Partial<IpcResponse<'files:listProjectFiles'>[number]> = {},
@@ -98,5 +98,30 @@ describe('FileUploadOverlay', () => {
 
     expect(await screen.findByText('archive.zip')).toBeInTheDocument();
     expect(screen.getByText('Этот тип файла пока не поддерживается.')).toBeInTheDocument();
+  });
+
+  it('shows the user-facing upload error from the backend', async () => {
+    Object.defineProperty(window, 'infinity', {
+      configurable: true,
+      value: {
+        files: {
+          listProjectFiles: vi.fn(async () => []),
+          selectAndRegister: vi.fn(async () => {
+            throw new InfinityApiError({
+              code: 'unavailable',
+              message: 'Хранилище файлов недоступно.',
+            });
+          }),
+        },
+        jobs: {
+          listActive: vi.fn(async () => []),
+        },
+      },
+    });
+
+    renderOverlay();
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить файл' }));
+
+    expect(await screen.findByText('Хранилище файлов недоступно.')).toBeInTheDocument();
   });
 });
