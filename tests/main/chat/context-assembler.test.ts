@@ -183,10 +183,22 @@ describe('assembleChatContextV0', () => {
     ]);
   });
 
-  it('places optional file context after project settings and before recent messages', () => {
+  it('orders system, pinned memory, settings, relevant memory, summary, file context, and recent messages', () => {
     const providerMessages = assembleChatContextV0({
       project: project(),
       session: session(),
+      pinnedMemoryContextMessage: {
+        role: 'system',
+        content: 'Закрепленная память Infinity Chat.\nPinned preference.',
+      },
+      relevantMemoryContextMessage: {
+        role: 'system',
+        content: 'Релевантная память Infinity Chat.\nRelevant fact.',
+      },
+      summaryContextMessage: {
+        role: 'system',
+        content: 'Активное summary текущей сессии.\nSession summary.',
+      },
       fileContextMessage: {
         role: 'system',
         content: 'Контекст из индексированных файлов проекта.\nФайл: notes.md\nDistinctive fact.',
@@ -206,10 +218,22 @@ describe('assembleChatContextV0', () => {
         role: 'system',
         content: expect.stringContaining('Infinity Chat'),
       }),
+      {
+        role: 'system',
+        content: 'Закрепленная память Infinity Chat.\nPinned preference.',
+      },
       expect.objectContaining({
         role: 'system',
         content: expect.stringContaining('Память проекта'),
       }),
+      {
+        role: 'system',
+        content: 'Релевантная память Infinity Chat.\nRelevant fact.',
+      },
+      {
+        role: 'system',
+        content: 'Активное summary текущей сессии.\nSession summary.',
+      },
       {
         role: 'system',
         content: 'Контекст из индексированных файлов проекта.\nФайл: notes.md\nDistinctive fact.',

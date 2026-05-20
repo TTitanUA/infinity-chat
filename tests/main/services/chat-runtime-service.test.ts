@@ -26,7 +26,10 @@ async function createBackendFixture() {
   };
 }
 
-async function createMockChatProject(backend: Awaited<ReturnType<typeof createMainBackend>>) {
+async function createMockChatProject(
+  backend: Awaited<ReturnType<typeof createMainBackend>>,
+  settings: { readonly memoryEnabled?: boolean; readonly filesEnabled?: boolean } = {},
+) {
   const provider = await backend.repositories.providers.createProvider({
     kind: 'mock',
     name: 'Mock Provider',
@@ -42,6 +45,10 @@ async function createMockChatProject(backend: Awaited<ReturnType<typeof createMa
     title: 'Runtime Project',
     providerId: provider.id,
     chatModelId: chatModel.id,
+    settings: {
+      memoryEnabled: settings.memoryEnabled ?? true,
+      filesEnabled: settings.filesEnabled ?? true,
+    },
   });
 }
 
@@ -288,6 +295,266 @@ describe('chat runtime service', () => {
               score: 0.91,
             },
           ],
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('adds retrieved memory context to provider messages and journals selected memory ids', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Память учтена' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async () => ({
+        pinnedItems: [{ id: 'memory-pinned-1' }],
+        relevantItems: [{ id: 'memory-relevant-1' }],
+        summary: { id: 'summary-1' },
+        messages: [
+          {
+            role: 'system' as const,
+            content: 'Закрепленная память Infinity Chat.\nПользователь любит краткость.',
+          },
+          {
+            role: 'system' as const,
+            content: 'Релевантная память Infinity Chat.\nПроект: Infinity Chat.',
+          },
+          {
+            role: 'system' as const,
+            content: 'Активное summary текущей сессии.\nРабота над Stage 10.',
+          },
+        ],
+      })),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { memoryContextRetriever },
+      );
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Что ты помнишь?',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        query: 'Что ты помнишь?',
+        enabled: true,
+      });
+      expect(capturedMessages[0]).toEqual([
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
+        {
+          role: 'system',
+          content: 'Закрепленная память Infinity Chat.\nПользователь любит краткость.',
+        },
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        {
+          role: 'system',
+          content: 'Релевантная память Infinity Chat.\nПроект: Infinity Chat.',
+        },
+        {
+          role: 'system',
+          content: 'Активное summary текущей сессии.\nРабота над Stage 10.',
+        },
+        { role: 'user', content: 'Что ты помнишь?' },
+      ]);
+      expect(journal.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'debug',
+          source: 'qdrant',
+          area: 'chat',
+          event: 'chat.memory_context.retrieved',
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          runId: result.runId,
+          details: {
+            enabled: true,
+            pinnedCount: 1,
+            relevantCount: 1,
+            summaryId: 'summary-1',
+          },
+          payload: {
+            pinnedMemoryIds: ['memory-pinned-1'],
+            relevantMemoryIds: ['memory-relevant-1'],
+          },
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('logs failed memory retrieval and still streams without memory context', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Ответ без памяти' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async () => {
+        throw new Error('memory qdrant down');
+      }),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { memoryContextRetriever },
+      );
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Привет',
+        },
+        vi.fn(),
+      );
+
+      expect(result.assistantMessage.content).toBe('Ответ без памяти');
+      expect(capturedMessages[0]).toEqual([
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        { role: 'user', content: 'Привет' },
+      ]);
+      expect(journal.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'warn',
+          source: 'qdrant',
+          area: 'chat',
+          event: 'chat.memory_context.failed',
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          runId: result.runId,
+          error: {
+            name: 'Error',
+            message: 'memory qdrant down',
+          },
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('passes enabled false to memory retriever, skips memory messages, and journals the skip', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Память выключена' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async () => ({
+        pinnedItems: [],
+        relevantItems: [],
+        summary: null,
+        messages: [],
+      })),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend, {
+        memoryEnabled: false,
+        filesEnabled: true,
+      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { memoryContextRetriever },
+      );
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Привет',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        query: 'Привет',
+        enabled: false,
+      });
+      expect(capturedMessages[0]).toEqual([
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        { role: 'user', content: 'Привет' },
+      ]);
+      expect(journal.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'debug',
+          source: 'qdrant',
+          area: 'chat',
+          event: 'chat.memory_context.retrieved',
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          runId: result.runId,
+          details: {
+            enabled: false,
+            pinnedCount: 0,
+            relevantCount: 0,
+            summaryId: null,
+          },
+          payload: {
+            pinnedMemoryIds: [],
+            relevantMemoryIds: [],
+          },
         }),
       );
     } finally {

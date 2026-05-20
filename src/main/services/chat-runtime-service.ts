@@ -4,8 +4,10 @@ import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { JournalService, RecordJournalEntryInput } from '@main/observability/journal-service';
 import type { RetrievedFileContext } from '@main/chat/file-context-retriever';
+import type { RetrievedMemoryContext } from '@main/chat/memory-context-retriever';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError, providerErrorToUserFacing } from '@main/providers/provider-errors';
+import type { ProviderChatMessage } from '@main/providers/types';
 import {
   ipcContracts,
   type ChatStreamEvent,
@@ -32,6 +34,14 @@ export type ChatRuntimeContextDependencies = {
       readonly sessionId: string;
       readonly query: string;
     }) => Promise<RetrievedFileContext>;
+  };
+  readonly memoryContextRetriever?: {
+    readonly retrieve: (input: {
+      readonly projectId: string;
+      readonly sessionId: string;
+      readonly query: string;
+      readonly enabled: boolean;
+    }) => Promise<RetrievedMemoryContext>;
   };
 };
 
@@ -110,7 +120,14 @@ export function createChatRuntimeService(
         const adapter = adapterRegistry.get(provider.kind);
         const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
         let fileContext: RetrievedFileContext = { chunks: [], message: null };
+        let memoryContext: RetrievedMemoryContext = {
+          pinnedItems: [],
+          relevantItems: [],
+          summary: null,
+          messages: [],
+        };
         let fileContextAttempted = false;
+        const memoryEnabled = isProjectMemoryEnabled(project.settings_json);
 
         if (contextDependencies.fileContextRetriever !== undefined) {
           try {
@@ -135,9 +152,58 @@ export function createChatRuntimeService(
           }
         }
 
+        if (contextDependencies.memoryContextRetriever !== undefined) {
+          try {
+            memoryContext = await contextDependencies.memoryContextRetriever.retrieve({
+              projectId: project.id,
+              sessionId: session.id,
+              query: parsed.content,
+              enabled: memoryEnabled,
+            });
+            await recordJournalSafely(journal, {
+              level: 'debug',
+              source: 'qdrant',
+              area: 'chat',
+              event: 'chat.memory_context.retrieved',
+              message: memoryEnabled
+                ? 'Retrieved memory context for chat request.'
+                : 'Memory context retrieval skipped because memory is disabled.',
+              projectId: project.id,
+              sessionId: session.id,
+              runId,
+              details: {
+                enabled: memoryEnabled,
+                pinnedCount: memoryContext.pinnedItems.length,
+                relevantCount: memoryContext.relevantItems.length,
+                summaryId: memoryContext.summary?.id ?? null,
+              },
+              payload: {
+                pinnedMemoryIds: memoryContext.pinnedItems.map((item) => item.id),
+                relevantMemoryIds: memoryContext.relevantItems.map((item) => item.id),
+              },
+            });
+          } catch (error) {
+            await recordJournalSafely(journal, {
+              level: 'warn',
+              source: 'qdrant',
+              area: 'chat',
+              event: 'chat.memory_context.failed',
+              message: 'Memory context retrieval failed; continuing without memory context.',
+              projectId: project.id,
+              sessionId: session.id,
+              runId,
+              error: errorToJournalError(error),
+            });
+          }
+        }
+
+        const memoryMessages = splitMemoryContextMessages(memoryContext.messages);
         const messages = assembleChatContextV0({
           project,
           session,
+          pinnedMemoryContextMessage: memoryMessages.pinnedMemoryContextMessage,
+          relevantMemoryContextMessage: memoryMessages.relevantMemoryContextMessage,
+          summaryContextMessage: memoryMessages.summaryContextMessage,
           fileContextMessage: fileContext.message,
           recentMessages,
         });
@@ -335,6 +401,44 @@ async function recordJournalSafely(
   } catch {
     // Runtime instrumentation must never break chat behavior.
   }
+}
+
+function isProjectMemoryEnabled(settingsJson: unknown): boolean {
+  const settings = decodeJson<JsonValue>(settingsJson);
+
+  if (!isJsonObject(settings)) {
+    return true;
+  }
+
+  const chat = settings.chat;
+
+  if (!isJsonObject(chat)) {
+    return true;
+  }
+
+  return chat.memoryEnabled !== false;
+}
+
+function isJsonObject(value: JsonValue | undefined): value is { readonly [key: string]: JsonValue } {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function splitMemoryContextMessages(messages: readonly ProviderChatMessage[]): {
+  readonly pinnedMemoryContextMessage: ProviderChatMessage | null;
+  readonly relevantMemoryContextMessage: ProviderChatMessage | null;
+  readonly summaryContextMessage: ProviderChatMessage | null;
+} {
+  return {
+    pinnedMemoryContextMessage:
+      messages.find((message) => message.content.startsWith('Закрепленная память Infinity Chat.')) ??
+      null,
+    relevantMemoryContextMessage:
+      messages.find((message) => message.content.startsWith('Релевантная память Infinity Chat.')) ??
+      null,
+    summaryContextMessage:
+      messages.find((message) => message.content.startsWith('Активное summary текущей сессии.')) ??
+      null,
+  };
 }
 
 function providerErrorToJournalDetails(error: ProviderError): Record<string, unknown> {

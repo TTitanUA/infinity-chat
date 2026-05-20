@@ -8,6 +8,9 @@ const DEFAULT_RECENT_WINDOW_SIZE = 24;
 type AssembleChatContextInput = {
   readonly project: ProjectRow;
   readonly session: SessionRow;
+  readonly pinnedMemoryContextMessage?: ProviderChatMessage | null;
+  readonly relevantMemoryContextMessage?: ProviderChatMessage | null;
+  readonly summaryContextMessage?: ProviderChatMessage | null;
   readonly fileContextMessage?: ProviderChatMessage | null;
   readonly recentMessages: readonly MessageRow[];
   readonly maxRecentMessages?: number;
@@ -16,6 +19,9 @@ type AssembleChatContextInput = {
 export function assembleChatContextV0({
   project,
   session,
+  pinnedMemoryContextMessage,
+  relevantMemoryContextMessage,
+  summaryContextMessage,
   fileContextMessage,
   recentMessages,
   maxRecentMessages = DEFAULT_RECENT_WINDOW_SIZE,
@@ -29,13 +35,18 @@ export function assembleChatContextV0({
       role: 'system',
       content: buildProjectSystemPrompt(project, session),
     },
+    ...optionalMessage(pinnedMemoryContextMessage),
     {
       role: 'system',
       content: buildProjectSettingsPrompt(project),
     },
-    ...(fileContextMessage === undefined || fileContextMessage === null
-      ? []
-      : [fileContextMessage]),
+    ...optionalMessage(relevantMemoryContextMessage),
+    ...optionalMessage(summaryContextMessage),
+    ...optionalMessage(fileContextMessage),
     ...toProviderChatMessages(recentWindow),
   ];
+}
+
+function optionalMessage(message: ProviderChatMessage | null | undefined): ProviderChatMessage[] {
+  return message === undefined || message === null ? [] : [message];
 }

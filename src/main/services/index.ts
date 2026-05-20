@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
 import { createFileContextRetriever } from '@main/chat/file-context-retriever';
+import { createMemoryContextRetriever } from '@main/chat/memory-context-retriever';
 import type { Repositories } from '@main/db/repositories';
 import type { AppJournalEntryRow, InfinityDatabase, JsonValue, TimestampValue } from '@main/db/schema';
 import { createFileVaultClient } from '@main/files/file-vault-client';
@@ -18,6 +19,7 @@ import {
   type JournalEntry,
   type JournalRepository,
 } from '@main/observability/journal-service';
+import { createMemorySemanticIndexer } from '@main/memory/memory-semantic-indexer';
 import { createLocalHashEmbeddingRuntime } from '@main/rag/local-embedding-runtime';
 import { createQdrantClient } from '@main/rag/qdrant-client';
 import { ensureInfinityCollections, qdrantCollections } from '@main/rag/qdrant-collections';
@@ -101,6 +103,21 @@ export function createBackendServices(
           filesRepository: repositories.files,
           semanticIndex,
         });
+  const memorySemanticIndexer =
+    semanticIndex === undefined || embeddingRuntime === undefined
+      ? undefined
+      : createMemorySemanticIndexer({
+          embeddingRuntime,
+          semanticIndex,
+        });
+  const memoryContextRetriever =
+    semanticIndex === undefined || embeddingRuntime === undefined
+      ? undefined
+      : createMemoryContextRetriever({
+          repositories,
+          embeddingRuntime,
+          semanticIndex,
+        });
   const fileIngestionRunner =
     fileVault === undefined ||
     embeddingRuntime === undefined ||
@@ -141,6 +158,7 @@ export function createBackendServices(
     appSettings: createAppSettingsService(repositories),
     chatRuntime: createChatRuntimeService(repositories, providerAdapters, journal, {
       ...(fileContextRetriever === undefined ? {} : { fileContextRetriever }),
+      ...(memoryContextRetriever === undefined ? {} : { memoryContextRetriever }),
     }),
     files: createFilesService(repositories, filesDependencies),
     health: createHealthService(
@@ -151,7 +169,10 @@ export function createBackendServices(
     ),
     journal,
     jobs: createJobsService(repositories, jobQueue),
-    memory: createMemoryService(repositories, { jobQueue }),
+    memory: createMemoryService(repositories, {
+      jobQueue,
+      ...(memorySemanticIndexer === undefined ? {} : { memoryIndex: memorySemanticIndexer }),
+    }),
     messages: createMessagesService(repositories),
     projects: createProjectsService(repositories),
     providers: createProvidersService(repositories, providerAdapters),
