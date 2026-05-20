@@ -23,6 +23,7 @@ type JournalOverlayProps = {
   readonly onClose: () => void;
 };
 
+const JOURNAL_QUERY_DEBOUNCE_MS = 300;
 const levelOptions: readonly JournalLevelFilter[] = [
   'all',
   'trace',
@@ -46,7 +47,12 @@ export function JournalOverlay({ onClose }: JournalOverlayProps): JSX.Element {
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState<JournalFilterState>(defaultJournalFilterState);
   const [confirmClear, setConfirmClear] = useState(false);
-  const input = useMemo(() => buildJournalListInput(filters), [filters]);
+  const debouncedQuery = useDebouncedValue(filters.query, JOURNAL_QUERY_DEBOUNCE_MS);
+  const inputFilters = useMemo(
+    () => ({ ...filters, query: debouncedQuery }),
+    [debouncedQuery, filters],
+  );
+  const input = useMemo(() => buildJournalListInput(inputFilters), [inputFilters]);
   const entriesQuery = useQuery({
     queryKey: journalQueryKeys.entries(input),
     queryFn: () => window.infinity.journal.list(input),
@@ -304,4 +310,20 @@ function getLevelTone(level: JournalEntry['level']): 'default' | 'info' | 'warni
 
 function formatJson(value: unknown): string {
   return JSON.stringify(value, null, 2);
+}
+
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+
+  useEffect(() => {
+    if (Object.is(value, debouncedValue)) {
+      return;
+    }
+
+    const timerId = window.setTimeout(() => setDebouncedValue(value), delayMs);
+
+    return () => window.clearTimeout(timerId);
+  }, [debouncedValue, delayMs, value]);
+
+  return debouncedValue;
 }

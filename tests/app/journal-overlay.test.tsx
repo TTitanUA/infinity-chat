@@ -1,10 +1,15 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
 import { JournalOverlay } from '@features/journal';
 import type { ElectronBridge } from '@shared/lib/electron-api';
+
+const emptyJournalResponse = {
+  entries: [],
+  nextCursor: null,
+};
 
 function renderOverlay() {
   return render(
@@ -15,6 +20,10 @@ function renderOverlay() {
 }
 
 describe('JournalOverlay', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('lists entries, filters and clears the journal', async () => {
     Object.defineProperty(window, 'infinity', {
       configurable: true,
@@ -69,5 +78,45 @@ describe('JournalOverlay', () => {
     await waitFor(() => {
       expect(window.infinity.journal.clear).toHaveBeenCalledWith({});
     });
+  });
+
+  it('debounces search before requesting filtered entries', async () => {
+    const list = vi.fn().mockResolvedValue(emptyJournalResponse);
+    Object.defineProperty(window, 'infinity', {
+      configurable: true,
+      value: {
+        journal: {
+          list,
+          clear: vi.fn().mockResolvedValue({ deletedCount: 0 }),
+        },
+      } satisfies Partial<ElectronBridge>,
+    });
+
+    renderOverlay();
+
+    await waitFor(() => {
+      expect(list).toHaveBeenCalledTimes(1);
+    });
+    list.mockClear();
+
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getByLabelText('Поиск'), { target: { value: '  ipc  ' } });
+
+    expect(screen.getByLabelText('Поиск')).toHaveValue('  ipc  ');
+    expect(list).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(299);
+    });
+
+    expect(list).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+      await Promise.resolve();
+    });
+
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ query: 'ipc' }));
   });
 });
