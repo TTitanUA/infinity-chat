@@ -299,9 +299,9 @@ describe('command palette model', () => {
       projects: [],
     });
 
-    expect(getNextCommandIndex(commands, 4, 1)).toBe(8);
-    expect(getNextCommandIndex(commands, 8, 1)).toBe(0);
-    expect(getNextCommandIndex(commands, 0, -1)).toBe(8);
+    expect(getNextCommandIndex(commands, 4, 1)).toBe(0);
+    expect(getNextCommandIndex(commands, 0, 1)).toBe(1);
+    expect(getNextCommandIndex(commands, 0, -1)).toBe(4);
   });
 });
 ```
