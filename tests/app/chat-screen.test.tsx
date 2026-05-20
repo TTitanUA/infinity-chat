@@ -130,6 +130,17 @@ function installInfinityMock(options: {
         listProjectFiles: vi.fn(async () => []),
         selectAndRegister: vi.fn(async () => ({ cancelled: false, files: [], rejected: [] })),
       },
+      memory: {
+        listProjectMemory: vi.fn(async () => []),
+        listCandidates: vi.fn(async () => []),
+        listEvents: vi.fn(async () => []),
+        createManual: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+        approveCandidate: vi.fn(),
+        rejectCandidate: vi.fn(),
+        extractCandidates: vi.fn(),
+      },
       jobs: {
         create: vi.fn(),
         update: vi.fn(),
@@ -435,6 +446,18 @@ describe('ChatScreen', () => {
 
     expect(screen.getByText('Макросы появятся в расширенном режиме.')).toBeInTheDocument();
     expect(screen.getByText('Подсказки появятся после настройки сценариев.')).toBeInTheDocument();
+  });
+
+  it('opens the memory review overlay from the compact toolbar button', async () => {
+    renderChat();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть память' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Память проекта' })).toBeInTheDocument();
+    expect(window.infinity.memory.listProjectMemory).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
   });
 
   it('keeps composer input full-width above the action row', () => {

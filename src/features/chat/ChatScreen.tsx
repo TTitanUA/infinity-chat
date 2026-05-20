@@ -1,10 +1,11 @@
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
+import { Brain, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import { FileUploadOverlay } from '@features/files';
+import { MemoryReviewOverlay } from '@features/memory';
 import type { ChatStreamEvent, UserFacingError } from '@shared/ipc';
 import { IconButton } from '@shared/ui';
 import {
@@ -209,13 +210,14 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
       <h1 id="chat-screen-title" className={styles.screenTitle}>
         {t('routes.session.title')}
       </h1>
-      <IconButton
-        className={styles.searchOpenButton}
-        label={t('chat.searchOpen')}
-        onClick={() => openOverlay('search')}
-      >
-        <Search size={17} aria-hidden="true" />
-      </IconButton>
+      <div className={styles.topActions}>
+        <IconButton label={t('memory.open')} onClick={() => openOverlay('memory')}>
+          <Brain size={17} aria-hidden="true" />
+        </IconButton>
+        <IconButton label={t('chat.searchOpen')} onClick={() => openOverlay('search')}>
+          <Search size={17} aria-hidden="true" />
+        </IconButton>
+      </div>
       <ChatMessageList
         canLoadOlder={messagesQuery.hasNextPage}
         error={runtimeError ?? toQueryError(messagesQuery.error, t('chat.historyLoadError'))}
@@ -246,6 +248,9 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
       ) : null}
       {activeOverlay === 'files' ? (
         <FileUploadOverlay onClose={closeOverlay} projectId={projectId} sessionId={sessionId} />
+      ) : null}
+      {activeOverlay === 'memory' ? (
+        <MemoryReviewOverlay onClose={closeOverlay} projectId={projectId} sessionId={sessionId} />
       ) : null}
     </section>
   );

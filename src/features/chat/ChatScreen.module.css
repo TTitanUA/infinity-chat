@@ -20,11 +20,19 @@
   white-space: nowrap;
 }
 
-.searchOpenButton {
+.topActions {
   position: absolute;
   top: 24px;
   right: 28px;
   z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topActions button {
+  width: 36px;
+  height: 36px;
   background: color-mix(in srgb, var(--color-surface) 82%, transparent);
 }
 
@@ -392,7 +400,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .searchOpenButton {
+  .topActions {
     top: 18px;
     right: 18px;
   }
