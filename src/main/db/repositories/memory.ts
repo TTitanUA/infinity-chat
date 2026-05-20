@@ -44,6 +44,13 @@ export type CreateMemoryCandidateInput = {
   readonly metadata?: unknown;
 };
 
+export type CreateMemoryCandidatesFromExtractionResult = {
+  readonly candidates: readonly MemoryCandidateRow[];
+  readonly matchedCount: number;
+  readonly createdCount: number;
+  readonly reusedCount: number;
+};
+
 export type UpdateMemoryItemInput = {
   readonly id: string;
   readonly type?: MemoryItemRow['type'];
@@ -127,6 +134,9 @@ export type MemoryRepository = {
   ): Promise<CreateMemoryItemWithEventResult>;
   addMemoryEvent(input: AddMemoryEventInput): Promise<MemoryEventRow>;
   createMemoryCandidate(input: CreateMemoryCandidateInput): Promise<MemoryCandidateRow>;
+  createMemoryCandidatesFromExtraction(
+    inputs: readonly CreateMemoryCandidateInput[],
+  ): Promise<CreateMemoryCandidatesFromExtractionResult>;
   listActiveMemory(input: ListActiveMemoryInput): Promise<MemoryItemRow[]>;
   getMemoryItem(id: string): Promise<MemoryItemRow | null>;
   listMemoryItemsByIds(ids: readonly string[]): Promise<MemoryItemRow[]>;
@@ -188,6 +198,37 @@ function asJsonObject(value: unknown): Record<string, unknown> {
 
 type MemoryDbExecutor = Kysely<InfinityDatabase> | Transaction<InfinityDatabase>;
 
+function normalizeExtractedCandidateContent(content: string): string {
+  return content.trim().replace(/\s+/gu, ' ').toLocaleLowerCase('ru');
+}
+
+function extractionKeyForCandidate(
+  input: CreateMemoryCandidateInput,
+  normalizedContent: string,
+  extractor: string,
+): string {
+  return [
+    extractor,
+    input.scopeType,
+    input.projectId ?? '',
+    input.sessionId ?? '',
+    input.sourceMessageId ?? '',
+    input.sourceFileId ?? '',
+    input.sourceType ?? 'message',
+    input.type,
+    normalizedContent,
+  ].join('\u001f');
+}
+
+async function lockExtractionCandidateKey(
+  executor: MemoryDbExecutor,
+  extractionKey: string,
+): Promise<void> {
+  await sql`SELECT pg_advisory_xact_lock(1947337042, hashtext(${extractionKey}))`.execute(
+    executor,
+  );
+}
+
 function eventPayloadWithMemoryItemId(
   input: AddMemoryEventInput,
   memoryItem: MemoryItemRow,
@@ -229,6 +270,64 @@ async function insertMemoryItem(
     })
     .returningAll()
     .executeTakeFirstOrThrow();
+}
+
+async function insertMemoryCandidate(
+  executor: MemoryDbExecutor,
+  input: CreateMemoryCandidateInput,
+  metadata: unknown = input.metadata ?? {},
+): Promise<MemoryCandidateRow> {
+  validateMemoryScope(input);
+
+  const timestamp = nowIso();
+
+  return executor
+    .insertInto('memory_candidates')
+    .values({
+      id: createId(),
+      scope_type: input.scopeType,
+      project_id: input.projectId ?? null,
+      session_id: input.sessionId ?? null,
+      type: input.type,
+      content: input.content,
+      confidence: input.confidence ?? null,
+      source_type: input.sourceType ?? 'message',
+      source_message_id: input.sourceMessageId ?? null,
+      source_file_id: input.sourceFileId ?? null,
+      status: 'pending',
+      metadata_json: jsonb(metadata),
+      created_at: timestamp,
+      updated_at: timestamp,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+async function findExistingExtractedCandidate(
+  executor: MemoryDbExecutor,
+  input: CreateMemoryCandidateInput,
+  normalizedContent: string,
+  extractor: string,
+): Promise<MemoryCandidateRow | null> {
+  const row = await executor
+    .selectFrom('memory_candidates')
+    .selectAll()
+    .where('scope_type', '=', input.scopeType)
+    .where(sql<boolean>`project_id IS NOT DISTINCT FROM ${input.projectId ?? null}`)
+    .where(sql<boolean>`session_id IS NOT DISTINCT FROM ${input.sessionId ?? null}`)
+    .where(sql<boolean>`source_message_id IS NOT DISTINCT FROM ${input.sourceMessageId ?? null}`)
+    .where(sql<boolean>`source_file_id IS NOT DISTINCT FROM ${input.sourceFileId ?? null}`)
+    .where('source_type', '=', input.sourceType ?? 'message')
+    .where('type', '=', input.type)
+    .where(
+      sql<boolean>`lower(regexp_replace(btrim(content), '[[:space:]]+', ' ', 'g')) = ${normalizedContent}`,
+    )
+    .where(sql<boolean>`metadata_json ->> 'extractor' = ${extractor}`)
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .executeTakeFirst();
+
+  return row ?? null;
 }
 
 function updateMemoryItemQuery(executor: MemoryDbExecutor, input: UpdateMemoryItemInput) {
@@ -328,30 +427,65 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
     },
 
     async createMemoryCandidate(input) {
-      validateMemoryScope(input);
+      return insertMemoryCandidate(db, input);
+    },
 
-      const timestamp = nowIso();
+    createMemoryCandidatesFromExtraction(inputs) {
+      return db.transaction().execute(async (trx) => {
+        const candidates: MemoryCandidateRow[] = [];
+        let createdCount = 0;
+        let reusedCount = 0;
 
-      return db
-        .insertInto('memory_candidates')
-        .values({
-          id: createId(),
-          scope_type: input.scopeType,
-          project_id: input.projectId ?? null,
-          session_id: input.sessionId ?? null,
-          type: input.type,
-          content: input.content,
-          confidence: input.confidence ?? null,
-          source_type: input.sourceType ?? 'message',
-          source_message_id: input.sourceMessageId ?? null,
-          source_file_id: input.sourceFileId ?? null,
-          status: 'pending',
-          metadata_json: jsonb(input.metadata ?? {}),
-          created_at: timestamp,
-          updated_at: timestamp,
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow();
+        for (const input of inputs) {
+          validateMemoryScope(input);
+
+          const metadata = asJsonObject(input.metadata);
+          const extractor =
+            typeof metadata.extractor === 'string' ? metadata.extractor : 'unknown-extractor';
+          const normalizedContent = normalizeExtractedCandidateContent(input.content);
+          const extractionKey = extractionKeyForCandidate(input, normalizedContent, extractor);
+
+          await lockExtractionCandidateKey(trx, extractionKey);
+
+          const existing = await findExistingExtractedCandidate(
+            trx,
+            input,
+            normalizedContent,
+            extractor,
+          );
+
+          if (existing !== null) {
+            candidates.push(existing);
+            reusedCount += 1;
+            continue;
+          }
+
+          const candidate = await insertMemoryCandidate(trx, input, {
+            ...metadata,
+            normalizedContent,
+            extractionKey,
+          });
+
+          await insertMemoryEvent(trx, {
+            eventType: 'memory.candidate.created',
+            projectId: candidate.project_id,
+            sessionId: candidate.session_id,
+            payload: {
+              candidateId: candidate.id,
+              extractor,
+            },
+          });
+          candidates.push(candidate);
+          createdCount += 1;
+        }
+
+        return {
+          candidates,
+          matchedCount: inputs.length,
+          createdCount,
+          reusedCount,
+        };
+      });
     },
 
     async listActiveMemory(input) {

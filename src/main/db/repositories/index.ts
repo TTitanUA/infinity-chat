@@ -46,6 +46,7 @@ export type {
   AddMemoryEventInput,
   ApproveMemoryCandidateInput,
   CreateMemoryCandidateInput,
+  CreateMemoryCandidatesFromExtractionResult,
   CreateMemoryItemInput,
   CreateMemoryItemWithEventResult,
   ListActiveMemoryInput,

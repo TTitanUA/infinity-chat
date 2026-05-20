@@ -17,7 +17,7 @@ describe('memory extraction runner', () => {
     expect(claimAndRun).toHaveBeenCalledTimes(1);
   });
 
-  it('starts and stops a polling timer', () => {
+  it('starts and stops a polling timer', async () => {
     vi.useFakeTimers();
     const runner = createMemoryExtractionRunner({
       claimAndRun: vi.fn(async () => null),
@@ -28,10 +28,47 @@ describe('memory extraction runner', () => {
     runner.start();
     runner.start();
     vi.advanceTimersByTime(2500);
-    runner.stop();
+    await runner.stop();
     vi.advanceTimersByTime(2500);
 
     expect(runner.isRunning()).toBe(false);
     vi.useRealTimers();
+  });
+
+  it('waits for an active run during stop and does not run new interval ticks after stop', async () => {
+    let resolveClaim: (() => void) | null = null;
+    let stopSettled = false;
+    const claimAndRun = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveClaim = resolve;
+        }),
+    );
+    const runner = createMemoryExtractionRunner({
+      claimAndRun,
+      intervalMs: 1000,
+      onError: vi.fn(),
+    });
+
+    const runPromise = runner.runOnce();
+    const stopPromise = runner.stop().then(() => {
+      stopSettled = true;
+    });
+
+    await Promise.resolve();
+
+    expect(stopSettled).toBe(false);
+
+    resolveClaim?.();
+    await stopPromise;
+    await runPromise;
+
+    vi.useFakeTimers();
+    runner.start();
+    await runner.stop();
+    vi.advanceTimersByTime(2500);
+    vi.useRealTimers();
+
+    expect(claimAndRun).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,6 +1,6 @@
 export type MemoryExtractionRunner = {
   readonly start: () => void;
-  readonly stop: () => void;
+  readonly stop: () => Promise<void>;
   readonly runOnce: () => Promise<void>;
   readonly isRunning: () => boolean;
 };
@@ -42,10 +42,14 @@ export function createMemoryExtractionRunner(input: {
         void runOnce();
       }, intervalMs);
     },
-    stop() {
+    async stop() {
       if (timer !== null) {
         clearInterval(timer);
         timer = null;
+      }
+
+      if (activeRun !== null) {
+        await activeRun;
       }
     },
     runOnce,

@@ -430,6 +430,81 @@ describe('memory repository lifecycle', () => {
     }
   });
 
+  it('persists extracted candidates and candidate-created events idempotently', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Extraction Persistence Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Extraction Session',
+      });
+      const message = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Важно: Пользователь любит короткие ответы.',
+      });
+      const input = {
+        scopeType: 'project' as const,
+        projectId: project.id,
+        sessionId: session.id,
+        type: 'preference' as const,
+        content: ' Пользователь  любит короткие ответы. ',
+        confidence: 0.78,
+        sourceType: 'message' as const,
+        sourceMessageId: message.id,
+        metadata: {
+          extractor: 'explicit-marker-v0',
+          sourceRole: 'user',
+          marker: 'Важно',
+        },
+      };
+
+      const first = await repos.memory.createMemoryCandidatesFromExtraction([input]);
+      const second = await repos.memory.createMemoryCandidatesFromExtraction([
+        {
+          ...input,
+          content: 'пользователь любит короткие ответы.',
+        },
+      ]);
+      const candidates = await repos.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+      const events = await repos.memory.listEvents({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(first).toMatchObject({
+        matchedCount: 1,
+        createdCount: 1,
+        reusedCount: 0,
+      });
+      expect(second).toMatchObject({
+        matchedCount: 1,
+        createdCount: 0,
+        reusedCount: 1,
+      });
+      expect(second.candidates[0]?.id).toBe(first.candidates[0]?.id);
+      expect(candidates).toHaveLength(1);
+      expect(candidates[0]?.metadata_json).toMatchObject({
+        extractor: 'explicit-marker-v0',
+        normalizedContent: 'пользователь любит короткие ответы.',
+      });
+      expect(events.filter((event) => event.event_type === 'memory.candidate.created')).toHaveLength(
+        1,
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('does not reject approved candidates', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

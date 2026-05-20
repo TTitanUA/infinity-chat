@@ -10,6 +10,8 @@ export type MemoryExtractionWorkerDependencies = {
 
 export type MemoryExtractionWorkerResult = {
   readonly candidateCount: number;
+  readonly createdCount: number;
+  readonly reusedCount: number;
 };
 
 const defaultRecentMessageLimit = 30;
@@ -69,21 +71,18 @@ export async function claimAndRunMemoryExtractionJob(
       detailsPatch: { candidateCount: candidates.length },
     });
 
-    for (const candidateInput of candidates) {
-      const candidate =
-        await dependencies.repositories.memory.createMemoryCandidate(candidateInput);
-      await dependencies.repositories.memory.addMemoryEvent({
-        eventType: 'memory.candidate.created',
-        projectId: job.project_id,
-        sessionId: job.session_id,
-        payload: {
-          candidateId: candidate.id,
-          extractor: 'explicit-marker-v0',
-        },
-      });
-    }
-
-    const result = { candidateCount: candidates.length };
+    const persisted =
+      await dependencies.repositories.memory.createMemoryCandidatesFromExtraction(candidates);
+    const result = {
+      candidateCount: persisted.matchedCount,
+      createdCount: persisted.createdCount,
+      reusedCount: persisted.reusedCount,
+    };
+    await dependencies.jobQueue.updateProgress(job.id, {
+      progress: 0.65,
+      userStatus: 'Сохраняем кандидаты памяти',
+      detailsPatch: result,
+    });
     await dependencies.jobQueue.complete(job.id, result);
 
     return result;

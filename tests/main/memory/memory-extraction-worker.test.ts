@@ -105,11 +105,11 @@ describe('memory extraction worker', () => {
         sessionId: session.id,
       });
 
-      expect(result).toEqual({ candidateCount: 2 });
+      expect(result).toEqual({ candidateCount: 2, createdCount: 2, reusedCount: 0 });
       expect(completed).toMatchObject({
         status: 'succeeded',
-        result_json: { candidateCount: 2 },
-        details_json: { limit: 20, candidateCount: 2 },
+        result_json: { candidateCount: 2, createdCount: 2, reusedCount: 0 },
+        details_json: { limit: 20, candidateCount: 2, createdCount: 2, reusedCount: 0 },
       });
       expect(candidates).toEqual([
         expect.objectContaining({
@@ -127,6 +127,66 @@ describe('memory extraction worker', () => {
       ]);
       expect(events.filter((event) => event.event_type === 'memory.candidate.created')).toHaveLength(
         2,
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('does not duplicate candidates or candidate-created events across repeated extraction jobs', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const project = await repositories.projects.createProject({
+        title: 'Repeated Memory Worker Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Repeated Memory Session',
+      });
+      await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Заметка: Пользователь пишет по-русски.',
+      });
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+      });
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({ repositories, jobQueue }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
+      await expect(
+        claimAndRunMemoryExtractionJob({ repositories, jobQueue }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 0, reusedCount: 1 });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+      const events = await repositories.memory.listEvents({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(candidates).toHaveLength(1);
+      expect(events.filter((event) => event.event_type === 'memory.candidate.created')).toHaveLength(
+        1,
       );
     } finally {
       await cleanup();
