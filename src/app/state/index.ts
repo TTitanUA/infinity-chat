@@ -1,6 +1,8 @@
 export {
   isSettingsMode,
   selectActiveOverlay,
+  selectCommandPaletteQuery,
+  selectSetCommandPaletteQuery,
   selectSetSettingsMode,
   selectSettingsMode,
   settingsModes,

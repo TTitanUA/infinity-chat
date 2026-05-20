@@ -30,6 +30,14 @@ export const resources = {
         advanced: 'Advanced',
         expert: 'Expert',
       },
+      commandPalette: {
+        title: 'Команды',
+        shortcut: 'Ctrl+K',
+        close: 'Закрыть команды',
+        inputLabel: 'Команда',
+        placeholder: 'Найти действие или проект...',
+        projectLoadError: 'Не удалось загрузить проекты.',
+      },
       startup: {
         checking: 'Проверяем первый запуск...',
         error: 'Не удалось проверить состояние приложения.',
