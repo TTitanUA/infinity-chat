@@ -211,10 +211,18 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
         {t('routes.session.title')}
       </h1>
       <div className={styles.topActions}>
-        <IconButton label={t('memory.open')} onClick={() => openOverlay('memory')}>
+        <IconButton
+          className={styles.memoryOpenButton}
+          label={t('memory.open')}
+          onClick={() => openOverlay('memory')}
+        >
           <Brain size={17} aria-hidden="true" />
         </IconButton>
-        <IconButton label={t('chat.searchOpen')} onClick={() => openOverlay('search')}>
+        <IconButton
+          className={styles.searchOpenButton}
+          label={t('chat.searchOpen')}
+          onClick={() => openOverlay('search')}
+        >
           <Search size={17} aria-hidden="true" />
         </IconButton>
       </div>

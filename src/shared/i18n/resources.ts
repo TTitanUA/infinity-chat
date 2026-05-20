@@ -351,6 +351,13 @@ export const resources = {
           type: 'Тип',
           priority: 'Приоритет',
         },
+        form: {
+          content: 'Новая запись памяти',
+          pinned: 'Закрепить запись',
+          priority: 'Приоритет',
+          scope: 'Область',
+          type: 'Тип',
+        },
       },
       journal: {
         title: 'Журнал',

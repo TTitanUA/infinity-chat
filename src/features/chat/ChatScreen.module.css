@@ -30,7 +30,9 @@
   gap: 8px;
 }
 
-.topActions button {
+.memoryOpenButton,
+.searchOpenButton {
+  flex: 0 0 auto;
   width: 36px;
   height: 36px;
   background: color-mix(in srgb, var(--color-surface) 82%, transparent);
