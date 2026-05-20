@@ -1170,40 +1170,6 @@ describe('database repositories', () => {
     }
   });
 
-  it('updates memory candidate status', async () => {
-    const { cleanup, repos } = await createMigratedRepositories();
-
-    try {
-      const project = await repos.projects.createProject({
-        title: 'Candidate Project',
-        type: 'chat',
-        tags: [],
-      });
-      const rejectedCandidate = await repos.memory.createMemoryCandidate({
-        scopeType: 'project',
-        projectId: project.id,
-        type: 'fact',
-        content: 'Candidate fact.',
-        sourceType: 'summary',
-      });
-      const approvedCandidate = await repos.memory.createMemoryCandidate({
-        scopeType: 'project',
-        projectId: project.id,
-        type: 'preference',
-        content: 'Candidate preference.',
-        sourceType: 'summary',
-      });
-
-      const rejected = await repos.memory.updateCandidateStatus(rejectedCandidate.id, 'rejected');
-      const approved = await repos.memory.updateCandidateStatus(approvedCandidate.id, 'approved');
-
-      expect(rejected.status).toBe('rejected');
-      expect(approved.status).toBe('approved');
-    } finally {
-      await cleanup();
-    }
-  });
-
   it('rejects invalid message query limits', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

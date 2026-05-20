@@ -108,10 +108,6 @@ export type MemoryRepository = {
   createMemoryItem(input: CreateMemoryItemInput): Promise<MemoryItemRow>;
   addMemoryEvent(input: AddMemoryEventInput): Promise<MemoryEventRow>;
   createMemoryCandidate(input: CreateMemoryCandidateInput): Promise<MemoryCandidateRow>;
-  updateCandidateStatus(
-    id: string,
-    status: MemoryCandidateRow['status'],
-  ): Promise<MemoryCandidateRow>;
   listActiveMemory(input: ListActiveMemoryInput): Promise<MemoryItemRow[]>;
   getMemoryItem(id: string): Promise<MemoryItemRow | null>;
   listMemoryItemsByIds(ids: readonly string[]): Promise<MemoryItemRow[]>;
@@ -233,18 +229,6 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
           created_at: timestamp,
           updated_at: timestamp,
         })
-        .returningAll()
-        .executeTakeFirstOrThrow();
-    },
-
-    updateCandidateStatus(id, status) {
-      return db
-        .updateTable('memory_candidates')
-        .set({
-          status,
-          updated_at: nowIso(),
-        })
-        .where('id', '=', id)
         .returningAll()
         .executeTakeFirstOrThrow();
     },
@@ -550,11 +534,13 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         query = query.where('project_id', '=', input.projectId);
       }
 
-      if (input.sessionId !== undefined) {
+      if (input.sessionId !== undefined && input.projectId !== undefined) {
         const sessionId = input.sessionId;
         query = query.where((eb) =>
           eb.or([eb('session_id', 'is', null), eb('session_id', '=', sessionId)]),
         );
+      } else if (input.sessionId !== undefined) {
+        query = query.where('session_id', '=', input.sessionId);
       }
 
       if (input.memoryItemId !== undefined) {

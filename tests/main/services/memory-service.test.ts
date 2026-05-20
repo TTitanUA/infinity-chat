@@ -95,7 +95,6 @@ function createMemoryRepositoryMock(): MemoryRepository {
     createMemoryItem: vi.fn(),
     addMemoryEvent: vi.fn(),
     createMemoryCandidate: vi.fn(),
-    updateCandidateStatus: vi.fn(),
     listActiveMemory: vi.fn(),
     getMemoryItem: vi.fn(),
     listMemoryItemsByIds: vi.fn(),

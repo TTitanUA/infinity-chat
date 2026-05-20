@@ -447,4 +447,55 @@ describe('memory repository lifecycle', () => {
       await cleanup();
     }
   });
+
+  it('does not include unrelated project-level events when listing by session only', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Session Event Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Session Event Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Session A',
+      });
+      const memoryA = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: projectA.id,
+        type: 'note',
+        content: 'Project A memory.',
+      });
+      const memoryB = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: projectB.id,
+        type: 'note',
+        content: 'Project B memory.',
+      });
+      const sessionEvent = await repos.memory.addMemoryEvent({
+        eventType: 'memory.session',
+        memoryItemId: memoryA.id,
+        projectId: projectA.id,
+        sessionId: sessionA.id,
+      });
+      const unrelatedProjectEvent = await repos.memory.addMemoryEvent({
+        eventType: 'memory.project',
+        memoryItemId: memoryB.id,
+        projectId: projectB.id,
+      });
+
+      const events = await repos.memory.listEvents({ sessionId: sessionA.id });
+
+      expect(events.map((event) => event.id)).toContain(sessionEvent.id);
+      expect(events.map((event) => event.id)).not.toContain(unrelatedProjectEvent.id);
+    } finally {
+      await cleanup();
+    }
+  });
 });
