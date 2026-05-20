@@ -2,7 +2,13 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { MemoryRepository } from '@main/db/repositories';
-import type { BackgroundJobRow, MemoryCandidateRow, MemoryEventRow, MemoryItemRow } from '@main/db/schema';
+import type {
+  BackgroundJobRow,
+  MemoryCandidateRow,
+  MemoryEventRow,
+  MemoryItemRow,
+} from '@main/db/schema';
+import type { JournalService } from '@main/observability/journal-service';
 import { createMemoryService, type MemoryIndexingAdapter } from '@main/services/memory-service';
 
 const now = '2026-05-20T10:00:00.000Z';
@@ -111,11 +117,16 @@ function createMemoryRepositoryMock(): MemoryRepository {
   };
 }
 
-function createService(memory = createMemoryRepositoryMock(), memoryIndex?: MemoryIndexingAdapter) {
+function createService(
+  memory = createMemoryRepositoryMock(),
+  memoryIndex?: MemoryIndexingAdapter,
+  journal?: Pick<JournalService, 'record'>,
+) {
   return {
     memory,
     service: createMemoryService({ memory } as never, {
       ...(memoryIndex ? { memoryIndex } : {}),
+      ...(journal ? { journal } : {}),
     }),
   };
 }
@@ -156,6 +167,28 @@ describe('memory service lifecycle', () => {
     expect(memoryIndex.upsertItem).toHaveBeenCalledWith(item);
   });
 
+  it('does not persist a session id for project-scope manual memory', async () => {
+    const item = memoryItem({ id: 'project-memory', session_id: null });
+    const { memory, service } = createService();
+    vi.mocked(memory.createMemoryItemWithEvent).mockResolvedValue({
+      memoryItem: item,
+      event: memoryEvent({ event_type: 'memory.created' }),
+    });
+
+    await service.createManual({
+      scopeType: 'project',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      type: 'note',
+      content: 'Manual project memory.',
+    });
+
+    expect(memory.createMemoryItemWithEvent).toHaveBeenCalledWith(
+      expect.not.objectContaining({ sessionId: 'session-1' }),
+      { eventType: 'memory.created' },
+    );
+  });
+
   it('updates memory, writes update and pin audit events, and indexes active rows', async () => {
     const before = memoryItem({ pinned: false });
     const after = memoryItem({ content: 'Updated.', priority: 4, pinned: true });
@@ -186,8 +219,16 @@ describe('memory service lifecycle', () => {
         pinned: true,
       },
       [
-        { eventType: 'memory.updated', memoryItemId: before.id, payload: { memoryItemId: before.id } },
-        { eventType: 'memory.pinned', memoryItemId: before.id, payload: { memoryItemId: before.id } },
+        {
+          eventType: 'memory.updated',
+          memoryItemId: before.id,
+          payload: { memoryItemId: before.id },
+        },
+        {
+          eventType: 'memory.pinned',
+          memoryItemId: before.id,
+          payload: { memoryItemId: before.id },
+        },
       ],
     );
     expect(memory.addMemoryEvent).not.toHaveBeenCalled();
@@ -250,7 +291,36 @@ describe('memory service lifecycle', () => {
 
     const result = await service.rejectCandidate({ candidateId: rejected.id, reason: 'Дубль' });
 
-    expect(result).toMatchObject({ id: rejected.id, status: 'rejected', metadata: { rejectionReason: 'Дубль' } });
+    expect(result).toMatchObject({
+      id: rejected.id,
+      status: 'rejected',
+      metadata: { rejectionReason: 'Дубль' },
+    });
+  });
+
+  it('redacts extraction internals from listed candidate DTO metadata', async () => {
+    const { memory, service } = createService();
+    vi.mocked(memory.listCandidates).mockResolvedValue([
+      memoryCandidate({
+        status: 'rejected',
+        metadata_json: {
+          apiKey: 'provider-secret',
+          extractionKey: 'extractor:message-1:normalized',
+          localPath: 'C:\\Users\\xttit\\vault\\secret.txt',
+          normalizedContent: 'candidate content',
+          qdrantPointId: 'point-1',
+          rejectionReason: 'Дубль',
+        },
+      }),
+    ]);
+
+    const result = await service.listCandidates({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      status: 'rejected',
+    });
+
+    expect(result[0]?.metadata).toEqual({ rejectionReason: 'Дубль' });
   });
 
   it('enqueues memory extraction for project session scope', async () => {
@@ -285,7 +355,8 @@ describe('memory service lifecycle', () => {
       upsertItem: vi.fn().mockRejectedValue(new Error('index unavailable')),
       deleteItem: vi.fn().mockRejectedValue(new Error('index unavailable')),
     };
-    const { memory, service } = createService(undefined, memoryIndex);
+    const journal = { record: vi.fn().mockResolvedValue(null) };
+    const { memory, service } = createService(undefined, memoryIndex, journal);
     vi.mocked(memory.createMemoryItemWithEvent).mockResolvedValue({
       memoryItem: item,
       event: memoryEvent({ event_type: 'memory.created' }),
@@ -315,6 +386,25 @@ describe('memory service lifecycle', () => {
     await expect(service.approveCandidate({ candidateId: 'candidate-1' })).resolves.toMatchObject({
       id: approved.id,
     });
+    expect(journal.record).toHaveBeenCalledTimes(4);
+    expect(journal.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'warn',
+        source: 'qdrant',
+        area: 'memory',
+        event: 'memory.semantic_indexing.failed',
+        message: 'Memory semantic indexing failed.',
+        projectId: item.project_id,
+        sessionId: item.session_id,
+        details: { operation: 'upsert', memoryItemId: item.id },
+        error: expect.any(Error),
+      }),
+    );
+    expect(journal.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: { operation: 'delete', memoryItemId: deleted.id },
+      }),
+    );
   });
 
   it('does not index manual lifecycle rows when the transactional repository write fails', async () => {

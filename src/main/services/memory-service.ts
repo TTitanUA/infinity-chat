@@ -1,6 +1,7 @@
 import type { ListActiveMemoryInput, Repositories } from '@main/db/repositories';
 import type { MemoryItemRow } from '@main/db/schema';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
+import type { JournalService } from '@main/observability/journal-service';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { mapBackgroundJob, mapMemoryCandidate, mapMemoryEvent, mapMemoryItem } from './mappers';
 
@@ -12,6 +13,7 @@ export type MemoryIndexingAdapter = {
 export type MemoryServiceDependencies = {
   readonly jobQueue?: Pick<PostgresJobQueue, 'enqueue'>;
   readonly memoryIndex?: MemoryIndexingAdapter;
+  readonly journal?: Pick<JournalService, 'record'>;
 };
 
 export type MemoryService = {
@@ -48,11 +50,39 @@ function toRepositoryListInput(input: IpcRequest<'memory:listActive'>): ListActi
   };
 }
 
-async function ignoreIndexingFailure(operation: Promise<void>): Promise<void> {
+async function recordIndexingFailure(
+  operation: Promise<void>,
+  context: {
+    readonly operation: 'upsert' | 'delete';
+    readonly item: MemoryItemRow;
+  },
+  journal?: Pick<JournalService, 'record'>,
+): Promise<void> {
   try {
     await operation;
-  } catch {
-    // Stage 3 keeps semantic indexing best-effort while Task 4 wires the real indexer.
+  } catch (error) {
+    if (journal === undefined) {
+      return;
+    }
+
+    try {
+      await journal.record({
+        level: 'warn',
+        source: 'qdrant',
+        area: 'memory',
+        event: 'memory.semantic_indexing.failed',
+        message: 'Memory semantic indexing failed.',
+        projectId: context.item.project_id,
+        sessionId: context.item.session_id,
+        details: {
+          operation: context.operation,
+          memoryItemId: context.item.id,
+        },
+        error,
+      });
+    } catch (journalError: unknown) {
+      console.warn('Journal record failed.', journalError);
+    }
   }
 }
 
@@ -64,7 +94,7 @@ export function createMemoryService(
   repositories: Repositories,
   dependencies: MemoryServiceDependencies = {},
 ): MemoryService {
-  const { jobQueue, memoryIndex } = dependencies;
+  const { jobQueue, memoryIndex, journal } = dependencies;
 
   return {
     async listActive(input) {
@@ -87,7 +117,9 @@ export function createMemoryService(
           sourceType: 'manual',
           pinned: parsed.pinned,
           ...(parsed.projectId !== undefined ? { projectId: parsed.projectId } : {}),
-          ...(parsed.sessionId !== undefined ? { sessionId: parsed.sessionId } : {}),
+          ...(parsed.scopeType === 'session' && parsed.sessionId !== undefined
+            ? { sessionId: parsed.sessionId }
+            : {}),
           ...(parsed.sourceFileId !== undefined ? { sourceFileId: parsed.sourceFileId } : {}),
           ...(parsed.confidence !== undefined ? { confidence: parsed.confidence } : {}),
           ...(parsed.metadata !== undefined ? { metadata: parsed.metadata } : {}),
@@ -99,7 +131,11 @@ export function createMemoryService(
       const item = created.memoryItem;
 
       if (memoryIndex !== undefined) {
-        await ignoreIndexingFailure(memoryIndex.upsertItem(item));
+        await recordIndexingFailure(
+          memoryIndex.upsertItem(item),
+          { operation: 'upsert', item },
+          journal,
+        );
       }
 
       return mapMemoryItem(item);
@@ -136,22 +172,33 @@ export function createMemoryService(
         });
       }
 
-      const updatedResult = await repositories.memory.updateMemoryItemWithEvents({
-        id: parsed.id,
-        ...(parsed.type !== undefined ? { type: parsed.type } : {}),
-        ...(parsed.content !== undefined ? { content: parsed.content } : {}),
-        ...(parsed.priority !== undefined ? { priority: parsed.priority } : {}),
-        ...(parsed.pinned !== undefined ? { pinned: parsed.pinned } : {}),
-        ...(parsed.status !== undefined ? { status: parsed.status } : {}),
-        ...(parsed.metadata !== undefined ? { metadata: parsed.metadata } : {}),
-      }, events);
+      const updatedResult = await repositories.memory.updateMemoryItemWithEvents(
+        {
+          id: parsed.id,
+          ...(parsed.type !== undefined ? { type: parsed.type } : {}),
+          ...(parsed.content !== undefined ? { content: parsed.content } : {}),
+          ...(parsed.priority !== undefined ? { priority: parsed.priority } : {}),
+          ...(parsed.pinned !== undefined ? { pinned: parsed.pinned } : {}),
+          ...(parsed.status !== undefined ? { status: parsed.status } : {}),
+          ...(parsed.metadata !== undefined ? { metadata: parsed.metadata } : {}),
+        },
+        events,
+      );
       const updated = updatedResult.memoryItem;
 
       if (memoryIndex !== undefined) {
         if (updated.status === 'active') {
-          await ignoreIndexingFailure(memoryIndex.upsertItem(updated));
+          await recordIndexingFailure(
+            memoryIndex.upsertItem(updated),
+            { operation: 'upsert', item: updated },
+            journal,
+          );
         } else {
-          await ignoreIndexingFailure(memoryIndex.deleteItem(updated.id));
+          await recordIndexingFailure(
+            memoryIndex.deleteItem(updated.id),
+            { operation: 'delete', item: updated },
+            journal,
+          );
         }
       }
 
@@ -168,7 +215,11 @@ export function createMemoryService(
       const deleted = deletedResult.memoryItem;
 
       if (memoryIndex !== undefined) {
-        await ignoreIndexingFailure(memoryIndex.deleteItem(deleted.id));
+        await recordIndexingFailure(
+          memoryIndex.deleteItem(deleted.id),
+          { operation: 'delete', item: deleted },
+          journal,
+        );
       }
 
       return mapMemoryItem(deleted);
@@ -197,7 +248,11 @@ export function createMemoryService(
       });
 
       if (memoryIndex !== undefined) {
-        await ignoreIndexingFailure(memoryIndex.upsertItem(approved.memoryItem));
+        await recordIndexingFailure(
+          memoryIndex.upsertItem(approved.memoryItem),
+          { operation: 'upsert', item: approved.memoryItem },
+          journal,
+        );
       }
 
       return mapMemoryItem(approved.memoryItem);

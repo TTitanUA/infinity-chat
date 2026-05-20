@@ -154,7 +154,9 @@ describe('MemoryReviewOverlay', () => {
   it('loads memory records and candidates without rendering internal backend fields', async () => {
     renderOverlay();
 
-    expect(await screen.findByText('Пользователь предпочитает краткие ответы.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Пользователь предпочитает краткие ответы.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Из сообщения')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Кандидаты' }));
@@ -183,11 +185,35 @@ describe('MemoryReviewOverlay', () => {
     await waitFor(() => {
       expect(window.infinity.memory.createManual).toHaveBeenCalledWith({
         projectId: 'project-1',
-        sessionId: 'session-1',
         scopeType: 'project',
         type: 'fact',
         priority: 0,
         content: 'Всегда уточнять ограничения задачи.',
+        pinned: false,
+      });
+    });
+  });
+
+  it('includes the current session id when creating session-scope manual memory', async () => {
+    installInfinityMock({ memory: [] });
+    renderOverlay();
+
+    fireEvent.change(await screen.findByLabelText('Новая запись памяти'), {
+      target: { value: 'Состояние этой сессии.' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Область' }), {
+      target: { value: 'session' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.createManual).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        scopeType: 'session',
+        type: 'fact',
+        priority: 0,
+        content: 'Состояние этой сессии.',
         pinned: false,
       });
     });
@@ -297,7 +323,6 @@ describe('MemoryReviewOverlay', () => {
     await waitFor(() => {
       expect(window.infinity.memory.createManual).toHaveBeenCalledWith({
         projectId: 'project-1',
-        sessionId: 'session-1',
         scopeType: 'project',
         type: 'fact',
         priority: 0,

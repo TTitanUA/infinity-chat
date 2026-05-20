@@ -264,7 +264,7 @@ export function MemoryReviewOverlay({
       priority,
       projectId,
       scopeType: draft.scopeType,
-      sessionId,
+      ...(draft.scopeType === 'session' && sessionId !== null ? { sessionId } : {}),
       type: draft.type,
     });
   }
@@ -324,7 +324,9 @@ export function MemoryReviewOverlay({
         <MemoryForm
           draft={draft}
           isPending={
-            createManualMutation.isPending || formUpdateMutation.isPending || isEditedMemoryActionPending
+            createManualMutation.isPending ||
+            formUpdateMutation.isPending ||
+            isEditedMemoryActionPending
           }
           onChange={patchDraft}
           onSubmit={handleSubmit}
@@ -457,7 +459,11 @@ function MemoryForm({
         />
         <span>{t('memory.form.pinned')}</span>
       </label>
-      <Button disabled={isPending || draft.content.trim().length === 0} type="submit" variant="primary">
+      <Button
+        disabled={isPending || draft.content.trim().length === 0}
+        type="submit"
+        variant="primary"
+      >
         {draft.editingMemoryId === null ? (
           <Plus size={16} aria-hidden="true" />
         ) : (
@@ -680,10 +686,7 @@ function toPriority(value: string): number {
   return Number.isFinite(priority) ? priority : 0;
 }
 
-function withoutId(
-  ids: ReadonlySet<string>,
-  id: string,
-): ReadonlySet<string> {
+function withoutId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
   const nextIds = new Set(ids);
   nextIds.delete(id);
 

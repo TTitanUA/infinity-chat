@@ -4,7 +4,12 @@ import type { LocalServicesConfig } from '@main/config/local-services';
 import { createFileContextRetriever } from '@main/chat/file-context-retriever';
 import { createMemoryContextRetriever } from '@main/chat/memory-context-retriever';
 import type { Repositories } from '@main/db/repositories';
-import type { AppJournalEntryRow, InfinityDatabase, JsonValue, TimestampValue } from '@main/db/schema';
+import type {
+  AppJournalEntryRow,
+  InfinityDatabase,
+  JsonValue,
+  TimestampValue,
+} from '@main/db/schema';
 import { createFileVaultClient } from '@main/files/file-vault-client';
 import {
   createFileIngestionRunner,
@@ -198,6 +203,7 @@ export function createBackendServices(
     jobs: createJobsService(repositories, jobQueue),
     memory: createMemoryService(repositories, {
       jobQueue,
+      journal,
       ...(memorySemanticIndexer === undefined ? {} : { memoryIndex: memorySemanticIndexer }),
     }),
     messages: createMessagesService(repositories),

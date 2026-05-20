@@ -16,6 +16,24 @@ import type { IpcResponse, JsonValue } from '@shared/ipc';
 
 type ProjectDto = NonNullable<IpcResponse<'projects:get'>>;
 type SessionDto = NonNullable<IpcResponse<'sessions:get'>>;
+type JsonObject = { readonly [key: string]: JsonValue };
+
+const internalMemoryCandidateMetadataKeys = new Set([
+  'accesstoken',
+  'apikey',
+  'authorization',
+  'extractionkey',
+  'localpath',
+  'normalizedcontent',
+  'password',
+  'providersettings',
+  'qdrantpointid',
+  'rawprovidersettings',
+  'refreshtoken',
+  'secret',
+  'settings',
+  'token',
+]);
 
 function decodeJsonValue(value: unknown): JsonValue {
   return decodeJson<JsonValue>(value);
@@ -41,6 +59,39 @@ function redactProviderSettings(row: ProviderRow): JsonValue {
   }
 
   return value;
+}
+
+function redactMemoryCandidateMetadata(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) {
+    return value.map(redactMemoryCandidateMetadata);
+  }
+
+  if (!isJsonObject(value)) {
+    return value;
+  }
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => !isInternalMemoryCandidateMetadataKey(key))
+      .map(([key, entry]) => [key, redactMemoryCandidateMetadata(entry)]),
+  ) as JsonObject;
+}
+
+function isInternalMemoryCandidateMetadataKey(key: string): boolean {
+  const normalizedKey = key.replace(/[-_]/gu, '').toLocaleLowerCase('en-US');
+
+  return (
+    internalMemoryCandidateMetadataKeys.has(normalizedKey) ||
+    normalizedKey.includes('apikey') ||
+    normalizedKey.includes('password') ||
+    normalizedKey.includes('secret') ||
+    normalizedKey === 'token' ||
+    normalizedKey.endsWith('token')
+  );
+}
+
+function isJsonObject(value: JsonValue): value is JsonObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 export function mapProject(row: ProjectRow): ProjectDto {
@@ -172,7 +223,7 @@ export function mapMemoryCandidate(
     sourceMessageId: row.source_message_id,
     sourceFileId: row.source_file_id,
     status: row.status,
-    metadata: decodeJsonValue(row.metadata_json),
+    metadata: redactMemoryCandidateMetadata(decodeJsonValue(row.metadata_json)),
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
   };
