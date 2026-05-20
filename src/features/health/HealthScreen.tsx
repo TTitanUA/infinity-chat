@@ -16,10 +16,25 @@ type HealthState =
   | { readonly status: 'error'; readonly error: UserFacingError };
 
 export type HealthScreenProps = {
-  readonly onReady?: () => void | (() => void);
+  readonly onReady?: (() => void | (() => void)) | undefined;
 };
 
 export function HealthScreen({ onReady }: HealthScreenProps): JSX.Element {
+  return (
+    <div className={styles.screen}>
+      <section className={styles.content} aria-labelledby="health-title">
+        <HealthStatusContent onReady={onReady} showIntro />
+      </section>
+    </div>
+  );
+}
+
+export function HealthStatusContent({
+  onReady,
+  showIntro = false,
+}: HealthScreenProps & {
+  readonly showIntro?: boolean;
+}): JSX.Element {
   const { t } = useTranslation();
   const [state, setState] = useState<HealthState>({ status: 'loading' });
 
@@ -61,27 +76,29 @@ export function HealthScreen({ onReady }: HealthScreenProps): JSX.Element {
   }, [onReady, state.status]);
 
   return (
-    <div className={styles.screen}>
-      <section className={styles.content} aria-labelledby="health-title">
-        <Activity size={32} aria-hidden="true" />
-        <h1 id="health-title">{t('routes.health.title')}</h1>
-        <p>{t('routes.health.description')}</p>
-        {state.status === 'loading' ? (
-          <StatusChip dotLabel={t('routes.health.loading')} tone="info">
-            {t('routes.health.loading')}
-          </StatusChip>
-        ) : null}
-        {state.status === 'error' ? (
-          <StatusChip dotLabel={state.error.message} tone="warning">
-            {state.error.message}
-          </StatusChip>
-        ) : null}
-        {state.status === 'ready' ? <HealthDetails healthState={state} /> : null}
-        {state.status === 'ready' && onReady ? (
-          <p className={styles.continueHint}>{t('routes.health.continueSoon')}</p>
-        ) : null}
-      </section>
-    </div>
+    <>
+      {showIntro ? (
+        <>
+          <Activity size={32} aria-hidden="true" />
+          <h1 id="health-title">{t('routes.health.title')}</h1>
+          <p>{t('routes.health.description')}</p>
+        </>
+      ) : null}
+      {state.status === 'loading' ? (
+        <StatusChip dotLabel={t('routes.health.loading')} tone="info">
+          {t('routes.health.loading')}
+        </StatusChip>
+      ) : null}
+      {state.status === 'error' ? (
+        <StatusChip dotLabel={state.error.message} tone="warning">
+          {state.error.message}
+        </StatusChip>
+      ) : null}
+      {state.status === 'ready' ? <HealthDetails healthState={state} /> : null}
+      {state.status === 'ready' && onReady ? (
+        <p className={styles.continueHint}>{t('routes.health.continueSoon')}</p>
+      ) : null}
+    </>
   );
 }
 

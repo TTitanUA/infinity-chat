@@ -5,12 +5,48 @@
   padding: 32px;
 }
 
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--color-app-bg) 58%, transparent);
+}
+
 .content {
   display: grid;
   justify-items: center;
   width: min(560px, 100%);
   gap: 14px;
   text-align: center;
+}
+
+.overlaySurface {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  width: min(620px, calc(100vw - 48px));
+  max-height: min(680px, calc(100vh - 64px));
+  overflow-y: auto;
+  text-align: center;
+}
+
+.overlayHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  gap: 16px;
+  text-align: left;
+}
+
+.overlayHeader h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
 .content svg {
