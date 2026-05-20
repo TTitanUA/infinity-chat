@@ -14,6 +14,18 @@ type BackgroundJob = IpcResponse<'jobs:listActive'>[number];
 
 const localPathSentinel = 'C:\\Users\\xttit\\vault\\secret.txt';
 
+function createDeferred<T>(): {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+} {
+  let resolveDeferred: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((resolve) => {
+    resolveDeferred = resolve;
+  });
+
+  return { promise, resolve: resolveDeferred };
+}
+
 function memoryItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
   return {
     id: 'memory-1',
@@ -177,7 +189,47 @@ describe('MemoryReviewOverlay', () => {
     });
   });
 
-  it('approves and rejects candidates', async () => {
+  it('keeps an unsaved manual draft after pinning another memory item', async () => {
+    renderOverlay();
+
+    fireEvent.change(await screen.findByLabelText('Новая запись памяти'), {
+      target: { value: 'Черновик ручной памяти.' },
+    });
+
+    const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
+    const memoryRow = row.closest('li');
+    expect(memoryRow).not.toBeNull();
+
+    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Закрепить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.update).toHaveBeenCalledWith({
+        id: 'memory-1',
+        pinned: true,
+      });
+    });
+    expect(screen.getByLabelText('Новая запись памяти')).toHaveValue('Черновик ручной памяти.');
+  });
+
+  it('does not offer a writable scope change while editing memory', async () => {
+    renderOverlay();
+
+    const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
+    const memoryRow = row.closest('li');
+    expect(memoryRow).not.toBeNull();
+
+    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Изменить' }));
+
+    expect(screen.getByLabelText('Новая запись памяти')).toHaveValue(
+      'Пользователь предпочитает краткие ответы.',
+    );
+    expect(screen.queryByRole('combobox', { name: 'Область' })).not.toBeInTheDocument();
+  });
+
+  it('approves a candidate and blocks conflicting reject while approval is pending', async () => {
+    const approval = createDeferred<MemoryItem>();
+    installInfinityMock();
+    vi.mocked(window.infinity.memory.approveCandidate).mockReturnValue(approval.promise);
     renderOverlay();
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
@@ -185,8 +237,14 @@ describe('MemoryReviewOverlay', () => {
     const candidateRow = row.closest('li');
     expect(candidateRow).not.toBeNull();
 
-    fireEvent.click(within(candidateRow as HTMLElement).getByRole('button', { name: 'Подтвердить' }));
-    fireEvent.click(within(candidateRow as HTMLElement).getByRole('button', { name: 'Отклонить' }));
+    const approveButton = within(candidateRow as HTMLElement).getByRole('button', {
+      name: 'Подтвердить',
+    });
+    const rejectButton = within(candidateRow as HTMLElement).getByRole('button', {
+      name: 'Отклонить',
+    });
+
+    fireEvent.click(approveButton);
 
     await waitFor(() => {
       expect(window.infinity.memory.approveCandidate).toHaveBeenCalledWith({
@@ -194,6 +252,26 @@ describe('MemoryReviewOverlay', () => {
         priority: 0,
         pinned: false,
       });
+    });
+    expect(rejectButton).toBeDisabled();
+
+    fireEvent.click(rejectButton);
+
+    expect(window.infinity.memory.rejectCandidate).not.toHaveBeenCalled();
+    approval.resolve(memoryItem({ id: 'approved-memory' }));
+  });
+
+  it('rejects candidates', async () => {
+    renderOverlay();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
+    const row = await screen.findByText('Любит структурированные списки.');
+    const candidateRow = row.closest('li');
+    expect(candidateRow).not.toBeNull();
+
+    fireEvent.click(within(candidateRow as HTMLElement).getByRole('button', { name: 'Отклонить' }));
+
+    await waitFor(() => {
       expect(window.infinity.memory.rejectCandidate).toHaveBeenCalledWith({
         candidateId: 'candidate-1',
       });

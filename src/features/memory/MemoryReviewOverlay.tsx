@@ -68,6 +68,9 @@ export function MemoryReviewOverlay({
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ActiveTab>('items');
   const [draft, setDraft] = useState<FormDraft>(defaultDraft);
+  const [pendingCandidateIds, setPendingCandidateIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   const projectMemoryQuery = useQuery({
     queryKey: memoryQueryKeys.projectMemory(projectId, sessionId),
@@ -102,17 +105,19 @@ export function MemoryReviewOverlay({
     [projectMemoryQuery.data],
   );
 
-  const invalidateMemoryQueries = (): void => {
-    void queryClient.invalidateQueries({
-      queryKey: memoryQueryKeys.projectMemory(projectId, sessionId),
-    });
-    void queryClient.invalidateQueries({
-      queryKey: memoryQueryKeys.candidates(projectId, sessionId),
-    });
-    void queryClient.invalidateQueries({
-      queryKey: memoryQueryKeys.events(projectId, sessionId),
-    });
-    void queryClient.invalidateQueries({ queryKey: memoryQueryKeys.activeJobs() });
+  const invalidateMemoryQueries = async (): Promise<void> => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: memoryQueryKeys.projectMemory(projectId, sessionId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: memoryQueryKeys.candidates(projectId, sessionId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: memoryQueryKeys.events(projectId, sessionId),
+      }),
+      queryClient.invalidateQueries({ queryKey: memoryQueryKeys.activeJobs() }),
+    ]);
   };
 
   const createManualMutation = useMutation({
@@ -120,29 +125,49 @@ export function MemoryReviewOverlay({
       window.infinity.memory.createManual(input),
     onSuccess: () => {
       setDraft(defaultDraft);
-      invalidateMemoryQueries();
+      void invalidateMemoryQueries();
     },
   });
-  const updateMutation = useMutation({
+  const formUpdateMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:update'>) => window.infinity.memory.update(input),
     onSuccess: () => {
       setDraft(defaultDraft);
-      invalidateMemoryQueries();
+      void invalidateMemoryQueries();
+    },
+  });
+  const rowPinMutation = useMutation({
+    mutationFn: (input: IpcRequest<'memory:update'>) => window.infinity.memory.update(input),
+    onSuccess: () => {
+      void invalidateMemoryQueries();
     },
   });
   const deleteMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:delete'>) => window.infinity.memory.delete(input),
-    onSuccess: invalidateMemoryQueries,
+    onSuccess: () => {
+      void invalidateMemoryQueries();
+    },
   });
   const approveMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:approveCandidate'>) =>
       window.infinity.memory.approveCandidate(input),
-    onSuccess: invalidateMemoryQueries,
+    onMutate: (input) => {
+      setPendingCandidateIds((current) => new Set(current).add(input.candidateId));
+    },
+    onSettled: async (_data, _error, input) => {
+      await invalidateMemoryQueries();
+      setPendingCandidateIds((current) => withoutCandidateId(current, input.candidateId));
+    },
   });
   const rejectMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:rejectCandidate'>) =>
       window.infinity.memory.rejectCandidate(input),
-    onSuccess: invalidateMemoryQueries,
+    onMutate: (input) => {
+      setPendingCandidateIds((current) => new Set(current).add(input.candidateId));
+    },
+    onSettled: async (_data, _error, input) => {
+      await invalidateMemoryQueries();
+      setPendingCandidateIds((current) => withoutCandidateId(current, input.candidateId));
+    },
   });
   const extractMutation = useMutation({
     mutationFn: () => {
@@ -152,13 +177,16 @@ export function MemoryReviewOverlay({
 
       return window.infinity.memory.extractCandidates({ projectId, sessionId });
     },
-    onSuccess: invalidateMemoryQueries,
+    onSuccess: () => {
+      void invalidateMemoryQueries();
+    },
   });
 
   const hasLoadError = projectMemoryQuery.isError || candidatesQuery.isError || eventsQuery.isError;
   const hasMutationError =
     createManualMutation.isError ||
-    updateMutation.isError ||
+    formUpdateMutation.isError ||
+    rowPinMutation.isError ||
     deleteMutation.isError ||
     approveMutation.isError ||
     rejectMutation.isError ||
@@ -192,7 +220,7 @@ export function MemoryReviewOverlay({
     }
 
     if (draft.editingMemoryId !== null) {
-      updateMutation.mutate({
+      formUpdateMutation.mutate({
         id: draft.editingMemoryId,
         content,
         pinned: draft.pinned,
@@ -267,7 +295,7 @@ export function MemoryReviewOverlay({
 
         <MemoryForm
           draft={draft}
-          isPending={createManualMutation.isPending || updateMutation.isPending}
+          isPending={createManualMutation.isPending || formUpdateMutation.isPending}
           onChange={patchDraft}
           onSubmit={handleSubmit}
         />
@@ -301,7 +329,7 @@ export function MemoryReviewOverlay({
             items={items}
             onDelete={(item) => deleteMutation.mutate({ id: item.id })}
             onEdit={startEditing}
-            onTogglePin={(item) => updateMutation.mutate({ id: item.id, pinned: !item.pinned })}
+            onTogglePin={(item) => rowPinMutation.mutate({ id: item.id, pinned: !item.pinned })}
           />
         ) : null}
         {activeTab === 'candidates' ? (
@@ -312,6 +340,7 @@ export function MemoryReviewOverlay({
               approveMutation.mutate({ candidateId: candidate.id, pinned: false, priority: 0 })
             }
             onReject={(candidate) => rejectMutation.mutate({ candidateId: candidate.id })}
+            pendingCandidateIds={pendingCandidateIds}
           />
         ) : null}
         {activeTab === 'events' ? (
@@ -345,22 +374,24 @@ function MemoryForm({
           value={draft.content}
         />
       </label>
-      <label className={styles.field}>
-        <span>{t('memory.form.scope')}</span>
-        <select
-          aria-label={t('memory.form.scope')}
-          onChange={(event) =>
-            onChange({ scopeType: event.currentTarget.value as FormDraft['scopeType'] })
-          }
-          value={draft.scopeType}
-        >
-          {manualScopes.map((scope) => (
-            <option key={scope} value={scope}>
-              {describeMemoryScope(scope)}
-            </option>
-          ))}
-        </select>
-      </label>
+      {draft.editingMemoryId === null ? (
+        <label className={styles.field}>
+          <span>{t('memory.form.scope')}</span>
+          <select
+            aria-label={t('memory.form.scope')}
+            onChange={(event) =>
+              onChange({ scopeType: event.currentTarget.value as FormDraft['scopeType'] })
+            }
+            value={draft.scopeType}
+          >
+            {manualScopes.map((scope) => (
+              <option key={scope} value={scope}>
+                {describeMemoryScope(scope)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <label className={styles.field}>
         <span>{t('memory.form.type')}</span>
         <select
@@ -481,11 +512,13 @@ function CandidateList({
   isLoading,
   onApprove,
   onReject,
+  pendingCandidateIds,
 }: {
   readonly candidates: readonly MemoryCandidate[];
   readonly isLoading: boolean;
   readonly onApprove: (candidate: MemoryCandidate) => void;
   readonly onReject: (candidate: MemoryCandidate) => void;
+  readonly pendingCandidateIds: ReadonlySet<string>;
 }): JSX.Element {
   const { t } = useTranslation();
 
@@ -499,36 +532,46 @@ function CandidateList({
 
   return (
     <ol className={styles.list}>
-      {candidates.map((candidate) => (
-        <li className={styles.row} key={candidate.id}>
-          <div className={styles.identity}>
-            <p className={styles.content}>{candidate.content}</p>
-            <div className={styles.meta}>
-              <span>{describeMemoryScope(candidate.scopeType)}</span>
-              <span>{describeMemoryType(candidate.type)}</span>
-              <span>{buildMemorySourceLabel(candidate)}</span>
+      {candidates.map((candidate) => {
+        const isCandidatePending = pendingCandidateIds.has(candidate.id);
+
+        return (
+          <li className={styles.row} key={candidate.id}>
+            <div className={styles.identity}>
+              <p className={styles.content}>{candidate.content}</p>
+              <div className={styles.meta}>
+                <span>{describeMemoryScope(candidate.scopeType)}</span>
+                <span>{describeMemoryType(candidate.type)}</span>
+                <span>{buildMemorySourceLabel(candidate)}</span>
+              </div>
+              <div className={styles.badges}>
+                <StatusChip dotLabel={describeCandidateStatus(candidate.status)} tone="info">
+                  {describeCandidateStatus(candidate.status)}
+                </StatusChip>
+                {formatConfidence(candidate.confidence) === null ? null : (
+                  <Badge>
+                    {t('memory.confidence', { value: formatConfidence(candidate.confidence) })}
+                  </Badge>
+                )}
+              </div>
             </div>
-            <div className={styles.badges}>
-              <StatusChip dotLabel={describeCandidateStatus(candidate.status)} tone="info">
-                {describeCandidateStatus(candidate.status)}
-              </StatusChip>
-              {formatConfidence(candidate.confidence) === null ? null : (
-                <Badge>{t('memory.confidence', { value: formatConfidence(candidate.confidence) })}</Badge>
-              )}
+            <div className={styles.rowActions}>
+              <Button
+                disabled={isCandidatePending}
+                onClick={() => onApprove(candidate)}
+                variant="primary"
+              >
+                <Check size={16} aria-hidden="true" />
+                {t('memory.approve')}
+              </Button>
+              <Button disabled={isCandidatePending} onClick={() => onReject(candidate)}>
+                <X size={16} aria-hidden="true" />
+                {t('memory.reject')}
+              </Button>
             </div>
-          </div>
-          <div className={styles.rowActions}>
-            <Button onClick={() => onApprove(candidate)} variant="primary">
-              <Check size={16} aria-hidden="true" />
-              {t('memory.approve')}
-            </Button>
-            <Button onClick={() => onReject(candidate)}>
-              <X size={16} aria-hidden="true" />
-              {t('memory.reject')}
-            </Button>
-          </div>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -584,6 +627,16 @@ function toPriority(value: string): number {
   const priority = Number.parseInt(value, 10);
 
   return Number.isFinite(priority) ? priority : 0;
+}
+
+function withoutCandidateId(
+  candidateIds: ReadonlySet<string>,
+  candidateId: string,
+): ReadonlySet<string> {
+  const nextCandidateIds = new Set(candidateIds);
+  nextCandidateIds.delete(candidateId);
+
+  return nextCandidateIds;
 }
 
 function formatDateTime(value: string): string {
