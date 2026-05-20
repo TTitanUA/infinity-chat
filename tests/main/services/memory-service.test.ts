@@ -1,0 +1,302 @@
+// @vitest-environment node
+
+import { describe, expect, it, vi } from 'vitest';
+import type { MemoryRepository } from '@main/db/repositories';
+import type { BackgroundJobRow, MemoryCandidateRow, MemoryEventRow, MemoryItemRow } from '@main/db/schema';
+import { createMemoryService, type MemoryIndexingAdapter } from '@main/services/memory-service';
+
+const now = '2026-05-20T10:00:00.000Z';
+
+function memoryItem(overrides: Partial<MemoryItemRow> = {}): MemoryItemRow {
+  return {
+    id: 'memory-1',
+    scope_type: 'project',
+    project_id: 'project-1',
+    session_id: null,
+    type: 'note',
+    status: 'active',
+    priority: 0,
+    content: 'Memory content.',
+    source_type: 'manual',
+    source_message_id: null,
+    source_file_id: null,
+    pinned: false,
+    confidence: null,
+    metadata_json: {},
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}
+
+function memoryCandidate(overrides: Partial<MemoryCandidateRow> = {}): MemoryCandidateRow {
+  return {
+    id: 'candidate-1',
+    scope_type: 'project',
+    project_id: 'project-1',
+    session_id: null,
+    type: 'preference',
+    content: 'Candidate content.',
+    confidence: 0.8,
+    source_type: 'message',
+    source_message_id: 'message-1',
+    source_file_id: null,
+    status: 'pending',
+    metadata_json: {},
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  };
+}
+
+function memoryEvent(overrides: Partial<MemoryEventRow> = {}): MemoryEventRow {
+  return {
+    id: `event-${overrides.event_type ?? 'memory.created'}`,
+    memory_item_id: 'memory-1',
+    project_id: 'project-1',
+    session_id: null,
+    event_type: 'memory.created',
+    payload_json: {},
+    created_at: now,
+    ...overrides,
+  };
+}
+
+function backgroundJob(overrides: Partial<BackgroundJobRow> = {}): BackgroundJobRow {
+  return {
+    id: 'job-1',
+    type: 'memory.extract',
+    status: 'queued',
+    scope_type: 'session',
+    project_id: 'project-1',
+    session_id: 'session-1',
+    file_id: null,
+    progress: 0,
+    user_status: 'Ищем кандидаты памяти',
+    details_json: { limit: 12 },
+    error_json: null,
+    priority: 0,
+    run_after: now,
+    attempts: 0,
+    max_attempts: 3,
+    locked_by: null,
+    locked_at: null,
+    result_json: null,
+    created_at: now,
+    updated_at: now,
+    started_at: null,
+    finished_at: null,
+    ...overrides,
+  };
+}
+
+function createMemoryRepositoryMock(): MemoryRepository {
+  return {
+    createMemoryItem: vi.fn(),
+    addMemoryEvent: vi.fn(),
+    createMemoryCandidate: vi.fn(),
+    updateCandidateStatus: vi.fn(),
+    listActiveMemory: vi.fn(),
+    getMemoryItem: vi.fn(),
+    listMemoryItemsByIds: vi.fn(),
+    listProjectMemory: vi.fn(),
+    updateMemoryItem: vi.fn(),
+    softDeleteMemoryItem: vi.fn(),
+    listCandidates: vi.fn(),
+    approveCandidate: vi.fn(),
+    rejectCandidate: vi.fn(),
+    listEvents: vi.fn(),
+  };
+}
+
+function createService(memory = createMemoryRepositoryMock(), memoryIndex?: MemoryIndexingAdapter) {
+  return {
+    memory,
+    service: createMemoryService({ memory } as never, {
+      ...(memoryIndex ? { memoryIndex } : {}),
+    }),
+  };
+}
+
+describe('memory service lifecycle', () => {
+  it('creates manual memory, writes an audit event, and indexes the row', async () => {
+    const item = memoryItem({ id: 'created-memory', content: 'Manual memory.' });
+    const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
+    const { memory, service } = createService(undefined, memoryIndex);
+    vi.mocked(memory.createMemoryItem).mockResolvedValue(item);
+    vi.mocked(memory.addMemoryEvent).mockResolvedValue(memoryEvent({ event_type: 'memory.created' }));
+
+    const result = await service.createManual({
+      scopeType: 'project',
+      projectId: 'project-1',
+      type: 'note',
+      content: 'Manual memory.',
+    });
+
+    expect(result.id).toBe('created-memory');
+    expect(memory.addMemoryEvent).toHaveBeenCalledWith({
+      eventType: 'memory.created',
+      memoryItemId: item.id,
+      projectId: item.project_id,
+      sessionId: item.session_id,
+      payload: { memoryItemId: item.id },
+    });
+    expect(memoryIndex.upsertItem).toHaveBeenCalledWith(item);
+  });
+
+  it('updates memory, writes update and pin audit events, and indexes active rows', async () => {
+    const before = memoryItem({ pinned: false });
+    const after = memoryItem({ content: 'Updated.', priority: 4, pinned: true });
+    const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
+    const { memory, service } = createService(undefined, memoryIndex);
+    vi.mocked(memory.getMemoryItem).mockResolvedValue(before);
+    vi.mocked(memory.updateMemoryItem).mockResolvedValue(after);
+    vi.mocked(memory.addMemoryEvent).mockResolvedValue(memoryEvent({ event_type: 'memory.updated' }));
+
+    const result = await service.update({
+      id: before.id,
+      content: 'Updated.',
+      priority: 4,
+      pinned: true,
+    });
+
+    expect(result).toMatchObject({ id: before.id, content: 'Updated.', priority: 4, pinned: true });
+    expect(memory.addMemoryEvent).toHaveBeenCalledWith({
+      eventType: 'memory.updated',
+      memoryItemId: after.id,
+      projectId: after.project_id,
+      sessionId: after.session_id,
+      payload: { memoryItemId: after.id },
+    });
+    expect(memory.addMemoryEvent).toHaveBeenCalledWith({
+      eventType: 'memory.pinned',
+      memoryItemId: after.id,
+      projectId: after.project_id,
+      sessionId: after.session_id,
+      payload: { memoryItemId: after.id },
+    });
+    expect(memoryIndex.upsertItem).toHaveBeenCalledWith(after);
+  });
+
+  it('soft deletes memory, writes an audit event, and deletes from the index', async () => {
+    const deleted = memoryItem({ status: 'deleted', pinned: false });
+    const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
+    const { memory, service } = createService(undefined, memoryIndex);
+    vi.mocked(memory.softDeleteMemoryItem).mockResolvedValue(deleted);
+    vi.mocked(memory.addMemoryEvent).mockResolvedValue(memoryEvent({ event_type: 'memory.deleted' }));
+
+    const result = await service.delete({ id: deleted.id });
+
+    expect(result.status).toBe('deleted');
+    expect(memory.addMemoryEvent).toHaveBeenCalledWith({
+      eventType: 'memory.deleted',
+      memoryItemId: deleted.id,
+      projectId: deleted.project_id,
+      sessionId: deleted.session_id,
+      payload: { memoryItemId: deleted.id },
+    });
+    expect(memoryIndex.deleteItem).toHaveBeenCalledWith(deleted.id);
+  });
+
+  it('approves a candidate, returns the canonical item, and indexes it', async () => {
+    const candidate = memoryCandidate({ status: 'approved' });
+    const item = memoryItem({ id: 'approved-memory', source_message_id: 'message-1' });
+    const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
+    const { memory, service } = createService(undefined, memoryIndex);
+    vi.mocked(memory.approveCandidate).mockResolvedValue({
+      candidate,
+      memoryItem: item,
+      events: [memoryEvent({ event_type: 'memory.candidate.approved' }), memoryEvent()],
+    });
+
+    const result = await service.approveCandidate({ candidateId: candidate.id, priority: 2 });
+
+    expect(result).toMatchObject({ id: item.id, sourceMessageId: 'message-1' });
+    expect(memory.approveCandidate).toHaveBeenCalledWith({
+      candidateId: candidate.id,
+      priority: 2,
+      pinned: false,
+    });
+    expect(memoryIndex.upsertItem).toHaveBeenCalledWith(item);
+  });
+
+  it('rejects a candidate and returns the rejected candidate DTO', async () => {
+    const rejected = memoryCandidate({
+      status: 'rejected',
+      metadata_json: { rejectionReason: 'Дубль' },
+    });
+    const { memory, service } = createService();
+    vi.mocked(memory.rejectCandidate).mockResolvedValue({
+      candidate: rejected,
+      event: memoryEvent({ event_type: 'memory.candidate.rejected' }),
+    });
+
+    const result = await service.rejectCandidate({ candidateId: rejected.id, reason: 'Дубль' });
+
+    expect(result).toMatchObject({ id: rejected.id, status: 'rejected', metadata: { rejectionReason: 'Дубль' } });
+  });
+
+  it('enqueues memory extraction for project session scope', async () => {
+    const job = backgroundJob();
+    const enqueue = vi.fn().mockResolvedValue(job);
+    const memory = createMemoryRepositoryMock();
+    const service = createMemoryService({ memory } as never, { jobQueue: { enqueue } });
+
+    const result = await service.extractCandidates({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      limit: 12,
+    });
+
+    expect(enqueue).toHaveBeenCalledWith({
+      type: 'memory.extract',
+      scopeType: 'session',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      userStatus: 'Ищем кандидаты памяти',
+      details: { limit: 12 },
+    });
+    expect(result).toMatchObject({ id: job.id, type: 'memory.extract', details: { limit: 12 } });
+  });
+
+  it('does not fail create, update, delete, or approve when indexing fails', async () => {
+    const item = memoryItem();
+    const updated = memoryItem({ id: 'updated-memory' });
+    const deleted = memoryItem({ id: 'deleted-memory', status: 'deleted' });
+    const approved = memoryItem({ id: 'approved-memory' });
+    const memoryIndex = {
+      upsertItem: vi.fn().mockRejectedValue(new Error('index unavailable')),
+      deleteItem: vi.fn().mockRejectedValue(new Error('index unavailable')),
+    };
+    const { memory, service } = createService(undefined, memoryIndex);
+    vi.mocked(memory.createMemoryItem).mockResolvedValue(item);
+    vi.mocked(memory.getMemoryItem).mockResolvedValue(item);
+    vi.mocked(memory.updateMemoryItem).mockResolvedValue(updated);
+    vi.mocked(memory.softDeleteMemoryItem).mockResolvedValue(deleted);
+    vi.mocked(memory.approveCandidate).mockResolvedValue({
+      candidate: memoryCandidate({ status: 'approved' }),
+      memoryItem: approved,
+      events: [],
+    });
+    vi.mocked(memory.addMemoryEvent).mockResolvedValue(memoryEvent());
+
+    await expect(
+      service.createManual({ scopeType: 'user', type: 'note', content: 'Manual memory.' }),
+    ).resolves.toMatchObject({ id: item.id });
+    await expect(service.update({ id: item.id, content: 'Updated.' })).resolves.toMatchObject({
+      id: updated.id,
+    });
+    await expect(service.delete({ id: deleted.id })).resolves.toMatchObject({ id: deleted.id });
+    await expect(service.approveCandidate({ candidateId: 'candidate-1' })).resolves.toMatchObject({
+      id: approved.id,
+    });
+  });
+
+  it('throws when memory extraction queue dependency is unavailable', async () => {
+    const { service } = createService();
+
+    await expect(
+      service.extractCandidates({ projectId: 'project-1', sessionId: 'session-1' }),
+    ).rejects.toThrow('Memory extraction queue is unavailable.');
+  });
+});

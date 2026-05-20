@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
 import type {
@@ -44,11 +44,64 @@ export type CreateMemoryCandidateInput = {
   readonly metadata?: unknown;
 };
 
+export type UpdateMemoryItemInput = {
+  readonly id: string;
+  readonly type?: MemoryItemRow['type'];
+  readonly content?: string;
+  readonly priority?: number;
+  readonly pinned?: boolean;
+  readonly status?: MemoryItemRow['status'];
+  readonly metadata?: unknown;
+};
+
+export type ApproveMemoryCandidateInput = {
+  readonly candidateId: string;
+  readonly content?: string;
+  readonly type?: MemoryCandidateRow['type'];
+  readonly priority?: number;
+  readonly pinned?: boolean;
+};
+
+export type RejectMemoryCandidateInput = {
+  readonly candidateId: string;
+  readonly reason?: string;
+};
+
+export type ListProjectMemoryInput = {
+  readonly projectId: string;
+  readonly sessionId?: string | null;
+  readonly includeArchived?: boolean;
+};
+
+export type ListMemoryCandidatesInput = {
+  readonly projectId: string;
+  readonly sessionId?: string | null;
+  readonly status?: MemoryCandidateRow['status'];
+};
+
+export type ListMemoryEventsInput = {
+  readonly projectId?: string;
+  readonly sessionId?: string;
+  readonly memoryItemId?: string;
+  readonly limit?: number;
+};
+
 export type ListActiveMemoryInput = {
   readonly scopeType: MemoryItemRow['scope_type'];
   readonly projectId?: string;
   readonly sessionId?: string;
   readonly sourceFileId?: string;
+};
+
+export type ApproveMemoryCandidateResult = {
+  readonly candidate: MemoryCandidateRow;
+  readonly memoryItem: MemoryItemRow;
+  readonly events: readonly [MemoryEventRow, MemoryEventRow];
+};
+
+export type RejectMemoryCandidateResult = {
+  readonly candidate: MemoryCandidateRow;
+  readonly event: MemoryEventRow;
 };
 
 export type MemoryRepository = {
@@ -60,6 +113,15 @@ export type MemoryRepository = {
     status: MemoryCandidateRow['status'],
   ): Promise<MemoryCandidateRow>;
   listActiveMemory(input: ListActiveMemoryInput): Promise<MemoryItemRow[]>;
+  getMemoryItem(id: string): Promise<MemoryItemRow | null>;
+  listMemoryItemsByIds(ids: readonly string[]): Promise<MemoryItemRow[]>;
+  listProjectMemory(input: ListProjectMemoryInput): Promise<MemoryItemRow[]>;
+  updateMemoryItem(input: UpdateMemoryItemInput): Promise<MemoryItemRow>;
+  softDeleteMemoryItem(id: string): Promise<MemoryItemRow>;
+  listCandidates(input: ListMemoryCandidatesInput): Promise<MemoryCandidateRow[]>;
+  approveCandidate(input: ApproveMemoryCandidateInput): Promise<ApproveMemoryCandidateResult>;
+  rejectCandidate(input: RejectMemoryCandidateInput): Promise<RejectMemoryCandidateResult>;
+  listEvents(input: ListMemoryEventsInput): Promise<MemoryEventRow[]>;
 };
 
 type MemoryScopeInput = {
@@ -91,6 +153,14 @@ function validateMemoryScope(input: MemoryScopeInput): void {
   if (input.scopeType === 'file' && !input.sourceFileId) {
     throw new Error('File memory scope requires sourceFileId.');
   }
+}
+
+function asJsonObject(value: unknown): Record<string, unknown> {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    return { ...value };
+  }
+
+  return {};
 }
 
 export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepository {
@@ -204,6 +274,276 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .orderBy('pinned', 'desc')
         .orderBy('priority', 'desc')
         .orderBy('updated_at', 'desc')
+        .execute();
+    },
+
+    async getMemoryItem(id) {
+      const item = await db
+        .selectFrom('memory_items')
+        .selectAll()
+        .where('id', '=', id)
+        .executeTakeFirst();
+
+      return item ?? null;
+    },
+
+    async listMemoryItemsByIds(ids) {
+      if (ids.length === 0) {
+        return [];
+      }
+
+      return db
+        .selectFrom('memory_items')
+        .selectAll()
+        .where('id', 'in', [...ids])
+        .orderBy(sql<number>`array_position(${[...ids]}::text[], id)`)
+        .execute();
+    },
+
+    listProjectMemory(input) {
+      const statuses: MemoryItemRow['status'][] = input.includeArchived
+        ? ['active', 'archived']
+        : ['active'];
+
+      let query = db
+        .selectFrom('memory_items')
+        .selectAll()
+        .where('status', 'in', statuses)
+        .where((eb) => {
+          const scopes = [
+            eb.and([eb('scope_type', '=', 'user'), eb('status', '=', 'active')]),
+            eb.and([eb('scope_type', '=', 'project'), eb('project_id', '=', input.projectId)]),
+          ];
+
+          if (input.sessionId) {
+            scopes.push(
+              eb.and([
+                eb('scope_type', '=', 'session'),
+                eb('project_id', '=', input.projectId),
+                eb('session_id', '=', input.sessionId),
+              ]),
+            );
+          }
+
+          return eb.or(scopes);
+        });
+
+      query = query
+        .orderBy('pinned', 'desc')
+        .orderBy('priority', 'desc')
+        .orderBy('updated_at', 'desc');
+
+      return query.execute();
+    },
+
+    updateMemoryItem(input) {
+      let query = db.updateTable('memory_items').set({
+        updated_at: nowIso(),
+      });
+
+      if (input.type !== undefined) {
+        query = query.set({ type: input.type });
+      }
+
+      if (input.content !== undefined) {
+        query = query.set({ content: input.content });
+      }
+
+      if (input.priority !== undefined) {
+        query = query.set({ priority: input.priority });
+      }
+
+      if (input.pinned !== undefined) {
+        query = query.set({ pinned: input.pinned });
+      }
+
+      if (input.status !== undefined) {
+        query = query.set({ status: input.status });
+      }
+
+      if (input.metadata !== undefined) {
+        query = query.set({ metadata_json: jsonb(input.metadata) });
+      }
+
+      return query
+        .where('id', '=', input.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    },
+
+    softDeleteMemoryItem(id) {
+      return db
+        .updateTable('memory_items')
+        .set({
+          status: 'deleted',
+          pinned: false,
+          updated_at: nowIso(),
+        })
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    },
+
+    listCandidates(input) {
+      let query = db
+        .selectFrom('memory_candidates')
+        .selectAll()
+        .where('project_id', '=', input.projectId)
+        .where('status', '=', input.status ?? 'pending');
+
+      if (input.sessionId !== undefined && input.sessionId !== null) {
+        query = query.where('session_id', '=', input.sessionId);
+      }
+
+      return query.orderBy('updated_at', 'desc').execute();
+    },
+
+    approveCandidate(input) {
+      return db.transaction().execute(async (trx) => {
+        const candidate = await trx
+          .selectFrom('memory_candidates')
+          .selectAll()
+          .where('id', '=', input.candidateId)
+          .where('status', '=', 'pending')
+          .forUpdate()
+          .executeTakeFirst();
+
+        if (candidate === undefined) {
+          throw new RangeError('Кандидат памяти недоступен.');
+        }
+
+        const timestamp = nowIso();
+        const approvedContent = input.content ?? candidate.content;
+        const approvedType = input.type ?? candidate.type;
+        const wasEdited = approvedContent !== candidate.content || approvedType !== candidate.type;
+        const updatedCandidate = await trx
+          .updateTable('memory_candidates')
+          .set({
+            content: approvedContent,
+            type: approvedType,
+            status: wasEdited ? 'edited' : 'approved',
+            updated_at: timestamp,
+          })
+          .where('id', '=', candidate.id)
+          .returningAll()
+          .executeTakeFirstOrThrow();
+        const memoryItem = await trx
+          .insertInto('memory_items')
+          .values({
+            id: createId(),
+            scope_type: candidate.scope_type,
+            project_id: candidate.project_id,
+            session_id: candidate.session_id,
+            type: approvedType,
+            status: 'active',
+            priority: input.priority ?? 0,
+            content: approvedContent,
+            source_type: candidate.source_type,
+            source_message_id: candidate.source_message_id,
+            source_file_id: candidate.source_file_id,
+            pinned: input.pinned ?? false,
+            confidence: candidate.confidence,
+            metadata_json: candidate.metadata_json,
+            created_at: timestamp,
+            updated_at: timestamp,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+        const approvedEvent = await trx
+          .insertInto('memory_events')
+          .values({
+            id: createId(),
+            memory_item_id: memoryItem.id,
+            project_id: memoryItem.project_id,
+            session_id: memoryItem.session_id,
+            event_type: 'memory.candidate.approved',
+            payload_json: jsonb({ candidateId: candidate.id, memoryItemId: memoryItem.id }),
+            created_at: timestamp,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+        const createdEvent = await trx
+          .insertInto('memory_events')
+          .values({
+            id: createId(),
+            memory_item_id: memoryItem.id,
+            project_id: memoryItem.project_id,
+            session_id: memoryItem.session_id,
+            event_type: 'memory.created',
+            payload_json: jsonb({ candidateId: candidate.id, memoryItemId: memoryItem.id }),
+            created_at: timestamp,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+
+        return {
+          candidate: updatedCandidate,
+          memoryItem,
+          events: [approvedEvent, createdEvent],
+        };
+      });
+    },
+
+    rejectCandidate(input) {
+      return db.transaction().execute(async (trx) => {
+        const candidate = await trx
+          .selectFrom('memory_candidates')
+          .selectAll()
+          .where('id', '=', input.candidateId)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        const metadata = asJsonObject(candidate.metadata_json);
+
+        if (input.reason !== undefined) {
+          metadata.rejectionReason = input.reason;
+        }
+
+        const rejected = await trx
+          .updateTable('memory_candidates')
+          .set({
+            status: 'rejected',
+            metadata_json: jsonb(metadata),
+            updated_at: nowIso(),
+          })
+          .where('id', '=', candidate.id)
+          .returningAll()
+          .executeTakeFirstOrThrow();
+        const event = await trx
+          .insertInto('memory_events')
+          .values({
+            id: createId(),
+            memory_item_id: null,
+            project_id: candidate.project_id,
+            session_id: candidate.session_id,
+            event_type: 'memory.candidate.rejected',
+            payload_json: jsonb({ candidateId: candidate.id, reason: input.reason ?? null }),
+            created_at: nowIso(),
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+
+        return { candidate: rejected, event };
+      });
+    },
+
+    listEvents(input) {
+      let query = db.selectFrom('memory_events').selectAll();
+
+      if (input.projectId !== undefined) {
+        query = query.where('project_id', '=', input.projectId);
+      }
+
+      if (input.sessionId !== undefined) {
+        query = query.where('session_id', '=', input.sessionId);
+      }
+
+      if (input.memoryItemId !== undefined) {
+        query = query.where('memory_item_id', '=', input.memoryItemId);
+      }
+
+      return query
+        .orderBy('created_at', 'desc')
+        .limit(input.limit ?? 50)
         .execute();
     },
   };

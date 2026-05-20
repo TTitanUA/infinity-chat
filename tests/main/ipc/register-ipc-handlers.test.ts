@@ -129,9 +129,6 @@ describe('registerIpcHandlers', () => {
     expect(typeof service.rejectCandidate).toBe('function');
     expect(typeof service.extractCandidates).toBe('function');
     expect(typeof service.listEvents).toBe('function');
-    await expect(service.listProjectMemory({ projectId: 'project-1' })).rejects.toThrow(
-      'Memory lifecycle API is not implemented yet.',
-    );
   });
 
   it('registers domain handlers and disposes them', () => {

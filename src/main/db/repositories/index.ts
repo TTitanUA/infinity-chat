@@ -44,10 +44,16 @@ export type {
 export type { CreateJobInput, JobsRepository, UpdateJobInput } from './jobs';
 export type {
   AddMemoryEventInput,
+  ApproveMemoryCandidateInput,
   CreateMemoryCandidateInput,
   CreateMemoryItemInput,
   ListActiveMemoryInput,
+  ListMemoryCandidatesInput,
+  ListMemoryEventsInput,
+  ListProjectMemoryInput,
   MemoryRepository,
+  RejectMemoryCandidateInput,
+  UpdateMemoryItemInput,
 } from './memory';
 export type {
   AppendMessageInput,

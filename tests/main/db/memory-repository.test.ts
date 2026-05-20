@@ -1,0 +1,323 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest';
+import { createPostgresKysely } from '@main/db/postgres';
+import { postgresMigrations } from '@main/db/postgres-migrations';
+import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
+import { createRepositories } from '@main/db/repositories';
+import { createPostgresTestDb } from './postgres-test-db';
+
+async function createMigratedRepositories() {
+  const fixture = await createPostgresTestDb();
+  const db = createPostgresKysely(fixture.pool);
+  await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+  return {
+    db,
+    repos: createRepositories(db),
+    cleanup: async () => {
+      await db.destroy();
+      await fixture.cleanup();
+    },
+  };
+}
+
+describe('memory repository lifecycle', () => {
+  it('approves a pending candidate into a memory item and audit events', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Memory Approval Project',
+        type: 'chat',
+        tags: [],
+      });
+      const defaultSession = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Default',
+      });
+      const message = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: defaultSession.id,
+        role: 'user',
+        content: 'Отвечай кратко.',
+      });
+      const candidate = await repos.memory.createMemoryCandidate({
+        scopeType: 'project',
+        projectId: project.id,
+        sessionId: defaultSession.id,
+        type: 'preference',
+        content: 'Пользователь предпочитает краткие ответы.',
+        confidence: 0.92,
+        sourceType: 'message',
+        sourceMessageId: message.id,
+      });
+
+      const approved = await repos.memory.approveCandidate({
+        candidateId: candidate.id,
+        priority: 3,
+        pinned: true,
+      });
+
+      expect(approved.memoryItem).toMatchObject({
+        project_id: project.id,
+        session_id: defaultSession.id,
+        type: 'preference',
+        content: 'Пользователь предпочитает краткие ответы.',
+        source_message_id: message.id,
+        priority: 3,
+        pinned: true,
+      });
+      expect(approved.candidate.status).toBe('approved');
+      expect(approved.events.map((event) => event.event_type)).toEqual([
+        'memory.candidate.approved',
+        'memory.created',
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('updates only provided memory item fields and refreshes updated_at', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const item = await repos.memory.createMemoryItem({
+        scopeType: 'user',
+        type: 'note',
+        priority: 1,
+        content: 'Original memory.',
+        pinned: false,
+        metadata: { kept: true },
+      });
+
+      const updated = await repos.memory.updateMemoryItem({
+        id: item.id,
+        content: 'Updated memory.',
+        priority: 5,
+      });
+
+      expect(updated).toMatchObject({
+        id: item.id,
+        type: 'note',
+        content: 'Updated memory.',
+        priority: 5,
+        pinned: false,
+        metadata_json: { kept: true },
+      });
+      expect(new Date(updated.updated_at).getTime()).toBeGreaterThanOrEqual(
+        new Date(item.updated_at).getTime(),
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('soft deletes memory items without returning them from project lists', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Delete Memory Project',
+        type: 'chat',
+        tags: [],
+      });
+      const item = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'fact',
+        content: 'Temporary fact.',
+        pinned: true,
+      });
+
+      const deleted = await repos.memory.softDeleteMemoryItem(item.id);
+      const listed = await repos.memory.listProjectMemory({
+        projectId: project.id,
+        includeArchived: true,
+      });
+
+      expect(deleted).toMatchObject({ id: item.id, status: 'deleted', pinned: false });
+      expect(listed.map((row) => row.id)).not.toContain(item.id);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('lists user, project, and requested session memory in ranking order', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'List Memory Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Included Session',
+      });
+      const otherSession = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Other Session',
+      });
+      const user = await repos.memory.createMemoryItem({
+        scopeType: 'user',
+        type: 'note',
+        priority: 1,
+        content: 'User memory.',
+      });
+      const projectPinned = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'fact',
+        priority: 1,
+        content: 'Pinned project memory.',
+        pinned: true,
+      });
+      const sessionHigh = await repos.memory.createMemoryItem({
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        type: 'session-state',
+        priority: 10,
+        content: 'Session memory.',
+      });
+      const archived = await repos.memory.updateMemoryItem({
+        id: (
+          await repos.memory.createMemoryItem({
+            scopeType: 'project',
+            projectId: project.id,
+            type: 'note',
+            content: 'Archived project memory.',
+          })
+        ).id,
+        status: 'archived',
+      });
+      await repos.memory.createMemoryItem({
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: otherSession.id,
+        type: 'session-state',
+        content: 'Other session memory.',
+      });
+
+      const activeRows = await repos.memory.listProjectMemory({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+      const withArchived = await repos.memory.listProjectMemory({
+        projectId: project.id,
+        sessionId: session.id,
+        includeArchived: true,
+      });
+
+      expect(activeRows.map((row) => row.id)).toEqual([
+        projectPinned.id,
+        sessionHigh.id,
+        user.id,
+      ]);
+      expect(withArchived.map((row) => row.id)).toContain(archived.id);
+      expect(activeRows.map((row) => row.id)).not.toContain(archived.id);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('lists candidates, rejects candidates with reason metadata, and prevents reapproval', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Candidate Lifecycle Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Default',
+      });
+      const pending = await repos.memory.createMemoryCandidate({
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        type: 'fact',
+        content: 'Pending candidate.',
+      });
+      const rejectedSource = await repos.memory.createMemoryCandidate({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'note',
+        content: 'Reject this candidate.',
+        metadata: { source: 'test' },
+      });
+
+      const rejected = await repos.memory.rejectCandidate({
+        candidateId: rejectedSource.id,
+        reason: 'Неактуально',
+      });
+      const pendingRows = await repos.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+      const rejectedRows = await repos.memory.listCandidates({
+        projectId: project.id,
+        status: 'rejected',
+      });
+
+      expect(pendingRows.map((row) => row.id)).toEqual([pending.id]);
+      expect(rejected.candidate.metadata_json).toEqual({
+        source: 'test',
+        rejectionReason: 'Неактуально',
+      });
+      expect(rejectedRows.map((row) => row.id)).toEqual([rejectedSource.id]);
+      await expect(
+        repos.memory.approveCandidate({ candidateId: rejectedSource.id }),
+      ).rejects.toThrow(new RangeError('Кандидат памяти недоступен.'));
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('lists memory items by ids in requested order and memory events newest first with limit', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Memory Lookup Project',
+        type: 'chat',
+        tags: [],
+      });
+      const first = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'fact',
+        content: 'First memory.',
+      });
+      const second = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'note',
+        content: 'Second memory.',
+      });
+      await repos.memory.addMemoryEvent({
+        eventType: 'memory.created',
+        memoryItemId: first.id,
+        projectId: project.id,
+      });
+      const latest = await repos.memory.addMemoryEvent({
+        eventType: 'memory.updated',
+        memoryItemId: second.id,
+        projectId: project.id,
+      });
+
+      const items = await repos.memory.listMemoryItemsByIds([second.id, 'missing', first.id]);
+      const events = await repos.memory.listEvents({ projectId: project.id, limit: 1 });
+
+      expect(items.map((row) => row.id)).toEqual([second.id, first.id]);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.id).toBe(latest.id);
+    } finally {
+      await cleanup();
+    }
+  });
+});
