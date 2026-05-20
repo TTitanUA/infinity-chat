@@ -10,8 +10,10 @@
 
 .surface {
   display: grid;
-  width: min(1040px, 100%);
-  max-height: min(820px, calc(100vh - 112px));
+  grid-template-rows: auto auto minmax(0, 1fr);
+  width: min(1040px, calc(100vw - 48px));
+  height: min(820px, calc(100vh - 112px));
+  min-height: 0;
   gap: 16px;
   overflow: hidden;
   padding: 22px;
@@ -51,6 +53,7 @@
 .toolbar {
   display: grid;
   gap: 12px;
+  min-width: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
   padding-bottom: 14px;
 }
@@ -62,11 +65,11 @@
 }
 
 .primaryControls {
-  grid-template-columns: minmax(260px, 1fr) 220px;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 220px);
 }
 
 .secondaryControls {
-  grid-template-columns: 136px 190px 190px minmax(220px, 1fr);
+  grid-template-columns: minmax(112px, 0.55fr) minmax(210px, 1fr) minmax(210px, 1fr) auto;
   align-items: end;
 }
 
@@ -76,8 +79,13 @@
   min-width: 0;
 }
 
+.control input,
 .control select {
   width: 100%;
+  min-width: 0;
+}
+
+.control select {
   min-height: 38px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -89,20 +97,26 @@
 .actions {
   display: inline-flex;
   justify-content: end;
+  justify-self: end;
   gap: 8px;
-  min-width: 0;
+  min-width: max-content;
+  white-space: nowrap;
 }
 
 .actions button,
 .entryActions button {
+  flex: 0 0 auto;
   gap: 8px;
 }
 
 .list {
   display: grid;
+  align-content: start;
   gap: 10px;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   margin: 0;
   padding: 0 4px 0 0;
   list-style: none;
@@ -118,9 +132,9 @@
 .rowMain {
   display: grid;
   grid-template-areas:
-    "header actions"
-    "message actions"
-    "meta actions";
+    'header actions'
+    'message actions'
+    'meta actions';
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 14px;
   min-width: 0;
@@ -206,6 +220,16 @@
   text-align: center;
 }
 
+@media (max-width: 1040px) {
+  .secondaryControls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .actions {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 900px) {
   .backdrop {
     padding: 58px 14px 14px;
@@ -213,23 +237,40 @@
 
   .toolbar,
   .primaryControls,
-  .secondaryControls,
   .rowHeader,
   .rowMain {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .secondaryControls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .rowMain {
     grid-template-areas:
-      "header"
-      "message"
-      "meta"
-      "actions";
+      'header'
+      'message'
+      'meta'
+      'actions';
   }
 
   .actions,
   .entryActions {
     justify-content: start;
     justify-self: start;
+  }
+}
+
+@media (max-width: 680px) {
+  .secondaryControls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .actions {
+    grid-column: auto;
+    flex-wrap: wrap;
+    justify-content: start;
+    min-width: 0;
+    white-space: normal;
   }
 }

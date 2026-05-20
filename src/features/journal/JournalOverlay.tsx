@@ -122,63 +122,65 @@ export function JournalOverlay({ onClose }: JournalOverlayProps): JSX.Element {
             </label>
           </div>
           <div className={styles.secondaryControls}>
-          <label className={styles.control}>
-            <span>{t('journal.level')}</span>
-            <select
-              aria-label={t('journal.level')}
-              onChange={(event) => patchFilters({ level: event.target.value as JournalLevelFilter })}
-              value={filters.level}
-            >
-              {levelOptions.map((level) => (
-                <option key={level} value={level}>
-                  {level === 'all' ? t('journal.all') : level}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={styles.control}>
-            <span>{t('journal.since')}</span>
-            <TextInput
-              aria-label={t('journal.since')}
-              onChange={(event) => patchFilters({ since: event.target.value })}
-              type="datetime-local"
-              value={filters.since}
-            />
-          </label>
-          <label className={styles.control}>
-            <span>{t('journal.until')}</span>
-            <TextInput
-              aria-label={t('journal.until')}
-              onChange={(event) => patchFilters({ until: event.target.value })}
-              type="datetime-local"
-              value={filters.until}
-            />
-          </label>
-          <div className={styles.actions}>
-          <Button
-            disabled={entriesQuery.isFetching}
-            onClick={() => void entriesQuery.refetch()}
-            variant="secondary"
-          >
-            <RotateCw size={15} aria-hidden="true" />
-            {t('journal.refresh')}
-          </Button>
-          {confirmClear ? (
-            <Button
-              disabled={clearMutation.isPending}
-              onClick={() => clearMutation.mutate()}
-              variant="primary"
-            >
-              <Trash2 size={15} aria-hidden="true" />
-              {t('journal.confirmClear')}
-            </Button>
-          ) : (
-            <Button onClick={() => setConfirmClear(true)} variant="secondary">
-              <Trash2 size={15} aria-hidden="true" />
-              {t('journal.clear')}
-            </Button>
-          )}
-          </div>
+            <label className={styles.control}>
+              <span>{t('journal.level')}</span>
+              <select
+                aria-label={t('journal.level')}
+                onChange={(event) =>
+                  patchFilters({ level: event.target.value as JournalLevelFilter })
+                }
+                value={filters.level}
+              >
+                {levelOptions.map((level) => (
+                  <option key={level} value={level}>
+                    {level === 'all' ? t('journal.all') : level}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={styles.control}>
+              <span>{t('journal.since')}</span>
+              <TextInput
+                aria-label={t('journal.since')}
+                onChange={(event) => patchFilters({ since: event.target.value })}
+                type="datetime-local"
+                value={filters.since}
+              />
+            </label>
+            <label className={styles.control}>
+              <span>{t('journal.until')}</span>
+              <TextInput
+                aria-label={t('journal.until')}
+                onChange={(event) => patchFilters({ until: event.target.value })}
+                type="datetime-local"
+                value={filters.until}
+              />
+            </label>
+            <div className={styles.actions}>
+              <Button
+                disabled={entriesQuery.isFetching}
+                onClick={() => void entriesQuery.refetch()}
+                variant="secondary"
+              >
+                <RotateCw size={15} aria-hidden="true" />
+                {t('journal.refresh')}
+              </Button>
+              {confirmClear ? (
+                <Button
+                  disabled={clearMutation.isPending}
+                  onClick={() => clearMutation.mutate()}
+                  variant="primary"
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  {t('journal.confirmClear')}
+                </Button>
+              ) : (
+                <Button onClick={() => setConfirmClear(true)} variant="secondary">
+                  <Trash2 size={15} aria-hidden="true" />
+                  {t('journal.clear')}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
 
