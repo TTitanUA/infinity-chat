@@ -452,6 +452,43 @@ describe('backend services', () => {
     }
   });
 
+  it('constructs memory service with the real extraction queue', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await fixture.backend.services.projects.create({
+        title: 'Memory Extraction Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await fixture.backend.services.sessions.create({
+        projectId: project.id,
+        title: 'Memory Session',
+      });
+
+      const job = await fixture.backend.services.memory.extractCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+        limit: 7,
+      });
+
+      expect(job).toMatchObject({
+        type: 'memory.extract',
+        status: 'queued',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: { limit: 7 },
+      });
+      await expect(fixture.backend.services.jobs.listActive()).resolves.toEqual([
+        expect.objectContaining({ id: job.id, type: 'memory.extract' }),
+      ]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('returns health status based on database and active jobs', async () => {
     const fixture = await createBackendFixture();
 

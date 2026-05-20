@@ -100,6 +100,9 @@ export function createMemoryService(
         payload: eventPayload(item.id),
       });
 
+      // Manual item lifecycle writes stay explicit in Stage 3. Event insertion failures are
+      // intentionally allowed to abort the user operation; candidate approval remains the atomic
+      // repository transaction because it mutates candidate status and creates an item together.
       if (memoryIndex !== undefined) {
         await ignoreIndexingFailure(memoryIndex.upsertItem(item));
       }

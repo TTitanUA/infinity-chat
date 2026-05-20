@@ -151,7 +151,7 @@ export function createBackendServices(
     ),
     journal,
     jobs: createJobsService(repositories, jobQueue),
-    memory: createMemoryService(repositories),
+    memory: createMemoryService(repositories, { jobQueue }),
     messages: createMessagesService(repositories),
     projects: createProjectsService(repositories),
     providers: createProvidersService(repositories, providerAdapters),

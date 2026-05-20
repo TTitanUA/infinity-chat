@@ -292,6 +292,17 @@ describe('memory service lifecycle', () => {
     });
   });
 
+  it('does not swallow manual lifecycle audit event insertion failures', async () => {
+    const item = memoryItem();
+    const { memory, service } = createService();
+    vi.mocked(memory.createMemoryItem).mockResolvedValue(item);
+    vi.mocked(memory.addMemoryEvent).mockRejectedValue(new Error('audit failed'));
+
+    await expect(
+      service.createManual({ scopeType: 'user', type: 'note', content: 'Manual memory.' }),
+    ).rejects.toThrow('audit failed');
+  });
+
   it('throws when memory extraction queue dependency is unavailable', async () => {
     const { service } = createService();
 

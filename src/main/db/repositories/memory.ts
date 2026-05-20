@@ -392,7 +392,10 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .where('status', '=', input.status ?? 'pending');
 
       if (input.sessionId !== undefined && input.sessionId !== null) {
-        query = query.where('session_id', '=', input.sessionId);
+        const sessionId = input.sessionId;
+        query = query.where((eb) =>
+          eb.or([eb('session_id', 'is', null), eb('session_id', '=', sessionId)]),
+        );
       }
 
       return query.orderBy('updated_at', 'desc').execute();
@@ -457,7 +460,11 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
             project_id: memoryItem.project_id,
             session_id: memoryItem.session_id,
             event_type: 'memory.candidate.approved',
-            payload_json: jsonb({ candidateId: candidate.id, memoryItemId: memoryItem.id }),
+            payload_json: jsonb({
+              candidateId: candidate.id,
+              edited: wasEdited,
+              memoryItemId: memoryItem.id,
+            }),
             created_at: timestamp,
           })
           .returningAll()
@@ -470,7 +477,11 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
             project_id: memoryItem.project_id,
             session_id: memoryItem.session_id,
             event_type: 'memory.created',
-            payload_json: jsonb({ candidateId: candidate.id, memoryItemId: memoryItem.id }),
+            payload_json: jsonb({
+              source: 'candidate',
+              candidateId: candidate.id,
+              memoryItemId: memoryItem.id,
+            }),
             created_at: timestamp,
           })
           .returningAll()
@@ -490,8 +501,14 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
           .selectFrom('memory_candidates')
           .selectAll()
           .where('id', '=', input.candidateId)
+          .where('status', '=', 'pending')
           .forUpdate()
-          .executeTakeFirstOrThrow();
+          .executeTakeFirst();
+
+        if (candidate === undefined) {
+          throw new RangeError('Кандидат памяти недоступен.');
+        }
+
         const metadata = asJsonObject(candidate.metadata_json);
 
         if (input.reason !== undefined) {
@@ -534,7 +551,10 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
       }
 
       if (input.sessionId !== undefined) {
-        query = query.where('session_id', '=', input.sessionId);
+        const sessionId = input.sessionId;
+        query = query.where((eb) =>
+          eb.or([eb('session_id', 'is', null), eb('session_id', '=', sessionId)]),
+        );
       }
 
       if (input.memoryItemId !== undefined) {
@@ -543,6 +563,7 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
 
       return query
         .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
         .limit(input.limit ?? 50)
         .execute();
     },

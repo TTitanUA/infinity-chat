@@ -73,6 +73,56 @@ describe('memory repository lifecycle', () => {
         'memory.candidate.approved',
         'memory.created',
       ]);
+      expect(approved.events[0]?.payload_json).toEqual({
+        candidateId: candidate.id,
+        edited: false,
+        memoryItemId: approved.memoryItem.id,
+      });
+      expect(approved.events[1]?.payload_json).toEqual({
+        source: 'candidate',
+        candidateId: candidate.id,
+        memoryItemId: approved.memoryItem.id,
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('marks edited candidate approvals and records edited audit payload', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Edited Candidate Approval Project',
+        type: 'chat',
+        tags: [],
+      });
+      const candidate = await repos.memory.createMemoryCandidate({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'note',
+        content: 'Draft candidate.',
+      });
+
+      const approved = await repos.memory.approveCandidate({
+        candidateId: candidate.id,
+        content: 'Edited candidate.',
+        type: 'fact',
+      });
+
+      expect(approved.candidate.status).toBe('edited');
+      expect(approved.memoryItem).toMatchObject({
+        type: 'fact',
+        content: 'Edited candidate.',
+      });
+      expect(approved.events[0]?.payload_json).toMatchObject({
+        candidateId: candidate.id,
+        edited: true,
+      });
+      expect(approved.events[1]?.payload_json).toMatchObject({
+        source: 'candidate',
+        candidateId: candidate.id,
+      });
     } finally {
       await cleanup();
     }
@@ -236,7 +286,13 @@ describe('memory repository lifecycle', () => {
         projectId: project.id,
         title: 'Default',
       });
-      const pending = await repos.memory.createMemoryCandidate({
+      const projectPending = await repos.memory.createMemoryCandidate({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'note',
+        content: 'Project pending candidate.',
+      });
+      const sessionPending = await repos.memory.createMemoryCandidate({
         scopeType: 'session',
         projectId: project.id,
         sessionId: session.id,
@@ -264,7 +320,9 @@ describe('memory repository lifecycle', () => {
         status: 'rejected',
       });
 
-      expect(pendingRows.map((row) => row.id)).toEqual([pending.id]);
+      expect(pendingRows.map((row) => row.id).sort()).toEqual(
+        [projectPending.id, sessionPending.id].sort(),
+      );
       expect(rejected.candidate.metadata_json).toEqual({
         source: 'test',
         rejectionReason: 'Неактуально',
@@ -273,13 +331,41 @@ describe('memory repository lifecycle', () => {
       await expect(
         repos.memory.approveCandidate({ candidateId: rejectedSource.id }),
       ).rejects.toThrow(new RangeError('Кандидат памяти недоступен.'));
+      await expect(
+        repos.memory.rejectCandidate({ candidateId: rejectedSource.id }),
+      ).rejects.toThrow(new RangeError('Кандидат памяти недоступен.'));
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('does not reject approved candidates', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Approved Candidate Rejection Project',
+        type: 'chat',
+        tags: [],
+      });
+      const candidate = await repos.memory.createMemoryCandidate({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'fact',
+        content: 'Approved candidate.',
+      });
+      await repos.memory.approveCandidate({ candidateId: candidate.id });
+
+      await expect(repos.memory.rejectCandidate({ candidateId: candidate.id })).rejects.toThrow(
+        new RangeError('Кандидат памяти недоступен.'),
+      );
     } finally {
       await cleanup();
     }
   });
 
   it('lists memory items by ids in requested order and memory events newest first with limit', async () => {
-    const { cleanup, repos } = await createMigratedRepositories();
+    const { cleanup, db, repos } = await createMigratedRepositories();
 
     try {
       const project = await repos.projects.createProject({
@@ -304,18 +390,59 @@ describe('memory repository lifecycle', () => {
         memoryItemId: first.id,
         projectId: project.id,
       });
-      const latest = await repos.memory.addMemoryEvent({
-        eventType: 'memory.updated',
-        memoryItemId: second.id,
+      const projectLevel = await repos.memory.addMemoryEvent({
+        eventType: 'memory.project',
+        memoryItemId: first.id,
         projectId: project.id,
       });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Events Session',
+      });
+      const sessionEvent = await repos.memory.addMemoryEvent({
+        eventType: 'memory.session',
+        memoryItemId: second.id,
+        projectId: project.id,
+        sessionId: session.id,
+      });
+      const sharedTimestamp = '2099-05-20T12:00:00.000Z';
+      await db
+        .insertInto('memory_events')
+        .values([
+          {
+            id: 'memory-event-tie-a',
+            memory_item_id: first.id,
+            project_id: project.id,
+            session_id: null,
+            event_type: 'memory.tie.a',
+            payload_json: {},
+            created_at: sharedTimestamp,
+          },
+          {
+            id: 'memory-event-tie-z',
+            memory_item_id: second.id,
+            project_id: project.id,
+            session_id: null,
+            event_type: 'memory.tie.z',
+            payload_json: {},
+            created_at: sharedTimestamp,
+          },
+        ])
+        .execute();
 
       const items = await repos.memory.listMemoryItemsByIds([second.id, 'missing', first.id]);
       const events = await repos.memory.listEvents({ projectId: project.id, limit: 1 });
+      const scopedEvents = await repos.memory.listEvents({
+        projectId: project.id,
+        sessionId: session.id,
+      });
 
       expect(items.map((row) => row.id)).toEqual([second.id, first.id]);
       expect(events).toHaveLength(1);
-      expect(events[0]?.id).toBe(latest.id);
+      expect(events[0]?.id).toBe('memory-event-tie-z');
+      expect(scopedEvents.map((row) => row.id)).toEqual(
+        expect.arrayContaining([projectLevel.id, sessionEvent.id]),
+      );
     } finally {
       await cleanup();
     }
