@@ -321,7 +321,7 @@ export const resources = {
         description: 'Последние события приложения и payloads локальных моделей.',
         close: 'Закрыть журнал',
         level: 'Уровень',
-        area: 'Область',
+        area: 'Раздел',
         query: 'Поиск',
         since: 'С даты',
         until: 'До даты',
@@ -335,6 +335,15 @@ export const resources = {
         details: 'Details',
         payload: 'Payload',
         error: 'Error',
+        areas: {
+          all: 'Все разделы',
+          chat: 'Chat',
+          ipc: 'IPC',
+          files: 'Files',
+          startup: 'Startup',
+          shutdown: 'Shutdown',
+          journal: 'Journal',
+        },
       },
       providers: {
         externalNotice:

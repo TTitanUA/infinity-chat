@@ -9,7 +9,7 @@ describe('journal filter model', () => {
     expect(
       buildJournalListInput({
         level: 'error',
-        area: ' chat ',
+        area: 'chat',
         query: ' provider ',
         since,
         until: '',

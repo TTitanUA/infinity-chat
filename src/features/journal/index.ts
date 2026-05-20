@@ -5,4 +5,8 @@ export {
   formatJournalTimestamp,
 } from './journal-filter-model';
 export { journalQueryKeys } from './journal-query-keys';
-export type { JournalFilterState, JournalLevelFilter } from './journal-filter-model';
+export type {
+  JournalAreaFilter,
+  JournalFilterState,
+  JournalLevelFilter,
+} from './journal-filter-model';

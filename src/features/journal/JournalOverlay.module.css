@@ -50,8 +50,24 @@
 
 .toolbar {
   display: grid;
-  grid-template-columns: 112px minmax(120px, 0.7fr) minmax(160px, 1fr) 172px 172px;
+  gap: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  padding-bottom: 14px;
+}
+
+.primaryControls,
+.secondaryControls {
+  display: grid;
   gap: 10px;
+}
+
+.primaryControls {
+  grid-template-columns: minmax(260px, 1fr) 220px;
+}
+
+.secondaryControls {
+  grid-template-columns: 136px 190px 190px minmax(220px, 1fr);
+  align-items: end;
 }
 
 .control {
@@ -74,6 +90,7 @@
   display: inline-flex;
   justify-content: end;
   gap: 8px;
+  min-width: 0;
 }
 
 .actions button,
@@ -98,9 +115,21 @@
   padding: 12px 0 0;
 }
 
-.rowHeader {
+.rowMain {
   display: grid;
-  grid-template-columns: 92px 64px 112px minmax(0, 1fr);
+  grid-template-areas:
+    "header actions"
+    "message actions"
+    "meta actions";
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 14px;
+  min-width: 0;
+}
+
+.rowHeader {
+  grid-area: header;
+  display: grid;
+  grid-template-columns: 118px 64px 96px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -127,12 +156,13 @@
 }
 
 .message {
+  grid-area: message;
   color: var(--color-text);
   overflow-wrap: anywhere;
 }
 
-.meta,
-.entryActions {
+.meta {
+  grid-area: meta;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -140,6 +170,12 @@
 }
 
 .entryActions {
+  grid-area: actions;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  align-self: start;
+  justify-self: end;
   gap: 6px;
 }
 
@@ -176,11 +212,24 @@
   }
 
   .toolbar,
-  .rowHeader {
+  .primaryControls,
+  .secondaryControls,
+  .rowHeader,
+  .rowMain {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .actions {
+  .rowMain {
+    grid-template-areas:
+      "header"
+      "message"
+      "meta"
+      "actions";
+  }
+
+  .actions,
+  .entryActions {
     justify-content: start;
+    justify-self: start;
   }
 }

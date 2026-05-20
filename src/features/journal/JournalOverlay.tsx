@@ -9,6 +9,7 @@ import {
   buildJournalListInput,
   defaultJournalFilterState,
   formatJournalTimestamp,
+  type JournalAreaFilter,
   type JournalFilterState,
   type JournalLevelFilter,
 } from './journal-filter-model';
@@ -29,6 +30,15 @@ const levelOptions: readonly JournalLevelFilter[] = [
   'info',
   'warn',
   'error',
+];
+const areaOptions: readonly JournalAreaFilter[] = [
+  'all',
+  'chat',
+  'ipc',
+  'files',
+  'startup',
+  'shutdown',
+  'journal',
 ];
 
 export function JournalOverlay({ onClose }: JournalOverlayProps): JSX.Element {
@@ -85,6 +95,33 @@ export function JournalOverlay({ onClose }: JournalOverlayProps): JSX.Element {
         </header>
 
         <div className={styles.toolbar}>
+          <div className={styles.primaryControls}>
+            <label className={styles.control}>
+              <span>{t('journal.query')}</span>
+              <TextInput
+                aria-label={t('journal.query')}
+                onChange={(event) => patchFilters({ query: event.target.value })}
+                value={filters.query}
+              />
+            </label>
+            <label className={styles.control}>
+              <span>{t('journal.area')}</span>
+              <select
+                aria-label={t('journal.area')}
+                onChange={(event) =>
+                  patchFilters({ area: event.target.value as JournalAreaFilter })
+                }
+                value={filters.area}
+              >
+                {areaOptions.map((area) => (
+                  <option key={area} value={area}>
+                    {t(`journal.areas.${area}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className={styles.secondaryControls}>
           <label className={styles.control}>
             <span>{t('journal.level')}</span>
             <select
@@ -98,22 +135,6 @@ export function JournalOverlay({ onClose }: JournalOverlayProps): JSX.Element {
                 </option>
               ))}
             </select>
-          </label>
-          <label className={styles.control}>
-            <span>{t('journal.area')}</span>
-            <TextInput
-              aria-label={t('journal.area')}
-              onChange={(event) => patchFilters({ area: event.target.value })}
-              value={filters.area}
-            />
-          </label>
-          <label className={styles.control}>
-            <span>{t('journal.query')}</span>
-            <TextInput
-              aria-label={t('journal.query')}
-              onChange={(event) => patchFilters({ query: event.target.value })}
-              value={filters.query}
-            />
           </label>
           <label className={styles.control}>
             <span>{t('journal.since')}</span>
@@ -133,9 +154,7 @@ export function JournalOverlay({ onClose }: JournalOverlayProps): JSX.Element {
               value={filters.until}
             />
           </label>
-        </div>
-
-        <div className={styles.actions}>
+          <div className={styles.actions}>
           <Button
             disabled={entriesQuery.isFetching}
             onClick={() => void entriesQuery.refetch()}
@@ -159,6 +178,8 @@ export function JournalOverlay({ onClose }: JournalOverlayProps): JSX.Element {
               {t('journal.clear')}
             </Button>
           )}
+          </div>
+          </div>
         </div>
 
         <JournalEntryList
@@ -221,32 +242,34 @@ function JournalEntryRow({ entry }: { readonly entry: JournalEntry }): JSX.Eleme
 
   return (
     <li className={styles.row}>
-      <div className={styles.rowHeader}>
-        <time dateTime={entry.createdAt}>{formatJournalTimestamp(entry.createdAt)}</time>
-        <Badge tone={getLevelTone(entry.level)}>{entry.level}</Badge>
-        <span>{entry.area}</span>
-        <strong>{entry.event}</strong>
-      </div>
-      <p className={styles.message}>{entry.message}</p>
-      <div className={styles.meta}>
-        {entry.runId === null ? null : <span>run={entry.runId}</span>}
-        {entry.durationMs === null ? null : <span>{entry.durationMs}ms</span>}
-        <span>{entry.source}</span>
-      </div>
-      <div className={styles.entryActions}>
-        <Button onClick={() => toggle('details')} variant="ghost">
-          {t('journal.details')}
-        </Button>
-        {hasPayload ? (
-          <Button onClick={() => toggle('payload')} variant="ghost">
-            {t('journal.payload')}
+      <div className={styles.rowMain}>
+        <div className={styles.rowHeader}>
+          <time dateTime={entry.createdAt}>{formatJournalTimestamp(entry.createdAt)}</time>
+          <Badge tone={getLevelTone(entry.level)}>{entry.level}</Badge>
+          <span>{entry.area}</span>
+          <strong>{entry.event}</strong>
+        </div>
+        <p className={styles.message}>{entry.message}</p>
+        <div className={styles.meta}>
+          {entry.runId === null ? null : <span>run={entry.runId}</span>}
+          {entry.durationMs === null ? null : <span>{entry.durationMs}ms</span>}
+          <span>{entry.source}</span>
+        </div>
+        <div className={styles.entryActions}>
+          <Button onClick={() => toggle('details')} variant="ghost">
+            {t('journal.details')}
           </Button>
-        ) : null}
-        {hasError ? (
-          <Button onClick={() => toggle('error')} variant="ghost">
-            {t('journal.error')}
-          </Button>
-        ) : null}
+          {hasPayload ? (
+            <Button onClick={() => toggle('payload')} variant="ghost">
+              {t('journal.payload')}
+            </Button>
+          ) : null}
+          {hasError ? (
+            <Button onClick={() => toggle('error')} variant="ghost">
+              {t('journal.error')}
+            </Button>
+          ) : null}
+        </div>
       </div>
       {expanded === 'details' ? (
         <pre className={styles.payload}>{formatJson(entry.details)}</pre>

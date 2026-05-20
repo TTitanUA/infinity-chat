@@ -1,17 +1,18 @@
 import type { IpcRequest } from '@shared/ipc';
 
 export type JournalLevelFilter = 'all' | 'trace' | 'debug' | 'info' | 'warn' | 'error';
+export type JournalAreaFilter = 'all' | 'chat' | 'ipc' | 'files' | 'startup' | 'shutdown' | 'journal';
 
 export type JournalFilterState = {
   readonly level: JournalLevelFilter;
-  readonly area: string;
+  readonly area: JournalAreaFilter;
   readonly query: string;
   readonly since: string;
   readonly until: string;
 };
 
 export const defaultJournalFilterState: JournalFilterState = {
-  area: '',
+  area: 'all',
   level: 'all',
   query: '',
   since: '',
@@ -26,7 +27,7 @@ export function buildJournalListInput(
 
   return {
     ...(filters.level === 'all' ? {} : { levels: [filters.level] }),
-    ...(filters.area.trim().length === 0 ? {} : { areas: [filters.area.trim()] }),
+    ...(filters.area === 'all' ? {} : { areas: [filters.area] }),
     ...(filters.query.trim().length === 0 ? {} : { query: filters.query.trim() }),
     ...(since === null ? {} : { since }),
     ...(until === null ? {} : { until }),
@@ -46,6 +47,7 @@ export function formatJournalTimestamp(timestamp: string): string {
     hour: '2-digit',
     minute: '2-digit',
     month: '2-digit',
+    second: '2-digit',
     timeZone: 'Europe/Kiev',
   }).format(date);
 }
