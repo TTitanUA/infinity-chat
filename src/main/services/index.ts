@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
+import { createFileContextRetriever } from '@main/chat/file-context-retriever';
 import type { Repositories } from '@main/db/repositories';
 import type { AppJournalEntryRow, InfinityDatabase, JsonValue, TimestampValue } from '@main/db/schema';
 import { createFileVaultClient } from '@main/files/file-vault-client';
@@ -91,6 +92,15 @@ export function createBackendServices(
     localServicesConfig === undefined ? undefined : createQdrantClient(localServicesConfig.qdrant);
   const semanticIndex =
     qdrantClient === undefined ? undefined : createQdrantSemanticIndex(qdrantClient);
+  const fileContextRetriever =
+    semanticIndex === undefined || embeddingRuntime === undefined
+      ? undefined
+      : createFileContextRetriever({
+          collectionName: qdrantCollections.knowledgeChunks,
+          embeddingRuntime,
+          filesRepository: repositories.files,
+          semanticIndex,
+        });
   const fileIngestionRunner =
     fileVault === undefined ||
     embeddingRuntime === undefined ||
@@ -129,7 +139,9 @@ export function createBackendServices(
 
   return {
     appSettings: createAppSettingsService(repositories),
-    chatRuntime: createChatRuntimeService(repositories, providerAdapters, journal),
+    chatRuntime: createChatRuntimeService(repositories, providerAdapters, journal, {
+      ...(fileContextRetriever === undefined ? {} : { fileContextRetriever }),
+    }),
     files: createFilesService(repositories, filesDependencies),
     health: createHealthService(
       db,

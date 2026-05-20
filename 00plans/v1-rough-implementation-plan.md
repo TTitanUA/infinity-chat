@@ -459,12 +459,18 @@ Zustand нужен для v1, но вводится не как замена per
   - embedding job через внутренний локальный embedding runtime приложения;
   - write semantic points to Qdrant;
   - update Postgres status and metadata.
+- Подключить минимальный Files context v0 к chat runtime:
+  - embed текущий вопрос через внутренний local runtime;
+  - найти релевантные `knowledge_chunks` по `projectId/sessionId`;
+  - добавить выдержки из индексированных файлов в provider context;
+  - залогировать выбранные chunks в журнал.
 - Реализовать file status UI.
 
 **Acceptance criteria:**
 
 - Пользователь может прикрепить `txt/md`.
 - Файл проходит индексацию как background job.
+- После статуса `Индекс готов` чат может ответить на вопрос по содержимому индексированного файла.
 - Индексация не требует embedding-модели выбранного chat-провайдера.
 - Статус виден тихо и раскрывается по клику.
 - Ошибки parsing/indexing показываются понятно.

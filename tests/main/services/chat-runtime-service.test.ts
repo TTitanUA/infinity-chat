@@ -190,6 +190,179 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('adds retrieved file context to provider messages and journals selected chunks', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Файл учтен' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+    const fileContextRetriever = {
+      retrieve: vi.fn(async () => ({
+        chunks: [
+          {
+            fileId: 'file-1',
+            originalName: 'deep-research-briefs.md',
+            chunkIndex: 0,
+            content: 'В проекте есть deep research briefs.',
+            score: 0.91,
+          },
+        ],
+        message: {
+          role: 'system' as const,
+          content:
+            'Контекст из индексированных файлов проекта.\nФайл: deep-research-briefs.md\nВ проекте есть deep research briefs.',
+        },
+      })),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { fileContextRetriever },
+      );
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Какие файлы доступны?',
+        },
+        vi.fn(),
+      );
+
+      expect(fileContextRetriever.retrieve).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        query: 'Какие файлы доступны?',
+      });
+      expect(capturedMessages[0]).toEqual([
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('deep-research-briefs.md'),
+        }),
+        { role: 'user', content: 'Какие файлы доступны?' },
+      ]);
+      expect(journal.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'debug',
+          source: 'qdrant',
+          area: 'chat',
+          event: 'chat.file_context.retrieved',
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          runId: result.runId,
+          details: expect.objectContaining({
+            chunkCount: 1,
+            files: [
+              {
+                fileId: 'file-1',
+                originalName: 'deep-research-briefs.md',
+                chunkIndex: 0,
+                score: 0.91,
+              },
+            ],
+          }),
+          payload: [
+            {
+              fileId: 'file-1',
+              originalName: 'deep-research-briefs.md',
+              chunkIndex: 0,
+              content: 'В проекте есть deep research briefs.',
+              score: 0.91,
+            },
+          ],
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('continues chat and logs a warning when file context retrieval fails', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Ответ без файлов' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+    const fileContextRetriever = {
+      retrieve: vi.fn(async () => {
+        throw new Error('qdrant down');
+      }),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { fileContextRetriever },
+      );
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Привет',
+        },
+        vi.fn(),
+      );
+
+      expect(result.assistantMessage.content).toBe('Ответ без файлов');
+      expect(capturedMessages[0]).toEqual([
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
+        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        { role: 'user', content: 'Привет' },
+      ]);
+      expect(journal.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'warn',
+          source: 'qdrant',
+          area: 'chat',
+          event: 'chat.file_context.failed',
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          runId: result.runId,
+          error: {
+            name: 'Error',
+            message: 'qdrant down',
+          },
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('streams through mock provider and persists user and assistant messages', async () => {
     const fixture = await createBackendFixture();
 

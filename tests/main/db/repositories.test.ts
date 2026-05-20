@@ -285,6 +285,132 @@ describe('database repositories', () => {
     }
   });
 
+  it('returns indexed rag file chunks by vector ids in requested order', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Retrieved Files Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Retrieved Files Session',
+      });
+      const indexedFile = await repos.files.registerFile({
+        projectId: project.id,
+        sessionId: session.id,
+        originalName: 'deep-research-briefs.md',
+        mimeType: 'text/markdown',
+        filePath: 'vault-deep-research-briefs',
+        storageKey: 'vault-deep-research-briefs',
+        kind: 'rag-text',
+        sha256: 'b'.repeat(64),
+        sizeBytes: 128,
+      });
+      const registeredFile = await repos.files.registerFile({
+        projectId: project.id,
+        sessionId: session.id,
+        originalName: 'draft.md',
+        mimeType: 'text/markdown',
+        filePath: 'vault-draft',
+        storageKey: 'vault-draft',
+        kind: 'rag-text',
+        sha256: 'c'.repeat(64),
+        sizeBytes: 32,
+      });
+
+      await repos.files.updateFileStatus(indexedFile.id, 'indexed');
+      await repos.files.replaceFileChunks({
+        fileId: indexedFile.id,
+        chunks: [
+          {
+            id: 'chunk-a',
+            fileId: indexedFile.id,
+            projectId: project.id,
+            sessionId: session.id,
+            chunkIndex: 0,
+            content: 'Chunk A content',
+            tokenEstimate: 4,
+            charStart: 0,
+            charEnd: 15,
+            embeddingStatus: 'embedded',
+            vectorId: 'vector-a',
+          },
+          {
+            id: 'chunk-b',
+            fileId: indexedFile.id,
+            projectId: project.id,
+            sessionId: session.id,
+            chunkIndex: 1,
+            content: 'Chunk B content',
+            tokenEstimate: 4,
+            charStart: 16,
+            charEnd: 31,
+            embeddingStatus: 'embedded',
+            vectorId: 'vector-b',
+          },
+        ],
+      });
+      await repos.files.replaceFileChunks({
+        fileId: registeredFile.id,
+        chunks: [
+          {
+            id: 'chunk-unindexed',
+            fileId: registeredFile.id,
+            projectId: project.id,
+            sessionId: session.id,
+            chunkIndex: 0,
+            content: 'Unindexed content',
+            tokenEstimate: 3,
+            charStart: 0,
+            charEnd: 17,
+            embeddingStatus: 'embedded',
+            vectorId: 'vector-unindexed',
+          },
+        ],
+      });
+
+      const chunks = await repos.files.listChunksByVectorIds([
+        'vector-b',
+        'vector-a',
+        'vector-unindexed',
+        'vector-missing',
+      ]);
+
+      expect(
+        chunks.map((chunk) => ({
+          vectorId: chunk.vector_id,
+          chunkIndex: chunk.chunk_index,
+          content: chunk.content,
+          originalName: chunk.original_name,
+          fileKind: chunk.file_kind,
+          fileStatus: chunk.file_status,
+        })),
+      ).toEqual([
+        {
+          vectorId: 'vector-b',
+          chunkIndex: 1,
+          content: 'Chunk B content',
+          originalName: 'deep-research-briefs.md',
+          fileKind: 'rag-text',
+          fileStatus: 'indexed',
+        },
+        {
+          vectorId: 'vector-a',
+          chunkIndex: 0,
+          content: 'Chunk A content',
+          originalName: 'deep-research-briefs.md',
+          fileKind: 'rag-text',
+          fileStatus: 'indexed',
+        },
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('rejects registering a file for a session from another project', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

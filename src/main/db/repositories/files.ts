@@ -37,6 +37,12 @@ export type ReplaceFileChunkInput = {
   readonly metadata?: unknown;
 };
 
+export type RetrievedFileChunkRow = FileChunkRow & {
+  readonly original_name: string;
+  readonly file_kind: FileRow['kind'];
+  readonly file_status: FileRow['status'];
+};
+
 export type FilesRepository = {
   registerFile(input: RegisterFileInput): Promise<FileRow>;
   getFile(id: string): Promise<FileRow | null>;
@@ -46,6 +52,7 @@ export type FilesRepository = {
     readonly fileId: string;
     readonly chunks: readonly ReplaceFileChunkInput[];
   }): Promise<FileChunkRow[]>;
+  listChunksByVectorIds(vectorIds: readonly string[]): Promise<RetrievedFileChunkRow[]>;
   listProjectFiles(projectId: string): Promise<FileRow[]>;
 };
 
@@ -186,6 +193,35 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
         .where('project_id', '=', projectId)
         .orderBy('created_at', 'desc')
         .execute();
+    },
+
+    async listChunksByVectorIds(vectorIds) {
+      if (vectorIds.length === 0) {
+        return [];
+      }
+
+      const order = new Map(vectorIds.map((vectorId, index) => [vectorId, index]));
+      const rows = await db
+        .selectFrom('file_chunks')
+        .innerJoin('files', 'files.id', 'file_chunks.file_id')
+        .selectAll('file_chunks')
+        .select([
+          'files.original_name as original_name',
+          'files.kind as file_kind',
+          'files.status as file_status',
+        ])
+        .where('file_chunks.vector_id', 'in', [...vectorIds])
+        .where('file_chunks.embedding_status', '=', 'embedded')
+        .where('files.kind', '=', 'rag-text')
+        .where('files.status', '=', 'indexed')
+        .execute();
+
+      return rows.sort((left, right) => {
+        const leftOrder = order.get(left.vector_id ?? '') ?? Number.MAX_SAFE_INTEGER;
+        const rightOrder = order.get(right.vector_id ?? '') ?? Number.MAX_SAFE_INTEGER;
+
+        return leftOrder - rightOrder;
+      });
     },
   };
 }

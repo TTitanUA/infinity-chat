@@ -8,6 +8,7 @@ const DEFAULT_RECENT_WINDOW_SIZE = 24;
 type AssembleChatContextInput = {
   readonly project: ProjectRow;
   readonly session: SessionRow;
+  readonly fileContextMessage?: ProviderChatMessage | null;
   readonly recentMessages: readonly MessageRow[];
   readonly maxRecentMessages?: number;
 };
@@ -15,6 +16,7 @@ type AssembleChatContextInput = {
 export function assembleChatContextV0({
   project,
   session,
+  fileContextMessage,
   recentMessages,
   maxRecentMessages = DEFAULT_RECENT_WINDOW_SIZE,
 }: AssembleChatContextInput): ProviderChatMessage[] {
@@ -31,6 +33,9 @@ export function assembleChatContextV0({
       role: 'system',
       content: buildProjectSettingsPrompt(project),
     },
+    ...(fileContextMessage === undefined || fileContextMessage === null
+      ? []
+      : [fileContextMessage]),
     ...toProviderChatMessages(recentWindow),
   ];
 }

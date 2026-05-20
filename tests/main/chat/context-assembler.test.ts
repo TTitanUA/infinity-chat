@@ -182,4 +182,39 @@ describe('assembleChatContextV0', () => {
       { role: 'assistant', content: 'Готов backend runtime.' },
     ]);
   });
+
+  it('places optional file context after project settings and before recent messages', () => {
+    const providerMessages = assembleChatContextV0({
+      project: project(),
+      session: session(),
+      fileContextMessage: {
+        role: 'system',
+        content: 'Контекст из индексированных файлов проекта.\nФайл: notes.md\nDistinctive fact.',
+      },
+      recentMessages: [
+        message({
+          id: 'user-1',
+          order_index: 1,
+          role: 'user',
+          content: 'Что сказано в файле?',
+        }),
+      ],
+    });
+
+    expect(providerMessages).toEqual([
+      expect.objectContaining({
+        role: 'system',
+        content: expect.stringContaining('Infinity Chat'),
+      }),
+      expect.objectContaining({
+        role: 'system',
+        content: expect.stringContaining('Память проекта'),
+      }),
+      {
+        role: 'system',
+        content: 'Контекст из индексированных файлов проекта.\nФайл: notes.md\nDistinctive fact.',
+      },
+      { role: 'user', content: 'Что сказано в файле?' },
+    ]);
+  });
 });

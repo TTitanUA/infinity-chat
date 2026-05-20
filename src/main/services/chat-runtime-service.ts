@@ -3,6 +3,7 @@ import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { JournalService, RecordJournalEntryInput } from '@main/observability/journal-service';
+import type { RetrievedFileContext } from '@main/chat/file-context-retriever';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError, providerErrorToUserFacing } from '@main/providers/provider-errors';
 import {
@@ -24,10 +25,21 @@ export type ChatRuntimeService = {
   ): Promise<IpcResponse<'chatRuntime:sendMessage'>>;
 };
 
+export type ChatRuntimeContextDependencies = {
+  readonly fileContextRetriever?: {
+    readonly retrieve: (input: {
+      readonly projectId: string;
+      readonly sessionId: string;
+      readonly query: string;
+    }) => Promise<RetrievedFileContext>;
+  };
+};
+
 export function createChatRuntimeService(
   repositories: Repositories,
   adapterRegistry: ProviderAdapterRegistry,
   journal?: Pick<JournalService, 'record'>,
+  contextDependencies: ChatRuntimeContextDependencies = {},
 ): ChatRuntimeService {
   function isDbTrue(value: unknown): boolean {
     return value === true || value === 1;
@@ -97,12 +109,62 @@ export function createChatRuntimeService(
       try {
         const adapter = adapterRegistry.get(provider.kind);
         const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
+        let fileContext: RetrievedFileContext = { chunks: [], message: null };
+        let fileContextAttempted = false;
+
+        if (contextDependencies.fileContextRetriever !== undefined) {
+          try {
+            fileContext = await contextDependencies.fileContextRetriever.retrieve({
+              projectId: project.id,
+              sessionId: session.id,
+              query: parsed.content,
+            });
+            fileContextAttempted = true;
+          } catch (error) {
+            await recordJournalSafely(journal, {
+              level: 'warn',
+              source: 'qdrant',
+              area: 'chat',
+              event: 'chat.file_context.failed',
+              message: 'File context retrieval failed; continuing without file context.',
+              projectId: project.id,
+              sessionId: session.id,
+              runId,
+              error: errorToJournalError(error),
+            });
+          }
+        }
+
         const messages = assembleChatContextV0({
           project,
           session,
+          fileContextMessage: fileContext.message,
           recentMessages,
         });
         const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+
+        if (fileContextAttempted) {
+          await recordJournalSafely(journal, {
+            level: 'debug',
+            source: 'qdrant',
+            area: 'chat',
+            event: 'chat.file_context.retrieved',
+            message: 'Retrieved indexed file chunks for chat context.',
+            projectId: project.id,
+            sessionId: session.id,
+            runId,
+            details: {
+              chunkCount: fileContext.chunks.length,
+              files: fileContext.chunks.map((chunk) => ({
+                fileId: chunk.fileId,
+                originalName: chunk.originalName,
+                chunkIndex: chunk.chunkIndex,
+                score: chunk.score,
+              })),
+            },
+            payload: fileContext.chunks,
+          });
+        }
 
         await recordJournalSafely(journal, {
           level: 'debug',
