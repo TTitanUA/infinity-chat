@@ -128,6 +128,14 @@ describe('TitleBar', () => {
         health: {
           get: vi.fn().mockResolvedValue(healthStatus()),
         },
+        chatRuntime: {
+          onStreamEvent: vi.fn(() => () => undefined),
+          sendMessage: vi.fn(),
+        },
+        files: {
+          listProjectFiles: vi.fn().mockResolvedValue([]),
+          selectAndRegister: vi.fn().mockResolvedValue({ cancelled: false, files: [], rejected: [] }),
+        },
         jobs: {
           listActive: vi.fn().mockResolvedValue([]),
         },
@@ -137,6 +145,32 @@ describe('TitleBar', () => {
             entries: [],
             nextCursor: null,
           }),
+        },
+        memory: {
+          approveCandidate: vi.fn(),
+          createManual: vi.fn(),
+          delete: vi.fn(),
+          extractCandidates: vi.fn(),
+          listCandidates: vi.fn().mockResolvedValue([]),
+          listEvents: vi.fn().mockResolvedValue([]),
+          listProjectMemory: vi.fn().mockResolvedValue([]),
+          rejectCandidate: vi.fn(),
+          update: vi.fn(),
+        },
+        messages: {
+          append: vi.fn(),
+          getAround: vi.fn(),
+          listPage: vi.fn().mockResolvedValue({
+            messages: [],
+            pageInfo: {
+              hasMoreAfter: false,
+              hasMoreBefore: false,
+              newestOrderIndex: null,
+              oldestOrderIndex: null,
+            },
+          }),
+          listRecent: vi.fn().mockResolvedValue([]),
+          search: vi.fn().mockResolvedValue([]),
         },
         ping: vi.fn().mockResolvedValue('pong'),
         projects: {
@@ -222,6 +256,22 @@ describe('TitleBar', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Фоновые задачи' }));
 
     expect(await screen.findByRole('dialog', { name: 'Фоновые задачи' })).toBeInTheDocument();
+  });
+
+  it('opens chat-scoped overlays from command palette while on a session route', async () => {
+    renderRoute('/projects/project-1/sessions/session-1');
+
+    expect(await screen.findByText('Ctrl+K')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Команда' }), {
+      target: { value: 'файлы' },
+    });
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Команда' }), { key: 'Enter' });
+
+    expect(await screen.findByRole('dialog', { name: 'Файлы проекта' })).toBeInTheDocument();
+    expect(window.infinity.files.listProjectFiles).toHaveBeenCalledWith({
+      projectId: 'project-1',
+    });
   });
 
   it('shows fresh health after completing first launch with an OpenAI-compatible provider', async () => {
