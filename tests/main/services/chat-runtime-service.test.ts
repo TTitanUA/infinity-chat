@@ -325,18 +325,36 @@ describe('chat runtime service', () => {
         pinnedItems: [{ id: 'memory-pinned-1' }],
         relevantItems: [{ id: 'memory-relevant-1' }],
         summary: { id: 'summary-1' },
+        pinnedMessage: {
+          role: 'system' as const,
+          content:
+            'Закрепленная память Infinity Chat.\nDISTINCTIVE_PINNED_MEMORY_SECRET пользователь любит краткость.',
+        },
+        relevantMessage: {
+          role: 'system' as const,
+          content:
+            'Релевантная память Infinity Chat.\nDISTINCTIVE_RELEVANT_MEMORY_SECRET проект: Infinity Chat.',
+        },
+        summaryMessage: {
+          role: 'system' as const,
+          content:
+            'Активное summary текущей сессии.\n\nDISTINCTIVE_SUMMARY_MEMORY_SECRET работа над Stage 10.',
+        },
         messages: [
           {
             role: 'system' as const,
-            content: 'Закрепленная память Infinity Chat.\nПользователь любит краткость.',
+            content:
+              'Закрепленная память Infinity Chat.\nDISTINCTIVE_PINNED_MEMORY_SECRET пользователь любит краткость.',
           },
           {
             role: 'system' as const,
-            content: 'Релевантная память Infinity Chat.\nПроект: Infinity Chat.',
+            content:
+              'Релевантная память Infinity Chat.\nDISTINCTIVE_RELEVANT_MEMORY_SECRET проект: Infinity Chat.',
           },
           {
             role: 'system' as const,
-            content: 'Активное summary текущей сессии.\nРабота над Stage 10.',
+            content:
+              'Активное summary текущей сессии.\n\nDISTINCTIVE_SUMMARY_MEMORY_SECRET работа над Stage 10.',
           },
         ],
       })),
@@ -370,19 +388,40 @@ describe('chat runtime service', () => {
         expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
         {
           role: 'system',
-          content: 'Закрепленная память Infinity Chat.\nПользователь любит краткость.',
+          content:
+            'Закрепленная память Infinity Chat.\nDISTINCTIVE_PINNED_MEMORY_SECRET пользователь любит краткость.',
         },
         expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
         {
           role: 'system',
-          content: 'Релевантная память Infinity Chat.\nПроект: Infinity Chat.',
+          content:
+            'Релевантная память Infinity Chat.\nDISTINCTIVE_RELEVANT_MEMORY_SECRET проект: Infinity Chat.',
         },
         {
           role: 'system',
-          content: 'Активное summary текущей сессии.\nРабота над Stage 10.',
+          content:
+            'Активное summary текущей сессии.\n\nDISTINCTIVE_SUMMARY_MEMORY_SECRET работа над Stage 10.',
         },
         { role: 'user', content: 'Что ты помнишь?' },
       ]);
+      const providerRequestCall = journal.record.mock.calls.find(
+        ([entry]) => entry.event === 'provider.chat.request',
+      );
+      const providerRequestPayload = JSON.stringify(providerRequestCall?.[0].payload);
+
+      expect(providerRequestPayload).not.toContain('DISTINCTIVE_PINNED_MEMORY_SECRET');
+      expect(providerRequestPayload).not.toContain('DISTINCTIVE_RELEVANT_MEMORY_SECRET');
+      expect(providerRequestPayload).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
+      expect(providerRequestPayload).toContain('[redacted:memory-context]');
+      expect(capturedMessages[0]?.map((message) => message.content).join('\n')).toContain(
+        'DISTINCTIVE_PINNED_MEMORY_SECRET',
+      );
+      expect(capturedMessages[0]?.map((message) => message.content).join('\n')).toContain(
+        'DISTINCTIVE_RELEVANT_MEMORY_SECRET',
+      );
+      expect(capturedMessages[0]?.map((message) => message.content).join('\n')).toContain(
+        'DISTINCTIVE_SUMMARY_MEMORY_SECRET',
+      );
       expect(journal.record).toHaveBeenCalledWith(
         expect.objectContaining({
           level: 'debug',
@@ -500,6 +539,9 @@ describe('chat runtime service', () => {
         pinnedItems: [],
         relevantItems: [],
         summary: null,
+        pinnedMessage: null,
+        relevantMessage: null,
+        summaryMessage: null,
         messages: [],
       })),
     };

@@ -70,8 +70,10 @@ function createDependencies(input: {
     semanticIndex: {
       upsert: vi.fn(),
       deleteByIds: vi.fn(),
-      search: vi.fn(async () =>
-        (input.searchIds ?? []).map((id, index) => ({ id, score: 1 - index / 10 })),
+      search: vi.fn(async (_collection, searchInput: { readonly limit: number }) =>
+        (input.searchIds ?? [])
+          .slice(0, searchInput.limit)
+          .map((id, index) => ({ id, score: 1 - index / 10 })),
       ),
     },
   };
@@ -93,6 +95,9 @@ describe('createMemoryContextRetriever', () => {
       pinnedItems: [],
       relevantItems: [],
       summary: null,
+      pinnedMessage: null,
+      relevantMessage: null,
+      summaryMessage: null,
       messages: [],
     });
     expect(deps.repositories.memory.listProjectMemory).not.toHaveBeenCalled();
@@ -145,6 +150,12 @@ describe('createMemoryContextRetriever', () => {
       expect.stringContaining('Релевантная память Infinity Chat.'),
       expect.stringContaining('Активное summary текущей сессии.'),
     ]);
+    expect(context.pinnedMessage?.content).toContain('Пользователь любит короткие ответы.');
+    expect(context.relevantMessage?.content).toContain('Проект называется Infinity Chat.');
+    expect(context.summaryMessage?.content).toContain(
+      'Используй его как сжатый контекст старой части диалога.',
+    );
+    expect(context.summaryMessage?.content).toContain('\n\nПользователь обсуждает Stage 10 memory.');
     expect(context.messages[0]?.content).toContain(
       'Если запись конфликтует с последними сообщениями, явно уточни у пользователя.',
     );
@@ -183,9 +194,9 @@ describe('createMemoryContextRetriever', () => {
     expect(context.messages[1]?.content).not.toContain('Pinned duplicate.');
   });
 
-  it('caps pinned memory to 12, relevant memory to 6, and relevant content to about 6000 chars', async () => {
+  it('caps pinned memory to 12, relevant memory to 6, and total memory content to about 6000 chars', async () => {
     const pinned = Array.from({ length: 14 }, (_, index) =>
-      memoryRow({ pinned: true, priority: index, content: `Pinned ${index}` }),
+      memoryRow({ pinned: true, priority: index, content: `Pinned ${index}: ${'p'.repeat(700)}` }),
     );
     const relevant = Array.from({ length: 8 }, (_, index) =>
       memoryRow({ content: `${index}: ${'x'.repeat(1500)}` }),
@@ -206,9 +217,51 @@ describe('createMemoryContextRetriever', () => {
 
     expect(context.pinnedItems).toHaveLength(12);
     expect(context.relevantItems.length).toBeLessThanOrEqual(6);
+    const pinnedMessage = context.messages.find((message) =>
+      message.content.startsWith('Закрепленная память Infinity Chat.'),
+    );
     const relevantMessage = context.messages.find((message) =>
       message.content.startsWith('Релевантная память Infinity Chat.'),
     );
-    expect(relevantMessage?.content.length).toBeLessThanOrEqual(6400);
+    const totalMemoryMessageLength =
+      (pinnedMessage?.content.length ?? 0) + (relevantMessage?.content.length ?? 0);
+    expect(totalMemoryMessageLength).toBeLessThanOrEqual(6600);
+  });
+
+  it('over-fetches semantic hits so filtering pinned, stale, and invisible rows still fills relevant memory', async () => {
+    const pinned = Array.from({ length: 8 }, (_, index) =>
+      memoryRow({ pinned: true, content: `Pinned duplicate ${index}` }),
+    );
+    const stale = Array.from({ length: 4 }, (_, index) =>
+      memoryRow({ status: 'deleted', content: `Stale ${index}` }),
+    );
+    const invisible = Array.from({ length: 4 }, (_, index) =>
+      memoryRow({ project_id: 'project-2', content: `Invisible ${index}` }),
+    );
+    const relevant = Array.from({ length: 6 }, (_, index) =>
+      memoryRow({ content: `Lower ranked visible relevant ${index}` }),
+    );
+    const deps = createDependencies({
+      visibleMemory: [...pinned, ...relevant],
+      byIds: [...pinned, ...stale, ...invisible, ...relevant],
+      searchIds: [...pinned, ...stale, ...invisible, ...relevant].map((item) => item.id),
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'fill relevant memory',
+      enabled: true,
+    });
+
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(
+      qdrantCollections.memories,
+      expect.objectContaining({ limit: expect.any(Number) }),
+    );
+    expect(deps.semanticIndex.search.mock.calls[0]?.[1].limit).toBeGreaterThan(16);
+    expect(context.relevantItems.map((item) => item.content)).toEqual(
+      relevant.map((item) => item.content),
+    );
   });
 });

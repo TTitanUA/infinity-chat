@@ -124,6 +124,9 @@ export function createChatRuntimeService(
           pinnedItems: [],
           relevantItems: [],
           summary: null,
+          pinnedMessage: null,
+          relevantMessage: null,
+          summaryMessage: null,
           messages: [],
         };
         let fileContextAttempted = false;
@@ -197,13 +200,12 @@ export function createChatRuntimeService(
           }
         }
 
-        const memoryMessages = splitMemoryContextMessages(memoryContext.messages);
         const messages = assembleChatContextV0({
           project,
           session,
-          pinnedMemoryContextMessage: memoryMessages.pinnedMemoryContextMessage,
-          relevantMemoryContextMessage: memoryMessages.relevantMemoryContextMessage,
-          summaryContextMessage: memoryMessages.summaryContextMessage,
+          pinnedMemoryContextMessage: memoryContext.pinnedMessage,
+          relevantMemoryContextMessage: memoryContext.relevantMessage,
+          summaryContextMessage: memoryContext.summaryMessage,
           fileContextMessage: fileContext.message,
           recentMessages,
         });
@@ -256,7 +258,7 @@ export function createChatRuntimeService(
             modelName: chatModel.name,
             model: chatModel.name,
             runId,
-            messages,
+            messages: redactMemoryContextMessages(messages, memoryContext),
             settings: providerSettings,
           },
         });
@@ -423,22 +425,23 @@ function isJsonObject(value: JsonValue | undefined): value is { readonly [key: s
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function splitMemoryContextMessages(messages: readonly ProviderChatMessage[]): {
-  readonly pinnedMemoryContextMessage: ProviderChatMessage | null;
-  readonly relevantMemoryContextMessage: ProviderChatMessage | null;
-  readonly summaryContextMessage: ProviderChatMessage | null;
-} {
-  return {
-    pinnedMemoryContextMessage:
-      messages.find((message) => message.content.startsWith('Закрепленная память Infinity Chat.')) ??
-      null,
-    relevantMemoryContextMessage:
-      messages.find((message) => message.content.startsWith('Релевантная память Infinity Chat.')) ??
-      null,
-    summaryContextMessage:
-      messages.find((message) => message.content.startsWith('Активное summary текущей сессии.')) ??
-      null,
-  };
+function redactMemoryContextMessages(
+  messages: readonly ProviderChatMessage[],
+  memoryContext: RetrievedMemoryContext,
+): ProviderChatMessage[] {
+  const memoryMessages = new Set(
+    [
+      memoryContext.pinnedMessage,
+      memoryContext.relevantMessage,
+      memoryContext.summaryMessage,
+    ].filter((message): message is ProviderChatMessage => message !== null),
+  );
+
+  return messages.map((message) =>
+    memoryMessages.has(message)
+      ? { ...message, content: '[redacted:memory-context]' }
+      : message,
+  );
 }
 
 function providerErrorToJournalDetails(error: ProviderError): Record<string, unknown> {

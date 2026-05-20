@@ -5,15 +5,18 @@ import { qdrantCollections } from '@main/rag/qdrant-collections';
 import type { SemanticIndex } from '@main/rag/semantic-index';
 import type { MemoryEmbeddingRuntime } from '@main/memory/memory-semantic-indexer';
 
-const SEARCH_LIMIT = 12;
+const SEARCH_LIMIT = 32;
 const MAX_PINNED_ITEMS = 12;
 const MAX_RELEVANT_ITEMS = 6;
-const MAX_RELEVANT_CHARS = 6000;
+const MAX_MEMORY_CONTENT_CHARS = 6000;
 
 export type RetrievedMemoryContext = {
   readonly pinnedItems: readonly MemoryItemRow[];
   readonly relevantItems: readonly MemoryItemRow[];
   readonly summary: SummaryRow | null;
+  readonly pinnedMessage: ProviderChatMessage | null;
+  readonly relevantMessage: ProviderChatMessage | null;
+  readonly summaryMessage: ProviderChatMessage | null;
   readonly messages: readonly ProviderChatMessage[];
 };
 
@@ -47,28 +50,46 @@ export function createMemoryContextRetriever(
         projectId: input.projectId,
         sessionId: input.sessionId,
       });
-      const pinnedItems = visibleMemory
-        .filter((item) => item.status === 'active' && item.pinned)
-        .slice(0, MAX_PINNED_ITEMS);
+      const budget = createMemoryBudget(MAX_MEMORY_CONTENT_CHARS);
+      const pinnedItems = applyMemoryBudget(
+        visibleMemory
+          .filter((item) => item.status === 'active' && item.pinned)
+          .slice(0, MAX_PINNED_ITEMS),
+        budget,
+        { keepEmptyItems: true },
+      );
       const pinnedIds = new Set(pinnedItems.map((item) => item.id));
       const [vector] = await dependencies.embeddingRuntime.embed([input.query]);
       const relevantItems =
         vector === undefined
           ? []
-          : await retrieveRelevantItems(dependencies, input, visibleMemory, pinnedIds, vector);
+          : await retrieveRelevantItems(
+              dependencies,
+              input,
+              visibleMemory,
+              pinnedIds,
+              vector,
+              budget,
+            );
       const summary = await dependencies.repositories.summaries.getActiveSessionSummary(
         input.sessionId,
       );
+      const pinnedMessage = buildPinnedMemoryMessage(pinnedItems);
+      const relevantMessage = buildRelevantMemoryMessage(relevantItems);
+      const summaryMessage = buildSummaryMessage(summary);
       const messages = [
-        optionalMessage(buildPinnedMemoryMessage(pinnedItems)),
-        optionalMessage(buildRelevantMemoryMessage(relevantItems)),
-        optionalMessage(buildSummaryMessage(summary)),
+        optionalMessage(pinnedMessage),
+        optionalMessage(relevantMessage),
+        optionalMessage(summaryMessage),
       ].filter((message): message is ProviderChatMessage => message !== null);
 
       return {
         pinnedItems,
         relevantItems,
         summary,
+        pinnedMessage,
+        relevantMessage,
+        summaryMessage,
         messages,
       };
     },
@@ -81,6 +102,7 @@ async function retrieveRelevantItems(
   visibleMemory: readonly MemoryItemRow[],
   pinnedIds: ReadonlySet<string>,
   vector: readonly number[],
+  budget: MemoryBudget,
 ): Promise<MemoryItemRow[]> {
   const hits = await dependencies.semanticIndex.search(qdrantCollections.memories, {
     vector,
@@ -97,7 +119,6 @@ async function retrieveRelevantItems(
     hits.map((hit) => hit.id),
   );
   const relevantItems: MemoryItemRow[] = [];
-  let totalChars = 0;
 
   for (const row of rows) {
     if (
@@ -109,16 +130,11 @@ async function retrieveRelevantItems(
       continue;
     }
 
-    if (relevantItems.length >= MAX_RELEVANT_ITEMS || totalChars >= MAX_RELEVANT_CHARS) {
+    if (relevantItems.length >= MAX_RELEVANT_ITEMS || budget.remaining <= 0) {
       break;
     }
 
-    const remainingChars = MAX_RELEVANT_CHARS - totalChars;
-
-    relevantItems.push(
-      row.content.length > remainingChars ? { ...row, content: row.content.slice(0, remainingChars) } : row,
-    );
-    totalChars += Math.min(row.content.length, remainingChars);
+    relevantItems.push(applyBudgetToItem(row, budget));
   }
 
   return relevantItems;
@@ -149,6 +165,9 @@ function emptyMemoryContext(): RetrievedMemoryContext {
     pinnedItems: [],
     relevantItems: [],
     summary: null,
+    pinnedMessage: null,
+    relevantMessage: null,
+    summaryMessage: null,
     messages: [],
   };
 }
@@ -196,7 +215,12 @@ function buildSummaryMessage(summary: SummaryRow | null): ProviderChatMessage | 
 
   return {
     role: 'system',
-    content: ['Активное summary текущей сессии.', summary.content].join('\n'),
+    content: [
+      'Активное summary текущей сессии.',
+      'Используй его как сжатый контекст старой части диалога.',
+      '',
+      summary.content,
+    ].join('\n'),
   };
 }
 
@@ -204,4 +228,43 @@ function formatMemoryItems(items: readonly MemoryItemRow[]): string {
   return items
     .map((item, index) => `${index + 1}. [${item.type}; priority ${item.priority}] ${item.content}`)
     .join('\n');
+}
+
+type MemoryBudget = {
+  remaining: number;
+};
+
+function createMemoryBudget(maxChars: number): MemoryBudget {
+  return { remaining: maxChars };
+}
+
+function applyMemoryBudget(
+  items: readonly MemoryItemRow[],
+  budget: MemoryBudget,
+  options: { readonly keepEmptyItems: boolean },
+): MemoryItemRow[] {
+  const budgetedItems: MemoryItemRow[] = [];
+
+  for (const item of items) {
+    if (budget.remaining <= 0) {
+      if (options.keepEmptyItems) {
+        budgetedItems.push({ ...item, content: '' });
+      }
+
+      continue;
+    }
+
+    budgetedItems.push(applyBudgetToItem(item, budget));
+  }
+
+  return budgetedItems;
+}
+
+function applyBudgetToItem(item: MemoryItemRow, budget: MemoryBudget): MemoryItemRow {
+  const content =
+    item.content.length > budget.remaining ? item.content.slice(0, budget.remaining) : item.content;
+
+  budget.remaining -= content.length;
+
+  return content.length === item.content.length ? item : { ...item, content };
 }
