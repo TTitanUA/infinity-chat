@@ -40,33 +40,34 @@ export const test = base.extend<ElectronFixtures>({
     try {
       await use(fixturePath);
     } finally {
-      await rm(fixtureDir, { force: true, recursive: true });
+      await rm(fixtureDir, { force: true, maxRetries: 5, recursive: true, retryDelay: 100 });
     }
   },
 
   electronApp: async ({ e2eDb, fixtureFilePath }, use) => {
     const userDataPath = join(tmpdir(), `infinity-e2e-user-data-${randomUUID()}`);
     const mainEntry = resolve(process.cwd(), 'out/main/index.js');
-
-    await mkdir(userDataPath, { recursive: true });
-
-    const app = await electron.launch({
-      args: [mainEntry],
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        INFINITY_E2E: '1',
-        INFINITY_E2E_FILE_PICKER_PATHS: JSON.stringify([fixtureFilePath]),
-        INFINITY_POSTGRES_SEARCH_PATH: e2eDb.schemaName,
-        INFINITY_USER_DATA_PATH: userDataPath,
-      },
-    });
+    let app: ElectronApplication | undefined;
 
     try {
+      await mkdir(userDataPath, { recursive: true });
+
+      app = await electron.launch({
+        args: [mainEntry],
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          INFINITY_E2E: '1',
+          INFINITY_E2E_FILE_PICKER_PATHS: JSON.stringify([fixtureFilePath]),
+          INFINITY_POSTGRES_SEARCH_PATH: e2eDb.schemaName,
+          INFINITY_USER_DATA_PATH: userDataPath,
+        },
+      });
+
       await use(app);
     } finally {
-      await app.close().catch(() => undefined);
-      await rm(userDataPath, { force: true, recursive: true });
+      await app?.close().catch(() => undefined);
+      await rm(userDataPath, { force: true, maxRetries: 5, recursive: true, retryDelay: 100 });
     }
   },
 
