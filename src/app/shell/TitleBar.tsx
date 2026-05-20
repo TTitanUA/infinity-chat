@@ -1,7 +1,17 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { BookOpenText, Circle, Maximize2, Minimize2, PanelTop, Settings, X } from 'lucide-react';
+import {
+  BookOpenText,
+  Circle,
+  ListChecks,
+  Maximize2,
+  Minimize2,
+  PanelTop,
+  Search,
+  Settings,
+  X,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { routePaths } from '@app/routing/routePaths';
 import { useUiStore } from '@app/state';
@@ -90,6 +100,19 @@ export function TitleBar(): JSX.Element {
     };
   }, []);
 
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase('ru-RU') === 'k') {
+        event.preventDefault();
+        openOverlay('commandPalette');
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [openOverlay]);
+
   const maximizeLabel = isMaximized ? t('titleBar.restore') : t('titleBar.maximize');
 
   async function handleToggleMaximize(): Promise<void> {
@@ -144,14 +167,14 @@ export function TitleBar(): JSX.Element {
           <Circle size={8} aria-hidden="true" />
           <span>{t('titleBar.projectLabel')}</span>
         </Link>
-        <Link
+        <IconButton
           aria-label={t(healthDot.labelKey)}
-          className={styles.healthLink}
-          title={t(healthDot.labelKey)}
-          to={routePaths.health}
+          className={styles.healthButton}
+          label={t(healthDot.labelKey)}
+          onClick={() => openOverlay('health')}
         >
           <StatusDot aria-hidden="true" label="" title="" tone={healthDot.tone} />
-        </Link>
+        </IconButton>
         <IconButton
           className={styles.journalButton}
           label={t('titleBar.openJournal')}
@@ -161,17 +184,31 @@ export function TitleBar(): JSX.Element {
         </IconButton>
       </div>
       <div className={styles.centerCluster}>
-        <kbd>{t('titleBar.commandPalette')}</kbd>
+        <button
+          aria-label={t('titleBar.openCommandPalette')}
+          className={styles.commandButton}
+          onClick={() => openOverlay('commandPalette')}
+          type="button"
+        >
+          <Search size={15} aria-hidden="true" />
+          <kbd>{t('titleBar.commandPalette')}</kbd>
+        </button>
       </div>
       <div className={styles.rightCluster}>
-        <Link
-          className={styles.settingsLink}
-          to={routePaths.settings}
-          aria-label={t('titleBar.openSettings')}
-          title={t('titleBar.openSettings')}
+        <IconButton
+          className={styles.jobsButton}
+          label={t('titleBar.backgroundJobs')}
+          onClick={() => openOverlay('backgroundJobs')}
+        >
+          <ListChecks size={16} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          className={styles.settingsButton}
+          label={t('titleBar.openSettings')}
+          onClick={() => openOverlay('settings')}
         >
           <Settings size={17} aria-hidden="true" />
-        </Link>
+        </IconButton>
         <IconButton
           className={styles.windowButton}
           label={t('titleBar.minimize')}

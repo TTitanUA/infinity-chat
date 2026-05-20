@@ -8,8 +8,10 @@ export const resources = {
       titleBar: {
         projectLabel: 'Проект',
         commandPalette: 'Ctrl+K',
+        openCommandPalette: 'Открыть команды',
         openSettings: 'Открыть настройки',
         openJournal: 'Открыть журнал',
+        backgroundJobs: 'Фоновые задачи',
         minimize: 'Свернуть',
         maximize: 'Развернуть',
         restore: 'Восстановить',
@@ -108,6 +110,7 @@ export const resources = {
           visionReady: 'Vision доступен',
           visionMissing: 'Vision недоступен',
           activeJobs: 'Фоновые задачи',
+          close: 'Закрыть состояние',
           noActiveJobs: 'Активных фоновых задач нет',
           continueSoon: 'Открываем проекты...',
           progressLabel: '{{value}}%',
@@ -252,6 +255,7 @@ export const resources = {
         },
         settings: {
           title: 'Настройки',
+          close: 'Закрыть настройки',
           language: 'Язык интерфейса',
           languageValue: 'Русский',
           theme: 'Тема',
@@ -396,6 +400,10 @@ export const resources = {
           shutdown: 'Shutdown',
           journal: 'Journal',
         },
+      },
+      jobs: {
+        title: 'Фоновые задачи',
+        close: 'Закрыть фоновые задачи',
       },
       providers: {
         externalNotice:

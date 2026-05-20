@@ -139,6 +139,12 @@ describe('TitleBar', () => {
           }),
         },
         ping: vi.fn().mockResolvedValue('pong'),
+        projects: {
+          create: vi.fn(),
+          createChat: vi.fn(),
+          get: vi.fn(),
+          list: vi.fn().mockResolvedValue([]),
+        },
         providers: {
           list: vi.fn().mockResolvedValue([]),
           listModels: vi.fn().mockResolvedValue([]),
@@ -180,15 +186,42 @@ describe('TitleBar', () => {
     expect(window.infinity.journal.list).toHaveBeenCalled();
   });
 
-  it('opens health screen from the title bar status indicator', async () => {
-    const router = renderShell();
+  it('opens the command palette with Ctrl+K and from the title bar affordance', async () => {
+    renderShell();
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Требуется настройка провайдера' }));
+    expect(await screen.findByText('Ctrl+K')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
 
-    expect(
-      await screen.findByRole('heading', { name: 'Состояние приложения' }),
-    ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/health');
+    expect(await screen.findByRole('dialog', { name: 'Команды' })).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Команда' }), { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть команды' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Команды' })).toBeInTheDocument();
+  });
+
+  it('opens settings as an overlay from the title bar', async () => {
+    renderShell();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Открыть настройки' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Настройки' })).toBeInTheDocument();
+  });
+
+  it('opens health details as an overlay from the health indicator', async () => {
+    renderShell();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Требуется настройка провайдера' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Состояние приложения' })).toBeInTheDocument();
+  });
+
+  it('opens background jobs from the quiet jobs indicator', async () => {
+    renderShell();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Фоновые задачи' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Фоновые задачи' })).toBeInTheDocument();
   });
 
   it('shows fresh health after completing first launch with an OpenAI-compatible provider', async () => {

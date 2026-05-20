@@ -22,9 +22,10 @@
 .rightCluster,
 .brand,
 .projectAffordance,
-.healthLink,
+.healthButton,
 .journalButton,
-.settingsLink {
+.jobsButton,
+.settingsButton {
   display: inline-flex;
   align-items: center;
 }
@@ -53,8 +54,8 @@
 
 .brand,
 .projectAffordance,
-.healthLink,
-.settingsLink {
+.healthButton,
+.settingsButton {
   border-radius: var(--radius-sm);
   color: var(--color-text);
   text-decoration: none;
@@ -77,41 +78,58 @@
 }
 
 .projectAffordance:hover,
-.healthLink:hover,
+.healthButton:hover,
 .journalButton:hover,
-.settingsLink:hover,
+.jobsButton:hover,
+.settingsButton:hover,
 .brand:hover {
   background: var(--color-surface-muted);
   color: var(--color-text);
 }
 
-.healthLink {
+.healthButton {
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   color: inherit;
 }
 
-.journalButton {
+.journalButton,
+.jobsButton {
   justify-content: center;
   width: 30px;
   height: 30px;
   color: var(--color-text-muted);
 }
 
-.centerCluster kbd {
-  min-width: 64px;
+.commandButton {
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 5px 10px;
-  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+  padding: 0 12px;
+  background: transparent;
   color: var(--color-text-muted);
+}
+
+.commandButton:hover,
+.commandButton:focus-visible {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.commandButton kbd {
+  min-width: 48px;
   font-size: 12px;
   font-weight: 600;
   text-align: center;
 }
 
-.settingsLink {
+.settingsButton {
   justify-content: center;
   width: 34px;
   height: 34px;
