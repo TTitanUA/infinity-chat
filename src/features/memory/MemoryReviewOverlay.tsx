@@ -516,7 +516,11 @@ function MemoryItemList({
               </div>
             </div>
             <div className={styles.rowActions}>
-              <IconButton label={t('memory.edit')} onClick={() => onEdit(item)}>
+              <IconButton
+                disabled={isMemoryActionPending}
+                label={t('memory.edit')}
+                onClick={() => onEdit(item)}
+              >
                 <Pencil size={16} aria-hidden="true" />
               </IconButton>
               <IconButton

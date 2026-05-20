@@ -339,6 +339,33 @@ describe('MemoryReviewOverlay', () => {
     pinUpdate.resolve(memoryItem({ pinned: true }));
   });
 
+  it('disables edit for a memory row while its pin update is pending', async () => {
+    const pinUpdate = createDeferred<MemoryItem>();
+    installInfinityMock();
+    vi.mocked(window.infinity.memory.update).mockReturnValue(pinUpdate.promise);
+    renderOverlay();
+
+    const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
+    const memoryRow = row.closest('li');
+    expect(memoryRow).not.toBeNull();
+    const rowControls = within(memoryRow as HTMLElement);
+    const editButton = rowControls.getByRole('button', { name: 'Изменить' });
+    const pinButton = rowControls.getByRole('button', { name: 'Закрепить' });
+
+    fireEvent.click(pinButton);
+
+    await waitFor(() => {
+      expect(window.infinity.memory.update).toHaveBeenCalledTimes(1);
+    });
+    expect(editButton).toBeDisabled();
+
+    fireEvent.click(editButton);
+
+    expect(screen.queryByLabelText('Текст записи памяти')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Новая запись памяти')).toHaveValue('');
+    pinUpdate.resolve(memoryItem({ pinned: true }));
+  });
+
   it('disables pin and delete for a memory row while its delete is pending', async () => {
     const deletion = createDeferred<MemoryItem>();
     installInfinityMock();
