@@ -35,13 +35,20 @@ async function createBackendFixture() {
   await mkdir(userDataPath, { recursive: true });
   const postgres = await createPostgresTestDb();
   const backend = await createMainBackend({ postgresPool: postgres.pool, userDataPath });
+  let disposed = false;
 
   return {
     backend,
     cleanup: async () => {
-      await backend.dispose();
+      if (!disposed) {
+        await backend.dispose();
+        disposed = true;
+      }
       await postgres.cleanup();
       await rm(userDataPath, { force: true, recursive: true });
+    },
+    markDisposed: () => {
+      disposed = true;
     },
   };
 }
@@ -456,6 +463,7 @@ describe('backend services', () => {
     const fixture = await createBackendFixture();
 
     try {
+      expect(fixture.backend.services.memoryExtractionRunner).toBeDefined();
       const project = await fixture.backend.services.projects.create({
         title: 'Memory Extraction Project',
         type: 'chat',
@@ -487,6 +495,22 @@ describe('backend services', () => {
     } finally {
       await fixture.cleanup();
     }
+  });
+
+  it('constructs and stops background runners during dispose', async () => {
+    const fixture = await createBackendFixture();
+    const fileRunner = fixture.backend.services.fileIngestionRunner;
+    const memoryRunner = fixture.backend.services.memoryExtractionRunner;
+
+    expect(memoryRunner).toBeDefined();
+    expect(memoryRunner?.isRunning()).toBe(true);
+
+    await expect(fixture.backend.dispose()).resolves.toBeUndefined();
+    fixture.markDisposed();
+
+    expect(fileRunner?.isRunning()).toBe(false);
+    expect(memoryRunner?.isRunning()).toBe(false);
+    await fixture.cleanup();
   });
 
   it('returns health status based on database and active jobs', async () => {

@@ -20,6 +20,11 @@ import {
   type JournalRepository,
 } from '@main/observability/journal-service';
 import { createMemorySemanticIndexer } from '@main/memory/memory-semantic-indexer';
+import {
+  createMemoryExtractionRunner,
+  type MemoryExtractionRunner,
+} from '@main/memory/memory-extraction-runner';
+import { claimAndRunMemoryExtractionJob } from '@main/memory/memory-extraction-worker';
 import { createLocalHashEmbeddingRuntime } from '@main/rag/local-embedding-runtime';
 import { createQdrantClient } from '@main/rag/qdrant-client';
 import { ensureInfinityCollections, qdrantCollections } from '@main/rag/qdrant-collections';
@@ -58,6 +63,7 @@ export type BackendServices = {
   readonly sessions: ReturnType<typeof createSessionsService>;
   readonly setup: ReturnType<typeof createSetupService>;
   readonly fileIngestionRunner?: FileIngestionRunner;
+  readonly memoryExtractionRunner?: MemoryExtractionRunner;
 };
 
 export function createBackendServices(
@@ -153,6 +159,27 @@ export function createBackendServices(
               });
           },
         });
+  const memoryExtractionRunner = createMemoryExtractionRunner({
+    claimAndRun: () =>
+      claimAndRunMemoryExtractionJob({
+        repositories,
+        jobQueue,
+      }),
+    onError: (error) => {
+      void journal
+        .record({
+          level: 'error',
+          source: 'job',
+          area: 'memory',
+          event: 'memory.extraction.runner.failed',
+          message: 'Memory extraction runner failed.',
+          error,
+        })
+        .catch((journalError: unknown) => {
+          console.warn('Journal record failed.', journalError);
+        });
+    },
+  });
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -184,6 +211,7 @@ export function createBackendServices(
         : {}),
     }),
     ...(fileIngestionRunner === undefined ? {} : { fileIngestionRunner }),
+    memoryExtractionRunner,
   };
 }
 

@@ -1,0 +1,54 @@
+export type MemoryExtractionRunner = {
+  readonly start: () => void;
+  readonly stop: () => void;
+  readonly runOnce: () => Promise<void>;
+  readonly isRunning: () => boolean;
+};
+
+export function createMemoryExtractionRunner(input: {
+  readonly claimAndRun: () => Promise<unknown>;
+  readonly intervalMs?: number;
+  readonly onError?: (error: unknown) => void;
+}): MemoryExtractionRunner {
+  const intervalMs = input.intervalMs ?? 2500;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let activeRun: Promise<void> | null = null;
+
+  async function runOnce(): Promise<void> {
+    if (activeRun !== null) {
+      return activeRun;
+    }
+
+    activeRun = (async () => {
+      await input.claimAndRun();
+    })()
+      .catch((error) => {
+        input.onError?.(error);
+      })
+      .finally(() => {
+        activeRun = null;
+      });
+
+    return activeRun;
+  }
+
+  return {
+    start() {
+      if (timer !== null) {
+        return;
+      }
+
+      timer = setInterval(() => {
+        void runOnce();
+      }, intervalMs);
+    },
+    stop() {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    },
+    runOnce,
+    isRunning: () => timer !== null,
+  };
+}
