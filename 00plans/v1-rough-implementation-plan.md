@@ -483,6 +483,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 10: Memory v1
 
+**Детальный implementation plan:** `00plans/v1-stage-10-memory-v1-plan.md`.
+
 **Backend baseline:** canonical memory/story rows, story/RP foundation tables and semantic point mappers already exist in Postgres/Qdrant. This stage focuses on product behavior, review UX, extraction/candidate flow and context assembly quality.
 
 **Цель:** реализовать первую полезную версию памяти без полноценного agentic manager.
