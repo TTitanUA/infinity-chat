@@ -12,6 +12,8 @@ type MemoryCandidate = IpcResponse<'memory:listCandidates'>[number];
 type MemoryEvent = IpcResponse<'memory:listEvents'>[number];
 type BackgroundJob = IpcResponse<'jobs:listActive'>[number];
 
+const localPathSentinel = 'C:\\Users\\xttit\\vault\\secret.txt';
+
 function memoryItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
   return {
     id: 'memory-1',
@@ -27,7 +29,7 @@ function memoryItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
     sourceFileId: null,
     pinned: false,
     confidence: 0.8,
-    metadata: { qdrantPointId: 'qdrant-internal-id' },
+    metadata: { localPath: localPathSentinel, qdrantPointId: 'qdrant-internal-id' },
     createdAt: '2026-05-20T08:00:00.000Z',
     updatedAt: '2026-05-20T08:00:00.000Z',
     ...overrides,
@@ -150,6 +152,7 @@ describe('MemoryReviewOverlay', () => {
     expect(screen.queryByText('qdrant-internal-id')).not.toBeInTheDocument();
     expect(screen.queryByText('internal-model')).not.toBeInTheDocument();
     expect(screen.queryByText('event-internal-id')).not.toBeInTheDocument();
+    expect(screen.queryByText(localPathSentinel)).not.toBeInTheDocument();
   });
 
   it('creates manual memory from the local form', async () => {
