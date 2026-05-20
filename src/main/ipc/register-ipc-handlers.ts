@@ -3,8 +3,17 @@ import {
   ipcContracts,
   type IpcChannel,
   type IpcEnvelope,
+  type IpcRequest,
   type IpcResponse,
+  type JsonValue,
 } from '@shared/ipc';
+import { redactJournalValue } from '@main/observability/redact';
+import type {
+  ClearJournalEntriesInput,
+  JournalEntry,
+  ListJournalEntriesInput,
+  RecordJournalEntryInput,
+} from '@main/observability/journal-service';
 import type { BackendServices } from '@main/services';
 import { toUserFacingError } from './error-mapping';
 
@@ -153,6 +162,22 @@ function createHandlers(
       ipcContracts['health:get'].input.parse(payload);
       return ok(await services.health.get());
     },
+    'journal:list': async (payload) => {
+      const parsed = ipcContracts['journal:list'].input.parse(payload);
+      const entries = await services.journal.list(normalizeJournalListInput(parsed));
+
+      return ok({
+        entries: entries.map(mapJournalEntryDto),
+        nextCursor: null,
+      });
+    },
+    'journal:clear': async (payload) => {
+      const parsed = ipcContracts['journal:clear'].input.parse(payload);
+
+      return ok({
+        deletedCount: await services.journal.clear(normalizeJournalClearInput(parsed)),
+      });
+    },
     'files:listProjectFiles': async (payload) =>
       ok(
         await services.files.listProjectFiles(
@@ -209,6 +234,8 @@ export function registerIpcHandlers(
 
   for (const channel of channels) {
     ipcMain.handle(channel, async (event, payload) => {
+      const startedAt = Date.now();
+
       try {
         const envelope = await handlers[channel](payload, event as IpcEventLike);
 
@@ -216,8 +243,30 @@ export function registerIpcHandlers(
           return envelope;
         }
 
-        return ok(ipcContracts[channel].output.parse(envelope.data));
+        const parsed = ok(ipcContracts[channel].output.parse(envelope.data));
+        recordIpcJournal(services, channel, {
+          level: 'debug',
+          source: 'ipc',
+          area: 'ipc',
+          event: 'ipc.request.completed',
+          message: `IPC request completed: ${channel}`,
+          durationMs: Date.now() - startedAt,
+          details: { channel },
+        });
+
+        return parsed;
       } catch (error) {
+        recordIpcJournal(services, channel, {
+          level: 'error',
+          source: 'ipc',
+          area: 'ipc',
+          event: 'ipc.request.failed',
+          message: `IPC request failed: ${channel}`,
+          durationMs: Date.now() - startedAt,
+          details: { channel },
+          error,
+        });
+
         return {
           ok: false,
           error: toUserFacingError(error),
@@ -231,4 +280,68 @@ export function registerIpcHandlers(
       ipcMain.removeHandler(channel);
     }
   };
+}
+
+function mapJournalEntryDto(entry: JournalEntry): IpcResponse<'journal:list'>['entries'][number] {
+  return {
+    id: entry.id,
+    createdAt: entry.createdAt,
+    level: entry.level,
+    source: entry.source,
+    area: entry.area,
+    event: entry.event,
+    message: redactJournalValue(entry.message),
+    projectId: entry.projectId ?? null,
+    sessionId: entry.sessionId ?? null,
+    fileId: entry.fileId ?? null,
+    jobId: entry.jobId ?? null,
+    providerId: entry.providerId ?? null,
+    runId: entry.runId ?? null,
+    correlationId: entry.correlationId ?? null,
+    durationMs: entry.durationMs ?? null,
+    details: redactJournalValue(entry.details) as JsonValue,
+    payload:
+      entry.payload === undefined ? null : (redactJournalValue(entry.payload) as JsonValue | null),
+    error: entry.error === undefined ? null : (redactJournalValue(entry.error) as JsonValue | null),
+  };
+}
+
+function normalizeJournalListInput(
+  input: IpcRequest<'journal:list'>,
+): ListJournalEntriesInput {
+  return {
+    ...(input.levels === undefined ? {} : { levels: input.levels }),
+    ...(input.areas === undefined ? {} : { areas: input.areas }),
+    ...(input.sources === undefined ? {} : { sources: input.sources }),
+    ...(input.runId === undefined ? {} : { runId: input.runId }),
+    ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+    ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+    ...(input.query === undefined ? {} : { query: input.query }),
+    ...(input.since === undefined ? {} : { since: input.since }),
+    ...(input.until === undefined ? {} : { until: input.until }),
+    ...(input.limit === undefined ? {} : { limit: input.limit }),
+  };
+}
+
+function normalizeJournalClearInput(
+  input: IpcRequest<'journal:clear'>,
+): ClearJournalEntriesInput {
+  return {
+    ...(input.levels === undefined ? {} : { levels: input.levels }),
+    ...(input.olderThan === undefined ? {} : { olderThan: input.olderThan }),
+  };
+}
+
+function recordIpcJournal(
+  services: BackendServices,
+  channel: IpcChannel,
+  input: RecordJournalEntryInput,
+): void {
+  if (channel.startsWith('journal:')) {
+    return;
+  }
+
+  void services.journal.record(input).catch((error: unknown) => {
+    console.warn('Journal record failed.', error);
+  });
 }

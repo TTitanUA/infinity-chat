@@ -26,6 +26,24 @@ function sanitizeProviderMessage(message: string): string {
   return message.replace(/sk-[A-Za-z0-9_-]+/g, '[redacted]').replace(/secret-key/g, '[redacted]');
 }
 
+function sanitizeProviderDetails(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return sanitizeProviderMessage(value);
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeProviderDetails(item));
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, sanitizeProviderDetails(item)]),
+    );
+  }
+
+  return value;
+}
+
 function createProviderHeaders(
   apiKey: string,
   extraHeaders: Record<string, string> = {},
@@ -61,16 +79,26 @@ async function throwForProviderResponse(response: Response): Promise<void> {
   }
 
   let message = `Provider returned HTTP ${response.status}.`;
+  let details: unknown = { status: response.status };
+  let bodyText = '';
 
   try {
-    const payload = (await response.json()) as { error?: { message?: string } };
+    bodyText = await response.text();
+    const payload = JSON.parse(bodyText) as { error?: { message?: string } };
     message = payload.error?.message ? sanitizeProviderMessage(payload.error.message) : message;
+    details = { status: response.status, body: sanitizeProviderDetails(payload) };
   } catch {
     message = `Provider returned HTTP ${response.status}.`;
+    if (bodyText.length > 0) {
+      details = {
+        status: response.status,
+        bodyText: sanitizeProviderMessage(bodyText),
+      };
+    }
   }
 
   if (response.status === 401 || response.status === 403) {
-    throw new ProviderError({ code: 'provider_auth', message, status: response.status });
+    throw new ProviderError({ code: 'provider_auth', message, status: response.status, details });
   }
 
   if (response.status === 429) {
@@ -79,10 +107,11 @@ async function throwForProviderResponse(response: Response): Promise<void> {
       message,
       retryable: true,
       status: response.status,
+      details,
     });
   }
 
-  throw new ProviderError({ code: 'provider_bad_request', message, status: response.status });
+  throw new ProviderError({ code: 'provider_bad_request', message, status: response.status, details });
 }
 
 async function* parseChatCompletionSse(response: Response): AsyncIterable<ProviderChatStreamEvent> {
@@ -128,6 +157,7 @@ async function* parseChatCompletionSse(response: Response): AsyncIterable<Provid
         throw new ProviderError({
           code: 'provider_stream_parse',
           message: 'Provider stream chunk is not valid JSON.',
+          details: { chunk: sanitizeProviderMessage(data) },
         });
       }
 

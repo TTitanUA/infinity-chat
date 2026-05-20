@@ -133,7 +133,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(5);
+    expect(postgresMigrations).toHaveLength(6);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -160,6 +160,11 @@ describe('Postgres migration runner', () => {
     expect(postgresMigrations[4]?.sql).toContain(
       'CREATE OR REPLACE FUNCTION validate_story_relations_project_scope',
     );
+    expect(postgresMigrations[5]).toMatchObject({
+      id: '0006_observability_journal',
+      name: 'observability journal',
+    });
+    expect(postgresMigrations[5]?.sql).toContain('CREATE TABLE app_journal_entries');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -188,12 +193,14 @@ describe('Postgres migration runner', () => {
         '0003_files_and_chunks',
         '0004_file_chunks_scope_integrity',
         '0005_story_memory_foundations',
+        '0006_observability_journal',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(5);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(6);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
+          'app_journal_entries',
           'providers',
           'provider_models',
           'projects',
@@ -454,6 +461,7 @@ describe('Postgres migration runner', () => {
       expect(upgrade.appliedMigrationIds).toEqual([
         '0004_file_chunks_scope_integrity',
         '0005_story_memory_foundations',
+        '0006_observability_journal',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

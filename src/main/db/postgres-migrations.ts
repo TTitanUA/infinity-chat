@@ -4,6 +4,7 @@ import jobsClaimingSql from '../../../migrations/postgres/0002_jobs_claiming.sql
 import filesAndChunksSql from '../../../migrations/postgres/0003_files_and_chunks.sql?raw';
 import fileChunksScopeIntegritySql from '../../../migrations/postgres/0004_file_chunks_scope_integrity.sql?raw';
 import storyMemoryFoundationsSql from '../../../migrations/postgres/0005_story_memory_foundations.sql?raw';
+import observabilityJournalSql from '../../../migrations/postgres/0006_observability_journal.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -30,5 +31,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0005_story_memory_foundations',
     name: 'story memory foundations',
     sql: storyMemoryFoundationsSql,
+  },
+  {
+    id: '0006_observability_journal',
+    name: 'observability journal',
+    sql: observabilityJournalSql,
   },
 ];

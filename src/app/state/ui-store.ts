@@ -9,6 +9,7 @@ export type UiOverlay =
   | 'commandPalette'
   | 'files'
   | 'health'
+  | 'journal'
   | 'memory'
   | 'search'
   | 'settings';

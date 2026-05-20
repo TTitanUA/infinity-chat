@@ -42,6 +42,7 @@ export interface InfinityDatabase {
   story_events: StoryEventsTable;
   story_event_entities: StoryEventEntitiesTable;
   story_relations: StoryRelationsTable;
+  app_journal_entries: AppJournalEntriesTable;
 }
 
 export interface MigrationsTable {
@@ -301,6 +302,36 @@ export interface StoryRelationsTable {
   updated_at: TimestampColumn;
 }
 
+export interface AppJournalEntriesTable {
+  id: string;
+  created_at: TimestampColumn;
+  level: 'trace' | 'debug' | 'info' | 'warn' | 'error';
+  source:
+    | 'main'
+    | 'preload'
+    | 'renderer'
+    | 'ipc'
+    | 'job'
+    | 'provider'
+    | 'file-vault'
+    | 'qdrant'
+    | 'db';
+  area: string;
+  event: string;
+  message: string;
+  project_id: string | null;
+  session_id: string | null;
+  file_id: string | null;
+  job_id: string | null;
+  provider_id: string | null;
+  run_id: string | null;
+  correlation_id: string | null;
+  duration_ms: number | null;
+  details_json: JsonColumn;
+  payload_json: NullableJsonColumn;
+  error_json: NullableJsonColumn;
+}
+
 export type AppSettingRow = Selectable<AppSettingsTable>;
 export type NewAppSettingRow = Insertable<AppSettingsTable>;
 export type AppSettingUpdate = Updateable<AppSettingsTable>;
@@ -342,3 +373,5 @@ export type StoryEventEntityRow = Selectable<StoryEventEntitiesTable>;
 export type NewStoryEventEntityRow = Insertable<StoryEventEntitiesTable>;
 export type StoryRelationRow = Selectable<StoryRelationsTable>;
 export type NewStoryRelationRow = Insertable<StoryRelationsTable>;
+export type AppJournalEntryRow = Selectable<AppJournalEntriesTable>;
+export type NewAppJournalEntryRow = Insertable<AppJournalEntriesTable>;

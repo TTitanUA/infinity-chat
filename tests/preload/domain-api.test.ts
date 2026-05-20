@@ -70,6 +70,8 @@ describe('preload domain API bridge', () => {
       content: 'Remember this.',
     });
     await bridge.health.get();
+    await bridge.journal.list({ levels: ['error'] });
+    await bridge.journal.clear({});
     await bridge.jobs.listActive();
 
     expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'setup:getStatus', undefined);
@@ -113,7 +115,11 @@ describe('preload domain API bridge', () => {
       content: 'Remember this.',
     });
     expect(electronMock.invoke).toHaveBeenNthCalledWith(12, 'health:get', undefined);
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(13, 'jobs:listActive', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(13, 'journal:list', {
+      levels: ['error'],
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(14, 'journal:clear', {});
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(15, 'jobs:listActive', undefined);
   });
 
   it('maps Stage 6 provider and chat runtime methods to fixed IPC channels', async () => {

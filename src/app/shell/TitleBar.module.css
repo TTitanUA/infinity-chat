@@ -23,6 +23,7 @@
 .brand,
 .projectAffordance,
 .healthLink,
+.journalButton,
 .settingsLink {
   display: inline-flex;
   align-items: center;
@@ -77,6 +78,7 @@
 
 .projectAffordance:hover,
 .healthLink:hover,
+.journalButton:hover,
 .settingsLink:hover,
 .brand:hover {
   background: var(--color-surface-muted);
@@ -88,6 +90,13 @@
   width: 26px;
   height: 26px;
   color: inherit;
+}
+
+.journalButton {
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: var(--color-text-muted);
 }
 
 .centerCluster kbd {

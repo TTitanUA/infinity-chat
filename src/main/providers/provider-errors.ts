@@ -13,18 +13,21 @@ export class ProviderError extends Error {
   readonly code: ProviderErrorCode;
   readonly status: number | null;
   readonly retryable: boolean;
+  readonly details: unknown;
 
   constructor(input: {
     readonly code: ProviderErrorCode;
     readonly message: string;
     readonly status?: number | null;
     readonly retryable?: boolean;
+    readonly details?: unknown;
   }) {
     super(input.message);
     this.name = 'ProviderError';
     this.code = input.code;
     this.status = input.status ?? null;
     this.retryable = input.retryable ?? false;
+    this.details = input.details;
   }
 }
 

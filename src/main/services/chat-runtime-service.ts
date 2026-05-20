@@ -2,6 +2,7 @@ import { assembleChatContextV0 } from '@main/chat';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
+import type { JournalService, RecordJournalEntryInput } from '@main/observability/journal-service';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError, providerErrorToUserFacing } from '@main/providers/provider-errors';
 import {
@@ -26,6 +27,7 @@ export type ChatRuntimeService = {
 export function createChatRuntimeService(
   repositories: Repositories,
   adapterRegistry: ProviderAdapterRegistry,
+  journal?: Pick<JournalService, 'record'>,
 ): ChatRuntimeService {
   function isDbTrue(value: unknown): boolean {
     return value === true || value === 1;
@@ -100,12 +102,42 @@ export function createChatRuntimeService(
           session,
           recentMessages,
         });
+        const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+
+        await recordJournalSafely(journal, {
+          level: 'debug',
+          source: 'provider',
+          area: 'chat',
+          event: 'provider.chat.request',
+          message: 'Sending chat completion request to provider.',
+          projectId: project.id,
+          sessionId: session.id,
+          providerId: provider.id,
+          runId,
+          details: {
+            providerId: provider.id,
+            providerKind: provider.kind,
+            modelId: chatModel.id,
+            modelName: chatModel.name,
+            runId,
+          },
+          payload: {
+            providerId: provider.id,
+            providerKind: provider.kind,
+            modelId: chatModel.id,
+            modelName: chatModel.name,
+            model: chatModel.name,
+            runId,
+            messages,
+            settings: providerSettings,
+          },
+        });
 
         for await (const event of adapter.streamChat({
           providerId: provider.id,
           model: chatModel.name,
           messages,
-          settings: decodeJson<JsonValue>(provider.settings_json),
+          settings: providerSettings,
           signal: new AbortController().signal,
         })) {
           if (event.type === 'delta') {
@@ -134,6 +166,28 @@ export function createChatRuntimeService(
           projectId: project.id,
           sessionId: session.id,
           assistantMessage: mapMessage(assistantMessage),
+        });
+
+        await recordJournalSafely(journal, {
+          level: 'debug',
+          source: 'provider',
+          area: 'chat',
+          event: 'provider.chat.response',
+          message: 'Received streamed chat completion response from provider.',
+          projectId: project.id,
+          sessionId: session.id,
+          providerId: provider.id,
+          runId,
+          details: {
+            providerId: provider.id,
+            providerKind: provider.kind,
+            modelId: chatModel.id,
+            modelName: chatModel.name,
+            runId,
+          },
+          payload: {
+            content,
+          },
         });
 
         return {
@@ -174,8 +228,76 @@ export function createChatRuntimeService(
           error: streamError,
         });
 
+        await recordJournalSafely(journal, {
+          level: 'error',
+          source: 'provider',
+          area: 'chat',
+          event: 'provider.chat.failed',
+          message: 'Provider chat completion failed.',
+          projectId: project.id,
+          sessionId: session.id,
+          providerId: provider.id,
+          runId,
+          details: {
+            providerId: provider.id,
+            providerKind: provider.kind,
+            modelId: chatModel.id,
+            modelName: chatModel.name,
+            runId,
+            ...(error instanceof ProviderError
+              ? { providerError: providerErrorToJournalDetails(error) }
+              : {}),
+          },
+          payload: {
+            partialContent: content,
+          },
+          error: errorToJournalError(error),
+        });
+
         throw error;
       }
     },
+  };
+}
+
+async function recordJournalSafely(
+  journal: Pick<JournalService, 'record'> | undefined,
+  input: RecordJournalEntryInput,
+): Promise<void> {
+  if (!journal) {
+    return;
+  }
+
+  try {
+    await journal.record(input);
+  } catch {
+    // Runtime instrumentation must never break chat behavior.
+  }
+}
+
+function providerErrorToJournalDetails(error: ProviderError): Record<string, unknown> {
+  return {
+    code: error.code,
+    message: error.message,
+    retryable: error.retryable,
+    status: error.status,
+    details: error.details,
+  };
+}
+
+function errorToJournalError(error: unknown): Record<string, unknown> {
+  if (error instanceof ProviderError) {
+    return providerErrorToJournalDetails(error);
+  }
+
+  if (error instanceof Error) {
+    return {
+      name: error.name,
+      message: error.message,
+    };
+  }
+
+  return {
+    message: String(error),
   };
 }

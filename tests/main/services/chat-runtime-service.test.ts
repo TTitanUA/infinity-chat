@@ -106,6 +106,90 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('records provider request and final response payloads in the journal', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Ответ ' };
+        yield { type: 'delta', delta: 'готов' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(fixture.backend.repositories, fakeRegistry, journal);
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Что в контексте?',
+        },
+        vi.fn(),
+      );
+
+      const runId = result.runId;
+
+      expect(journal.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'debug',
+          source: 'provider',
+          area: 'chat',
+          event: 'provider.chat.request',
+          providerId: project.project.providerId,
+          projectId: project.project.id,
+          runId,
+          sessionId: project.defaultSession.id,
+          details: expect.objectContaining({
+            providerId: project.project.providerId,
+            providerKind: 'mock',
+            modelId: project.project.chatModelId,
+            modelName: 'mock-chat',
+          }),
+          payload: expect.objectContaining({
+            model: 'mock-chat',
+            providerId: project.project.providerId,
+            providerKind: 'mock',
+            messages: expect.arrayContaining([
+              expect.objectContaining({ role: 'user', content: 'Что в контексте?' }),
+            ]),
+          }),
+        }),
+      );
+      expect(journal.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'debug',
+          source: 'provider',
+          area: 'chat',
+          event: 'provider.chat.response',
+          providerId: project.project.providerId,
+          projectId: project.project.id,
+          runId,
+          sessionId: project.defaultSession.id,
+          details: expect.objectContaining({
+            providerKind: 'mock',
+            modelId: project.project.chatModelId,
+            modelName: 'mock-chat',
+          }),
+          payload: {
+            content: 'Ответ готов',
+          },
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('streams through mock provider and persists user and assistant messages', async () => {
     const fixture = await createBackendFixture();
 
@@ -159,26 +243,31 @@ describe('chat runtime service', () => {
 
   it('emits failed event and persists assistant error when provider stream fails', async () => {
     const fixture = await createBackendFixture();
+    const providerError = new ProviderError({
+      code: 'provider_network',
+      message: 'Network down',
+      retryable: true,
+      details: { status: 503, bodyText: 'upstream unavailable' },
+    });
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
       async *streamChat() {
         yield { type: 'delta', delta: 'Частичный ответ' };
-        throw new ProviderError({
-          code: 'provider_network',
-          message: 'Network down',
-          retryable: true,
-        });
+        throw providerError;
       },
     };
     const fakeRegistry = {
       get: () => fakeAdapter,
     };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
 
     try {
       const project = await createMockChatProject(fixture.backend);
       const emit = vi.fn();
-      const runtime = createChatRuntimeService(fixture.backend.repositories, fakeRegistry);
+      const runtime = createChatRuntimeService(fixture.backend.repositories, fakeRegistry, journal);
 
       await expect(
         runtime.sendMessage(
@@ -223,6 +312,33 @@ describe('chat runtime service', () => {
             code: 'unavailable',
             message: 'Не удалось подключиться к провайдеру.',
           },
+        }),
+      );
+      expect(journal.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'error',
+          source: 'provider',
+          area: 'chat',
+          event: 'provider.chat.failed',
+          providerId: project.project.providerId,
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          details: expect.objectContaining({
+            providerError: {
+              code: 'provider_network',
+              message: 'Network down',
+              retryable: true,
+              status: null,
+              details: { status: 503, bodyText: 'upstream unavailable' },
+            },
+          }),
+          payload: {
+            partialContent: 'Частичный ответ',
+          },
+          error: expect.objectContaining({
+            code: 'provider_network',
+            message: 'Network down',
+          }),
         }),
       );
     } finally {

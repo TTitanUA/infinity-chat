@@ -1,10 +1,13 @@
+import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
+import { createInfinityQueryClient } from '@app/query';
 import { createAppRouter } from '@app/routing/router';
+import { useUiStore } from '@app/state';
 
 beforeAll(() => {
   Object.defineProperty(window, 'scrollTo', {
@@ -90,7 +93,11 @@ function healthStatus({
 function renderShell() {
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects'] }));
 
-  render(<RouterProvider router={router} />);
+  render(
+    <QueryClientProvider client={createInfinityQueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
 
   return router;
 }
@@ -98,12 +105,17 @@ function renderShell() {
 function renderRoute(path: string): void {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
 
-  render(<RouterProvider router={router} />);
+  render(
+    <QueryClientProvider client={createInfinityQueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
 }
 
 describe('TitleBar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useUiStore.getState().resetUiState();
 
     Object.defineProperty(window, 'infinity', {
       configurable: true,
@@ -118,6 +130,13 @@ describe('TitleBar', () => {
         },
         jobs: {
           listActive: vi.fn().mockResolvedValue([]),
+        },
+        journal: {
+          clear: vi.fn().mockResolvedValue({ deletedCount: 0 }),
+          list: vi.fn().mockResolvedValue({
+            entries: [],
+            nextCursor: null,
+          }),
         },
         ping: vi.fn().mockResolvedValue('pong'),
         providers: {
@@ -146,9 +165,19 @@ describe('TitleBar', () => {
     expect(screen.getByText('Ctrl+K')).toBeInTheDocument();
     expect(screen.getByLabelText('Открыть настройки')).toBeInTheDocument();
     expect(await screen.findByLabelText('Требуется настройка провайдера')).toBeInTheDocument();
+    expect(screen.getByLabelText('Открыть журнал')).toBeInTheDocument();
     expect(screen.getByLabelText('Свернуть')).toBeInTheDocument();
     expect(screen.getByLabelText('Развернуть')).toBeInTheDocument();
     expect(screen.getByLabelText('Закрыть')).toBeInTheDocument();
+  });
+
+  it('opens journal overlay from the title bar', async () => {
+    renderShell();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Открыть журнал' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Журнал' })).toBeInTheDocument();
+    expect(window.infinity.journal.list).toHaveBeenCalled();
   });
 
   it('opens health screen from the title bar status indicator', async () => {

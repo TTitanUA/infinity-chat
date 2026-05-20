@@ -28,6 +28,58 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('chatRuntime:sendMessage')).toBe(true);
   });
 
+  it('validates journal list and clear contracts', () => {
+    const timestamp = '2026-05-20T10:00:00.000Z';
+
+    expect(isIpcChannel('journal:list')).toBe(true);
+    expect(isIpcChannel('journal:clear')).toBe(true);
+    expect(
+      ipcContracts['journal:list'].input.parse({
+        levels: ['error'],
+        areas: ['chat'],
+        query: 'provider',
+        since: timestamp,
+        limit: 500,
+      }),
+    ).toEqual({
+      levels: ['error'],
+      areas: ['chat'],
+      query: 'provider',
+      since: timestamp,
+      limit: 500,
+    });
+    expect(
+      ipcContracts['journal:list'].output.parse({
+        entries: [
+          {
+            id: 'entry-1',
+            createdAt: timestamp,
+            level: 'error',
+            source: 'provider',
+            area: 'chat',
+            event: 'provider.chat.failed',
+            message: 'Provider failed.',
+            projectId: null,
+            sessionId: null,
+            fileId: null,
+            jobId: null,
+            providerId: null,
+            runId: 'run-1',
+            correlationId: null,
+            durationMs: 42,
+            details: {},
+            payload: { messages: [{ role: 'user', content: 'hello' }] },
+            error: { message: 'bad response' },
+          },
+        ],
+        nextCursor: null,
+      }).entries[0]?.payload,
+    ).toEqual({ messages: [{ role: 'user', content: 'hello' }] });
+    expect(ipcContracts['journal:clear'].output.parse({ deletedCount: 2 })).toEqual({
+      deletedCount: 2,
+    });
+  });
+
   it('validates setup completion payloads', () => {
     const payload = {
       dataDirectoryConfirmed: true,

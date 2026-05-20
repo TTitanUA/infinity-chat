@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import { createAppSettingsRepository } from './app-settings';
 import { createFilesRepository } from './files';
+import { createJournalRepository } from './journal';
 import { createJobsRepository } from './jobs';
 import { createMemoryRepository } from './memory';
 import { createMessagesRepository } from './messages';
@@ -14,6 +15,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
   return {
     appSettings: createAppSettingsRepository(db),
     files: createFilesRepository(db),
+    journal: createJournalRepository(db),
     jobs: createJobsRepository(db),
     memory: createMemoryRepository(db),
     messages: createMessagesRepository(db),
@@ -28,6 +30,12 @@ export type Repositories = ReturnType<typeof createRepositories>;
 
 export type { AppSettingsRepository } from './app-settings';
 export type { FilesRepository, RegisterFileInput, ReplaceFileChunkInput } from './files';
+export type {
+  ClearJournalEntriesInput,
+  InsertJournalEntryInput,
+  JournalRepository,
+  ListJournalEntriesInput,
+} from './journal';
 export type { CreateJobInput, JobsRepository, UpdateJobInput } from './jobs';
 export type {
   AddMemoryEventInput,

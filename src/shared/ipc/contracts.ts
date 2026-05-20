@@ -22,6 +22,18 @@ export const fileStatusSchema = z.enum([
   'error',
 ]);
 export const healthToneSchema = z.enum(['ok', 'warning', 'error']);
+export const journalLevelSchema = z.enum(['trace', 'debug', 'info', 'warn', 'error']);
+export const journalSourceSchema = z.enum([
+  'main',
+  'preload',
+  'renderer',
+  'ipc',
+  'job',
+  'provider',
+  'file-vault',
+  'qdrant',
+  'db',
+]);
 export const serviceHealthSchema = z
   .object({
     status: healthToneSchema,
@@ -493,6 +505,64 @@ export const healthStatusDtoSchema = providerCapabilitySummarySchema
   })
   .strict();
 
+export const journalEntryDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    createdAt: isoTimestampSchema,
+    level: journalLevelSchema,
+    source: journalSourceSchema,
+    area: nonEmptyTextSchema,
+    event: nonEmptyTextSchema,
+    message: z.string(),
+    projectId: entityIdSchema.nullable(),
+    sessionId: entityIdSchema.nullable(),
+    fileId: entityIdSchema.nullable(),
+    jobId: entityIdSchema.nullable(),
+    providerId: entityIdSchema.nullable(),
+    runId: entityIdSchema.nullable(),
+    correlationId: entityIdSchema.nullable(),
+    durationMs: z.number().int().nonnegative().nullable(),
+    details: jsonValueSchema,
+    payload: jsonValueSchema.nullable(),
+    error: jsonValueSchema.nullable(),
+  })
+  .strict();
+
+export const listJournalEntriesInputSchema = z
+  .object({
+    levels: z.array(journalLevelSchema).max(5).optional(),
+    areas: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+    sources: z.array(journalSourceSchema).max(9).optional(),
+    runId: entityIdSchema.optional(),
+    projectId: entityIdSchema.optional(),
+    sessionId: entityIdSchema.optional(),
+    query: z.string().trim().min(1).max(300).optional(),
+    since: isoTimestampSchema.optional(),
+    until: isoTimestampSchema.optional(),
+    limit: z.number().int().min(1).max(500).default(100),
+  })
+  .strict();
+
+export const listJournalEntriesResultSchema = z
+  .object({
+    entries: z.array(journalEntryDtoSchema),
+    nextCursor: z.null(),
+  })
+  .strict();
+
+export const clearJournalEntriesInputSchema = z
+  .object({
+    levels: z.array(journalLevelSchema).max(5).optional(),
+    olderThan: isoTimestampSchema.optional(),
+  })
+  .strict();
+
+export const clearJournalEntriesResultSchema = z
+  .object({
+    deletedCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
 export const fileDtoSchema = z
   .object({
     id: entityIdSchema,
@@ -720,6 +790,14 @@ export const ipcContracts = {
   'health:get': {
     input: emptyPayloadSchema,
     output: healthStatusDtoSchema,
+  },
+  'journal:list': {
+    input: listJournalEntriesInputSchema,
+    output: listJournalEntriesResultSchema,
+  },
+  'journal:clear': {
+    input: clearJournalEntriesInputSchema,
+    output: clearJournalEntriesResultSchema,
   },
   'files:listProjectFiles': {
     input: listProjectFilesInputSchema,

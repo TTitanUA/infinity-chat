@@ -1,7 +1,8 @@
+import { join } from 'node:path';
 import type { Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
 import type { Repositories } from '@main/db/repositories';
-import type { InfinityDatabase } from '@main/db/schema';
+import type { AppJournalEntryRow, InfinityDatabase, JsonValue, TimestampValue } from '@main/db/schema';
 import { createFileVaultClient } from '@main/files/file-vault-client';
 import {
   createFileIngestionRunner,
@@ -10,6 +11,12 @@ import {
 import { claimAndRunFileIngestionJob } from '@main/files/file-ingestion-worker';
 import { createPostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import { createProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import { createJsonlJournalSink } from '@main/observability/jsonl-journal-sink';
+import {
+  createJournalService,
+  type JournalEntry,
+  type JournalRepository,
+} from '@main/observability/journal-service';
 import { createLocalHashEmbeddingRuntime } from '@main/rag/local-embedding-runtime';
 import { createQdrantClient } from '@main/rag/qdrant-client';
 import { ensureInfinityCollections, qdrantCollections } from '@main/rag/qdrant-collections';
@@ -39,6 +46,7 @@ export type BackendServices = {
   readonly chatRuntime: ReturnType<typeof createChatRuntimeService>;
   readonly files: ReturnType<typeof createFilesService>;
   readonly health: ReturnType<typeof createHealthService>;
+  readonly journal: ReturnType<typeof createJournalService>;
   readonly jobs: ReturnType<typeof createJobsService>;
   readonly memory: ReturnType<typeof createMemoryService>;
   readonly messages: ReturnType<typeof createMessagesService>;
@@ -57,6 +65,14 @@ export function createBackendServices(
 ): BackendServices {
   const providerAdapters = options.providerAdapters ?? createProviderAdapterRegistry();
   const jobQueue = createPostgresJobQueue(db, { workerId: 'electron-main' });
+  const journal = createJournalService({
+    repository: createJournalRepositoryAdapter(repositories),
+    sinks: [
+      createJsonlJournalSink({
+        logsDir: resolveJournalLogsDir(paths),
+      }),
+    ],
+  });
   const localServicesConfig = options.localServicesConfig;
   const fileVault =
     localServicesConfig === undefined
@@ -96,13 +112,24 @@ export function createBackendServices(
               collectionName: qdrantCollections.knowledgeChunks,
             }),
           onError: (error) => {
-            console.error('File ingestion runner failed.', error);
+            void journal
+              .record({
+                level: 'error',
+                source: 'job',
+                area: 'files',
+                event: 'file.ingestion.runner.failed',
+                message: 'File ingestion runner failed.',
+                error,
+              })
+              .catch((journalError: unknown) => {
+                console.warn('Journal record failed.', journalError);
+              });
           },
         });
 
   return {
     appSettings: createAppSettingsService(repositories),
-    chatRuntime: createChatRuntimeService(repositories, providerAdapters),
+    chatRuntime: createChatRuntimeService(repositories, providerAdapters, journal),
     files: createFilesService(repositories, filesDependencies),
     health: createHealthService(
       db,
@@ -110,6 +137,7 @@ export function createBackendServices(
       options.databasePath,
       options.localServicesConfig,
     ),
+    journal,
     jobs: createJobsService(repositories, jobQueue),
     memory: createMemoryService(repositories),
     messages: createMessagesService(repositories),
@@ -124,4 +152,78 @@ export function createBackendServices(
     }),
     ...(fileIngestionRunner === undefined ? {} : { fileIngestionRunner }),
   };
+}
+
+function resolveJournalLogsDir(paths: LocalDataPaths): string {
+  if (process.env.NODE_ENV === 'production') {
+    return paths.logsDir;
+  }
+
+  return join(process.cwd(), 'logs', 'journal');
+}
+
+function createJournalRepositoryAdapter(repositories: Repositories): JournalRepository {
+  return {
+    async insert(input) {
+      const row = await repositories.journal.insert({
+        id: input.id,
+        createdAt: input.createdAt,
+        level: input.level,
+        source: input.source,
+        area: input.area,
+        event: input.event,
+        message: input.message,
+        projectId: input.projectId ?? null,
+        sessionId: input.sessionId ?? null,
+        fileId: input.fileId ?? null,
+        jobId: input.jobId ?? null,
+        providerId: input.providerId ?? null,
+        runId: input.runId ?? null,
+        correlationId: input.correlationId ?? null,
+        durationMs: input.durationMs ?? null,
+        details: input.details,
+        payload: input.payload ?? null,
+        error: input.error ?? null,
+      });
+
+      return mapJournalRow(row);
+    },
+    async list(input) {
+      const rows = await repositories.journal.list(input);
+
+      return rows.map(mapJournalRow);
+    },
+    clear: (input) => repositories.journal.clear(input),
+  };
+}
+
+function mapJournalRow(row: AppJournalEntryRow): JournalEntry {
+  return {
+    id: row.id,
+    createdAt: timestampToIso(row.created_at),
+    level: row.level,
+    source: row.source,
+    area: row.area,
+    event: row.event,
+    message: row.message,
+    projectId: row.project_id,
+    sessionId: row.session_id,
+    fileId: row.file_id,
+    jobId: row.job_id,
+    providerId: row.provider_id,
+    runId: row.run_id,
+    correlationId: row.correlation_id,
+    durationMs: row.duration_ms,
+    details: row.details_json as JsonValue,
+    payload: row.payload_json,
+    error: row.error_json,
+  };
+}
+
+function timestampToIso(value: TimestampValue): string {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+
+  return new Date(value).toISOString();
 }

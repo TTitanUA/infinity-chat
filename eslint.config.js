@@ -15,6 +15,7 @@ export default tseslint.config(
       'electron.vite.config.ts',
       'vitest.config.ts',
       'docker/**/*.mjs',
+      'scripts/**/*.mjs',
       'src/main/**/*.ts',
       'src/preload/**/*.ts',
     ],

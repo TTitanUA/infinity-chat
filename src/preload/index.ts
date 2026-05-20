@@ -62,6 +62,10 @@ const bridge: ElectronBridge = {
   health: {
     get: () => invokeDomain('health:get'),
   },
+  journal: {
+    list: (input = {}) => invokeDomain('journal:list', input),
+    clear: (input = {}) => invokeDomain('journal:clear', input),
+  },
   files: {
     listProjectFiles: (input) => invokeDomain('files:listProjectFiles', input),
     selectAndRegister: (input) => invokeDomain('files:selectAndRegister', input),

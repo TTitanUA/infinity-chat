@@ -6,6 +6,7 @@ import { createPostgresKysely, createPostgresPool } from './db/postgres';
 import { runPostgresMigrations } from './db/postgres-migration-runner';
 import { postgresMigrations } from './db/postgres-migrations';
 import { createRepositories } from './db/repositories';
+import type { JournalService, RecordJournalEntryInput } from './observability/journal-service';
 import { createBackendServices } from './services';
 import type { LocalDataPaths } from './db/paths';
 import type { Repositories } from './db/repositories';
@@ -44,7 +45,7 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
   const db = createPostgresKysely(postgresPool);
 
   try {
-    await runPostgresMigrations(postgresPool, postgresMigrations);
+    const migrationResult = await runPostgresMigrations(postgresPool, postgresMigrations);
     const repositories = createRepositories(db);
     const storedFileVaultToken =
       await repositories.appSettings.get<string>(fileVaultTokenSettingKey);
@@ -58,6 +59,16 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
       localServicesConfig,
       ...(input.providerAdapters ? { providerAdapters: input.providerAdapters } : {}),
     });
+    await recordJournalSafely(services.journal, {
+      level: 'info',
+      source: 'main',
+      area: 'startup',
+      event: 'backend.ready',
+      message: 'Backend services are ready.',
+      details: {
+        appliedMigrationIds: migrationResult.appliedMigrationIds,
+      },
+    });
     services.fileIngestionRunner?.start();
 
     return {
@@ -69,6 +80,14 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
       services,
       dispose: async () => {
         services.fileIngestionRunner?.stop();
+        await recordJournalSafely(services.journal, {
+          level: 'info',
+          source: 'main',
+          area: 'shutdown',
+          event: 'backend.dispose',
+          message: 'Backend services are disposing.',
+        });
+        await services.journal.dispose();
         await db.destroy();
       },
     };
@@ -76,5 +95,16 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
     await db.destroy();
 
     throw error;
+  }
+}
+
+async function recordJournalSafely(
+  journal: JournalService,
+  input: RecordJournalEntryInput,
+): Promise<void> {
+  try {
+    await journal.record(input);
+  } catch (error) {
+    console.warn('Journal record failed.', error);
   }
 }

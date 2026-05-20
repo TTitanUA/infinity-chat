@@ -5,6 +5,11 @@
   "main": "./out/main/index.js",
   "scripts": {
     "test": "vitest run --fileParallelism=false",
+    "journal": "node scripts/journal.mjs",
+    "journal:tail": "node scripts/journal.mjs tail",
+    "journal:query": "node scripts/journal.mjs query",
+    "journal:dump": "node scripts/journal.mjs dump",
+    "journal:clear": "node scripts/journal.mjs clear",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
     "preview": "electron-vite preview",

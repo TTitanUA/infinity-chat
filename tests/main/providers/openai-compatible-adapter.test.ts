@@ -148,6 +148,47 @@ describe('openai-compatible adapter', () => {
       name: 'ProviderError',
       code: 'provider_auth',
       message: expect.not.stringContaining('secret-key'),
+      details: {
+        status: 401,
+        body: {
+          error: {
+            message: expect.not.stringContaining('secret-key'),
+          },
+        },
+      },
+    });
+  });
+
+  it('attaches plain text provider HTTP error details', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response('gateway unavailable secret-key', {
+        status: 503,
+        headers: { 'content-type': 'text/plain' },
+      }),
+    );
+    const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
+
+    await expect(
+      adapter.streamChat({
+        providerId: 'provider-1',
+        model: 'gpt-compatible',
+        messages: [{ role: 'user', content: 'Привет' }],
+        settings: {
+          apiKey: 'secret-key',
+          baseUrl: 'https://api.example.test/v1',
+          timeoutMs: 30000,
+          capabilityOverrides: {},
+        },
+        signal: new AbortController().signal,
+      })[Symbol.asyncIterator]().next(),
+    ).rejects.toMatchObject({
+      name: 'ProviderError',
+      code: 'provider_bad_request',
+      status: 503,
+      details: {
+        status: 503,
+        bodyText: expect.not.stringContaining('secret-key'),
+      },
     });
   });
 
@@ -195,6 +236,9 @@ describe('openai-compatible adapter', () => {
     }).rejects.toMatchObject({
       name: 'ProviderError',
       code: 'provider_stream_parse',
+      details: {
+        chunk: 'not-json',
+      },
     });
   });
 });

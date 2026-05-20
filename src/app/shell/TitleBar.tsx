@@ -1,9 +1,10 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Circle, Maximize2, Minimize2, PanelTop, Settings, X } from 'lucide-react';
+import { BookOpenText, Circle, Maximize2, Minimize2, PanelTop, Settings, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { routePaths } from '@app/routing/routePaths';
+import { useUiStore } from '@app/state';
 import { IconButton, StatusDot } from '@shared/ui';
 import type { StatusDotTone } from '@shared/ui';
 import styles from './TitleBar.module.css';
@@ -20,6 +21,7 @@ type HealthDotState = {
 
 export function TitleBar(): JSX.Element {
   const { t } = useTranslation();
+  const openOverlay = useUiStore((state) => state.openOverlay);
   const [isMaximized, setIsMaximized] = useState(false);
   const [healthDot, setHealthDot] = useState<HealthDotState>({
     labelKey: 'titleBar.healthChecking',
@@ -150,6 +152,13 @@ export function TitleBar(): JSX.Element {
         >
           <StatusDot aria-hidden="true" label="" title="" tone={healthDot.tone} />
         </Link>
+        <IconButton
+          className={styles.journalButton}
+          label={t('titleBar.openJournal')}
+          onClick={() => openOverlay('journal')}
+        >
+          <BookOpenText size={16} aria-hidden="true" />
+        </IconButton>
       </div>
       <div className={styles.centerCluster}>
         <kbd>{t('titleBar.commandPalette')}</kbd>

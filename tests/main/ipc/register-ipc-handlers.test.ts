@@ -95,6 +95,8 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:listPage', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('journal:list', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('journal:clear', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('files:listProjectFiles', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'files:selectAndRegister',
@@ -117,6 +119,8 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:search');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('journal:list');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('journal:clear');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('files:listProjectFiles');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('files:selectAndRegister');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:listActive');
@@ -381,6 +385,42 @@ describe('registerIpcHandlers', () => {
     });
   });
 
+  it('routes journal requests through typed services and redacts renderer DTOs', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const listEnvelope = await mock.handlers.get('journal:list')?.(
+      {},
+      { levels: ['error'], query: 'sk-secret-abcdef123456' },
+    );
+    const clearEnvelope = await mock.handlers.get('journal:clear')?.({}, {});
+
+    expect(services.journal.list).toHaveBeenCalledWith({
+      levels: ['error'],
+      query: 'sk-secret-abcdef123456',
+      limit: 100,
+    });
+    expect(listEnvelope).toEqual({
+      ok: true,
+      data: {
+        entries: [
+          expect.objectContaining({
+            message: 'Provider failed with [redacted]',
+            payload: {
+              messages: [{ role: 'user', content: 'Почему модель молчит?' }],
+            },
+          }),
+        ],
+        nextCursor: null,
+      },
+    });
+    expect(clearEnvelope).toEqual({
+      ok: true,
+      data: { deletedCount: 1 },
+    });
+  });
+
   it('opens native file dialog before registering local files', async () => {
     const mock = createIpcMainMock();
     const services = createServicesMock();
@@ -511,6 +551,37 @@ function createServicesMock(): ServicesMock {
         vision: { available: true, count: 1 },
         backgroundJobs: { active: 0 },
       }),
+    },
+    journal: {
+      clear: vi.fn().mockResolvedValue(1),
+      dispose: vi.fn(),
+      flush: vi.fn(),
+      level: 'debug',
+      list: vi.fn().mockResolvedValue([
+        {
+          id: 'entry-1',
+          createdAt: '2026-05-20T10:00:00.000Z',
+          level: 'error',
+          source: 'provider',
+          area: 'chat',
+          event: 'provider.chat.failed',
+          message: 'Provider failed with sk-secret-abcdef123456',
+          projectId: null,
+          sessionId: null,
+          fileId: null,
+          jobId: null,
+          providerId: null,
+          runId: 'run-1',
+          correlationId: null,
+          durationMs: 42,
+          details: {},
+          payload: {
+            messages: [{ role: 'user', content: 'Почему модель молчит?' }],
+          },
+          error: null,
+        },
+      ]),
+      record: vi.fn().mockResolvedValue(null),
     },
     jobs: {
       create: vi.fn(),

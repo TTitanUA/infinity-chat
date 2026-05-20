@@ -93,6 +93,15 @@ export type HealthBridge = {
   readonly get: () => Promise<IpcResponse<'health:get'>>;
 };
 
+export type JournalBridge = {
+  readonly list: (
+    input?: IpcRequest<'journal:list'>,
+  ) => Promise<IpcResponse<'journal:list'>>;
+  readonly clear: (
+    input?: IpcRequest<'journal:clear'>,
+  ) => Promise<IpcResponse<'journal:clear'>>;
+};
+
 export type FilesBridge = {
   readonly listProjectFiles: (
     input: IpcRequest<'files:listProjectFiles'>,
@@ -129,6 +138,7 @@ export type ElectronBridge = {
   readonly chatRuntime: ChatRuntimeBridge;
   readonly providers: ProvidersBridge;
   readonly health: HealthBridge;
+  readonly journal: JournalBridge;
   readonly files: FilesBridge;
   readonly memory: MemoryBridge;
   readonly jobs: JobsBridge;
