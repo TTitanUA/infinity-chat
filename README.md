@@ -40,6 +40,38 @@ Stop services:
 npm run docker:dev:down
 ```
 
+## Packaging
+
+Create an unpacked Windows directory build:
+
+```powershell
+npm run dist:win:dir
+```
+
+Run packaged smoke coverage:
+
+```powershell
+npm run test:e2e:packaged
+```
+
+Create the local installer artifact:
+
+```powershell
+npm run dist
+```
+
+See `00docs/release-checklist-v1.md` for the full v1 release checklist.
+
+## Local Backup
+
+Create a local v1 backup:
+
+```powershell
+npm run backup:local:v1 -- --user-data "$env:APPDATA\Infinity Chat"
+```
+
+See `00docs/local-v1-backup.md` for backup contents, manifest notes, and restore guidance.
+
 Validate Stage 0:
 
 ```powershell
