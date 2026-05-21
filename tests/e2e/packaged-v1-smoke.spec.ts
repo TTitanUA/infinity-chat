@@ -46,14 +46,24 @@ async function launchPackagedApp(input: {
   return electron.launch({
     cwd: process.cwd(),
     executablePath,
-    env: {
-      ...process.env,
-      INFINITY_E2E: '1',
-      INFINITY_E2E_FILE_PICKER_PATHS: JSON.stringify([input.fixtureFilePath]),
-      INFINITY_POSTGRES_SEARCH_PATH: input.schemaName,
-      INFINITY_USER_DATA_PATH: input.userDataPath,
-    },
+    env: createPackagedAppEnv(input),
   });
+}
+
+function createPackagedAppEnv(input: {
+  readonly fixtureFilePath: string;
+  readonly schemaName: string;
+  readonly userDataPath: string;
+}): NodeJS.ProcessEnv {
+  const { ELECTRON_RENDERER_URL: _devRendererUrl, ...packagedEnv } = process.env;
+
+  return {
+    ...packagedEnv,
+    INFINITY_E2E: '1',
+    INFINITY_E2E_FILE_PICKER_PATHS: JSON.stringify([input.fixtureFilePath]),
+    INFINITY_POSTGRES_SEARCH_PATH: input.schemaName,
+    INFINITY_USER_DATA_PATH: input.userDataPath,
+  };
 }
 
 async function completeSetup(page: Page): Promise<void> {
