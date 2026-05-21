@@ -139,7 +139,7 @@ async function assertOutputFile(path, label, statImpl) {
       throw error;
     }
 
-    throw new Error(`Backup did not create required ${label}: ${path}`);
+    throw new Error(`Backup did not create required ${label}: ${path}`, { cause: error });
   }
 }
 
