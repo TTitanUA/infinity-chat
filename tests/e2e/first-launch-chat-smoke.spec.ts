@@ -47,7 +47,7 @@ test('first launch, setup, health, chat, file upload, search and settings flow w
 
   await page.getByLabel('Напишите сообщение...').fill('smoke ping');
   await page.getByRole('button', { name: 'Отправить' }).click();
-  await expect(page.getByText('smoke ping')).toBeVisible();
+  await expect(page.getByText('smoke ping', { exact: true })).toBeVisible();
   await expect(page.getByText('Mock ответ: smoke ping')).toBeVisible();
 
   await page.getByRole('button', { name: 'Прикрепить' }).click();
