@@ -329,6 +329,8 @@ Create `electron-builder.json`:
 }
 ```
 
+Note: `win.signAndEditExecutable: false` is a local unsigned v1 workaround for restricted Windows sessions where the `winCodeSign`/rcedit executable editing path can fail on symlink privileges. This also means electron-builder skips executable metadata, icon and execution-level editing for these local unsigned artifacts. Keep `win.requestedExecutionLevel: "asInvoker"` declarative in the config for future signed builds, but do not treat it as applied to v1 local unsigned executables while `signAndEditExecutable` remains `false`.
+
 - [ ] **Step 7: Ignore local release artifacts**
 
 Append to `.gitignore`:
@@ -1377,7 +1379,7 @@ Do not create an empty commit if no fixes were needed.
   Mitigation: config sets `deleteAppDataOnUninstall: false`; release checklist verifies uninstall does not delete data.
 
 - Risk: unsigned local Windows packaging tries to download and extract `winCodeSign` for executable editing, which can fail in restricted Windows sessions that cannot create symlinks.
-  Mitigation: v1 local artifacts are unsigned and config sets `win.signAndEditExecutable: false` so electron-builder skips the rcedit/winCodeSign executable editing path.
+  Mitigation: v1 local artifacts are unsigned and config sets `win.signAndEditExecutable: false` so electron-builder skips the rcedit/winCodeSign executable editing path. Tradeoff: this also disables executable metadata, icon and execution-level editing for local unsigned artifacts. `win.requestedExecutionLevel: "asInvoker"` stays in config as the intended declarative setting for future signed builds, but it is not applied by the skipped executable editing path in v1 local unsigned builds.
 
 ## Self-Review Notes
 
