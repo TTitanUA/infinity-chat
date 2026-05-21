@@ -6,7 +6,7 @@
 
 **Architecture:** `electron-vite build` remains the production compile step and writes the main, preload and renderer output into `out`. `electron-builder` packages that compiled output into Windows artifacts without publishing, while Playwright launches the unpacked packaged executable for a clean-profile smoke. Backup/export stays outside the renderer: a Node script shells out to Docker for Postgres/file-vault data and archives the Electron user data directory explicitly selected by the operator.
 
-**Tech Stack:** Electron, electron-vite, electron-builder, Playwright Electron automation, TypeScript, Vitest, Docker Compose, Postgres `pg_dump`, file-vault Docker volume archive, PowerShell `Compress-Archive` on Windows.
+**Tech Stack:** Electron, electron-vite, electron-builder, Playwright Electron automation, TypeScript, Vitest, Docker Compose, Postgres `pg_dump`, file-vault Docker volume archive, Node ZIP archive writer on Windows.
 
 ---
 
@@ -59,7 +59,7 @@ Create:
 - `tests/e2e/packaged-v1-smoke.spec.ts` - launches the packaged Windows unpacked executable on a clean profile and relaunches it with the same profile.
 - `scripts/run-packaged-e2e.mjs` - finds the packaged executable and runs the packaged Playwright smoke with the correct environment.
 - `scripts/local-v1-backup.mjs` - creates a timestamped local backup/export for Postgres, file-vault volume and Electron user data.
-- `tests/scripts/local-v1-backup.test.ts` - unit tests for backup argument parsing and generated Docker/PowerShell commands.
+- `tests/scripts/local-v1-backup.test.ts` - unit tests for backup argument parsing and generated Docker/Node archive plans.
 - `00docs/local-v1-backup.md` - backup/export runbook.
 - `00docs/release-checklist-v1.md` - short local v1 release checklist.
 
@@ -449,7 +449,10 @@ test.skip(
   'Set INFINITY_E2E_PACKAGED_EXECUTABLE_PATH or run npm run test:e2e:packaged.',
 );
 
-async function createFixtureFile(): Promise<{ readonly cleanup: () => Promise<void>; readonly path: string }> {
+async function createFixtureFile(): Promise<{
+  readonly cleanup: () => Promise<void>;
+  readonly path: string;
+}> {
   const fixtureDir = join(tmpdir(), `infinity-packaged-smoke-file-${randomUUID()}`);
   const fixturePath = join(fixtureDir, 'packaged-smoke-notes.md');
 
@@ -623,10 +626,7 @@ Create `tests/scripts/local-v1-backup.test.ts`:
 import { describe, expect, it } from 'vitest';
 
 const backupModule = await import('../../scripts/local-v1-backup.mjs');
-const {
-  buildBackupPlan,
-  parseBackupArgs,
-} = backupModule as {
+const { buildBackupPlan, parseBackupArgs } = backupModule as {
   readonly buildBackupPlan: (options: {
     readonly backupRoot: string;
     readonly database: string;
@@ -716,11 +716,9 @@ describe('local v1 backup script', () => {
         '.',
       ],
     });
-    expect(plan.userDataArchive.command).toBe('powershell');
-    expect(plan.userDataArchive.args).toContain('Compress-Archive');
-    expect(plan.manifestPath).toBe(
-      'F:\\tmp\\infinity-backups\\2026-05-21T120000Z\\manifest.json',
-    );
+    expect(plan.userDataArchive.command).toBe('node-internal');
+    expect(plan.userDataArchive.args).toContain('zip-directory');
+    expect(plan.manifestPath).toBe('F:\\tmp\\infinity-backups\\2026-05-21T120000Z\\manifest.json');
   });
 });
 ```
@@ -780,14 +778,16 @@ function timestampForPath(date = new Date()) {
 
 export function parseBackupArgs(argv) {
   return {
-    backupRoot: readOption(argv, '--backup-root') ?? join(process.cwd(), 'backups', timestampForPath()),
+    backupRoot:
+      readOption(argv, '--backup-root') ?? join(process.cwd(), 'backups', timestampForPath()),
     database: readOption(argv, '--database') ?? process.env.INFINITY_POSTGRES_DB ?? 'infinity_chat',
     fileVaultVolume:
       readOption(argv, '--file-vault-volume') ??
       process.env.INFINITY_FILE_VAULT_VOLUME ??
       'infinity-chat-dev_infinity_file_vault_dev',
     postgresService: readOption(argv, '--postgres-service') ?? 'postgres',
-    postgresUser: readOption(argv, '--postgres-user') ?? process.env.INFINITY_POSTGRES_USER ?? 'infinity',
+    postgresUser:
+      readOption(argv, '--postgres-user') ?? process.env.INFINITY_POSTGRES_USER ?? 'infinity',
     userDataPath: requireOption(argv, '--user-data'),
   };
 }
@@ -840,17 +840,12 @@ export function buildBackupPlan(options) {
     userDataArchive:
       process.platform === 'win32'
         ? {
-            command: 'powershell',
-            args: [
-              '-NoProfile',
-              '-Command',
-              'Compress-Archive',
-              '-LiteralPath',
-              options.userDataPath,
-              '-DestinationPath',
-              userDataZipPath,
-              '-Force',
-            ],
+            command: 'node-internal',
+            args: ['zip-directory', options.userDataPath, userDataZipPath],
+            destinationPath: userDataZipPath,
+            internal: 'zip-directory',
+            outputFile: 'user-data.zip',
+            sourceDir: options.userDataPath,
           }
         : {
             command: 'tar',
@@ -898,7 +893,11 @@ async function main() {
         createdAt: new Date().toISOString(),
         database: options.database,
         fileVaultVolume: options.fileVaultVolume,
-        files: ['postgres.dump', 'file-vault.tar.gz', process.platform === 'win32' ? 'user-data.zip' : 'user-data.tar.gz'],
+        files: [
+          'postgres.dump',
+          'file-vault.tar.gz',
+          process.platform === 'win32' ? 'user-data.zip' : 'user-data.tar.gz',
+        ],
         postgresService: options.postgresService,
         postgresUser: options.postgresUser,
         userDataPath: options.userDataPath,

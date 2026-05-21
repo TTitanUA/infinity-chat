@@ -1,11 +1,16 @@
 // @vitest-environment node
 
+import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildBackupPlan,
+  createZipFromDirectory,
   parseBackupArgs,
   runBackupCommand,
   validateBackupOutputs,
@@ -40,6 +45,49 @@ function createFileStat() {
   };
 }
 
+function hideFileOnWindows(path: string) {
+  if (process.platform !== 'win32') {
+    return Promise.resolve();
+  }
+
+  return new Promise<void>((resolveHide, rejectHide) => {
+    execFile('attrib', ['+h', path], (error) => {
+      if (error) {
+        rejectHide(error);
+        return;
+      }
+
+      resolveHide();
+    });
+  });
+}
+
+function readZipEntryNames(buffer: Buffer) {
+  const names: string[] = [];
+  let offset = 0;
+
+  while (offset < buffer.length) {
+    const signature = buffer.readUInt32LE(offset);
+
+    if (signature === 0x06054b50 || signature === 0x02014b50) {
+      break;
+    }
+
+    expect(signature).toBe(0x04034b50);
+
+    const compressedSize = buffer.readUInt32LE(offset + 18);
+    const nameLength = buffer.readUInt16LE(offset + 26);
+    const extraLength = buffer.readUInt16LE(offset + 28);
+    const nameStart = offset + 30;
+    const nameEnd = nameStart + nameLength;
+
+    names.push(buffer.subarray(nameStart, nameEnd).toString('utf8'));
+    offset = nameEnd + extraLength + compressedSize;
+  }
+
+  return names;
+}
+
 describe('local v1 backup script', () => {
   it('parses explicit backup arguments', () => {
     expect(
@@ -69,9 +117,10 @@ describe('local v1 backup script', () => {
     expect(() => parseBackupArgs([])).toThrow('Missing required --user-data');
   });
 
-  it('builds Windows commands for the Postgres dump, file-vault archive and user data archive', () => {
+  it('builds Windows commands and an internal user data archive plan', () => {
     const backupRoot = join('tmp', 'infinity-backups', '2026-05-21T120000Z');
     const resolvedBackupRoot = resolve(backupRoot);
+    const userDataPath = join('Users', 'dev', 'AppData', 'Roaming', 'Infinity Chat');
 
     const plan = buildBackupPlan({
       backupRoot,
@@ -80,7 +129,7 @@ describe('local v1 backup script', () => {
       platform: 'win32',
       postgresService: 'postgres',
       postgresUser: 'infinity',
-      userDataPath: join('Users', 'dev', 'AppData', 'Roaming', 'Infinity Chat'),
+      userDataPath,
     });
 
     expect(plan.postgresDumpPath).toBe(join(resolvedBackupRoot, 'postgres.dump'));
@@ -102,8 +151,14 @@ describe('local v1 backup script', () => {
         '.',
       ],
     });
-    expect(plan.userDataArchive.command).toBe('powershell');
-    expect(plan.userDataArchive.args).toContain('Compress-Archive');
+    expect(plan.userDataArchive).toEqual({
+      args: ['zip-directory', userDataPath, join(resolvedBackupRoot, 'user-data.zip')],
+      command: 'node-internal',
+      destinationPath: join(resolvedBackupRoot, 'user-data.zip'),
+      internal: 'zip-directory',
+      outputFile: 'user-data.zip',
+      sourceDir: userDataPath,
+    });
     expect(plan.manifestPath).toBe(join(resolvedBackupRoot, 'manifest.json'));
   });
 
@@ -189,6 +244,30 @@ describe('local v1 backup script', () => {
     child.emit('close', 2);
 
     await expect(result).rejects.toThrow('docker compose exec failed with exit code 2');
+  });
+
+  it('archives hidden user data files with the Node zip writer', async () => {
+    const root = join(tmpdir(), `infinity-backup-user-data-${randomUUID()}`);
+    const archivePath = join(tmpdir(), `infinity-backup-user-data-${randomUUID()}.zip`);
+    const hiddenFileName =
+      process.platform === 'win32' ? 'hidden-settings.json' : '.hidden-settings';
+
+    try {
+      await mkdir(join(root, 'nested'), { recursive: true });
+      await writeFile(join(root, 'settings.json'), '{}');
+      await writeFile(join(root, hiddenFileName), 'hidden');
+      await writeFile(join(root, 'nested', '.nested-hidden-settings'), 'nested-hidden');
+      await hideFileOnWindows(join(root, hiddenFileName));
+
+      await createZipFromDirectory(root, archivePath);
+
+      const names = readZipEntryNames(await readFile(archivePath));
+
+      expect(names).toEqual([hiddenFileName, 'nested/.nested-hidden-settings', 'settings.json']);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+      await rm(archivePath, { force: true });
+    }
   });
 
   it('validates all expected backup output files', async () => {

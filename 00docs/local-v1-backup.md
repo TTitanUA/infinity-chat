@@ -25,6 +25,8 @@ Confirm services are running:
 npm run docker:dev:ps
 ```
 
+Before exporting, close the Electron app and wait for background jobs such as ingestion, indexing, and file imports to become idle. The export reads Postgres, the file-vault Docker volume, and Electron `userData` separately, so taking it during active writes can produce a mixed snapshot.
+
 ## Command
 
 Back up the default Windows Electron profile:
@@ -47,7 +49,7 @@ The backup output contains:
 
 - `postgres.dump`
 - `file-vault.tar.gz`
-- `user-data.zip` on Windows
+- `user-data.zip` on Windows, created by the Node backup script so hidden profile files are included
 - `manifest.json`
 
 ## Manifest And Local Metadata

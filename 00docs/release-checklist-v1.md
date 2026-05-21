@@ -62,6 +62,8 @@ Expected result: packaged smoke covers setup, health, Chat project creation, mes
 
 ## Backup Check
 
+Before running the export, close the Electron app and wait for background jobs such as ingestion, indexing, and file imports to become idle.
+
 Run:
 
 ```powershell
@@ -74,7 +76,7 @@ Expected files:
 
 - `postgres.dump`
 - `file-vault.tar.gz`
-- `user-data.zip` on Windows
+- `user-data.zip` on Windows, including hidden profile files
 - `manifest.json`
 
 ## Manual Windows Spot Check
@@ -86,3 +88,4 @@ Expected files:
 - Close and reopen the app, then confirm persistence.
 - Open overlays such as health, settings, background jobs, files, and memory where applicable.
 - Confirm no secrets, service tokens, connection strings, local backup contents, local paths, or manifest details leak into renderer-visible logs or UI.
+- Confirm uninstall/reinstall preserves the profile data; v1 packaging sets `deleteAppDataOnUninstall: false`.
