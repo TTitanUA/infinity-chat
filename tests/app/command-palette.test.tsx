@@ -54,7 +54,7 @@ describe('CommandPalette', () => {
     });
   });
 
-  it('filters commands and opens an overlay with Enter', async () => {
+  it('filters commands and navigates to settings with Enter', async () => {
     useUiStore.getState().openOverlay('commandPalette');
     renderPalette();
 
@@ -64,7 +64,8 @@ describe('CommandPalette', () => {
     await screen.findByRole('option', { name: /Открыть настройки/i });
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Команда' }), { key: 'Enter' });
 
-    expect(useUiStore.getState().activeOverlay).toBe('settings');
+    expect(navigate).toHaveBeenCalledWith('/settings');
+    expect(useUiStore.getState().activeOverlay).toBeNull();
     expect(useUiStore.getState().commandPaletteQuery).toBe('');
   });
 

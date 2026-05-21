@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { JsonValue } from '@shared/ipc';
+import { OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL, type JsonValue } from '@shared/ipc';
 import type { ProviderModelDescriptor } from './types';
 
 const capabilityOverrideSchema = z
@@ -28,6 +28,10 @@ export const openAiCompatibleSettingsSchema = z
   .strict();
 
 export type OpenAiCompatibleSettings = z.output<typeof openAiCompatibleSettingsSchema>;
+
+export function isOpenAiCompatibleApiKeySentinel(value: string): boolean {
+  return value === OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL;
+}
 
 export function parseOpenAiCompatibleSettings(value: JsonValue): OpenAiCompatibleSettings {
   return openAiCompatibleSettingsSchema.parse(value);

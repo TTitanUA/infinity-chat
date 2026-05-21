@@ -1,27 +1,11 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import {
-  isSettingsMode,
-  selectSetSettingsMode,
-  selectSettingsMode,
-  useUiStore,
-  type UiOverlay,
-} from '@app/state';
-import { Button, IconButton, ModalSurface, SegmentedControl } from '@shared/ui';
+import { isSettingsMode, selectSetSettingsMode, selectSettingsMode, useUiStore } from '@app/state';
 import { SettingsPanel, settingsTabs, type SettingsTabId } from './settings-panels';
 import styles from './SettingsScreen.module.css';
 
-type SettingsSurfaceProps = {
-  readonly onClose?: () => void;
-  readonly onOpenOverlay?: (overlay: UiOverlay) => void;
-};
-
-export function SettingsSurface({
-  onClose,
-  onOpenOverlay = () => undefined,
-}: SettingsSurfaceProps): JSX.Element {
+export function SettingsSurface(): JSX.Element {
   const { t } = useTranslation();
   const mode = useUiStore(selectSettingsMode);
   const setMode = useUiStore(selectSetSettingsMode);
@@ -34,19 +18,9 @@ export function SettingsSurface({
   }
 
   return (
-    <ModalSurface
-      aria-modal={onClose ? 'true' : undefined}
-      className={styles.surface}
-      labelledBy="settings-title"
-      role={onClose ? 'dialog' : undefined}
-    >
+    <section aria-labelledby="settings-title" className={styles.surface}>
       <header className={styles.header}>
         <h1 id="settings-title">{t('routes.settings.title')}</h1>
-        {onClose ? (
-          <IconButton label={t('routes.settings.close')} onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        ) : null}
       </header>
       <nav className={styles.tabs} aria-label={t('routes.settings.title')} role="tablist">
         {settingsTabs.map((tab) => {
@@ -69,26 +43,11 @@ export function SettingsSurface({
           );
         })}
       </nav>
-      <div className={styles.modeRow}>
-        <span>{t('routes.settings.mode')}</span>
-        <SegmentedControl
-          ariaLabel={t('routes.settings.mode')}
-          onSelect={handleModeSelect}
-          selectedId={mode}
-          segments={[
-            { id: 'basic', label: t('common.basic') },
-            { id: 'advanced', label: t('common.advanced') },
-            { id: 'expert', label: t('common.expert') },
-          ]}
-        />
-      </div>
-      <SettingsPanel activeTab={activeTab} currentMode={mode} onOpenOverlay={onOpenOverlay} />
-      <footer className={styles.footer}>
-        <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button onClick={onClose} variant="primary">
-          {t('common.done')}
-        </Button>
-      </footer>
-    </ModalSurface>
+      <SettingsPanel
+        activeTab={activeTab}
+        currentMode={mode}
+        onModeSelect={handleModeSelect}
+      />
+    </section>
   );
 }

@@ -18,12 +18,20 @@ test('secondary surfaces fit inside the minimum supported window', async ({
     });
 
   await expect(page.getByRole('heading', { name: 'Первичная настройка' })).toBeVisible();
+  await page.getByRole('button', { name: 'Начать настройку' }).click();
+  await page.getByRole('button', { name: 'Продолжить' }).click();
+  await page.getByRole('tab', { name: 'Настроить позже' }).click();
+  await page.getByRole('button', { name: 'Продолжить' }).click();
+  await page.getByRole('button', { name: 'Завершить' }).click();
+  await expect(page.getByRole('heading', { name: 'Проекты' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Открыть настройки' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Настройки' });
-  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    window.location.hash = '#/settings';
+  });
+  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible();
 
-  const box = await dialog.boundingBox();
+  const settingsScreen = page.locator('section[aria-labelledby="settings-title"]');
+  const box = await settingsScreen.boundingBox();
   const viewport = await page.evaluate(() => ({
     height: window.innerHeight,
     width: window.innerWidth,

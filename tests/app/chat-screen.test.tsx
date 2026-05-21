@@ -536,6 +536,14 @@ describe('ChatScreen', () => {
     expect(messageListRule).toMatch(/padding:[^;]*var\(--composer-underlap\)/);
     expect(composerFormRule).toMatch(/(?:^|\n)\s*z-index:\s*[1-9]\d*;/);
     expect(composerFormRule).toMatch(/(?:^|\n)\s*margin-top:\s*calc\(var\(--composer-underlap\)\s*\*\s*-1\);/);
+    expect(composerFormRule).toMatch(/(?:^|\n)\s*margin-left:\s*-5px;/);
+  });
+
+  it('keeps the composer surface opaque while history tucks underneath', () => {
+    const composerSurfaceRule =
+      chatScreenCss.match(/\.composerSurface\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(composerSurfaceRule).toMatch(/(?:^|\n)\s*background:\s*var\(--color-surface\);/);
   });
 
   it('right-aligns user messages and uses a distinct non-blue user dot color', async () => {

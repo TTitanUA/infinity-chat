@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
   BookOpenText,
   ListChecks,
@@ -31,6 +31,7 @@ type HealthDotState = {
 export function TitleBar(): JSX.Element {
   const { t } = useTranslation();
   const openOverlay = useUiStore((state) => state.openOverlay);
+  const navigate = useNavigate();
   const [isMaximized, setIsMaximized] = useState(false);
   const [healthDot, setHealthDot] = useState<HealthDotState>({
     labelKey: 'titleBar.healthChecking',
@@ -200,7 +201,9 @@ export function TitleBar(): JSX.Element {
         <IconButton
           className={styles.settingsButton}
           label={t('titleBar.openSettings')}
-          onClick={() => openOverlay('settings')}
+          onClick={() => {
+            void navigate({ to: routePaths.settings });
+          }}
         >
           <Settings size={17} aria-hidden="true" />
         </IconButton>

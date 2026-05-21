@@ -7,7 +7,6 @@ import { HealthOverlay } from '@features/health/HealthOverlay';
 import { JournalOverlay } from '@features/journal';
 import { BackgroundJobsOverlay } from '@features/jobs';
 import { MemoryReviewDrawer } from '@features/memory';
-import { SettingsOverlay } from '@features/settings/SettingsOverlay';
 
 export function GlobalOverlayHost(): JSX.Element | null {
   const activeOverlay = useUiStore(selectActiveOverlay);
@@ -35,10 +34,6 @@ export function GlobalOverlayHost(): JSX.Element | null {
         openOverlay={openOverlay}
       />
     );
-  }
-
-  if (activeOverlay === 'settings') {
-    return <SettingsOverlay onClose={closeOverlay} />;
   }
 
   if (activeOverlay === 'health') {

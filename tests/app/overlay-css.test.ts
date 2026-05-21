@@ -38,7 +38,6 @@ const modalBackdrops = [
   ['health', healthCss],
   ['journal', journalCss],
   ['background jobs', jobsCss],
-  ['settings', settingsCss],
 ] as const;
 
 describe('overlay CSS', () => {
@@ -75,13 +74,11 @@ describe('overlay CSS', () => {
     expect(journalCss).toMatch(fixedModalHeightCap);
   });
 
-  it('scopes settings modal height without shrinking the routed settings screen', () => {
-    expect(settingsCss).toMatch(
-      /\.screen\s+\.surface\s*{[^}]*max-height:\s*min\(760px,\s*calc\(100vh - 64px\)\);/s,
-    );
-    expect(settingsCss).toMatch(
-      /\.backdrop\s+\.surface\s*{[^}]*max-height:\s*min\(760px,\s*calc\(100vh - var\(--modal-top-offset\) - 24px\)\);/s,
-    );
+  it('keeps routed settings out of the modal backdrop contract', () => {
+    expect(settingsCss).not.toMatch(/\.backdrop\s*{/);
+    expect(settingsCss).toMatch(/\.screen\s*{[^}]*place-items:\s*start center;/s);
+    expect(settingsCss).toMatch(/\.screen\s*{[^}]*background:\s*var\(--color-app-bg\);/s);
+    expect(settingsCss).toMatch(/\.surface\s*{[^}]*max-height:\s*none;/s);
   });
 
   it('bounds the absolute file upload overlay against its chat container', () => {

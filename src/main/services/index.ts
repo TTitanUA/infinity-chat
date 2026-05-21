@@ -40,6 +40,7 @@ import { createHealthService } from './health-service';
 import { createJobsService } from './jobs-service';
 import { createMemoryService } from './memory-service';
 import { createMessagesService } from './messages-service';
+import { createModelSelectionService } from './model-selection-service';
 import { createProjectsService } from './projects-service';
 import { createProvidersService } from './providers-service';
 import { createSessionsService } from './sessions-service';
@@ -63,6 +64,7 @@ export type BackendServices = {
   readonly jobs: ReturnType<typeof createJobsService>;
   readonly memory: ReturnType<typeof createMemoryService>;
   readonly messages: ReturnType<typeof createMessagesService>;
+  readonly models: ReturnType<typeof createModelSelectionService>;
   readonly projects: ReturnType<typeof createProjectsService>;
   readonly providers: ReturnType<typeof createProvidersService>;
   readonly sessions: ReturnType<typeof createSessionsService>;
@@ -207,6 +209,7 @@ export function createBackendServices(
       ...(memorySemanticIndexer === undefined ? {} : { memoryIndex: memorySemanticIndexer }),
     }),
     messages: createMessagesService(repositories),
+    models: createModelSelectionService(repositories),
     projects: createProjectsService(repositories),
     providers: createProvidersService(repositories, providerAdapters),
     sessions: createSessionsService(repositories),

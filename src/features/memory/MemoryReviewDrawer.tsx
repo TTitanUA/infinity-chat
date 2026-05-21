@@ -70,6 +70,7 @@ export function MemoryReviewDrawer({
   const [draftOpen, setDraftOpen] = useState(false);
   const [selectedMemory, setSelectedMemory] = useState<MemoryItem | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<MemoryCandidate | null>(null);
+  const [memoryPendingDelete, setMemoryPendingDelete] = useState<MemoryItem | null>(null);
   const [memoryQuery, setMemoryQuery] = useState('');
   const [candidateQuery, setCandidateQuery] = useState('');
   const debouncedMemoryQuery = useDebouncedValue(memoryQuery, 220);
@@ -175,9 +176,12 @@ export function MemoryReviewDrawer({
   const deleteMutation = useMutation({
     mutationFn: (input: IpcRequest<'memory:delete'>) => window.infinity.memory.delete(input),
     onMutate: (input) => {
+      setMemoryPendingDelete((current) => (current?.id === input.id ? null : current));
       setPendingMemoryActionIds((current) => new Set(current).add(input.id));
     },
     onSuccess: (_deleted, input) => {
+      setMemoryPendingDelete((current) => (current?.id === input.id ? null : current));
+
       if (draftRef.current.editingMemoryId !== input.id) {
         return;
       }
@@ -236,6 +240,10 @@ export function MemoryReviewDrawer({
     approveMutation.isError ||
     rejectMutation.isError ||
     extractMutation.isError;
+  const isExtractingMemory = extractMutation.isPending || activeExtractionJob !== undefined;
+  const memoryStatusText =
+    activeExtractionJob?.userStatus ??
+    (extractMutation.isPending ? t('memory.extracting') : t('memory.title'));
 
   useEffect(() => {
     draftRef.current = draft;
@@ -245,6 +253,11 @@ export function MemoryReviewDrawer({
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.key === 'Escape') {
         event.preventDefault();
+
+        if (memoryPendingDelete !== null) {
+          setMemoryPendingDelete(null);
+          return;
+        }
 
         if (draftOpen || selectedMemory !== null || selectedCandidate !== null) {
           setDraftOpen(false);
@@ -260,7 +273,7 @@ export function MemoryReviewDrawer({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [draftOpen, onClose, selectedCandidate, selectedMemory]);
+  }, [draftOpen, memoryPendingDelete, onClose, selectedCandidate, selectedMemory]);
 
   function patchDraft(patch: Partial<FormDraft>): void {
     setDraft((current) => {
@@ -368,16 +381,14 @@ export function MemoryReviewDrawer({
       </div>
 
       <div className={styles.statusRow}>
-        {activeExtractionJob === undefined ? (
-          <span className={styles.meta}>
+        <span aria-live="polite" className={styles.memoryStatus}>
+          {isExtractingMemory ? (
+            <RefreshCw className={styles.spinner} size={14} aria-hidden="true" />
+          ) : (
             <Brain size={14} aria-hidden="true" />
-            {t('memory.title')}
-          </span>
-        ) : (
-          <StatusChip dotLabel={t('memory.extracting')} tone="info">
-            {activeExtractionJob.userStatus}
-          </StatusChip>
-        )}
+          )}
+          {memoryStatusText}
+        </span>
         {hasLoadError ? (
           <StatusChip dotLabel={t('memory.loadError')} tone="warning">
             {t('memory.loadError')}
@@ -394,7 +405,7 @@ export function MemoryReviewDrawer({
         <MemoryItemList
           isLoading={projectMemoryQuery.isLoading}
           items={items}
-          onDelete={(item) => deleteMutation.mutate({ id: item.id })}
+          onDelete={setMemoryPendingDelete}
           onEdit={startEditing}
           onOpenDetails={setSelectedMemory}
           onQueryChange={setMemoryQuery}
@@ -450,6 +461,14 @@ export function MemoryReviewDrawer({
           onSubmit={handleSubmit}
         />
       ) : null}
+      {memoryPendingDelete === null ? null : (
+        <DeleteMemoryDialog
+          isPending={pendingMemoryActionIds.has(memoryPendingDelete.id)}
+          item={memoryPendingDelete}
+          onCancel={() => setMemoryPendingDelete(null)}
+          onConfirm={() => deleteMutation.mutate({ id: memoryPendingDelete.id })}
+        />
+      )}
     </aside>
   );
 }
@@ -804,29 +823,31 @@ function MemoryDraftDialog({
             </p>
           </>
         ) : null}
-        <label className={styles.field}>
-          <span>{t('memory.form.type')}</span>
-          <select
-            aria-label={t('memory.form.type')}
-            onChange={(event) => onChange({ type: event.currentTarget.value as MemoryType })}
-            value={draft.type}
-          >
-            {getMemoryTypesForScope(draft.scopeType).map((type) => (
-              <option key={type} value={type}>
-                {describeMemoryType(type)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          <span>{t('memory.form.priority')}</span>
-          <input
-            aria-label={t('memory.form.priority')}
-            onChange={(event) => onChange({ priority: event.currentTarget.value })}
-            type="number"
-            value={draft.priority}
-          />
-        </label>
+        <div className={styles.fieldPair}>
+          <label className={styles.field}>
+            <span>{t('memory.form.type')}</span>
+            <select
+              aria-label={t('memory.form.type')}
+              onChange={(event) => onChange({ type: event.currentTarget.value as MemoryType })}
+              value={draft.type}
+            >
+              {getMemoryTypesForScope(draft.scopeType).map((type) => (
+                <option key={type} value={type}>
+                  {describeMemoryType(type)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={styles.field}>
+            <span>{t('memory.form.priority')}</span>
+            <input
+              aria-label={t('memory.form.priority')}
+              onChange={(event) => onChange({ priority: event.currentTarget.value })}
+              type="number"
+              value={draft.priority}
+            />
+          </label>
+        </div>
         <label className={styles.checkField}>
           <input
             aria-label={t('memory.form.pinned')}
@@ -868,6 +889,37 @@ function MemoryDraftDialog({
           </Button>
         </div>
       </form>
+    </ModalLayer>
+  );
+}
+
+function DeleteMemoryDialog({
+  isPending,
+  item,
+  onCancel,
+  onConfirm,
+}: {
+  readonly isPending: boolean;
+  readonly item: MemoryItem;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <ModalLayer labelledBy="memory-delete-title" title="Удалить запись памяти?" onClose={onCancel}>
+      <div className={styles.detailBody}>
+        <p>{item.content}</p>
+      </div>
+      <div className={styles.modalActions}>
+        <Button disabled={isPending} onClick={onCancel}>
+          {t('common.cancel')}
+        </Button>
+        <Button disabled={isPending} onClick={onConfirm} variant="primary">
+          <Trash2 size={16} aria-hidden="true" />
+          {t('memory.delete')}
+        </Button>
+      </div>
     </ModalLayer>
   );
 }

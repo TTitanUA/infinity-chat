@@ -207,6 +207,16 @@ describe('preload domain API bridge', () => {
       externalDataNoticeAccepted: true,
       name: 'OpenAI',
     });
+    await bridge.providers.updateOpenAiCompatible({
+      apiKey: '__keep_existing__',
+      baseUrl: 'https://api.openai.com/v1',
+      enabled: true,
+      externalDataNoticeAccepted: true,
+      name: 'OpenAI',
+      providerId: 'provider-1',
+      providerLocation: 'external',
+    });
+    await bridge.providers.setEnabled({ enabled: false, providerId: 'provider-1' });
     await bridge.providers.probeOpenAiCompatible({
       apiKey: '',
       baseUrl: 'http://127.0.0.1:1234/v1',
@@ -215,6 +225,12 @@ describe('preload domain API bridge', () => {
       providerLocation: 'local',
     });
     await bridge.providers.syncModels({ providerId: 'provider-1' });
+    await bridge.models.getDefaultSelection();
+    await bridge.models.setDefaultSelection({
+      providerId: 'provider-1',
+      chatModelId: 'chat-1',
+      embeddingModelId: null,
+    });
     await bridge.chatRuntime.sendMessage({
       projectId: 'project-1',
       sessionId: 'session-1',
@@ -227,17 +243,36 @@ describe('preload domain API bridge', () => {
       externalDataNoticeAccepted: true,
       name: 'OpenAI',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'providers:probeOpenAiCompatible', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'providers:updateOpenAiCompatible', {
+      apiKey: '__keep_existing__',
+      baseUrl: 'https://api.openai.com/v1',
+      enabled: true,
+      externalDataNoticeAccepted: true,
+      name: 'OpenAI',
+      providerId: 'provider-1',
+      providerLocation: 'external',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'providers:setEnabled', {
+      enabled: false,
+      providerId: 'provider-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'providers:probeOpenAiCompatible', {
       apiKey: '',
       baseUrl: 'http://127.0.0.1:1234/v1',
       externalDataNoticeAccepted: false,
       name: 'LM Studio',
       providerLocation: 'local',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'providers:syncModels', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'providers:syncModels', {
       providerId: 'provider-1',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'chatRuntime:sendMessage', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(6, 'models:getDefaultSelection', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(7, 'models:setDefaultSelection', {
+      providerId: 'provider-1',
+      chatModelId: 'chat-1',
+      embeddingModelId: null,
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'chatRuntime:sendMessage', {
       projectId: 'project-1',
       sessionId: 'session-1',
       content: 'Привет',

@@ -14,8 +14,8 @@ const defaultWindowSize = {
   width: 1920,
 } as const;
 const minimumWindowSize = {
-  height: 1080,
-  width: 1920,
+  height: 620,
+  width: 900,
 } as const;
 const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
 let mainBackend: MainBackend | undefined;

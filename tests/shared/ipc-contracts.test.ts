@@ -5,6 +5,7 @@ import {
   ipcContracts,
   isIpcChannel,
   mapZodIssuesToFieldErrors,
+  OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
   type IpcRequest,
 } from '@shared/ipc';
 
@@ -23,9 +24,48 @@ describe('shared IPC contracts', () => {
 
   it('knows the Stage 6 provider and chat runtime channels', () => {
     expect(isIpcChannel('providers:saveOpenAiCompatible')).toBe(true);
+    expect(isIpcChannel('providers:updateOpenAiCompatible')).toBe(true);
+    expect(isIpcChannel('providers:setEnabled')).toBe(true);
     expect(isIpcChannel('providers:probeOpenAiCompatible')).toBe(true);
     expect(isIpcChannel('providers:syncModels')).toBe(true);
     expect(isIpcChannel('chatRuntime:sendMessage')).toBe(true);
+  });
+
+  it('validates app-level default model selection contracts', () => {
+    expect(isIpcChannel('models:getDefaultSelection')).toBe(true);
+    expect(isIpcChannel('models:setDefaultSelection')).toBe(true);
+
+    expect(ipcContracts['models:getDefaultSelection'].input.parse(undefined)).toBeUndefined();
+    expect(
+      ipcContracts['models:setDefaultSelection'].input.parse({
+        providerId: 'provider-1',
+        chatModelId: 'chat-1',
+        embeddingModelId: null,
+      }),
+    ).toEqual({
+      providerId: 'provider-1',
+      chatModelId: 'chat-1',
+      embeddingModelId: null,
+    });
+    expect(
+      ipcContracts['models:getDefaultSelection'].output.parse({
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+      }),
+    ).toEqual({
+      providerId: null,
+      chatModelId: null,
+      embeddingModelId: null,
+    });
+
+    expect(
+      ipcContracts['models:setDefaultSelection'].input.safeParse({
+        providerId: null,
+        chatModelId: 'chat-1',
+        embeddingModelId: null,
+      }).success,
+    ).toBe(false);
   });
 
   it('validates journal list and clear contracts', () => {
@@ -386,6 +426,65 @@ describe('shared IPC contracts', () => {
       providerLocation: 'local',
       timeoutMs: 30000,
     });
+  });
+
+  it('rejects the API key preservation sentinel when creating OpenAI-compatible providers', () => {
+    const rejected = ipcContracts['providers:saveOpenAiCompatible'].input.safeParse({
+      apiKey: OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+      baseUrl: 'https://api.openai.com/v1',
+      externalDataNoticeAccepted: true,
+      name: 'OpenAI',
+      providerLocation: 'external',
+    });
+
+    expect(rejected.success).toBe(false);
+  });
+
+  it('validates OpenAI-compatible provider updates and enabled toggles', () => {
+    const update = ipcContracts['providers:updateOpenAiCompatible'].input.parse({
+      apiKey: OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+      baseUrl: '  https://api.openai.com/v1///  ',
+      enabled: false,
+      externalDataNoticeAccepted: true,
+      name: 'OpenAI Updated',
+      providerId: 'provider-1',
+      providerLocation: 'external',
+      timeoutMs: 45000,
+    });
+
+    expect(update).toEqual({
+      apiKey: OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+      baseUrl: 'https://api.openai.com/v1',
+      capabilityOverrides: {},
+      enabled: false,
+      externalDataNoticeAccepted: true,
+      name: 'OpenAI Updated',
+      providerId: 'provider-1',
+      providerLocation: 'external',
+      timeoutMs: 45000,
+    });
+    expect(
+      ipcContracts['providers:setEnabled'].input.parse({
+        enabled: false,
+        providerId: 'provider-1',
+      }),
+    ).toEqual({
+      enabled: false,
+      providerId: 'provider-1',
+    });
+  });
+
+  it('rejects external OpenAI-compatible provider updates without key or notice', () => {
+    const result = ipcContracts['providers:updateOpenAiCompatible'].input.safeParse({
+      apiKey: '',
+      baseUrl: 'https://api.openai.com/v1',
+      externalDataNoticeAccepted: false,
+      name: 'OpenAI',
+      providerId: 'provider-1',
+      providerLocation: 'external',
+    });
+
+    expect(result.success).toBe(false);
   });
 
   it('validates OpenAI-compatible provider probe results', () => {

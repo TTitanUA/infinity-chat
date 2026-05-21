@@ -828,6 +828,58 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('falls back to app default chat model when an existing project has no model selection', async () => {
+    const fixture = await createBackendFixture();
+    const capturedModels: string[] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedModels.push(input.model);
+        yield { type: 'delta', delta: 'Ответ через default' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Default Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'default-chat',
+        providerId: provider.id,
+      });
+      const project = await fixture.backend.services.projects.createChat({
+        title: 'Project Without Model',
+      });
+      await fixture.backend.services.models.setDefaultSelection({
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        embeddingModelId: null,
+      });
+      const runtime = createChatRuntimeService(fixture.backend.repositories, fakeRegistry);
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Привет',
+        },
+        vi.fn(),
+      );
+
+      expect(result.assistantMessage.content).toBe('Ответ через default');
+      expect(capturedModels).toEqual(['default-chat']);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('returns a clear error when project has no provider model', async () => {
     const fixture = await createBackendFixture();
 

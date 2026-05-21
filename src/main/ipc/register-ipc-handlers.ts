@@ -146,6 +146,18 @@ function createHandlers(
           ipcContracts['providers:saveOpenAiCompatible'].input.parse(payload),
         ),
       ),
+    'providers:updateOpenAiCompatible': async (payload) =>
+      ok(
+        await services.providers.updateOpenAiCompatible(
+          ipcContracts['providers:updateOpenAiCompatible'].input.parse(payload),
+        ),
+      ),
+    'providers:setEnabled': async (payload) =>
+      ok(
+        await services.providers.setEnabled(
+          ipcContracts['providers:setEnabled'].input.parse(payload),
+        ),
+      ),
     'providers:probeOpenAiCompatible': async (payload) =>
       ok(
         await services.providers.probeOpenAiCompatible(
@@ -156,6 +168,16 @@ function createHandlers(
       ok(
         await services.providers.syncModels(
           ipcContracts['providers:syncModels'].input.parse(payload),
+        ),
+      ),
+    'models:getDefaultSelection': async (payload) => {
+      ipcContracts['models:getDefaultSelection'].input.parse(payload);
+      return ok(await services.models.getDefaultSelection());
+    },
+    'models:setDefaultSelection': async (payload) =>
+      ok(
+        await services.models.setDefaultSelection(
+          ipcContracts['models:setDefaultSelection'].input.parse(payload),
         ),
       ),
     'health:get': async (payload) => {

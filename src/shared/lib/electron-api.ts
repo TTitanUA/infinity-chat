@@ -74,12 +74,25 @@ export type ProvidersBridge = {
   readonly saveOpenAiCompatible: (
     input: IpcRequest<'providers:saveOpenAiCompatible'>,
   ) => Promise<IpcResponse<'providers:saveOpenAiCompatible'>>;
+  readonly updateOpenAiCompatible: (
+    input: IpcRequest<'providers:updateOpenAiCompatible'>,
+  ) => Promise<IpcResponse<'providers:updateOpenAiCompatible'>>;
+  readonly setEnabled: (
+    input: IpcRequest<'providers:setEnabled'>,
+  ) => Promise<IpcResponse<'providers:setEnabled'>>;
   readonly probeOpenAiCompatible: (
     input: IpcRequest<'providers:probeOpenAiCompatible'>,
   ) => Promise<IpcResponse<'providers:probeOpenAiCompatible'>>;
   readonly syncModels: (
     input: IpcRequest<'providers:syncModels'>,
   ) => Promise<IpcResponse<'providers:syncModels'>>;
+};
+
+export type ModelsBridge = {
+  readonly getDefaultSelection: () => Promise<IpcResponse<'models:getDefaultSelection'>>;
+  readonly setDefaultSelection: (
+    input: IpcRequest<'models:setDefaultSelection'>,
+  ) => Promise<IpcResponse<'models:setDefaultSelection'>>;
 };
 
 export type ChatRuntimeBridge = {
@@ -161,6 +174,7 @@ export type ElectronBridge = {
   readonly messages: MessagesBridge;
   readonly chatRuntime: ChatRuntimeBridge;
   readonly providers: ProvidersBridge;
+  readonly models: ModelsBridge;
   readonly health: HealthBridge;
   readonly journal: JournalBridge;
   readonly files: FilesBridge;

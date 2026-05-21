@@ -1,5 +1,5 @@
 import type { ChangeEvent, JSX } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   BookOpen,
@@ -51,6 +51,12 @@ type ModelsLoadState =
     }
   | { readonly status: 'error'; readonly providerId: string };
 
+type DefaultSelectionLoadState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'loading' }
+  | { readonly status: 'ready'; readonly selection: IpcResponse<'models:getDefaultSelection'> }
+  | { readonly status: 'error' };
+
 const wizardSteps: readonly WizardStep[] = [
   'type',
   'details',
@@ -81,6 +87,8 @@ export function NewProjectScreen(): JSX.Element {
   const [providerLoadState, setProviderLoadState] = useState<ProviderLoadState>({
     status: 'idle',
   });
+  const [defaultSelectionLoadState, setDefaultSelectionLoadState] =
+    useState<DefaultSelectionLoadState>({ status: 'idle' });
   const [modelsLoadState, setModelsLoadState] = useState<ModelsLoadState>({ status: 'idle' });
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [chatModelId, setChatModelId] = useState<string | null>(null);
@@ -93,7 +101,10 @@ export function NewProjectScreen(): JSX.Element {
   const isMountedRef = useRef(false);
   const isCreatingRef = useRef(false);
   const selectedProviderIdRef = useRef<string | null>(null);
+  const userSelectedProviderRef = useRef(false);
   const modelRequestIdRef = useRef(0);
+  const providersRef = useRef<readonly ProviderListItem[] | null>(null);
+  const defaultSelectionRef = useRef<IpcResponse<'models:getDefaultSelection'> | null>(null);
 
   const currentStepIndex = wizardSteps.indexOf(currentStep);
   const canGoBack = currentStepIndex > 0 && !isCreating;
@@ -128,6 +139,82 @@ export function NewProjectScreen(): JSX.Element {
     };
   }, []);
 
+  const applyProviderSelection = useCallback(
+    (providerId: string | null, preferredChatModelId: string | null = null): void => {
+      setCreateError(null);
+      setProviderStepError(null);
+      setExternalNoticeAccepted(false);
+      setSelectedProviderId(providerId);
+      selectedProviderIdRef.current = providerId;
+      setChatModelId(null);
+      modelRequestIdRef.current += 1;
+
+      if (providerId === null) {
+        setModelsLoadState({ status: 'idle' });
+        return;
+      }
+
+      const requestId = modelRequestIdRef.current;
+
+      setModelsLoadState({ providerId, status: 'loading' });
+
+      window.infinity.providers
+        .listModels({ providerId })
+        .then((loadedModels) => {
+          const defaults = findDefaultModels(loadedModels);
+          const preferredChatModel =
+            loadedModels.find(
+              (model) => model.id === preferredChatModelId && model.modelType === 'chat',
+            ) ?? null;
+
+          if (
+            isMountedRef.current &&
+            selectedProviderIdRef.current === providerId &&
+            modelRequestIdRef.current === requestId
+          ) {
+            setModelsLoadState({ models: loadedModels, providerId, status: 'ready' });
+            setChatModelId(preferredChatModel?.id ?? defaults.chatModelId);
+          }
+        })
+        .catch(() => {
+          if (
+            isMountedRef.current &&
+            selectedProviderIdRef.current === providerId &&
+            modelRequestIdRef.current === requestId
+          ) {
+            setModelsLoadState({ providerId, status: 'error' });
+          }
+        });
+    },
+    [],
+  );
+
+  function applyDefaultProviderSelectionIfReady(
+    providers: readonly ProviderListItem[] | null,
+    defaultSelection: IpcResponse<'models:getDefaultSelection'> | null,
+  ): void {
+    if (
+      userSelectedProviderRef.current ||
+      selectedProviderIdRef.current !== null ||
+      providers === null ||
+      defaultSelection === null ||
+      defaultSelection.providerId === null ||
+      defaultSelection.chatModelId === null
+    ) {
+      return;
+    }
+
+    const defaultProvider = getEnabledProviders(providers).find(
+      (provider) => provider.id === defaultSelection.providerId,
+    );
+
+    if (!defaultProvider) {
+      return;
+    }
+
+    applyProviderSelection(defaultProvider.id, defaultSelection.chatModelId);
+  }
+
   function loadProvidersIfNeeded(): void {
     if (providerLoadState.status !== 'idle') {
       return;
@@ -138,13 +225,44 @@ export function NewProjectScreen(): JSX.Element {
     window.infinity.providers
       .list()
       .then((loadedProviders) => {
+        providersRef.current = loadedProviders;
+
         if (isMountedRef.current) {
           setProviderLoadState({ providers: loadedProviders, status: 'ready' });
+          applyDefaultProviderSelectionIfReady(loadedProviders, defaultSelectionRef.current);
         }
       })
       .catch(() => {
+        providersRef.current = null;
+
         if (isMountedRef.current) {
           setProviderLoadState({ status: 'error' });
+        }
+      });
+  }
+
+  function loadDefaultSelectionIfNeeded(): void {
+    if (defaultSelectionLoadState.status !== 'idle') {
+      return;
+    }
+
+    setDefaultSelectionLoadState({ status: 'loading' });
+
+    window.infinity.models
+      .getDefaultSelection()
+      .then((selection) => {
+        defaultSelectionRef.current = selection;
+
+        if (isMountedRef.current) {
+          setDefaultSelectionLoadState({ selection, status: 'ready' });
+          applyDefaultProviderSelectionIfReady(providersRef.current, selection);
+        }
+      })
+      .catch(() => {
+        defaultSelectionRef.current = null;
+
+        if (isMountedRef.current) {
+          setDefaultSelectionLoadState({ status: 'error' });
         }
       });
   }
@@ -158,6 +276,7 @@ export function NewProjectScreen(): JSX.Element {
 
     if (targetStep === 'provider') {
       loadProvidersIfNeeded();
+      loadDefaultSelectionIfNeeded();
     }
 
     setCurrentStep(targetStep);
@@ -197,46 +316,8 @@ export function NewProjectScreen(): JSX.Element {
   }
 
   function handleProviderSelect(providerId: string | null): void {
-    setCreateError(null);
-    setProviderStepError(null);
-    setExternalNoticeAccepted(false);
-    setSelectedProviderId(providerId);
-    selectedProviderIdRef.current = providerId;
-    setChatModelId(null);
-    modelRequestIdRef.current += 1;
-
-    if (providerId === null) {
-      setModelsLoadState({ status: 'idle' });
-      return;
-    }
-
-    const requestId = modelRequestIdRef.current;
-
-    setModelsLoadState({ providerId, status: 'loading' });
-
-    window.infinity.providers
-      .listModels({ providerId })
-      .then((loadedModels) => {
-        const defaults = findDefaultModels(loadedModels);
-
-        if (
-          isMountedRef.current &&
-          selectedProviderIdRef.current === providerId &&
-          modelRequestIdRef.current === requestId
-        ) {
-          setModelsLoadState({ models: loadedModels, providerId, status: 'ready' });
-          setChatModelId(defaults.chatModelId);
-        }
-      })
-      .catch(() => {
-        if (
-          isMountedRef.current &&
-          selectedProviderIdRef.current === providerId &&
-          modelRequestIdRef.current === requestId
-        ) {
-          setModelsLoadState({ providerId, status: 'error' });
-        }
-      });
+    userSelectedProviderRef.current = true;
+    applyProviderSelection(providerId);
   }
 
   async function handleCreate(): Promise<void> {

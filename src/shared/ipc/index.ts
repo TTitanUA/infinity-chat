@@ -7,5 +7,10 @@ export type {
   UserFacingError,
   UserFacingErrorCode,
 } from './errors';
-export { chatStreamEventSchema, ipcContracts, isIpcChannel } from './contracts';
+export {
+  chatStreamEventSchema,
+  ipcContracts,
+  isIpcChannel,
+  OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+} from './contracts';
 export type { ChatStreamEvent, IpcChannel, IpcRequest, IpcResponse } from './contracts';

@@ -72,9 +72,11 @@ test('first launch, setup, health, chat, file upload, search and settings flow w
   await page.keyboard.press('Control+K');
   await page.getByLabel('Команда').fill('настройки');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('dialog', { name: 'Настройки' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole('tab', { name: 'Интерфейс' })).not.toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Эксперт' })).not.toBeVisible();
   await page.getByRole('tab', { name: 'Advanced' }).click();
-  await page.getByRole('tab', { name: 'Интерфейс' }).click();
   await page.getByRole('combobox', { name: 'Тема интерфейса' }).selectOption('infinity-contrast');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'infinity-contrast');
 });

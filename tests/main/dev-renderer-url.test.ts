@@ -167,7 +167,7 @@ describe('main process renderer loading', () => {
     expect(electronMock.windowInstance.loadFile).not.toHaveBeenCalled();
   });
 
-  it('creates the main window with a Full HD default size and minimum size', async () => {
+  it('creates the main window with a Full HD default size and compact minimum size', async () => {
     process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
 
     await import('../../src/main/index');
@@ -176,8 +176,8 @@ describe('main process renderer loading', () => {
     expect(electronMock.BrowserWindow).toHaveBeenCalledWith(
       expect.objectContaining({
         height: 1080,
-        minHeight: 1080,
-        minWidth: 1920,
+        minHeight: 620,
+        minWidth: 900,
         width: 1920,
       }),
     );

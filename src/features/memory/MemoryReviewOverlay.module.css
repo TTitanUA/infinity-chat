@@ -102,6 +102,20 @@
   min-height: 26px;
 }
 
+.memoryStatus {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.spinner {
+  animation: spin 900ms linear infinite;
+}
+
 .tabPanel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -117,7 +131,6 @@
 }
 
 .list {
-  display: grid;
   min-height: 0;
   overflow-y: auto;
   margin: 0;
@@ -227,6 +240,13 @@
   gap: 12px;
 }
 
+.fieldPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  gap: 12px;
+}
+
 .field,
 .checkField {
   display: grid;
@@ -263,6 +283,12 @@
   justify-content: end;
 }
 
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (max-width: 760px) {
   .drawer {
     padding: 14px;
@@ -278,6 +304,10 @@
   .statusRow {
     display: grid;
     justify-items: start;
+  }
+
+  .fieldPair {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .toolbarActions,

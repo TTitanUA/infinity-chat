@@ -2,6 +2,7 @@ import { assembleChatContextV0 } from '@main/chat';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
+import type { ProviderModelRow, ProviderRow } from '@main/db/schema';
 import type { JournalService, RecordJournalEntryInput } from '@main/observability/journal-service';
 import type { RetrievedFileContext } from '@main/chat/file-context-retriever';
 import type { RetrievedMemoryContext } from '@main/chat/memory-context-retriever';
@@ -17,6 +18,8 @@ import {
   type UserFacingError,
 } from '@shared/ipc';
 import { mapMessage } from './mappers';
+
+const DEFAULT_MODELS_KEY = 'defaultModels';
 
 export type ChatRuntimeEventEmitter = (event: ChatStreamEvent) => void;
 
@@ -51,10 +54,6 @@ export function createChatRuntimeService(
   journal?: Pick<JournalService, 'record'>,
   contextDependencies: ChatRuntimeContextDependencies = {},
 ): ChatRuntimeService {
-  function isDbTrue(value: unknown): boolean {
-    return value === true || value === 1;
-  }
-
   return {
     async sendMessage(input, emit) {
       const parsed = ipcContracts['chatRuntime:sendMessage'].input.parse(input);
@@ -65,22 +64,16 @@ export function createChatRuntimeService(
         throw new RangeError('Проект или сессия недоступны.');
       }
 
-      if (!project.provider_id || !project.chat_model_id) {
+      const modelSelection = await resolveRuntimeChatModel(repositories, {
+        chatModelId: project.chat_model_id,
+        providerId: project.provider_id,
+      });
+
+      if (!modelSelection) {
         throw new RangeError('Для проекта не выбрана модель чата.');
       }
 
-      const provider = await repositories.providers.getProvider(project.provider_id);
-      const models = await repositories.providers.listModels(provider?.id ?? '');
-      const chatModel = models.find((model) => model.id === project.chat_model_id);
-
-      if (
-        !provider ||
-        !isDbTrue(provider.enabled) ||
-        !chatModel ||
-        chatModel.model_type !== 'chat'
-      ) {
-        throw new RangeError('Выбранная модель чата недоступна.');
-      }
+      const { provider, chatModel } = modelSelection;
 
       const runId = createId();
       const userMessage = await repositories.messages.appendMessage({
@@ -388,6 +381,79 @@ export function createChatRuntimeService(
       }
     },
   };
+}
+
+type RuntimeChatModelSelection = {
+  readonly provider: ProviderRow;
+  readonly chatModel: ProviderModelRow;
+};
+
+async function resolveRuntimeChatModel(
+  repositories: Repositories,
+  projectSelection: {
+    readonly providerId: string | null;
+    readonly chatModelId: string | null;
+  },
+): Promise<RuntimeChatModelSelection | null> {
+  if (projectSelection.providerId !== null || projectSelection.chatModelId !== null) {
+    if (projectSelection.providerId === null || projectSelection.chatModelId === null) {
+      throw new RangeError('Для проекта не выбрана модель чата.');
+    }
+
+    return getAvailableChatModelOrThrow(
+      repositories,
+      projectSelection.providerId,
+      projectSelection.chatModelId,
+    );
+  }
+
+  const appSelection = await repositories.appSettings.get<unknown>(DEFAULT_MODELS_KEY);
+
+  if (appSelection === null) {
+    return null;
+  }
+
+  const parsed = ipcContracts['models:getDefaultSelection'].output.parse(appSelection);
+
+  if (parsed.providerId === null || parsed.chatModelId === null) {
+    return null;
+  }
+
+  return getAvailableDefaultChatModel(repositories, parsed.providerId, parsed.chatModelId);
+}
+
+async function getAvailableChatModelOrThrow(
+  repositories: Repositories,
+  providerId: string,
+  chatModelId: string,
+): Promise<RuntimeChatModelSelection> {
+  const selection = await getAvailableDefaultChatModel(repositories, providerId, chatModelId);
+
+  if (selection === null) {
+    throw new RangeError('Выбранная модель чата недоступна.');
+  }
+
+  return selection;
+}
+
+async function getAvailableDefaultChatModel(
+  repositories: Repositories,
+  providerId: string,
+  chatModelId: string,
+): Promise<RuntimeChatModelSelection | null> {
+  const provider = await repositories.providers.getProvider(providerId);
+  const models = await repositories.providers.listModels(provider?.id ?? '');
+  const chatModel = models.find((model) => model.id === chatModelId);
+
+  if (!provider || !isDbTrue(provider.enabled) || !chatModel || chatModel.model_type !== 'chat') {
+    return null;
+  }
+
+  return { provider, chatModel };
+}
+
+function isDbTrue(value: unknown): boolean {
+  return value === true || value === 1;
 }
 
 async function recordJournalSafely(

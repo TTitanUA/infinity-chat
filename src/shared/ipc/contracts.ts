@@ -136,7 +136,9 @@ const openAiCompatibleBaseUrlSchema = z
   .url()
   .transform((value) => value.replace(/\/+$/, ''));
 
-export const saveOpenAiCompatibleProviderInputSchema = z
+export const OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL = '__keep_existing__';
+
+const openAiCompatibleProviderFieldsSchema = z
   .object({
     name: nonEmptyTextSchema,
     baseUrl: openAiCompatibleBaseUrlSchema.default('https://api.openai.com/v1'),
@@ -147,8 +149,18 @@ export const saveOpenAiCompatibleProviderInputSchema = z
     externalDataNoticeAccepted: z.boolean().default(false),
     capabilityOverrides: z.record(nonEmptyTextSchema, providerCapabilityOverrideSchema).default({}),
   })
-  .strict()
+  .strict();
+
+export const saveOpenAiCompatibleProviderInputSchema = openAiCompatibleProviderFieldsSchema
   .superRefine((input, ctx) => {
+    if (input.apiKey === OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'API key preservation sentinel cannot be used when creating a provider.',
+        path: ['apiKey'],
+      });
+    }
+
     if (input.providerLocation !== 'external') {
       return;
     }
@@ -169,6 +181,80 @@ export const saveOpenAiCompatibleProviderInputSchema = z
       });
     }
   });
+
+export const probeOpenAiCompatibleProviderInputSchema = openAiCompatibleProviderFieldsSchema
+  .extend({
+    providerId: entityIdSchema.optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    const preservesExistingKey = input.apiKey === OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL;
+
+    if (preservesExistingKey && !input.providerId) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Existing provider id is required to preserve an API key.',
+        path: ['providerId'],
+      });
+    }
+
+    if (input.providerLocation !== 'external') {
+      return;
+    }
+
+    if (input.apiKey.length === 0 && !preservesExistingKey) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'External providers require an API key.',
+        path: ['apiKey'],
+      });
+    }
+
+    if (!input.externalDataNoticeAccepted) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'External provider notice must be accepted.',
+        path: ['externalDataNoticeAccepted'],
+      });
+    }
+  });
+
+export const updateOpenAiCompatibleProviderInputSchema =
+  openAiCompatibleProviderFieldsSchema
+    .extend({
+      providerId: entityIdSchema,
+    })
+    .strict()
+    .superRefine((input, ctx) => {
+      if (input.providerLocation !== 'external') {
+        return;
+      }
+
+      const preservesExistingKey = input.apiKey === OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL;
+
+      if (input.apiKey.length === 0 && !preservesExistingKey) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'External providers require an API key.',
+          path: ['apiKey'],
+        });
+      }
+
+      if (!input.externalDataNoticeAccepted) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'External provider notice must be accepted.',
+          path: ['externalDataNoticeAccepted'],
+        });
+      }
+    });
+
+export const setProviderEnabledInputSchema = z
+  .object({
+    providerId: entityIdSchema,
+    enabled: z.boolean(),
+  })
+  .strict();
 
 export const probeOpenAiCompatibleProviderResultSchema = z
   .object({
@@ -499,6 +585,35 @@ export const syncProviderModelsInputSchema = z
     providerId: entityIdSchema,
   })
   .strict();
+
+export const defaultModelSelectionSchema = z
+  .object({
+    providerId: entityIdSchema.nullable(),
+    chatModelId: entityIdSchema.nullable(),
+    embeddingModelId: entityIdSchema.nullable(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.providerId !== null) {
+      return;
+    }
+
+    if (input.chatModelId !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Chat model must be empty when provider is empty.',
+        path: ['chatModelId'],
+      });
+    }
+
+    if (input.embeddingModelId !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Embedding model must be empty when provider is empty.',
+        path: ['embeddingModelId'],
+      });
+    }
+  });
 
 export const healthStatusDtoSchema = providerCapabilitySummarySchema
   .extend({
@@ -915,13 +1030,29 @@ export const ipcContracts = {
     input: saveOpenAiCompatibleProviderInputSchema,
     output: providerDtoSchema,
   },
+  'providers:updateOpenAiCompatible': {
+    input: updateOpenAiCompatibleProviderInputSchema,
+    output: providerDtoSchema,
+  },
+  'providers:setEnabled': {
+    input: setProviderEnabledInputSchema,
+    output: providerDtoSchema,
+  },
   'providers:probeOpenAiCompatible': {
-    input: saveOpenAiCompatibleProviderInputSchema,
+    input: probeOpenAiCompatibleProviderInputSchema,
     output: probeOpenAiCompatibleProviderResultSchema,
   },
   'providers:syncModels': {
     input: syncProviderModelsInputSchema,
     output: z.array(providerModelDtoSchema),
+  },
+  'models:getDefaultSelection': {
+    input: emptyPayloadSchema,
+    output: defaultModelSelectionSchema,
+  },
+  'models:setDefaultSelection': {
+    input: defaultModelSelectionSchema,
+    output: defaultModelSelectionSchema,
   },
   'health:get': {
     input: emptyPayloadSchema,

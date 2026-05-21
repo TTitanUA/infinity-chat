@@ -176,6 +176,8 @@ describe('MemoryReviewDrawer', () => {
       memoryReviewCss.match(/\.tabPanel\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
     const eventPanelRule =
       memoryReviewCss.match(/\.eventPanel\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const listRule = memoryReviewCss.match(/\.list\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const rowRule = memoryReviewCss.match(/\.row\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
 
     expect(tabPanelRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
     expect(tabPanelRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
@@ -185,6 +187,9 @@ describe('MemoryReviewDrawer', () => {
     expect(eventPanelRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
     expect(eventPanelRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
     expect(eventPanelRule).toMatch(/(?:^|\n)\s*grid-template-rows:\s*minmax\(0,\s*1fr\);/);
+    expect(listRule).not.toMatch(/(?:^|\n)\s*display:\s*grid;/);
+    expect(listRule).toMatch(/(?:^|\n)\s*overflow-y:\s*auto;/);
+    expect(rowRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
   });
 
   it('intercepts pointer events while nested memory dialogs are open', () => {
@@ -196,6 +201,27 @@ describe('MemoryReviewDrawer', () => {
     expect(modalLayerRule).toMatch(/(?:^|\n)\s*pointer-events:\s*auto;/);
     expect(modalLayerRule).toMatch(/(?:^|\n)\s*padding:\s*var\(--modal-top-offset\) 24px 24px;/);
     expect(modalSurfaceRule).toMatch(/(?:^|\n)\s*pointer-events:\s*auto;/);
+  });
+
+  it('centers memory status text vertically beside its icon', () => {
+    const memoryStatusRule =
+      memoryReviewCss.match(/\.memoryStatus\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const spinnerRule = memoryReviewCss.match(/\.spinner\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(memoryStatusRule).toMatch(/(?:^|\n)\s*display:\s*inline-flex;/);
+    expect(memoryStatusRule).toMatch(/(?:^|\n)\s*align-items:\s*center;/);
+    expect(spinnerRule).toMatch(/(?:^|\n)\s*animation:\s*spin/);
+  });
+
+  it('lays out memory type and priority controls in one row', () => {
+    const fieldPairRule =
+      memoryReviewCss.match(/\.fieldPair\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(fieldPairRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
+    expect(fieldPairRule).toMatch(
+      /(?:^|\n)\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/,
+    );
+    expect(fieldPairRule).toMatch(/(?:^|\n)\s*gap:\s*12px;/);
   });
 
   it('loads memory records and candidates without rendering internal backend fields', async () => {
@@ -402,6 +428,14 @@ describe('MemoryReviewDrawer', () => {
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeInTheDocument();
 
     fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Удалить запись памяти?' })).getByRole(
+        'button',
+        {
+          name: 'Удалить',
+        },
+      ),
+    );
 
     await waitFor(() => {
       expect(window.infinity.memory.delete).toHaveBeenCalledWith({ id: 'memory-1' });
@@ -442,6 +476,14 @@ describe('MemoryReviewDrawer', () => {
 
     fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Изменить' }));
     fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Удалить запись памяти?' })).getByRole(
+        'button',
+        {
+          name: 'Удалить',
+        },
+      ),
+    );
 
     await waitFor(() => {
       expect(window.infinity.memory.delete).toHaveBeenCalledWith({ id: 'memory-1' });
@@ -576,6 +618,15 @@ describe('MemoryReviewDrawer', () => {
 
     fireEvent.click(deleteButton);
 
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Удалить запись памяти?' })).getByRole(
+        'button',
+        {
+          name: 'Удалить',
+        },
+      ),
+    );
+
     await waitFor(() => {
       expect(window.infinity.memory.delete).toHaveBeenCalledTimes(1);
     });
@@ -666,6 +717,27 @@ describe('MemoryReviewDrawer', () => {
 
     fireEvent.click(rowControls.getByRole('button', { name: 'Удалить' }));
 
+    expect(window.infinity.memory.delete).not.toHaveBeenCalled();
+
+    const firstDeleteDialog = await screen.findByRole('dialog', {
+      name: 'Удалить запись памяти?',
+    });
+    expect(within(firstDeleteDialog).getByText('Пользователь предпочитает краткие ответы.')).toBeInTheDocument();
+
+    fireEvent.click(within(firstDeleteDialog).getByRole('button', { name: 'Отмена' }));
+    expect(screen.queryByRole('dialog', { name: 'Удалить запись памяти?' })).not.toBeInTheDocument();
+    expect(window.infinity.memory.delete).not.toHaveBeenCalled();
+
+    fireEvent.click(rowControls.getByRole('button', { name: 'Удалить' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Удалить запись памяти?' })).getByRole(
+        'button',
+        {
+          name: 'Удалить',
+        },
+      ),
+    );
+
     await waitFor(() => {
       expect(window.infinity.memory.delete).toHaveBeenCalledWith({ id: 'memory-1' });
     });
@@ -675,7 +747,11 @@ describe('MemoryReviewDrawer', () => {
     installInfinityMock({ jobs: [activeJob()] });
     renderDrawer();
 
-    expect(await screen.findByText('Ищем кандидаты памяти...')).toBeInTheDocument();
+    const statusText = await screen.findByText('Ищем кандидаты памяти...');
+
+    expect(statusText.closest('[class*="memoryStatus"]')).not.toBeNull();
+    expect(statusText.closest('[class*="statusChip"]')).toBeNull();
+    expect(document.querySelector('[class*="spinner"]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Найти кандидаты' }));
 
     await waitFor(() => {

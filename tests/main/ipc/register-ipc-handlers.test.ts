@@ -20,6 +20,18 @@ type SaveOpenAiCompatibleMock = ReturnType<
     ) => Promise<IpcResponse<'providers:saveOpenAiCompatible'>>
   >
 >;
+type UpdateOpenAiCompatibleMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'providers:updateOpenAiCompatible'>,
+    ) => Promise<IpcResponse<'providers:updateOpenAiCompatible'>>
+  >
+>;
+type SetProviderEnabledMock = ReturnType<
+  typeof vi.fn<
+    (input: IpcRequest<'providers:setEnabled'>) => Promise<IpcResponse<'providers:setEnabled'>>
+  >
+>;
 type ProbeOpenAiCompatibleMock = ReturnType<
   typeof vi.fn<
     (
@@ -38,6 +50,16 @@ type SendRuntimeMessageMock = ReturnType<
       input: IpcRequest<'chatRuntime:sendMessage'>,
       emit: (event: unknown) => void,
     ) => Promise<IpcResponse<'chatRuntime:sendMessage'>>
+  >
+>;
+type GetDefaultModelSelectionMock = ReturnType<
+  typeof vi.fn<() => Promise<IpcResponse<'models:getDefaultSelection'>>>
+>;
+type SetDefaultModelSelectionMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'models:setDefaultSelection'>,
+    ) => Promise<IpcResponse<'models:setDefaultSelection'>>
   >
 >;
 type MemoryMock = BackendServices['memory'] & {
@@ -92,10 +114,16 @@ type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' 
   projects: BackendServices['projects'] & {
     createChat: CreateChatMock;
   };
+  models: {
+    getDefaultSelection: GetDefaultModelSelectionMock;
+    setDefaultSelection: SetDefaultModelSelectionMock;
+  };
   providers: BackendServices['providers'] & {
     probeOpenAiCompatible: ProbeOpenAiCompatibleMock;
     saveOpenAiCompatible: SaveOpenAiCompatibleMock;
+    setEnabled: SetProviderEnabledMock;
     syncModels: SyncModelsMock;
+    updateOpenAiCompatible: UpdateOpenAiCompatibleMock;
   };
 };
 
@@ -143,10 +171,23 @@ describe('registerIpcHandlers', () => {
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'providers:updateOpenAiCompatible',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('providers:setEnabled', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'providers:probeOpenAiCompatible',
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('providers:syncModels', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'models:getDefaultSelection',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'models:setDefaultSelection',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'chatRuntime:sendMessage',
@@ -192,8 +233,12 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('setup:complete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('health:get');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:saveOpenAiCompatible');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:updateOpenAiCompatible');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:setEnabled');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:probeOpenAiCompatible');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:syncModels');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:getDefaultSelection');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:setDefaultSelection');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
@@ -327,6 +372,73 @@ describe('registerIpcHandlers', () => {
     expect(services.providers.saveOpenAiCompatible).not.toHaveBeenCalled();
   });
 
+  it('validates OpenAI-compatible provider updates before calling the service', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const handler = mock.handlers.get('providers:updateOpenAiCompatible');
+    const envelope = await handler?.(
+      {},
+      {
+        apiKey: '',
+        baseUrl: 'https://api.openai.com/v1',
+        externalDataNoticeAccepted: false,
+        name: 'OpenAI',
+        providerId: 'provider-1',
+        providerLocation: 'external',
+      },
+    );
+
+    expect(envelope).toEqual({
+      ok: false,
+      error: expect.objectContaining({ code: 'validation' }),
+    });
+    expect(services.providers.updateOpenAiCompatible).not.toHaveBeenCalled();
+  });
+
+  it('routes provider update and enabled toggles through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const updateEnvelope = await mock.handlers.get('providers:updateOpenAiCompatible')?.(
+      {},
+      {
+        apiKey: '__keep_existing__',
+        baseUrl: 'https://api.openai.com/v1',
+        enabled: true,
+        externalDataNoticeAccepted: true,
+        name: 'OpenAI',
+        providerId: 'provider-1',
+        providerLocation: 'external',
+      },
+    );
+    const enabledEnvelope = await mock.handlers.get('providers:setEnabled')?.(
+      {},
+      { enabled: false, providerId: 'provider-1' },
+    );
+
+    expect(updateEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({ id: 'provider-1', name: 'OpenAI' }),
+    });
+    expect(enabledEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({ enabled: false, id: 'provider-1' }),
+    });
+    expect(services.providers.updateOpenAiCompatible).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiKey: '__keep_existing__',
+        providerId: 'provider-1',
+      }),
+    );
+    expect(services.providers.setEnabled).toHaveBeenCalledWith({
+      enabled: false,
+      providerId: 'provider-1',
+    });
+  });
+
   it('probes OpenAI-compatible provider payloads before calling the service', async () => {
     const mock = createIpcMainMock();
     const services = createServicesMock();
@@ -376,6 +488,45 @@ describe('registerIpcHandlers', () => {
       expect.objectContaining({ content: 'Привет' }),
       expect.any(Function),
     );
+  });
+
+  it('routes app-level default model selection through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const initialEnvelope = await mock.handlers.get('models:getDefaultSelection')?.({}, undefined);
+    const savedEnvelope = await mock.handlers.get('models:setDefaultSelection')?.(
+      {},
+      {
+        providerId: 'provider-1',
+        chatModelId: 'chat-1',
+        embeddingModelId: null,
+      },
+    );
+
+    expect(initialEnvelope).toEqual({
+      ok: true,
+      data: {
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+      },
+    });
+    expect(savedEnvelope).toEqual({
+      ok: true,
+      data: {
+        providerId: 'provider-1',
+        chatModelId: 'chat-1',
+        embeddingModelId: null,
+      },
+    });
+    expect(services.models.getDefaultSelection).toHaveBeenCalled();
+    expect(services.models.setDefaultSelection).toHaveBeenCalledWith({
+      providerId: 'provider-1',
+      chatModelId: 'chat-1',
+      embeddingModelId: null,
+    });
   });
 
   it('returns service data in an ok envelope', async () => {
@@ -870,6 +1021,18 @@ function createServicesMock(): ServicesMock {
         },
       ]),
     },
+    models: {
+      getDefaultSelection: vi.fn().mockResolvedValue({
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+      }),
+      setDefaultSelection: vi.fn().mockResolvedValue({
+        providerId: 'provider-1',
+        chatModelId: 'chat-1',
+        embeddingModelId: null,
+      }),
+    },
     projects: {
       create: vi.fn(),
       createChat: vi.fn().mockResolvedValue({
@@ -920,7 +1083,31 @@ function createServicesMock(): ServicesMock {
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
       }),
+      setEnabled: vi.fn().mockResolvedValue({
+        id: 'provider-1',
+        name: 'OpenAI',
+        kind: 'openai-compatible',
+        baseUrl: 'https://api.openai.com/v1',
+        enabled: false,
+        settings: {
+          hasApiKey: true,
+        },
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
       syncModels: vi.fn().mockResolvedValue([]),
+      updateOpenAiCompatible: vi.fn().mockResolvedValue({
+        id: 'provider-1',
+        name: 'OpenAI',
+        kind: 'openai-compatible',
+        baseUrl: 'https://api.openai.com/v1',
+        enabled: true,
+        settings: {
+          hasApiKey: true,
+        },
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
     },
     setup: {
       complete: vi.fn(),

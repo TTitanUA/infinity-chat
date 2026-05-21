@@ -50,9 +50,9 @@ describe('useUiStore', () => {
     useUiStore.getState().openOverlay('commandPalette');
     useUiStore.getState().setCommandPaletteQuery('files');
 
-    useUiStore.getState().openOverlay('settings');
+    useUiStore.getState().openOverlay('health');
 
-    expect(useUiStore.getState().activeOverlay).toBe('settings');
+    expect(useUiStore.getState().activeOverlay).toBe('health');
     expect(useUiStore.getState().commandPaletteQuery).toBe('');
   });
 

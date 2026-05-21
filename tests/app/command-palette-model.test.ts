@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
+import { routePaths } from '@app/routing/routePaths';
 import {
   buildCommandPaletteCommands,
   filterCommandPaletteCommands,
@@ -36,7 +37,7 @@ describe('command palette model', () => {
     expect(commands.map((command) => command.id)).toEqual([
       'route:projects',
       'route:new-project',
-      'overlay:settings',
+      'route:settings',
       'overlay:health',
       'overlay:background-jobs',
       'overlay:memory',
@@ -44,6 +45,10 @@ describe('command palette model', () => {
       'overlay:search',
       'project:project-1',
     ]);
+    expect(commands.find((command) => command.id === 'route:settings')?.action).toEqual({
+      type: 'route',
+      to: routePaths.settings,
+    });
     expect(commands.at(-1)?.action).toEqual({ type: 'route', to: '/projects/project-1' });
   });
 

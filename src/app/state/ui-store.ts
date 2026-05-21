@@ -11,8 +11,7 @@ export type UiOverlay =
   | 'health'
   | 'journal'
   | 'memory'
-  | 'search'
-  | 'settings';
+  | 'search';
 
 export type UiStoreState = {
   readonly activeOverlay: UiOverlay | null;

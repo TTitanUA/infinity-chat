@@ -83,6 +83,112 @@ describe('backend services', () => {
     }
   });
 
+  it('persists app-level default model selection under a typed service', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Mock Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'mock-chat',
+        providerId: provider.id,
+      });
+      const embeddingModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'embedding',
+        name: 'mock-embedding',
+        providerId: provider.id,
+      });
+
+      await expect(fixture.backend.services.models.getDefaultSelection()).resolves.toEqual({
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+      });
+
+      await expect(
+        fixture.backend.services.models.setDefaultSelection({
+          providerId: provider.id,
+          chatModelId: chatModel.id,
+          embeddingModelId: embeddingModel.id,
+        }),
+      ).resolves.toEqual({
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        embeddingModelId: embeddingModel.id,
+      });
+      await expect(fixture.backend.services.models.getDefaultSelection()).resolves.toEqual({
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        embeddingModelId: embeddingModel.id,
+      });
+      await expect(fixture.backend.repositories.appSettings.get('defaultModels')).resolves.toEqual({
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        embeddingModelId: embeddingModel.id,
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('validates app-level default model selections before persisting them', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const enabledProvider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Enabled Provider',
+      });
+      const disabledProvider = await fixture.backend.repositories.providers.createProvider({
+        enabled: 0,
+        kind: 'mock',
+        name: 'Disabled Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'mock-chat',
+        providerId: enabledProvider.id,
+      });
+      const embeddingModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'embedding',
+        name: 'mock-embedding',
+        providerId: enabledProvider.id,
+      });
+
+      await expect(
+        fixture.backend.services.models.setDefaultSelection({
+          providerId: disabledProvider.id,
+          chatModelId: chatModel.id,
+          embeddingModelId: null,
+        }),
+      ).rejects.toThrow(new RangeError('Выбранный провайдер недоступен.'));
+      await expect(
+        fixture.backend.services.models.setDefaultSelection({
+          providerId: enabledProvider.id,
+          chatModelId: embeddingModel.id,
+          embeddingModelId: null,
+        }),
+      ).rejects.toThrow(new RangeError('Выбранная модель чата недоступна для этого провайдера.'));
+      await expect(
+        fixture.backend.services.models.setDefaultSelection({
+          providerId: enabledProvider.id,
+          chatModelId: chatModel.id,
+          embeddingModelId: chatModel.id,
+        }),
+      ).rejects.toThrow(new RangeError('Выбранная embedding-модель недоступна для этого провайдера.'));
+      await expect(fixture.backend.services.models.getDefaultSelection()).resolves.toEqual({
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('creates projects, sessions and messages through camelCase DTOs', async () => {
     const fixture = await createBackendFixture();
 

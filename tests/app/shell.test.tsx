@@ -239,12 +239,16 @@ describe('TitleBar', () => {
     expect(await screen.findByRole('dialog', { name: 'Команды' })).toBeInTheDocument();
   });
 
-  it('opens settings as an overlay from the title bar', async () => {
-    renderShell();
+  it('navigates to settings from the title bar without opening a dialog', async () => {
+    const router = renderShell();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Открыть настройки' }));
 
-    expect(await screen.findByRole('dialog', { name: 'Настройки' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/settings');
+    });
+    expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Настройки' })).not.toBeInTheDocument();
   });
 
   it('opens health details as an overlay from the health indicator', async () => {

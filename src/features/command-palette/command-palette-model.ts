@@ -46,12 +46,12 @@ export function buildCommandPaletteCommands({
       action: { type: 'route', to: routePaths.newProject },
     }),
     command({
-      id: 'overlay:settings',
+      id: 'route:settings',
       title: 'Открыть настройки',
-      description: 'Общие, провайдеры, модели, память, интерфейс и эксперт',
-      section: 'Окна',
+      description: 'Общие, провайдеры, модели и память',
+      section: 'Навигация',
       keywords: ['settings', 'preferences', 'настройки'],
-      action: { type: 'overlay', overlay: 'settings' },
+      action: { type: 'route', to: routePaths.settings },
     }),
     command({
       id: 'overlay:health',

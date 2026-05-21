@@ -1,40 +1,26 @@
 .screen {
   display: grid;
   min-height: 100%;
-  place-items: center;
-  padding: 32px;
-  background: color-mix(in srgb, var(--color-app-bg) 74%, transparent);
-}
-
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 35;
-  display: grid;
   place-items: start center;
-  padding: var(--modal-top-offset) 24px 24px;
-  background: color-mix(in srgb, var(--color-app-bg) 58%, transparent);
+  padding: 32px;
+  background: var(--color-app-bg);
 }
 
 .surface {
   display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
   gap: 18px;
-  width: min(980px, calc(100vw - 48px));
-  overflow: hidden;
+  width: min(980px, 100%);
+  min-height: 0;
+  overflow: visible;
 }
 
 .screen .surface {
-  max-height: min(760px, calc(100vh - 64px));
-}
-
-.backdrop .surface {
-  max-height: min(760px, calc(100vh - var(--modal-top-offset) - 24px));
+  max-height: none;
 }
 
 .header,
-.modeRow,
-.footer {
+.modeRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -50,7 +36,7 @@
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border-bottom: 1px solid var(--color-border);
   overflow-x: auto;
 }
@@ -97,6 +83,10 @@
 }
 
 .row:first-child {
+  border-top: 0;
+}
+
+.modeRow + .row {
   border-top: 0;
 }
 
@@ -148,8 +138,109 @@
   justify-content: center;
 }
 
-.footer {
+.providerToolbar {
+  display: flex;
   justify-content: flex-end;
+  padding-bottom: 12px;
+}
+
+.providerList {
+  display: grid;
+  gap: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.providerItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid var(--color-border);
+  padding: 14px 0;
+}
+
+.providerMain {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.providerMain strong {
+  font-size: 14px;
+}
+
+.providerMain span {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.providerActions,
+.providerFormActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.providerStatus {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+}
+
+.providerActions {
+  max-width: 460px;
+}
+
+.providerForm {
+  display: grid;
+  gap: 14px;
+  border-top: 1px solid var(--color-border);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field,
+.fieldFull,
+.checkboxLabel {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.fieldFull,
+.checkboxLabel {
+  grid-column: 1 / -1;
+}
+
+.fieldLabel {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.fieldError {
+  color: var(--color-danger);
+  font-size: 12px;
+  font-weight: 560;
+  line-height: 1.35;
+}
+
+.checkboxLabel {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.checkboxLabel .fieldError {
+  grid-column: 2;
 }
 
 @media (max-width: 760px) {
@@ -174,6 +265,17 @@
   .modeRow,
   .rowValue {
     align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  .providerItem,
+  .formGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .providerActions,
+  .providerFormActions,
+  .providerToolbar {
     justify-content: flex-start;
   }
 }

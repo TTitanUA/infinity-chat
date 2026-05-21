@@ -197,6 +197,7 @@ function mockInfinity(
     readonly listModels?: (
       input: IpcRequest<'providers:listModels'>,
     ) => Promise<IpcResponse<'providers:listModels'>>;
+    readonly defaultSelection?: IpcResponse<'models:getDefaultSelection'>;
     readonly providersList?: () => Promise<IpcResponse<'providers:list'>>;
   } = {},
 ): void {
@@ -300,6 +301,16 @@ function mockInfinity(
           updatedAt: '2026-05-18T07:20:00.000Z',
         }),
         listRecent: vi.fn().mockResolvedValue([]),
+      },
+      models: {
+        getDefaultSelection: vi.fn().mockResolvedValue(
+          options.defaultSelection ?? {
+            providerId: null,
+            chatModelId: null,
+            embeddingModelId: null,
+          },
+        ),
+        setDefaultSelection: vi.fn(),
       },
       ping: vi.fn().mockResolvedValue('pong'),
       projects: {
@@ -510,6 +521,55 @@ describe('NewProjectScreen', () => {
         providerId: 'provider-2',
       }),
     );
+  });
+
+  it('preselects provider and chat model from app defaults for chat projects', async () => {
+    const createChat = vi.fn().mockResolvedValue(createdProject());
+    const listModels = vi.fn(async (input: IpcRequest<'providers:listModels'>) =>
+      input.providerId === 'provider-2'
+        ? [secondChatModel, secondEmbeddingModel]
+        : [chatModel, embeddingModel],
+    );
+    mockInfinity({
+      createChat,
+      defaultSelection: {
+        providerId: 'provider-2',
+        chatModelId: 'chat-model-2',
+        embeddingModelId: null,
+      },
+      listModels,
+      providersList: vi.fn().mockResolvedValue([enabledProvider, secondProvider]),
+    });
+    renderNewProjectRoute();
+
+    await moveToProviderStep('Чат с default');
+
+    const providerGroup = await screen.findByRole('radiogroup', { name: 'Провайдер' });
+    await waitFor(() => {
+      expect(within(providerGroup).getByRole('radio', { name: 'Provider Two' })).toBeChecked();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    await waitFor(() => {
+      expect(listModels).toHaveBeenCalledWith({ providerId: 'provider-2' });
+    });
+    expect(await screen.findByRole('combobox', { name: 'Модель чата' })).toHaveValue(
+      'chat-model-2',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
+
+    await waitFor(() => {
+      expect(createChat).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerId: 'provider-2',
+          chatModelId: 'chat-model-2',
+        }),
+      );
+    });
   });
 
   it('keeps selected providers without a ready chat model on the model step', async () => {

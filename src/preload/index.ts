@@ -56,8 +56,14 @@ const bridge: ElectronBridge = {
     list: () => invokeDomain('providers:list'),
     listModels: (input) => invokeDomain('providers:listModels', input),
     saveOpenAiCompatible: (input) => invokeDomain('providers:saveOpenAiCompatible', input),
+    updateOpenAiCompatible: (input) => invokeDomain('providers:updateOpenAiCompatible', input),
+    setEnabled: (input) => invokeDomain('providers:setEnabled', input),
     probeOpenAiCompatible: (input) => invokeDomain('providers:probeOpenAiCompatible', input),
     syncModels: (input) => invokeDomain('providers:syncModels', input),
+  },
+  models: {
+    getDefaultSelection: () => invokeDomain('models:getDefaultSelection'),
+    setDefaultSelection: (input) => invokeDomain('models:setDefaultSelection', input),
   },
   health: {
     get: () => invokeDomain('health:get'),
