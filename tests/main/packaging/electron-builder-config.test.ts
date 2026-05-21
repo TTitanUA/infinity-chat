@@ -22,6 +22,7 @@ type ElectronBuilderConfig = {
         }
     )[];
     readonly requestedExecutionLevel: string;
+    readonly signAndEditExecutable: boolean;
   };
   readonly nsis: {
     readonly oneClick: boolean;
@@ -54,6 +55,7 @@ describe('electron-builder config', () => {
     const config = readConfig();
 
     expect(config.win.requestedExecutionLevel).toBe('asInvoker');
+    expect(config.win.signAndEditExecutable).toBe(false);
     expect(config.win.target).toEqual([
       { target: 'dir', arch: ['x64'] },
       { target: 'nsis', arch: ['x64'] },

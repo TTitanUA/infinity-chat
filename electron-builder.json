@@ -42,7 +42,8 @@
       }
     ],
     "artifactName": "${productName}-${version}-${arch}.${ext}",
-    "requestedExecutionLevel": "asInvoker"
+    "requestedExecutionLevel": "asInvoker",
+    "signAndEditExecutable": false
   },
   "nsis": {
     "oneClick": false,

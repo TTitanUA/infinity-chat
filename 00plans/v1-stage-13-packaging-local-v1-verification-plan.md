@@ -119,6 +119,7 @@ type ElectronBuilderConfig = {
         }
     )[];
     readonly requestedExecutionLevel: string;
+    readonly signAndEditExecutable: boolean;
   };
   readonly nsis: {
     readonly oneClick: boolean;
@@ -151,6 +152,7 @@ describe('electron-builder config', () => {
     const config = readConfig();
 
     expect(config.win.requestedExecutionLevel).toBe('asInvoker');
+    expect(config.win.signAndEditExecutable).toBe(false);
     expect(config.win.target).toEqual([
       { target: 'dir', arch: ['x64'] },
       { target: 'nsis', arch: ['x64'] },
@@ -310,7 +312,8 @@ Create `electron-builder.json`:
       }
     ],
     "artifactName": "${productName}-${version}-${arch}.${ext}",
-    "requestedExecutionLevel": "asInvoker"
+    "requestedExecutionLevel": "asInvoker",
+    "signAndEditExecutable": false
   },
   "nsis": {
     "oneClick": false,
@@ -1372,6 +1375,9 @@ Do not create an empty commit if no fixes were needed.
 
 - Risk: NSIS installer behavior deletes local user data.
   Mitigation: config sets `deleteAppDataOnUninstall: false`; release checklist verifies uninstall does not delete data.
+
+- Risk: unsigned local Windows packaging tries to download and extract `winCodeSign` for executable editing, which can fail in restricted Windows sessions that cannot create symlinks.
+  Mitigation: v1 local artifacts are unsigned and config sets `win.signAndEditExecutable: false` so electron-builder skips the rcedit/winCodeSign executable editing path.
 
 ## Self-Review Notes
 
