@@ -26,6 +26,10 @@ const settingsCss = readFileSync(
   resolve(process.cwd(), 'src/features/settings/SettingsScreen.module.css'),
   'utf8',
 );
+const chatScreenCss = readFileSync(
+  resolve(process.cwd(), 'src/features/chat/ChatScreen.module.css'),
+  'utf8',
+);
 const tokensCss = readFileSync(resolve(process.cwd(), 'src/shared/theme/tokens.css'), 'utf8');
 
 const modalBackdrops = [
@@ -90,6 +94,18 @@ describe('overlay CSS', () => {
     );
     expect(fileUploadCss).not.toMatch(
       /\.surface\s*{[^}]*max-height:\s*min\(700px,\s*calc\(100vh - var\(--modal-top-offset\) - 24px\)\);/s,
+    );
+  });
+
+  it('aligns the chat search overlay to the shared modal top offset', () => {
+    expect(chatScreenCss).toMatch(
+      /\.searchOverlayBackdrop\s*{[^}]*place-items:\s*start center;/s,
+    );
+    expect(chatScreenCss).toMatch(
+      /\.searchOverlayBackdrop\s*{[^}]*padding:\s*var\(--modal-top-offset\)\s+24px\s+24px;/s,
+    );
+    expect(chatScreenCss).toMatch(
+      /\.searchOverlaySurface\s*{[^}]*max-height:\s*min\(680px,\s*calc\(100vh - var\(--modal-top-offset\) - 24px\)\);/s,
     );
   });
 });

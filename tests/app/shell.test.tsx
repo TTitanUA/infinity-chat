@@ -297,6 +297,18 @@ describe('TitleBar', () => {
     });
   });
 
+  it('closes memory overlay without rendering the drawer outside a session route', async () => {
+    useUiStore.getState().openOverlay('memory');
+
+    renderRoute('/projects');
+
+    expect(screen.queryByRole('complementary', { name: 'Память проекта' })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(useUiStore.getState().activeOverlay).toBeNull();
+    });
+    expect(window.infinity.memory.listProjectMemory).not.toHaveBeenCalled();
+  });
+
   it('narrows the shell canvas when the memory drawer is open', () => {
     const overlayHostRule =
       appShellCss.match(/\.overlayHost\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
