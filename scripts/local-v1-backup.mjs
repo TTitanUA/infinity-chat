@@ -2,7 +2,7 @@
 
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -54,6 +54,7 @@ export function parseBackupArgs(argv) {
 
 export function buildBackupPlan(options) {
   const backupRoot = resolve(options.backupRoot);
+  const platform = options.platform ?? process.platform;
   const postgresDumpPath = join(backupRoot, 'postgres.dump');
   const userDataZipPath = join(backupRoot, 'user-data.zip');
   const userDataTarPath = join(backupRoot, 'user-data.tar.gz');
@@ -99,7 +100,7 @@ export function buildBackupPlan(options) {
     },
     postgresDumpPath,
     userDataArchive:
-      process.platform === 'win32'
+      platform === 'win32'
         ? {
             command: 'powershell',
             args: [
@@ -122,33 +123,94 @@ export function buildBackupPlan(options) {
   };
 }
 
-async function run(command, args, options = {}) {
+export async function runBackupCommand(command, args, options = {}) {
   await new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, {
-      cwd: process.cwd(),
-      stdio: options.stdoutFile ? ['ignore', 'pipe', 'inherit'] : 'inherit',
-    });
-
+    const spawnImpl = options.spawnImpl ?? spawn;
+    const createWriteStreamImpl = options.createWriteStreamImpl ?? createWriteStream;
+    let child;
+    let childClosed = false;
+    let childExitCode;
     let outputStream;
+    let settled = false;
+    let streamFinished = !options.stdoutFile;
 
-    child.on('error', rejectRun);
+    function rejectOnce(error, { killChild = false } = {}) {
+      if (settled) {
+        return;
+      }
 
-    if (options.stdoutFile) {
-      outputStream = createWriteStream(options.stdoutFile);
-      outputStream.on('error', rejectRun);
-      child.stdout.pipe(outputStream);
+      settled = true;
+
+      if (killChild && child && !child.killed && typeof child.kill === 'function') {
+        child.kill();
+      }
+
+      rejectRun(error);
     }
 
-    child.on('close', (exitCode) => {
-      if (exitCode === 0) {
+    function maybeResolve() {
+      if (settled || !childClosed || !streamFinished) {
+        return;
+      }
+
+      settled = true;
+
+      if (childExitCode === 0) {
         resolveRun();
         return;
       }
 
       rejectRun(
-        new Error(`${command} ${args.join(' ')} failed with exit code ${exitCode ?? 'unknown'}`),
+        new Error(
+          `${command} ${args.join(' ')} failed with exit code ${childExitCode ?? 'unknown'}`,
+        ),
       );
+    }
+
+    try {
+      child = spawnImpl(command, args, {
+        cwd: process.cwd(),
+        stdio: options.stdoutFile ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+      });
+    } catch (error) {
+      rejectOnce(error);
+      return;
+    }
+
+    child.once('error', rejectOnce);
+
+    child.once('close', (exitCode) => {
+      if (exitCode !== 0) {
+        rejectOnce(
+          new Error(`${command} ${args.join(' ')} failed with exit code ${exitCode ?? 'unknown'}`),
+        );
+        return;
+      }
+
+      childClosed = true;
+      childExitCode = exitCode;
+      maybeResolve();
     });
+
+    if (options.stdoutFile) {
+      outputStream = createWriteStreamImpl(options.stdoutFile);
+      outputStream.once('error', (error) => {
+        rejectOnce(error, { killChild: true });
+      });
+      outputStream.once('finish', () => {
+        streamFinished = true;
+        maybeResolve();
+      });
+
+      if (!child.stdout) {
+        rejectOnce(new Error(`${command} did not provide stdout for file output`), {
+          killChild: true,
+        });
+        return;
+      }
+
+      child.stdout.pipe(outputStream);
+    }
   });
 }
 
@@ -157,13 +219,19 @@ async function main() {
   const plan = buildBackupPlan(options);
 
   await access(options.userDataPath);
+  const userDataStats = await stat(options.userDataPath);
+
+  if (!userDataStats.isDirectory()) {
+    throw new Error(`--user-data must point to a directory: ${options.userDataPath}`);
+  }
+
   await mkdir(plan.backupRoot, { recursive: true });
 
-  await run(plan.postgresDump.command, plan.postgresDump.args, {
+  await runBackupCommand(plan.postgresDump.command, plan.postgresDump.args, {
     stdoutFile: plan.postgresDumpPath,
   });
-  await run(plan.fileVaultArchive.command, plan.fileVaultArchive.args);
-  await run(plan.userDataArchive.command, plan.userDataArchive.args);
+  await runBackupCommand(plan.fileVaultArchive.command, plan.fileVaultArchive.args);
+  await runBackupCommand(plan.userDataArchive.command, plan.userDataArchive.args);
 
   await writeFile(
     plan.manifestPath,

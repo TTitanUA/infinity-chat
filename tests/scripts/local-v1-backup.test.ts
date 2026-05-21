@@ -1,7 +1,36 @@
 // @vitest-environment node
 
-import { describe, expect, it } from 'vitest';
-import { buildBackupPlan, parseBackupArgs } from '../../scripts/local-v1-backup.mjs';
+import { EventEmitter } from 'node:events';
+import { join, resolve } from 'node:path';
+import { PassThrough, Writable } from 'node:stream';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  buildBackupPlan,
+  parseBackupArgs,
+  runBackupCommand,
+} from '../../scripts/local-v1-backup.mjs';
+
+function nextTick() {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+function createFakeChild() {
+  const child = new EventEmitter() as EventEmitter & {
+    kill: ReturnType<typeof vi.fn>;
+    killed: boolean;
+    stdout: PassThrough;
+  };
+  child.killed = false;
+  child.kill = vi.fn(() => {
+    child.killed = true;
+    return true;
+  });
+  child.stdout = new PassThrough();
+
+  return child;
+}
 
 describe('local v1 backup script', () => {
   it('parses explicit backup arguments', () => {
@@ -32,19 +61,21 @@ describe('local v1 backup script', () => {
     expect(() => parseBackupArgs([])).toThrow('Missing required --user-data');
   });
 
-  it('builds commands for the Postgres dump, file-vault archive and user data archive', () => {
+  it('builds Windows commands for the Postgres dump, file-vault archive and user data archive', () => {
+    const backupRoot = join('tmp', 'infinity-backups', '2026-05-21T120000Z');
+    const resolvedBackupRoot = resolve(backupRoot);
+
     const plan = buildBackupPlan({
-      backupRoot: 'F:\\tmp\\infinity-backups\\2026-05-21T120000Z',
+      backupRoot,
       database: 'infinity_chat',
       fileVaultVolume: 'infinity-chat-dev_infinity_file_vault_dev',
+      platform: 'win32',
       postgresService: 'postgres',
       postgresUser: 'infinity',
-      userDataPath: 'F:\\Users\\dev\\AppData\\Roaming\\Infinity Chat',
+      userDataPath: join('Users', 'dev', 'AppData', 'Roaming', 'Infinity Chat'),
     });
 
-    expect(plan.postgresDumpPath).toBe(
-      'F:\\tmp\\infinity-backups\\2026-05-21T120000Z\\postgres.dump',
-    );
+    expect(plan.postgresDumpPath).toBe(join(resolvedBackupRoot, 'postgres.dump'));
     expect(plan.fileVaultArchive).toEqual({
       command: 'docker',
       args: [
@@ -53,7 +84,7 @@ describe('local v1 backup script', () => {
         '--mount',
         'type=volume,source=infinity-chat-dev_infinity_file_vault_dev,target=/data,readonly',
         '--mount',
-        'type=bind,source=F:\\tmp\\infinity-backups\\2026-05-21T120000Z,target=/backup',
+        `type=bind,source=${resolvedBackupRoot},target=/backup`,
         'alpine:3.20',
         'tar',
         '-czf',
@@ -65,6 +96,90 @@ describe('local v1 backup script', () => {
     });
     expect(plan.userDataArchive.command).toBe('powershell');
     expect(plan.userDataArchive.args).toContain('Compress-Archive');
-    expect(plan.manifestPath).toBe('F:\\tmp\\infinity-backups\\2026-05-21T120000Z\\manifest.json');
+    expect(plan.manifestPath).toBe(join(resolvedBackupRoot, 'manifest.json'));
+  });
+
+  it('builds non-Windows user data archive commands', () => {
+    const backupRoot = join('tmp', 'infinity-backups', '2026-05-21T120000Z');
+    const resolvedBackupRoot = resolve(backupRoot);
+    const userDataPath = join('home', 'dev', '.config', 'Infinity Chat');
+
+    const plan = buildBackupPlan({
+      backupRoot,
+      database: 'infinity_chat',
+      fileVaultVolume: 'infinity-chat-dev_infinity_file_vault_dev',
+      platform: 'linux',
+      postgresService: 'postgres',
+      postgresUser: 'infinity',
+      userDataPath,
+    });
+
+    expect(plan.userDataArchive).toEqual({
+      command: 'tar',
+      args: ['-czf', join(resolvedBackupRoot, 'user-data.tar.gz'), '-C', userDataPath, '.'],
+      outputFile: 'user-data.tar.gz',
+    });
+  });
+
+  it('waits for child close and stdout file stream finish before resolving', async () => {
+    const child = createFakeChild();
+    const output = new Writable({
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
+    });
+    let resolved = false;
+
+    const result = runBackupCommand('pg_dump', ['--format=custom'], {
+      createWriteStreamImpl: () => output,
+      spawnImpl: () => child,
+      stdoutFile: 'postgres.dump',
+    }).then(() => {
+      resolved = true;
+    });
+
+    child.emit('close', 0);
+    await nextTick();
+    expect(resolved).toBe(false);
+
+    child.stdout.end('dump');
+    await result;
+    expect(resolved).toBe(true);
+  });
+
+  it('rejects and kills the child when the stdout file stream errors', async () => {
+    const child = createFakeChild();
+    const output = new Writable({
+      write(_chunk, _encoding, callback) {
+        callback();
+      },
+    });
+    const streamError = new Error('disk full');
+
+    const result = runBackupCommand('pg_dump', ['--format=custom'], {
+      createWriteStreamImpl: () => output,
+      spawnImpl: () => child,
+      stdoutFile: 'postgres.dump',
+    });
+
+    output.emit('error', streamError);
+
+    await expect(result).rejects.toThrow('disk full');
+    expect(child.kill).toHaveBeenCalledTimes(1);
+
+    child.emit('close', 0);
+    await nextTick();
+  });
+
+  it('rejects when the child exits with a nonzero code', async () => {
+    const child = createFakeChild();
+
+    const result = runBackupCommand('docker', ['compose', 'exec'], {
+      spawnImpl: () => child,
+    });
+
+    child.emit('close', 2);
+
+    await expect(result).rejects.toThrow('docker compose exec failed with exit code 2');
   });
 });
