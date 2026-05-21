@@ -4,13 +4,13 @@
   z-index: 40;
   display: grid;
   place-items: start center;
-  padding: 96px 24px 24px;
+  padding: var(--modal-top-offset) 24px 24px;
   background: color-mix(in srgb, var(--color-app-bg) 54%, transparent);
 }
 
 .surface {
   width: min(720px, calc(100vw - 48px));
-  max-height: min(680px, calc(100vh - 128px));
+  max-height: min(680px, calc(100vh - var(--modal-top-offset) - 24px));
   display: grid;
   grid-template-rows: auto auto auto 1fr;
   gap: 16px;

@@ -10,12 +10,12 @@ import type { AppInfo, WindowState } from '@shared/lib/electron-api';
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const developmentRendererPath = '/src/app/index.html';
 const defaultWindowSize = {
-  height: 820,
-  width: 1280,
+  height: 1080,
+  width: 1920,
 } as const;
 const minimumWindowSize = {
-  height: 620,
-  width: 900,
+  height: 1080,
+  width: 1920,
 } as const;
 const productionRendererPath = join(currentDir, '../renderer/src/app/index.html');
 let mainBackend: MainBackend | undefined;

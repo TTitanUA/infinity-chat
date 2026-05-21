@@ -5,7 +5,6 @@ import { Brain, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import { FileUploadOverlay } from '@features/files';
-import { MemoryReviewOverlay } from '@features/memory';
 import type { ChatStreamEvent, UserFacingError } from '@shared/ipc';
 import { IconButton } from '@shared/ui';
 import {
@@ -256,9 +255,6 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
       ) : null}
       {activeOverlay === 'files' ? (
         <FileUploadOverlay onClose={closeOverlay} projectId={projectId} sessionId={sessionId} />
-      ) : null}
-      {activeOverlay === 'memory' ? (
-        <MemoryReviewOverlay onClose={closeOverlay} projectId={projectId} sessionId={sessionId} />
       ) : null}
     </section>
   );

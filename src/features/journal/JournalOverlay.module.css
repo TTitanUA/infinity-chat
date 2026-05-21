@@ -4,7 +4,7 @@
   z-index: 22;
   display: grid;
   place-items: start center;
-  padding: 70px 24px 24px;
+  padding: var(--modal-top-offset) 24px 24px;
   background: color-mix(in srgb, var(--color-app-bg) 68%, transparent);
 }
 
@@ -12,7 +12,8 @@
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   width: min(1040px, calc(100vw - 48px));
-  height: min(820px, calc(100vh - 112px));
+  height: min(820px, calc(100vh - var(--modal-top-offset) - 24px));
+  max-height: min(820px, calc(100vh - var(--modal-top-offset) - 24px));
   min-height: 0;
   gap: 16px;
   overflow: hidden;
@@ -267,7 +268,7 @@
 
 @media (max-width: 900px) {
   .backdrop {
-    padding: 58px 14px 14px;
+    padding: var(--modal-top-offset) 24px 24px;
   }
 
   .toolbar,

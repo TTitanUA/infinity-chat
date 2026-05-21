@@ -21,7 +21,6 @@
 .centerCluster,
 .rightCluster,
 .brand,
-.projectAffordance,
 .healthButton,
 .journalButton,
 .jobsButton,
@@ -53,7 +52,6 @@
 }
 
 .brand,
-.projectAffordance,
 .healthButton,
 .settingsButton {
   border-radius: var(--radius-sm);
@@ -68,16 +66,6 @@
   font-weight: 650;
 }
 
-.projectAffordance {
-  gap: 8px;
-  min-height: 32px;
-  border: 1px solid var(--color-border);
-  padding: 0 10px;
-  color: var(--color-text-muted);
-  font-size: 13px;
-}
-
-.projectAffordance:hover,
 .healthButton:hover,
 .journalButton:hover,
 .jobsButton:hover,

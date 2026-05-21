@@ -448,16 +448,14 @@ describe('ChatScreen', () => {
     expect(screen.getByText('Подсказки появятся после настройки сценариев.')).toBeInTheDocument();
   });
 
-  it('opens the memory review overlay from the compact toolbar button', async () => {
+  it('opens global memory overlay state from the compact toolbar button without local rendering', async () => {
     renderChat();
 
     fireEvent.click(screen.getByRole('button', { name: 'Открыть память' }));
 
-    expect(await screen.findByRole('dialog', { name: 'Память проекта' })).toBeInTheDocument();
-    expect(window.infinity.memory.listProjectMemory).toHaveBeenCalledWith({
-      projectId: 'project-1',
-      sessionId: 'session-1',
-    });
+    expect(useUiStore.getState().activeOverlay).toBe('memory');
+    expect(screen.queryByRole('complementary', { name: 'Память проекта' })).not.toBeInTheDocument();
+    expect(window.infinity.memory.listProjectMemory).not.toHaveBeenCalled();
   });
 
   it('keeps composer input full-width above the action row', () => {
@@ -487,13 +485,97 @@ describe('ChatScreen', () => {
     expect(messageListRule).toMatch(/(?:^|\n)\s*width:\s*100%;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
     expect(messageListRule).toMatch(/(?:^|\n)\s*overflow-y:\s*auto;/);
-    expect(messageListRule).toMatch(/(?:^|\n)\s*padding:\s*78px 24px 30px;/);
-    expect(messageStackRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
-    expect(messageStackRule).toMatch(
-      /(?:^|\n)\s*width:\s*min\(var\(--chat-column-width\),\s*100%\);/,
+    expect(messageListRule).toMatch(
+      /(?:^|\n)\s*padding:\s*78px 0 calc\(var\(--composer-underlap\) \+ 30px\);/,
     );
+    expect(messageStackRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
+    expect(messageStackRule).toMatch(/(?:^|\n)\s*width:\s*var\(--chat-surface-width\);/);
     expect(messageStackRule).toMatch(/(?:^|\n)\s*margin-top:\s*auto;/);
     expect(composerFormRule).toMatch(/(?:^|\n)\s*align-self:\s*end;/);
+  });
+
+  it('uses the same half-width chat surface rule for history and composer', () => {
+    const chatSurfaceWidthRule =
+      chatScreenCss.match(/--chat-surface-width:\s*(?<value>[^;]+);/)?.groups?.value.trim() ?? '';
+    const messageListRule =
+      chatScreenCss.match(/\.messageList\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const messageStackRule =
+      chatScreenCss.match(/\.messageStack\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const virtualMessageStackRule =
+      chatScreenCss.match(/\.virtualMessageStack\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const inlineMessageStatusRule =
+      chatScreenCss.match(/\.inlineMessageStatus\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const emptyStateRule =
+      chatScreenCss.match(/\.emptyState,\s*\.quietState\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const composerFormRule =
+      chatScreenCss.match(/\.composerForm\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(chatSurfaceWidthRule).toContain('50%');
+    expect(messageListRule).toMatch(
+      /(?:^|\n)\s*padding:\s*78px 0 calc\(var\(--composer-underlap\) \+ 30px\);/,
+    );
+    expect(messageListRule).not.toMatch(/padding(?:-left|-right)?:\s*24px;/);
+    for (const rule of [
+      messageStackRule,
+      virtualMessageStackRule,
+      inlineMessageStatusRule,
+      emptyStateRule,
+      composerFormRule,
+    ]) {
+      expect(rule).toMatch(/(?:^|\n)\s*width:\s*var\(--chat-surface-width\);/);
+    }
+  });
+
+  it('lets the message history tuck under the composer by a composer underlap token', () => {
+    const messageListRule =
+      chatScreenCss.match(/\.messageList\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const composerFormRule =
+      chatScreenCss.match(/\.composerForm\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(chatScreenCss).toMatch(/--composer-underlap:\s*[^;]+;/);
+    expect(messageListRule).toMatch(/padding:[^;]*var\(--composer-underlap\)/);
+    expect(composerFormRule).toMatch(/(?:^|\n)\s*z-index:\s*[1-9]\d*;/);
+    expect(composerFormRule).toMatch(/(?:^|\n)\s*margin-top:\s*calc\(var\(--composer-underlap\)\s*\*\s*-1\);/);
+  });
+
+  it('right-aligns user messages and uses a distinct non-blue user dot color', async () => {
+    installInfinityMock({
+      messages: [
+        message({ id: 'message-1', role: 'user', content: 'Справа', orderIndex: 1 }),
+        message({
+          id: 'message-2',
+          role: 'assistant',
+          content: 'Слева',
+          orderIndex: 2,
+        }),
+      ],
+    });
+    const messageUserRule =
+      chatScreenCss.match(/\.messageUser\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const userHeaderRule =
+      chatScreenCss.match(/\.messageUser\s+\.messageHeader\s*{(?<body>[^}]*)}/s)?.groups?.body ??
+      '';
+    const userContentRule =
+      chatScreenCss.match(/\.messageUser\s+\.messageContent\s*{(?<body>[^}]*)}/s)?.groups?.body ??
+      '';
+    const messageAssistantRule =
+      chatScreenCss.match(/\.messageAssistant\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const userDotRule = chatScreenCss.match(/\.userDot\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const assistantDotRule =
+      chatScreenCss.match(/\.assistantDot\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    renderChat();
+
+    const rows = await screen.findAllByRole('article');
+    expect(rows[0]?.className).toContain('messageUser');
+    expect(rows[1]?.className).toContain('messageAssistant');
+    expect(messageUserRule).toMatch(/(?:^|\n)\s*justify-items:\s*end;/);
+    expect(userHeaderRule).toMatch(/(?:^|\n)\s*justify-self:\s*end;/);
+    expect(userHeaderRule).toMatch(/(?:^|\n)\s*text-align:\s*right;/);
+    expect(userContentRule).toMatch(/(?:^|\n)\s*text-align:\s*right;/);
+    expect(messageAssistantRule).toMatch(/(?:^|\n)\s*justify-items:\s*start;/);
+    expect(userDotRule).toMatch(/background:\s*var\(--color-warning\);/);
+    expect(userDotRule).not.toEqual(assistantDotRule);
   });
 
   it('renders a virtualized history viewport', async () => {
@@ -622,7 +704,7 @@ describe('ChatScreen', () => {
     expect(scrollbarThumbRule).toMatch(/(?:^|\n)\s*background-clip:\s*content-box;/);
   });
 
-  it('renders focusable message rows with copy and assistant feedback actions', async () => {
+  it('renders focusable message rows with copy action and no feedback actions', async () => {
     installInfinityMock({
       messages: [
         message({ id: 'message-1', role: 'user', content: 'Скопируй меня', orderIndex: 1 }),
@@ -648,11 +730,14 @@ describe('ChatScreen', () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Скопируй меня');
 
     expect(
-      within(rows[1] as HTMLElement).getByRole('button', { name: 'Ответ помог' }),
+      within(rows[1] as HTMLElement).getByRole('button', { name: 'Скопировать сообщение' }),
     ).toBeInTheDocument();
     expect(
-      within(rows[1] as HTMLElement).getByRole('button', { name: 'Ответ не помог' }),
-    ).toBeInTheDocument();
+      within(rows[1] as HTMLElement).queryByRole('button', { name: 'Ответ помог' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(rows[1] as HTMLElement).queryByRole('button', { name: 'Ответ не помог' }),
+    ).not.toBeInTheDocument();
   });
 });
 

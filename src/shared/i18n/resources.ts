@@ -6,7 +6,6 @@ export const resources = {
         projectFallback: 'Проект не выбран',
       },
       titleBar: {
-        projectLabel: 'Проект',
         commandPalette: 'Ctrl+K',
         openCommandPalette: 'Открыть команды',
         openSettings: 'Открыть настройки',

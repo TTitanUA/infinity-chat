@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -8,6 +10,8 @@ import type { ElectronBridge } from '@shared/lib/electron-api';
 import { createInfinityQueryClient } from '@app/query';
 import { createAppRouter } from '@app/routing/router';
 import { useUiStore } from '@app/state';
+
+const appShellCss = readFileSync(resolve(process.cwd(), 'src/app/shell/AppShell.module.css'), 'utf8');
 
 beforeAll(() => {
   Object.defineProperty(window, 'scrollTo', {
@@ -202,6 +206,7 @@ describe('TitleBar', () => {
     renderShell();
 
     expect(await screen.findByText('Infinity Chat')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Проект' })).not.toBeInTheDocument();
     expect(screen.getByText('Ctrl+K')).toBeInTheDocument();
     expect(screen.getByLabelText('Открыть настройки')).toBeInTheDocument();
     expect(await screen.findByLabelText('Требуется настройка провайдера')).toBeInTheDocument();
@@ -272,6 +277,39 @@ describe('TitleBar', () => {
     expect(window.infinity.files.listProjectFiles).toHaveBeenCalledWith({
       projectId: 'project-1',
     });
+  });
+
+  it('opens global memory drawer from command palette on a session route using route scope', async () => {
+    renderRoute('/projects/project-42/sessions/session-99');
+
+    expect(await screen.findByText('Ctrl+K')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Команда' }), {
+      target: { value: 'Открыть память' },
+    });
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Команда' }), { key: 'Enter' });
+
+    expect(await screen.findByRole('complementary', { name: 'Память проекта' })).toBeInTheDocument();
+    expect(screen.getByTestId('app-shell')).toHaveAttribute('data-memory-drawer-open', 'true');
+    expect(window.infinity.memory.listProjectMemory).toHaveBeenCalledWith({
+      projectId: 'project-42',
+      sessionId: 'session-99',
+    });
+  });
+
+  it('narrows the shell canvas when the memory drawer is open', () => {
+    const overlayHostRule =
+      appShellCss.match(/\.overlayHost\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(appShellCss).toMatch(/--memory-drawer-width:\s*clamp\(420px,\s*28vw,\s*560px\);/);
+    expect(overlayHostRule).toMatch(/(?:^|\n)\s*position:\s*fixed;/);
+    expect(overlayHostRule).toMatch(/(?:^|\n)\s*inset:\s*0;/);
+    expect(appShellCss).toMatch(
+      /\.shell\[data-memory-drawer-open='true'\]\s+\.body\s*{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--memory-drawer-width\);/s,
+    );
+    expect(appShellCss).toMatch(
+      /\.shell\[data-memory-drawer-open='true'\]\s+\.overlayHost\s*{[^}]*position:\s*relative;/s,
+    );
   });
 
   it('shows fresh health after completing first launch with an OpenAI-compatible provider', async () => {

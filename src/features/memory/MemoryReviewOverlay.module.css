@@ -1,36 +1,44 @@
-.backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
+.drawer {
   display: grid;
-  place-items: start center;
-  padding: 76px 24px 24px;
-  background: color-mix(in srgb, var(--color-app-bg) 68%, transparent);
-}
-
-.surface {
-  display: grid;
-  grid-template-rows: auto auto auto auto minmax(0, 1fr);
-  width: min(860px, 100%);
-  max-height: calc(100vh - 120px);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  height: 100%;
+  min-width: 0;
   gap: 14px;
-  overflow: hidden;
-  padding: 22px;
+  border-left: 1px solid var(--color-border);
+  padding: 18px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-window);
 }
 
-.header {
+.header,
+.toolbar,
+.statusRow,
+.modalHeader,
+.modalActions {
   display: flex;
   align-items: start;
   justify-content: space-between;
-  gap: 18px;
+  gap: 12px;
 }
 
-.titleBlock {
+.titleBlock,
+.identity,
+.rowButton,
+.detailBody,
+.form {
   display: grid;
-  gap: 4px;
+  min-width: 0;
 }
 
-.titleBlock h2 {
+.titleBlock,
+.identity,
+.rowButton,
+.detailBody {
+  gap: 6px;
+}
+
+.titleBlock h2,
+.modalHeader h3 {
   margin: 0;
   color: var(--color-text);
   font-size: 20px;
@@ -38,11 +46,16 @@
   letter-spacing: 0;
 }
 
+.modalHeader h3 {
+  font-size: 18px;
+}
+
 .titleBlock p,
 .meta,
 .detail,
 .emptyState,
-.quietState {
+.quietState,
+.scopeDescription {
   margin: 0;
   color: var(--color-text-muted);
   font-size: 13px;
@@ -50,10 +63,7 @@
 }
 
 .toolbar {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: center;
 }
 
 .toolbarActions,
@@ -70,75 +80,40 @@
   min-width: max-content;
 }
 
-.toolbarActions button {
-  min-width: 190px;
-}
-
-.form {
-  display: grid;
-  grid-template-columns:
-    minmax(260px, 2fr)
-    minmax(150px, 1fr)
-    minmax(112px, 0.75fr)
-    minmax(120px, 0.75fr);
-  gap: 10px 12px;
-  align-items: end;
-  border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
-  padding: 12px 0 14px;
-}
-
-.field,
-.checkField {
-  display: grid;
-  min-width: 0;
-  gap: 5px;
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-
-.checkField {
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  align-self: start;
-  grid-column: 1 / span 2;
-  min-height: 38px;
-  padding-top: 7px;
-}
-
-.form > button {
-  grid-column: 3 / span 2;
-  justify-self: start;
-  min-width: 160px;
-}
-
-.field textarea,
-.field select,
-.field input {
-  width: 100%;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 9px 10px;
-  background: var(--color-surface-muted);
-  color: var(--color-text);
-  font: inherit;
-}
-
-.field textarea {
-  min-height: 40px;
-  resize: vertical;
-}
-
-.tabs {
+.tabs,
+.scopeTabs {
   width: fit-content;
 }
 
-.statusRow {
-  display: flex;
+.searchField {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  min-width: 0;
+}
+
+.searchField svg {
+  color: var(--color-text-muted);
+}
+
+.statusRow {
+  align-items: center;
   min-height: 26px;
+}
+
+.tabPanel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  gap: 10px;
+}
+
+.eventPanel {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  gap: 10px;
 }
 
 .list {
@@ -154,19 +129,26 @@
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px 14px;
+  gap: 10px 12px;
   border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
-  padding: 12px 0;
+  padding: 10px 0;
 }
 
 .row:first-child {
   border-top: 0;
 }
 
-.identity {
-  display: grid;
-  min-width: 0;
-  gap: 6px;
+.rowButton {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rowButton:hover .content {
+  color: var(--color-accent-strong);
 }
 
 .content {
@@ -175,6 +157,12 @@
   color: var(--color-text);
   font-weight: 600;
   line-height: 1.5;
+}
+
+.oneLine {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .meta {
@@ -203,14 +191,81 @@
   flex: 0 0 auto;
 }
 
-.errorRow {
-  display: flex;
-  justify-content: start;
+.modalLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: start center;
+  padding: var(--modal-top-offset) 24px 24px;
+  background: color-mix(in srgb, var(--color-app-bg) 28%, transparent);
+  pointer-events: auto;
+}
+
+.modalSurface {
+  display: grid;
+  width: min(640px, calc(100vw - 48px));
+  max-height: calc(100vh - var(--modal-top-offset) - 24px);
+  gap: 16px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 22px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-window);
+  pointer-events: auto;
+}
+
+.detailBody p {
+  margin: 0;
+  color: var(--color-text);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.form {
+  gap: 12px;
+}
+
+.field,
+.checkField {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.checkField {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+
+.field textarea,
+.field select,
+.field input {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 9px 10px;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.markdownTextarea {
+  min-height: 180px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.modalActions {
+  justify-content: end;
 }
 
 @media (max-width: 760px) {
-  .backdrop {
-    padding: 58px 16px 16px;
+  .drawer {
+    padding: 14px;
   }
 
   .toolbar,
@@ -223,21 +278,6 @@
   .statusRow {
     display: grid;
     justify-items: start;
-  }
-
-  .form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .checkField,
-  .form > button {
-    grid-column: auto;
-  }
-
-  .form > button,
-  .toolbarActions,
-  .toolbarActions button {
-    width: 100%;
   }
 
   .toolbarActions,

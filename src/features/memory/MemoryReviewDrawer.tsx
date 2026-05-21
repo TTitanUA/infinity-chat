@@ -1,0 +1,950 @@
+import type { FormEvent, JSX, ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Brain, Check, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import { Badge, Button, IconButton, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
+import { memoryQueryKeys } from './memory-query-keys';
+import {
+  buildMemorySourceLabel,
+  describeCandidateStatus,
+  describeMemoryCombination,
+  describeMemoryEventType,
+  describeMemoryScope,
+  describeMemoryScopeDetails,
+  describeMemoryType,
+  filterMemoryCandidatesForReview,
+  filterMemoryItemsForReview,
+  formatConfidence,
+  getMemoryTypesForScope,
+  sortMemoryItemsForReview,
+} from './memory-review-model';
+import styles from './MemoryReviewOverlay.module.css';
+
+type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
+type MemoryCandidate = IpcResponse<'memory:listCandidates'>[number];
+type MemoryEvent = IpcResponse<'memory:listEvents'>[number];
+type BackgroundJob = IpcResponse<'jobs:listActive'>[number];
+type MemoryScope = MemoryItem['scopeType'];
+type MemoryType = MemoryItem['type'];
+type ActiveTab = 'items' | 'candidates' | 'events';
+type WritableMemoryScope = Extract<MemoryScope, 'project' | 'session' | 'user'>;
+
+type FormDraft = {
+  readonly editingMemoryId: string | null;
+  readonly content: string;
+  readonly pinned: boolean;
+  readonly priority: string;
+  readonly scopeType: WritableMemoryScope;
+  readonly type: MemoryType;
+};
+
+type MemoryReviewDrawerProps = {
+  readonly onClose: () => void;
+  readonly projectId: string;
+  readonly sessionId: string | null;
+};
+
+const defaultDraft: FormDraft = {
+  content: '',
+  editingMemoryId: null,
+  pinned: false,
+  priority: '0',
+  scopeType: 'project',
+  type: 'fact',
+};
+
+const manualScopes: readonly WritableMemoryScope[] = ['project', 'session', 'user'];
+
+export function MemoryReviewDrawer({
+  onClose,
+  projectId,
+  sessionId,
+}: MemoryReviewDrawerProps): JSX.Element {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<ActiveTab>('items');
+  const [draft, setDraft] = useState<FormDraft>(defaultDraft);
+  const draftRef = useRef(draft);
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [selectedMemory, setSelectedMemory] = useState<MemoryItem | null>(null);
+  const [selectedCandidate, setSelectedCandidate] = useState<MemoryCandidate | null>(null);
+  const [memoryQuery, setMemoryQuery] = useState('');
+  const [candidateQuery, setCandidateQuery] = useState('');
+  const debouncedMemoryQuery = useDebouncedValue(memoryQuery, 220);
+  const debouncedCandidateQuery = useDebouncedValue(candidateQuery, 220);
+  const [pendingCandidateIds, setPendingCandidateIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [pendingMemoryActionIds, setPendingMemoryActionIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+
+  const projectMemoryQuery = useQuery({
+    queryKey: memoryQueryKeys.projectMemory(projectId, sessionId),
+    queryFn: () => window.infinity.memory.listProjectMemory({ projectId, sessionId }),
+  });
+  const candidatesQuery = useQuery({
+    queryKey: memoryQueryKeys.candidates(projectId, sessionId),
+    queryFn: () =>
+      window.infinity.memory.listCandidates({ projectId, sessionId, status: 'pending' }),
+  });
+  const eventsQuery = useQuery({
+    queryKey: memoryQueryKeys.events(projectId, sessionId),
+    queryFn: () =>
+      window.infinity.memory.listEvents({
+        limit: 50,
+        projectId,
+        ...(sessionId === null ? {} : { sessionId }),
+      }),
+  });
+  const activeJobsQuery = useQuery({
+    queryKey: memoryQueryKeys.activeJobs(),
+    queryFn: () => window.infinity.jobs.listActive(),
+    refetchInterval: 1500,
+  });
+
+  const activeExtractionJob = useMemo(
+    () => findActiveExtractionJob(activeJobsQuery.data ?? [], projectId, sessionId),
+    [activeJobsQuery.data, projectId, sessionId],
+  );
+  const items = useMemo(
+    () =>
+      filterMemoryItemsForReview(
+        sortMemoryItemsForReview(projectMemoryQuery.data ?? []),
+        debouncedMemoryQuery,
+      ),
+    [debouncedMemoryQuery, projectMemoryQuery.data],
+  );
+  const candidates = useMemo(
+    () => filterMemoryCandidatesForReview(candidatesQuery.data ?? [], debouncedCandidateQuery),
+    [candidatesQuery.data, debouncedCandidateQuery],
+  );
+
+  const invalidateMemoryQueries = async (): Promise<void> => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: memoryQueryKeys.projectMemory(projectId, sessionId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: memoryQueryKeys.candidates(projectId, sessionId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: memoryQueryKeys.events(projectId, sessionId),
+      }),
+      queryClient.invalidateQueries({ queryKey: memoryQueryKeys.activeJobs() }),
+    ]);
+  };
+
+  const createManualMutation = useMutation({
+    mutationFn: (input: IpcRequest<'memory:createManual'>) =>
+      window.infinity.memory.createManual(input),
+    onSuccess: () => {
+      setDraft(defaultDraft);
+      setDraftOpen(false);
+      void invalidateMemoryQueries();
+    },
+  });
+  const formUpdateMutation = useMutation({
+    mutationFn: (input: IpcRequest<'memory:update'>) => window.infinity.memory.update(input),
+    onSuccess: () => {
+      setDraft(defaultDraft);
+      setDraftOpen(false);
+      void invalidateMemoryQueries();
+    },
+  });
+  const rowPinMutation = useMutation({
+    mutationFn: (input: IpcRequest<'memory:update'>) => window.infinity.memory.update(input),
+    onMutate: (input) => {
+      setPendingMemoryActionIds((current) => new Set(current).add(input.id));
+
+      const pinned = input.pinned;
+
+      if (pinned !== undefined) {
+        setDraft((current) =>
+          current.editingMemoryId === input.id ? { ...current, pinned } : current,
+        );
+      }
+    },
+    onSettled: async (_data, _error, input) => {
+      await invalidateMemoryQueries();
+      setPendingMemoryActionIds((current) => withoutId(current, input.id));
+    },
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (input: IpcRequest<'memory:delete'>) => window.infinity.memory.delete(input),
+    onMutate: (input) => {
+      setPendingMemoryActionIds((current) => new Set(current).add(input.id));
+    },
+    onSuccess: (_deleted, input) => {
+      if (draftRef.current.editingMemoryId !== input.id) {
+        return;
+      }
+
+      setDraft(defaultDraft);
+      setDraftOpen(false);
+    },
+    onSettled: async (_data, _error, input) => {
+      await invalidateMemoryQueries();
+      setPendingMemoryActionIds((current) => withoutId(current, input.id));
+    },
+  });
+  const approveMutation = useMutation({
+    mutationFn: (input: IpcRequest<'memory:approveCandidate'>) =>
+      window.infinity.memory.approveCandidate(input),
+    onMutate: (input) => {
+      setPendingCandidateIds((current) => new Set(current).add(input.candidateId));
+    },
+    onSettled: async (_data, _error, input) => {
+      await invalidateMemoryQueries();
+      setPendingCandidateIds((current) => withoutId(current, input.candidateId));
+    },
+  });
+  const rejectMutation = useMutation({
+    mutationFn: (input: IpcRequest<'memory:rejectCandidate'>) =>
+      window.infinity.memory.rejectCandidate(input),
+    onMutate: (input) => {
+      setPendingCandidateIds((current) => new Set(current).add(input.candidateId));
+    },
+    onSettled: async (_data, _error, input) => {
+      await invalidateMemoryQueries();
+      setPendingCandidateIds((current) => withoutId(current, input.candidateId));
+    },
+  });
+  const extractMutation = useMutation({
+    mutationFn: () => {
+      if (sessionId === null) {
+        throw new Error('Session is required for memory extraction.');
+      }
+
+      return window.infinity.memory.extractCandidates({ projectId, sessionId });
+    },
+    onSuccess: () => {
+      void invalidateMemoryQueries();
+    },
+  });
+
+  const isEditedMemoryActionPending =
+    draft.editingMemoryId !== null && pendingMemoryActionIds.has(draft.editingMemoryId);
+  const hasLoadError = projectMemoryQuery.isError || candidatesQuery.isError || eventsQuery.isError;
+  const hasMutationError =
+    createManualMutation.isError ||
+    formUpdateMutation.isError ||
+    rowPinMutation.isError ||
+    deleteMutation.isError ||
+    approveMutation.isError ||
+    rejectMutation.isError ||
+    extractMutation.isError;
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+
+        if (draftOpen || selectedMemory !== null || selectedCandidate !== null) {
+          setDraftOpen(false);
+          setSelectedMemory(null);
+          setSelectedCandidate(null);
+          return;
+        }
+
+        onClose();
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [draftOpen, onClose, selectedCandidate, selectedMemory]);
+
+  function patchDraft(patch: Partial<FormDraft>): void {
+    setDraft((current) => {
+      const nextDraft = { ...current, ...patch };
+      const availableTypes = getMemoryTypesForScope(nextDraft.scopeType);
+
+      if (!availableTypes.includes(nextDraft.type)) {
+        return { ...nextDraft, type: availableTypes[0] ?? 'fact' };
+      }
+
+      return nextDraft;
+    });
+  }
+
+  function openCreateModal(): void {
+    setDraft(defaultDraft);
+    setDraftOpen(true);
+  }
+
+  function startEditing(item: MemoryItem): void {
+    setSelectedMemory(null);
+    setDraft({
+      content: item.content,
+      editingMemoryId: item.id,
+      pinned: item.pinned,
+      priority: String(item.priority),
+      scopeType: item.scopeType === 'file' ? 'project' : item.scopeType,
+      type: item.type,
+    });
+    setDraftOpen(true);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+
+    const content = draft.content.trim();
+    const priority = toPriority(draft.priority);
+
+    if (content.length === 0) {
+      return;
+    }
+
+    if (draft.editingMemoryId !== null) {
+      if (isEditedMemoryActionPending) {
+        return;
+      }
+
+      formUpdateMutation.mutate({
+        id: draft.editingMemoryId,
+        content,
+        pinned: draft.pinned,
+        priority,
+        type: draft.type,
+      });
+      return;
+    }
+
+    createManualMutation.mutate({
+      content,
+      pinned: draft.pinned,
+      priority,
+      projectId,
+      scopeType: draft.scopeType,
+      ...(draft.scopeType === 'session' && sessionId !== null ? { sessionId } : {}),
+      type: draft.type,
+    });
+  }
+
+  return (
+    <aside aria-labelledby="memory-title" className={styles.drawer} role="complementary">
+      <header className={styles.header}>
+        <div className={styles.titleBlock}>
+          <h2 id="memory-title">{t('memory.title')}</h2>
+          <p>{t('memory.description')}</p>
+        </div>
+        <IconButton label={t('memory.close')} onClick={onClose}>
+          <X size={17} aria-hidden="true" />
+        </IconButton>
+      </header>
+
+      <div className={styles.toolbar}>
+        <SegmentedControl
+          ariaLabel={t('memory.title')}
+          className={styles.tabs ?? ''}
+          onSelect={(id) => setActiveTab(id as ActiveTab)}
+          selectedId={activeTab}
+          segments={[
+            { id: 'items', label: t('memory.tabs.items') },
+            { id: 'candidates', label: t('memory.tabs.candidates') },
+            { id: 'events', label: t('memory.tabs.events') },
+          ]}
+        />
+        <div className={styles.toolbarActions}>
+          <IconButton label="Добавить запись памяти" onClick={openCreateModal}>
+            <Plus size={16} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            disabled={extractMutation.isPending || sessionId === null}
+            label={t('memory.extract')}
+            onClick={() => extractMutation.mutate()}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+          </IconButton>
+        </div>
+      </div>
+
+      <div className={styles.statusRow}>
+        {activeExtractionJob === undefined ? (
+          <span className={styles.meta}>
+            <Brain size={14} aria-hidden="true" />
+            {t('memory.title')}
+          </span>
+        ) : (
+          <StatusChip dotLabel={t('memory.extracting')} tone="info">
+            {activeExtractionJob.userStatus}
+          </StatusChip>
+        )}
+        {hasLoadError ? (
+          <StatusChip dotLabel={t('memory.loadError')} tone="warning">
+            {t('memory.loadError')}
+          </StatusChip>
+        ) : null}
+        {hasMutationError ? (
+          <StatusChip dotLabel={t('memory.mutationError')} tone="warning">
+            {t('memory.mutationError')}
+          </StatusChip>
+        ) : null}
+      </div>
+
+      {activeTab === 'items' ? (
+        <MemoryItemList
+          isLoading={projectMemoryQuery.isLoading}
+          items={items}
+          onDelete={(item) => deleteMutation.mutate({ id: item.id })}
+          onEdit={startEditing}
+          onOpenDetails={setSelectedMemory}
+          onQueryChange={setMemoryQuery}
+          onTogglePin={(item) => rowPinMutation.mutate({ id: item.id, pinned: !item.pinned })}
+          pendingMemoryActionIds={pendingMemoryActionIds}
+          query={memoryQuery}
+        />
+      ) : null}
+      {activeTab === 'candidates' ? (
+        <CandidateList
+          candidates={candidates}
+          isLoading={candidatesQuery.isLoading}
+          onApprove={(candidate) =>
+            approveMutation.mutate({ candidateId: candidate.id, pinned: false, priority: 0 })
+          }
+          onOpenDetails={setSelectedCandidate}
+          onQueryChange={setCandidateQuery}
+          onReject={(candidate) => rejectMutation.mutate({ candidateId: candidate.id })}
+          pendingCandidateIds={pendingCandidateIds}
+          query={candidateQuery}
+        />
+      ) : null}
+      {activeTab === 'events' ? (
+        <EventList events={eventsQuery.data ?? []} isLoading={eventsQuery.isLoading} />
+      ) : null}
+
+      {selectedMemory === null ? null : (
+        <MemoryDetailsDialog
+          item={selectedMemory}
+          onClose={() => setSelectedMemory(null)}
+          onEdit={startEditing}
+        />
+      )}
+      {selectedCandidate === null ? null : (
+        <CandidateDetailsDialog
+          candidate={selectedCandidate}
+          onClose={() => setSelectedCandidate(null)}
+        />
+      )}
+      {draftOpen ? (
+        <MemoryDraftDialog
+          draft={draft}
+          isPending={
+            createManualMutation.isPending ||
+            formUpdateMutation.isPending ||
+            isEditedMemoryActionPending
+          }
+          onCancel={() => {
+            setDraftOpen(false);
+            setDraft(defaultDraft);
+          }}
+          onChange={patchDraft}
+          onSubmit={handleSubmit}
+        />
+      ) : null}
+    </aside>
+  );
+}
+
+function MemoryItemList({
+  isLoading,
+  items,
+  onDelete,
+  onEdit,
+  onOpenDetails,
+  onQueryChange,
+  onTogglePin,
+  pendingMemoryActionIds,
+  query,
+}: {
+  readonly isLoading: boolean;
+  readonly items: readonly MemoryItem[];
+  readonly onDelete: (item: MemoryItem) => void;
+  readonly onEdit: (item: MemoryItem) => void;
+  readonly onOpenDetails: (item: MemoryItem) => void;
+  readonly onQueryChange: (query: string) => void;
+  readonly onTogglePin: (item: MemoryItem) => void;
+  readonly pendingMemoryActionIds: ReadonlySet<string>;
+  readonly query: string;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <div className={styles.tabPanel}>
+      <SearchField label="Поиск записей" onChange={onQueryChange} value={query} />
+      {isLoading ? <p className={styles.quietState}>{t('memory.loading')}</p> : null}
+      {!isLoading && items.length === 0 ? (
+        <div className={styles.emptyState}>
+          <Brain size={18} aria-hidden="true" />
+          <p>{t('memory.empty')}</p>
+        </div>
+      ) : null}
+      {!isLoading && items.length > 0 ? (
+        <ol className={styles.list}>
+          {items.map((item) => {
+            const isMemoryActionPending = pendingMemoryActionIds.has(item.id);
+
+            return (
+              <li className={styles.row} key={item.id}>
+                <button
+                  aria-label={`Открыть запись: ${item.content}`}
+                  className={styles.rowButton}
+                  onClick={() => onOpenDetails(item)}
+                  type="button"
+                >
+                  <span className={`${styles.content} ${styles.oneLine}`}>{item.content}</span>
+                  <span className={styles.meta}>
+                    <span>{describeMemoryScope(item.scopeType)}</span>
+                    <span>{describeMemoryType(item.type)}</span>
+                    <span>{buildMemorySourceLabel(item)}</span>
+                    <span>{t('memory.priority', { value: item.priority })}</span>
+                  </span>
+                  <span className={styles.badges}>
+                    {item.pinned ? <Badge tone="info">{t('memory.pinned')}</Badge> : null}
+                    {formatConfidence(item.confidence) === null ? null : (
+                      <Badge>
+                        {t('memory.confidence', { value: formatConfidence(item.confidence) })}
+                      </Badge>
+                    )}
+                  </span>
+                </button>
+                <div className={styles.rowActions}>
+                  <IconButton
+                    disabled={isMemoryActionPending}
+                    label={t('memory.edit')}
+                    onClick={() => onEdit(item)}
+                  >
+                    <Pencil size={16} aria-hidden="true" />
+                  </IconButton>
+                  <IconButton
+                    disabled={isMemoryActionPending}
+                    label={item.pinned ? t('memory.unpin') : t('memory.pin')}
+                    onClick={() => onTogglePin(item)}
+                  >
+                    {item.pinned ? (
+                      <PinOff size={16} aria-hidden="true" />
+                    ) : (
+                      <Pin size={16} aria-hidden="true" />
+                    )}
+                  </IconButton>
+                  <IconButton
+                    disabled={isMemoryActionPending}
+                    label={t('memory.delete')}
+                    onClick={() => onDelete(item)}
+                    tone="danger"
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                  </IconButton>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
+    </div>
+  );
+}
+
+function CandidateList({
+  candidates,
+  isLoading,
+  onApprove,
+  onOpenDetails,
+  onQueryChange,
+  onReject,
+  pendingCandidateIds,
+  query,
+}: {
+  readonly candidates: readonly MemoryCandidate[];
+  readonly isLoading: boolean;
+  readonly onApprove: (candidate: MemoryCandidate) => void;
+  readonly onOpenDetails: (candidate: MemoryCandidate) => void;
+  readonly onQueryChange: (query: string) => void;
+  readonly onReject: (candidate: MemoryCandidate) => void;
+  readonly pendingCandidateIds: ReadonlySet<string>;
+  readonly query: string;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <div className={styles.tabPanel}>
+      <SearchField label="Поиск кандидатов" onChange={onQueryChange} value={query} />
+      {isLoading ? <p className={styles.quietState}>{t('memory.loading')}</p> : null}
+      {!isLoading && candidates.length === 0 ? (
+        <p className={styles.quietState}>{t('memory.noCandidates')}</p>
+      ) : null}
+      {!isLoading && candidates.length > 0 ? (
+        <ol className={styles.list}>
+          {candidates.map((candidate) => {
+            const isCandidatePending = pendingCandidateIds.has(candidate.id);
+
+            return (
+              <li className={styles.row} key={candidate.id}>
+                <button
+                  aria-label={`Открыть кандидата: ${candidate.content}`}
+                  className={styles.rowButton}
+                  onClick={() => onOpenDetails(candidate)}
+                  type="button"
+                >
+                  <span className={`${styles.content} ${styles.oneLine}`}>
+                    {candidate.content}
+                  </span>
+                  <span className={styles.meta}>
+                    <span>{describeMemoryScope(candidate.scopeType)}</span>
+                    <span>{describeMemoryType(candidate.type)}</span>
+                    <span>{buildMemorySourceLabel(candidate)}</span>
+                  </span>
+                  <span className={styles.badges}>
+                    <StatusChip dotLabel={describeCandidateStatus(candidate.status)} tone="info">
+                      {describeCandidateStatus(candidate.status)}
+                    </StatusChip>
+                    {formatConfidence(candidate.confidence) === null ? null : (
+                      <Badge>
+                        {t('memory.confidence', {
+                          value: formatConfidence(candidate.confidence),
+                        })}
+                      </Badge>
+                    )}
+                  </span>
+                </button>
+                <div className={styles.rowActions}>
+                  <Button
+                    disabled={isCandidatePending}
+                    onClick={() => onApprove(candidate)}
+                    variant="primary"
+                  >
+                    <Check size={16} aria-hidden="true" />
+                    {t('memory.approve')}
+                  </Button>
+                  <Button disabled={isCandidatePending} onClick={() => onReject(candidate)}>
+                    <X size={16} aria-hidden="true" />
+                    {t('memory.reject')}
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
+    </div>
+  );
+}
+
+function EventList({
+  events,
+  isLoading,
+}: {
+  readonly events: readonly MemoryEvent[];
+  readonly isLoading: boolean;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  if (isLoading) {
+    return (
+      <div className={styles.eventPanel}>
+        <p className={styles.quietState}>{t('memory.loading')}</p>
+      </div>
+    );
+  }
+
+  if (events.length === 0) {
+    return (
+      <div className={styles.eventPanel}>
+        <p className={styles.quietState}>{t('memory.noEvents')}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.eventPanel}>
+      <ol className={styles.list}>
+        {events.map((event) => (
+          <li className={styles.row} key={event.id}>
+            <div className={styles.identity}>
+              <p className={styles.content}>{describeMemoryEventType(event.eventType)}</p>
+              <time className={styles.detail} dateTime={event.createdAt}>
+                {formatDateTime(event.createdAt)}
+              </time>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function SearchField({
+  label,
+  onChange,
+  value,
+}: {
+  readonly label: string;
+  readonly onChange: (query: string) => void;
+  readonly value: string;
+}): JSX.Element {
+  return (
+    <label className={styles.searchField}>
+      <Search size={16} aria-hidden="true" />
+      <TextInput
+        aria-label={label}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        placeholder={label}
+        value={value}
+      />
+    </label>
+  );
+}
+
+function MemoryDetailsDialog({
+  item,
+  onClose,
+  onEdit,
+}: {
+  readonly item: MemoryItem;
+  readonly onClose: () => void;
+  readonly onEdit: (item: MemoryItem) => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <ModalLayer labelledBy="memory-details-title" title="Детали записи памяти" onClose={onClose}>
+      <div className={styles.detailBody}>
+        <p>{item.content}</p>
+        <div className={styles.meta}>
+          <span>{describeMemoryScope(item.scopeType)}</span>
+          <span>{describeMemoryType(item.type)}</span>
+          <span>{buildMemorySourceLabel(item)}</span>
+        </div>
+      </div>
+      <div className={styles.modalActions}>
+        <Button onClick={() => onEdit(item)} variant="primary">
+          <Pencil size={16} aria-hidden="true" />
+          {t('memory.edit')}
+        </Button>
+        <Button onClick={onClose}>{t('common.done')}</Button>
+      </div>
+    </ModalLayer>
+  );
+}
+
+function CandidateDetailsDialog({
+  candidate,
+  onClose,
+}: {
+  readonly candidate: MemoryCandidate;
+  readonly onClose: () => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <ModalLayer labelledBy="candidate-details-title" title="Детали кандидата памяти" onClose={onClose}>
+      <div className={styles.detailBody}>
+        <p>{candidate.content}</p>
+        <div className={styles.meta}>
+          <span>{describeMemoryScope(candidate.scopeType)}</span>
+          <span>{describeMemoryType(candidate.type)}</span>
+          <span>{buildMemorySourceLabel(candidate)}</span>
+          <span>{describeCandidateStatus(candidate.status)}</span>
+        </div>
+      </div>
+      <div className={styles.modalActions}>
+        <Button onClick={onClose}>{t('common.done')}</Button>
+      </div>
+    </ModalLayer>
+  );
+}
+
+function MemoryDraftDialog({
+  draft,
+  isPending,
+  onCancel,
+  onChange,
+  onSubmit,
+}: {
+  readonly draft: FormDraft;
+  readonly isPending: boolean;
+  readonly onCancel: () => void;
+  readonly onChange: (patch: Partial<FormDraft>) => void;
+  readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const contentLabel =
+    draft.editingMemoryId === null ? t('memory.form.content') : t('memory.form.editContent');
+  const priority = toPriority(draft.priority);
+
+  return (
+    <ModalLayer
+      labelledBy="memory-draft-title"
+      title={draft.editingMemoryId === null ? 'Новая запись памяти' : 'Редактирование памяти'}
+      onClose={onCancel}
+    >
+      <form className={styles.form} onSubmit={onSubmit}>
+        {draft.editingMemoryId === null ? (
+          <>
+            <SegmentedControl
+              ariaLabel={t('memory.form.scope')}
+              className={styles.scopeTabs ?? ''}
+              onSelect={(scope) => onChange({ scopeType: scope as WritableMemoryScope })}
+              selectedId={draft.scopeType}
+              segments={manualScopes.map((scope) => ({
+                id: scope,
+                label: describeMemoryScope(scope),
+              }))}
+            />
+            <p className={styles.scopeDescription}>
+              {describeMemoryScopeDetails(draft.scopeType)}
+            </p>
+          </>
+        ) : null}
+        <label className={styles.field}>
+          <span>{t('memory.form.type')}</span>
+          <select
+            aria-label={t('memory.form.type')}
+            onChange={(event) => onChange({ type: event.currentTarget.value as MemoryType })}
+            value={draft.type}
+          >
+            {getMemoryTypesForScope(draft.scopeType).map((type) => (
+              <option key={type} value={type}>
+                {describeMemoryType(type)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={styles.field}>
+          <span>{t('memory.form.priority')}</span>
+          <input
+            aria-label={t('memory.form.priority')}
+            onChange={(event) => onChange({ priority: event.currentTarget.value })}
+            type="number"
+            value={draft.priority}
+          />
+        </label>
+        <label className={styles.checkField}>
+          <input
+            aria-label={t('memory.form.pinned')}
+            checked={draft.pinned}
+            onChange={(event) => onChange({ pinned: event.currentTarget.checked })}
+            type="checkbox"
+          />
+          <span>{t('memory.form.pinned')}</span>
+        </label>
+        <p className={styles.scopeDescription}>
+          {describeMemoryCombination({
+            priority,
+            scopeType: draft.scopeType,
+            type: draft.type,
+          })}
+        </p>
+        <label className={styles.field}>
+          <span>{contentLabel}</span>
+          <textarea
+            aria-label={contentLabel}
+            className={styles.markdownTextarea}
+            onChange={(event) => onChange({ content: event.currentTarget.value })}
+            value={draft.content}
+          />
+        </label>
+        <div className={styles.modalActions}>
+          <Button onClick={onCancel}>{t('common.cancel')}</Button>
+          <Button
+            disabled={isPending || draft.content.trim().length === 0}
+            type="submit"
+            variant="primary"
+          >
+            {draft.editingMemoryId === null ? (
+              <Plus size={16} aria-hidden="true" />
+            ) : (
+              <Pencil size={16} aria-hidden="true" />
+            )}
+            {draft.editingMemoryId === null ? t('memory.add') : t('memory.save')}
+          </Button>
+        </div>
+      </form>
+    </ModalLayer>
+  );
+}
+
+function ModalLayer({
+  children,
+  labelledBy,
+  onClose,
+  title,
+}: {
+  readonly children: ReactNode;
+  readonly labelledBy: string;
+  readonly onClose: () => void;
+  readonly title: string;
+}): JSX.Element {
+  return (
+    <div className={styles.modalLayer}>
+      <section
+        aria-labelledby={labelledBy}
+        aria-modal="true"
+        className={styles.modalSurface}
+        role="dialog"
+      >
+        <header className={styles.modalHeader}>
+          <h3 id={labelledBy}>{title}</h3>
+          <IconButton label="Закрыть" onClick={onClose}>
+            <X size={17} aria-hidden="true" />
+          </IconButton>
+        </header>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+function useDebouncedValue(value: string, delayMs: number): string {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => setDebouncedValue(value), delayMs);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [delayMs, value]);
+
+  return debouncedValue;
+}
+
+function findActiveExtractionJob(
+  jobs: readonly BackgroundJob[],
+  projectId: string,
+  sessionId: string | null,
+): BackgroundJob | undefined {
+  return jobs.find(
+    (job) =>
+      job.type === 'memory.extract' &&
+      job.projectId === projectId &&
+      job.sessionId === sessionId &&
+      (job.status === 'queued' || job.status === 'running'),
+  );
+}
+
+function toPriority(value: string): number {
+  const priority = Number.parseInt(value, 10);
+
+  return Number.isFinite(priority) ? priority : 0;
+}
+
+function withoutId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  const nextIds = new Set(ids);
+  nextIds.delete(id);
+
+  return nextIds;
+}
+
+function formatDateTime(value: string): string {
+  return new Intl.DateTimeFormat('ru-RU', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value));
+}

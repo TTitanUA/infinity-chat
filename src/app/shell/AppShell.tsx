@@ -1,4 +1,5 @@
 import type { JSX, ReactNode } from 'react';
+import { selectActiveOverlay, useUiStore } from '@app/state';
 import { GlobalOverlayHost } from './GlobalOverlayHost';
 import { TitleBar } from './TitleBar';
 import styles from './AppShell.module.css';
@@ -8,11 +9,22 @@ type AppShellProps = {
 };
 
 export function AppShell({ children }: AppShellProps): JSX.Element {
+  const activeOverlay = useUiStore(selectActiveOverlay);
+  const isMemoryDrawerOpen = activeOverlay === 'memory';
+
   return (
-    <div className={styles.shell}>
+    <div
+      className={styles.shell}
+      data-memory-drawer-open={isMemoryDrawerOpen ? 'true' : 'false'}
+      data-testid="app-shell"
+    >
       <TitleBar />
-      <main className={styles.canvas}>{children}</main>
-      <GlobalOverlayHost />
+      <div className={styles.body}>
+        <main className={styles.canvas}>{children}</main>
+        <div className={styles.overlayHost}>
+          <GlobalOverlayHost />
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Copy, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcResponse } from '@shared/ipc';
 import { IconButton } from '@shared/ui';
@@ -21,6 +21,7 @@ export function ChatMessageItem({
   const time = formatMessageTime(message.createdAt);
   const label = message.role === 'user' ? t('chat.userLabel') : t('chat.assistantLabel');
   const isAssistant = message.role === 'assistant';
+  const roleClassName = isAssistant ? styles.messageAssistant : styles.messageUser;
 
   function copyMessage(): void {
     const writeText = navigator.clipboard?.writeText;
@@ -40,7 +41,7 @@ export function ChatMessageItem({
 
   return (
     <article
-      className={`${styles.message} ${highlighted ? styles.messageHighlighted : ''}`}
+      className={`${styles.message} ${roleClassName} ${highlighted ? styles.messageHighlighted : ''}`}
       tabIndex={0}
       aria-label={`${label}, ${time}`}
     >
@@ -55,16 +56,6 @@ export function ChatMessageItem({
         <IconButton label={t('chat.copyMessage')} onClick={copyMessage}>
           <Copy size={16} aria-hidden="true" />
         </IconButton>
-        {isAssistant ? (
-          <>
-            <IconButton label={t('chat.positiveFeedback')}>
-              <ThumbsUp size={16} aria-hidden="true" />
-            </IconButton>
-            <IconButton label={t('chat.negativeFeedback')}>
-              <ThumbsDown size={16} aria-hidden="true" />
-            </IconButton>
-          </>
-        ) : null}
       </div>
     </article>
   );

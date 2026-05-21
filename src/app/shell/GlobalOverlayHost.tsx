@@ -1,10 +1,12 @@
 import type { JSX } from 'react';
+import { useEffect } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import { CommandPalette } from '@features/command-palette';
 import { HealthOverlay } from '@features/health/HealthOverlay';
 import { JournalOverlay } from '@features/journal';
 import { BackgroundJobsOverlay } from '@features/jobs';
+import { MemoryReviewDrawer } from '@features/memory';
 import { SettingsOverlay } from '@features/settings/SettingsOverlay';
 
 export function GlobalOverlayHost(): JSX.Element | null {
@@ -13,7 +15,14 @@ export function GlobalOverlayHost(): JSX.Element | null {
   const openOverlay = useUiStore((state) => state.openOverlay);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const hasChatScope = isChatSessionPath(pathname);
+  const chatScope = parseChatSessionPath(pathname);
+  const hasChatScope = chatScope !== null;
+
+  useEffect(() => {
+    if (activeOverlay === 'memory' && chatScope === null) {
+      closeOverlay();
+    }
+  }, [activeOverlay, chatScope, closeOverlay]);
 
   if (activeOverlay === 'commandPalette') {
     return (
@@ -44,9 +53,30 @@ export function GlobalOverlayHost(): JSX.Element | null {
     return <JournalOverlay onClose={closeOverlay} />;
   }
 
+  if (activeOverlay === 'memory' && chatScope !== null) {
+    return (
+      <MemoryReviewDrawer
+        onClose={closeOverlay}
+        projectId={chatScope.projectId}
+        sessionId={chatScope.sessionId}
+      />
+    );
+  }
+
   return null;
 }
 
-function isChatSessionPath(pathname: string): boolean {
-  return /^\/projects\/[^/]+\/sessions\/[^/]+$/.test(pathname);
+function parseChatSessionPath(
+  pathname: string,
+): { readonly projectId: string; readonly sessionId: string } | null {
+  const match = /^\/projects\/([^/]+)\/sessions\/([^/]+)$/.exec(pathname);
+
+  if (match === null || match[1] === undefined || match[2] === undefined) {
+    return null;
+  }
+
+  return {
+    projectId: decodeURIComponent(match[1]),
+    sessionId: decodeURIComponent(match[2]),
+  };
 }

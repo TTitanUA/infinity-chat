@@ -25,6 +25,7 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --top-bar-height: 52px;
+  --modal-top-offset: 80px;
   --content-max-width: 1480px;
   --screen-width: max(var(--content-max-width), calc(100vw - 20vw));
   --chat-column-width: 720px;

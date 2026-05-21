@@ -10,8 +10,8 @@
   inset: 0;
   z-index: 35;
   display: grid;
-  place-items: center;
-  padding: 24px;
+  place-items: start center;
+  padding: var(--modal-top-offset) 24px 24px;
   background: color-mix(in srgb, var(--color-app-bg) 58%, transparent);
 }
 
@@ -28,7 +28,7 @@
   justify-items: center;
   gap: 16px;
   width: min(620px, calc(100vw - 48px));
-  max-height: min(680px, calc(100vh - 64px));
+  max-height: min(680px, calc(100vh - var(--modal-top-offset) - 24px));
   overflow-y: auto;
   text-align: center;
 }

@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
-import { MemoryReviewOverlay } from '@features/memory';
+import { MemoryReviewDrawer } from '@features/memory';
 import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
@@ -11,6 +13,11 @@ type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 type MemoryCandidate = IpcResponse<'memory:listCandidates'>[number];
 type MemoryEvent = IpcResponse<'memory:listEvents'>[number];
 type BackgroundJob = IpcResponse<'jobs:listActive'>[number];
+
+const memoryReviewCss = readFileSync(
+  resolve(process.cwd(), 'src/features/memory/MemoryReviewOverlay.module.css'),
+  'utf8',
+);
 
 const localPathSentinel = 'C:\\Users\\xttit\\vault\\secret.txt';
 
@@ -136,23 +143,63 @@ function installInfinityMock({
   });
 }
 
-function renderOverlay(onClose = vi.fn()): ReturnType<typeof render> {
+function renderDrawer(onClose = vi.fn()): ReturnType<typeof render> {
   const queryClient = createInfinityQueryClient();
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryReviewOverlay onClose={onClose} projectId="project-1" sessionId="session-1" />
+      <MemoryReviewDrawer onClose={onClose} projectId="project-1" sessionId="session-1" />
     </QueryClientProvider>,
   );
 }
 
-describe('MemoryReviewOverlay', () => {
+describe('MemoryReviewDrawer', () => {
   beforeEach(() => {
     installInfinityMock();
   });
 
+  it('renders as a right complementary drawer without a centered modal backdrop', async () => {
+    renderDrawer();
+
+    const drawer = await screen.findByRole('complementary', { name: 'Память проекта' });
+    expect(drawer).toHaveAttribute('aria-labelledby', 'memory-title');
+    expect(drawer.className).toContain('drawer');
+    expect(screen.queryByRole('dialog', { name: 'Память проекта' })).not.toBeInTheDocument();
+    expect(document.querySelector('[class*="backdrop"]')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Записи' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Кандидаты' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'События' })).toBeInTheDocument();
+  });
+
+  it('keeps tab content in a bounded scroll panel', () => {
+    const tabPanelRule =
+      memoryReviewCss.match(/\.tabPanel\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const eventPanelRule =
+      memoryReviewCss.match(/\.eventPanel\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(tabPanelRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
+    expect(tabPanelRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
+    expect(tabPanelRule).toMatch(
+      /(?:^|\n)\s*grid-template-rows:\s*auto minmax\(0,\s*1fr\);/,
+    );
+    expect(eventPanelRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
+    expect(eventPanelRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
+    expect(eventPanelRule).toMatch(/(?:^|\n)\s*grid-template-rows:\s*minmax\(0,\s*1fr\);/);
+  });
+
+  it('intercepts pointer events while nested memory dialogs are open', () => {
+    const modalLayerRule =
+      memoryReviewCss.match(/\.modalLayer\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const modalSurfaceRule =
+      memoryReviewCss.match(/\.modalSurface\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(modalLayerRule).toMatch(/(?:^|\n)\s*pointer-events:\s*auto;/);
+    expect(modalLayerRule).toMatch(/(?:^|\n)\s*padding:\s*var\(--modal-top-offset\) 24px 24px;/);
+    expect(modalSurfaceRule).toMatch(/(?:^|\n)\s*pointer-events:\s*auto;/);
+  });
+
   it('loads memory records and candidates without rendering internal backend fields', async () => {
-    renderOverlay();
+    renderDrawer();
 
     expect(
       await screen.findByText('Пользователь предпочитает краткие ответы.'),
@@ -173,13 +220,56 @@ describe('MemoryReviewOverlay', () => {
     expect(screen.queryByText('event-internal-id')).not.toBeInTheDocument();
   });
 
-  it('creates manual memory from the local form', async () => {
-    installInfinityMock({ memory: [] });
-    renderOverlay();
+  it('filters records with debounced search, keeps pinned records first, and opens details', async () => {
+    installInfinityMock({
+      memory: [
+        memoryItem({ id: 'regular-match', content: 'Обычная запись про лимиты.', priority: 9 }),
+        memoryItem({
+          id: 'pinned-match',
+          content: 'Закрепленная запись про лимиты.',
+          pinned: true,
+          priority: 1,
+        }),
+        memoryItem({ id: 'other', content: 'Нерелевантная заметка.' }),
+      ],
+    });
+    renderDrawer();
 
-    fireEvent.change(await screen.findByLabelText('Новая запись памяти'), {
+    fireEvent.change(await screen.findByLabelText('Поиск записей'), {
+      target: { value: 'лимиты' },
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Нерелевантная заметка.')).not.toBeInTheDocument();
+    });
+
+    const rows = screen.getAllByRole('listitem');
+    expect(within(rows[0] as HTMLElement).getByText('Закрепленная запись про лимиты.')).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText('Обычная запись про лимиты.')).toBeInTheDocument();
+    expect(rows[0]?.querySelector('[class*="oneLine"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть запись: Закрепленная запись про лимиты.' }));
+    expect(await screen.findByRole('dialog', { name: 'Детали записи памяти' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('dialog', { name: 'Детали записи памяти' })).getByText(
+        'Закрепленная запись про лимиты.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('creates manual memory from the create modal', async () => {
+    installInfinityMock({ memory: [] });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить запись памяти' }));
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Новая запись памяти' }), {
       target: { value: 'Всегда уточнять ограничения задачи.' },
     });
+    expect(screen.getByRole('dialog', { name: 'Новая запись памяти' })).toBeInTheDocument();
+    expect(screen.getByRole('tablist', { name: 'Область' })).toBeInTheDocument();
+    expect(screen.getByText(/Запись будет доступна всему проекту/i)).toBeInTheDocument();
+    expect(screen.getByText(/Факт с обычным приоритетом/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Добавить' }));
 
     await waitFor(() => {
@@ -196,14 +286,14 @@ describe('MemoryReviewOverlay', () => {
 
   it('includes the current session id when creating session-scope manual memory', async () => {
     installInfinityMock({ memory: [] });
-    renderOverlay();
+    renderDrawer();
 
-    fireEvent.change(await screen.findByLabelText('Новая запись памяти'), {
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить запись памяти' }));
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Новая запись памяти' }), {
       target: { value: 'Состояние этой сессии.' },
     });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Область' }), {
-      target: { value: 'session' },
-    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Сессия' }));
     fireEvent.click(screen.getByRole('button', { name: 'Добавить' }));
 
     await waitFor(() => {
@@ -220,9 +310,11 @@ describe('MemoryReviewOverlay', () => {
   });
 
   it('keeps an unsaved manual draft after pinning another memory item', async () => {
-    renderOverlay();
+    renderDrawer();
 
-    fireEvent.change(await screen.findByLabelText('Новая запись памяти'), {
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить запись памяти' }));
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Новая запись памяти' }), {
       target: { value: 'Черновик ручной памяти.' },
     });
 
@@ -238,11 +330,13 @@ describe('MemoryReviewOverlay', () => {
         pinned: true,
       });
     });
-    expect(screen.getByLabelText('Новая запись памяти')).toHaveValue('Черновик ручной памяти.');
+    expect(screen.getByRole('textbox', { name: 'Новая запись памяти' })).toHaveValue(
+      'Черновик ручной памяти.',
+    );
   });
 
   it('does not offer a writable scope change while editing memory', async () => {
-    renderOverlay();
+    renderDrawer();
 
     const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
     const memoryRow = row.closest('li');
@@ -254,11 +348,11 @@ describe('MemoryReviewOverlay', () => {
       'Пользователь предпочитает краткие ответы.',
     );
     expect(screen.queryByLabelText('Новая запись памяти')).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Область' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: 'Область' })).not.toBeInTheDocument();
   });
 
   it('keeps the edit draft pinned state in sync with row pin changes for the same item', async () => {
-    renderOverlay();
+    renderDrawer();
 
     const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
     const memoryRow = row.closest('li');
@@ -298,7 +392,7 @@ describe('MemoryReviewOverlay', () => {
   });
 
   it('returns to create mode after deleting the memory being edited', async () => {
-    renderOverlay();
+    renderDrawer();
 
     const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
     const memoryRow = row.closest('li');
@@ -312,10 +406,11 @@ describe('MemoryReviewOverlay', () => {
     await waitFor(() => {
       expect(window.infinity.memory.delete).toHaveBeenCalledWith({ id: 'memory-1' });
     });
-    expect(screen.getByRole('button', { name: 'Добавить' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Добавить запись памяти' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Новая запись памяти'), {
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить запись памяти' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Новая запись памяти' }), {
       target: { value: 'Новая запись после удаления.' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Добавить' }));
@@ -335,11 +430,47 @@ describe('MemoryReviewOverlay', () => {
     );
   });
 
+  it('keeps a newer draft open when an older pending delete resolves', async () => {
+    const deletion = createDeferred<MemoryItem>();
+    installInfinityMock();
+    vi.mocked(window.infinity.memory.delete).mockReturnValue(deletion.promise);
+    renderDrawer();
+
+    const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
+    const memoryRow = row.closest('li');
+    expect(memoryRow).not.toBeNull();
+
+    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Изменить' }));
+    fireEvent.click(within(memoryRow as HTMLElement).getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.delete).toHaveBeenCalledWith({ id: 'memory-1' });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить запись памяти' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Новая запись памяти' }), {
+      target: { value: 'Новый черновик после удаления.' },
+    });
+
+    deletion.resolve(memoryItem());
+
+    await waitFor(() => {
+      expect(vi.mocked(window.infinity.memory.listProjectMemory).mock.calls.length).toBeGreaterThan(
+        1,
+      );
+    });
+    expect(screen.getByRole('dialog', { name: 'Новая запись памяти' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Новая запись памяти' })).toHaveValue(
+      'Новый черновик после удаления.',
+    );
+  });
+
   it('disables pin and delete for a memory row while its pin update is pending', async () => {
     const pinUpdate = createDeferred<MemoryItem>();
     installInfinityMock();
     vi.mocked(window.infinity.memory.update).mockReturnValue(pinUpdate.promise);
-    renderOverlay();
+    renderDrawer();
 
     const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
     const memoryRow = row.closest('li');
@@ -368,7 +499,7 @@ describe('MemoryReviewOverlay', () => {
     const pinUpdate = createDeferred<MemoryItem>();
     installInfinityMock();
     vi.mocked(window.infinity.memory.update).mockReturnValue(pinUpdate.promise);
-    renderOverlay();
+    renderDrawer();
 
     const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
     const memoryRow = row.closest('li');
@@ -387,7 +518,7 @@ describe('MemoryReviewOverlay', () => {
     fireEvent.click(editButton);
 
     expect(screen.queryByLabelText('Текст записи памяти')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Новая запись памяти')).toHaveValue('');
+    expect(screen.queryByLabelText('Новая запись памяти')).not.toBeInTheDocument();
     pinUpdate.resolve(memoryItem({ pinned: true }));
   });
 
@@ -395,7 +526,7 @@ describe('MemoryReviewOverlay', () => {
     const pinUpdate = createDeferred<MemoryItem>();
     installInfinityMock();
     vi.mocked(window.infinity.memory.update).mockReturnValue(pinUpdate.promise);
-    renderOverlay();
+    renderDrawer();
 
     const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
     const memoryRow = row.closest('li');
@@ -434,7 +565,7 @@ describe('MemoryReviewOverlay', () => {
     const deletion = createDeferred<MemoryItem>();
     installInfinityMock();
     vi.mocked(window.infinity.memory.delete).mockReturnValue(deletion.promise);
-    renderOverlay();
+    renderDrawer();
 
     const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
     const memoryRow = row.closest('li');
@@ -463,7 +594,7 @@ describe('MemoryReviewOverlay', () => {
     const approval = createDeferred<MemoryItem>();
     installInfinityMock();
     vi.mocked(window.infinity.memory.approveCandidate).mockReturnValue(approval.promise);
-    renderOverlay();
+    renderDrawer();
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
     const row = await screen.findByText('Любит структурированные списки.');
@@ -495,7 +626,7 @@ describe('MemoryReviewOverlay', () => {
   });
 
   it('rejects candidates', async () => {
-    renderOverlay();
+    renderDrawer();
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
     const row = await screen.findByText('Любит структурированные списки.');
@@ -512,7 +643,7 @@ describe('MemoryReviewOverlay', () => {
   });
 
   it('pins and deletes existing memory records', async () => {
-    renderOverlay();
+    renderDrawer();
 
     const row = await screen.findByText('Пользователь предпочитает краткие ответы.');
     const memoryRow = row.closest('li');
@@ -542,7 +673,7 @@ describe('MemoryReviewOverlay', () => {
 
   it('starts candidate extraction and shows active extraction state', async () => {
     installInfinityMock({ jobs: [activeJob()] });
-    renderOverlay();
+    renderDrawer();
 
     expect(await screen.findByText('Ищем кандидаты памяти...')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Найти кандидаты' }));
@@ -557,11 +688,35 @@ describe('MemoryReviewOverlay', () => {
 
   it('closes on Escape', async () => {
     const onClose = vi.fn();
-    renderOverlay(onClose);
+    renderDrawer(onClose);
 
-    await screen.findByRole('dialog', { name: 'Память проекта' });
+    await screen.findByRole('complementary', { name: 'Память проекта' });
     fireEvent.keyDown(window, { key: 'Escape' });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters candidates and opens candidate details without breaking approve/reject actions', async () => {
+    installInfinityMock({
+      candidates: [
+        candidate({ id: 'match', content: 'Кандидат про Markdown.' }),
+        candidate({ id: 'miss', content: 'Другая тема.' }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
+    fireEvent.change(await screen.findByLabelText('Поиск кандидатов'), {
+      target: { value: 'markdown' },
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Другая тема.')).not.toBeInTheDocument();
+    });
+    const row = screen.getByText('Кандидат про Markdown.').closest('li');
+    expect(row?.querySelector('[class*="oneLine"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть кандидата: Кандидат про Markdown.' }));
+    expect(await screen.findByRole('dialog', { name: 'Детали кандидата памяти' })).toBeInTheDocument();
   });
 });

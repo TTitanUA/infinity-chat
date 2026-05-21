@@ -1,4 +1,5 @@
 .shell {
+  --memory-drawer-width: clamp(420px, 28vw, 560px);
   position: relative;
   display: grid;
   grid-template-rows: var(--top-bar-height) minmax(0, 1fr);
@@ -6,6 +7,18 @@
   height: 100vh;
   overflow: hidden;
   background: var(--color-app-bg);
+}
+
+.body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell[data-memory-drawer-open='true'] .body {
+  grid-template-columns: minmax(0, 1fr) var(--memory-drawer-width);
 }
 
 .canvas {
@@ -18,4 +31,23 @@
       transparent 34%
     ),
     var(--color-app-bg);
+}
+
+.overlayHost {
+  position: fixed;
+  inset: 0;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.overlayHost > * {
+  pointer-events: auto;
+}
+
+.shell[data-memory-drawer-open='true'] .overlayHost {
+  position: relative;
+  inset: auto;
+  grid-column: 2;
+  overflow: hidden;
 }

@@ -6,8 +6,16 @@ const commandPaletteCss = readFileSync(
   resolve(process.cwd(), 'src/features/command-palette/CommandPalette.module.css'),
   'utf8',
 );
+const fileUploadCss = readFileSync(
+  resolve(process.cwd(), 'src/features/files/FileUploadOverlay.module.css'),
+  'utf8',
+);
 const healthCss = readFileSync(
   resolve(process.cwd(), 'src/features/health/HealthScreen.module.css'),
+  'utf8',
+);
+const journalCss = readFileSync(
+  resolve(process.cwd(), 'src/features/journal/JournalOverlay.module.css'),
   'utf8',
 );
 const jobsCss = readFileSync(
@@ -18,20 +26,70 @@ const settingsCss = readFileSync(
   resolve(process.cwd(), 'src/features/settings/SettingsScreen.module.css'),
   'utf8',
 );
+const tokensCss = readFileSync(resolve(process.cwd(), 'src/shared/theme/tokens.css'), 'utf8');
+
+const modalBackdrops = [
+  ['command palette', commandPaletteCss],
+  ['file upload', fileUploadCss],
+  ['health', healthCss],
+  ['journal', journalCss],
+  ['background jobs', jobsCss],
+  ['settings', settingsCss],
+] as const;
 
 describe('overlay CSS', () => {
-  it('keeps settings as a centered overlay with bounded height', () => {
-    expect(settingsCss).toMatch(/\.backdrop\s*{[^}]*place-items:\s*center;/s);
-    expect(settingsCss).toMatch(/\.surface\s*{[^}]*max-height:\s*min\(/s);
-    expect(settingsCss).not.toMatch(/position:\s*sticky;\s*left:/);
+  it('defines a shared top offset token for modal overlays', () => {
+    expect(tokensCss).toMatch(/--modal-top-offset:\s*80px;/);
   });
 
-  it('keeps command palette, health and jobs as modal overlays', () => {
+  it('aligns owned modal backdrops to the shared top offset', () => {
+    for (const [name, css] of modalBackdrops) {
+      expect(css, `${name} backdrop should align from the top`).toMatch(
+        /\.backdrop\s*{[^}]*place-items:\s*start center;/s,
+      );
+      expect(css, `${name} backdrop should use the shared top offset token`).toMatch(
+        /\.backdrop\s*{[^}]*padding:\s*var\(--modal-top-offset\)\s+24px\s+24px;/s,
+      );
+      expect(css, `${name} backdrop should not be centered`).not.toMatch(
+        /\.backdrop\s*{[^}]*place-items:\s*center;/s,
+      );
+    }
+  });
+
+  it('keeps fixed modal surfaces bounded and scrollable in the viewport', () => {
+    const fixedModalHeightCap = /max-height:\s*min\([^;]*calc\(100vh - var\(--modal-top-offset\) - 24px\)/s;
+
+    expect(settingsCss).not.toMatch(/position:\s*sticky;\s*left:/);
     expect(commandPaletteCss).toMatch(/\.backdrop\s*{[^}]*position:\s*fixed;/s);
     expect(commandPaletteCss).toMatch(/\.surface\s*{[^}]*max-height:\s*min\(/s);
-    expect(healthCss).toMatch(/\.backdrop\s*{[^}]*place-items:\s*center;/s);
+    expect(commandPaletteCss).toMatch(fixedModalHeightCap);
     expect(healthCss).toMatch(/\.overlaySurface\s*{[^}]*max-height:\s*min\(/s);
-    expect(jobsCss).toMatch(/\.backdrop\s*{[^}]*place-items:\s*center;/s);
+    expect(healthCss).toMatch(fixedModalHeightCap);
     expect(jobsCss).toMatch(/\.surface\s*{[^}]*max-height:\s*min\(/s);
+    expect(jobsCss).toMatch(fixedModalHeightCap);
+    expect(journalCss).toMatch(/\.surface\s*{[^}]*max-height:\s*min\(/s);
+    expect(journalCss).toMatch(fixedModalHeightCap);
+  });
+
+  it('scopes settings modal height without shrinking the routed settings screen', () => {
+    expect(settingsCss).toMatch(
+      /\.screen\s+\.surface\s*{[^}]*max-height:\s*min\(760px,\s*calc\(100vh - 64px\)\);/s,
+    );
+    expect(settingsCss).toMatch(
+      /\.backdrop\s+\.surface\s*{[^}]*max-height:\s*min\(760px,\s*calc\(100vh - var\(--modal-top-offset\) - 24px\)\);/s,
+    );
+  });
+
+  it('bounds the absolute file upload overlay against its chat container', () => {
+    expect(fileUploadCss).toMatch(/\.backdrop\s*{[^}]*position:\s*absolute;/s);
+    expect(fileUploadCss).toMatch(
+      /\.surface\s*{[^}]*max-height:\s*min\(700px,\s*100%\);/s,
+    );
+    expect(fileUploadCss).not.toMatch(
+      /\.surface\s*{[^}]*max-height:\s*min\(700px,\s*calc\(100% - var\(--modal-top-offset\) - 24px\)\);/s,
+    );
+    expect(fileUploadCss).not.toMatch(
+      /\.surface\s*{[^}]*max-height:\s*min\(700px,\s*calc\(100vh - var\(--modal-top-offset\) - 24px\)\);/s,
+    );
   });
 });

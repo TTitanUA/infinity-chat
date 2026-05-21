@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   BookOpenText,
-  Circle,
   ListChecks,
   Maximize2,
   Minimize2,
@@ -162,10 +161,6 @@ export function TitleBar(): JSX.Element {
         <Link className={styles.brand} to={routePaths.projects}>
           <PanelTop size={17} aria-hidden="true" />
           <span>{t('app.name')}</span>
-        </Link>
-        <Link className={styles.projectAffordance} to={routePaths.projects}>
-          <Circle size={8} aria-hidden="true" />
-          <span>{t('titleBar.projectLabel')}</span>
         </Link>
         <IconButton
           aria-label={t(healthDot.labelKey)}
