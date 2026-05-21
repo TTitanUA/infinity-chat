@@ -55,18 +55,31 @@ Potential direction:
 
 ## Future Embedding Runtime
 
-### Internal local embeddings
+### Production-quality internal embeddings
 
-Product decision: Basic v1 embeddings for memory, semantic search and RAG belong to the app's internal local runtime, not to the selected chat provider.
+Product decision: Basic embeddings for memory, semantic search and RAG belong to the app's internal local runtime, not to the selected chat provider.
 
-Current schema note:
+Current v1 baseline:
 
+- File and memory pipelines use an internal local embedding runtime.
 - `provider_models.supports_embeddings` and provider `model_type = 'embedding'` are provider metadata only.
-- `projects.embedding_model_id` currently references `provider_models(id)` from the initial schema, but the create-project Basic flow should leave it `null`.
-- When implementing the memory/RAG embedding pipeline, add a dedicated internal embedding configuration/storage decision instead of reusing provider chat model selection.
+- The create-project Basic flow leaves provider-backed embedding selection out of the user path.
+- Qdrant remains rebuildable from Postgres/file-vault canonical data.
 
 Open follow-up:
 
-- Decide whether to deprecate `projects.embedding_model_id`, keep it only for Advanced provider-backed embeddings, or replace it with an app-level internal embedding runtime config.
-- Pick the local runtime packaging path for Qwen3-Embedding-0.6B / BGE-M3 class models: bundled asset, downloaded asset, worker, utilityProcess, sidecar, ONNX, llama.cpp or another backend.
+- Decide whether to deprecate `projects.embedding_model_id`, keep it only for Advanced provider-backed embeddings, or replace it with app-level internal embedding runtime config.
+- Pick the production local runtime packaging path for Qwen3-Embedding-0.6B / BGE-M3 class models: bundled asset, downloaded asset, worker, utilityProcess, sidecar, ONNX, llama.cpp or another backend.
 - If provider-backed embeddings are ever exposed, gate them behind Advanced/Expert mode and the same external-data warning model as external chat providers.
+
+## v1.1 File-Aware Chat Follow-Up
+
+The next active rough plan is `00plans/v1-1-rough-implementation-plan.md`.
+
+Scope:
+
+- safe file manifest context for inventory questions;
+- canonical `referencedFileIds` in chat runtime requests;
+- composer `@file` suggestions;
+- explicit-file RAG constraints;
+- no local path, storage key, token or vector id leaks.

@@ -87,7 +87,7 @@ npm run build
 
 - Product concept: `00docs/concept-v1.md`
 - Technical spec: `00docs/technical-spec-v1.md`
+- Ready v1 functionality: `00docs/v1-ready-functionality.md`
 - Design direction: `00docs/design-v1.md`
-- Rough implementation plan: `00plans/v1-rough-implementation-plan.md`
-- Stage 0 preparation plan: `00plans/v1-stage-0-repository-preparation-plan.md`
+- Active rough implementation plan: `00plans/v1-1-rough-implementation-plan.md`
 - Development rules: `00docs/development-rules-v1.md`

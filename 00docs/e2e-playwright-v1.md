@@ -54,6 +54,12 @@ npm run test:e2e -- tests/e2e/first-launch-chat-smoke.spec.ts
 npm run test:e2e -- tests/e2e/ux-polish.spec.ts
 ```
 
+Запустить packaged smoke после `npm run dist:win:dir`:
+
+```powershell
+npm run test:e2e:packaged
+```
+
 Открыть последний HTML-отчет Playwright:
 
 ```powershell

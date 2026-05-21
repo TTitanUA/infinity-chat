@@ -20,6 +20,8 @@ npm run docker:dev:ps
 
 ## Verification Commands
 
+Current ready functionality is summarized in `00docs/v1-ready-functionality.md`. v1.1 file-aware chat work is tracked separately in `00plans/v1-1-rough-implementation-plan.md`.
+
 Run:
 
 ```powershell

@@ -478,6 +478,8 @@ Context assembler должен быть отдельным модулем, ко�
 5. запись semantic points в Qdrant;
 6. обновление статуса и metadata в Postgres.
 
+Готовый v1 baseline включает broad semantic file RAG: chat runtime может получить релевантные indexed chunks по текущему вопросу. Детерминированный file inventory context, canonical `referencedFileIds` и composer `@file` mentions вынесены в v1.1, потому что требуют отдельного безопасного manifest layer и UI control flow.
+
 ## AI providers
 
 В v1 все провайдеры подключаются через adapters.
@@ -615,6 +617,7 @@ Smoke-сценарии:
 - Tauri;
 - поддержка нескольких локалей в поставке;
 - сложные игровые механики `AI Roleplay`.
+- deterministic file inventory answers и explicit `@file` chat control; это scope v1.1.
 
 Архитектура не должна блокировать добавление этих возможностей позже.
 
