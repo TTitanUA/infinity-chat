@@ -70,7 +70,7 @@
 .panel {
   min-height: 0;
   overflow-y: auto;
-  padding-right: 4px;
+  padding: 4px;
 }
 
 .row {

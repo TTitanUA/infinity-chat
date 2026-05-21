@@ -79,6 +79,7 @@ describe('overlay CSS', () => {
     expect(settingsCss).toMatch(/\.screen\s*{[^}]*place-items:\s*start center;/s);
     expect(settingsCss).toMatch(/\.screen\s*{[^}]*background:\s*var\(--color-app-bg\);/s);
     expect(settingsCss).toMatch(/\.surface\s*{[^}]*max-height:\s*none;/s);
+    expect(settingsCss).toMatch(/\.panel\s*{[^}]*padding:\s*4px;/s);
   });
 
   it('bounds the absolute file upload overlay against its chat container', () => {
