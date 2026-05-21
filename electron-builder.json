@@ -1,0 +1,58 @@
+{
+  "$schema": "https://www.electron.build/schema.json",
+  "appId": "ua.ttitan.infinity-chat",
+  "productName": "Infinity Chat",
+  "copyright": "Copyright © 2026 TTitanUA",
+  "directories": {
+    "output": "dist"
+  },
+  "files": [
+    "out/**/*",
+    "package.json",
+    "!00docs/**/*",
+    "!00plans/**/*",
+    "!tests/**/*",
+    "!coverage/**/*",
+    "!playwright-report/**/*",
+    "!test-results/**/*",
+    "!.e2e/**/*",
+    "!dist/**/*",
+    "!backups/**/*",
+    "!docker/**/*",
+    "!migrations/**/*",
+    "!src/**/*",
+    "!scripts/**/*",
+    "!.env",
+    "!.env.*",
+    "!*.local",
+    "!*.log"
+  ],
+  "asar": true,
+  "compression": "normal",
+  "publish": null,
+  "win": {
+    "target": [
+      {
+        "target": "dir",
+        "arch": ["x64"]
+      },
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "requestedExecutionLevel": "asInvoker"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowElevation": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Infinity Chat",
+    "runAfterFinish": false,
+    "deleteAppDataOnUninstall": false
+  }
+}
