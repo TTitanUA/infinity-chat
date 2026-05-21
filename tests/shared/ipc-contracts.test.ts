@@ -68,6 +68,82 @@ describe('shared IPC contracts', () => {
     ).toBe(false);
   });
 
+  it('validates provider model selection management contracts', () => {
+    expect(isIpcChannel('models:setDefaultProvider')).toBe(true);
+    expect(isIpcChannel('models:getProviderSelections')).toBe(true);
+    expect(isIpcChannel('models:addProviderModel')).toBe(true);
+    expect(isIpcChannel('models:updateProviderModel')).toBe(true);
+    expect(isIpcChannel('models:removeProviderModelSelection')).toBe(true);
+    expect(isIpcChannel('models:setDefaultProviderModel')).toBe(true);
+
+    expect(
+      ipcContracts['models:setDefaultProvider'].input.parse({ providerId: null }),
+    ).toEqual({ providerId: null });
+    expect(
+      ipcContracts['models:getProviderSelections'].input.parse({ providerId: 'provider-1' }),
+    ).toEqual({ providerId: 'provider-1' });
+    expect(
+      ipcContracts['models:addProviderModel'].input.parse({
+        providerId: 'provider-1',
+        providerModelId: '  real-model-id  ',
+        displayName: '  Friendly Model  ',
+        modelType: 'chat',
+      }),
+    ).toEqual({
+      providerId: 'provider-1',
+      providerModelId: 'real-model-id',
+      displayName: 'Friendly Model',
+      modelType: 'chat',
+      tokenLimit: 8096,
+    });
+    expect(
+      ipcContracts['models:updateProviderModel'].input.parse({
+        modelId: 'model-1',
+        displayName: 'Updated Model',
+        tokenLimit: 16384,
+      }),
+    ).toEqual({
+      modelId: 'model-1',
+      displayName: 'Updated Model',
+      tokenLimit: 16384,
+    });
+    expect(
+      ipcContracts['models:removeProviderModelSelection'].input.parse({
+        providerId: 'provider-1',
+        modelId: 'model-1',
+      }),
+    ).toEqual({ providerId: 'provider-1', modelId: 'model-1' });
+    expect(
+      ipcContracts['models:setDefaultProviderModel'].input.parse({
+        providerId: 'provider-1',
+        modelType: 'embedding',
+        modelId: null,
+      }),
+    ).toEqual({ providerId: 'provider-1', modelType: 'embedding', modelId: null });
+
+    expect(
+      ipcContracts['models:getProviderSelections'].output.parse({
+        providerId: 'provider-1',
+        selectedModels: [],
+        defaultChatModelId: null,
+        defaultEmbeddingModelId: null,
+      }),
+    ).toEqual({
+      providerId: 'provider-1',
+      selectedModels: [],
+      defaultChatModelId: null,
+      defaultEmbeddingModelId: null,
+    });
+    expect(
+      ipcContracts['models:addProviderModel'].input.safeParse({
+        providerId: 'provider-1',
+        providerModelId: 'model-1',
+        displayName: 'Model 1',
+        modelType: 'vision',
+      }).success,
+    ).toBe(false);
+  });
+
   it('validates journal list and clear contracts', () => {
     const timestamp = '2026-05-20T10:00:00.000Z';
 

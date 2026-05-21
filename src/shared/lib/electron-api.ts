@@ -93,6 +93,24 @@ export type ModelsBridge = {
   readonly setDefaultSelection: (
     input: IpcRequest<'models:setDefaultSelection'>,
   ) => Promise<IpcResponse<'models:setDefaultSelection'>>;
+  readonly setDefaultProvider: (
+    input: IpcRequest<'models:setDefaultProvider'>,
+  ) => Promise<IpcResponse<'models:setDefaultProvider'>>;
+  readonly getProviderSelections: (
+    input: IpcRequest<'models:getProviderSelections'>,
+  ) => Promise<IpcResponse<'models:getProviderSelections'>>;
+  readonly addProviderModel: (
+    input: IpcRequest<'models:addProviderModel'>,
+  ) => Promise<IpcResponse<'models:addProviderModel'>>;
+  readonly updateProviderModel: (
+    input: IpcRequest<'models:updateProviderModel'>,
+  ) => Promise<IpcResponse<'models:updateProviderModel'>>;
+  readonly removeProviderModelSelection: (
+    input: IpcRequest<'models:removeProviderModelSelection'>,
+  ) => Promise<IpcResponse<'models:removeProviderModelSelection'>>;
+  readonly setDefaultProviderModel: (
+    input: IpcRequest<'models:setDefaultProviderModel'>,
+  ) => Promise<IpcResponse<'models:setDefaultProviderModel'>>;
 };
 
 export type ChatRuntimeBridge = {

@@ -86,7 +86,6 @@ Rules:
 - Modify: `src/main/db/schema.ts`
 - Modify: `src/main/db/repositories/providers.ts`
 - Modify: `src/main/services/mappers.ts`
-- Modify: `migrations/postgres/0001_initial_schema.sql`
 - Modify: `migrations/0001_initial_schema.sql`
 - Modify: `src/main/migration/sqlite-to-postgres.ts`
 - Test: `tests/main/db/postgres-migration-runner.test.ts`
@@ -195,19 +194,18 @@ Keep `models:getDefaultSelection` and `models:setDefaultSelection` during this s
 - Modify: `src/main/db/schema.ts`
 - Modify: `src/main/db/repositories/providers.ts`
 - Modify: `src/main/services/mappers.ts`
-- Modify: `migrations/postgres/0001_initial_schema.sql`
 - Modify: `migrations/0001_initial_schema.sql`
 - Modify: `src/main/migration/sqlite-to-postgres.ts`
 - Test: `tests/main/db/postgres-migration-runner.test.ts`
 - Test: `tests/main/db/repositories.test.ts`
 - Test: `tests/main/migration/sqlite-to-postgres.test.ts`
 
-- [ ] **Step 1: Write failing migration/repository tests**
+- [x] **Step 1: Write failing migration/repository tests**
   - `tests/main/db/repositories.test.ts`: creating a provider model with `providerModelId: 'real-model-id'` and `displayName: 'Friendly Model'` returns a row with `provider_model_id = 'real-model-id'`, `display_name = 'Friendly Model'`, and `name = 'Friendly Model'`.
   - `tests/main/db/postgres-migration-runner.test.ts`: imported migration ids include `0007_provider_model_identity` and migration count increases by one.
   - `tests/main/migration/sqlite-to-postgres.test.ts`: imported legacy provider models set `provider_model_id` and `display_name` from the legacy `name`.
 
-- [ ] **Step 2: Run red**
+- [x] **Step 2: Run red**
 
 ```powershell
 npm test -- tests/main/db/repositories.test.ts tests/main/db/postgres-migration-runner.test.ts tests/main/migration/sqlite-to-postgres.test.ts
@@ -215,7 +213,7 @@ npm test -- tests/main/db/repositories.test.ts tests/main/db/postgres-migration-
 
 Expected: FAIL because the columns and migration id do not exist.
 
-- [ ] **Step 3: Add Postgres migration**
+- [x] **Step 3: Add Postgres migration**
 
 Create `migrations/postgres/0007_provider_model_identity.sql`:
 
@@ -242,7 +240,7 @@ ALTER TABLE provider_models
   UNIQUE (provider_id, provider_model_id);
 ```
 
-- [ ] **Step 4: Register migration**
+- [x] **Step 4: Register migration**
 
 Modify `src/main/db/postgres-migrations.ts`:
 
@@ -260,9 +258,10 @@ Append:
 }
 ```
 
-- [ ] **Step 5: Update fresh schemas and TypeScript schema**
-  - In both initial SQL schemas, add `provider_model_id` and `display_name` to `provider_models`.
-  - Change the unique constraint to `UNIQUE (provider_id, provider_model_id)`.
+- [x] **Step 5: Update fresh schemas and TypeScript schema**
+  - Keep `migrations/postgres/0001_initial_schema.sql` unchanged for already-applied Postgres migration checksums; fresh Postgres schemas receive `provider_model_id` and `display_name` by applying migrations `0001..0007`.
+  - In the legacy SQLite initial schema, add `provider_model_id` and `display_name` to `provider_models`.
+  - In the legacy SQLite initial schema, change the unique constraint to `UNIQUE (provider_id, provider_model_id)`.
   - In `src/main/db/schema.ts`, add:
 
 ```ts
@@ -270,7 +269,7 @@ provider_model_id: string;
 display_name: string;
 ```
 
-- [ ] **Step 6: Update provider repository**
+- [x] **Step 6: Update provider repository**
   - Extend `CreateProviderModelInput` with:
 
 ```ts
@@ -306,7 +305,7 @@ updateModel(input: {
 }): Promise<ProviderModelRow>;
 ```
 
-- [ ] **Step 7: Update mapper and DTO**
+- [x] **Step 7: Update mapper and DTO**
   - `providerModelDtoSchema` gains `providerModelId` and `displayName`.
   - `mapProviderModel(row)` returns:
 
@@ -327,10 +326,10 @@ updateModel(input: {
 }
 ```
 
-- [ ] **Step 8: Update SQLite-to-Postgres importer**
+- [x] **Step 8: Update SQLite-to-Postgres importer**
   - When importing legacy `provider_models`, insert `provider_model_id: row.name`, `display_name: row.name`, and `name: row.name`.
 
-- [ ] **Step 9: Run green**
+- [x] **Step 9: Run green**
 
 ```powershell
 npm test -- tests/main/db/repositories.test.ts tests/main/db/postgres-migration-runner.test.ts tests/main/migration/sqlite-to-postgres.test.ts
@@ -354,7 +353,7 @@ Expected: PASS.
 - Test: `tests/main/services/model-selection-service.test.ts`
 - Test: `tests/main/services/provider-settings-service.test.ts`
 
-- [ ] **Step 1: Write failing IPC/preload tests**
+- [x] **Step 1: Write failing IPC/preload tests**
   - Contracts accept the new channels listed in the "IPC Contract Shape" section.
   - Preload exposes:
 
@@ -367,7 +366,7 @@ window.infinity.models.removeProviderModelSelection
 window.infinity.models.setDefaultProviderModel
 ```
 
-- [ ] **Step 2: Write failing service tests**
+- [x] **Step 2: Write failing service tests**
   - `setDefaultProvider({ providerId })` stores the provider id and preserves chat/embedding defaults only when they belong to the same provider.
   - `setDefaultProvider` rejects disabled or missing providers.
   - `addProviderModel` creates a catalog row for a free-form model id, sets `context_window = 8096` when omitted, selects it for the provider/type, and makes it default when that type has no default.
@@ -376,7 +375,7 @@ window.infinity.models.setDefaultProviderModel
   - `removeProviderModelSelection` removes the id from the curated list and clears matching defaults.
   - `setDefaultProviderModel` rejects models not selected for that provider/type.
 
-- [ ] **Step 3: Run red**
+- [x] **Step 3: Run red**
 
 ```powershell
 npm test -- tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/services/model-selection-service.test.ts
@@ -384,7 +383,7 @@ npm test -- tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts 
 
 Expected: FAIL because the channels and service methods do not exist.
 
-- [ ] **Step 4: Implement app setting parser**
+- [x] **Step 4: Implement app setting parser**
 
 In `src/main/services/model-selection-service.ts`, add a strict parser for `providerModelSelections`:
 
@@ -404,12 +403,12 @@ Parsing rules:
 - Non-object values return `{}` after Zod validation fails only inside service tests that pass malformed values deliberately.
 - Persist normalized arrays without duplicate ids.
 
-- [ ] **Step 5: Implement default provider API**
+- [x] **Step 5: Implement default provider API**
   - `setDefaultProvider({ providerId: null })` stores `{ providerId: null, chatModelId: null, embeddingModelId: null }`.
   - `setDefaultProvider({ providerId })` validates the provider exists and is enabled.
   - If current default chat/embedding models do not belong to the new provider, clear those ids.
 
-- [ ] **Step 6: Implement curated model APIs**
+- [x] **Step 6: Implement curated model APIs**
   - `getProviderSelections` returns only selected model rows plus current defaults.
   - `addProviderModel` creates or updates a model row:
 
@@ -429,17 +428,17 @@ Parsing rules:
   - `removeProviderModelSelection` removes the row id from selected arrays and clears matching default ids.
   - `setDefaultProviderModel` writes to `defaultModels.chatModelId` or `defaultModels.embeddingModelId`.
 
-- [ ] **Step 7: Keep provider sync stable**
+- [x] **Step 7: Keep provider sync stable**
   - Change sync implementation so synced provider models are upserted by `(provider_id, provider_model_id)` instead of deleting and recreating all rows.
   - Preserve existing row ids, `display_name`, `context_window`, and curated selections when a synced model already exists.
   - Insert new synced rows with `display_name = providerModelId` and `selected = false` by default through app setting behavior.
 
-- [ ] **Step 8: Register handlers and preload bridge**
+- [x] **Step 8: Register handlers and preload bridge**
   - Add handlers in `register-ipc-handlers.ts`.
   - Add `models` methods in `preload/index.ts`.
   - Extend `ElectronBridge` in `src/shared/lib/electron-api.ts`.
 
-- [ ] **Step 9: Run green**
+- [x] **Step 9: Run green**
 
 ```powershell
 npm test -- tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/services/model-selection-service.test.ts tests/main/services/provider-settings-service.test.ts
@@ -459,12 +458,12 @@ Expected: PASS.
 - Test: `tests/app/new-project-wizard-model.test.ts`
 - Test: `tests/app/new-project-screen.test.tsx`
 
-- [ ] **Step 1: Write failing runtime tests**
+- [x] **Step 1: Write failing runtime tests**
   - Chat runtime sends `provider_model_id` to the adapter even when display name differs.
   - New Project preselects default provider from `defaultModels.providerId`.
   - New Project preselects default chat model only if it is selected for that provider.
 
-- [ ] **Step 2: Run red**
+- [x] **Step 2: Run red**
 
 ```powershell
 npm test -- tests/main/services/chat-runtime-service.test.ts tests/app/new-project-screen.test.tsx tests/app/new-project-wizard-model.test.ts
@@ -472,7 +471,7 @@ npm test -- tests/main/services/chat-runtime-service.test.ts tests/app/new-proje
 
 Expected: FAIL because runtime still uses `chatModel.name`.
 
-- [ ] **Step 3: Update chat runtime**
+- [x] **Step 3: Update chat runtime**
   - Replace adapter input:
 
 ```ts
@@ -486,12 +485,12 @@ modelName: chatModel.display_name
 providerModelId: chatModel.provider_model_id
 ```
 
-- [ ] **Step 4: Update project creation defaults**
+- [x] **Step 4: Update project creation defaults**
   - New Project uses `models:getDefaultSelection` for default provider and chat model.
   - If the provider has no selected default chat model, the model step must show the same "model required" behavior as today.
   - Do not auto-pick an unselected synced model.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```powershell
 npm test -- tests/main/services/chat-runtime-service.test.ts tests/main/services/backend-services.test.ts tests/app/new-project-screen.test.tsx tests/app/new-project-wizard-model.test.ts
@@ -507,13 +506,13 @@ Expected: PASS.
 - Modify: `src/shared/i18n/resources.ts`
 - Test: `tests/app/settings-surface.test.tsx`
 
-- [ ] **Step 1: Write failing UI tests**
+- [x] **Step 1: Write failing UI tests**
   - Providers tab renders a "provider by default" control for enabled providers.
   - Selecting a default provider calls `window.infinity.models.setDefaultProvider({ providerId })`.
   - Disabled providers cannot be selected as default.
   - Models tab does not render `Провайдер по умолчанию`.
 
-- [ ] **Step 2: Run red**
+- [x] **Step 2: Run red**
 
 ```powershell
 npm test -- tests/app/settings-surface.test.tsx
@@ -521,7 +520,7 @@ npm test -- tests/app/settings-surface.test.tsx
 
 Expected: FAIL because default provider control still lives in Models.
 
-- [ ] **Step 3: Implement Providers default control**
+- [x] **Step 3: Implement Providers default control**
   - Load current default selection in `ProvidersPanel`.
   - Each provider row shows either:
     - `По умолчанию` status for selected provider.
@@ -530,11 +529,11 @@ Expected: FAIL because default provider control still lives in Models.
   - Invalidate `['settings', 'models', 'default-selection']` after success.
   - Show mutation error with existing provider mutation error UI.
 
-- [ ] **Step 4: Remove provider-default controls from Models tab**
+- [x] **Step 4: Remove provider-default controls from Models tab**
   - Models tab keeps only "provider to configure" selector.
   - It no longer saves provider default directly.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```powershell
 npm test -- tests/app/settings-surface.test.tsx
@@ -553,13 +552,13 @@ Expected: PASS.
 - Test: `tests/app/settings-surface.test.tsx`
 - Test: `tests/app/overlay-css.test.ts`
 
-- [ ] **Step 1: Write failing pure model tests inside `settings-surface.test.tsx` or a new focused test file**
+- [x] **Step 1: Write failing pure model tests inside `settings-surface.test.tsx` or a new focused test file**
   - Candidate filtering returns suggestions by provider model id and display name.
   - Free-form typed value is accepted when not present in suggestions.
   - Active inner tab maps to `modelType: 'chat'` for `Models` and `modelType: 'embedding'` for `Embedding`.
   - Default token limit is `8096`.
 
-- [ ] **Step 2: Write failing component tests**
+- [x] **Step 2: Write failing component tests**
   - Models tab shows inner tabs `Models` and `Embedding`.
   - The selected list initially shows only models returned by `models:getProviderSelections`.
   - It does not render every model returned by `providers:listModels`.
@@ -572,7 +571,7 @@ Expected: PASS.
   - Default button calls `models:setDefaultProviderModel`.
   - Remove button calls `models:removeProviderModelSelection`.
 
-- [ ] **Step 3: Run red**
+- [x] **Step 3: Run red**
 
 ```powershell
 npm test -- tests/app/settings-surface.test.tsx tests/app/overlay-css.test.ts
@@ -580,7 +579,7 @@ npm test -- tests/app/settings-surface.test.tsx tests/app/overlay-css.test.ts
 
 Expected: FAIL because the wizard and curated tab do not exist.
 
-- [ ] **Step 4: Implement `model-settings-model.ts`**
+- [x] **Step 4: Implement `model-settings-model.ts`**
   - Export helpers:
 
 ```ts
@@ -599,7 +598,7 @@ export function getTokenLimitHelp(modelType: 'chat' | 'embedding'): string {
 
   - Export combobox filtering and form validation helpers.
 
-- [ ] **Step 5: Implement `ModelAddWizard.tsx`**
+- [x] **Step 5: Implement `ModelAddWizard.tsx`**
   - Render a modal/dialog, not a nested card.
   - Step 1:
     - input role `combobox`.
@@ -621,7 +620,7 @@ export function getTokenLimitHelp(modelType: 'chat' | 'embedding'): string {
 }
 ```
 
-- [ ] **Step 6: Implement Models panel**
+- [x] **Step 6: Implement Models panel**
   - Provider selector chooses provider to configure.
   - Load:
     - `providers:list` for providers.
@@ -633,7 +632,7 @@ export function getTokenLimitHelp(modelType: 'chat' | 'embedding'): string {
     - Embedding: `Добавьте embedding-модель для индексации файлов и памяти.`
   - Save/update selected rows through model-selection IPC.
 
-- [ ] **Step 7: Run green**
+- [x] **Step 7: Run green**
 
 ```powershell
 npm test -- tests/app/settings-surface.test.tsx tests/app/overlay-css.test.ts
@@ -646,16 +645,17 @@ Expected: PASS.
 **Files:**
 - Modify: `tests/e2e/first-launch-chat-smoke.spec.ts`
 - Modify: `tests/e2e/ux-polish.spec.ts`
+- Modify: `tests/e2e/support/postgres.ts`
 - Modify: `00docs/v1-ready-functionality.md`
 - Test: e2e specs above.
 
-- [ ] **Step 1: Update smoke expectations**
+- [x] **Step 1: Update smoke expectations**
   - Settings flow opens `/settings`.
   - Providers tab can mark a provider as default.
   - Models tab opens add wizard and completes a manual model addition using `8096`.
   - The settings screen fits inside the minimum supported window.
 
-- [ ] **Step 2: Run targeted e2e red if tests were changed before implementation**
+- [x] **Step 2: Run targeted e2e red if tests were changed before implementation**
 
 ```powershell
 npm run build
@@ -664,13 +664,13 @@ npm run test:e2e
 
 Expected before implementation: FAIL on missing UI controls.
 
-- [ ] **Step 3: Update docs**
+- [x] **Step 3: Update docs**
   - `00docs/v1-ready-functionality.md` notes:
     - default provider is selected in Providers settings.
     - curated model management supports display names.
     - chat context window and embedding input token limit default to `8096`.
 
-- [ ] **Step 4: Run e2e green**
+- [x] **Step 4: Run e2e green**
 
 ```powershell
 npm run build
@@ -678,6 +678,13 @@ npm run test:e2e
 ```
 
 Expected: PASS, with packaged smoke skipped if the project's Playwright config skips it in this environment.
+
+Verification notes:
+
+- `npm run build` passed after updating the e2e fixture and smoke expectations.
+- `npm run test:e2e` initially failed in project creation because the seeded mock provider model was present in the catalog but not selected in `providerModelSelections`; `tests/e2e/support/postgres.ts` now seeds the curated selection while leaving provider default selection to the Settings flow.
+- `npm run test:e2e` passed after the fixture and smoke navigation updates: first-launch smoke and UX polish passed, packaged smoke was skipped by config.
+- Spec review follow-up: `tests/e2e/support/postgres.ts` no longer seeds `defaultModels.providerId`, so `tests/e2e/first-launch-chat-smoke.spec.ts` must click the Providers tab `Сделать по умолчанию E2E Mock Provider` button before the default status appears.
 
 ## Final Verification
 

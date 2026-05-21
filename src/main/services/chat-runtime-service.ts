@@ -93,7 +93,8 @@ export function createChatRuntimeService(
             providerId: provider.id,
             providerKind: provider.kind,
             modelId: chatModel.id,
-            modelName: chatModel.name,
+            modelName: chatModel.display_name,
+            providerModelId: chatModel.provider_model_id,
           },
         },
       );
@@ -241,15 +242,17 @@ export function createChatRuntimeService(
             providerId: provider.id,
             providerKind: provider.kind,
             modelId: chatModel.id,
-            modelName: chatModel.name,
+            modelName: chatModel.display_name,
+            providerModelId: chatModel.provider_model_id,
             runId,
           },
           payload: {
             providerId: provider.id,
             providerKind: provider.kind,
             modelId: chatModel.id,
-            modelName: chatModel.name,
-            model: chatModel.name,
+            modelName: chatModel.display_name,
+            providerModelId: chatModel.provider_model_id,
+            model: chatModel.provider_model_id,
             runId,
             messages: redactMemoryContextMessages(messages, memoryContext),
             settings: providerSettings,
@@ -258,7 +261,7 @@ export function createChatRuntimeService(
 
         for await (const event of adapter.streamChat({
           providerId: provider.id,
-          model: chatModel.name,
+          model: chatModel.provider_model_id,
           messages,
           settings: providerSettings,
           signal: new AbortController().signal,
@@ -305,7 +308,8 @@ export function createChatRuntimeService(
             providerId: provider.id,
             providerKind: provider.kind,
             modelId: chatModel.id,
-            modelName: chatModel.name,
+            modelName: chatModel.display_name,
+            providerModelId: chatModel.provider_model_id,
             runId,
           },
           payload: {
@@ -365,7 +369,8 @@ export function createChatRuntimeService(
             providerId: provider.id,
             providerKind: provider.kind,
             modelId: chatModel.id,
-            modelName: chatModel.name,
+            modelName: chatModel.display_name,
+            providerModelId: chatModel.provider_model_id,
             runId,
             ...(error instanceof ProviderError
               ? { providerError: providerErrorToJournalDetails(error) }

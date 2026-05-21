@@ -108,6 +108,8 @@ export function createSetupService(
           id: createId(),
           provider_id: providerId,
           name: model.name,
+          provider_model_id: model.name,
+          display_name: model.name,
           model_type: model.modelType,
           context_window: model.contextWindow,
           supports_streaming: model.supportsStreaming,

@@ -231,6 +231,29 @@ describe('preload domain API bridge', () => {
       chatModelId: 'chat-1',
       embeddingModelId: null,
     });
+    await bridge.models.setDefaultProvider({ providerId: 'provider-1' });
+    await bridge.models.getProviderSelections({ providerId: 'provider-1' });
+    await bridge.models.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: 'real-chat',
+      displayName: 'Real Chat',
+      modelType: 'chat',
+      tokenLimit: 8096,
+    });
+    await bridge.models.updateProviderModel({
+      modelId: 'model-1',
+      displayName: 'Updated Chat',
+      tokenLimit: 16384,
+    });
+    await bridge.models.removeProviderModelSelection({
+      providerId: 'provider-1',
+      modelId: 'model-1',
+    });
+    await bridge.models.setDefaultProviderModel({
+      providerId: 'provider-1',
+      modelType: 'chat',
+      modelId: 'model-1',
+    });
     await bridge.chatRuntime.sendMessage({
       projectId: 'project-1',
       sessionId: 'session-1',
@@ -272,7 +295,38 @@ describe('preload domain API bridge', () => {
       chatModelId: 'chat-1',
       embeddingModelId: null,
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'chatRuntime:sendMessage', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'models:setDefaultProvider', {
+      providerId: 'provider-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(9, 'models:getProviderSelections', {
+      providerId: 'provider-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(10, 'models:addProviderModel', {
+      providerId: 'provider-1',
+      providerModelId: 'real-chat',
+      displayName: 'Real Chat',
+      modelType: 'chat',
+      tokenLimit: 8096,
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(11, 'models:updateProviderModel', {
+      modelId: 'model-1',
+      displayName: 'Updated Chat',
+      tokenLimit: 16384,
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(
+      12,
+      'models:removeProviderModelSelection',
+      {
+        providerId: 'provider-1',
+        modelId: 'model-1',
+      },
+    );
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(13, 'models:setDefaultProviderModel', {
+      providerId: 'provider-1',
+      modelType: 'chat',
+      modelId: 'model-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(14, 'chatRuntime:sendMessage', {
       projectId: 'project-1',
       sessionId: 'session-1',
       content: 'Привет',

@@ -73,6 +73,8 @@ export interface ProviderModelsTable {
   id: string;
   provider_id: string;
   name: string;
+  provider_model_id: string;
+  display_name: string;
   model_type: 'chat' | 'embedding' | 'vision';
   context_window: number | null;
   supports_streaming: BooleanColumn;

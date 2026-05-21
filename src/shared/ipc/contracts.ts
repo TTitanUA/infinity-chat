@@ -563,6 +563,8 @@ export const providerModelDtoSchema = z
   .object({
     id: entityIdSchema,
     providerId: entityIdSchema,
+    providerModelId: nonEmptyTextSchema,
+    displayName: nonEmptyTextSchema,
     name: nonEmptyTextSchema,
     modelType: providerModelTypeSchema,
     contextWindow: z.number().int().positive().nullable(),
@@ -614,6 +616,17 @@ export const defaultModelSelectionSchema = z
       });
     }
   });
+
+const providerModelSelectionTypeSchema = z.enum(['chat', 'embedding']);
+
+export const providerSelectionsDtoSchema = z
+  .object({
+    providerId: entityIdSchema,
+    selectedModels: z.array(providerModelDtoSchema),
+    defaultChatModelId: entityIdSchema.nullable(),
+    defaultEmbeddingModelId: entityIdSchema.nullable(),
+  })
+  .strict();
 
 export const healthStatusDtoSchema = providerCapabilitySummarySchema
   .extend({
@@ -1052,6 +1065,55 @@ export const ipcContracts = {
   },
   'models:setDefaultSelection': {
     input: defaultModelSelectionSchema,
+    output: defaultModelSelectionSchema,
+  },
+  'models:setDefaultProvider': {
+    input: z.object({ providerId: entityIdSchema.nullable() }).strict(),
+    output: defaultModelSelectionSchema,
+  },
+  'models:getProviderSelections': {
+    input: z.object({ providerId: entityIdSchema }).strict(),
+    output: providerSelectionsDtoSchema,
+  },
+  'models:addProviderModel': {
+    input: z
+      .object({
+        providerId: entityIdSchema,
+        providerModelId: nonEmptyTextSchema,
+        displayName: nonEmptyTextSchema,
+        modelType: providerModelSelectionTypeSchema,
+        tokenLimit: z.number().int().min(256).max(1000000).default(8096),
+      })
+      .strict(),
+    output: providerModelDtoSchema,
+  },
+  'models:updateProviderModel': {
+    input: z
+      .object({
+        modelId: entityIdSchema,
+        displayName: nonEmptyTextSchema,
+        tokenLimit: z.number().int().min(256).max(1000000),
+      })
+      .strict(),
+    output: providerModelDtoSchema,
+  },
+  'models:removeProviderModelSelection': {
+    input: z
+      .object({
+        providerId: entityIdSchema,
+        modelId: entityIdSchema,
+      })
+      .strict(),
+    output: z.object({ providerId: entityIdSchema }).strict(),
+  },
+  'models:setDefaultProviderModel': {
+    input: z
+      .object({
+        providerId: entityIdSchema,
+        modelType: providerModelSelectionTypeSchema,
+        modelId: entityIdSchema.nullable(),
+      })
+      .strict(),
     output: defaultModelSelectionSchema,
   },
   'health:get': {

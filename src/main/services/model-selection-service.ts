@@ -1,9 +1,21 @@
 import type { Repositories } from '@main/db/repositories';
+import type { ProviderModelRow } from '@main/db/schema';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import { z } from 'zod';
+import { mapProviderModel } from './mappers';
 
 const DEFAULT_MODELS_KEY = 'defaultModels';
+const PROVIDER_MODEL_SELECTIONS_KEY = 'providerModelSelections';
 
 type DefaultModelSelection = IpcResponse<'models:getDefaultSelection'>;
+type ProviderModelSelectionType = IpcRequest<'models:addProviderModel'>['modelType'];
+type ProviderModelSelections = Record<
+  string,
+  {
+    readonly selectedChatModelIds: readonly string[];
+    readonly selectedEmbeddingModelIds: readonly string[];
+  }
+>;
 
 const EMPTY_SELECTION: DefaultModelSelection = {
   providerId: null,
@@ -16,7 +28,35 @@ export type ModelSelectionService = {
   setDefaultSelection(
     input: IpcRequest<'models:setDefaultSelection'>,
   ): Promise<IpcResponse<'models:setDefaultSelection'>>;
+  setDefaultProvider(
+    input: IpcRequest<'models:setDefaultProvider'>,
+  ): Promise<IpcResponse<'models:setDefaultProvider'>>;
+  getProviderSelections(
+    input: IpcRequest<'models:getProviderSelections'>,
+  ): Promise<IpcResponse<'models:getProviderSelections'>>;
+  addProviderModel(
+    input: IpcRequest<'models:addProviderModel'>,
+  ): Promise<IpcResponse<'models:addProviderModel'>>;
+  updateProviderModel(
+    input: IpcRequest<'models:updateProviderModel'>,
+  ): Promise<IpcResponse<'models:updateProviderModel'>>;
+  removeProviderModelSelection(
+    input: IpcRequest<'models:removeProviderModelSelection'>,
+  ): Promise<IpcResponse<'models:removeProviderModelSelection'>>;
+  setDefaultProviderModel(
+    input: IpcRequest<'models:setDefaultProviderModel'>,
+  ): Promise<IpcResponse<'models:setDefaultProviderModel'>>;
 };
+
+const providerModelSelectionsSchema = z.record(
+  z.string().trim().min(1),
+  z
+    .object({
+      selectedChatModelIds: z.array(z.string().trim().min(1)).default([]),
+      selectedEmbeddingModelIds: z.array(z.string().trim().min(1)).default([]),
+    })
+    .strict(),
+);
 
 export function createModelSelectionService(repositories: Repositories): ModelSelectionService {
   return {
@@ -37,7 +77,167 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
 
       return parsed;
     },
+
+    async setDefaultProvider(input) {
+      const parsed = ipcContracts['models:setDefaultProvider'].input.parse(input);
+
+      if (parsed.providerId === null) {
+        await repositories.appSettings.set(DEFAULT_MODELS_KEY, EMPTY_SELECTION);
+
+        return EMPTY_SELECTION;
+      }
+
+      await validateEnabledProvider(repositories, parsed.providerId);
+
+      const current = await getDefaultSelection(repositories);
+      const chatModelId = await preserveDefaultForProvider(
+        repositories,
+        current.chatModelId,
+        parsed.providerId,
+      );
+      const embeddingModelId = await preserveDefaultForProvider(
+        repositories,
+        current.embeddingModelId,
+        parsed.providerId,
+      );
+      const selection = {
+        providerId: parsed.providerId,
+        chatModelId,
+        embeddingModelId,
+      };
+
+      await repositories.appSettings.set(DEFAULT_MODELS_KEY, selection);
+
+      return selection;
+    },
+
+    async getProviderSelections(input) {
+      const parsed = ipcContracts['models:getProviderSelections'].input.parse(input);
+      const selections = await getProviderModelSelections(repositories);
+      const providerSelections = selections[parsed.providerId] ?? emptyProviderSelection();
+      const selectedIds = new Set([
+        ...providerSelections.selectedChatModelIds,
+        ...providerSelections.selectedEmbeddingModelIds,
+      ]);
+      const selectedModels = (await repositories.providers.listModels(parsed.providerId))
+        .filter((model) => selectedIds.has(model.id))
+        .map(mapProviderModel);
+      const defaults = await getDefaultSelection(repositories);
+
+      return {
+        providerId: parsed.providerId,
+        selectedModels,
+        defaultChatModelId:
+          defaults.providerId === parsed.providerId ? defaults.chatModelId : null,
+        defaultEmbeddingModelId:
+          defaults.providerId === parsed.providerId ? defaults.embeddingModelId : null,
+      };
+    },
+
+    async addProviderModel(input) {
+      const parsed = ipcContracts['models:addProviderModel'].input.parse(input);
+      await validateEnabledProvider(repositories, parsed.providerId);
+
+      const existing = await repositories.providers.findModelByProviderModelId({
+        providerId: parsed.providerId,
+        providerModelId: parsed.providerModelId,
+      });
+      const row =
+        existing === null
+          ? await repositories.providers.createModel({
+              providerId: parsed.providerId,
+              name: parsed.displayName,
+              providerModelId: parsed.providerModelId,
+              displayName: parsed.displayName,
+              modelType: parsed.modelType,
+              contextWindow: parsed.tokenLimit,
+              supportsStreaming: parsed.modelType === 'chat',
+              supportsVision: false,
+              supportsEmbeddings: parsed.modelType === 'embedding',
+            })
+          : await updateExistingProviderModelSelection(repositories, existing, parsed);
+
+      await addModelSelection(repositories, parsed.providerId, row.id, parsed.modelType);
+      await ensureDefaultForType(repositories, parsed.providerId, row.id, parsed.modelType);
+
+      return mapProviderModel(row);
+    },
+
+    async updateProviderModel(input) {
+      const parsed = ipcContracts['models:updateProviderModel'].input.parse(input);
+
+      return mapProviderModel(
+        await repositories.providers.updateModel({
+          id: parsed.modelId,
+          displayName: parsed.displayName,
+          contextWindow: parsed.tokenLimit,
+        }),
+      );
+    },
+
+    async removeProviderModelSelection(input) {
+      const parsed = ipcContracts['models:removeProviderModelSelection'].input.parse(input);
+      const selections = await getProviderModelSelections(repositories);
+      const current = selections[parsed.providerId] ?? emptyProviderSelection();
+      const nextSelections = {
+        ...selections,
+        [parsed.providerId]: {
+          selectedChatModelIds: current.selectedChatModelIds.filter(
+            (id) => id !== parsed.modelId,
+          ),
+          selectedEmbeddingModelIds: current.selectedEmbeddingModelIds.filter(
+            (id) => id !== parsed.modelId,
+          ),
+        },
+      };
+
+      await setProviderModelSelections(repositories, nextSelections);
+      await clearDefaultModelId(repositories, parsed.providerId, parsed.modelId);
+
+      return { providerId: parsed.providerId };
+    },
+
+    async setDefaultProviderModel(input) {
+      const parsed = ipcContracts['models:setDefaultProviderModel'].input.parse(input);
+      await validateEnabledProvider(repositories, parsed.providerId);
+
+      if (parsed.modelId !== null) {
+        await validateSelectedProviderModel(
+          repositories,
+          parsed.providerId,
+          parsed.modelId,
+          parsed.modelType,
+        );
+      }
+
+      const current = await getDefaultSelection(repositories);
+      const selection = {
+        providerId: parsed.providerId,
+        chatModelId:
+          parsed.modelType === 'chat'
+            ? parsed.modelId
+            : preserveModelForProvider(current, parsed.providerId, 'chat'),
+        embeddingModelId:
+          parsed.modelType === 'embedding'
+            ? parsed.modelId
+            : preserveModelForProvider(current, parsed.providerId, 'embedding'),
+      };
+
+      await repositories.appSettings.set(DEFAULT_MODELS_KEY, selection);
+
+      return selection;
+    },
   };
+}
+
+async function getDefaultSelection(repositories: Repositories): Promise<DefaultModelSelection> {
+  const stored = await repositories.appSettings.get<unknown>(DEFAULT_MODELS_KEY);
+
+  if (stored === null) {
+    return EMPTY_SELECTION;
+  }
+
+  return ipcContracts['models:getDefaultSelection'].output.parse(stored);
 }
 
 async function validateDefaultSelection(
@@ -78,6 +278,223 @@ async function validateDefaultSelection(
       throw new RangeError('Выбранная embedding-модель недоступна для этого провайдера.');
     }
   }
+}
+
+async function validateEnabledProvider(
+  repositories: Repositories,
+  providerId: string,
+): Promise<void> {
+  const provider = await repositories.providers.getProvider(providerId);
+
+  if (!provider || !isDbTrue(provider.enabled)) {
+    throw new RangeError('Выбранный провайдер недоступен.');
+  }
+}
+
+async function preserveDefaultForProvider(
+  repositories: Repositories,
+  modelId: string | null,
+  providerId: string,
+): Promise<string | null> {
+  if (modelId === null) {
+    return null;
+  }
+
+  const model = await repositories.providers.getModel(modelId);
+
+  return model?.provider_id === providerId ? model.id : null;
+}
+
+async function getProviderModelSelections(
+  repositories: Repositories,
+): Promise<ProviderModelSelections> {
+  const stored = await repositories.appSettings.get<unknown>(PROVIDER_MODEL_SELECTIONS_KEY);
+
+  if (stored === null || stored === undefined || typeof stored !== 'object' || Array.isArray(stored)) {
+    return {};
+  }
+
+  const parsed = providerModelSelectionsSchema.safeParse(stored);
+
+  if (!parsed.success) {
+    return {};
+  }
+
+  return normalizeProviderModelSelections(parsed.data);
+}
+
+async function setProviderModelSelections(
+  repositories: Repositories,
+  selections: ProviderModelSelections,
+): Promise<void> {
+  await repositories.appSettings.set(
+    PROVIDER_MODEL_SELECTIONS_KEY,
+    normalizeProviderModelSelections(selections),
+  );
+}
+
+function normalizeProviderModelSelections(
+  selections: ProviderModelSelections,
+): ProviderModelSelections {
+  return Object.fromEntries(
+    Object.entries(selections).map(([providerId, providerSelections]) => [
+      providerId,
+      {
+        selectedChatModelIds: uniqueIds(providerSelections.selectedChatModelIds),
+        selectedEmbeddingModelIds: uniqueIds(providerSelections.selectedEmbeddingModelIds),
+      },
+    ]),
+  );
+}
+
+function uniqueIds(ids: readonly string[]): string[] {
+  return Array.from(new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0)));
+}
+
+function emptyProviderSelection(): ProviderModelSelections[string] {
+  return {
+    selectedChatModelIds: [],
+    selectedEmbeddingModelIds: [],
+  };
+}
+
+async function addModelSelection(
+  repositories: Repositories,
+  providerId: string,
+  modelId: string,
+  modelType: ProviderModelSelectionType,
+): Promise<void> {
+  const selections = await getProviderModelSelections(repositories);
+  const current = selections[providerId] ?? emptyProviderSelection();
+  const next = {
+    ...selections,
+    [providerId]: {
+      selectedChatModelIds:
+        modelType === 'chat'
+          ? uniqueIds([...current.selectedChatModelIds, modelId])
+          : uniqueIds(current.selectedChatModelIds),
+      selectedEmbeddingModelIds:
+        modelType === 'embedding'
+          ? uniqueIds([...current.selectedEmbeddingModelIds, modelId])
+          : uniqueIds(current.selectedEmbeddingModelIds),
+    },
+  };
+
+  await setProviderModelSelections(repositories, next);
+}
+
+async function ensureDefaultForType(
+  repositories: Repositories,
+  providerId: string,
+  modelId: string,
+  modelType: ProviderModelSelectionType,
+): Promise<void> {
+  const current = await getDefaultSelection(repositories);
+  const shouldSetChat =
+    modelType === 'chat' && (current.providerId !== providerId || current.chatModelId === null);
+  const shouldSetEmbedding =
+    modelType === 'embedding' &&
+    (current.providerId !== providerId || current.embeddingModelId === null);
+
+  if (!shouldSetChat && !shouldSetEmbedding && current.providerId === providerId) {
+    return;
+  }
+
+  const selection = {
+    providerId,
+    chatModelId: shouldSetChat ? modelId : preserveModelForProvider(current, providerId, 'chat'),
+    embeddingModelId: shouldSetEmbedding
+      ? modelId
+      : preserveModelForProvider(current, providerId, 'embedding'),
+  };
+
+  await repositories.appSettings.set(DEFAULT_MODELS_KEY, selection);
+}
+
+function preserveModelForProvider(
+  current: DefaultModelSelection,
+  providerId: string,
+  modelType: ProviderModelSelectionType,
+): string | null {
+  if (current.providerId !== providerId) {
+    return null;
+  }
+
+  return modelType === 'chat' ? current.chatModelId : current.embeddingModelId;
+}
+
+async function clearDefaultModelId(
+  repositories: Repositories,
+  providerId: string,
+  modelId: string,
+): Promise<void> {
+  const current = await getDefaultSelection(repositories);
+
+  if (current.providerId !== providerId) {
+    return;
+  }
+
+  const selection = {
+    providerId,
+    chatModelId: current.chatModelId === modelId ? null : current.chatModelId,
+    embeddingModelId:
+      current.embeddingModelId === modelId ? null : current.embeddingModelId,
+  };
+
+  await repositories.appSettings.set(DEFAULT_MODELS_KEY, selection);
+}
+
+async function validateSelectedProviderModel(
+  repositories: Repositories,
+  providerId: string,
+  modelId: string,
+  modelType: ProviderModelSelectionType,
+): Promise<ProviderModelRow> {
+  const model = await repositories.providers.getModel(modelId);
+
+  if (!model || model.provider_id !== providerId || !modelSupportsSelectionType(model, modelType)) {
+    throw new RangeError('Выбранная модель недоступна для этого провайдера.');
+  }
+
+  const selections = await getProviderModelSelections(repositories);
+  const providerSelections = selections[providerId] ?? emptyProviderSelection();
+  const selectedIds =
+    modelType === 'chat'
+      ? providerSelections.selectedChatModelIds
+      : providerSelections.selectedEmbeddingModelIds;
+
+  if (!selectedIds.includes(modelId)) {
+    throw new RangeError('Выбранная модель не добавлена для этого провайдера.');
+  }
+
+  return model;
+}
+
+function modelSupportsSelectionType(
+  model: ProviderModelRow,
+  modelType: ProviderModelSelectionType,
+): boolean {
+  if (modelType === 'chat') {
+    return model.model_type === 'chat';
+  }
+
+  return model.model_type === 'embedding' || isDbTrue(model.supports_embeddings);
+}
+
+async function updateExistingProviderModelSelection(
+  repositories: Repositories,
+  existing: ProviderModelRow,
+  input: IpcRequest<'models:addProviderModel'>,
+): Promise<ProviderModelRow> {
+  if (!modelSupportsSelectionType(existing, input.modelType)) {
+    throw new RangeError('Эта модель уже существует с несовместимым типом.');
+  }
+
+  return repositories.providers.updateModel({
+    id: existing.id,
+    displayName: input.displayName,
+    ...(input.tokenLimit === undefined ? {} : { contextWindow: input.tokenLimit }),
+  });
 }
 
 function isDbTrue(value: unknown): boolean {

@@ -16,6 +16,8 @@ export type CreateProviderInput = {
 export type CreateProviderModelInput = {
   readonly providerId: string;
   readonly name: string;
+  readonly providerModelId?: string;
+  readonly displayName?: string;
   readonly modelType: 'chat' | 'embedding' | 'vision';
   readonly contextWindow?: number | null;
   readonly supportsStreaming?: boolean;
@@ -40,7 +42,21 @@ export type ProvidersRepository = {
   createProvider(input: CreateProviderInput): Promise<ProviderRow>;
   createModel(input: CreateProviderModelInput): Promise<ProviderModelRow>;
   getProvider(id: string): Promise<ProviderRow | null>;
+  getModel(id: string): Promise<ProviderModelRow | null>;
+  findModelByProviderModelId(input: {
+    readonly providerId: string;
+    readonly providerModelId: string;
+  }): Promise<ProviderModelRow | null>;
   updateProvider(input: UpdateProviderInput): Promise<ProviderRow>;
+  updateModel(input: {
+    readonly id: string;
+    readonly displayName?: string;
+    readonly contextWindow?: number | null;
+    readonly modelType?: 'chat' | 'embedding' | 'vision';
+    readonly supportsStreaming?: boolean;
+    readonly supportsVision?: boolean;
+    readonly supportsEmbeddings?: boolean;
+  }): Promise<ProviderModelRow>;
   replaceModels(input: ReplaceProviderModelsInput): Promise<ProviderModelRow[]>;
   listProviders(): Promise<ProviderRow[]>;
   listModels(providerId: string): Promise<ProviderModelRow[]>;
@@ -77,13 +93,17 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
 
     async createModel(input) {
       const timestamp = nowIso();
+      const providerModelId = input.providerModelId ?? input.name;
+      const displayName = input.displayName ?? input.name;
 
       return db
         .insertInto('provider_models')
         .values({
           id: createId(),
           provider_id: input.providerId,
-          name: input.name,
+          name: displayName,
+          provider_model_id: providerModelId,
+          display_name: displayName,
           model_type: input.modelType,
           context_window: input.contextWindow ?? null,
           supports_streaming: input.supportsStreaming ?? false,
@@ -100,6 +120,24 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
       return (
         (await db.selectFrom('providers').selectAll().where('id', '=', id).executeTakeFirst()) ??
         null
+      );
+    },
+
+    async getModel(id) {
+      return (
+        (await db.selectFrom('provider_models').selectAll().where('id', '=', id).executeTakeFirst()) ??
+        null
+      );
+    },
+
+    async findModelByProviderModelId(input) {
+      return (
+        (await db
+          .selectFrom('provider_models')
+          .selectAll()
+          .where('provider_id', '=', input.providerId)
+          .where('provider_model_id', '=', input.providerModelId)
+          .executeTakeFirst()) ?? null
       );
     },
 
@@ -120,24 +158,74 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
         .executeTakeFirstOrThrow();
     },
 
+    async updateModel(input) {
+      const timestamp = nowIso();
+
+      return db
+        .updateTable('provider_models')
+        .set({
+          ...(input.displayName !== undefined
+            ? { name: input.displayName, display_name: input.displayName }
+            : {}),
+          ...(input.contextWindow !== undefined ? { context_window: input.contextWindow } : {}),
+          ...(input.modelType !== undefined ? { model_type: input.modelType } : {}),
+          ...(input.supportsStreaming !== undefined
+            ? { supports_streaming: input.supportsStreaming }
+            : {}),
+          ...(input.supportsVision !== undefined ? { supports_vision: input.supportsVision } : {}),
+          ...(input.supportsEmbeddings !== undefined
+            ? { supports_embeddings: input.supportsEmbeddings }
+            : {}),
+          updated_at: timestamp,
+        })
+        .where('id', '=', input.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    },
+
     async replaceModels(input) {
       return db.transaction().execute(async (trx) => {
-        await trx
-          .deleteFrom('provider_models')
-          .where('provider_id', '=', input.providerId)
-          .execute();
-
         const rows: ProviderModelRow[] = [];
 
         for (const model of input.models) {
           const timestamp = nowIso();
+          const providerModelId = model.providerModelId ?? model.name;
+          const displayName = model.displayName ?? model.name;
+          const existing =
+            (await trx
+              .selectFrom('provider_models')
+              .selectAll()
+              .where('provider_id', '=', input.providerId)
+              .where('provider_model_id', '=', providerModelId)
+              .executeTakeFirst()) ?? null;
+
+          if (existing !== null) {
+            rows.push(
+              await trx
+                .updateTable('provider_models')
+                .set({
+                  model_type: model.modelType,
+                  supports_streaming: model.supportsStreaming ?? false,
+                  supports_vision: model.supportsVision ?? false,
+                  supports_embeddings: model.supportsEmbeddings ?? false,
+                  updated_at: timestamp,
+                })
+                .where('id', '=', existing.id)
+                .returningAll()
+                .executeTakeFirstOrThrow(),
+            );
+            continue;
+          }
+
           rows.push(
             await trx
               .insertInto('provider_models')
               .values({
                 id: createId(),
                 provider_id: input.providerId,
-                name: model.name,
+                name: displayName,
+                provider_model_id: providerModelId,
+                display_name: displayName,
                 model_type: model.modelType,
                 context_window: model.contextWindow ?? null,
                 supports_streaming: model.supportsStreaming ?? false,

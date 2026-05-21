@@ -74,6 +74,8 @@ async function seedMockProvider(pool: pg.Pool): Promise<SeededMockProvider> {
         id,
         provider_id,
         name,
+        provider_model_id,
+        display_name,
         model_type,
         context_window,
         supports_streaming,
@@ -82,9 +84,28 @@ async function seedMockProvider(pool: pg.Pool): Promise<SeededMockProvider> {
         created_at,
         updated_at
       )
-      VALUES ($1, $2, 'mock-chat', 'chat', 8192, true, false, false, $3, $3)
+      VALUES ($1, $2, 'mock-chat', 'mock-chat', 'mock-chat', 'chat', 8192, true, false, false, $3, $3)
     `,
     [chatModelId, providerId, timestamp],
+  );
+
+  await pool.query(
+    `
+      INSERT INTO app_settings (key, value_json, updated_at)
+      VALUES
+        (
+          'providerModelSelections',
+          jsonb_build_object(
+            $1::text,
+            jsonb_build_object(
+              'selectedChatModelIds', jsonb_build_array($2::text),
+              'selectedEmbeddingModelIds', '[]'::jsonb
+            )
+          ),
+          $3
+        )
+    `,
+    [providerId, chatModelId, timestamp],
   );
 
   return { chatModelId, providerId };

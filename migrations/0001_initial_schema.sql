@@ -21,6 +21,8 @@ CREATE TABLE provider_models (
   id TEXT PRIMARY KEY,
   provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
+  provider_model_id TEXT NOT NULL,
+  display_name TEXT NOT NULL,
   model_type TEXT NOT NULL CHECK (model_type IN ('chat', 'embedding', 'vision')),
   context_window INTEGER,
   supports_streaming INTEGER NOT NULL DEFAULT 0 CHECK (supports_streaming IN (0, 1)),
@@ -28,7 +30,7 @@ CREATE TABLE provider_models (
   supports_embeddings INTEGER NOT NULL DEFAULT 0 CHECK (supports_embeddings IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  UNIQUE (provider_id, name)
+  UNIQUE (provider_id, provider_model_id)
 );
 
 CREATE TABLE projects (

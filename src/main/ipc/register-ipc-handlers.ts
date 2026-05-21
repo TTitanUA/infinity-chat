@@ -180,6 +180,42 @@ function createHandlers(
           ipcContracts['models:setDefaultSelection'].input.parse(payload),
         ),
       ),
+    'models:setDefaultProvider': async (payload) =>
+      ok(
+        await services.models.setDefaultProvider(
+          ipcContracts['models:setDefaultProvider'].input.parse(payload),
+        ),
+      ),
+    'models:getProviderSelections': async (payload) =>
+      ok(
+        await services.models.getProviderSelections(
+          ipcContracts['models:getProviderSelections'].input.parse(payload),
+        ),
+      ),
+    'models:addProviderModel': async (payload) =>
+      ok(
+        await services.models.addProviderModel(
+          ipcContracts['models:addProviderModel'].input.parse(payload),
+        ),
+      ),
+    'models:updateProviderModel': async (payload) =>
+      ok(
+        await services.models.updateProviderModel(
+          ipcContracts['models:updateProviderModel'].input.parse(payload),
+        ),
+      ),
+    'models:removeProviderModelSelection': async (payload) =>
+      ok(
+        await services.models.removeProviderModelSelection(
+          ipcContracts['models:removeProviderModelSelection'].input.parse(payload),
+        ),
+      ),
+    'models:setDefaultProviderModel': async (payload) =>
+      ok(
+        await services.models.setDefaultProviderModel(
+          ipcContracts['models:setDefaultProviderModel'].input.parse(payload),
+        ),
+      ),
     'health:get': async (payload) => {
       ipcContracts['health:get'].input.parse(payload);
       return ok(await services.health.get());

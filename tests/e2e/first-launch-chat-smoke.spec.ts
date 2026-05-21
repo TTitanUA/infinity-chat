@@ -76,6 +76,40 @@ test('first launch, setup, health, chat, file upload, search and settings flow w
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole('tab', { name: 'Интерфейс' })).not.toBeVisible();
   await expect(page.getByRole('tab', { name: 'Эксперт' })).not.toBeVisible();
+
+  await page.getByRole('tab', { name: 'Провайдеры' }).click();
+  const mockProviderRow = page.getByText('E2E Mock Provider', { exact: true }).locator('xpath=../..');
+  await expect(mockProviderRow).toBeVisible();
+  const makeDefaultProviderButton = mockProviderRow.getByRole('button', {
+    name: 'Сделать по умолчанию E2E Mock Provider',
+  });
+  await expect(makeDefaultProviderButton).toBeVisible();
+  await makeDefaultProviderButton.click();
+  await expect(mockProviderRow.getByText('По умолчанию')).toBeVisible();
+  await expect(makeDefaultProviderButton).not.toBeVisible();
+
+  await page.getByRole('tab', { name: 'Модели' }).click();
+  await expect(page.getByRole('combobox', { name: 'Текущий провайдер' })).toHaveValue(
+    provider.providerId,
+  );
+  await page.getByRole('button', { name: 'Добавить модель' }).click();
+  const addModelDialog = page.getByRole('dialog', { name: 'Добавить модель' });
+  await expect(addModelDialog).toBeVisible();
+  await addModelDialog.getByRole('combobox', { name: 'ID модели провайдера' }).fill('e2e/manual-chat');
+  await addModelDialog.getByRole('button', { name: 'Продолжить' }).click();
+  await expect(addModelDialog.getByRole('textbox', { name: 'Отображаемое название' })).toHaveValue(
+    'e2e/manual-chat',
+  );
+  await expect(addModelDialog.getByRole('spinbutton', { name: 'Контекстное окно' })).toHaveValue(
+    '8096',
+  );
+  await addModelDialog
+    .getByRole('textbox', { name: 'Отображаемое название' })
+    .fill('E2E Manual Chat');
+  await addModelDialog.getByRole('button', { name: 'Добавить' }).click();
+  await expect(page.getByText('E2E Manual Chat')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Общие' }).click();
   await page.getByRole('tab', { name: 'Advanced' }).click();
   await page.getByRole('combobox', { name: 'Тема интерфейса' }).selectOption('infinity-contrast');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'infinity-contrast');

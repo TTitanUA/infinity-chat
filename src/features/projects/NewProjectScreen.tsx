@@ -22,7 +22,6 @@ import { projectSessionPath, routePaths } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, StatusChip, TextInput } from '@shared/ui';
 import {
-  findDefaultModels,
   getEnabledProviders,
   parseTagsInput,
   validateProjectTitle,
@@ -140,7 +139,7 @@ export function NewProjectScreen(): JSX.Element {
   }, []);
 
   const applyProviderSelection = useCallback(
-    (providerId: string | null, preferredChatModelId: string | null = null): void => {
+    (providerId: string | null): void => {
       setCreateError(null);
       setProviderStepError(null);
       setExternalNoticeAccepted(false);
@@ -158,13 +157,13 @@ export function NewProjectScreen(): JSX.Element {
 
       setModelsLoadState({ providerId, status: 'loading' });
 
-      window.infinity.providers
-        .listModels({ providerId })
-        .then((loadedModels) => {
-          const defaults = findDefaultModels(loadedModels);
-          const preferredChatModel =
-            loadedModels.find(
-              (model) => model.id === preferredChatModelId && model.modelType === 'chat',
+      window.infinity.models
+        .getProviderSelections({ providerId })
+        .then((selection) => {
+          const defaultChatModel =
+            selection.selectedModels.find(
+              (model) =>
+                model.id === selection.defaultChatModelId && model.modelType === 'chat',
             ) ?? null;
 
           if (
@@ -172,8 +171,8 @@ export function NewProjectScreen(): JSX.Element {
             selectedProviderIdRef.current === providerId &&
             modelRequestIdRef.current === requestId
           ) {
-            setModelsLoadState({ models: loadedModels, providerId, status: 'ready' });
-            setChatModelId(preferredChatModel?.id ?? defaults.chatModelId);
+            setModelsLoadState({ models: selection.selectedModels, providerId, status: 'ready' });
+            setChatModelId(defaultChatModel?.id ?? null);
           }
         })
         .catch(() => {
@@ -198,8 +197,7 @@ export function NewProjectScreen(): JSX.Element {
       selectedProviderIdRef.current !== null ||
       providers === null ||
       defaultSelection === null ||
-      defaultSelection.providerId === null ||
-      defaultSelection.chatModelId === null
+      defaultSelection.providerId === null
     ) {
       return;
     }
@@ -212,7 +210,7 @@ export function NewProjectScreen(): JSX.Element {
       return;
     }
 
-    applyProviderSelection(defaultProvider.id, defaultSelection.chatModelId);
+    applyProviderSelection(defaultProvider.id);
   }
 
   function loadProvidersIfNeeded(): void {
@@ -708,6 +706,7 @@ export function NewProjectScreen(): JSX.Element {
                       }
                       value={chatModelId ?? ''}
                     >
+                      <option value="" disabled></option>
                       {chatModels.map((model) => (
                         <option key={model.id} value={model.id}>
                           {model.name}

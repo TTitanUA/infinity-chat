@@ -159,7 +159,9 @@ export function mapProviderModel(
   return {
     id: row.id,
     providerId: row.provider_id,
-    name: row.name,
+    providerModelId: row.provider_model_id,
+    displayName: row.display_name,
+    name: row.display_name,
     modelType: row.model_type,
     contextWindow: row.context_window,
     supportsStreaming: mapDbBoolean(row.supports_streaming),

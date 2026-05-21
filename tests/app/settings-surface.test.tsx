@@ -4,6 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
 import { useUiStore } from '@app/state';
+import {
+  DEFAULT_MODEL_TOKEN_LIMIT,
+  createModelDraftFromInput,
+  filterModelCandidates,
+  getTokenLimitHelp,
+  modelTypeFromSettingsTab,
+} from '@features/settings/model-settings-model';
 import { SettingsSurface } from '@features/settings/SettingsSurface';
 import { isVisibleInSettingsMode } from '@features/settings/settings-visibility';
 import { OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL } from '@shared/ipc';
@@ -16,6 +23,62 @@ describe('settings visibility', () => {
     expect(isVisibleInSettingsMode('advanced', 'advanced')).toBe(true);
     expect(isVisibleInSettingsMode('expert', 'advanced')).toBe(false);
     expect(isVisibleInSettingsMode('expert', 'expert')).toBe(true);
+  });
+});
+
+describe('model settings model', () => {
+  const candidates = [
+    {
+      contextWindow: 4096,
+      createdAt: '2026-05-20T10:00:00.000Z',
+      displayName: 'Holodeck Mythomax',
+      id: 'catalog-1',
+      modelType: 'chat',
+      name: 'Holodeck Mythomax',
+      providerId: 'provider-1',
+      providerModelId: 'davidau/tiefighter-holodeck',
+      supportsEmbeddings: false,
+      supportsStreaming: true,
+      supportsVision: false,
+      updatedAt: '2026-05-20T10:00:00.000Z',
+    },
+    {
+      contextWindow: 8192,
+      createdAt: '2026-05-20T10:00:00.000Z',
+      displayName: 'Embedding Mini',
+      id: 'catalog-2',
+      modelType: 'embedding',
+      name: 'Embedding Mini',
+      providerId: 'provider-1',
+      providerModelId: 'text-embedding-mini',
+      supportsEmbeddings: true,
+      supportsStreaming: false,
+      supportsVision: false,
+      updatedAt: '2026-05-20T10:00:00.000Z',
+    },
+  ];
+
+  it('filters model candidates by provider model id and display name', () => {
+    expect(filterModelCandidates(candidates, 'tiefighter')).toEqual([candidates[0]]);
+    expect(filterModelCandidates(candidates, 'embedding mini')).toEqual([candidates[1]]);
+  });
+
+  it('accepts a free-form typed model id when it is not in suggestions', () => {
+    expect(createModelDraftFromInput(candidates, 'custom/free-form')).toEqual({
+      displayName: 'custom/free-form',
+      providerModelId: 'custom/free-form',
+    });
+  });
+
+  it('maps the active inner tab to the provider model type', () => {
+    expect(modelTypeFromSettingsTab('chat')).toBe('chat');
+    expect(modelTypeFromSettingsTab('embedding')).toBe('embedding');
+  });
+
+  it('uses the expected token defaults and help text', () => {
+    expect(DEFAULT_MODEL_TOKEN_LIMIT).toBe(8096);
+    expect(getTokenLimitHelp('chat')).toContain('500-1000');
+    expect(getTokenLimitHelp('embedding')).toContain('500-1000');
   });
 });
 
@@ -63,10 +126,12 @@ describe('SettingsSurface', () => {
             {
               contextWindow: 4096,
               createdAt: '2026-05-20T10:00:00.000Z',
+              displayName: 'local-chat',
               id: 'model-1',
               modelType: 'chat',
               name: 'local-chat',
               providerId: 'provider-1',
+              providerModelId: 'local-chat',
               supportsEmbeddings: false,
               supportsStreaming: true,
               supportsVision: false,
@@ -110,11 +175,57 @@ describe('SettingsSurface', () => {
           }),
         },
         models: {
+          addProviderModel: vi.fn().mockImplementation(async (input) => ({
+            contextWindow: input.tokenLimit,
+            createdAt: '2026-05-20T10:00:00.000Z',
+            displayName: input.displayName,
+            id: 'added-model',
+            modelType: input.modelType,
+            name: input.displayName,
+            providerId: input.providerId,
+            providerModelId: input.providerModelId,
+            supportsEmbeddings: input.modelType === 'embedding',
+            supportsStreaming: input.modelType === 'chat',
+            supportsVision: false,
+            updatedAt: '2026-05-20T10:00:00.000Z',
+          })),
           getDefaultSelection: vi.fn().mockResolvedValue({
             providerId: 'provider-1',
             chatModelId: 'model-1',
             embeddingModelId: null,
           }),
+          getProviderSelections: vi.fn().mockResolvedValue({
+            defaultChatModelId: 'model-1',
+            defaultEmbeddingModelId: null,
+            providerId: 'provider-1',
+            selectedModels: [
+              {
+                contextWindow: 4096,
+                createdAt: '2026-05-20T10:00:00.000Z',
+                displayName: 'local-chat',
+                id: 'model-1',
+                modelType: 'chat',
+                name: 'local-chat',
+                providerId: 'provider-1',
+                providerModelId: 'local-chat',
+                supportsEmbeddings: false,
+                supportsStreaming: true,
+                supportsVision: false,
+                updatedAt: '2026-05-20T10:00:00.000Z',
+              },
+            ],
+          }),
+          removeProviderModelSelection: vi.fn().mockResolvedValue({ providerId: 'provider-1' }),
+          setDefaultProvider: vi.fn().mockImplementation(async (input) => ({
+            providerId: input.providerId,
+            chatModelId: input.providerId === 'provider-1' ? 'model-1' : null,
+            embeddingModelId: null,
+          })),
+          setDefaultProviderModel: vi.fn().mockImplementation(async (input) => ({
+            providerId: input.providerId,
+            chatModelId: input.modelType === 'chat' ? input.modelId : 'model-1',
+            embeddingModelId: input.modelType === 'embedding' ? input.modelId : null,
+          })),
           setDefaultSelection: vi.fn().mockImplementation(async (input) => input),
         },
       } satisfies Partial<ElectronBridge>,
@@ -275,6 +386,98 @@ describe('SettingsSurface', () => {
     expect(screen.getByRole('button', { name: 'Отключить Local LM Studio' })).toBeInTheDocument();
   });
 
+  it('renders default provider status and controls in the providers tab', async () => {
+    vi.mocked(window.infinity.providers.list).mockResolvedValueOnce([
+      {
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        createdAt: '2026-05-20T10:00:00.000Z',
+        enabled: true,
+        id: 'provider-1',
+        kind: 'openai-compatible',
+        name: 'Local LM Studio',
+        settings: { hasApiKey: false, providerLocation: 'local' },
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+      {
+        baseUrl: 'http://127.0.0.1:8000/v1',
+        createdAt: '2026-05-20T10:00:00.000Z',
+        enabled: true,
+        id: 'provider-2',
+        kind: 'openai-compatible',
+        name: 'Local vLLM',
+        settings: { hasApiKey: false, providerLocation: 'local' },
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+      {
+        baseUrl: 'http://127.0.0.1:9000/v1',
+        createdAt: '2026-05-20T10:00:00.000Z',
+        enabled: false,
+        id: 'provider-disabled',
+        kind: 'openai-compatible',
+        name: 'Disabled Local',
+        settings: { hasApiKey: false, providerLocation: 'local' },
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+    ]);
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Провайдеры' }));
+
+    expect(await screen.findByText('Local LM Studio')).toBeInTheDocument();
+    expect(screen.getByText('По умолчанию')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Сделать по умолчанию Local vLLM' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Сделать по умолчанию Disabled Local' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('sets an enabled provider as default from the providers tab', async () => {
+    vi.mocked(window.infinity.providers.list).mockResolvedValueOnce([
+      {
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        createdAt: '2026-05-20T10:00:00.000Z',
+        enabled: true,
+        id: 'provider-1',
+        kind: 'openai-compatible',
+        name: 'Local LM Studio',
+        settings: { hasApiKey: false, providerLocation: 'local' },
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+      {
+        baseUrl: 'http://127.0.0.1:8000/v1',
+        createdAt: '2026-05-20T10:00:00.000Z',
+        enabled: true,
+        id: 'provider-2',
+        kind: 'openai-compatible',
+        name: 'Local vLLM',
+        settings: { hasApiKey: false, providerLocation: 'local' },
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+    ]);
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Провайдеры' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Сделать по умолчанию Local vLLM' }));
+
+    await waitFor(() => {
+      expect(window.infinity.models.setDefaultProvider).toHaveBeenCalledWith({
+        providerId: 'provider-2',
+      });
+    });
+  });
+
   it('saves a local OpenAI-compatible provider without an API key', async () => {
     render(
       <QueryClientProvider client={createInfinityQueryClient()}>
@@ -423,73 +626,17 @@ describe('SettingsSurface', () => {
     });
   });
 
-  it('saves app-level default model selection from the Models tab', async () => {
+  it('renders the curated Models tab with selected models only', async () => {
     vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([
       {
         contextWindow: 4096,
         createdAt: '2026-05-20T10:00:00.000Z',
+        displayName: 'Selected Chat',
         id: 'model-1',
         modelType: 'chat',
-        name: 'local-chat',
+        name: 'Selected Chat',
         providerId: 'provider-1',
-        supportsEmbeddings: false,
-        supportsStreaming: true,
-        supportsVision: false,
-        updatedAt: '2026-05-20T10:00:00.000Z',
-      },
-      {
-        contextWindow: null,
-        createdAt: '2026-05-20T10:00:00.000Z',
-        id: 'embedding-1',
-        modelType: 'embedding',
-        name: 'local-embedding',
-        providerId: 'provider-1',
-        supportsEmbeddings: true,
-        supportsStreaming: false,
-        supportsVision: false,
-        updatedAt: '2026-05-20T10:00:00.000Z',
-      },
-    ]);
-
-    render(
-      <QueryClientProvider client={createInfinityQueryClient()}>
-        <SettingsSurface />
-      </QueryClientProvider>,
-    );
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
-
-    expect(await screen.findByRole('combobox', { name: 'Провайдер по умолчанию' })).toHaveValue(
-      'provider-1',
-    );
-    expect(screen.getByRole('combobox', { name: 'Модель чата по умолчанию' })).toHaveValue(
-      'model-1',
-    );
-    expect(screen.getByRole('combobox', { name: 'Embedding-модель по умолчанию' })).toHaveValue('');
-
-    fireEvent.change(screen.getByRole('combobox', { name: 'Embedding-модель по умолчанию' }), {
-      target: { value: 'embedding-1' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить модели' }));
-
-    await waitFor(() => {
-      expect(window.infinity.models.setDefaultSelection).toHaveBeenCalledWith({
-        providerId: 'provider-1',
-        chatModelId: 'model-1',
-        embeddingModelId: 'embedding-1',
-      });
-    });
-  });
-
-  it('keeps a saved embedding-capable chat model selected in the Models tab', async () => {
-    vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([
-      {
-        contextWindow: 4096,
-        createdAt: '2026-05-20T10:00:00.000Z',
-        id: 'model-1',
-        modelType: 'chat',
-        name: 'local-chat',
-        providerId: 'provider-1',
+        providerModelId: 'selected-chat',
         supportsEmbeddings: false,
         supportsStreaming: true,
         supportsVision: false,
@@ -498,20 +645,267 @@ describe('SettingsSurface', () => {
       {
         contextWindow: 8192,
         createdAt: '2026-05-20T10:00:00.000Z',
-        id: 'chat-embeddings',
+        displayName: 'Catalog Only',
+        id: 'catalog-only',
         modelType: 'chat',
-        name: 'local-chat-embeddings',
+        name: 'Catalog Only',
         providerId: 'provider-1',
+        providerModelId: 'catalog-only',
+        supportsEmbeddings: false,
+        supportsStreaming: true,
+        supportsVision: false,
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+    ]);
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
+      defaultChatModelId: 'model-1',
+      defaultEmbeddingModelId: null,
+      providerId: 'provider-1',
+      selectedModels: [
+        {
+          contextWindow: 4096,
+          createdAt: '2026-05-20T10:00:00.000Z',
+          displayName: 'Selected Chat',
+          id: 'model-1',
+          modelType: 'chat',
+          name: 'Selected Chat',
+          providerId: 'provider-1',
+          providerModelId: 'selected-chat',
+          supportsEmbeddings: false,
+          supportsStreaming: true,
+          supportsVision: false,
+          updatedAt: '2026-05-20T10:00:00.000Z',
+        },
+      ],
+    });
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+
+    expect(screen.queryByText('Провайдер по умолчанию')).not.toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Текущий провайдер' })).toHaveValue('provider-1');
+    expect(screen.getByRole('tab', { name: 'Models' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Embedding' })).toBeInTheDocument();
+    expect(screen.getByText('Selected Chat')).toBeInTheDocument();
+    expect(screen.getByText('По умолчанию')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Сделать по умолчанию Selected Chat' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Catalog Only')).not.toBeInTheDocument();
+    expect(window.infinity.models.getProviderSelections).toHaveBeenCalledWith({
+      providerId: 'provider-1',
+    });
+  });
+
+  it('shows embedding-capable selected chat models in the Embedding tab actions', async () => {
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
+      defaultChatModelId: null,
+      defaultEmbeddingModelId: null,
+      providerId: 'provider-1',
+      selectedModels: [
+        {
+          contextWindow: 8192,
+          createdAt: '2026-05-20T10:00:00.000Z',
+          displayName: 'Dual Capability Chat',
+          id: 'dual-chat-embedding',
+          modelType: 'chat',
+          name: 'Dual Capability Chat',
+          providerId: 'provider-1',
+          providerModelId: 'dual-chat-embedding',
+          supportsEmbeddings: true,
+          supportsStreaming: true,
+          supportsVision: false,
+          updatedAt: '2026-05-20T10:00:00.000Z',
+        },
+      ],
+    });
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Embedding' }));
+
+    expect(await screen.findByText('Dual Capability Chat')).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Сделать по умолчанию Dual Capability Chat' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить Dual Capability Chat' }));
+
+    await waitFor(() => {
+      expect(window.infinity.models.setDefaultProviderModel).toHaveBeenCalledWith({
+        providerId: 'provider-1',
+        modelType: 'embedding',
+        modelId: 'dual-chat-embedding',
+      });
+      expect(window.infinity.models.removeProviderModelSelection).toHaveBeenCalledWith({
+        providerId: 'provider-1',
+        modelId: 'dual-chat-embedding',
+      });
+    });
+  });
+
+  it('adds a free-form chat model through the two-step wizard', async () => {
+    vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([
+      {
+        contextWindow: 4096,
+        createdAt: '2026-05-20T10:00:00.000Z',
+        displayName: 'Holodeck Mythomax',
+        id: 'catalog-1',
+        modelType: 'chat',
+        name: 'Holodeck Mythomax',
+        providerId: 'provider-1',
+        providerModelId: 'davidau/tiefighter-holodeck',
+        supportsEmbeddings: false,
+        supportsStreaming: true,
+        supportsVision: false,
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+    ]);
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить модель' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
+    const modelInput = within(dialog).getByRole('combobox', { name: 'ID модели провайдера' });
+    fireEvent.change(modelInput, { target: { value: 'holodeck' } });
+
+    expect(within(dialog).getByRole('option', { name: /davidau\/tiefighter-holodeck/ })).toBeInTheDocument();
+
+    fireEvent.change(modelInput, { target: { value: 'custom/free-form-chat' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить' }));
+
+    expect(within(dialog).getByRole('textbox', { name: 'Отображаемое название' })).toHaveValue(
+      'custom/free-form-chat',
+    );
+    expect(
+      within(dialog).getByText('Понятное имя для списка моделей. ID провайдера не меняется.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('spinbutton', { name: 'Контекстное окно' })).toHaveValue(8096);
+    expect(within(dialog).getByText(/500-1000/)).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Отображаемое название' }), {
+      target: { value: 'Free Chat' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.models.addProviderModel).toHaveBeenCalledWith({
+        providerId: 'provider-1',
+        providerModelId: 'custom/free-form-chat',
+        displayName: 'Free Chat',
+        modelType: 'chat',
+        tokenLimit: 8096,
+      });
+    });
+  });
+
+  it('adds an embedding model with the embedding token label and help', async () => {
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
+      defaultChatModelId: null,
+      defaultEmbeddingModelId: null,
+      providerId: 'provider-1',
+      selectedModels: [],
+    });
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Embedding' }));
+
+    expect(screen.getByText('Добавьте embedding-модель для индексации файлов и памяти.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить модель' }));
+    const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'ID модели провайдера' }), {
+      target: { value: 'text-embedding-custom' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить' }));
+
+    expect(within(dialog).getByRole('spinbutton', { name: 'Лимит входа' })).toHaveValue(8096);
+    expect(within(dialog).getByText(/500-1000/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.models.addProviderModel).toHaveBeenCalledWith({
+        providerId: 'provider-1',
+        providerModelId: 'text-embedding-custom',
+        displayName: 'text-embedding-custom',
+        modelType: 'embedding',
+        tokenLimit: 8096,
+      });
+    });
+  });
+
+  it('shows only embedding-capable suggestions in the embedding add-model wizard', async () => {
+    vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([
+      {
+        contextWindow: 4096,
+        createdAt: '2026-05-20T10:00:00.000Z',
+        displayName: 'Chat Only Catalog',
+        id: 'catalog-chat-only',
+        modelType: 'chat',
+        name: 'Chat Only Catalog',
+        providerId: 'provider-1',
+        providerModelId: 'catalog-chat-only',
+        supportsEmbeddings: false,
+        supportsStreaming: true,
+        supportsVision: false,
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+      {
+        contextWindow: 8192,
+        createdAt: '2026-05-20T10:00:00.000Z',
+        displayName: 'Embedding Catalog',
+        id: 'catalog-embedding',
+        modelType: 'embedding',
+        name: 'Embedding Catalog',
+        providerId: 'provider-1',
+        providerModelId: 'catalog-embedding',
+        supportsEmbeddings: true,
+        supportsStreaming: false,
+        supportsVision: false,
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+      {
+        contextWindow: 8192,
+        createdAt: '2026-05-20T10:00:00.000Z',
+        displayName: 'Dual Capability',
+        id: 'catalog-dual',
+        modelType: 'chat',
+        name: 'Dual Capability',
+        providerId: 'provider-1',
+        providerModelId: 'catalog-dual-capability',
         supportsEmbeddings: true,
         supportsStreaming: true,
         supportsVision: false,
         updatedAt: '2026-05-20T10:00:00.000Z',
       },
     ]);
-    vi.mocked(window.infinity.models.getDefaultSelection).mockResolvedValueOnce({
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
+      defaultChatModelId: null,
+      defaultEmbeddingModelId: null,
       providerId: 'provider-1',
-      chatModelId: 'model-1',
-      embeddingModelId: 'chat-embeddings',
+      selectedModels: [],
     });
 
     render(
@@ -521,121 +915,30 @@ describe('SettingsSurface', () => {
     );
 
     fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Embedding' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить модель' }));
 
-    const embeddingSelect = await screen.findByRole('combobox', {
-      name: 'Embedding-модель по умолчанию',
-    });
-    expect(embeddingSelect).toHaveValue('chat-embeddings');
-    expect(
-      within(embeddingSelect).getByRole('option', { name: 'local-chat-embeddings' }),
-    ).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
+    const listbox = within(dialog).getByRole('listbox');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить модели' }));
-
-    await waitFor(() => {
-      expect(window.infinity.models.setDefaultSelection).toHaveBeenCalledWith({
-        providerId: 'provider-1',
-        chatModelId: 'model-1',
-        embeddingModelId: 'chat-embeddings',
-      });
-    });
+    expect(within(listbox).queryByRole('option', { name: /catalog-chat-only/ })).not.toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: /catalog-embedding/ })).toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: /catalog-dual-capability/ })).toBeInTheDocument();
   });
 
-  it('reconciles app-level default model selections after provider models refresh', async () => {
-    vi.mocked(window.infinity.providers.listModels)
-      .mockResolvedValueOnce([
-        {
-          contextWindow: 4096,
-          createdAt: '2026-05-20T10:00:00.000Z',
-          id: 'model-1',
-          modelType: 'chat',
-          name: 'local-chat',
-          providerId: 'provider-1',
-          supportsEmbeddings: false,
-          supportsStreaming: true,
-          supportsVision: false,
-          updatedAt: '2026-05-20T10:00:00.000Z',
-        },
-        {
-          contextWindow: null,
-          createdAt: '2026-05-20T10:00:00.000Z',
-          id: 'embedding-1',
-          modelType: 'embedding',
-          name: 'local-embedding',
-          providerId: 'provider-1',
-          supportsEmbeddings: true,
-          supportsStreaming: false,
-          supportsVision: false,
-          updatedAt: '2026-05-20T10:00:00.000Z',
-        },
-      ])
-      .mockResolvedValueOnce([
-        {
-          contextWindow: 8192,
-          createdAt: '2026-05-20T10:00:00.000Z',
-          id: 'model-2',
-          modelType: 'chat',
-          name: 'local-chat-refreshed',
-          providerId: 'provider-1',
-          supportsEmbeddings: false,
-          supportsStreaming: true,
-          supportsVision: false,
-          updatedAt: '2026-05-20T10:00:00.000Z',
-        },
-      ]);
-    const queryClient = createInfinityQueryClient();
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <SettingsSurface />
-      </QueryClientProvider>,
-    );
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
-
-    expect(await screen.findByRole('combobox', { name: 'Модель чата по умолчанию' })).toHaveValue(
-      'model-1',
-    );
-    fireEvent.change(screen.getByRole('combobox', { name: 'Embedding-модель по умолчанию' }), {
-      target: { value: 'embedding-1' },
-    });
-
-    await queryClient.invalidateQueries({ queryKey: ['settings', 'models'] });
-
-    await waitFor(() => {
-      expect(screen.getByRole('combobox', { name: 'Модель чата по умолчанию' })).toHaveValue(
-        'model-2',
-      );
-      expect(screen.getByRole('combobox', { name: 'Embedding-модель по умолчанию' })).toHaveValue('');
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить модели' }));
-
-    await waitFor(() => {
-      expect(window.infinity.models.setDefaultSelection).toHaveBeenCalledWith({
-        providerId: 'provider-1',
-        chatModelId: 'model-2',
-        embeddingModelId: null,
-      });
-    });
-    expect(window.infinity.models.setDefaultSelection).not.toHaveBeenCalledWith({
-      providerId: 'provider-1',
-      chatModelId: 'model-1',
-      embeddingModelId: 'embedding-1',
-    });
-  });
-
-  it('shows a Models tab empty state when enabled providers have no synced chat models', async () => {
+  it('selects an add-model wizard suggestion with ArrowDown and Enter', async () => {
     vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([
       {
-        contextWindow: null,
+        contextWindow: 4096,
         createdAt: '2026-05-20T10:00:00.000Z',
-        id: 'embedding-1',
-        modelType: 'embedding',
-        name: 'local-embedding',
+        displayName: 'Holodeck Mythomax',
+        id: 'catalog-1',
+        modelType: 'chat',
+        name: 'Holodeck Mythomax',
         providerId: 'provider-1',
-        supportsEmbeddings: true,
-        supportsStreaming: false,
+        providerModelId: 'davidau/tiefighter-holodeck',
+        supportsEmbeddings: false,
+        supportsStreaming: true,
         supportsVision: false,
         updatedAt: '2026-05-20T10:00:00.000Z',
       },
@@ -648,9 +951,104 @@ describe('SettingsSurface', () => {
     );
 
     fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить модель' }));
 
-    expect(await screen.findByText('У включенных провайдеров нет синхронизированных chat-моделей.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Сохранить модели' })).not.toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
+    const modelInput = within(dialog).getByRole('combobox', { name: 'ID модели провайдера' });
+
+    fireEvent.change(modelInput, { target: { value: 'holodeck' } });
+    fireEvent.keyDown(modelInput, { key: 'ArrowDown' });
+    fireEvent.keyDown(modelInput, { key: 'Enter' });
+
+    expect(modelInput).toHaveValue('davidau/tiefighter-holodeck');
+    expect(within(dialog).queryByRole('textbox', { name: 'Отображаемое название' })).not.toBeInTheDocument();
+  });
+
+  it('closes the add-model wizard with Escape', async () => {
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить модель' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
+    fireEvent.keyDown(within(dialog).getByRole('combobox', { name: 'ID модели провайдера' }), {
+      key: 'Escape',
+    });
+
+    expect(screen.queryByRole('dialog', { name: 'Добавить модель' })).not.toBeInTheDocument();
+  });
+
+  it('sets and removes curated provider models', async () => {
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
+      defaultChatModelId: null,
+      defaultEmbeddingModelId: null,
+      providerId: 'provider-1',
+      selectedModels: [
+        {
+          contextWindow: 4096,
+          createdAt: '2026-05-20T10:00:00.000Z',
+          displayName: 'local-chat',
+          id: 'model-1',
+          modelType: 'chat',
+          name: 'local-chat',
+          providerId: 'provider-1',
+          providerModelId: 'local-chat',
+          supportsEmbeddings: false,
+          supportsStreaming: true,
+          supportsVision: false,
+          updatedAt: '2026-05-20T10:00:00.000Z',
+        },
+      ],
+    });
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    expect(
+      await screen.findByRole('button', { name: 'Сделать по умолчанию local-chat' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сделать по умолчанию local-chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить local-chat' }));
+
+    await waitFor(() => {
+      expect(window.infinity.models.setDefaultProviderModel).toHaveBeenCalledWith({
+        providerId: 'provider-1',
+        modelType: 'chat',
+        modelId: 'model-1',
+      });
+      expect(window.infinity.models.removeProviderModelSelection).toHaveBeenCalledWith({
+        providerId: 'provider-1',
+        modelId: 'model-1',
+      });
+    });
+  });
+
+  it('shows the chat selected-model empty state', async () => {
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
+      defaultChatModelId: null,
+      defaultEmbeddingModelId: null,
+      providerId: 'provider-1',
+      selectedModels: [],
+    });
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+
+    expect(await screen.findByText('Добавьте chat-модель для этого провайдера.')).toBeInTheDocument();
   });
 
   it('renders Memory settings as a quiet placeholder without opening memory review', async () => {

@@ -27,8 +27,10 @@ function createModel(overrides: Partial<ProviderModelRow> = {}): ProviderModelRo
     created_at: timestamp,
     id: 'model-1',
     model_type: 'chat',
+    display_name: 'mock-chat',
     name: 'mock-chat',
     provider_id: 'provider-1',
+    provider_model_id: 'mock-chat',
     supports_embeddings: false,
     supports_streaming: false,
     supports_vision: false,
@@ -74,4 +76,501 @@ describe('model selection service', () => {
       embeddingModelId: 'chat-embeddings',
     });
   });
+
+  it('sets the default provider and preserves only defaults from that provider', async () => {
+    const otherChat = createModel({ id: 'other-chat', provider_id: 'provider-2' });
+    const providerChat = createModel({ id: 'provider-chat' });
+    const appSettings = createAppSettingsMock({
+      defaultModels: {
+        providerId: 'provider-2',
+        chatModelId: otherChat.id,
+        embeddingModelId: providerChat.id,
+      },
+    });
+    const repositories = createRepositoriesMock({
+      appSettings,
+      providers: [createProvider()],
+      models: [providerChat, otherChat],
+    });
+    const service = createModelSelectionService(repositories);
+
+    await expect(service.setDefaultProvider({ providerId: 'provider-1' })).resolves.toEqual({
+      providerId: 'provider-1',
+      chatModelId: null,
+      embeddingModelId: providerChat.id,
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
+      providerId: 'provider-1',
+      chatModelId: null,
+      embeddingModelId: providerChat.id,
+    });
+  });
+
+  it('clears provider and model defaults when the default provider is unset', async () => {
+    const appSettings = createAppSettingsMock({
+      defaultModels: {
+        providerId: 'provider-1',
+        chatModelId: 'chat-1',
+        embeddingModelId: 'embedding-1',
+      },
+    });
+    const service = createModelSelectionService(
+      createRepositoriesMock({ appSettings, providers: [], models: [] }),
+    );
+
+    await expect(service.setDefaultProvider({ providerId: null })).resolves.toEqual({
+      providerId: null,
+      chatModelId: null,
+      embeddingModelId: null,
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
+      providerId: null,
+      chatModelId: null,
+      embeddingModelId: null,
+    });
+  });
+
+  it('rejects missing or disabled default providers', async () => {
+    const disabled = createProvider({ enabled: false });
+
+    await expect(
+      createModelSelectionService(
+        createRepositoriesMock({ providers: [], models: [] }),
+      ).setDefaultProvider({ providerId: 'missing-provider' }),
+    ).rejects.toThrow(new RangeError('Выбранный провайдер недоступен.'));
+    await expect(
+      createModelSelectionService(
+        createRepositoriesMock({ providers: [disabled], models: [] }),
+      ).setDefaultProvider({ providerId: disabled.id }),
+    ).rejects.toThrow(new RangeError('Выбранный провайдер недоступен.'));
+  });
+
+  it('adds a free-form provider model, selects it, and makes it default for its type', async () => {
+    const appSettings = createAppSettingsMock();
+    const repositories = createRepositoriesMock({
+      appSettings,
+      providers: [createProvider()],
+      models: [],
+    });
+    const service = createModelSelectionService(repositories);
+
+    const added = await service.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: '  custom-chat  ',
+      displayName: '  Custom Chat  ',
+      modelType: 'chat',
+      tokenLimit: 8096,
+    });
+
+    expect(added).toEqual(
+      expect.objectContaining({
+        providerId: 'provider-1',
+        providerModelId: 'custom-chat',
+        displayName: 'Custom Chat',
+        name: 'Custom Chat',
+        modelType: 'chat',
+        contextWindow: 8096,
+        supportsStreaming: true,
+        supportsEmbeddings: false,
+      }),
+    );
+    expect(repositories.providers.createModel).toHaveBeenCalledWith({
+      providerId: 'provider-1',
+      name: 'Custom Chat',
+      providerModelId: 'custom-chat',
+      displayName: 'Custom Chat',
+      modelType: 'chat',
+      contextWindow: 8096,
+      supportsStreaming: true,
+      supportsVision: false,
+      supportsEmbeddings: false,
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
+      'provider-1': {
+        selectedChatModelIds: [added.id],
+        selectedEmbeddingModelIds: [],
+      },
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
+      providerId: 'provider-1',
+      chatModelId: added.id,
+      embeddingModelId: null,
+    });
+  });
+
+  it('reuses an existing compatible synced model row without reclassifying it', async () => {
+    const existing = createModel({
+      id: 'synced-model',
+      display_name: 'Synced Chat',
+      name: 'Synced Chat',
+      provider_model_id: 'synced-chat',
+      supports_streaming: false,
+      supports_vision: true,
+      supports_embeddings: true,
+    });
+    const repositories = createRepositoriesMock({
+      providers: [createProvider()],
+      models: [existing],
+    });
+    const service = createModelSelectionService(repositories);
+
+    const added = await service.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: 'synced-chat',
+      displayName: 'Friendly Synced Chat',
+      modelType: 'chat',
+      tokenLimit: 12000,
+    });
+
+    expect(added.id).toBe(existing.id);
+    expect(added.displayName).toBe('Friendly Synced Chat');
+    expect(added).toEqual(
+      expect.objectContaining({
+        modelType: 'chat',
+        contextWindow: 12000,
+        supportsStreaming: false,
+        supportsVision: true,
+        supportsEmbeddings: true,
+      }),
+    );
+    expect(repositories.providers.createModel).not.toHaveBeenCalled();
+    expect(repositories.providers.updateModel).toHaveBeenCalledWith({
+      id: existing.id,
+      displayName: 'Friendly Synced Chat',
+      contextWindow: 12000,
+    });
+  });
+
+  it('reuses an existing embeddings-capable chat row for embeddings without changing chat defaults', async () => {
+    const existing = createModel({
+      id: 'chat-embeddings',
+      context_window: 8192,
+      display_name: 'Synced Chat Embeddings',
+      name: 'Synced Chat Embeddings',
+      provider_model_id: 'chat-embeddings',
+      supports_streaming: true,
+      supports_vision: true,
+      supports_embeddings: true,
+    });
+    const appSettings = createAppSettingsMock({
+      defaultModels: {
+        providerId: 'provider-1',
+        chatModelId: existing.id,
+        embeddingModelId: null,
+      },
+    });
+    const repositories = createRepositoriesMock({
+      appSettings,
+      providers: [createProvider()],
+      models: [existing],
+    });
+    const service = createModelSelectionService(repositories);
+
+    const added = await service.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: 'chat-embeddings',
+      displayName: 'Friendly Embeddings',
+      modelType: 'embedding',
+      tokenLimit: 16384,
+    });
+
+    expect(added).toEqual(
+      expect.objectContaining({
+        id: existing.id,
+        modelType: 'chat',
+        displayName: 'Friendly Embeddings',
+        contextWindow: 16384,
+        supportsStreaming: true,
+        supportsVision: true,
+        supportsEmbeddings: true,
+      }),
+    );
+    expect(repositories.providers.updateModel).toHaveBeenCalledWith({
+      id: existing.id,
+      displayName: 'Friendly Embeddings',
+      contextWindow: 16384,
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
+      'provider-1': {
+        selectedChatModelIds: [],
+        selectedEmbeddingModelIds: [existing.id],
+      },
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
+      providerId: 'provider-1',
+      chatModelId: existing.id,
+      embeddingModelId: existing.id,
+    });
+  });
+
+  it('rejects adding an incompatible model type for an existing synced row', async () => {
+    const existing = createModel({
+      id: 'synced-chat',
+      provider_model_id: 'synced-chat',
+      supports_embeddings: false,
+    });
+    const appSettings = createAppSettingsMock({
+      defaultModels: {
+        providerId: 'provider-1',
+        chatModelId: existing.id,
+        embeddingModelId: null,
+      },
+    });
+    const repositories = createRepositoriesMock({
+      appSettings,
+      providers: [createProvider()],
+      models: [existing],
+    });
+    const service = createModelSelectionService(repositories);
+
+    await expect(
+      service.addProviderModel({
+        providerId: 'provider-1',
+        providerModelId: 'synced-chat',
+        displayName: 'Wrong Embedding',
+        modelType: 'embedding',
+        tokenLimit: 4096,
+      }),
+    ).rejects.toThrow(new RangeError('Эта модель уже существует с несовместимым типом.'));
+    expect(repositories.providers.updateModel).not.toHaveBeenCalled();
+    expect(appSettings.set).not.toHaveBeenCalledWith('defaultModels', {
+      providerId: 'provider-1',
+      chatModelId: null,
+      embeddingModelId: existing.id,
+    });
+  });
+
+  it('updates display name and token limit without changing provider model id', async () => {
+    const model = createModel({
+      id: 'model-1',
+      provider_model_id: 'real-provider-id',
+    });
+    const repositories = createRepositoriesMock({
+      providers: [createProvider()],
+      models: [model],
+    });
+    const service = createModelSelectionService(repositories);
+
+    const updated = await service.updateProviderModel({
+      modelId: model.id,
+      displayName: 'Updated Name',
+      tokenLimit: 32768,
+    });
+
+    expect(updated).toEqual(
+      expect.objectContaining({
+        id: model.id,
+        providerModelId: 'real-provider-id',
+        displayName: 'Updated Name',
+        contextWindow: 32768,
+      }),
+    );
+    expect(repositories.providers.updateModel).toHaveBeenCalledWith({
+      id: model.id,
+      displayName: 'Updated Name',
+      contextWindow: 32768,
+    });
+  });
+
+  it('returns only selected model rows and current defaults for a provider', async () => {
+    const selected = createModel({ id: 'selected-chat' });
+    const unselected = createModel({ id: 'unselected-chat' });
+    const appSettings = createAppSettingsMock({
+      defaultModels: {
+        providerId: 'provider-1',
+        chatModelId: selected.id,
+        embeddingModelId: null,
+      },
+      providerModelSelections: {
+        'provider-1': {
+          selectedChatModelIds: [selected.id, selected.id],
+          selectedEmbeddingModelIds: [],
+        },
+      },
+    });
+    const service = createModelSelectionService(
+      createRepositoriesMock({
+        appSettings,
+        providers: [createProvider()],
+        models: [selected, unselected],
+      }),
+    );
+
+    await expect(
+      service.getProviderSelections({ providerId: 'provider-1' }),
+    ).resolves.toMatchObject({
+      providerId: 'provider-1',
+      selectedModels: [expect.objectContaining({ id: selected.id })],
+      defaultChatModelId: selected.id,
+      defaultEmbeddingModelId: null,
+    });
+  });
+
+  it('removes a provider model selection and clears matching defaults', async () => {
+    const chat = createModel({ id: 'chat-1' });
+    const embedding = createModel({ id: 'embedding-1', model_type: 'embedding' });
+    const appSettings = createAppSettingsMock({
+      defaultModels: {
+        providerId: 'provider-1',
+        chatModelId: chat.id,
+        embeddingModelId: embedding.id,
+      },
+      providerModelSelections: {
+        'provider-1': {
+          selectedChatModelIds: [chat.id],
+          selectedEmbeddingModelIds: [embedding.id],
+        },
+      },
+    });
+    const service = createModelSelectionService(
+      createRepositoriesMock({
+        appSettings,
+        providers: [createProvider()],
+        models: [chat, embedding],
+      }),
+    );
+
+    await expect(
+      service.removeProviderModelSelection({ providerId: 'provider-1', modelId: chat.id }),
+    ).resolves.toEqual({ providerId: 'provider-1' });
+    expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
+      'provider-1': {
+        selectedChatModelIds: [],
+        selectedEmbeddingModelIds: [embedding.id],
+      },
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
+      providerId: 'provider-1',
+      chatModelId: null,
+      embeddingModelId: embedding.id,
+    });
+  });
+
+  it('rejects default provider models that are not selected for the provider type', async () => {
+    const chat = createModel({ id: 'chat-1' });
+    const appSettings = createAppSettingsMock({
+      defaultModels: {
+        providerId: 'provider-1',
+        chatModelId: null,
+        embeddingModelId: null,
+      },
+      providerModelSelections: {
+        'provider-1': {
+          selectedChatModelIds: [],
+          selectedEmbeddingModelIds: [],
+        },
+      },
+    });
+    const service = createModelSelectionService(
+      createRepositoriesMock({
+        appSettings,
+        providers: [createProvider()],
+        models: [chat],
+      }),
+    );
+
+    await expect(
+      service.setDefaultProviderModel({
+        providerId: 'provider-1',
+        modelType: 'chat',
+        modelId: chat.id,
+      }),
+    ).rejects.toThrow(new RangeError('Выбранная модель не добавлена для этого провайдера.'));
+  });
 });
+
+function createAppSettingsMock(initial: Record<string, unknown> = {}) {
+  const values = new Map<string, unknown>(Object.entries(initial));
+
+  return {
+    get: vi.fn(async (key: string) => values.get(key) ?? null),
+    set: vi.fn(async (key: string, value: unknown) => {
+      values.set(key, value);
+    }),
+  };
+}
+
+function createRepositoriesMock(input: {
+  readonly appSettings?: ReturnType<typeof createAppSettingsMock>;
+  readonly providers?: ProviderRow[];
+  readonly models?: ProviderModelRow[];
+} = {}): Repositories {
+  const providers = input.providers ?? [createProvider()];
+  const models = [...(input.models ?? [])];
+  const appSettings = input.appSettings ?? createAppSettingsMock();
+
+  return {
+    appSettings,
+    providers: {
+      createModel: vi.fn(async (modelInput) => {
+        const row = createModel({
+          id: `model-${models.length + 1}`,
+          provider_id: modelInput.providerId,
+          provider_model_id: modelInput.providerModelId ?? modelInput.name,
+          display_name: modelInput.displayName ?? modelInput.name,
+          name: modelInput.displayName ?? modelInput.name,
+          model_type: modelInput.modelType,
+          context_window: modelInput.contextWindow ?? null,
+          supports_streaming: modelInput.supportsStreaming ?? false,
+          supports_vision: modelInput.supportsVision ?? false,
+          supports_embeddings: modelInput.supportsEmbeddings ?? false,
+        });
+        models.push(row);
+
+        return row;
+      }),
+      findModelByProviderModelId: vi.fn(async ({ providerId, providerModelId }) => {
+        return (
+          models.find(
+            (model) =>
+              model.provider_id === providerId && model.provider_model_id === providerModelId,
+          ) ?? null
+        );
+      }),
+      getProvider: vi.fn(
+        async (id: string) => providers.find((provider) => provider.id === id) ?? null,
+      ),
+      getModel: vi.fn(async (id: string) => models.find((model) => model.id === id) ?? null),
+      listModels: vi.fn(async (providerId: string) =>
+        models.filter((model) => model.provider_id === providerId),
+      ),
+      updateModel: vi.fn(
+        async ({
+          id,
+          displayName,
+          contextWindow,
+          modelType,
+          supportsStreaming,
+          supportsVision,
+          supportsEmbeddings,
+        }) => {
+          const index = models.findIndex((model) => model.id === id);
+
+          if (index < 0) {
+            throw new Error('Model not found.');
+          }
+
+          const existing = models[index]!;
+          const updated = {
+            ...existing,
+            ...(displayName === undefined
+              ? {}
+              : { name: displayName, display_name: displayName }),
+            ...(contextWindow === undefined ? {} : { context_window: contextWindow }),
+            ...(modelType === undefined ? {} : { model_type: modelType }),
+            ...(supportsStreaming === undefined
+              ? {}
+              : { supports_streaming: supportsStreaming }),
+            ...(supportsVision === undefined ? {} : { supports_vision: supportsVision }),
+            ...(supportsEmbeddings === undefined
+              ? {}
+              : { supports_embeddings: supportsEmbeddings }),
+          };
+          models[index] = updated;
+
+          return updated;
+        },
+      ),
+    },
+  } as unknown as Repositories;
+}

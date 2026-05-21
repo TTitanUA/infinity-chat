@@ -197,6 +197,74 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('sends provider model id to the adapter while journaling the display name', async () => {
+    const fixture = await createBackendFixture();
+    const capturedModels: string[] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedModels.push(input.model);
+        yield { type: 'delta', delta: 'Ответ friendly' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Display Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        displayName: 'Friendly Chat Name',
+        modelType: 'chat',
+        name: 'Friendly Chat Name',
+        providerId: provider.id,
+        providerModelId: 'real-provider-chat-id',
+        supportsStreaming: true,
+      });
+      const project = await fixture.backend.services.projects.createChat({
+        title: 'Friendly Model Project',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const runtime = createChatRuntimeService(fixture.backend.repositories, fakeRegistry, journal);
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Привет',
+        },
+        vi.fn(),
+      );
+
+      expect(capturedModels).toEqual(['real-provider-chat-id']);
+      expect(journal.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'provider.chat.request',
+          details: expect.objectContaining({
+            modelName: 'Friendly Chat Name',
+            providerModelId: 'real-provider-chat-id',
+          }),
+          payload: expect.objectContaining({
+            model: 'real-provider-chat-id',
+            modelName: 'Friendly Chat Name',
+            providerModelId: 'real-provider-chat-id',
+          }),
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('adds retrieved file context to provider messages and journals selected chunks', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];

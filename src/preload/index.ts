@@ -64,6 +64,13 @@ const bridge: ElectronBridge = {
   models: {
     getDefaultSelection: () => invokeDomain('models:getDefaultSelection'),
     setDefaultSelection: (input) => invokeDomain('models:setDefaultSelection', input),
+    setDefaultProvider: (input) => invokeDomain('models:setDefaultProvider', input),
+    getProviderSelections: (input) => invokeDomain('models:getProviderSelections', input),
+    addProviderModel: (input) => invokeDomain('models:addProviderModel', input),
+    updateProviderModel: (input) => invokeDomain('models:updateProviderModel', input),
+    removeProviderModelSelection: (input) =>
+      invokeDomain('models:removeProviderModelSelection', input),
+    setDefaultProviderModel: (input) => invokeDomain('models:setDefaultProviderModel', input),
   },
   health: {
     get: () => invokeDomain('health:get'),

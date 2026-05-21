@@ -62,6 +62,44 @@ type SetDefaultModelSelectionMock = ReturnType<
     ) => Promise<IpcResponse<'models:setDefaultSelection'>>
   >
 >;
+type SetDefaultProviderMock = ReturnType<
+  typeof vi.fn<
+    (input: IpcRequest<'models:setDefaultProvider'>) => Promise<IpcResponse<'models:setDefaultProvider'>>
+  >
+>;
+type GetProviderSelectionsMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'models:getProviderSelections'>,
+    ) => Promise<IpcResponse<'models:getProviderSelections'>>
+  >
+>;
+type AddProviderModelMock = ReturnType<
+  typeof vi.fn<
+    (input: IpcRequest<'models:addProviderModel'>) => Promise<IpcResponse<'models:addProviderModel'>>
+  >
+>;
+type UpdateProviderModelMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'models:updateProviderModel'>,
+    ) => Promise<IpcResponse<'models:updateProviderModel'>>
+  >
+>;
+type RemoveProviderModelSelectionMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'models:removeProviderModelSelection'>,
+    ) => Promise<IpcResponse<'models:removeProviderModelSelection'>>
+  >
+>;
+type SetDefaultProviderModelMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'models:setDefaultProviderModel'>,
+    ) => Promise<IpcResponse<'models:setDefaultProviderModel'>>
+  >
+>;
 type MemoryMock = BackendServices['memory'] & {
   listProjectMemory: ReturnType<
     typeof vi.fn<
@@ -115,8 +153,14 @@ type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' 
     createChat: CreateChatMock;
   };
   models: {
+    addProviderModel: AddProviderModelMock;
     getDefaultSelection: GetDefaultModelSelectionMock;
+    getProviderSelections: GetProviderSelectionsMock;
+    removeProviderModelSelection: RemoveProviderModelSelectionMock;
+    setDefaultProvider: SetDefaultProviderMock;
+    setDefaultProviderModel: SetDefaultProviderModelMock;
     setDefaultSelection: SetDefaultModelSelectionMock;
+    updateProviderModel: UpdateProviderModelMock;
   };
   providers: BackendServices['providers'] & {
     probeOpenAiCompatible: ProbeOpenAiCompatibleMock;
@@ -188,6 +232,30 @@ describe('registerIpcHandlers', () => {
       'models:setDefaultSelection',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'models:setDefaultProvider',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'models:getProviderSelections',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'models:addProviderModel',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'models:updateProviderModel',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'models:removeProviderModelSelection',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'models:setDefaultProviderModel',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'chatRuntime:sendMessage',
@@ -239,6 +307,14 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('providers:syncModels');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:getDefaultSelection');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:setDefaultSelection');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:setDefaultProvider');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:getProviderSelections');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:addProviderModel');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:updateProviderModel');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
+      'models:removeProviderModelSelection',
+    );
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:setDefaultProviderModel');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
@@ -526,6 +602,68 @@ describe('registerIpcHandlers', () => {
       providerId: 'provider-1',
       chatModelId: 'chat-1',
       embeddingModelId: null,
+    });
+  });
+
+  it('routes provider model selection management through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    await mock.handlers.get('models:setDefaultProvider')?.({}, { providerId: 'provider-1' });
+    await mock.handlers.get('models:getProviderSelections')?.({}, { providerId: 'provider-1' });
+    await mock.handlers.get('models:addProviderModel')?.(
+      {},
+      {
+        providerId: 'provider-1',
+        providerModelId: '  real-chat  ',
+        displayName: '  Real Chat  ',
+        modelType: 'chat',
+      },
+    );
+    await mock.handlers.get('models:updateProviderModel')?.(
+      {},
+      {
+        modelId: 'model-1',
+        displayName: 'Updated Chat',
+        tokenLimit: 16384,
+      },
+    );
+    await mock.handlers.get('models:removeProviderModelSelection')?.(
+      {},
+      { providerId: 'provider-1', modelId: 'model-1' },
+    );
+    await mock.handlers.get('models:setDefaultProviderModel')?.(
+      {},
+      { providerId: 'provider-1', modelType: 'chat', modelId: 'model-1' },
+    );
+
+    expect(services.models.setDefaultProvider).toHaveBeenCalledWith({
+      providerId: 'provider-1',
+    });
+    expect(services.models.getProviderSelections).toHaveBeenCalledWith({
+      providerId: 'provider-1',
+    });
+    expect(services.models.addProviderModel).toHaveBeenCalledWith({
+      providerId: 'provider-1',
+      providerModelId: 'real-chat',
+      displayName: 'Real Chat',
+      modelType: 'chat',
+      tokenLimit: 8096,
+    });
+    expect(services.models.updateProviderModel).toHaveBeenCalledWith({
+      modelId: 'model-1',
+      displayName: 'Updated Chat',
+      tokenLimit: 16384,
+    });
+    expect(services.models.removeProviderModelSelection).toHaveBeenCalledWith({
+      providerId: 'provider-1',
+      modelId: 'model-1',
+    });
+    expect(services.models.setDefaultProviderModel).toHaveBeenCalledWith({
+      providerId: 'provider-1',
+      modelType: 'chat',
+      modelId: 'model-1',
     });
   });
 
@@ -1022,15 +1160,60 @@ function createServicesMock(): ServicesMock {
       ]),
     },
     models: {
+      addProviderModel: vi.fn().mockResolvedValue({
+        id: 'model-1',
+        providerId: 'provider-1',
+        providerModelId: 'real-chat',
+        displayName: 'Real Chat',
+        name: 'Real Chat',
+        modelType: 'chat',
+        contextWindow: 8096,
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsEmbeddings: false,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
       getDefaultSelection: vi.fn().mockResolvedValue({
         providerId: null,
         chatModelId: null,
+        embeddingModelId: null,
+      }),
+      getProviderSelections: vi.fn().mockResolvedValue({
+        providerId: 'provider-1',
+        selectedModels: [],
+        defaultChatModelId: null,
+        defaultEmbeddingModelId: null,
+      }),
+      removeProviderModelSelection: vi.fn().mockResolvedValue({ providerId: 'provider-1' }),
+      setDefaultProvider: vi.fn().mockResolvedValue({
+        providerId: 'provider-1',
+        chatModelId: null,
+        embeddingModelId: null,
+      }),
+      setDefaultProviderModel: vi.fn().mockResolvedValue({
+        providerId: 'provider-1',
+        chatModelId: 'model-1',
         embeddingModelId: null,
       }),
       setDefaultSelection: vi.fn().mockResolvedValue({
         providerId: 'provider-1',
         chatModelId: 'chat-1',
         embeddingModelId: null,
+      }),
+      updateProviderModel: vi.fn().mockResolvedValue({
+        id: 'model-1',
+        providerId: 'provider-1',
+        providerModelId: 'real-chat',
+        displayName: 'Updated Chat',
+        name: 'Updated Chat',
+        modelType: 'chat',
+        contextWindow: 16384,
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsEmbeddings: false,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
       }),
     },
     projects: {

@@ -15,7 +15,9 @@ import {
   RefreshCw,
   Save,
   SlidersHorizontal,
+  Star,
   TestTubeDiagonal,
+  Trash2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -40,6 +42,11 @@ import {
   type ProviderFormState,
   type ProviderModel,
 } from './provider-settings-model';
+import { ModelAddWizard } from './ModelAddWizard';
+import {
+  modelTypeFromSettingsTab,
+  type ModelSettingsTab,
+} from './model-settings-model';
 import { isVisibleInSettingsMode } from './settings-visibility';
 import styles from './SettingsScreen.module.css';
 
@@ -62,12 +69,6 @@ export type SettingsPanelProps = {
   readonly activeTab: SettingsTabId;
   readonly currentMode: SettingsMode;
   readonly onModeSelect: (mode: string) => void;
-};
-
-type ModelSelectionDraft = {
-  readonly providerId: string | null;
-  readonly chatModelId: string | null;
-  readonly embeddingModelId: string | null;
 };
 
 export function SettingsPanel({
@@ -197,6 +198,10 @@ function ProvidersPanel(): JSX.Element {
     queryKey: ['settings', 'providers'],
     queryFn: () => window.infinity.providers.list(),
   });
+  const defaultSelectionQuery = useQuery({
+    queryKey: ['settings', 'models', 'default-selection'],
+    queryFn: () => window.infinity.models.getDefaultSelection(),
+  });
   const providers = providersQuery.data ?? [];
   const providerIds = providers.map((provider) => provider.id);
   const modelCountsQuery = useQuery({
@@ -217,6 +222,7 @@ function ProvidersPanel(): JSX.Element {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['settings', 'providers'] }),
       queryClient.invalidateQueries({ queryKey: ['settings', 'models'] }),
+      queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'default-selection'] }),
     ]);
   };
   const saveMutation = useMutation({
@@ -265,6 +271,16 @@ function ProvidersPanel(): JSX.Element {
     },
     onError: (error) => {
       setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.providerToggleError')));
+    },
+  });
+  const setDefaultProviderMutation = useMutation({
+    mutationFn: (providerId: string) => window.infinity.models.setDefaultProvider({ providerId }),
+    onSuccess: async () => {
+      setMutationError(null);
+      await invalidateProviderQueries();
+    },
+    onError: (error) => {
+      setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.providerDefaultError')));
     },
   });
 
@@ -355,13 +371,24 @@ function ProvidersPanel(): JSX.Element {
         <div className={styles.providerList}>
           {providers.map((provider) => {
             const modelCount = modelCountsQuery.data?.[provider.id] ?? 0;
+            const isDefaultProvider = defaultSelectionQuery.data?.providerId === provider.id;
 
             return (
               <ProviderRow
                 key={provider.id}
+                defaultProviderPending={setDefaultProviderMutation.isPending}
+                isDefaultProvider={isDefaultProvider}
                 modelCount={modelCount}
                 onEdit={() => openEditForm(provider)}
                 onProbe={() => probeProvider(provider)}
+                onSetDefaultProvider={() => {
+                  if (!provider.enabled) {
+                    return;
+                  }
+
+                  setMutationError(null);
+                  setDefaultProviderMutation.mutate(provider.id);
+                }}
                 onSetEnabled={() => {
                   setMutationError(null);
                   setEnabledMutation.mutate({
@@ -415,18 +442,24 @@ function ProvidersPanel(): JSX.Element {
 }
 
 function ProviderRow({
+  defaultProviderPending,
+  isDefaultProvider,
   modelCount,
   onEdit,
   onProbe,
+  onSetDefaultProvider,
   onSetEnabled,
   onSync,
   provider,
   setEnabledPending,
   syncPending,
 }: {
+  readonly defaultProviderPending: boolean;
+  readonly isDefaultProvider: boolean;
   readonly modelCount: number;
   readonly onEdit: () => void;
   readonly onProbe: () => void;
+  readonly onSetDefaultProvider: () => void;
   readonly onSetEnabled: () => void;
   readonly onSync: () => void;
   readonly provider: Provider;
@@ -453,6 +486,20 @@ function ProviderRow({
         >
           {provider.enabled ? t('routes.settings.active') : t('common.disabled')}
         </StatusChip>
+        {isDefaultProvider ? (
+          <StatusChip dotLabel={t('routes.settings.providerDefaultCurrent')} tone="success">
+            {t('routes.settings.providerDefaultCurrent')}
+          </StatusChip>
+        ) : provider.enabled ? (
+          <Button
+            aria-label={`${t('routes.settings.providerDefaultMake')} ${provider.name}`}
+            disabled={defaultProviderPending}
+            onClick={onSetDefaultProvider}
+          >
+            <Plug size={15} aria-hidden="true" />
+            {t('routes.settings.providerDefaultMake')}
+          </Button>
+        ) : null}
         {isOpenAiCompatible ? (
           <Button aria-label={`${t('routes.settings.providerProbe')} ${provider.name}`} onClick={onProbe}>
             <TestTubeDiagonal size={15} aria-hidden="true" />
@@ -640,7 +687,9 @@ function Field({
 function ModelsPanel(): JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [selectionDraft, setSelectionDraft] = useState<ModelSelectionDraft | null>(null);
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
+  const [activeModelTab, setActiveModelTab] = useState<ModelSettingsTab>('chat');
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const providersQuery = useQuery({
     queryKey: ['settings', 'providers', 'models-panel'],
@@ -651,63 +700,94 @@ function ModelsPanel(): JSX.Element {
     queryFn: () => window.infinity.models.getDefaultSelection(),
   });
   const enabledProviders = (providersQuery.data ?? []).filter((provider) => provider.enabled);
-  const enabledProviderIds = enabledProviders.map((provider) => provider.id);
-  const modelsByProviderQuery = useQuery({
-    enabled: enabledProviderIds.length > 0,
-    queryKey: ['settings', 'models', 'enabled-provider-models', enabledProviderIds],
-    queryFn: async () =>
-      Object.fromEntries(
-        await Promise.all(
-          enabledProviders.map(async (provider) => [
-            provider.id,
-            await window.infinity.providers.listModels({ providerId: provider.id }),
-          ] as const),
-        ),
-      ) as Record<string, ProviderModel[]>,
+  const resolvedProviderId =
+    selectedProviderId ??
+    (defaultSelectionQuery.data?.providerId &&
+    enabledProviders.some((provider) => provider.id === defaultSelectionQuery.data?.providerId)
+      ? defaultSelectionQuery.data.providerId
+      : enabledProviders[0]?.id) ??
+    null;
+  const catalogQuery = useQuery({
+    enabled: resolvedProviderId !== null,
+    queryKey: ['settings', 'models', 'catalog', resolvedProviderId],
+    queryFn: () => window.infinity.providers.listModels({ providerId: resolvedProviderId ?? '' }),
   });
-  const saveMutation = useMutation({
-    mutationFn: (input: {
-      readonly providerId: string | null;
-      readonly chatModelId: string | null;
-      readonly embeddingModelId: string | null;
-    }) => window.infinity.models.setDefaultSelection(input),
+  const providerSelectionsQuery = useQuery({
+    enabled: resolvedProviderId !== null,
+    queryKey: ['settings', 'models', 'provider-selections', resolvedProviderId],
+    queryFn: () => window.infinity.models.getProviderSelections({ providerId: resolvedProviderId ?? '' }),
+  });
+  const addModelMutation = useMutation({
+    mutationFn: (input: Parameters<typeof window.infinity.models.addProviderModel>[0]) =>
+      window.infinity.models.addProviderModel(input),
     onSuccess: async () => {
       setMutationError(null);
-      await queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'default-selection'] });
+      setWizardOpen(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'provider-selections'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'catalog'] }),
+      ]);
     },
     onError: (error) => {
       setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.modelsSaveError')));
     },
   });
-  const modelsByProvider = modelsByProviderQuery.data ?? {};
-  const resolvedSelection = resolveModelSelection({
-    defaultSelection: defaultSelectionQuery.data ?? null,
-    draft: selectionDraft,
-    enabledProviders,
-    modelsByProvider,
+  const setDefaultMutation = useMutation({
+    mutationFn: (input: { readonly modelId: string; readonly modelType: ModelSettingsTab; readonly providerId: string }) =>
+      window.infinity.models.setDefaultProviderModel(input),
+    onSuccess: async () => {
+      setMutationError(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'default-selection'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'provider-selections'] }),
+      ]);
+    },
+    onError: (error) => {
+      setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.modelsSaveError')));
+    },
   });
-  const selectedProviderId = resolvedSelection.providerId;
-  const selectedChatModelId = resolvedSelection.chatModelId;
-  const selectedEmbeddingModelId = resolvedSelection.embeddingModelId;
-  const selectedProvider = enabledProviders.find((provider) => provider.id === selectedProviderId) ?? null;
-  const selectedModels = selectedProviderId ? (modelsByProvider[selectedProviderId] ?? []) : [];
-  const chatModels = selectedModels.filter((model) => model.modelType === 'chat');
-  const embeddingModels = selectedModels.filter(isEmbeddingCapableModel);
-  const reconciledChatModelId =
-    reconcileChatModelId(selectedChatModelId, chatModels) ?? chatModels[0]?.id ?? null;
-  const reconciledEmbeddingModelId = reconcileEmbeddingModelId(
-    selectedEmbeddingModelId,
-    embeddingModels,
+  const removeModelMutation = useMutation({
+    mutationFn: (input: Parameters<typeof window.infinity.models.removeProviderModelSelection>[0]) =>
+      window.infinity.models.removeProviderModelSelection(input),
+    onSuccess: async () => {
+      setMutationError(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'default-selection'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'provider-selections'] }),
+      ]);
+    },
+    onError: (error) => {
+      setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.modelsSaveError')));
+    },
+  });
+  const activeModelType = modelTypeFromSettingsTab(activeModelTab);
+  const selectedModels = providerSelectionsQuery.data?.selectedModels ?? [];
+  const visibleModels = selectedModels.filter((model) =>
+    activeModelType === 'embedding'
+      ? model.modelType === 'embedding' || model.supportsEmbeddings === true
+      : model.modelType === 'chat',
   );
-  const hasAnyChatModel = enabledProviders.some((provider) =>
-    (modelsByProvider[provider.id] ?? []).some((model) => model.modelType === 'chat'),
-  );
+  const defaultModelId =
+    activeModelType === 'chat'
+      ? providerSelectionsQuery.data?.defaultChatModelId
+      : providerSelectionsQuery.data?.defaultEmbeddingModelId;
 
-  if (providersQuery.isLoading || defaultSelectionQuery.isLoading || modelsByProviderQuery.isLoading) {
+  if (
+    providersQuery.isLoading ||
+    defaultSelectionQuery.isLoading ||
+    catalogQuery.isLoading ||
+    providerSelectionsQuery.isLoading
+  ) {
     return <QuietPanel text={t('routes.settings.modelsLoading')} />;
   }
 
-  if (providersQuery.isError || defaultSelectionQuery.isError || modelsByProviderQuery.isError) {
+  if (
+    providersQuery.isError ||
+    defaultSelectionQuery.isError ||
+    catalogQuery.isError ||
+    providerSelectionsQuery.isError
+  ) {
     return <QuietPanel text={t('routes.settings.modelsLoadError')} tone="warning" />;
   }
 
@@ -715,125 +795,129 @@ function ModelsPanel(): JSX.Element {
     return <QuietPanel text={t('routes.settings.modelsNoEnabledProviders')} />;
   }
 
-  if (!hasAnyChatModel) {
-    return <QuietPanel text={t('routes.settings.modelsNoChatModels')} />;
-  }
-
   return (
     <div className={styles.panel}>
-      <div className={styles.providerForm}>
-        <div className={styles.formGrid}>
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>{t('routes.settings.modelsDefaultProvider')}</span>
-            <select
-              aria-label={t('routes.settings.modelsDefaultProvider')}
-              className={styles.select}
-              onChange={(event) => {
-                const providerId = event.target.value || null;
-                const providerModels = providerId ? (modelsByProvider[providerId] ?? []) : [];
-                const nextChatModel =
-                  providerModels.find((model) => model.modelType === 'chat') ?? null;
-
-                setMutationError(null);
-                setSelectionDraft({
-                  chatModelId: nextChatModel?.id ?? null,
-                  embeddingModelId: null,
-                  providerId,
-                });
-              }}
-              value={selectedProviderId ?? ''}
-            >
-              {enabledProviders.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>{t('routes.settings.modelsDefaultChat')}</span>
-            <select
-              aria-label={t('routes.settings.modelsDefaultChat')}
-              className={styles.select}
-              onChange={(event) => {
-                setMutationError(null);
-                setSelectionDraft({
-                  chatModelId: event.target.value || null,
-                  embeddingModelId: selectedEmbeddingModelId,
-                  providerId: selectedProviderId,
-                });
-              }}
-              value={selectedChatModelId ?? ''}
-            >
-              {chatModels.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>{t('routes.settings.modelsDefaultEmbedding')}</span>
-            <select
-              aria-label={t('routes.settings.modelsDefaultEmbedding')}
-              className={styles.select}
-              onChange={(event) => {
-                setMutationError(null);
-                setSelectionDraft({
-                  chatModelId: selectedChatModelId,
-                  embeddingModelId: event.target.value || null,
-                  providerId: selectedProviderId,
-                });
-              }}
-              value={selectedEmbeddingModelId ?? ''}
-            >
-              <option value="">{t('routes.settings.modelsEmbeddingNone')}</option>
-              {embeddingModels.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className={styles.field}>
-            <span className={styles.fieldLabel}>{t('routes.settings.modelsSelectedProvider')}</span>
-            <StatusChip dotLabel={selectedProvider?.name ?? t('routes.settings.modelsEmpty')}>
-              {selectedProvider?.name ?? t('routes.settings.modelsEmpty')}
-            </StatusChip>
-          </div>
-        </div>
-        <div className={styles.providerFormActions}>
-          {mutationError ? (
-            <StatusChip dotLabel={mutationError} tone="warning">
-              {mutationError}
-            </StatusChip>
-          ) : null}
-          {saveMutation.isSuccess ? (
-            <StatusChip dotLabel={t('routes.settings.modelsSaved')} tone="success">
-              {t('routes.settings.modelsSaved')}
-            </StatusChip>
-          ) : null}
-          <Button
-            disabled={!selectedProviderId || !reconciledChatModelId || saveMutation.isPending}
-            onClick={() => {
-              setSelectionDraft({
-                chatModelId: reconciledChatModelId,
-                embeddingModelId: reconciledEmbeddingModelId,
-                providerId: selectedProviderId,
-              });
-              saveMutation.mutate({
-                providerId: selectedProviderId,
-                chatModelId: reconciledChatModelId,
-                embeddingModelId: reconciledEmbeddingModelId,
-              });
+      <div className={styles.modelsToolbar}>
+        <label className={styles.field}>
+          <span className={styles.fieldLabel}>{t('routes.settings.modelsSelectedProvider')}</span>
+          <select
+            aria-label={t('routes.settings.modelsSelectedProvider')}
+            className={styles.select}
+            onChange={(event) => {
+              setMutationError(null);
+              setSelectedProviderId(event.target.value || null);
             }}
-            variant="primary"
+            value={resolvedProviderId ?? ''}
           >
-            <Save size={15} aria-hidden="true" />
-            {t('routes.settings.modelsSave')}
-          </Button>
-        </div>
+            {enabledProviders.map((provider) => (
+              <option key={provider.id} value={provider.id}>
+                {provider.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button disabled={!resolvedProviderId} onClick={() => setWizardOpen(true)} variant="primary">
+          <Plus size={15} aria-hidden="true" />
+          {t('routes.settings.modelAdd')}
+        </Button>
       </div>
+      <SegmentedControl
+        ariaLabel={t('routes.settings.modelInnerTabsLabel')}
+        onSelect={(id) => setActiveModelTab(id === 'embedding' ? 'embedding' : 'chat')}
+        selectedId={activeModelTab}
+        segments={[
+          { id: 'chat', label: t('routes.settings.modelTabChat') },
+          { id: 'embedding', label: t('routes.settings.modelTabEmbedding') },
+        ]}
+      />
+      {mutationError ? (
+        <div className={styles.providerStatus}>
+          <StatusChip dotLabel={mutationError} tone="warning">
+            {mutationError}
+          </StatusChip>
+        </div>
+      ) : null}
+      {visibleModels.length === 0 ? (
+        <div className={styles.quietState}>
+          <StatusChip
+            dotLabel={
+              activeModelType === 'chat'
+                ? t('routes.settings.modelEmptyChat')
+                : t('routes.settings.modelEmptyEmbedding')
+            }
+            tone="info"
+          >
+            {activeModelType === 'chat'
+              ? t('routes.settings.modelEmptyChat')
+              : t('routes.settings.modelEmptyEmbedding')}
+          </StatusChip>
+        </div>
+      ) : (
+        <div className={styles.modelSelectionList}>
+          {visibleModels.map((model) => (
+            <div className={styles.modelSelectionItem} key={model.id}>
+              <div className={styles.providerMain}>
+                <strong>{model.displayName}</strong>
+                <span>{model.providerModelId}</span>
+                <span>{formatModelTokenLimit(model)}</span>
+              </div>
+              <div className={styles.providerActions}>
+                {defaultModelId === model.id ? (
+                  <StatusChip dotLabel={t('routes.settings.modelDefaultCurrent')} tone="success">
+                    {t('routes.settings.modelDefaultCurrent')}
+                  </StatusChip>
+                ) : (
+                  <Button
+                    aria-label={`${t('routes.settings.modelDefaultMake')} ${model.displayName}`}
+                    disabled={!resolvedProviderId || setDefaultMutation.isPending}
+                    onClick={() => {
+                      if (!resolvedProviderId) {
+                        return;
+                      }
+
+                      setDefaultMutation.mutate({
+                        modelId: model.id,
+                        modelType: activeModelType,
+                        providerId: resolvedProviderId,
+                      });
+                    }}
+                  >
+                    <Star size={15} aria-hidden="true" />
+                    {t('routes.settings.modelDefaultMake')}
+                  </Button>
+                )}
+                <Button
+                  aria-label={`${t('routes.settings.modelRemove')} ${model.displayName}`}
+                  disabled={!resolvedProviderId || removeModelMutation.isPending}
+                  onClick={() => {
+                    if (!resolvedProviderId) {
+                      return;
+                    }
+
+                    removeModelMutation.mutate({
+                      modelId: model.id,
+                      providerId: resolvedProviderId,
+                    });
+                  }}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  {t('routes.settings.modelRemove')}
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {wizardOpen && resolvedProviderId ? (
+        <ModelAddWizard
+          candidates={catalogQuery.data ?? []}
+          modelType={activeModelTab}
+          onClose={() => setWizardOpen(false)}
+          onSubmit={(input) => addModelMutation.mutate(input)}
+          pending={addModelMutation.isPending}
+          providerId={resolvedProviderId}
+        />
+      ) : null}
     </div>
   );
 }
@@ -915,77 +999,12 @@ function inferProviderLocation(provider: Provider): 'local' | 'external' {
   return 'external';
 }
 
-function reconcileChatModelId(
-  selectedModelId: string | null,
-  models: readonly ProviderModel[],
-): string | null {
-  if (selectedModelId && models.some((model) => model.id === selectedModelId)) {
-    return selectedModelId;
+function formatModelTokenLimit(model: ProviderModel): string {
+  if (model.contextWindow === null) {
+    return '8096 tokens';
   }
 
-  return null;
-}
-
-function resolveModelSelection({
-  defaultSelection,
-  draft,
-  enabledProviders,
-  modelsByProvider,
-}: {
-  readonly defaultSelection: IpcResponse<'models:getDefaultSelection'> | null;
-  readonly draft: ModelSelectionDraft | null;
-  readonly enabledProviders: readonly Provider[];
-  readonly modelsByProvider: Record<string, ProviderModel[]>;
-}): ModelSelectionDraft {
-  const requestedSelection = draft ??
-    defaultSelection ?? {
-      chatModelId: null,
-      embeddingModelId: null,
-      providerId: null,
-    };
-  const requestedProvider =
-    requestedSelection.providerId === null
-      ? null
-      : (enabledProviders.find((provider) => provider.id === requestedSelection.providerId) ?? null);
-  const fallbackProvider =
-    enabledProviders.find((provider) =>
-      (modelsByProvider[provider.id] ?? []).some((model) => model.modelType === 'chat'),
-    ) ?? null;
-  const selectedProvider = requestedProvider ?? fallbackProvider;
-  const providerModels = selectedProvider ? (modelsByProvider[selectedProvider.id] ?? []) : [];
-  const chatModels = providerModels.filter((model) => model.modelType === 'chat');
-  const embeddingModels = providerModels.filter(isEmbeddingCapableModel);
-
-  return {
-    chatModelId:
-      reconcileChatModelId(requestedSelection.chatModelId, chatModels) ?? chatModels[0]?.id ?? null,
-    embeddingModelId: reconcileEmbeddingModelId(
-      requestedSelection.embeddingModelId,
-      embeddingModels,
-    ),
-    providerId: selectedProvider?.id ?? null,
-  };
-}
-
-function isEmbeddingCapableModel(model: ProviderModel): boolean {
-  const compatibilityModel = model as ProviderModel & { readonly supports_embeddings?: boolean };
-
-  return (
-    model.modelType === 'embedding' ||
-    model.supportsEmbeddings === true ||
-    compatibilityModel.supports_embeddings === true
-  );
-}
-
-function reconcileEmbeddingModelId(
-  selectedModelId: string | null,
-  models: readonly ProviderModel[],
-): string | null {
-  if (selectedModelId && models.some((model) => model.id === selectedModelId)) {
-    return selectedModelId;
-  }
-
-  return null;
+  return `${model.contextWindow} tokens`;
 }
 
 function toProviderMutationErrorMessage(error: unknown, fallback: string): string {

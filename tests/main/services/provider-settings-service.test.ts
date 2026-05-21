@@ -441,4 +441,65 @@ describe('provider settings service', () => {
       await fixture.cleanup();
     }
   });
+
+  it('preserves existing provider model rows and user edits when syncing again', async () => {
+    const { providerAdapters } = createProviderAdapters([
+      {
+        name: 'synced-chat',
+        modelType: 'chat',
+        contextWindow: 8192,
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsEmbeddings: false,
+      },
+    ]);
+    const fixture = await createBackendFixture(providerAdapters);
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'openai-compatible',
+        name: 'LM Studio',
+      });
+      const firstSync = await fixture.backend.services.providers.syncModels({
+        providerId: provider.id,
+      });
+      const originalRow = firstSync[0]!;
+
+      await fixture.backend.services.models.addProviderModel({
+        providerId: provider.id,
+        providerModelId: 'synced-chat',
+        displayName: 'Friendly Chat',
+        modelType: 'chat',
+        tokenLimit: 32768,
+      });
+
+      const secondSync = await fixture.backend.services.providers.syncModels({
+        providerId: provider.id,
+      });
+      const selections = await fixture.backend.services.models.getProviderSelections({
+        providerId: provider.id,
+      });
+
+      expect(secondSync).toEqual([
+        expect.objectContaining({
+          id: originalRow.id,
+          providerModelId: 'synced-chat',
+          displayName: 'Friendly Chat',
+          contextWindow: 32768,
+        }),
+      ]);
+      expect(selections.selectedModels).toEqual([
+        expect.objectContaining({
+          id: originalRow.id,
+          displayName: 'Friendly Chat',
+          contextWindow: 32768,
+        }),
+      ]);
+      await expect(
+        fixture.backend.services.providers.listModels({ providerId: provider.id }),
+      ).resolves.toHaveLength(1);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

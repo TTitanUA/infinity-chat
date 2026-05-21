@@ -133,13 +133,16 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(6);
+    expect(postgresMigrations).toHaveLength(7);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
     });
     expect(postgresMigrations[0]?.sql).toContain('CREATE TABLE app_settings');
     expect(postgresMigrations[0]?.sql).toContain('search_vector tsvector');
+    expect(postgresMigrations[0]?.sql).toContain('UNIQUE (provider_id, name)');
+    expect(postgresMigrations[0]?.sql).not.toContain('provider_model_id text');
+    expect(postgresMigrations[0]?.sql).not.toContain('display_name text');
     expect(postgresMigrations[2]).toMatchObject({
       id: '0003_files_and_chunks',
       name: 'files and RAG chunks',
@@ -165,6 +168,11 @@ describe('Postgres migration runner', () => {
       name: 'observability journal',
     });
     expect(postgresMigrations[5]?.sql).toContain('CREATE TABLE app_journal_entries');
+    expect(postgresMigrations[6]).toMatchObject({
+      id: '0007_provider_model_identity',
+      name: 'provider model identity and display name',
+    });
+    expect(postgresMigrations[6]?.sql).toContain('provider_model_id text');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -194,9 +202,10 @@ describe('Postgres migration runner', () => {
         '0004_file_chunks_scope_integrity',
         '0005_story_memory_foundations',
         '0006_observability_journal',
+        '0007_provider_model_identity',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(6);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(7);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -462,6 +471,7 @@ describe('Postgres migration runner', () => {
         '0004_file_chunks_scope_integrity',
         '0005_story_memory_foundations',
         '0006_observability_journal',
+        '0007_provider_model_identity',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

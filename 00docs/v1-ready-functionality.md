@@ -67,6 +67,9 @@
 - OpenAI-compatible adapter with model list, streaming chat baseline, capability metadata and normalized provider errors.
 - External provider warning/acknowledgement in setup/settings flows.
 - Provider/model settings persisted through Postgres backend services.
+- Default provider selection lives in Settings -> Providers, so the provider baseline is managed next to provider enable/probe/sync controls.
+- Curated model management supports provider model ids and user-facing display names, keeping friendly labels separate from the ids sent to providers.
+- Chat model context window and embedding input token limit default to `8096` when a model is added manually.
 
 ### Chat
 

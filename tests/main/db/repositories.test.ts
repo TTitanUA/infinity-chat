@@ -92,6 +92,65 @@ describe('database repositories', () => {
     }
   });
 
+  it('persists provider model identity, display name, and lookup/update helpers', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const provider = await repos.providers.createProvider({
+        name: 'Friendly Provider',
+        kind: 'mock',
+      });
+      const model = await repos.providers.createModel({
+        providerId: provider.id,
+        name: 'Legacy Model Name',
+        providerModelId: 'real-model-id',
+        displayName: 'Friendly Model',
+        modelType: 'chat',
+        contextWindow: 8192,
+      });
+
+      expect(model).toMatchObject({
+        provider_id: provider.id,
+        provider_model_id: 'real-model-id',
+        display_name: 'Friendly Model',
+        name: 'Friendly Model',
+        context_window: 8192,
+      });
+
+      await expect(repos.providers.getModel(model.id)).resolves.toMatchObject({
+        id: model.id,
+        provider_model_id: 'real-model-id',
+        display_name: 'Friendly Model',
+        name: 'Friendly Model',
+      });
+      await expect(
+        repos.providers.findModelByProviderModelId({
+          providerId: provider.id,
+          providerModelId: 'real-model-id',
+        }),
+      ).resolves.toMatchObject({
+        id: model.id,
+        provider_model_id: 'real-model-id',
+      });
+
+      const updated = await repos.providers.updateModel({
+        id: model.id,
+        displayName: 'Renamed Friendly Model',
+        contextWindow: 16_384,
+      });
+
+      expect(updated).toMatchObject({
+        id: model.id,
+        provider_model_id: 'real-model-id',
+        display_name: 'Renamed Friendly Model',
+        name: 'Renamed Friendly Model',
+        context_window: 16_384,
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('appends messages, returns recent messages ascending, and finds them through FTS', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

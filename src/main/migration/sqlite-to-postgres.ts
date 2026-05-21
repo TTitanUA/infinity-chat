@@ -370,6 +370,8 @@ async function insertProviderModels(
         id: row.id,
         provider_id: row.provider_id,
         name: row.name,
+        provider_model_id: row.name,
+        display_name: row.name,
         model_type: row.model_type as ProviderModelRow['model_type'],
         context_window: row.context_window,
         supports_streaming: sqliteBoolean(

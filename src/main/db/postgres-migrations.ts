@@ -5,6 +5,7 @@ import filesAndChunksSql from '../../../migrations/postgres/0003_files_and_chunk
 import fileChunksScopeIntegritySql from '../../../migrations/postgres/0004_file_chunks_scope_integrity.sql?raw';
 import storyMemoryFoundationsSql from '../../../migrations/postgres/0005_story_memory_foundations.sql?raw';
 import observabilityJournalSql from '../../../migrations/postgres/0006_observability_journal.sql?raw';
+import providerModelIdentitySql from '../../../migrations/postgres/0007_provider_model_identity.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -36,5 +37,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0006_observability_journal',
     name: 'observability journal',
     sql: observabilityJournalSql,
+  },
+  {
+    id: '0007_provider_model_identity',
+    name: 'provider model identity and display name',
+    sql: providerModelIdentitySql,
   },
 ];
