@@ -667,6 +667,8 @@ Zustand нужен для v1, но вводится не как замена per
 
 ## Stage 13: Packaging и локальная проверка v1
 
+**Детальный implementation plan:** `00plans/v1-stage-13-packaging-local-v1-verification-plan.md`.
+
 **Цель:** подготовить v1 к ручному использованию.
 
 **Основные работы:**
