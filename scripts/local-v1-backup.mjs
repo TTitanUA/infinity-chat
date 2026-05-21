@@ -2,9 +2,11 @@
 
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { access, mkdir, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const emptyZipBuffer = Buffer.from('504b0506000000000000000000000000000000000000', 'hex');
 
 function readOption(argv, name) {
   const index = argv.indexOf(name);
@@ -55,6 +57,7 @@ export function parseBackupArgs(argv) {
 export function buildBackupPlan(options) {
   const backupRoot = resolve(options.backupRoot);
   const platform = options.platform ?? process.platform;
+  const fileVaultArchivePath = join(backupRoot, 'file-vault.tar.gz');
   const postgresDumpPath = join(backupRoot, 'postgres.dump');
   const userDataZipPath = join(backupRoot, 'user-data.zip');
   const userDataTarPath = join(backupRoot, 'user-data.tar.gz');
@@ -80,6 +83,7 @@ export function buildBackupPlan(options) {
         '.',
       ],
     },
+    fileVaultArchivePath,
     manifestPath,
     postgresDump: {
       command: 'docker',
@@ -121,6 +125,51 @@ export function buildBackupPlan(options) {
             outputFile: 'user-data.tar.gz',
           },
   };
+}
+
+async function assertOutputFile(path, label, statImpl) {
+  try {
+    const stats = await statImpl(path);
+
+    if (!stats.isFile()) {
+      throw new Error(`Backup did not create required ${label}: ${path}`);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Backup did not create required')) {
+      throw error;
+    }
+
+    throw new Error(`Backup did not create required ${label}: ${path}`);
+  }
+}
+
+export async function validateBackupOutputs(plan, options = {}) {
+  const statImpl = options.statImpl ?? stat;
+  const readdirImpl = options.readdirImpl ?? readdir;
+  const writeFileImpl = options.writeFileImpl ?? writeFile;
+  const userDataArchivePath = join(plan.backupRoot, plan.userDataArchive.outputFile);
+
+  await assertOutputFile(plan.postgresDumpPath, 'postgres dump', statImpl);
+  await assertOutputFile(plan.fileVaultArchivePath, 'file-vault archive', statImpl);
+
+  try {
+    await assertOutputFile(userDataArchivePath, 'user data archive', statImpl);
+  } catch (error) {
+    const canCreateEmptyWindowsZip =
+      plan.userDataArchive.outputFile === 'user-data.zip' && options.userDataPath;
+
+    if (!canCreateEmptyWindowsZip) {
+      throw error;
+    }
+
+    const entries = await readdirImpl(options.userDataPath);
+
+    if (entries.length > 0) {
+      throw error;
+    }
+
+    await writeFileImpl(userDataArchivePath, emptyZipBuffer);
+  }
 }
 
 export async function runBackupCommand(command, args, options = {}) {
@@ -232,6 +281,7 @@ async function main() {
   });
   await runBackupCommand(plan.fileVaultArchive.command, plan.fileVaultArchive.args);
   await runBackupCommand(plan.userDataArchive.command, plan.userDataArchive.args);
+  await validateBackupOutputs(plan, { userDataPath: options.userDataPath });
 
   await writeFile(
     plan.manifestPath,

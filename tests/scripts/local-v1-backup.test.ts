@@ -8,6 +8,7 @@ import {
   buildBackupPlan,
   parseBackupArgs,
   runBackupCommand,
+  validateBackupOutputs,
 } from '../../scripts/local-v1-backup.mjs';
 
 function nextTick() {
@@ -30,6 +31,13 @@ function createFakeChild() {
   child.stdout = new PassThrough();
 
   return child;
+}
+
+function createFileStat() {
+  return {
+    isDirectory: () => false,
+    isFile: () => true,
+  };
 }
 
 describe('local v1 backup script', () => {
@@ -181,5 +189,131 @@ describe('local v1 backup script', () => {
     child.emit('close', 2);
 
     await expect(result).rejects.toThrow('docker compose exec failed with exit code 2');
+  });
+
+  it('validates all expected backup output files', async () => {
+    const plan = buildBackupPlan({
+      backupRoot: join('tmp', 'infinity-backups', '2026-05-21T120000Z'),
+      database: 'infinity_chat',
+      fileVaultVolume: 'infinity-chat-dev_infinity_file_vault_dev',
+      platform: 'win32',
+      postgresService: 'postgres',
+      postgresUser: 'infinity',
+      userDataPath: join('Users', 'dev', 'AppData', 'Roaming', 'Infinity Chat'),
+    });
+    const statImpl = vi.fn(async () => createFileStat());
+    const writeFileImpl = vi.fn();
+
+    await expect(
+      validateBackupOutputs(plan, {
+        readdirImpl: vi.fn(),
+        statImpl,
+        userDataPath: join('Users', 'dev', 'AppData', 'Roaming', 'Infinity Chat'),
+        writeFileImpl,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(statImpl).toHaveBeenCalledWith(plan.postgresDumpPath);
+    expect(statImpl).toHaveBeenCalledWith(join(plan.backupRoot, 'file-vault.tar.gz'));
+    expect(statImpl).toHaveBeenCalledWith(join(plan.backupRoot, 'user-data.zip'));
+    expect(writeFileImpl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['postgres dump', 'postgres.dump', 'postgres dump'],
+    ['file-vault archive', 'file-vault.tar.gz', 'file-vault archive'],
+    ['user data archive', 'user-data.tar.gz', 'user data archive'],
+  ])('throws when the required %s is missing', async (_label, missingFile, errorLabel) => {
+    const plan = buildBackupPlan({
+      backupRoot: join('tmp', 'infinity-backups', '2026-05-21T120000Z'),
+      database: 'infinity_chat',
+      fileVaultVolume: 'infinity-chat-dev_infinity_file_vault_dev',
+      platform: 'linux',
+      postgresService: 'postgres',
+      postgresUser: 'infinity',
+      userDataPath: join('home', 'dev', '.config', 'Infinity Chat'),
+    });
+    const statImpl = vi.fn(async (path: string) => {
+      if (path.endsWith(missingFile)) {
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      }
+
+      return createFileStat();
+    });
+
+    await expect(
+      validateBackupOutputs(plan, {
+        readdirImpl: vi.fn(),
+        statImpl,
+        userDataPath: join('home', 'dev', '.config', 'Infinity Chat'),
+        writeFileImpl: vi.fn(),
+      }),
+    ).rejects.toThrow(`Backup did not create required ${errorLabel}`);
+  });
+
+  it('creates an empty zip fallback for empty Windows user data when the archive is missing', async () => {
+    const userDataPath = join('Users', 'dev', 'AppData', 'Roaming', 'Infinity Chat');
+    const plan = buildBackupPlan({
+      backupRoot: join('tmp', 'infinity-backups', '2026-05-21T120000Z'),
+      database: 'infinity_chat',
+      fileVaultVolume: 'infinity-chat-dev_infinity_file_vault_dev',
+      platform: 'win32',
+      postgresService: 'postgres',
+      postgresUser: 'infinity',
+      userDataPath,
+    });
+    const userDataZipPath = join(plan.backupRoot, 'user-data.zip');
+    const statImpl = vi.fn(async (path: string) => {
+      if (path === userDataZipPath) {
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      }
+
+      return createFileStat();
+    });
+    const writeFileImpl = vi.fn();
+
+    await expect(
+      validateBackupOutputs(plan, {
+        readdirImpl: vi.fn(async () => []),
+        statImpl,
+        userDataPath,
+        writeFileImpl,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(writeFileImpl).toHaveBeenCalledWith(
+      userDataZipPath,
+      Buffer.from('504b0506000000000000000000000000000000000000', 'hex'),
+    );
+  });
+
+  it('throws for non-empty Windows user data when the archive is missing', async () => {
+    const userDataPath = join('Users', 'dev', 'AppData', 'Roaming', 'Infinity Chat');
+    const plan = buildBackupPlan({
+      backupRoot: join('tmp', 'infinity-backups', '2026-05-21T120000Z'),
+      database: 'infinity_chat',
+      fileVaultVolume: 'infinity-chat-dev_infinity_file_vault_dev',
+      platform: 'win32',
+      postgresService: 'postgres',
+      postgresUser: 'infinity',
+      userDataPath,
+    });
+    const userDataZipPath = join(plan.backupRoot, 'user-data.zip');
+    const statImpl = vi.fn(async (path: string) => {
+      if (path === userDataZipPath) {
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      }
+
+      return createFileStat();
+    });
+
+    await expect(
+      validateBackupOutputs(plan, {
+        readdirImpl: vi.fn(async () => ['settings.json']),
+        statImpl,
+        userDataPath,
+        writeFileImpl: vi.fn(),
+      }),
+    ).rejects.toThrow('Backup did not create required user data archive');
   });
 });
