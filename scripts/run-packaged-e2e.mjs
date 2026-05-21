@@ -40,8 +40,9 @@ async function runPackagedE2e() {
     },
   );
 
-  const exitCode = await new Promise((resolveExitCode) => {
-    child.on('close', resolveExitCode);
+  const exitCode = await new Promise((resolveExitCode, reject) => {
+    child.once('error', reject);
+    child.once('close', resolveExitCode);
   });
 
   if (exitCode !== 0) {

@@ -1,13 +1,38 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import { createE2ePostgresSchema } from './support/postgres';
 import { assertLocalServicesReady } from './support/services';
 
 const executablePath = process.env.INFINITY_E2E_PACKAGED_EXECUTABLE_PATH;
+const PACKAGED_APP_SYSTEM_ENV_KEYS = [
+  'PATH',
+  'Path',
+  'SystemRoot',
+  'WINDIR',
+  'TEMP',
+  'TMP',
+  'LOCALAPPDATA',
+  'APPDATA',
+  'USERPROFILE',
+  'COMSPEC',
+  'PROCESSOR_ARCHITECTURE',
+  'NUMBER_OF_PROCESSORS',
+] as const;
+const PACKAGED_APP_INFINITY_ENV_KEYS = [
+  'INFINITY_POSTGRES_HOST',
+  'INFINITY_POSTGRES_PORT',
+  'INFINITY_POSTGRES_DB',
+  'INFINITY_POSTGRES_USER',
+  'INFINITY_POSTGRES_PASSWORD',
+  'INFINITY_QDRANT_URL',
+  'INFINITY_QDRANT_API_KEY',
+  'INFINITY_FILE_VAULT_URL',
+  'INFINITY_FILE_VAULT_TOKEN',
+] as const;
 
 test.skip(
   !executablePath,
@@ -21,12 +46,17 @@ async function createFixtureFile(): Promise<{
   const fixtureDir = join(tmpdir(), `infinity-packaged-smoke-file-${randomUUID()}`);
   const fixturePath = join(fixtureDir, 'packaged-smoke-notes.md');
 
-  await mkdir(fixtureDir, { recursive: true });
-  await writeFile(
-    fixturePath,
-    '# Packaged Smoke Notes\n\nThis file proves packaged file selection stays deterministic.',
-    'utf8',
-  );
+  try {
+    await mkdir(fixtureDir, { recursive: true });
+    await writeFile(
+      fixturePath,
+      '# Packaged Smoke Notes\n\nThis file proves packaged file selection stays deterministic.',
+      'utf8',
+    );
+  } catch (error) {
+    await rm(fixtureDir, { force: true, maxRetries: 5, recursive: true, retryDelay: 100 });
+    throw error;
+  }
 
   return {
     cleanup: () => rm(fixtureDir, { force: true, maxRetries: 5, recursive: true, retryDelay: 100 }),
@@ -55,7 +85,19 @@ function createPackagedAppEnv(input: {
   readonly schemaName: string;
   readonly userDataPath: string;
 }): NodeJS.ProcessEnv {
-  const { ELECTRON_RENDERER_URL: _devRendererUrl, ...packagedEnv } = process.env;
+  const packagedEnv: NodeJS.ProcessEnv = {};
+
+  for (const key of PACKAGED_APP_SYSTEM_ENV_KEYS) {
+    if (process.env[key] !== undefined) {
+      packagedEnv[key] = process.env[key];
+    }
+  }
+
+  for (const key of PACKAGED_APP_INFINITY_ENV_KEYS) {
+    if (process.env[key] !== undefined) {
+      packagedEnv[key] = process.env[key];
+    }
+  }
 
   return {
     ...packagedEnv,
@@ -79,11 +121,17 @@ async function completeSetup(page: Page): Promise<void> {
 
 test('packaged app works on a clean profile and keeps data after relaunch', async () => {
   const db = await createE2ePostgresSchema();
-  const fixtureFile = await createFixtureFile();
   const userDataPath = join(tmpdir(), `infinity-packaged-smoke-user-data-${randomUUID()}`);
   let app: ElectronApplication | undefined;
+  let fixtureFile:
+    | {
+        readonly cleanup: () => Promise<void>;
+        readonly path: string;
+      }
+    | undefined;
 
   try {
+    fixtureFile = await createFixtureFile();
     await mkdir(userDataPath, { recursive: true });
     await assertLocalServicesReady(db);
 
@@ -109,6 +157,7 @@ test('packaged app works on a clean profile and keeps data after relaunch', asyn
     await page.evaluate(() => {
       window.location.hash = '#/projects';
     });
+    await expect(page.getByRole('heading', { name: 'Проекты' })).toBeVisible();
     await page.getByRole('link', { name: /Новый проект/ }).click();
     await page.getByRole('button', { name: 'Продолжить' }).click();
     await page.getByLabel('Название проекта').fill('Packaged Smoke Chat');
@@ -131,9 +180,12 @@ test('packaged app works on a clean profile and keeps data after relaunch', asyn
     await expect(page.getByRole('dialog', { name: 'Файлы проекта' })).toBeVisible();
     await page.getByRole('button', { name: 'Добавить файл' }).click();
     await expect(page.getByText('packaged-smoke-notes.md')).toBeVisible();
-    await expect(page.getByRole('dialog', { name: 'Файлы проекта' })).not.toContainText(
-      userDataPath,
-    );
+    const filesDialog = page.getByRole('dialog', { name: 'Файлы проекта' });
+    await expect(filesDialog).not.toContainText(userDataPath);
+    await expect(filesDialog).not.toContainText(fixtureFile.path);
+    await expect(filesDialog).not.toContainText(dirname(fixtureFile.path));
+    await expect(filesDialog).not.toContainText('INFINITY_E2E_FILE_PICKER_PATHS');
+    await expect(filesDialog).not.toContainText(db.schemaName);
     await page.getByRole('button', { name: 'Закрыть файлы' }).click();
 
     await app.close();
@@ -149,9 +201,11 @@ test('packaged app works on a clean profile and keeps data after relaunch', asyn
     await expect(relaunchedPage.getByRole('heading', { name: 'Проекты' })).toBeVisible();
     await expect(relaunchedPage.getByText('Packaged Smoke Chat')).toBeVisible();
   } finally {
-    await app?.close().catch(() => undefined);
-    await db.cleanup();
-    await fixtureFile.cleanup();
-    await rm(userDataPath, { force: true, maxRetries: 5, recursive: true, retryDelay: 100 });
+    await Promise.allSettled([
+      app?.close(),
+      db.cleanup(),
+      fixtureFile?.cleanup(),
+      rm(userDataPath, { force: true, maxRetries: 5, recursive: true, retryDelay: 100 }),
+    ]);
   }
 });
