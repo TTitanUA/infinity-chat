@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+
+import { spawn } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
+import { access, mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+function readOption(argv, name) {
+  const index = argv.indexOf(name);
+
+  if (index === -1) {
+    return undefined;
+  }
+
+  const value = argv[index + 1];
+
+  if (!value || value.startsWith('--')) {
+    throw new Error(`Missing value for ${name}`);
+  }
+
+  return value;
+}
+
+function requireOption(argv, name) {
+  const value = readOption(argv, name);
+
+  if (!value) {
+    throw new Error(`Missing required ${name}`);
+  }
+
+  return value;
+}
+
+function timestampForPath(date = new Date()) {
+  return date.toISOString().replaceAll(':', '').replaceAll('.', '');
+}
+
+export function parseBackupArgs(argv) {
+  return {
+    backupRoot:
+      readOption(argv, '--backup-root') ?? join(process.cwd(), 'backups', timestampForPath()),
+    database: readOption(argv, '--database') ?? process.env.INFINITY_POSTGRES_DB ?? 'infinity_chat',
+    fileVaultVolume:
+      readOption(argv, '--file-vault-volume') ??
+      process.env.INFINITY_FILE_VAULT_VOLUME ??
+      'infinity-chat-dev_infinity_file_vault_dev',
+    postgresService: readOption(argv, '--postgres-service') ?? 'postgres',
+    postgresUser:
+      readOption(argv, '--postgres-user') ?? process.env.INFINITY_POSTGRES_USER ?? 'infinity',
+    userDataPath: requireOption(argv, '--user-data'),
+  };
+}
+
+export function buildBackupPlan(options) {
+  const backupRoot = resolve(options.backupRoot);
+  const postgresDumpPath = join(backupRoot, 'postgres.dump');
+  const userDataZipPath = join(backupRoot, 'user-data.zip');
+  const userDataTarPath = join(backupRoot, 'user-data.tar.gz');
+  const manifestPath = join(backupRoot, 'manifest.json');
+
+  return {
+    backupRoot,
+    fileVaultArchive: {
+      command: 'docker',
+      args: [
+        'run',
+        '--rm',
+        '--mount',
+        `type=volume,source=${options.fileVaultVolume},target=/data,readonly`,
+        '--mount',
+        `type=bind,source=${backupRoot},target=/backup`,
+        'alpine:3.20',
+        'tar',
+        '-czf',
+        '/backup/file-vault.tar.gz',
+        '-C',
+        '/data',
+        '.',
+      ],
+    },
+    manifestPath,
+    postgresDump: {
+      command: 'docker',
+      args: [
+        'compose',
+        '-f',
+        'docker-compose.dev.yml',
+        'exec',
+        '-T',
+        options.postgresService,
+        'pg_dump',
+        '-U',
+        options.postgresUser,
+        '-d',
+        options.database,
+        '--format=custom',
+      ],
+    },
+    postgresDumpPath,
+    userDataArchive:
+      process.platform === 'win32'
+        ? {
+            command: 'powershell',
+            args: [
+              '-NoProfile',
+              '-Command',
+              'Compress-Archive',
+              '-LiteralPath',
+              options.userDataPath,
+              '-DestinationPath',
+              userDataZipPath,
+              '-Force',
+            ],
+            outputFile: 'user-data.zip',
+          }
+        : {
+            command: 'tar',
+            args: ['-czf', userDataTarPath, '-C', options.userDataPath, '.'],
+            outputFile: 'user-data.tar.gz',
+          },
+  };
+}
+
+async function run(command, args, options = {}) {
+  await new Promise((resolveRun, rejectRun) => {
+    const child = spawn(command, args, {
+      cwd: process.cwd(),
+      stdio: options.stdoutFile ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+    });
+
+    let outputStream;
+
+    child.on('error', rejectRun);
+
+    if (options.stdoutFile) {
+      outputStream = createWriteStream(options.stdoutFile);
+      outputStream.on('error', rejectRun);
+      child.stdout.pipe(outputStream);
+    }
+
+    child.on('close', (exitCode) => {
+      if (exitCode === 0) {
+        resolveRun();
+        return;
+      }
+
+      rejectRun(
+        new Error(`${command} ${args.join(' ')} failed with exit code ${exitCode ?? 'unknown'}`),
+      );
+    });
+  });
+}
+
+async function main() {
+  const options = parseBackupArgs(process.argv.slice(2));
+  const plan = buildBackupPlan(options);
+
+  await access(options.userDataPath);
+  await mkdir(plan.backupRoot, { recursive: true });
+
+  await run(plan.postgresDump.command, plan.postgresDump.args, {
+    stdoutFile: plan.postgresDumpPath,
+  });
+  await run(plan.fileVaultArchive.command, plan.fileVaultArchive.args);
+  await run(plan.userDataArchive.command, plan.userDataArchive.args);
+
+  await writeFile(
+    plan.manifestPath,
+    `${JSON.stringify(
+      {
+        createdAt: new Date().toISOString(),
+        database: options.database,
+        fileVaultVolume: options.fileVaultVolume,
+        files: ['postgres.dump', 'file-vault.tar.gz', plan.userDataArchive.outputFile],
+        postgresService: options.postgresService,
+        postgresUser: options.postgresUser,
+        userDataPath: options.userDataPath,
+      },
+      null,
+      2,
+    )}\n`,
+    'utf8',
+  );
+
+  console.log(`Backup created at ${plan.backupRoot}`);
+}
+
+const isMainModule = process.argv[1]
+  ? resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])
+  : false;
+
+if (isMainModule) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}
