@@ -84,18 +84,22 @@ function createPackagedAppEnv(input: {
   readonly fixtureFilePath: string;
   readonly schemaName: string;
   readonly userDataPath: string;
-}): NodeJS.ProcessEnv {
-  const packagedEnv: NodeJS.ProcessEnv = {};
+}): Record<string, string> {
+  const packagedEnv: Record<string, string> = {};
 
   for (const key of PACKAGED_APP_SYSTEM_ENV_KEYS) {
-    if (process.env[key] !== undefined) {
-      packagedEnv[key] = process.env[key];
+    const value = process.env[key];
+
+    if (value !== undefined) {
+      packagedEnv[key] = value;
     }
   }
 
   for (const key of PACKAGED_APP_INFINITY_ENV_KEYS) {
-    if (process.env[key] !== undefined) {
-      packagedEnv[key] = process.env[key];
+    const value = process.env[key];
+
+    if (value !== undefined) {
+      packagedEnv[key] = value;
     }
   }
 
