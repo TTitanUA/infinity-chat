@@ -72,7 +72,9 @@ npm run backup:local:v1 -- --user-data "$env:APPDATA\Infinity Chat"
 
 See `00docs/local-v1-backup.md` for backup contents, manifest notes, and restore guidance.
 
-Validate Stage 0:
+## Validation
+
+Validate the local workspace:
 
 ```powershell
 npm run typecheck

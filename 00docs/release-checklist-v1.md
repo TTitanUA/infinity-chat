@@ -68,6 +68,8 @@ Run:
 npm run backup:local:v1 -- --user-data "$env:APPDATA\Infinity Chat"
 ```
 
+The `--user-data` path must already exist and must point to a directory. For clean-machine checks, complete one packaged-app setup first or use a known isolated profile path.
+
 Expected files:
 
 - `postgres.dump`
