@@ -60,7 +60,12 @@ describe('openai-compatible adapter', () => {
   it('lists models with deterministic capability inference and overrides', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       Response.json({
-        data: [{ id: 'gpt-compatible' }, { id: 'text-embedding-3-small' }, { id: 'vision-chat' }],
+        data: [
+          { id: 'gpt-compatible' },
+          { id: 'text-embedding-3-small' },
+          { id: 'text-embedding-bge-reranker-v2-m3' },
+          { id: 'vision-chat' },
+        ],
       }),
     );
     const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
@@ -90,6 +95,12 @@ describe('openai-compatible adapter', () => {
         name: 'text-embedding-3-small',
         modelType: 'embedding',
         supportsEmbeddings: true,
+      }),
+      expect.objectContaining({
+        name: 'text-embedding-bge-reranker-v2-m3',
+        modelType: 'reranker',
+        supportsEmbeddings: false,
+        supportsStreaming: false,
       }),
       expect.objectContaining({
         name: 'vision-chat',

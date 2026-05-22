@@ -10,6 +10,7 @@ import {
   filterModelCandidates,
   getModelTypeDescription,
   getTokenLimitHelp,
+  isModelCandidateVisibleForType,
   modelTypeFromSettingsTab,
 } from '@features/settings/model-settings-model';
 import { SettingsSurface } from '@features/settings/SettingsSurface';
@@ -88,6 +89,26 @@ describe('model settings model', () => {
     expect(getModelTypeDescription('chat')).toContain('отвечают');
     expect(getModelTypeDescription('embedding')).toContain('индексации');
     expect(getModelTypeDescription('reranker')).toContain('пересортировки');
+  });
+
+  it('treats embedding-typed reranker candidates as available for reranker setup', () => {
+    const embeddingTypedReranker = {
+      contextWindow: 8192,
+      createdAt: '2026-05-20T10:00:00.000Z',
+      displayName: 'BGE Reranker v2 m3',
+      id: 'catalog-reranker',
+      modelType: 'embedding',
+      name: 'text-embedding-bge-reranker-v2-m3',
+      providerId: 'provider-1',
+      providerModelId: 'text-embedding-bge-reranker-v2-m3',
+      supportsEmbeddings: true,
+      supportsStreaming: false,
+      supportsVision: false,
+      updatedAt: '2026-05-20T10:00:00.000Z',
+    } as const;
+
+    expect(isModelCandidateVisibleForType(embeddingTypedReranker, 'reranker')).toBe(true);
+    expect(isModelCandidateVisibleForType(embeddingTypedReranker, 'embedding')).toBe(true);
   });
 });
 
@@ -954,6 +975,22 @@ describe('SettingsSurface', () => {
   });
 
   it('adds a reranker model with the reranker token help', async () => {
+    vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([
+      {
+        contextWindow: 8192,
+        createdAt: '2026-05-20T10:00:00.000Z',
+        displayName: 'BGE Reranker v2 m3',
+        id: 'catalog-reranker',
+        modelType: 'embedding',
+        name: 'text-embedding-bge-reranker-v2-m3',
+        providerId: 'provider-1',
+        providerModelId: 'text-embedding-bge-reranker-v2-m3',
+        supportsEmbeddings: true,
+        supportsStreaming: false,
+        supportsVision: false,
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      },
+    ]);
     vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
       defaultChatModelId: null,
       defaultEmbeddingModelId: null,
@@ -977,8 +1014,13 @@ describe('SettingsSurface', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Добавить модель' }));
     const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
     fireEvent.change(within(dialog).getByRole('combobox', { name: 'ID модели провайдера' }), {
-      target: { value: 'bge-reranker-custom' },
+      target: { value: 'reranker' },
     });
+    const suggestedReranker = within(dialog).getByRole('option', {
+      name: 'text-embedding-bge-reranker-v2-m3',
+    });
+    expect(suggestedReranker).toBeInTheDocument();
+    fireEvent.click(suggestedReranker);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить' }));
 
     expect(within(dialog).getByRole('spinbutton', { name: 'Лимит входа' })).toHaveValue(8096);
@@ -988,8 +1030,8 @@ describe('SettingsSurface', () => {
     await waitFor(() => {
       expect(window.infinity.models.addProviderModel).toHaveBeenCalledWith({
         providerId: 'provider-1',
-        providerModelId: 'bge-reranker-custom',
-        displayName: 'bge-reranker-custom',
+        providerModelId: 'text-embedding-bge-reranker-v2-m3',
+        displayName: 'BGE Reranker v2 m3',
         modelType: 'reranker',
         tokenLimit: 8096,
       });

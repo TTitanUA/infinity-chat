@@ -1,6 +1,7 @@
 import type { Repositories } from '@main/db/repositories';
 import type { ProviderModelRow } from '@main/db/schema';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import { z } from 'zod';
 import { mapProviderModel } from './mappers';
 
@@ -305,7 +306,7 @@ async function validateDefaultSelection(
   if (selection.rerankerModelId !== null) {
     const rerankerModel = models.find((model) => model.id === selection.rerankerModelId);
 
-    if (!rerankerModel || rerankerModel.model_type !== 'reranker') {
+    if (!rerankerModel || !modelSupportsSelectionType(rerankerModel, 'reranker')) {
       throw new RangeError('Выбранная reranker-модель недоступна для этого провайдера.');
     }
   }
@@ -536,7 +537,11 @@ function modelSupportsSelectionType(
     return model.model_type === 'embedding' || isDbTrue(model.supports_embeddings);
   }
 
-  return model.model_type === 'reranker';
+  return (
+    model.model_type === 'reranker' ||
+    (model.model_type === 'embedding' &&
+      looksLikeRerankerModel(model.provider_model_id, model.display_name, model.name))
+  );
 }
 
 async function updateExistingProviderModelSelection(

@@ -371,6 +371,81 @@ describe('model selection service', () => {
     });
   });
 
+  it('reuses an embedding-typed reranker row for reranker selections', async () => {
+    const existing = createModel({
+      id: 'embedding-reranker',
+      context_window: 8192,
+      display_name: 'Synced BGE Reranker',
+      name: 'text-embedding-bge-reranker-v2-m3',
+      provider_model_id: 'text-embedding-bge-reranker-v2-m3',
+      model_type: 'embedding',
+      supports_embeddings: true,
+    });
+    const appSettings = createAppSettingsMock({
+      defaultModels: {
+        providerId: 'provider-1',
+        chatModelId: null,
+        embeddingModelId: null,
+        rerankerModelId: null,
+      },
+    });
+    const repositories = createRepositoriesMock({
+      appSettings,
+      providers: [createProvider()],
+      models: [existing],
+    });
+    const service = createModelSelectionService(repositories);
+
+    const added = await service.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: 'text-embedding-bge-reranker-v2-m3',
+      displayName: 'Friendly BGE Reranker',
+      modelType: 'reranker',
+      tokenLimit: 4096,
+    });
+
+    expect(added).toEqual(
+      expect.objectContaining({
+        id: existing.id,
+        modelType: 'embedding',
+        displayName: 'Friendly BGE Reranker',
+        contextWindow: 4096,
+        supportsEmbeddings: true,
+      }),
+    );
+    expect(repositories.providers.updateModel).toHaveBeenCalledWith({
+      id: existing.id,
+      displayName: 'Friendly BGE Reranker',
+      contextWindow: 4096,
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
+      'provider-1': {
+        selectedChatModelIds: [],
+        selectedEmbeddingModelIds: [],
+        selectedRerankerModelIds: [existing.id],
+      },
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
+      providerId: 'provider-1',
+      chatModelId: null,
+      embeddingModelId: null,
+      rerankerModelId: existing.id,
+    });
+    await expect(
+      service.setDefaultSelection({
+        providerId: 'provider-1',
+        chatModelId: null,
+        embeddingModelId: null,
+        rerankerModelId: existing.id,
+      }),
+    ).resolves.toEqual({
+      providerId: 'provider-1',
+      chatModelId: null,
+      embeddingModelId: null,
+      rerankerModelId: existing.id,
+    });
+  });
+
   it('rejects adding an incompatible model type for an existing synced row', async () => {
     const existing = createModel({
       id: 'synced-chat',

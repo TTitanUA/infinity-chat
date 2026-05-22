@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL, type JsonValue } from '@shared/ipc';
+import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import type { ProviderModelDescriptor } from './types';
 
 const capabilityOverrideSchema = z
@@ -94,15 +95,16 @@ export function inferOpenAiCompatibleModelDescriptor(
 ): ProviderModelDescriptor {
   const lower = modelId.toLowerCase();
   const override = settings.capabilityOverrides[modelId];
+  const isReranker = looksLikeRerankerModel(modelId);
   const isEmbedding = lower.includes('embedding');
   const supportsVision = lower.includes('vision');
 
   return {
     name: modelId,
-    modelType: override?.modelType ?? (isEmbedding ? 'embedding' : 'chat'),
+    modelType: override?.modelType ?? (isReranker ? 'reranker' : isEmbedding ? 'embedding' : 'chat'),
     contextWindow: override?.contextWindow ?? null,
-    supportsStreaming: override?.supportsStreaming ?? !isEmbedding,
+    supportsStreaming: override?.supportsStreaming ?? (!isEmbedding && !isReranker),
     supportsVision: override?.supportsVision ?? supportsVision,
-    supportsEmbeddings: override?.supportsEmbeddings ?? isEmbedding,
+    supportsEmbeddings: override?.supportsEmbeddings ?? (isEmbedding && !isReranker),
   };
 }

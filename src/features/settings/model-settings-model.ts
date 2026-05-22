@@ -1,4 +1,5 @@
 import type { IpcResponse } from '@shared/ipc';
+import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 
 export const DEFAULT_MODEL_TOKEN_LIMIT = 8096;
 
@@ -59,7 +60,11 @@ export function isModelCandidateVisibleForType(
   }
 
   if (modelType === 'reranker') {
-    return candidate.modelType === 'reranker';
+    return (
+      candidate.modelType === 'reranker' ||
+      (candidate.modelType === 'embedding' &&
+        looksLikeRerankerModel(candidate.providerModelId, candidate.displayName, candidate.name))
+    );
   }
 
   return candidate.modelType === 'chat';
