@@ -197,4 +197,36 @@ describe('memory reindex worker', () => {
 
     expect(repositories.memory.listMemoryItemsForReindex).toHaveBeenCalledWith();
   });
+
+  it('fails claimed project-scoped jobs that are missing a project id', async () => {
+    const jobQueue = {
+      claimNext: vi.fn(async () => jobRow({ scope_type: 'project', project_id: null })),
+      updateProgress: vi.fn(async (jobId: string) => jobRow({ id: jobId })),
+      complete: vi.fn(),
+      fail: vi.fn(async (jobId: string) => jobRow({ id: jobId, status: 'failed' })),
+    };
+    const repositories = {
+      memory: {
+        listMemoryItemsForReindex: vi.fn(async () => [memoryRow()]),
+      },
+    };
+
+    await expect(
+      claimAndRunMemoryReindexJob({
+        repositories: repositories as never,
+        jobQueue: jobQueue as never,
+        memoryIndex: { upsertItem: vi.fn(async () => undefined) },
+        embeddingRuntimeMetadata: createHashMetadataFixture(),
+      }),
+    ).resolves.toBeNull();
+
+    expect(jobQueue.fail).toHaveBeenCalledWith(
+      'job-1',
+      expect.objectContaining({
+        message: expect.stringMatching(/requires project scope|invalid/i),
+      }),
+    );
+    expect(repositories.memory.listMemoryItemsForReindex).not.toHaveBeenCalled();
+    expect(jobQueue.complete).not.toHaveBeenCalled();
+  });
 });

@@ -1,4 +1,5 @@
 import type { Repositories } from '@main/db/repositories';
+import type { BackgroundJobRow } from '@main/db/schema';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import type { EmbeddingRuntimeMetadata } from '@main/rag/embedding-runtime';
 import type { MemorySemanticIndexer } from './memory-semantic-indexer';
@@ -19,6 +20,31 @@ export type MemoryReindexWorkerResult = {
   readonly runtime: EmbeddingRuntimeMetadata;
 };
 
+type MemoryReindexScope =
+  | {
+      readonly type: 'app';
+    }
+  | {
+      readonly type: 'project';
+      readonly projectId: string;
+    };
+
+function resolveReindexScope(
+  job: Pick<BackgroundJobRow, 'project_id' | 'scope_type'>,
+): MemoryReindexScope {
+  if (job.project_id !== null) {
+    return { type: 'project', projectId: job.project_id };
+  }
+
+  if (job.scope_type === 'app') {
+    return { type: 'app' };
+  }
+
+  throw new Error(
+    `Invalid memory reindex job scope: ${job.scope_type} requires project scope`,
+  );
+}
+
 export async function claimAndRunMemoryReindexJob(
   dependencies: MemoryReindexWorkerDependencies,
 ): Promise<MemoryReindexWorkerResult | null> {
@@ -29,16 +55,18 @@ export async function claimAndRunMemoryReindexJob(
   }
 
   try {
+    const scope = resolveReindexScope(job);
+
     await dependencies.jobQueue.updateProgress(job.id, {
       progress: 0.1,
       userStatus: 'Готовим память к переиндексации',
     });
 
     const items =
-      job.project_id === null
+      scope.type === 'app'
         ? await dependencies.repositories.memory.listMemoryItemsForReindex()
         : await dependencies.repositories.memory.listMemoryItemsForReindex({
-            projectId: job.project_id,
+            projectId: scope.projectId,
           });
 
     if (items.length === 0) {

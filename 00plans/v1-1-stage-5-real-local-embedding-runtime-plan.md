@@ -797,3 +797,7 @@ git commit -m "feat: add local memory embedding runtime"
 - Task 4 green test: `npm test -- tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/memory-reindex-runner.test.ts` passed with 7 tests after adding the memory reindex worker and polling runner.
 - Task 4 typecheck: `npm run typecheck` passed.
 - Task 4 diff check: `git diff --check` passed.
+- Task 4 review red test: `npm test -- tests/main/memory/memory-reindex-worker.test.ts` failed after adding a malformed `scope_type: 'project', project_id: null` regression test because the worker completed the job and reindexed all active memory instead of failing it.
+- Task 4 review green test: `npm test -- tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/memory-reindex-runner.test.ts` passed with 8 tests after requiring explicit app scope for app-wide reindex and failing null-project project-like jobs.
+- Task 4 review typecheck: `npm run typecheck` passed.
+- Task 4 review diff check: `git diff --check` passed.
