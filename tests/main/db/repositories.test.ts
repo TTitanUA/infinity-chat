@@ -64,6 +64,12 @@ describe('database repositories', () => {
         modelType: 'chat',
         supportsStreaming: true,
       });
+      const rerankerModel = await repos.providers.createModel({
+        providerId: provider.id,
+        name: 'Mock Reranker',
+        modelType: 'reranker',
+        contextWindow: 4096,
+      });
       const project = await repos.projects.createProject({
         title: 'Chat Project',
         type: 'chat',
@@ -80,6 +86,11 @@ describe('database repositories', () => {
       const sessions = await repos.sessions.listSessions(project.id);
 
       expect(model.supports_streaming).toBe(true);
+      expect(rerankerModel).toMatchObject({
+        provider_id: provider.id,
+        model_type: 'reranker',
+        context_window: 4096,
+      });
       expect(projects).toHaveLength(1);
       expect(projects[0]).toMatchObject({
         id: project.id,

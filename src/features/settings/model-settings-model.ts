@@ -2,7 +2,7 @@ import type { IpcResponse } from '@shared/ipc';
 
 export const DEFAULT_MODEL_TOKEN_LIMIT = 8096;
 
-export type ModelSettingsTab = 'chat' | 'embedding';
+export type ModelSettingsTab = 'chat' | 'embedding' | 'reranker';
 export type ProviderModelCandidate = IpcResponse<'providers:listModels'>[number];
 
 export type ModelCandidateDraft = {
@@ -14,30 +14,52 @@ export type AddProviderModelFormInput = {
   readonly providerId: string;
   readonly providerModelId: string;
   readonly displayName: string;
-  readonly modelType: 'chat' | 'embedding';
+  readonly modelType: ModelSettingsTab;
   readonly tokenLimit: number;
 };
 
-export function modelTypeFromSettingsTab(tab: ModelSettingsTab): 'chat' | 'embedding' {
+export function modelTypeFromSettingsTab(tab: ModelSettingsTab): ModelSettingsTab {
   return tab;
 }
 
-export function getTokenLimitLabel(modelType: 'chat' | 'embedding'): string {
-  return modelType === 'embedding' ? 'Лимит входа' : 'Контекстное окно';
+export function getModelTypeDescription(tab: ModelSettingsTab): string {
+  if (tab === 'embedding') {
+    return 'Embedding-модели превращают текст в векторы для индексации файлов, памяти и семантического поиска.';
+  }
+
+  if (tab === 'reranker') {
+    return 'Reranker-модели нужны для пересортировки найденных фрагментов перед тем, как они попадут в контекст ответа.';
+  }
+
+  return 'Chat-модели отвечают на сообщения пользователя и используют выбранный контекст проекта.';
 }
 
-export function getTokenLimitHelp(modelType: 'chat' | 'embedding'): string {
-  return modelType === 'embedding'
-    ? 'Максимум токенов текста, который можно отправить в embedding-модель за один запрос. Лучше указывать значение на 500-1000 токенов меньше заявленного лимита модели, чтобы индексация не падала на длинных фрагментах.'
-    : 'Сколько токенов модель стабильно держит в контексте. Лучше указывать значение на 500-1000 токенов меньше заявленного лимита модели, так ответы и память работают стабильнее.';
+export function getTokenLimitLabel(modelType: ModelSettingsTab): string {
+  return modelType === 'chat' ? 'Контекстное окно' : 'Лимит входа';
+}
+
+export function getTokenLimitHelp(modelType: ModelSettingsTab): string {
+  if (modelType === 'embedding') {
+    return 'Максимум токенов текста, который можно отправить в embedding-модель за один запрос. Лучше указывать значение на 500-1000 токенов меньше заявленного лимита модели, чтобы индексация не падала на длинных фрагментах.';
+  }
+
+  if (modelType === 'reranker') {
+    return 'Максимум токенов пары запрос+фрагмент, которую можно отправить в reranker-модель. Лучше указывать значение на 500-1000 токенов меньше заявленного лимита модели, чтобы пересортировка работала стабильнее.';
+  }
+
+  return 'Сколько токенов модель стабильно держит в контексте. Лучше указывать значение на 500-1000 токенов меньше заявленного лимита модели, так ответы и память работают стабильнее.';
 }
 
 export function isModelCandidateVisibleForType(
   candidate: ProviderModelCandidate,
-  modelType: 'chat' | 'embedding',
+  modelType: ModelSettingsTab,
 ): boolean {
   if (modelType === 'embedding') {
     return candidate.modelType === 'embedding' || candidate.supportsEmbeddings === true;
+  }
+
+  if (modelType === 'reranker') {
+    return candidate.modelType === 'reranker';
   }
 
   return candidate.modelType === 'chat';

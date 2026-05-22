@@ -64,16 +64,19 @@ describe('model selection service', () => {
         providerId: 'provider-1',
         chatModelId: 'chat-embeddings',
         embeddingModelId: 'chat-embeddings',
+        rerankerModelId: null,
       }),
     ).resolves.toEqual({
       providerId: 'provider-1',
       chatModelId: 'chat-embeddings',
       embeddingModelId: 'chat-embeddings',
+      rerankerModelId: null,
     });
     expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
       providerId: 'provider-1',
       chatModelId: 'chat-embeddings',
       embeddingModelId: 'chat-embeddings',
+      rerankerModelId: null,
     });
   });
 
@@ -85,6 +88,7 @@ describe('model selection service', () => {
         providerId: 'provider-2',
         chatModelId: otherChat.id,
         embeddingModelId: providerChat.id,
+        rerankerModelId: providerChat.id,
       },
     });
     const repositories = createRepositoriesMock({
@@ -98,11 +102,13 @@ describe('model selection service', () => {
       providerId: 'provider-1',
       chatModelId: null,
       embeddingModelId: providerChat.id,
+      rerankerModelId: providerChat.id,
     });
     expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
       providerId: 'provider-1',
       chatModelId: null,
       embeddingModelId: providerChat.id,
+      rerankerModelId: providerChat.id,
     });
   });
 
@@ -112,6 +118,7 @@ describe('model selection service', () => {
         providerId: 'provider-1',
         chatModelId: 'chat-1',
         embeddingModelId: 'embedding-1',
+        rerankerModelId: 'reranker-1',
       },
     });
     const service = createModelSelectionService(
@@ -122,11 +129,13 @@ describe('model selection service', () => {
       providerId: null,
       chatModelId: null,
       embeddingModelId: null,
+      rerankerModelId: null,
     });
     expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
       providerId: null,
       chatModelId: null,
       embeddingModelId: null,
+      rerankerModelId: null,
     });
   });
 
@@ -189,12 +198,68 @@ describe('model selection service', () => {
       'provider-1': {
         selectedChatModelIds: [added.id],
         selectedEmbeddingModelIds: [],
+        selectedRerankerModelIds: [],
       },
     });
     expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
       providerId: 'provider-1',
       chatModelId: added.id,
       embeddingModelId: null,
+      rerankerModelId: null,
+    });
+  });
+
+  it('adds a free-form reranker model, selects it, and makes it the reranker default', async () => {
+    const appSettings = createAppSettingsMock();
+    const repositories = createRepositoriesMock({
+      appSettings,
+      providers: [createProvider()],
+      models: [],
+    });
+    const service = createModelSelectionService(repositories);
+
+    const added = await service.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: '  custom-reranker  ',
+      displayName: '  Custom Reranker  ',
+      modelType: 'reranker',
+      tokenLimit: 4096,
+    });
+
+    expect(added).toEqual(
+      expect.objectContaining({
+        providerId: 'provider-1',
+        providerModelId: 'custom-reranker',
+        displayName: 'Custom Reranker',
+        modelType: 'reranker',
+        contextWindow: 4096,
+        supportsStreaming: false,
+        supportsEmbeddings: false,
+      }),
+    );
+    expect(repositories.providers.createModel).toHaveBeenCalledWith({
+      providerId: 'provider-1',
+      name: 'Custom Reranker',
+      providerModelId: 'custom-reranker',
+      displayName: 'Custom Reranker',
+      modelType: 'reranker',
+      contextWindow: 4096,
+      supportsStreaming: false,
+      supportsVision: false,
+      supportsEmbeddings: false,
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
+      'provider-1': {
+        selectedChatModelIds: [],
+        selectedEmbeddingModelIds: [],
+        selectedRerankerModelIds: [added.id],
+      },
+    });
+    expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
+      providerId: 'provider-1',
+      chatModelId: null,
+      embeddingModelId: null,
+      rerankerModelId: added.id,
     });
   });
 
@@ -257,6 +322,7 @@ describe('model selection service', () => {
         providerId: 'provider-1',
         chatModelId: existing.id,
         embeddingModelId: null,
+        rerankerModelId: null,
       },
     });
     const repositories = createRepositoriesMock({
@@ -294,12 +360,14 @@ describe('model selection service', () => {
       'provider-1': {
         selectedChatModelIds: [],
         selectedEmbeddingModelIds: [existing.id],
+        selectedRerankerModelIds: [],
       },
     });
     expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
       providerId: 'provider-1',
       chatModelId: existing.id,
       embeddingModelId: existing.id,
+      rerankerModelId: null,
     });
   });
 
@@ -314,6 +382,7 @@ describe('model selection service', () => {
         providerId: 'provider-1',
         chatModelId: existing.id,
         embeddingModelId: null,
+        rerankerModelId: null,
       },
     });
     const repositories = createRepositoriesMock({
@@ -337,6 +406,7 @@ describe('model selection service', () => {
       providerId: 'provider-1',
       chatModelId: null,
       embeddingModelId: existing.id,
+      rerankerModelId: null,
     });
   });
 
@@ -374,17 +444,20 @@ describe('model selection service', () => {
 
   it('returns only selected model rows and current defaults for a provider', async () => {
     const selected = createModel({ id: 'selected-chat' });
+    const selectedReranker = createModel({ id: 'selected-reranker', model_type: 'reranker' });
     const unselected = createModel({ id: 'unselected-chat' });
     const appSettings = createAppSettingsMock({
       defaultModels: {
         providerId: 'provider-1',
         chatModelId: selected.id,
         embeddingModelId: null,
+        rerankerModelId: selectedReranker.id,
       },
       providerModelSelections: {
         'provider-1': {
           selectedChatModelIds: [selected.id, selected.id],
           selectedEmbeddingModelIds: [],
+          selectedRerankerModelIds: [selectedReranker.id],
         },
       },
     });
@@ -392,7 +465,7 @@ describe('model selection service', () => {
       createRepositoriesMock({
         appSettings,
         providers: [createProvider()],
-        models: [selected, unselected],
+        models: [selected, selectedReranker, unselected],
       }),
     );
 
@@ -400,9 +473,13 @@ describe('model selection service', () => {
       service.getProviderSelections({ providerId: 'provider-1' }),
     ).resolves.toMatchObject({
       providerId: 'provider-1',
-      selectedModels: [expect.objectContaining({ id: selected.id })],
+      selectedModels: [
+        expect.objectContaining({ id: selected.id }),
+        expect.objectContaining({ id: selectedReranker.id }),
+      ],
       defaultChatModelId: selected.id,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: selectedReranker.id,
     });
   });
 
@@ -414,11 +491,13 @@ describe('model selection service', () => {
         providerId: 'provider-1',
         chatModelId: chat.id,
         embeddingModelId: embedding.id,
+        rerankerModelId: null,
       },
       providerModelSelections: {
         'provider-1': {
           selectedChatModelIds: [chat.id],
           selectedEmbeddingModelIds: [embedding.id],
+          selectedRerankerModelIds: [],
         },
       },
     });
@@ -437,12 +516,14 @@ describe('model selection service', () => {
       'provider-1': {
         selectedChatModelIds: [],
         selectedEmbeddingModelIds: [embedding.id],
+        selectedRerankerModelIds: [],
       },
     });
     expect(appSettings.set).toHaveBeenCalledWith('defaultModels', {
       providerId: 'provider-1',
       chatModelId: null,
       embeddingModelId: embedding.id,
+      rerankerModelId: null,
     });
   });
 
@@ -453,11 +534,13 @@ describe('model selection service', () => {
         providerId: 'provider-1',
         chatModelId: null,
         embeddingModelId: null,
+        rerankerModelId: null,
       },
       providerModelSelections: {
         'provider-1': {
           selectedChatModelIds: [],
           selectedEmbeddingModelIds: [],
+          selectedRerankerModelIds: [],
         },
       },
     });

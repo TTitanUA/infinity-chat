@@ -23,7 +23,7 @@ CREATE TABLE provider_models (
   name TEXT NOT NULL,
   provider_model_id TEXT NOT NULL,
   display_name TEXT NOT NULL,
-  model_type TEXT NOT NULL CHECK (model_type IN ('chat', 'embedding', 'vision')),
+  model_type TEXT NOT NULL CHECK (model_type IN ('chat', 'embedding', 'vision', 'reranker')),
   context_window INTEGER,
   supports_streaming INTEGER NOT NULL DEFAULT 0 CHECK (supports_streaming IN (0, 1)),
   supports_vision INTEGER NOT NULL DEFAULT 0 CHECK (supports_vision IN (0, 1)),

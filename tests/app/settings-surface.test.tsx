@@ -8,6 +8,7 @@ import {
   DEFAULT_MODEL_TOKEN_LIMIT,
   createModelDraftFromInput,
   filterModelCandidates,
+  getModelTypeDescription,
   getTokenLimitHelp,
   modelTypeFromSettingsTab,
 } from '@features/settings/model-settings-model';
@@ -73,12 +74,20 @@ describe('model settings model', () => {
   it('maps the active inner tab to the provider model type', () => {
     expect(modelTypeFromSettingsTab('chat')).toBe('chat');
     expect(modelTypeFromSettingsTab('embedding')).toBe('embedding');
+    expect(modelTypeFromSettingsTab('reranker')).toBe('reranker');
   });
 
   it('uses the expected token defaults and help text', () => {
     expect(DEFAULT_MODEL_TOKEN_LIMIT).toBe(8096);
     expect(getTokenLimitHelp('chat')).toContain('500-1000');
     expect(getTokenLimitHelp('embedding')).toContain('500-1000');
+    expect(getTokenLimitHelp('reranker')).toContain('запрос+фрагмент');
+  });
+
+  it('describes each model settings category', () => {
+    expect(getModelTypeDescription('chat')).toContain('отвечают');
+    expect(getModelTypeDescription('embedding')).toContain('индексации');
+    expect(getModelTypeDescription('reranker')).toContain('пересортировки');
   });
 });
 
@@ -193,10 +202,12 @@ describe('SettingsSurface', () => {
             providerId: 'provider-1',
             chatModelId: 'model-1',
             embeddingModelId: null,
+            rerankerModelId: null,
           }),
           getProviderSelections: vi.fn().mockResolvedValue({
             defaultChatModelId: 'model-1',
             defaultEmbeddingModelId: null,
+            defaultRerankerModelId: null,
             providerId: 'provider-1',
             selectedModels: [
               {
@@ -220,11 +231,13 @@ describe('SettingsSurface', () => {
             providerId: input.providerId,
             chatModelId: input.providerId === 'provider-1' ? 'model-1' : null,
             embeddingModelId: null,
+            rerankerModelId: null,
           })),
           setDefaultProviderModel: vi.fn().mockImplementation(async (input) => ({
             providerId: input.providerId,
             chatModelId: input.modelType === 'chat' ? input.modelId : 'model-1',
             embeddingModelId: input.modelType === 'embedding' ? input.modelId : null,
+            rerankerModelId: input.modelType === 'reranker' ? input.modelId : null,
           })),
           setDefaultSelection: vi.fn().mockImplementation(async (input) => input),
         },
@@ -660,6 +673,7 @@ describe('SettingsSurface', () => {
     vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
       defaultChatModelId: 'model-1',
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
       providerId: 'provider-1',
       selectedModels: [
         {
@@ -691,6 +705,8 @@ describe('SettingsSurface', () => {
     expect(await screen.findByRole('combobox', { name: 'Текущий провайдер' })).toHaveValue('provider-1');
     expect(screen.getByRole('tab', { name: 'Models' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Embedding' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Rerankers' })).toBeInTheDocument();
+    expect(screen.getByText(/отвечают на сообщения/)).toBeInTheDocument();
     expect(screen.getByText('Selected Chat')).toBeInTheDocument();
     expect(screen.getByText('По умолчанию')).toBeInTheDocument();
     expect(
@@ -706,6 +722,7 @@ describe('SettingsSurface', () => {
     vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
       defaultChatModelId: null,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
       providerId: 'provider-1',
       selectedModels: [
         {
@@ -819,6 +836,7 @@ describe('SettingsSurface', () => {
     vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
       defaultChatModelId: null,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
       providerId: 'provider-1',
       selectedModels: [],
     });
@@ -851,6 +869,49 @@ describe('SettingsSurface', () => {
         providerModelId: 'text-embedding-custom',
         displayName: 'text-embedding-custom',
         modelType: 'embedding',
+        tokenLimit: 8096,
+      });
+    });
+  });
+
+  it('adds a reranker model with the reranker token help', async () => {
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
+      defaultChatModelId: null,
+      defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
+      providerId: 'provider-1',
+      selectedModels: [],
+    });
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Rerankers' }));
+
+    expect(screen.getByText(/пересортировки найденных фрагментов/)).toBeInTheDocument();
+    expect(screen.getByText('Добавьте reranker-модель для пересортировки результатов поиска.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить модель' }));
+    const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'ID модели провайдера' }), {
+      target: { value: 'bge-reranker-custom' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить' }));
+
+    expect(within(dialog).getByRole('spinbutton', { name: 'Лимит входа' })).toHaveValue(8096);
+    expect(within(dialog).getByText(/запрос\+фрагмент/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.models.addProviderModel).toHaveBeenCalledWith({
+        providerId: 'provider-1',
+        providerModelId: 'bge-reranker-custom',
+        displayName: 'bge-reranker-custom',
+        modelType: 'reranker',
         tokenLimit: 8096,
       });
     });
@@ -904,6 +965,7 @@ describe('SettingsSurface', () => {
     vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
       defaultChatModelId: null,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
       providerId: 'provider-1',
       selectedModels: [],
     });
@@ -986,6 +1048,7 @@ describe('SettingsSurface', () => {
     vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
       defaultChatModelId: null,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
       providerId: 'provider-1',
       selectedModels: [
         {
@@ -1036,6 +1099,7 @@ describe('SettingsSurface', () => {
     vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
       defaultChatModelId: null,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
       providerId: 'provider-1',
       selectedModels: [],
     });

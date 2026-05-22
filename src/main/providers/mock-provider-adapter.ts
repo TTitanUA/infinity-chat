@@ -44,6 +44,14 @@ export function createMockProviderAdapter(
           supportsVision: true,
           supportsEmbeddings: false,
         },
+        {
+          name: 'mock-reranker',
+          modelType: 'reranker',
+          contextWindow: 4096,
+          supportsStreaming: false,
+          supportsVision: false,
+          supportsEmbeddings: false,
+        },
       ];
     },
 

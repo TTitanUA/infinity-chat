@@ -4,7 +4,7 @@ import type { ProviderModelDescriptor } from './types';
 
 const capabilityOverrideSchema = z
   .object({
-    modelType: z.enum(['chat', 'embedding', 'vision']).optional(),
+    modelType: z.enum(['chat', 'embedding', 'vision', 'reranker']).optional(),
     supportsStreaming: z.boolean().optional(),
     supportsVision: z.boolean().optional(),
     supportsEmbeddings: z.boolean().optional(),

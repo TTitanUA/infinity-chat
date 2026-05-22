@@ -11,7 +11,7 @@ export const projectTypeSchema = z.enum(['chat', 'interactive-story', 'roleplay'
 export const messageRoleSchema = z.enum(['system', 'user', 'assistant', 'tool']);
 export const messageStatusSchema = z.enum(['pending', 'streaming', 'complete', 'error']);
 export const providerKindSchema = z.enum(['mock', 'openai-compatible']);
-export const providerModelTypeSchema = z.enum(['chat', 'embedding', 'vision']);
+export const providerModelTypeSchema = z.enum(['chat', 'embedding', 'vision', 'reranker']);
 export const fileKindSchema = z.enum(['unknown', 'rag-text', 'image-attachment']);
 export const fileStatusSchema = z.enum([
   'registered',
@@ -593,6 +593,7 @@ export const defaultModelSelectionSchema = z
     providerId: entityIdSchema.nullable(),
     chatModelId: entityIdSchema.nullable(),
     embeddingModelId: entityIdSchema.nullable(),
+    rerankerModelId: entityIdSchema.nullable().default(null),
   })
   .strict()
   .superRefine((input, ctx) => {
@@ -615,9 +616,17 @@ export const defaultModelSelectionSchema = z
         path: ['embeddingModelId'],
       });
     }
+
+    if (input.rerankerModelId !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Reranker model must be empty when provider is empty.',
+        path: ['rerankerModelId'],
+      });
+    }
   });
 
-const providerModelSelectionTypeSchema = z.enum(['chat', 'embedding']);
+const providerModelSelectionTypeSchema = z.enum(['chat', 'embedding', 'reranker']);
 
 export const providerSelectionsDtoSchema = z
   .object({
@@ -625,6 +634,7 @@ export const providerSelectionsDtoSchema = z
     selectedModels: z.array(providerModelDtoSchema),
     defaultChatModelId: entityIdSchema.nullable(),
     defaultEmbeddingModelId: entityIdSchema.nullable(),
+    defaultRerankerModelId: entityIdSchema.nullable().default(null),
   })
   .strict();
 

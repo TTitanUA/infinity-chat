@@ -6,6 +6,7 @@ import fileChunksScopeIntegritySql from '../../../migrations/postgres/0004_file_
 import storyMemoryFoundationsSql from '../../../migrations/postgres/0005_story_memory_foundations.sql?raw';
 import observabilityJournalSql from '../../../migrations/postgres/0006_observability_journal.sql?raw';
 import providerModelIdentitySql from '../../../migrations/postgres/0007_provider_model_identity.sql?raw';
+import providerModelRerankerTypeSql from '../../../migrations/postgres/0008_provider_model_reranker_type.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -42,5 +43,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0007_provider_model_identity',
     name: 'provider model identity and display name',
     sql: providerModelIdentitySql,
+  },
+  {
+    id: '0008_provider_model_reranker_type',
+    name: 'provider model reranker type',
+    sql: providerModelRerankerTypeSql,
   },
 ];

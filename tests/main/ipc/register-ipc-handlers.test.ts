@@ -587,6 +587,7 @@ describe('registerIpcHandlers', () => {
         providerId: null,
         chatModelId: null,
         embeddingModelId: null,
+        rerankerModelId: null,
       },
     });
     expect(savedEnvelope).toEqual({
@@ -595,6 +596,7 @@ describe('registerIpcHandlers', () => {
         providerId: 'provider-1',
         chatModelId: 'chat-1',
         embeddingModelId: null,
+        rerankerModelId: null,
       },
     });
     expect(services.models.getDefaultSelection).toHaveBeenCalled();
@@ -602,6 +604,7 @@ describe('registerIpcHandlers', () => {
       providerId: 'provider-1',
       chatModelId: 'chat-1',
       embeddingModelId: null,
+      rerankerModelId: null,
     });
   });
 
@@ -1184,6 +1187,7 @@ function createServicesMock(): ServicesMock {
         selectedModels: [],
         defaultChatModelId: null,
         defaultEmbeddingModelId: null,
+        defaultRerankerModelId: null,
       }),
       removeProviderModelSelection: vi.fn().mockResolvedValue({ providerId: 'provider-1' }),
       setDefaultProvider: vi.fn().mockResolvedValue({

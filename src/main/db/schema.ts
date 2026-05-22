@@ -75,7 +75,7 @@ export interface ProviderModelsTable {
   name: string;
   provider_model_id: string;
   display_name: string;
-  model_type: 'chat' | 'embedding' | 'vision';
+  model_type: 'chat' | 'embedding' | 'vision' | 'reranker';
   context_window: number | null;
   supports_streaming: BooleanColumn;
   supports_vision: BooleanColumn;

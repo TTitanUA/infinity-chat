@@ -18,7 +18,7 @@ export type CreateProviderModelInput = {
   readonly name: string;
   readonly providerModelId?: string;
   readonly displayName?: string;
-  readonly modelType: 'chat' | 'embedding' | 'vision';
+  readonly modelType: 'chat' | 'embedding' | 'vision' | 'reranker';
   readonly contextWindow?: number | null;
   readonly supportsStreaming?: boolean;
   readonly supportsVision?: boolean;
@@ -52,7 +52,7 @@ export type ProvidersRepository = {
     readonly id: string;
     readonly displayName?: string;
     readonly contextWindow?: number | null;
-    readonly modelType?: 'chat' | 'embedding' | 'vision';
+    readonly modelType?: 'chat' | 'embedding' | 'vision' | 'reranker';
     readonly supportsStreaming?: boolean;
     readonly supportsVision?: boolean;
     readonly supportsEmbeddings?: boolean;

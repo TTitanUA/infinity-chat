@@ -106,6 +106,7 @@ describe('backend services', () => {
         providerId: null,
         chatModelId: null,
         embeddingModelId: null,
+        rerankerModelId: null,
       });
 
       await expect(
@@ -118,16 +119,19 @@ describe('backend services', () => {
         providerId: provider.id,
         chatModelId: chatModel.id,
         embeddingModelId: embeddingModel.id,
+        rerankerModelId: null,
       });
       await expect(fixture.backend.services.models.getDefaultSelection()).resolves.toEqual({
         providerId: provider.id,
         chatModelId: chatModel.id,
         embeddingModelId: embeddingModel.id,
+        rerankerModelId: null,
       });
       await expect(fixture.backend.repositories.appSettings.get('defaultModels')).resolves.toEqual({
         providerId: provider.id,
         chatModelId: chatModel.id,
         embeddingModelId: embeddingModel.id,
+        rerankerModelId: null,
       });
     } finally {
       await fixture.cleanup();
@@ -183,6 +187,7 @@ describe('backend services', () => {
         providerId: null,
         chatModelId: null,
         embeddingModelId: null,
+        rerankerModelId: null,
       });
     } finally {
       await fixture.cleanup();

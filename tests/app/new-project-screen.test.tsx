@@ -217,6 +217,7 @@ function mockInfinity(
       selectedModels: input.providerId === 'provider-2' ? [secondChatModel] : [chatModel],
       defaultChatModelId: input.providerId === 'provider-2' ? secondChatModel.id : chatModel.id,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
     }));
 
   Object.defineProperty(window, 'infinity', {
@@ -423,6 +424,7 @@ describe('NewProjectScreen', () => {
       selectedModels: [chatModel],
       defaultChatModelId: 'chat-model-1',
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
     }));
     mockInfinity({ createChat, getProviderSelections, providersList });
     const router = renderNewProjectRoute();
@@ -523,6 +525,7 @@ describe('NewProjectScreen', () => {
         selectedModels: [chatModel],
         defaultChatModelId: 'chat-model-1',
         defaultEmbeddingModelId: null,
+        defaultRerankerModelId: null,
       });
       await firstSelectionPromise;
     });
@@ -535,6 +538,7 @@ describe('NewProjectScreen', () => {
         selectedModels: [secondChatModel],
         defaultChatModelId: 'chat-model-2',
         defaultEmbeddingModelId: null,
+        defaultRerankerModelId: null,
       });
       await secondSelectionPromise;
     });
@@ -568,6 +572,7 @@ describe('NewProjectScreen', () => {
       selectedModels: input.providerId === 'provider-2' ? [secondChatModel] : [chatModel],
       defaultChatModelId: input.providerId === 'provider-2' ? 'chat-model-2' : 'chat-model-1',
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
     }));
     mockInfinity({
       createChat,
@@ -617,6 +622,7 @@ describe('NewProjectScreen', () => {
       selectedModels: input.providerId === 'provider-2' ? [secondChatModel] : [],
       defaultChatModelId: input.providerId === 'provider-2' ? 'chat-model-2' : null,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
     }));
     const listModels = vi.fn(async (input: IpcRequest<'providers:listModels'>) =>
       input.providerId === 'provider-2'
@@ -659,6 +665,7 @@ describe('NewProjectScreen', () => {
       selectedModels: [],
       defaultChatModelId: null,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
     }));
     const listModels = vi.fn().mockResolvedValue([chatModel]);
     mockInfinity({
@@ -711,6 +718,7 @@ describe('NewProjectScreen', () => {
         selectedModels: [embeddingOnlyModel],
         defaultChatModelId: null,
         defaultEmbeddingModelId: null,
+        defaultRerankerModelId: null,
       })),
       providersList: vi.fn().mockResolvedValue([enabledProvider]),
     });

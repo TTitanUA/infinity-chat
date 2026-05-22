@@ -14,6 +14,7 @@ type ProviderModelSelections = Record<
   {
     readonly selectedChatModelIds: readonly string[];
     readonly selectedEmbeddingModelIds: readonly string[];
+    readonly selectedRerankerModelIds: readonly string[];
   }
 >;
 
@@ -21,6 +22,7 @@ const EMPTY_SELECTION: DefaultModelSelection = {
   providerId: null,
   chatModelId: null,
   embeddingModelId: null,
+  rerankerModelId: null,
 };
 
 export type ModelSelectionService = {
@@ -54,6 +56,7 @@ const providerModelSelectionsSchema = z.record(
     .object({
       selectedChatModelIds: z.array(z.string().trim().min(1)).default([]),
       selectedEmbeddingModelIds: z.array(z.string().trim().min(1)).default([]),
+      selectedRerankerModelIds: z.array(z.string().trim().min(1)).default([]),
     })
     .strict(),
 );
@@ -100,10 +103,16 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
         current.embeddingModelId,
         parsed.providerId,
       );
+      const rerankerModelId = await preserveDefaultForProvider(
+        repositories,
+        current.rerankerModelId,
+        parsed.providerId,
+      );
       const selection = {
         providerId: parsed.providerId,
         chatModelId,
         embeddingModelId,
+        rerankerModelId,
       };
 
       await repositories.appSettings.set(DEFAULT_MODELS_KEY, selection);
@@ -118,6 +127,7 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
       const selectedIds = new Set([
         ...providerSelections.selectedChatModelIds,
         ...providerSelections.selectedEmbeddingModelIds,
+        ...providerSelections.selectedRerankerModelIds,
       ]);
       const selectedModels = (await repositories.providers.listModels(parsed.providerId))
         .filter((model) => selectedIds.has(model.id))
@@ -131,6 +141,8 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
           defaults.providerId === parsed.providerId ? defaults.chatModelId : null,
         defaultEmbeddingModelId:
           defaults.providerId === parsed.providerId ? defaults.embeddingModelId : null,
+        defaultRerankerModelId:
+          defaults.providerId === parsed.providerId ? defaults.rerankerModelId : null,
       };
     },
 
@@ -188,6 +200,9 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
           selectedEmbeddingModelIds: current.selectedEmbeddingModelIds.filter(
             (id) => id !== parsed.modelId,
           ),
+          selectedRerankerModelIds: current.selectedRerankerModelIds.filter(
+            (id) => id !== parsed.modelId,
+          ),
         },
       };
 
@@ -221,6 +236,10 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
           parsed.modelType === 'embedding'
             ? parsed.modelId
             : preserveModelForProvider(current, parsed.providerId, 'embedding'),
+        rerankerModelId:
+          parsed.modelType === 'reranker'
+            ? parsed.modelId
+            : preserveModelForProvider(current, parsed.providerId, 'reranker'),
       };
 
       await repositories.appSettings.set(DEFAULT_MODELS_KEY, selection);
@@ -245,7 +264,11 @@ async function validateDefaultSelection(
   selection: DefaultModelSelection,
 ): Promise<void> {
   if (selection.providerId === null) {
-    if (selection.chatModelId !== null || selection.embeddingModelId !== null) {
+    if (
+      selection.chatModelId !== null ||
+      selection.embeddingModelId !== null ||
+      selection.rerankerModelId !== null
+    ) {
       throw new RangeError('Сначала выберите провайдера.');
     }
 
@@ -276,6 +299,14 @@ async function validateDefaultSelection(
       (embeddingModel.model_type !== 'embedding' && !isDbTrue(embeddingModel.supports_embeddings))
     ) {
       throw new RangeError('Выбранная embedding-модель недоступна для этого провайдера.');
+    }
+  }
+
+  if (selection.rerankerModelId !== null) {
+    const rerankerModel = models.find((model) => model.id === selection.rerankerModelId);
+
+    if (!rerankerModel || rerankerModel.model_type !== 'reranker') {
+      throw new RangeError('Выбранная reranker-модель недоступна для этого провайдера.');
     }
   }
 }
@@ -342,6 +373,7 @@ function normalizeProviderModelSelections(
       {
         selectedChatModelIds: uniqueIds(providerSelections.selectedChatModelIds),
         selectedEmbeddingModelIds: uniqueIds(providerSelections.selectedEmbeddingModelIds),
+        selectedRerankerModelIds: uniqueIds(providerSelections.selectedRerankerModelIds),
       },
     ]),
   );
@@ -355,6 +387,7 @@ function emptyProviderSelection(): ProviderModelSelections[string] {
   return {
     selectedChatModelIds: [],
     selectedEmbeddingModelIds: [],
+    selectedRerankerModelIds: [],
   };
 }
 
@@ -377,6 +410,10 @@ async function addModelSelection(
         modelType === 'embedding'
           ? uniqueIds([...current.selectedEmbeddingModelIds, modelId])
           : uniqueIds(current.selectedEmbeddingModelIds),
+      selectedRerankerModelIds:
+        modelType === 'reranker'
+          ? uniqueIds([...current.selectedRerankerModelIds, modelId])
+          : uniqueIds(current.selectedRerankerModelIds),
     },
   };
 
@@ -395,8 +432,11 @@ async function ensureDefaultForType(
   const shouldSetEmbedding =
     modelType === 'embedding' &&
     (current.providerId !== providerId || current.embeddingModelId === null);
+  const shouldSetReranker =
+    modelType === 'reranker' &&
+    (current.providerId !== providerId || current.rerankerModelId === null);
 
-  if (!shouldSetChat && !shouldSetEmbedding && current.providerId === providerId) {
+  if (!shouldSetChat && !shouldSetEmbedding && !shouldSetReranker && current.providerId === providerId) {
     return;
   }
 
@@ -406,6 +446,9 @@ async function ensureDefaultForType(
     embeddingModelId: shouldSetEmbedding
       ? modelId
       : preserveModelForProvider(current, providerId, 'embedding'),
+    rerankerModelId: shouldSetReranker
+      ? modelId
+      : preserveModelForProvider(current, providerId, 'reranker'),
   };
 
   await repositories.appSettings.set(DEFAULT_MODELS_KEY, selection);
@@ -420,7 +463,15 @@ function preserveModelForProvider(
     return null;
   }
 
-  return modelType === 'chat' ? current.chatModelId : current.embeddingModelId;
+  if (modelType === 'chat') {
+    return current.chatModelId;
+  }
+
+  if (modelType === 'embedding') {
+    return current.embeddingModelId;
+  }
+
+  return current.rerankerModelId;
 }
 
 async function clearDefaultModelId(
@@ -439,6 +490,7 @@ async function clearDefaultModelId(
     chatModelId: current.chatModelId === modelId ? null : current.chatModelId,
     embeddingModelId:
       current.embeddingModelId === modelId ? null : current.embeddingModelId,
+    rerankerModelId: current.rerankerModelId === modelId ? null : current.rerankerModelId,
   };
 
   await repositories.appSettings.set(DEFAULT_MODELS_KEY, selection);
@@ -461,7 +513,9 @@ async function validateSelectedProviderModel(
   const selectedIds =
     modelType === 'chat'
       ? providerSelections.selectedChatModelIds
-      : providerSelections.selectedEmbeddingModelIds;
+      : modelType === 'embedding'
+        ? providerSelections.selectedEmbeddingModelIds
+        : providerSelections.selectedRerankerModelIds;
 
   if (!selectedIds.includes(modelId)) {
     throw new RangeError('Выбранная модель не добавлена для этого провайдера.');
@@ -478,7 +532,11 @@ function modelSupportsSelectionType(
     return model.model_type === 'chat';
   }
 
-  return model.model_type === 'embedding' || isDbTrue(model.supports_embeddings);
+  if (modelType === 'embedding') {
+    return model.model_type === 'embedding' || isDbTrue(model.supports_embeddings);
+  }
+
+  return model.model_type === 'reranker';
 }
 
 async function updateExistingProviderModelSelection(

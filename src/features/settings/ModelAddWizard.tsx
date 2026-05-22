@@ -24,7 +24,7 @@ type ModelAddWizardProps = {
     readonly providerId: string;
     readonly providerModelId: string;
     readonly displayName: string;
-    readonly modelType: 'chat' | 'embedding';
+    readonly modelType: ModelSettingsTab;
     readonly tokenLimit: number;
   }) => void;
   readonly pending: boolean;

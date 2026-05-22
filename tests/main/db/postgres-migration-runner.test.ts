@@ -133,7 +133,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(7);
+    expect(postgresMigrations).toHaveLength(8);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -173,6 +173,11 @@ describe('Postgres migration runner', () => {
       name: 'provider model identity and display name',
     });
     expect(postgresMigrations[6]?.sql).toContain('provider_model_id text');
+    expect(postgresMigrations[7]).toMatchObject({
+      id: '0008_provider_model_reranker_type',
+      name: 'provider model reranker type',
+    });
+    expect(postgresMigrations[7]?.sql).toContain("'reranker'");
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -203,9 +208,10 @@ describe('Postgres migration runner', () => {
         '0005_story_memory_foundations',
         '0006_observability_journal',
         '0007_provider_model_identity',
+        '0008_provider_model_reranker_type',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(7);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(8);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -472,6 +478,7 @@ describe('Postgres migration runner', () => {
         '0005_story_memory_foundations',
         '0006_observability_journal',
         '0007_provider_model_identity',
+        '0008_provider_model_reranker_type',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

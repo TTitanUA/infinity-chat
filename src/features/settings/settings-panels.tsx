@@ -44,6 +44,7 @@ import {
 } from './provider-settings-model';
 import { ModelAddWizard } from './ModelAddWizard';
 import {
+  getModelTypeDescription,
   modelTypeFromSettingsTab,
   type ModelSettingsTab,
 } from './model-settings-model';
@@ -766,12 +767,17 @@ function ModelsPanel(): JSX.Element {
   const visibleModels = selectedModels.filter((model) =>
     activeModelType === 'embedding'
       ? model.modelType === 'embedding' || model.supportsEmbeddings === true
-      : model.modelType === 'chat',
+      : activeModelType === 'reranker'
+        ? model.modelType === 'reranker'
+        : model.modelType === 'chat',
   );
   const defaultModelId =
     activeModelType === 'chat'
       ? providerSelectionsQuery.data?.defaultChatModelId
-      : providerSelectionsQuery.data?.defaultEmbeddingModelId;
+      : activeModelType === 'embedding'
+        ? providerSelectionsQuery.data?.defaultEmbeddingModelId
+        : providerSelectionsQuery.data?.defaultRerankerModelId;
+  const canAddModel = resolvedProviderId !== null;
 
   if (
     providersQuery.isLoading ||
@@ -816,20 +822,34 @@ function ModelsPanel(): JSX.Element {
             ))}
           </select>
         </label>
-        <Button disabled={!resolvedProviderId} onClick={() => setWizardOpen(true)} variant="primary">
+        <Button
+          disabled={!canAddModel}
+          onClick={() => {
+            if (canAddModel) {
+              setWizardOpen(true);
+            }
+          }}
+          variant="primary"
+        >
           <Plus size={15} aria-hidden="true" />
           {t('routes.settings.modelAdd')}
         </Button>
       </div>
-      <SegmentedControl
-        ariaLabel={t('routes.settings.modelInnerTabsLabel')}
-        onSelect={(id) => setActiveModelTab(id === 'embedding' ? 'embedding' : 'chat')}
-        selectedId={activeModelTab}
-        segments={[
-          { id: 'chat', label: t('routes.settings.modelTabChat') },
-          { id: 'embedding', label: t('routes.settings.modelTabEmbedding') },
-        ]}
-      />
+      <div className={styles.modelTypeSection}>
+        <SegmentedControl
+          ariaLabel={t('routes.settings.modelInnerTabsLabel')}
+          onSelect={(id) =>
+            setActiveModelTab(id === 'embedding' ? 'embedding' : id === 'reranker' ? 'reranker' : 'chat')
+          }
+          selectedId={activeModelTab}
+          segments={[
+            { id: 'chat', label: t('routes.settings.modelTabChat') },
+            { id: 'embedding', label: t('routes.settings.modelTabEmbedding') },
+            { id: 'reranker', label: t('routes.settings.modelTabReranker') },
+          ]}
+        />
+        <p className={styles.modelTypeDescription}>{getModelTypeDescription(activeModelTab)}</p>
+      </div>
       {mutationError ? (
         <div className={styles.providerStatus}>
           <StatusChip dotLabel={mutationError} tone="warning">
@@ -843,13 +863,17 @@ function ModelsPanel(): JSX.Element {
             dotLabel={
               activeModelType === 'chat'
                 ? t('routes.settings.modelEmptyChat')
-                : t('routes.settings.modelEmptyEmbedding')
+                : activeModelType === 'embedding'
+                  ? t('routes.settings.modelEmptyEmbedding')
+                  : t('routes.settings.modelEmptyReranker')
             }
             tone="info"
           >
             {activeModelType === 'chat'
               ? t('routes.settings.modelEmptyChat')
-              : t('routes.settings.modelEmptyEmbedding')}
+              : activeModelType === 'embedding'
+                ? t('routes.settings.modelEmptyEmbedding')
+                : t('routes.settings.modelEmptyReranker')}
           </StatusChip>
         </div>
       ) : (
@@ -908,10 +932,10 @@ function ModelsPanel(): JSX.Element {
           ))}
         </div>
       )}
-      {wizardOpen && resolvedProviderId ? (
+      {wizardOpen && resolvedProviderId && activeModelType ? (
         <ModelAddWizard
           candidates={catalogQuery.data ?? []}
-          modelType={activeModelTab}
+          modelType={activeModelType}
           onClose={() => setWizardOpen(false)}
           onSubmit={(input) => addModelMutation.mutate(input)}
           pending={addModelMutation.isPending}

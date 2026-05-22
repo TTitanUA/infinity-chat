@@ -4,7 +4,7 @@ export type ProviderKind = 'mock' | 'openai-compatible';
 
 export type ProviderModelDescriptor = {
   readonly name: string;
-  readonly modelType: 'chat' | 'embedding' | 'vision';
+  readonly modelType: 'chat' | 'embedding' | 'vision' | 'reranker';
   readonly contextWindow: number | null;
   readonly supportsStreaming: boolean;
   readonly supportsVision: boolean;

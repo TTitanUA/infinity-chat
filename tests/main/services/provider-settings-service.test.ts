@@ -433,10 +433,11 @@ describe('provider settings service', () => {
         'mock-chat',
         'mock-embeddings',
         'mock-vision',
+        'mock-reranker',
       ]);
       await expect(
         fixture.backend.services.providers.listModels({ providerId: provider.id }),
-      ).resolves.toHaveLength(3);
+      ).resolves.toHaveLength(4);
     } finally {
       await fixture.cleanup();
     }

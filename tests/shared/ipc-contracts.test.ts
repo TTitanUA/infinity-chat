@@ -41,11 +41,13 @@ describe('shared IPC contracts', () => {
         providerId: 'provider-1',
         chatModelId: 'chat-1',
         embeddingModelId: null,
+        rerankerModelId: 'reranker-1',
       }),
     ).toEqual({
       providerId: 'provider-1',
       chatModelId: 'chat-1',
       embeddingModelId: null,
+      rerankerModelId: 'reranker-1',
     });
     expect(
       ipcContracts['models:getDefaultSelection'].output.parse({
@@ -57,6 +59,7 @@ describe('shared IPC contracts', () => {
       providerId: null,
       chatModelId: null,
       embeddingModelId: null,
+      rerankerModelId: null,
     });
 
     expect(
@@ -64,6 +67,7 @@ describe('shared IPC contracts', () => {
         providerId: null,
         chatModelId: 'chat-1',
         embeddingModelId: null,
+        rerankerModelId: null,
       }).success,
     ).toBe(false);
   });
@@ -116,10 +120,10 @@ describe('shared IPC contracts', () => {
     expect(
       ipcContracts['models:setDefaultProviderModel'].input.parse({
         providerId: 'provider-1',
-        modelType: 'embedding',
+        modelType: 'reranker',
         modelId: null,
       }),
-    ).toEqual({ providerId: 'provider-1', modelType: 'embedding', modelId: null });
+    ).toEqual({ providerId: 'provider-1', modelType: 'reranker', modelId: null });
 
     expect(
       ipcContracts['models:getProviderSelections'].output.parse({
@@ -133,6 +137,21 @@ describe('shared IPC contracts', () => {
       selectedModels: [],
       defaultChatModelId: null,
       defaultEmbeddingModelId: null,
+      defaultRerankerModelId: null,
+    });
+    expect(
+      ipcContracts['models:addProviderModel'].input.parse({
+        providerId: 'provider-1',
+        providerModelId: 'rerank-model',
+        displayName: 'Reranker Model',
+        modelType: 'reranker',
+      }),
+    ).toEqual({
+      providerId: 'provider-1',
+      providerModelId: 'rerank-model',
+      displayName: 'Reranker Model',
+      modelType: 'reranker',
+      tokenLimit: 8096,
     });
     expect(
       ipcContracts['models:addProviderModel'].input.safeParse({
