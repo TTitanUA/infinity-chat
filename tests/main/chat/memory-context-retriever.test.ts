@@ -383,6 +383,63 @@ describe('createMemoryContextRetriever', () => {
     expect(context.relevantMessage?.content).toContain(legacyFileRelevant.content);
   });
 
+  it('caps legacy source file searches and adds broad file fallback when source count exceeds cap', async () => {
+    const legacyFileRows = Array.from({ length: 10 }, (_, index) =>
+      memoryRow({
+        scope_type: 'file',
+        project_id: null,
+        session_id: null,
+        source_file_id: `file-${index}`,
+        content: `Legacy file memory ${index}.`,
+      }),
+    );
+    const deps = createDependencies({
+      visibleMemory: legacyFileRows,
+      byIds: legacyFileRows,
+      searchByFilter: ({ filter }) => {
+        if (typeof filter?.sourceFileId === 'string' && filter.status === 'active') {
+          return legacyFileRows
+            .filter((item) => item.source_file_id === filter.sourceFileId)
+            .map((item) => item.id);
+        }
+
+        if (filter?.scopeType === 'file' && filter.status === 'active') {
+          return legacyFileRows.map((item) => item.id);
+        }
+
+        return [];
+      },
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что было в файлах?',
+      enabled: true,
+    });
+
+    const searchFilters = deps.semanticIndex.search.mock.calls.map((call) => call[1].filter);
+    const sourceFileFilters = searchFilters.filter((filter) => filter?.sourceFileId !== undefined);
+
+    expect(sourceFileFilters).toHaveLength(8);
+    expect(sourceFileFilters.map((filter) => filter?.sourceFileId)).toEqual([
+      'file-0',
+      'file-1',
+      'file-2',
+      'file-3',
+      'file-4',
+      'file-5',
+      'file-6',
+      'file-7',
+    ]);
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { scopeType: 'file', status: 'active' },
+    });
+  });
+
   it('uses selectedMemoryIds as a whitelist across user and project scopes', async () => {
     const selectedUser = memoryRow({
       id: 'memory-selected-user',

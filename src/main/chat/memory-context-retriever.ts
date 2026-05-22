@@ -7,6 +7,7 @@ import type { SemanticIndex } from '@main/rag/semantic-index';
 import type { MemoryEmbeddingRuntime } from '@main/memory/memory-semantic-indexer';
 
 const SEARCH_LIMIT = 32;
+const MAX_LEGACY_FILE_SOURCE_SEARCHES = 8;
 const MAX_PINNED_ITEMS = 12;
 const MAX_RELEVANT_ITEMS = 6;
 const MAX_MEMORY_CONTENT_CHARS = 6000;
@@ -171,6 +172,11 @@ async function searchVisibleMemoryHits(
       legacyFileSourceIds.add(item.source_file_id);
     }
   }
+  const targetedLegacyFileSourceIds = [...legacyFileSourceIds].slice(
+    0,
+    MAX_LEGACY_FILE_SOURCE_SEARCHES,
+  );
+  const hasLegacyFileSourceOverflow = legacyFileSourceIds.size > MAX_LEGACY_FILE_SOURCE_SEARCHES;
   const searches: Promise<readonly SemanticMemoryHit[]>[] = [];
 
   if (hasGlobalUserMemory) {
@@ -193,7 +199,7 @@ async function searchVisibleMemoryHits(
     );
   }
 
-  for (const sourceFileId of legacyFileSourceIds) {
+  for (const sourceFileId of targetedLegacyFileSourceIds) {
     searches.push(
       dependencies.semanticIndex.search(qdrantCollections.memories, {
         vector,
@@ -203,7 +209,7 @@ async function searchVisibleMemoryHits(
     );
   }
 
-  if (hasLegacyFileMemoryWithoutSourceFile) {
+  if (hasLegacyFileMemoryWithoutSourceFile || hasLegacyFileSourceOverflow) {
     searches.push(
       dependencies.semanticIndex.search(qdrantCollections.memories, {
         vector,
