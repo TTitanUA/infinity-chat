@@ -278,6 +278,48 @@ describe('memory service lifecycle', () => {
     expect(memoryIndex.upsertItem).toHaveBeenCalledWith(item);
   });
 
+  it('approves a candidate with edited review fields', async () => {
+    const candidate = memoryCandidate({ status: 'edited' });
+    const item = memoryItem({
+      id: 'approved-memory',
+      content: 'Edited candidate content.',
+      pinned: true,
+      priority: 6,
+      source_message_id: 'message-1',
+      type: 'rule',
+    });
+    const { memory, service } = createService();
+    vi.mocked(memory.approveCandidate).mockResolvedValue({
+      candidate,
+      memoryItem: item,
+      events: [memoryEvent({ event_type: 'memory.candidate.approved' }), memoryEvent()],
+    });
+
+    await expect(
+      service.approveCandidate({
+        candidateId: candidate.id,
+        content: 'Edited candidate content.',
+        type: 'rule',
+        priority: 6,
+        pinned: true,
+      }),
+    ).resolves.toMatchObject({
+      id: item.id,
+      content: 'Edited candidate content.',
+      pinned: true,
+      priority: 6,
+      type: 'rule',
+    });
+
+    expect(memory.approveCandidate).toHaveBeenCalledWith({
+      candidateId: candidate.id,
+      content: 'Edited candidate content.',
+      type: 'rule',
+      priority: 6,
+      pinned: true,
+    });
+  });
+
   it('rejects a candidate and returns the rejected candidate DTO', async () => {
     const rejected = memoryCandidate({
       status: 'rejected',
@@ -298,18 +340,41 @@ describe('memory service lifecycle', () => {
     });
   });
 
-  it('redacts extraction internals from listed candidate DTO metadata', async () => {
+  it('passes reject reasons to the repository', async () => {
+    const rejected = memoryCandidate({
+      status: 'rejected',
+      metadata_json: { rejectionReason: 'Неактуально' },
+    });
+    const { memory, service } = createService();
+    vi.mocked(memory.rejectCandidate).mockResolvedValue({
+      candidate: rejected,
+      event: memoryEvent({ event_type: 'memory.candidate.rejected' }),
+    });
+
+    await service.rejectCandidate({ candidateId: rejected.id, reason: 'Неактуально' });
+
+    expect(memory.rejectCandidate).toHaveBeenCalledWith({
+      candidateId: rejected.id,
+      reason: 'Неактуально',
+    });
+  });
+
+  it('exposes only safe candidate metadata fields in listed candidate DTOs', async () => {
     const { memory, service } = createService();
     vi.mocked(memory.listCandidates).mockResolvedValue([
       memoryCandidate({
-        status: 'rejected',
         metadata_json: {
+          extractor: 'explicit-marker-v0',
+          marker: 'Запомни',
+          sourceRole: 'user',
+          rejectionReason: 'Дубль',
+          provider: 'internal-provider',
           apiKey: 'provider-secret',
           extractionKey: 'extractor:message-1:normalized',
           localPath: 'C:\\Users\\xttit\\vault\\secret.txt',
           normalizedContent: 'candidate content',
           qdrantPointId: 'point-1',
-          rejectionReason: 'Дубль',
+          nested: { token: 'nested-secret' },
         },
       }),
     ]);
@@ -317,10 +382,20 @@ describe('memory service lifecycle', () => {
     const result = await service.listCandidates({
       projectId: 'project-1',
       sessionId: 'session-1',
-      status: 'rejected',
+      status: 'pending',
     });
 
-    expect(result[0]?.metadata).toEqual({ rejectionReason: 'Дубль' });
+    expect(result[0]?.metadata).toEqual({
+      extractor: 'explicit-marker-v0',
+      marker: 'Запомни',
+      sourceRole: 'user',
+      rejectionReason: 'Дубль',
+    });
+    expect(JSON.stringify(result)).not.toContain('internal-provider');
+    expect(JSON.stringify(result)).not.toContain('provider-secret');
+    expect(JSON.stringify(result)).not.toContain('nested-secret');
+    expect(JSON.stringify(result)).not.toContain('normalized');
+    expect(JSON.stringify(result)).not.toContain('point-1');
   });
 
   it('enqueues memory extraction for project session scope', async () => {

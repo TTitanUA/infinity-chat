@@ -18,21 +18,11 @@ type ProjectDto = NonNullable<IpcResponse<'projects:get'>>;
 type SessionDto = NonNullable<IpcResponse<'sessions:get'>>;
 type JsonObject = { readonly [key: string]: JsonValue };
 
-const internalMemoryCandidateMetadataKeys = new Set([
-  'accesstoken',
-  'apikey',
-  'authorization',
-  'extractionkey',
-  'localpath',
-  'normalizedcontent',
-  'password',
-  'providersettings',
-  'qdrantpointid',
-  'rawprovidersettings',
-  'refreshtoken',
-  'secret',
-  'settings',
-  'token',
+const publicMemoryCandidateMetadataKeys = new Set([
+  'extractor',
+  'marker',
+  'rejectionreason',
+  'sourcerole',
 ]);
 
 function decodeJsonValue(value: unknown): JsonValue {
@@ -62,32 +52,21 @@ function redactProviderSettings(row: ProviderRow): JsonValue {
 }
 
 function redactMemoryCandidateMetadata(value: JsonValue): JsonValue {
-  if (Array.isArray(value)) {
-    return value.map(redactMemoryCandidateMetadata);
-  }
-
   if (!isJsonObject(value)) {
-    return value;
+    return {};
   }
 
   return Object.fromEntries(
-    Object.entries(value)
-      .filter(([key]) => !isInternalMemoryCandidateMetadataKey(key))
-      .map(([key, entry]) => [key, redactMemoryCandidateMetadata(entry)]),
+    Object.entries(value).filter(([key, entry]) => {
+      const normalizedKey = key.replace(/[-_]/gu, '').toLocaleLowerCase('en-US');
+
+      return publicMemoryCandidateMetadataKeys.has(normalizedKey) && isPublicMetadataScalar(entry);
+    }),
   ) as JsonObject;
 }
 
-function isInternalMemoryCandidateMetadataKey(key: string): boolean {
-  const normalizedKey = key.replace(/[-_]/gu, '').toLocaleLowerCase('en-US');
-
-  return (
-    internalMemoryCandidateMetadataKeys.has(normalizedKey) ||
-    normalizedKey.includes('apikey') ||
-    normalizedKey.includes('password') ||
-    normalizedKey.includes('secret') ||
-    normalizedKey === 'token' ||
-    normalizedKey.endsWith('token')
-  );
+function isPublicMetadataScalar(value: JsonValue): boolean {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
 function isJsonObject(value: JsonValue): value is JsonObject {

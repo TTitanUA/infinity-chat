@@ -68,7 +68,7 @@
 - Modify: `src/main/services/mappers.ts`
 - Modify: `00plans/v1-1-stage-4-candidate-review-improvements-plan.md`
 
-- [ ] **Step 1: Add failing redaction test**
+- [x] **Step 1: Add failing redaction test**
 
 In `tests/main/services/memory-service.test.ts`, replace or extend the existing candidate metadata redaction test so it proves arbitrary non-allowlisted metadata is removed:
 
@@ -113,7 +113,7 @@ it('exposes only safe candidate metadata fields in listed candidate DTOs', async
 });
 ```
 
-- [ ] **Step 2: Add service forwarding regression tests**
+- [x] **Step 2: Add service forwarding regression tests**
 
 Add tests that document the already-supported contract:
 
@@ -180,7 +180,7 @@ it('passes reject reasons to the repository', async () => {
 });
 ```
 
-- [ ] **Step 3: Run red service tests**
+- [x] **Step 3: Run red service tests**
 
 Run:
 
@@ -190,7 +190,7 @@ npm test -- tests/main/services/memory-service.test.ts
 
 Expected: FAIL on the new metadata allow-list assertion because `provider` or other arbitrary metadata is still exposed. The approve/reject forwarding tests may already pass; keep them as contract regression coverage.
 
-- [ ] **Step 4: Implement allow-list metadata mapping**
+- [x] **Step 4: Implement allow-list metadata mapping**
 
 In `src/main/services/mappers.ts`, replace deny-list redaction with a safe allow-list:
 
@@ -223,7 +223,7 @@ function isPublicMetadataScalar(value: JsonValue): boolean {
 
 Keep `JsonObject` and `isJsonObject()` local helpers. Remove the old deny-list helpers if unused.
 
-- [ ] **Step 5: Run green service tests**
+- [x] **Step 5: Run green service tests**
 
 Run:
 
@@ -973,7 +973,8 @@ git commit -m "feat: improve memory candidate review"
 
 ## Verification Notes
 
-- Pending.
+- Task 1 red check: `npm test -- tests/main/services/memory-service.test.ts` failed as expected with 1 failing test, `exposes only safe candidate metadata fields in listed candidate DTOs`, because `provider` and an empty `nested` object were still exposed by deny-list metadata redaction.
+- Task 1 green check: `npm test -- tests/main/services/memory-service.test.ts` passed with 16 tests passing.
 
 ## Self-Review Notes
 
