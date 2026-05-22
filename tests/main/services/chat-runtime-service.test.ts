@@ -403,7 +403,11 @@ describe('chat runtime service', () => {
       listModels: async () => [],
       async *streamChat(input) {
         capturedMessages.push([...input.messages]);
-        yield { type: 'delta', delta: 'Память учтена' };
+        yield {
+          type: 'delta',
+          delta:
+            'Ответ из памяти: DISTINCTIVE_PINNED_MEMORY_SECRET DISTINCTIVE_RELEVANT_MEMORY_SECRET DISTINCTIVE_SUMMARY_MEMORY_SECRET',
+        };
         yield { type: 'completed', finishReason: 'stop' };
       },
     };
@@ -546,9 +550,13 @@ describe('chat runtime service', () => {
       expect(capturedMessages[0]?.map((message) => message.content).join('\n')).toContain(
         'DISTINCTIVE_SUMMARY_MEMORY_SECRET',
       );
-      expect(JSON.stringify(journal.record.mock.calls)).not.toContain(
-        'DISTINCTIVE_PINNED_MEMORY_SECRET',
+      const providerResponseCall = journal.record.mock.calls.find(
+        ([entry]) => entry.event === 'provider.chat.response',
       );
+
+      expect(providerResponseCall?.[0].payload).toEqual({
+        content: '[redacted:memory-derived-content]',
+      });
       expect(journal.record).toHaveBeenCalledWith(
         expect.objectContaining({
           level: 'debug',
@@ -612,6 +620,126 @@ describe('chat runtime service', () => {
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_PINNED_MEMORY_SECRET');
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_RELEVANT_MEMORY_SECRET');
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
+      const journalJson = JSON.stringify(journal.record.mock.calls);
+
+      expect(journalJson).not.toContain('DISTINCTIVE_PINNED_MEMORY_SECRET');
+      expect(journalJson).not.toContain('DISTINCTIVE_RELEVANT_MEMORY_SECRET');
+      expect(journalJson).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('redacts memory-derived partial provider output from failure journals', async () => {
+    const fixture = await createBackendFixture();
+    const providerError = new ProviderError({
+      code: 'provider_network',
+      message: 'Network down',
+      retryable: true,
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield {
+          type: 'delta',
+          delta:
+            'Partial memory echo: DISTINCTIVE_PINNED_MEMORY_SECRET DISTINCTIVE_RELEVANT_MEMORY_SECRET DISTINCTIVE_SUMMARY_MEMORY_SECRET',
+        };
+        throw providerError;
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+    const pinnedMemory = memoryRow({
+      id: 'memory-pinned-failed',
+      scope_type: 'user',
+      project_id: null,
+      type: 'preference',
+      pinned: true,
+      content: 'DISTINCTIVE_PINNED_MEMORY_SECRET пользователь любит краткость.',
+    });
+    const relevantMemory = memoryRow({
+      id: 'memory-relevant-failed',
+      type: 'fact',
+      content: 'DISTINCTIVE_RELEVANT_MEMORY_SECRET проект: Infinity Chat.',
+    });
+    const createMemoryContextRetriever = (projectId: string, sessionId: string) => ({
+      retrieve: vi.fn(async () => ({
+        pinnedItems: [pinnedMemory],
+        relevantItems: [{ ...relevantMemory, project_id: projectId }],
+        summary: {
+          id: 'summary-failed',
+          project_id: projectId,
+          session_id: sessionId,
+          kind: 'session' as const,
+          status: 'active' as const,
+          content: 'DISTINCTIVE_SUMMARY_MEMORY_SECRET работа над Stage 10.',
+          range_start_message_id: null,
+          range_end_message_id: null,
+          metadata_json: {},
+          created_at: timestamp,
+          updated_at: timestamp,
+        },
+        pinnedMessage: {
+          role: 'system' as const,
+          content:
+            'Закрепленная память Infinity Chat.\nDISTINCTIVE_PINNED_MEMORY_SECRET пользователь любит краткость.',
+        },
+        relevantMessage: {
+          role: 'system' as const,
+          content:
+            'Релевантная память Infinity Chat.\nDISTINCTIVE_RELEVANT_MEMORY_SECRET проект: Infinity Chat.',
+        },
+        summaryMessage: {
+          role: 'system' as const,
+          content:
+            'Активное summary текущей сессии.\n\nDISTINCTIVE_SUMMARY_MEMORY_SECRET работа над Stage 10.',
+        },
+        messages: [],
+      })),
+    });
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const memoryContextRetriever = createMemoryContextRetriever(
+        project.project.id,
+        project.defaultSession.id,
+      );
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { memoryContextRetriever },
+      );
+
+      await expect(
+        runtime.sendMessage(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Привет',
+          },
+          vi.fn(),
+        ),
+      ).rejects.toMatchObject({ code: 'provider_network' });
+
+      const providerFailedCall = journal.record.mock.calls.find(
+        ([entry]) => entry.event === 'provider.chat.failed',
+      );
+
+      expect(providerFailedCall?.[0].payload).toEqual({
+        partialContent: '[redacted:memory-derived-content]',
+      });
+      const journalJson = JSON.stringify(journal.record.mock.calls);
+
+      expect(journalJson).not.toContain('DISTINCTIVE_PINNED_MEMORY_SECRET');
+      expect(journalJson).not.toContain('DISTINCTIVE_RELEVANT_MEMORY_SECRET');
+      expect(journalJson).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
     } finally {
       await fixture.cleanup();
     }

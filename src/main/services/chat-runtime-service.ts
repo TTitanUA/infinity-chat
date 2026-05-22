@@ -106,6 +106,15 @@ export function createChatRuntimeService(
       );
       const assistantMessageId = assistantStreamingMessage.id;
       let content = '';
+      let memoryContext: RetrievedMemoryContext = {
+        pinnedItems: [],
+        relevantItems: [],
+        summary: null,
+        pinnedMessage: null,
+        relevantMessage: null,
+        summaryMessage: null,
+        messages: [],
+      };
 
       emit({
         type: 'started',
@@ -120,15 +129,6 @@ export function createChatRuntimeService(
         const adapter = adapterRegistry.get(provider.kind);
         const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
         let fileContext: RetrievedFileContext = { chunks: [], message: null };
-        let memoryContext: RetrievedMemoryContext = {
-          pinnedItems: [],
-          relevantItems: [],
-          summary: null,
-          pinnedMessage: null,
-          relevantMessage: null,
-          summaryMessage: null,
-          messages: [],
-        };
         let fileContextAttempted = false;
         const memoryEnabled = isProjectMemoryEnabled(project.settings_json);
         const memoryFilters = getProjectMemoryFilters(project.settings_json);
@@ -320,7 +320,7 @@ export function createChatRuntimeService(
             runId,
           },
           payload: {
-            content,
+            content: sanitizeMemoryDerivedProviderText(content, memoryContext),
           },
         });
 
@@ -384,7 +384,7 @@ export function createChatRuntimeService(
               : {}),
           },
           payload: {
-            partialContent: content,
+            partialContent: sanitizeMemoryDerivedProviderText(content, memoryContext),
           },
           error: errorToJournalError(error),
         });
@@ -517,6 +517,25 @@ function buildMemoryContextJournalPayload(memoryContext: RetrievedMemoryContext)
             },
     },
   };
+}
+
+function sanitizeMemoryDerivedProviderText(
+  content: string,
+  memoryContext: RetrievedMemoryContext,
+): string {
+  if (!hasRetrievedMemoryContext(memoryContext)) {
+    return content;
+  }
+
+  return content === '' ? '' : '[redacted:memory-derived-content]';
+}
+
+function hasRetrievedMemoryContext(memoryContext: RetrievedMemoryContext): boolean {
+  return (
+    memoryContext.pinnedItems.length > 0 ||
+    memoryContext.relevantItems.length > 0 ||
+    memoryContext.summary !== null
+  );
 }
 
 function toJournalMemoryRef(item: RetrievedMemoryContext['pinnedItems'][number]) {
