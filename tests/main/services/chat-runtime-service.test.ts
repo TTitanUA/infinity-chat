@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
 import { createChatContextBudget, estimateMessageTokens } from '@main/chat/context-budget';
+import type {
+  MemoryRetrievalBudget,
+  MemoryRetrievalDecision,
+} from '@main/chat/memory-context-retriever';
 import type { MemoryItemRow } from '@main/db/schema';
 import { ProviderError } from '@main/providers/provider-errors';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
@@ -47,7 +51,7 @@ function memoryRow(overrides: Partial<MemoryItemRow> = {}): MemoryItemRow {
   };
 }
 
-function memoryRetrievalBudgetFixture() {
+function memoryRetrievalBudgetFixture(): MemoryRetrievalBudget {
   return {
     pinnedMemoryTokens: 64,
     relevantMemoryTokens: 32,
@@ -57,16 +61,16 @@ function memoryRetrievalBudgetFixture() {
   };
 }
 
-function emptyMemoryDebug() {
+function emptyMemoryDebug(budget: MemoryRetrievalBudget = memoryRetrievalBudgetFixture()) {
   return {
-    budget: memoryRetrievalBudgetFixture(),
+    budget,
     selected: [],
     dropped: [],
     reranker: { configured: false as const, applied: false as const },
   };
 }
 
-function emptyMemoryContext() {
+function emptyMemoryContext(budget: MemoryRetrievalBudget = memoryRetrievalBudgetFixture()) {
   return {
     pinnedItems: [],
     relevantItems: [],
@@ -75,8 +79,17 @@ function emptyMemoryContext() {
     relevantMessage: null,
     summaryMessage: null,
     messages: [],
-    debug: emptyMemoryDebug(),
+    debug: emptyMemoryDebug(budget),
   };
+}
+
+function debugDecisionWithRawFields(
+  entry: MemoryRetrievalDecision & {
+    readonly content: string;
+    readonly snippet: string;
+  },
+): MemoryRetrievalDecision {
+  return entry;
 }
 
 async function createBackendFixture() {
@@ -448,6 +461,14 @@ describe('chat runtime service', () => {
   it('passes selected model context window into memory retrieval and context assembly', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];
+    const contextBudget = createChatContextBudget({ contextWindow: 512 });
+    const expectedMemoryBudget: MemoryRetrievalBudget = {
+      pinnedMemoryTokens: contextBudget.reservations.pinnedMemory,
+      relevantMemoryTokens: contextBudget.reservations.relevantMemory,
+      summaryTokens: contextBudget.reservations.activeSummary,
+      maxPinnedItems: 12,
+      maxRelevantItems: 6,
+    };
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
@@ -458,7 +479,9 @@ describe('chat runtime service', () => {
       },
     };
     const memoryContextRetriever = {
-      retrieve: vi.fn(async () => emptyMemoryContext()),
+      retrieve: vi.fn(async (input: { readonly budget: MemoryRetrievalBudget }) =>
+        emptyMemoryContext(input.budget),
+      ),
     };
 
     try {
@@ -484,7 +507,6 @@ describe('chat runtime service', () => {
         undefined,
         { memoryContextRetriever },
       );
-      const contextBudget = createChatContextBudget({ contextWindow: 512 });
 
       await runtime.sendMessage(
         {
@@ -502,15 +524,12 @@ describe('chat runtime service', () => {
           query: 'x'.repeat(4000),
           enabled: true,
           selectedModelContextWindow: 512,
-          budget: {
-            pinnedMemoryTokens: contextBudget.reservations.pinnedMemory,
-            relevantMemoryTokens: contextBudget.reservations.relevantMemory,
-            summaryTokens: contextBudget.reservations.activeSummary,
-            maxPinnedItems: 12,
-            maxRelevantItems: 6,
-          },
+          budget: expectedMemoryBudget,
         }),
       );
+      const returnedMemoryContext = await memoryContextRetriever.retrieve.mock.results[0]?.value;
+
+      expect(returnedMemoryContext?.debug.budget).toEqual(expectedMemoryBudget);
       const estimatedProviderInputTokens =
         capturedMessages[0]?.reduce((sum, message) => sum + estimateMessageTokens(message), 0) ??
         Number.POSITIVE_INFINITY;
@@ -613,14 +632,16 @@ describe('chat runtime service', () => {
         debug: {
           ...emptyMemoryDebug(),
           selected: [
-            {
+            debugDecisionWithRawFields({
               id: 'memory-pinned-1',
               scopeType: 'user' as const,
               type: 'preference' as const,
               sourceType: 'manual' as const,
               reason: 'pinned' as const,
               tokenEstimate: 16,
-            },
+              content: 'DISTINCTIVE_DEBUG_MEMORY_SECRET',
+              snippet: 'DISTINCTIVE_DEBUG_SNIPPET',
+            }),
             {
               id: 'memory-relevant-1',
               scopeType: 'project' as const,
@@ -640,14 +661,16 @@ describe('chat runtime service', () => {
             },
           ],
           dropped: [
-            {
+            debugDecisionWithRawFields({
               id: 'memory-dropped-1',
               scopeType: 'project' as const,
               type: 'fact' as const,
               sourceType: 'manual' as const,
               reason: 'budget-exhausted' as const,
               tokenEstimate: 42,
-            },
+              content: 'DISTINCTIVE_DEBUG_MEMORY_SECRET',
+              snippet: 'DISTINCTIVE_DEBUG_SNIPPET',
+            }),
           ],
         },
       })),
@@ -826,11 +849,15 @@ describe('chat runtime service', () => {
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_PINNED_MEMORY_SECRET');
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_RELEVANT_MEMORY_SECRET');
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
+      expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_DEBUG_MEMORY_SECRET');
+      expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_DEBUG_SNIPPET');
       const journalJson = JSON.stringify(journal.record.mock.calls);
 
       expect(journalJson).not.toContain('DISTINCTIVE_PINNED_MEMORY_SECRET');
       expect(journalJson).not.toContain('DISTINCTIVE_RELEVANT_MEMORY_SECRET');
       expect(journalJson).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
+      expect(journalJson).not.toContain('DISTINCTIVE_DEBUG_MEMORY_SECRET');
+      expect(journalJson).not.toContain('DISTINCTIVE_DEBUG_SNIPPET');
     } finally {
       await fixture.cleanup();
     }

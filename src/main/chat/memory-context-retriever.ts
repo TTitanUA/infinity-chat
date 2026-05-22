@@ -120,6 +120,7 @@ export type RetrieveMemoryContextInput = {
   readonly sessionId: string;
   readonly query: string;
   readonly enabled: boolean;
+  readonly selectedModelContextWindow?: number | null;
   readonly filters?: ProjectMemoryFilters;
   readonly budget?: MemoryRetrievalBudget;
   readonly reranker?: MemoryRerankerSelection;
