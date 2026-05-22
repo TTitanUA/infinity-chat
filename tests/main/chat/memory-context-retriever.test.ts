@@ -283,6 +283,43 @@ describe('createMemoryContextRetriever', () => {
     expect(context.relevantItems.map((item) => item.id)).toEqual([projectRelevant.id]);
   });
 
+  it('includes legacy file memory from semantic retrieval when Postgres marks it visible', async () => {
+    const legacyFileRelevant = memoryRow({
+      scope_type: 'file',
+      project_id: null,
+      session_id: null,
+      source_file_id: 'file-1',
+      content: 'Память из legacy file scope.',
+    });
+    const deps = createDependencies({
+      visibleMemory: [legacyFileRelevant],
+      byIds: [legacyFileRelevant],
+      searchByFilter: ({ filter }) => {
+        if (filter?.scopeType === 'file' && filter.status === 'active') {
+          return [legacyFileRelevant.id];
+        }
+
+        return [];
+      },
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что было в файле?',
+      enabled: true,
+    });
+
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { scopeType: 'file', status: 'active' },
+    });
+    expect(context.relevantItems.map((item) => item.id)).toEqual([legacyFileRelevant.id]);
+    expect(context.relevantMessage?.content).toContain(legacyFileRelevant.content);
+  });
+
   it('uses selectedMemoryIds as a whitelist across user and project scopes', async () => {
     const selectedUser = memoryRow({
       id: 'memory-selected-user',

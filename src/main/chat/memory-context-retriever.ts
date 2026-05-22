@@ -216,6 +216,10 @@ function isVisibleToSession(row: MemoryItemRow, input: RetrieveMemoryContextInpu
     return true;
   }
 
+  if (row.scope_type === 'file') {
+    return true;
+  }
+
   if (row.project_id !== input.projectId) {
     return false;
   }
@@ -228,7 +232,7 @@ function isVisibleToSession(row: MemoryItemRow, input: RetrieveMemoryContextInpu
     return row.session_id === input.sessionId;
   }
 
-  return row.scope_type === 'file';
+  return false;
 }
 
 function filterMemoryItemsForProjectSettings(
