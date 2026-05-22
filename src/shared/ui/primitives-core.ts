@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { createElement } from 'react';
 import type {
   ButtonHTMLAttributes,
@@ -129,6 +130,84 @@ export function ModalSurface({
   return createElement(
     'section',
     { 'aria-labelledby': labelledBy, className: cx(styles.modalSurface, className), ...props },
+    children,
+  );
+}
+
+export type ModalBackdropProps = HTMLAttributes<HTMLDivElement>;
+
+export function ModalBackdrop({ children, className, ...props }: ModalBackdropProps): ReactNode {
+  return createElement(
+    'div',
+    { className: cx(styles.modalBackdrop, className), ...props },
+    children,
+  );
+}
+
+export type ModalDialogProps = HTMLAttributes<HTMLElement> & {
+  readonly labelledBy: string;
+};
+
+export function ModalDialog({
+  children,
+  className,
+  labelledBy,
+  ...props
+}: ModalDialogProps): ReactNode {
+  return createElement(
+    'section',
+    {
+      'aria-labelledby': labelledBy,
+      'aria-modal': true,
+      className: cx(styles.modalDialog, className),
+      role: 'dialog',
+      ...props,
+    },
+    children,
+  );
+}
+
+export type ModalHeaderProps = {
+  readonly closeLabel: string;
+  readonly onClose: () => void;
+  readonly title: ReactNode;
+  readonly titleId: string;
+};
+
+export function ModalHeader({
+  closeLabel,
+  onClose,
+  title,
+  titleId,
+}: ModalHeaderProps): ReactNode {
+  return createElement(
+    'header',
+    { className: styles.modalHeader },
+    createElement('h2', { className: styles.modalTitle, id: titleId }, title),
+    createElement(
+      IconButton,
+      { label: closeLabel, onClick: onClose },
+      createElement(X, { 'aria-hidden': true, size: 17 }),
+    ),
+  );
+}
+
+export type ModalBodyProps = HTMLAttributes<HTMLDivElement>;
+
+export function ModalBody({ children, className, ...props }: ModalBodyProps): ReactNode {
+  return createElement(
+    'div',
+    { className: cx(styles.modalBody, className), ...props },
+    children,
+  );
+}
+
+export type ModalFooterProps = HTMLAttributes<HTMLDivElement>;
+
+export function ModalFooter({ children, className, ...props }: ModalFooterProps): ReactNode {
+  return createElement(
+    'footer',
+    { className: cx(styles.modalFooter, className), ...props },
     children,
   );
 }

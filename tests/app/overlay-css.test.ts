@@ -30,6 +30,10 @@ const chatScreenCss = readFileSync(
   resolve(process.cwd(), 'src/features/chat/ChatScreen.module.css'),
   'utf8',
 );
+const sharedPrimitivesCss = readFileSync(
+  resolve(process.cwd(), 'src/shared/ui/primitives.module.css'),
+  'utf8',
+);
 const tokensCss = readFileSync(resolve(process.cwd(), 'src/shared/theme/tokens.css'), 'utf8');
 
 const modalBackdrops = [
@@ -43,6 +47,34 @@ const modalBackdrops = [
 describe('overlay CSS', () => {
   it('defines a shared top offset token for modal overlays', () => {
     expect(tokensCss).toMatch(/--modal-top-offset:\s*80px;/);
+  });
+
+  it('defines the shared modal positioning and surface contract', () => {
+    expect(sharedPrimitivesCss).toMatch(/\.modalBackdrop\s*{[^}]*position:\s*fixed;/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalBackdrop\s*{[^}]*place-items:\s*start center;/s);
+    expect(sharedPrimitivesCss).toMatch(
+      /\.modalBackdrop\s*{[^}]*padding:\s*var\(--modal-top-offset\)\s+24px\s+24px;/s,
+    );
+    expect(sharedPrimitivesCss).toMatch(
+      /\.modalBackdrop\s*{[^}]*background:\s*color-mix\(in srgb,\s*var\(--color-app-bg\)[^;]*;/s,
+    );
+    expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*border:\s*1px solid var\(--color-border\);/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*border-radius:\s*var\(--radius-md\);/s);
+    expect(sharedPrimitivesCss).toMatch(
+      /\.modalDialog\s*{[^}]*width:\s*min\(720px,\s*calc\(100vw - 48px\)\);/s,
+    );
+    expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*max-height:\s*min\(/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*background:\s*var\(--color-surface\);/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*box-shadow:\s*var\(--shadow-window\);/s);
+    expect(sharedPrimitivesCss).toMatch(
+      /\.modalDialog\s*{[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\) auto;/s,
+    );
+    expect(sharedPrimitivesCss).toMatch(/\.modalBody\s*{[^}]*min-height:\s*0;/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalBody\s*{[^}]*overflow-y:\s*auto;/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalFooter\s*{[^}]*align-items:\s*center;/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalFooter\s*{[^}]*justify-content:\s*flex-end;/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalFooter\s*{[^}]*flex-wrap:\s*wrap;/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalFooter\s*{[^}]*align-self:\s*end;/s);
   });
 
   it('aligns owned modal backdrops to the shared top offset', () => {

@@ -7,7 +7,13 @@ declare const styles: {
   readonly ghost: string;
   readonly iconButton: string;
   readonly iconButtonDanger: string;
+  readonly modalBackdrop: string;
+  readonly modalBody: string;
+  readonly modalDialog: string;
+  readonly modalFooter: string;
+  readonly modalHeader: string;
   readonly modalSurface: string;
+  readonly modalTitle: string;
   readonly primary: string;
   readonly secondary: string;
   readonly segment: string;

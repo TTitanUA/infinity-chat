@@ -31,7 +31,7 @@
   - `src/features/chat/ChatSearchOverlay.tsx`
   - `src/features/settings/ModelAddWizard.tsx`
   - nested memory modals in `src/features/memory/MemoryReviewDrawer.tsx`
-- Repeated form/list patterns currently exist in Settings, Memory, Projects, Files, Journal, Health, and Jobs feature CSS modules.
+- Repeated form/list patterns currently exist in Settings, Memory, Projects, Files, Journal, Health, Jobs, Chat, and Setup feature CSS modules.
 
 ## Target Shared UI Additions
 
@@ -46,17 +46,17 @@
 - Create: `00docs/ui-unification-audit-v1.md`
 - Modify: `00plans/v1-1-ui-unification-refactor-plan.md`
 
-- [ ] **Step 1: Inventory current repeated UI**
+- [x] **Step 1: Inventory current repeated UI**
 
 Run:
 
 ```powershell
-rg -n "ModalSurface|role=\"dialog\"|className=\\{styles\\.(backdrop|surface|.*Backdrop|.*Surface)|<Button|<IconButton|<TextInput|SegmentedControl" src/features src/shared
+rg -n 'ModalSurface|role="dialog"|className=\{styles\.(backdrop|surface|.*Backdrop|.*Surface)|<Button|<IconButton|<TextInput|SegmentedControl' src/features src/shared
 ```
 
 Expected: command lists every current modal, overlay, shared primitive usage, and feature-local surface class.
 
-- [ ] **Step 2: Write audit document**
+- [x] **Step 2: Write audit document**
 
 Create `00docs/ui-unification-audit-v1.md` with these sections:
 
@@ -109,7 +109,7 @@ Create `00docs/ui-unification-audit-v1.md` with these sections:
 4. Shared list rows/empty states/toolbars.
 ```
 
-- [ ] **Step 3: Update this plan with audit findings**
+- [x] **Step 3: Update this plan with audit findings**
 
 If the audit finds additional duplicated components, add them to the relevant task before implementation.
 
@@ -318,7 +318,7 @@ Use existing tokens and keep field styles compact enough for settings panels and
 
 - [ ] **Step 4: Migrate repeated feature form markup**
 
-Start with `ModelAddWizard` and Settings provider/model forms, then migrate memory create/edit forms and New Project forms if the audit marks them as matching the same pattern.
+Start with `ModelAddWizard` and Settings provider/model forms, then migrate memory create/edit forms, New Project forms, and Setup provider forms if the audit marks them as matching the same pattern.
 
 - [ ] **Step 5: Run green**
 
@@ -372,12 +372,12 @@ Keep `ListRow` intentionally simple: title, optional meta, optional badge/status
 
 - [ ] **Step 4: Migrate repeated feature rows**
 
-Start with provider/model rows in Settings, then background jobs rows, journal rows, and memory rows when their layouts match the primitive.
+Start with provider/model rows in Settings, then background jobs rows, journal rows, file rows, memory rows, project rows, chat empty/search rows, and health job/status rows when their layouts match the primitive.
 
 - [ ] **Step 5: Run green**
 
 ```powershell
-npm test -- tests/shared/ui-primitives.test.tsx tests/app/settings-surface.test.tsx tests/app/memory-review-drawer.test.tsx
+npm test -- tests/shared/ui-primitives.test.tsx tests/app/settings-surface.test.tsx tests/app/memory-review-overlay.test.tsx
 ```
 
 If a listed test file does not exist, replace it with the closest current test covering the feature.
