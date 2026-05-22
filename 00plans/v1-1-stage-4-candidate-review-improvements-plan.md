@@ -990,6 +990,7 @@ git commit -m "feat: improve memory candidate review"
 - Task 3 red check: `npm test -- tests/app/memory-review-overlay.test.tsx` failed as expected with 4 failing tests because candidate source/type/confidence controls, editable review fields, reject reason UI, and extractor provenance were not rendered yet.
 - Task 3 green check: `npm test -- tests/app/memory-review-overlay.test.tsx` passed with 38 tests passing after adding candidate filters, safe provenance display, editable approval, reject reason handling, and pending guards.
 - Task 3 focused verification: after formatting scoped files, `npm test -- tests/app/memory-review-overlay.test.tsx`, `npm run typecheck`, and `git diff --check` all exited with code 0.
+- Task 3 spec-review fix: split the combined candidate filter/provenance component test into independent source-only, type-only, confidence-bucket-only, and extractor-search-only tests so each filter/search path has its own negative candidate. `npm test -- tests/app/memory-review-overlay.test.tsx` passed with 41 tests passing, and `npm run typecheck` passed.
 
 ## Self-Review Notes
 

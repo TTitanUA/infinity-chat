@@ -1154,7 +1154,7 @@ describe('MemoryReviewDrawer', () => {
     });
   });
 
-  it('filters candidates by source, type, confidence, and extractor search', async () => {
+  it('filters candidates by source alone', async () => {
     installInfinityMock({
       candidates: [
         candidate({
@@ -1169,10 +1169,10 @@ describe('MemoryReviewDrawer', () => {
         candidate({
           id: 'file-low',
           content: 'Файл содержит справку по API.',
-          confidence: 0.31,
+          confidence: 0.92,
           sourceFileId: 'file-7',
           sourceType: 'file',
-          type: 'fact',
+          type: 'preference',
           metadata: { extractor: 'file-candidate-v0' },
         }),
       ],
@@ -1183,20 +1183,123 @@ describe('MemoryReviewDrawer', () => {
     fireEvent.change(await screen.findByLabelText('Источник кандидата'), {
       target: { value: 'message' },
     });
-    fireEvent.change(screen.getByLabelText('Тип кандидата'), {
-      target: { value: 'preference' },
-    });
-    fireEvent.change(screen.getByLabelText('Уверенность кандидата'), {
-      target: { value: 'high' },
-    });
-    fireEvent.change(screen.getByLabelText('Поиск кандидатов'), {
-      target: { value: 'marker' },
-    });
 
     expect(await screen.findByText('Любит короткие ответы.')).toBeInTheDocument();
     expect(screen.getByText('message-42')).toBeInTheDocument();
-    expect(screen.getByText('explicit-marker-v0')).toBeInTheDocument();
     expect(screen.queryByText('Файл содержит справку по API.')).not.toBeInTheDocument();
+  });
+
+  it('filters candidates by type alone', async () => {
+    installInfinityMock({
+      candidates: [
+        candidate({
+          id: 'preference-candidate',
+          content: 'Предпочитает краткие ответы.',
+          sourceType: 'message',
+          type: 'preference',
+        }),
+        candidate({
+          id: 'fact-candidate',
+          content: 'Файл содержит справку по API.',
+          sourceType: 'message',
+          type: 'fact',
+        }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
+    fireEvent.change(await screen.findByLabelText('Тип кандидата'), {
+      target: { value: 'fact' },
+    });
+
+    expect(await screen.findByText('Файл содержит справку по API.')).toBeInTheDocument();
+    expect(screen.queryByText('Предпочитает краткие ответы.')).not.toBeInTheDocument();
+  });
+
+  it('filters candidates by confidence buckets alone', async () => {
+    installInfinityMock({
+      candidates: [
+        candidate({
+          id: 'confidence-high',
+          content: 'Высокая уверенность.',
+          confidence: 0.91,
+          type: 'fact',
+        }),
+        candidate({
+          id: 'confidence-low',
+          content: 'Низкая уверенность.',
+          confidence: 0.31,
+          type: 'fact',
+        }),
+        candidate({
+          id: 'confidence-unknown',
+          content: 'Уверенность неизвестна.',
+          confidence: null,
+          type: 'fact',
+        }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
+    fireEvent.change(await screen.findByLabelText('Уверенность кандидата'), {
+      target: { value: 'high' },
+    });
+
+    expect(await screen.findByText('Высокая уверенность.')).toBeInTheDocument();
+    expect(screen.queryByText('Низкая уверенность.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Уверенность неизвестна.')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Уверенность кандидата'), {
+      target: { value: 'low' },
+    });
+
+    expect(await screen.findByText('Низкая уверенность.')).toBeInTheDocument();
+    expect(screen.queryByText('Высокая уверенность.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Уверенность неизвестна.')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Уверенность кандидата'), {
+      target: { value: 'unknown' },
+    });
+
+    expect(await screen.findByText('Уверенность неизвестна.')).toBeInTheDocument();
+    expect(screen.queryByText('Высокая уверенность.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Низкая уверенность.')).not.toBeInTheDocument();
+  });
+
+  it('searches candidates by safe extractor provenance alone', async () => {
+    installInfinityMock({
+      candidates: [
+        candidate({
+          id: 'extractor-match',
+          content: 'Кандидат из явной пометки.',
+          metadata: { extractor: 'explicit-marker-v0' },
+          sourceMessageId: 'message-42',
+          sourceType: 'message',
+        }),
+        candidate({
+          id: 'extractor-miss',
+          content: 'Кандидат из файла.',
+          metadata: { extractor: 'file-candidate-v0' },
+          sourceFileId: 'file-7',
+          sourceType: 'file',
+        }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
+    fireEvent.change(await screen.findByLabelText('Поиск кандидатов'), {
+      target: { value: 'marker' },
+    });
+
+    expect(await screen.findByText('Кандидат из явной пометки.')).toBeInTheDocument();
+    expect(screen.getByText('explicit-marker-v0')).toBeInTheDocument();
+    expect(screen.getByText('message-42')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText('Кандидат из файла.')).not.toBeInTheDocument();
+    });
   });
 
   it('approves an edited candidate from the review dialog', async () => {
