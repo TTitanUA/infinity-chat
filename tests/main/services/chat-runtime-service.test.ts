@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
+import { createChatContextBudget, estimateMessageTokens } from '@main/chat/context-budget';
 import type { MemoryItemRow } from '@main/db/schema';
 import { ProviderError } from '@main/providers/provider-errors';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
@@ -43,6 +44,38 @@ function memoryRow(overrides: Partial<MemoryItemRow> = {}): MemoryItemRow {
     created_at: timestamp,
     updated_at: timestamp,
     ...overrides,
+  };
+}
+
+function memoryRetrievalBudgetFixture() {
+  return {
+    pinnedMemoryTokens: 64,
+    relevantMemoryTokens: 32,
+    summaryTokens: 48,
+    maxPinnedItems: 12,
+    maxRelevantItems: 6,
+  };
+}
+
+function emptyMemoryDebug() {
+  return {
+    budget: memoryRetrievalBudgetFixture(),
+    selected: [],
+    dropped: [],
+    reranker: { configured: false as const, applied: false as const },
+  };
+}
+
+function emptyMemoryContext() {
+  return {
+    pinnedItems: [],
+    relevantItems: [],
+    summary: null,
+    pinnedMessage: null,
+    relevantMessage: null,
+    summaryMessage: null,
+    messages: [],
+    debug: emptyMemoryDebug(),
   };
 }
 
@@ -412,6 +445,82 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('passes selected model context window into memory retrieval and context assembly', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'budgeted' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async () => emptyMemoryContext()),
+    };
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Small Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'tiny-chat',
+        providerId: provider.id,
+        contextWindow: 512,
+        supportsStreaming: true,
+      });
+      const project = await fixture.backend.services.projects.createChat({
+        title: 'Small Context Project',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { memoryContextRetriever },
+      );
+      const contextBudget = createChatContextBudget({ contextWindow: 512 });
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'x'.repeat(4000),
+        },
+        vi.fn(),
+      );
+
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          query: 'x'.repeat(4000),
+          enabled: true,
+          selectedModelContextWindow: 512,
+          budget: {
+            pinnedMemoryTokens: contextBudget.reservations.pinnedMemory,
+            relevantMemoryTokens: contextBudget.reservations.relevantMemory,
+            summaryTokens: contextBudget.reservations.activeSummary,
+            maxPinnedItems: 12,
+            maxRelevantItems: 6,
+          },
+        }),
+      );
+      const estimatedProviderInputTokens =
+        capturedMessages[0]?.reduce((sum, message) => sum + estimateMessageTokens(message), 0) ??
+        Number.POSITIVE_INFINITY;
+
+      expect(estimatedProviderInputTokens).toBeLessThanOrEqual(contextBudget.inputBudget);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('adds retrieved memory context to provider messages and journals selected memory ids', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];
@@ -501,6 +610,46 @@ describe('chat runtime service', () => {
               'Активное summary текущей сессии.\n\nDISTINCTIVE_SUMMARY_MEMORY_SECRET работа над Stage 10.',
           },
         ],
+        debug: {
+          ...emptyMemoryDebug(),
+          selected: [
+            {
+              id: 'memory-pinned-1',
+              scopeType: 'user' as const,
+              type: 'preference' as const,
+              sourceType: 'manual' as const,
+              reason: 'pinned' as const,
+              tokenEstimate: 16,
+            },
+            {
+              id: 'memory-relevant-1',
+              scopeType: 'project' as const,
+              type: 'fact' as const,
+              sourceType: 'message' as const,
+              reason: 'semantic-hit' as const,
+              tokenEstimate: 14,
+              score: 0.82,
+            },
+            {
+              id: 'summary-1',
+              scopeType: 'project' as const,
+              type: 'session-state' as const,
+              sourceType: 'summary' as const,
+              reason: 'summary' as const,
+              tokenEstimate: 12,
+            },
+          ],
+          dropped: [
+            {
+              id: 'memory-dropped-1',
+              scopeType: 'project' as const,
+              type: 'fact' as const,
+              sourceType: 'manual' as const,
+              reason: 'budget-exhausted' as const,
+              tokenEstimate: 42,
+            },
+          ],
+        },
       })),
     });
 
@@ -523,12 +672,22 @@ describe('chat runtime service', () => {
         vi.fn(),
       );
 
-      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith({
-        projectId: project.project.id,
-        sessionId: project.defaultSession.id,
-        query: 'Что ты помнишь?',
-        enabled: true,
-      });
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          query: 'Что ты помнишь?',
+          enabled: true,
+          selectedModelContextWindow: null,
+          budget: expect.objectContaining({
+            pinnedMemoryTokens: expect.any(Number),
+            relevantMemoryTokens: expect.any(Number),
+            summaryTokens: expect.any(Number),
+            maxPinnedItems: 12,
+            maxRelevantItems: 6,
+          }),
+        }),
+      );
       expect(capturedMessages[0]).toEqual([
         expect.objectContaining({
           role: 'system',
@@ -629,6 +788,29 @@ describe('chat runtime service', () => {
                 kind: 'session',
                 status: 'active',
               },
+              selected: expect.arrayContaining([
+                expect.objectContaining({ id: 'memory-pinned-1', reason: 'pinned' }),
+                expect.objectContaining({ id: 'memory-relevant-1', reason: 'semantic-hit' }),
+                expect.objectContaining({ id: 'summary-1', reason: 'summary' }),
+              ]),
+              dropped: expect.arrayContaining([
+                expect.objectContaining({
+                  id: 'memory-dropped-1',
+                  reason: 'budget-exhausted',
+                }),
+              ]),
+              reranker: { configured: false, applied: false },
+              budget: expect.objectContaining({
+                contextWindow: expect.any(Number),
+                contextWindowSource: expect.any(String),
+                inputBudget: expect.any(Number),
+                outputHeadroom: expect.any(Number),
+                reservations: expect.objectContaining({
+                  pinnedMemory: expect.any(Number),
+                  relevantMemory: expect.any(Number),
+                  activeSummary: expect.any(Number),
+                }),
+              }),
             },
           },
         }),
@@ -640,6 +822,7 @@ describe('chat runtime service', () => {
 
       expect(memoryContextJournalJson).toContain('memory-pinned-1');
       expect(memoryContextJournalJson).toContain('memory-relevant-1');
+      expect(memoryContextJournalJson).toContain('memory-dropped-1');
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_PINNED_MEMORY_SECRET');
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_RELEVANT_MEMORY_SECRET');
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
@@ -729,6 +912,7 @@ describe('chat runtime service', () => {
             'Активное summary текущей сессии.\n\nDISTINCTIVE_SUMMARY_MEMORY_SECRET работа над Stage 10.',
         },
         messages: [],
+        debug: emptyMemoryDebug(),
       })),
     });
 
@@ -884,15 +1068,7 @@ describe('chat runtime service', () => {
       record: vi.fn(async () => null),
     };
     const memoryContextRetriever = {
-      retrieve: vi.fn(async () => ({
-        pinnedItems: [],
-        relevantItems: [],
-        summary: null,
-        pinnedMessage: null,
-        relevantMessage: null,
-        summaryMessage: null,
-        messages: [],
-      })),
+      retrieve: vi.fn(async () => emptyMemoryContext()),
     };
 
     try {
@@ -916,12 +1092,19 @@ describe('chat runtime service', () => {
         vi.fn(),
       );
 
-      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith({
-        projectId: project.project.id,
-        sessionId: project.defaultSession.id,
-        query: 'Привет',
-        enabled: false,
-      });
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          query: 'Привет',
+          enabled: false,
+          selectedModelContextWindow: null,
+          budget: expect.objectContaining({
+            maxPinnedItems: 12,
+            maxRelevantItems: 6,
+          }),
+        }),
+      );
       expect(capturedMessages[0]).toEqual([
         expect.objectContaining({
           role: 'system',
@@ -954,6 +1137,16 @@ describe('chat runtime service', () => {
               pinned: [],
               relevant: [],
               summary: null,
+              selected: [],
+              dropped: [],
+              reranker: { configured: false, applied: false },
+              budget: expect.objectContaining({
+                contextWindow: expect.any(Number),
+                contextWindowSource: expect.any(String),
+                inputBudget: expect.any(Number),
+                outputHeadroom: expect.any(Number),
+                reservations: expect.any(Object),
+              }),
             },
           },
         }),
@@ -977,15 +1170,7 @@ describe('chat runtime service', () => {
       get: () => fakeAdapter,
     };
     const memoryContextRetriever = {
-      retrieve: vi.fn(async () => ({
-        pinnedItems: [],
-        relevantItems: [],
-        summary: null,
-        pinnedMessage: null,
-        relevantMessage: null,
-        summaryMessage: null,
-        messages: [],
-      })),
+      retrieve: vi.fn(async () => emptyMemoryContext()),
     };
 
     try {
@@ -1022,17 +1207,109 @@ describe('chat runtime service', () => {
         vi.fn(),
       );
 
-      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith({
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          query: 'Что помнить?',
+          enabled: true,
+          selectedModelContextWindow: null,
+          budget: expect.objectContaining({
+            maxPinnedItems: 12,
+            maxRelevantItems: 6,
+          }),
+          filters: {
+            scopes: ['project'],
+            types: ['rule'],
+            selectedMemoryIds: ['memory-1'],
+          },
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('passes configured reranker model selection to the memory retriever', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Реранкер выбран' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async () => emptyMemoryContext()),
+    };
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Reranker Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'reranker-chat',
+        providerId: provider.id,
+        contextWindow: 2048,
+        supportsStreaming: true,
+      });
+      const rerankerModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'reranker',
+        name: 'provider-reranker',
+        providerId: provider.id,
+        providerModelId: 'real-reranker-id',
+        contextWindow: 4096,
+      });
+      const project = await fixture.backend.services.projects.createChat({
+        title: 'Runtime Reranker Project',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      await fixture.backend.services.projects.updateConfiguration({
         projectId: project.project.id,
-        sessionId: project.defaultSession.id,
-        query: 'Что помнить?',
-        enabled: true,
-        filters: {
-          scopes: ['project'],
-          types: ['rule'],
-          selectedMemoryIds: ['memory-1'],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        embeddingModelId: null,
+        rerankerModelId: rerankerModel.id,
+        prompts: {
+          systemPrompt: '',
+        },
+        memory: {
+          enabled: true,
+          scopes: ['project', 'session', 'user', 'file'],
+          types: ['fact', 'preference', 'rule', 'note', 'project-state', 'session-state'],
+          selectedMemoryIds: [],
         },
       });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { memoryContextRetriever },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Реранжируй память',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          selectedModelContextWindow: 2048,
+          reranker: {
+            modelId: rerankerModel.id,
+            providerModelId: 'real-reranker-id',
+            contextWindow: 4096,
+          },
+        }),
+      );
     } finally {
       await fixture.cleanup();
     }

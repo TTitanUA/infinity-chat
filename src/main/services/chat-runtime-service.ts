@@ -1,8 +1,12 @@
 import { assembleChatContextV0 } from '@main/chat';
+import {
+  createChatContextBudget,
+  type ChatContextBudget,
+} from '@main/chat/context-budget';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
-import type { ProviderModelRow, ProviderRow } from '@main/db/schema';
+import type { ProjectRow, ProviderModelRow, ProviderRow } from '@main/db/schema';
 import type { JournalService, RecordJournalEntryInput } from '@main/observability/journal-service';
 import {
   getProjectMemoryFilters,
@@ -11,7 +15,8 @@ import {
 } from '@main/projects/project-configuration';
 import type { RetrievedFileContext } from '@main/chat/file-context-retriever';
 import {
-  DEFAULT_MEMORY_RETRIEVAL_BUDGET,
+  type MemoryRetrievalBudget,
+  type MemoryRerankerSelection,
   type RetrievedMemoryContext,
 } from '@main/chat/memory-context-retriever';
 import type { MemoryExtractionPolicy } from '@main/memory/memory-extraction-policy';
@@ -26,6 +31,7 @@ import {
   type JsonValue,
   type UserFacingError,
 } from '@shared/ipc';
+import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import { mapMessage } from './mappers';
 
 const DEFAULT_MODELS_KEY = 'defaultModels';
@@ -54,6 +60,9 @@ export type ChatRuntimeContextDependencies = {
       readonly sessionId: string;
       readonly query: string;
       readonly enabled: boolean;
+      readonly selectedModelContextWindow: number | null;
+      readonly budget: MemoryRetrievalBudget;
+      readonly reranker?: MemoryRerankerSelection;
       readonly filters?: ProjectMemoryFilters;
     }) => Promise<RetrievedMemoryContext>;
   };
@@ -86,6 +95,8 @@ export function createChatRuntimeService(
       }
 
       const { provider, chatModel } = modelSelection;
+      const contextBudget = createChatContextBudget({ contextWindow: chatModel.context_window });
+      const memoryRetrievalBudget = createRuntimeMemoryRetrievalBudget(contextBudget);
 
       const runId = createId();
       const userMessage = await repositories.messages.appendMessage({
@@ -112,21 +123,9 @@ export function createChatRuntimeService(
       );
       const assistantMessageId = assistantStreamingMessage.id;
       let content = '';
-      let memoryContext: RetrievedMemoryContext = {
-        pinnedItems: [],
-        relevantItems: [],
-        summary: null,
-        pinnedMessage: null,
-        relevantMessage: null,
-        summaryMessage: null,
-        messages: [],
-        debug: {
-          budget: DEFAULT_MEMORY_RETRIEVAL_BUDGET,
-          selected: [],
-          dropped: [],
-          reranker: { configured: false, applied: false },
-        },
-      };
+      let memoryContext: RetrievedMemoryContext = createEmptyRuntimeMemoryContext(
+        memoryRetrievalBudget,
+      );
 
       emit({
         type: 'started',
@@ -144,6 +143,7 @@ export function createChatRuntimeService(
         let fileContextAttempted = false;
         const memoryEnabled = isProjectMemoryEnabled(project.settings_json);
         const memoryFilters = getProjectMemoryFilters(project.settings_json);
+        const rerankerSelection = await resolveProjectRerankerSelection(repositories, project);
 
         if (contextDependencies.fileContextRetriever !== undefined) {
           try {
@@ -175,6 +175,9 @@ export function createChatRuntimeService(
               sessionId: session.id,
               query: parsed.content,
               enabled: memoryEnabled,
+              selectedModelContextWindow: chatModel.context_window,
+              budget: memoryRetrievalBudget,
+              ...(rerankerSelection === undefined ? {} : { reranker: rerankerSelection }),
               ...(memoryFilters === null ? {} : { filters: memoryFilters }),
             });
             await recordJournalSafely(journal, {
@@ -196,7 +199,7 @@ export function createChatRuntimeService(
                 debugVersion: 1,
                 ...(memoryFilters === null ? {} : { filters: memoryFilters }),
               },
-              payload: buildMemoryContextJournalPayload(memoryContext),
+              payload: buildMemoryContextJournalPayload(memoryContext, contextBudget),
             });
           } catch (error) {
             await recordJournalSafely(journal, {
@@ -221,6 +224,7 @@ export function createChatRuntimeService(
           summaryContextMessage: memoryContext.summaryMessage,
           fileContextMessage: fileContext.message,
           recentMessages,
+          selectedModelContextWindow: chatModel.context_window,
         });
         const providerSettings = decodeJson<JsonValue>(provider.settings_json);
 
@@ -455,6 +459,69 @@ type RuntimeChatModelSelection = {
   readonly chatModel: ProviderModelRow;
 };
 
+function createRuntimeMemoryRetrievalBudget(contextBudget: ChatContextBudget): MemoryRetrievalBudget {
+  return {
+    pinnedMemoryTokens: contextBudget.reservations.pinnedMemory,
+    relevantMemoryTokens: contextBudget.reservations.relevantMemory,
+    summaryTokens: contextBudget.reservations.activeSummary,
+    maxPinnedItems: 12,
+    maxRelevantItems: 6,
+  };
+}
+
+function createEmptyRuntimeMemoryContext(budget: MemoryRetrievalBudget): RetrievedMemoryContext {
+  return {
+    pinnedItems: [],
+    relevantItems: [],
+    summary: null,
+    pinnedMessage: null,
+    relevantMessage: null,
+    summaryMessage: null,
+    messages: [],
+    debug: {
+      budget,
+      selected: [],
+      dropped: [],
+      reranker: { configured: false, applied: false },
+    },
+  };
+}
+
+async function resolveProjectRerankerSelection(
+  repositories: Repositories,
+  project: ProjectRow,
+): Promise<MemoryRerankerSelection | undefined> {
+  const rerankerModelId = project.reranker_model_id ?? null;
+
+  if (rerankerModelId === null || project.provider_id === null) {
+    return undefined;
+  }
+
+  const model = await repositories.providers.getModel(rerankerModelId);
+
+  if (
+    model === null ||
+    model.provider_id !== project.provider_id ||
+    !modelSupportsRuntimeRerankerSelection(model)
+  ) {
+    return undefined;
+  }
+
+  return {
+    modelId: model.id,
+    providerModelId: model.provider_model_id,
+    contextWindow: model.context_window,
+  };
+}
+
+function modelSupportsRuntimeRerankerSelection(model: ProviderModelRow): boolean {
+  return (
+    model.model_type === 'reranker' ||
+    (model.model_type === 'embedding' &&
+      looksLikeRerankerModel(model.provider_model_id, model.display_name, model.name))
+  );
+}
+
 async function resolveRuntimeChatModel(
   repositories: Repositories,
   projectSelection: {
@@ -542,20 +609,36 @@ function redactMemoryContextMessages(
   messages: readonly ProviderChatMessage[],
   memoryContext: RetrievedMemoryContext,
 ): ProviderChatMessage[] {
-  const memoryMessages = new Set(
-    [
-      memoryContext.pinnedMessage,
-      memoryContext.relevantMessage,
-      memoryContext.summaryMessage,
-    ].filter((message): message is ProviderChatMessage => message !== null),
-  );
+  const memoryMessageContents = [
+    memoryContext.pinnedMessage?.content,
+    memoryContext.relevantMessage?.content,
+    memoryContext.summaryMessage?.content,
+  ].filter((content): content is string => content !== undefined && content.length > 0);
 
   return messages.map((message) =>
-    memoryMessages.has(message) ? { ...message, content: '[redacted:memory-context]' } : message,
+    isMemoryContextMessage(message, memoryMessageContents)
+      ? { ...message, content: '[redacted:memory-context]' }
+      : message,
   );
 }
 
-function buildMemoryContextJournalPayload(memoryContext: RetrievedMemoryContext) {
+function isMemoryContextMessage(
+  message: ProviderChatMessage,
+  memoryMessageContents: readonly string[],
+): boolean {
+  if (message.role !== 'system') {
+    return false;
+  }
+
+  return memoryMessageContents.some(
+    (content) => content === message.content || content.startsWith(message.content),
+  );
+}
+
+function buildMemoryContextJournalPayload(
+  memoryContext: RetrievedMemoryContext,
+  contextBudget: ChatContextBudget,
+) {
   return {
     memoryContext: {
       pinned: memoryContext.pinnedItems.map(toJournalMemoryRef),
@@ -568,6 +651,16 @@ function buildMemoryContextJournalPayload(memoryContext: RetrievedMemoryContext)
               kind: memoryContext.summary.kind,
               status: memoryContext.summary.status,
             },
+      selected: memoryContext.debug.selected,
+      dropped: memoryContext.debug.dropped,
+      reranker: memoryContext.debug.reranker,
+      budget: {
+        contextWindow: contextBudget.contextWindow,
+        contextWindowSource: contextBudget.contextWindowSource,
+        inputBudget: contextBudget.inputBudget,
+        outputHeadroom: contextBudget.outputHeadroom,
+        reservations: contextBudget.reservations,
+      },
     },
   };
 }

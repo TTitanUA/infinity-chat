@@ -550,7 +550,7 @@ Expected: PASS.
 - Modify: `tests/main/services/chat-runtime-service.test.ts`
 - Modify: `00plans/v1-1-stage-6-retrieval-budget-and-reranking-plan.md`
 
-- [ ] **Step 1: Add failing runtime context-window test**
+- [x] **Step 1: Add failing runtime context-window test**
 
 Add to `tests/main/services/chat-runtime-service.test.ts`:
 
@@ -642,7 +642,7 @@ it('passes selected model context window into memory retrieval and context assem
 });
 ```
 
-- [ ] **Step 2: Add failing journal dropped-memory test**
+- [x] **Step 2: Add failing journal dropped-memory test**
 
 Extend the existing memory-context journal test to expect:
 
@@ -666,7 +666,7 @@ payload: {
 
 The fixture retriever should return a `debug.dropped` entry for `memory-dropped-1`.
 
-- [ ] **Step 3: Run red runtime tests**
+- [x] **Step 3: Run red runtime tests**
 
 Run:
 
@@ -676,7 +676,7 @@ npm test -- tests/main/services/chat-runtime-service.test.ts
 
 Expected: FAIL because runtime does not pass model context window/budget and journal payload does not include selected/dropped details.
 
-- [ ] **Step 4: Pass model-aware retrieval inputs**
+- [x] **Step 4: Pass model-aware retrieval inputs**
 
 In `src/main/services/chat-runtime-service.ts`:
 
@@ -696,7 +696,7 @@ const memoryRetrievalBudget = {
 3. Pass `selectedModelContextWindow: chatModel.context_window`, `budget: memoryRetrievalBudget`, and reranker selection when `project.reranker_model_id` resolves to an available reranker row.
 4. Pass `selectedModelContextWindow: chatModel.context_window` to `assembleChatContextV0()`.
 
-- [ ] **Step 5: Journal selected and dropped memory ids**
+- [x] **Step 5: Journal selected and dropped memory ids**
 
 Update `buildMemoryContextJournalPayload()` so `payload.memoryContext` includes:
 
@@ -715,7 +715,7 @@ reranker: memoryContext.debug.reranker,
 
 Keep the existing `pinned`, `relevant`, and `summary` arrays for backward-compatible debug UX.
 
-- [ ] **Step 6: Run green runtime tests**
+- [x] **Step 6: Run green runtime tests**
 
 Run:
 
@@ -833,3 +833,7 @@ git commit -m "feat: add model-aware retrieval budget"
 - Task 3 code-quality review red: `npm test -- tests/main/chat/memory-context-retriever.test.ts` exited 1 with 4 expected failures: zero pinned budget selected an empty pinned item, zero summary budget selected an empty summary, reranker hook errors failed retrieval, and partial reranker results labeled appended semantic candidates as `reranked`.
 - Task 3 code-quality review green: `npm test -- tests/main/chat/memory-context-retriever.test.ts` exited 0 with 1 passed test file and 20 passed tests after dropping empty pinned/summary content, falling back on reranker failure with content-free debug, and labeling only returned reranker ids as `reranked`.
 - Task 3 code-quality review verification: `npm run typecheck` exited 0; `npm run lint` exited 0; `git diff --check` exited 0 with no output.
+- Task 4 red: `npm test -- tests/main/services/chat-runtime-service.test.ts` exited 1 with expected failures for missing runtime `selectedModelContextWindow`/budget retrieval inputs, missing reranker selection, missing journal budget/debug fields, and provider request memory-context redaction after assembly copied memory messages.
+- Task 4 green: `npm test -- tests/main/services/chat-runtime-service.test.ts` exited 0 with 1 passed test file and 20 passed tests.
+- Task 4 typecheck red: `npm run typecheck` exited 1 because `projects.reranker_model_id` is optional in the database row type and needed normalization before `providers.getModel()`.
+- Task 4 verification: `npm run typecheck` exited 0; `git diff --check` exited 0 with no output.
