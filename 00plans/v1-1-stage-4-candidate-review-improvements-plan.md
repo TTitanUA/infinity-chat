@@ -241,7 +241,7 @@ Expected: PASS.
 - Modify: `src/features/memory/index.ts`
 - Modify: `00plans/v1-1-stage-4-candidate-review-improvements-plan.md`
 
-- [ ] **Step 1: Add failing model tests for candidate filters**
+- [x] **Step 1: Add failing model tests for candidate filters**
 
 Update imports from `@features/memory` to include:
 
@@ -314,7 +314,7 @@ it('filters candidates by explicit source, type, confidence, and safe provenance
 
 The first query uses `marker` because the Russian source label for message candidates includes `Из сообщения`, while the extractor is `explicit-marker-v0`; this proves safe extractor provenance participates in text search.
 
-- [ ] **Step 2: Add failing model tests for provenance helpers**
+- [x] **Step 2: Add failing model tests for provenance helpers**
 
 Add:
 
@@ -350,7 +350,7 @@ it('builds safe candidate provenance without raw metadata objects', () => {
 });
 ```
 
-- [ ] **Step 3: Run red model tests**
+- [x] **Step 3: Run red model tests**
 
 Run:
 
@@ -360,7 +360,7 @@ npm test -- tests/app/memory-review-model.test.ts
 
 Expected: FAIL because `CandidateReviewFilters`, provenance helpers, and explicit confidence/source filtering do not exist yet.
 
-- [ ] **Step 4: Implement candidate review helpers**
+- [x] **Step 4: Implement candidate review helpers**
 
 In `src/features/memory/memory-review-model.ts`, add:
 
@@ -440,11 +440,11 @@ export function describeCandidateConfidenceFilter(filter: CandidateConfidenceFil
 
 `buildCandidateProvenance()` should return `sourceRef` as `sourceMessageId`, `sourceFileId`, or `buildMemorySourceLabel(candidate)` if no id exists.
 
-- [ ] **Step 5: Export helpers**
+- [x] **Step 5: Export helpers**
 
 Ensure `src/features/memory/index.ts` exports the new helper functions/types. If the file already exports `*` from `memory-review-model`, confirm no change is needed.
 
-- [ ] **Step 6: Run green model tests**
+- [x] **Step 6: Run green model tests**
 
 Run:
 
@@ -975,6 +975,8 @@ git commit -m "feat: improve memory candidate review"
 
 - Task 1 red check: `npm test -- tests/main/services/memory-service.test.ts` failed as expected with 1 failing test, `exposes only safe candidate metadata fields in listed candidate DTOs`, because `provider` and an empty `nested` object were still exposed by deny-list metadata redaction.
 - Task 1 green check: `npm test -- tests/main/services/memory-service.test.ts` passed with 16 tests passing.
+- Task 2 red check: `npm test -- tests/app/memory-review-model.test.ts` failed as expected with 2 failing tests: object candidate filters still used the old string-query path, and `buildCandidateProvenance` was not implemented/exported.
+- Task 2 green check: `npm test -- tests/app/memory-review-model.test.ts` passed with 14 tests passing.
 
 ## Self-Review Notes
 

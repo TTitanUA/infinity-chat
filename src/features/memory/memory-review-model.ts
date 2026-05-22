@@ -10,6 +10,25 @@ type WritableMemoryScope = Extract<MemoryScope, 'project' | 'session' | 'user'>;
 type JournalEntry = IpcResponse<'journal:list'>['entries'][number];
 type JsonRecord = Readonly<Record<string, unknown>>;
 
+export type CandidateConfidenceFilter = 'all' | 'high' | 'medium' | 'low' | 'unknown';
+export type CandidateSourceFilter = 'all' | MemoryCandidate['sourceType'];
+export type CandidateTypeFilter = 'all' | MemoryType;
+
+export type CandidateReviewFilters = {
+  readonly confidence: CandidateConfidenceFilter;
+  readonly query: string;
+  readonly sourceType: CandidateSourceFilter;
+  readonly type: CandidateTypeFilter;
+};
+
+export type CandidateProvenance = {
+  readonly confidence: string | null;
+  readonly createdAt: string;
+  readonly extractor: string | null;
+  readonly source: string;
+  readonly sourceRef: string;
+};
+
 export type MemoryDebugMemoryRef = {
   readonly id: string;
   readonly scopeType: MemoryScope | null;
@@ -71,6 +90,14 @@ const candidateStatusLabels: Record<CandidateStatus, string> = {
   rejected: 'Отклонен',
 };
 
+const candidateConfidenceFilterLabels: Record<CandidateConfidenceFilter, string> = {
+  all: 'Любая',
+  high: 'Высокая',
+  low: 'Низкая',
+  medium: 'Средняя',
+  unknown: 'Без оценки',
+};
+
 const writableScopeDescriptions: Record<WritableMemoryScope, string> = {
   project: 'Запись будет доступна всему проекту и будущим сессиям.',
   session: 'Запись будет привязана к текущей сессии и ее контексту.',
@@ -120,6 +147,10 @@ export function describeCandidateStatus(status: CandidateStatus): string {
   return candidateStatusLabels[status];
 }
 
+export function describeCandidateConfidenceFilter(filter: CandidateConfidenceFilter): string {
+  return candidateConfidenceFilterLabels[filter];
+}
+
 export function buildMemorySourceLabel(input: { readonly sourceType: MemorySourceType }): string {
   return memorySourceLabels[input.sourceType];
 }
@@ -164,25 +195,38 @@ export function filterMemoryItemsForReview(
 
 export function filterMemoryCandidatesForReview(
   candidates: readonly MemoryCandidate[],
-  query: string,
+  filtersOrQuery: CandidateReviewFilters | string,
 ): MemoryCandidate[] {
-  const normalizedQuery = normalizeSearch(query);
+  const filters =
+    typeof filtersOrQuery === 'string'
+      ? {
+          confidence: 'all',
+          query: filtersOrQuery,
+          sourceType: 'all',
+          type: 'all',
+        }
+      : filtersOrQuery;
+  const normalizedQuery = normalizeSearch(filters.query);
 
-  if (normalizedQuery.length === 0) {
-    return [...candidates];
-  }
+  return candidates.filter((candidate) => {
+    if (filters.sourceType !== 'all' && candidate.sourceType !== filters.sourceType) {
+      return false;
+    }
 
-  return candidates.filter((candidate) =>
-    normalizeSearch(
-      [
-        candidate.content,
-        describeMemoryType(candidate.type),
-        describeMemoryScope(candidate.scopeType),
-        buildMemorySourceLabel(candidate),
-        describeCandidateStatus(candidate.status),
-      ].join(' '),
-    ).includes(normalizedQuery),
-  );
+    if (filters.type !== 'all' && candidate.type !== filters.type) {
+      return false;
+    }
+
+    if (!matchesCandidateConfidenceFilter(candidate.confidence, filters.confidence)) {
+      return false;
+    }
+
+    if (normalizedQuery.length === 0) {
+      return true;
+    }
+
+    return normalizeSearch(buildCandidateSearchText(candidate)).includes(normalizedQuery);
+  });
 }
 
 export function getMemoryTypesForScope(scope: WritableMemoryScope): readonly MemoryType[] {
@@ -222,6 +266,28 @@ export function formatConfidence(confidence: number | null): string | null {
   }
 
   return `${Math.round(confidence * 100)}%`;
+}
+
+export function getCandidateExtractorName(candidate: MemoryCandidate): string | null {
+  const metadata = toRecord(candidate.metadata);
+
+  if (metadata === null) {
+    return null;
+  }
+
+  return readString(metadata.extractor);
+}
+
+export function buildCandidateProvenance(candidate: MemoryCandidate): CandidateProvenance {
+  const source = buildMemorySourceLabel(candidate);
+
+  return {
+    confidence: formatConfidence(candidate.confidence),
+    createdAt: candidate.createdAt,
+    extractor: getCandidateExtractorName(candidate),
+    source,
+    sourceRef: candidate.sourceMessageId ?? candidate.sourceFileId ?? source,
+  };
 }
 
 export function describeMemoryEventType(eventType: string): string {
@@ -328,6 +394,52 @@ export function describeMemoryDebugFailureArea(area: MemoryDebugFailure['area'])
 
 function normalizeSearch(value: string): string {
   return value.trim().toLocaleLowerCase('ru-RU');
+}
+
+function matchesCandidateConfidenceFilter(
+  confidence: number | null,
+  filter: CandidateConfidenceFilter,
+): boolean {
+  if (filter === 'all') {
+    return true;
+  }
+
+  if (filter === 'unknown') {
+    return confidence === null;
+  }
+
+  if (confidence === null) {
+    return false;
+  }
+
+  if (filter === 'high') {
+    return confidence >= 0.8;
+  }
+
+  if (filter === 'medium') {
+    return confidence >= 0.5 && confidence < 0.8;
+  }
+
+  return confidence < 0.5;
+}
+
+function buildCandidateSearchText(candidate: MemoryCandidate): string {
+  const confidenceLabel =
+    formatConfidence(candidate.confidence) ?? describeCandidateConfidenceFilter('unknown');
+
+  return [
+    candidate.content,
+    describeMemoryType(candidate.type),
+    describeMemoryScope(candidate.scopeType),
+    buildMemorySourceLabel(candidate),
+    describeCandidateStatus(candidate.status),
+    candidate.sourceMessageId,
+    candidate.sourceFileId,
+    confidenceLabel,
+    getCandidateExtractorName(candidate),
+  ]
+    .filter((value): value is string => value !== null)
+    .join(' ');
 }
 
 type MutableMemoryContextDebugRun = {

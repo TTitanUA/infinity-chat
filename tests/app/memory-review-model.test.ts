@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  buildCandidateProvenance,
   buildMemoryContextDebugState,
   buildMemorySourceLabel,
+  describeCandidateConfidenceFilter,
   describeCandidateStatus,
   describeMemoryDebugFailureArea,
   describeMemoryDebugRunStatus,
@@ -12,8 +14,10 @@ import {
   describePriority,
   filterMemoryCandidatesForReview,
   filterMemoryItemsForReview,
+  getCandidateExtractorName,
   getMemoryTypesForScope,
   sortMemoryItemsForReview,
+  type CandidateReviewFilters,
 } from '@features/memory';
 
 type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
@@ -147,6 +151,91 @@ describe('memory review model', () => {
     expect(filterMemoryCandidatesForReview(candidates, 'сообщения').map((item) => item.id)).toEqual([
       'project-preference',
     ]);
+  });
+
+  it('filters candidates by explicit source, type, confidence, and safe provenance search', () => {
+    const candidates = [
+      candidate({
+        id: 'message-high',
+        confidence: 0.91,
+        sourceMessageId: 'message-42',
+        sourceType: 'message',
+        type: 'preference',
+        metadata: { extractor: 'explicit-marker-v0' },
+      }),
+      candidate({
+        id: 'file-low',
+        confidence: 0.31,
+        sourceFileId: 'file-7',
+        sourceType: 'file',
+        type: 'fact',
+        metadata: { extractor: 'file-candidate-v0' },
+      }),
+      candidate({
+        id: 'summary-unknown',
+        confidence: null,
+        sourceType: 'summary',
+        type: 'session-state',
+        metadata: {},
+      }),
+    ];
+
+    const filters: CandidateReviewFilters = {
+      confidence: 'high',
+      query: 'marker',
+      sourceType: 'message',
+      type: 'preference',
+    };
+
+    expect(filterMemoryCandidatesForReview(candidates, filters).map((item) => item.id)).toEqual([
+      'message-high',
+    ]);
+    expect(
+      filterMemoryCandidatesForReview(candidates, {
+        confidence: 'low',
+        query: 'file-7',
+        sourceType: 'all',
+        type: 'all',
+      }).map((item) => item.id),
+    ).toEqual(['file-low']);
+    expect(
+      filterMemoryCandidatesForReview(candidates, {
+        confidence: 'unknown',
+        query: '',
+        sourceType: 'summary',
+        type: 'all',
+      }).map((item) => item.id),
+    ).toEqual(['summary-unknown']);
+  });
+
+  it('builds safe candidate provenance without raw metadata objects', () => {
+    const provenance = buildCandidateProvenance(
+      candidate({
+        confidence: 0.82,
+        createdAt: '2026-05-20T08:01:00.000Z',
+        sourceMessageId: 'message-42',
+        sourceType: 'message',
+        metadata: {
+          extractor: 'explicit-marker-v0',
+          localPath: 'F:\\secret\\notes.md',
+          qdrantPointId: 'point-secret',
+        },
+      }),
+    );
+
+    expect(provenance).toEqual({
+      confidence: '82%',
+      createdAt: '2026-05-20T08:01:00.000Z',
+      extractor: 'explicit-marker-v0',
+      source: 'Из сообщения',
+      sourceRef: 'message-42',
+    });
+    expect(getCandidateExtractorName(candidate({ metadata: { extractor: 'local-mock-v0' } }))).toBe(
+      'local-mock-v0',
+    );
+    expect(describeCandidateConfidenceFilter('unknown')).toBe('Без оценки');
+    expect(JSON.stringify(provenance)).not.toContain('F:\\secret\\notes.md');
+    expect(JSON.stringify(provenance)).not.toContain('point-secret');
   });
 
   it('describes writable scopes and exposes scope-aware memory types', () => {
