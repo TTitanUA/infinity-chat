@@ -32,11 +32,16 @@ import {
 } from '@main/memory/memory-extraction-runner';
 import { claimAndRunMemoryExtractionJob } from '@main/memory/memory-extraction-worker';
 import {
+  createMemoryReindexRunner,
+  type MemoryReindexRunner,
+} from '@main/memory/memory-reindex-runner';
+import { claimAndRunMemoryReindexJob } from '@main/memory/memory-reindex-worker';
+import {
   createSummaryRefreshRunner,
   type SummaryRefreshRunner,
 } from '@main/memory/summary-refresh-runner';
 import { claimAndRunSummaryRefreshJob } from '@main/memory/summary-refresh-worker';
-import { createLocalHashEmbeddingRuntime } from '@main/rag/local-embedding-runtime';
+import { createConfiguredEmbeddingRuntime } from '@main/rag/embedding-runtime';
 import { createQdrantClient } from '@main/rag/qdrant-client';
 import { ensureInfinityCollections, qdrantCollections } from '@main/rag/qdrant-collections';
 import { createQdrantSemanticIndex } from '@main/rag/semantic-index';
@@ -77,6 +82,7 @@ export type BackendServices = {
   readonly setup: ReturnType<typeof createSetupService>;
   readonly fileIngestionRunner?: FileIngestionRunner;
   readonly memoryExtractionRunner?: MemoryExtractionRunner;
+  readonly memoryReindexRunner?: MemoryReindexRunner;
   readonly summaryRefreshRunner?: SummaryRefreshRunner;
 };
 
@@ -109,7 +115,14 @@ export function createBackendServices(
           jobQueue,
         };
   const embeddingRuntime =
-    localServicesConfig === undefined ? undefined : createLocalHashEmbeddingRuntime();
+    localServicesConfig === undefined
+      ? undefined
+      : createConfiguredEmbeddingRuntime({
+          cacheDir: join(paths.dataDir, 'models', 'embedding-cache'),
+          localModelPath:
+            process.env.INFINITY_LOCAL_EMBEDDING_MODEL_PATH ??
+            join(paths.dataDir, 'models', 'embeddings'),
+        });
   const qdrantClient =
     localServicesConfig === undefined ? undefined : createQdrantClient(localServicesConfig.qdrant);
   const semanticIndex =
@@ -129,6 +142,32 @@ export function createBackendServices(
       : createMemorySemanticIndexer({
           embeddingRuntime,
           semanticIndex,
+        });
+  const memoryReindexRunner =
+    memorySemanticIndexer === undefined || embeddingRuntime === undefined
+      ? undefined
+      : createMemoryReindexRunner({
+          claimAndRun: () =>
+            claimAndRunMemoryReindexJob({
+              repositories,
+              jobQueue,
+              memoryIndex: memorySemanticIndexer,
+              embeddingRuntimeMetadata: embeddingRuntime.metadata,
+            }),
+          onError: (error) => {
+            void journal
+              .record({
+                level: 'error',
+                source: 'job',
+                area: 'memory',
+                event: 'memory.reindex.runner.failed',
+                message: 'Memory reindex runner failed.',
+                error,
+              })
+              .catch((journalError: unknown) => {
+                console.warn('Journal record failed.', journalError);
+              });
+          },
         });
   const memoryContextRetriever =
     semanticIndex === undefined || embeddingRuntime === undefined
@@ -251,6 +290,7 @@ export function createBackendServices(
     }),
     ...(fileIngestionRunner === undefined ? {} : { fileIngestionRunner }),
     memoryExtractionRunner,
+    ...(memoryReindexRunner === undefined ? {} : { memoryReindexRunner }),
     summaryRefreshRunner,
   };
 }

@@ -770,6 +770,17 @@ describe('backend services', () => {
     }
   });
 
+  it('constructs the memory reindex runner with the configured embedding runtime', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      expect(fixture.backend.services.memoryReindexRunner).toBeDefined();
+      expect(fixture.backend.services.memoryReindexRunner?.isRunning()).toBe(true);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('wires chat completion to automatic memory extraction job queue', async () => {
     const fixture = await createBackendFixture();
 
@@ -833,11 +844,14 @@ describe('backend services', () => {
     const fileRunner = fixture.backend.services.fileIngestionRunner;
     const memoryRunner = fixture.backend.services.memoryExtractionRunner;
     const summaryRunner = fixture.backend.services.summaryRefreshRunner;
+    const reindexRunner = fixture.backend.services.memoryReindexRunner;
 
     expect(memoryRunner).toBeDefined();
     expect(memoryRunner?.isRunning()).toBe(true);
     expect(summaryRunner).toBeDefined();
     expect(summaryRunner?.isRunning()).toBe(true);
+    expect(reindexRunner).toBeDefined();
+    expect(reindexRunner?.isRunning()).toBe(true);
 
     await expect(fixture.backend.dispose()).resolves.toBeUndefined();
     fixture.markDisposed();
@@ -845,6 +859,7 @@ describe('backend services', () => {
     expect(fileRunner?.isRunning()).toBe(false);
     expect(memoryRunner?.isRunning()).toBe(false);
     expect(summaryRunner?.isRunning()).toBe(false);
+    expect(reindexRunner?.isRunning()).toBe(false);
     await fixture.cleanup();
   });
 

@@ -605,7 +605,7 @@ Expected: PASS.
 - Modify: `tests/main/services/backend-services.test.ts`
 - Modify: `00plans/v1-1-stage-5-real-local-embedding-runtime-plan.md`
 
-- [ ] **Step 1: Add failing backend wiring test**
+- [x] **Step 1: Add failing backend wiring test**
 
 In `tests/main/services/backend-services.test.ts`, extend `constructs memory service with the real extraction queue` or add:
 
@@ -624,7 +624,7 @@ it('constructs the memory reindex runner with the configured embedding runtime',
 
 Extend the dispose test to assert the runner stops.
 
-- [ ] **Step 2: Run red backend wiring test**
+- [x] **Step 2: Run red backend wiring test**
 
 Run:
 
@@ -634,7 +634,7 @@ npm test -- tests/main/services/backend-services.test.ts
 
 Expected: FAIL because `memoryReindexRunner` is not exposed/wired.
 
-- [ ] **Step 3: Wire configured runtime and runner**
+- [x] **Step 3: Wire configured runtime and runner**
 
 In `src/main/services/index.ts`:
 
@@ -678,7 +678,7 @@ Add `memoryReindexRunner?: MemoryReindexRunner` to `BackendServices`.
 
 In `src/main/backend.ts`, start and stop it beside other background runners.
 
-- [ ] **Step 4: Run green backend wiring test**
+- [x] **Step 4: Run green backend wiring test**
 
 Run:
 
@@ -801,3 +801,9 @@ git commit -m "feat: add local memory embedding runtime"
 - Task 4 review green test: `npm test -- tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/memory-reindex-runner.test.ts` passed with 8 tests after requiring explicit app scope for app-wide reindex and failing null-project project-like jobs.
 - Task 4 review typecheck: `npm run typecheck` passed.
 - Task 4 review diff check: `git diff --check` passed.
+- Task 5 red test: `npm test -- tests/main/services/backend-services.test.ts` failed after adding backend wiring assertions because `fixture.backend.services.memoryReindexRunner` was `undefined` in service construction and dispose coverage.
+- Task 5 green test: `npm test -- tests/main/services/backend-services.test.ts` passed with 23 tests after wiring `createConfiguredEmbeddingRuntime()`, `createMemoryReindexRunner()`, and backend start/stop lifecycle.
+- Task 5 focused worker/runner test: `npm test -- tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/memory-reindex-runner.test.ts` passed with 8 tests.
+- Task 5 typecheck: `npm run typecheck` passed.
+- Task 5 diff check: `git diff --check` passed.
+- Task 5 addresses the earlier aggregate reviewer wiring finding: the memory reindex runner is now exposed through backend services and started/stopped with the backend lifecycle.
