@@ -76,7 +76,7 @@
 - Modify: `package-lock.json`
 - Modify: `00plans/v1-1-stage-5-real-local-embedding-runtime-plan.md`
 
-- [ ] **Step 1: Install exact Transformers.js dependency**
+- [x] **Step 1: Install exact Transformers.js dependency**
 
 Run:
 
@@ -86,7 +86,7 @@ npm install @huggingface/transformers --save-exact
 
 Expected: `package.json` and `package-lock.json` record the dependency.
 
-- [ ] **Step 2: Add failing runtime metadata tests**
+- [x] **Step 2: Add failing runtime metadata tests**
 
 Update `tests/main/rag/local-embedding-runtime.test.ts` to cover fallback metadata and a mocked local Transformers runtime:
 
@@ -147,7 +147,7 @@ it('creates normalized vectors through a local-only Transformers feature extract
 });
 ```
 
-- [ ] **Step 3: Run red runtime tests**
+- [x] **Step 3: Run red runtime tests**
 
 Run:
 
@@ -157,7 +157,7 @@ npm test -- tests/main/rag/local-embedding-runtime.test.ts
 
 Expected: FAIL because `metadata`, `isFallback`, and `createTransformersLocalEmbeddingRuntime()` do not exist yet.
 
-- [ ] **Step 4: Implement shared runtime contract**
+- [x] **Step 4: Implement shared runtime contract**
 
 Create `src/main/rag/embedding-runtime.ts` with these exported types and factories:
 
@@ -202,7 +202,7 @@ export function assertEmbeddingBatchDimensions(
 
 `createConfiguredEmbeddingRuntime()` should return the Transformers runtime only when `process.env.INFINITY_EMBEDDING_RUNTIME === 'transformers'`; otherwise return `createLocalHashEmbeddingRuntime()`.
 
-- [ ] **Step 5: Preserve compatibility import**
+- [x] **Step 5: Preserve compatibility import**
 
 Change `src/main/rag/local-embedding-runtime.ts` to re-export the shared implementation:
 
@@ -211,7 +211,7 @@ export { createLocalHashEmbeddingRuntime } from './embedding-runtime';
 export type { EmbeddingRuntime, EmbeddingRuntimeMetadata } from './embedding-runtime';
 ```
 
-- [ ] **Step 6: Run green runtime tests**
+- [x] **Step 6: Run green runtime tests**
 
 Run:
 
@@ -762,3 +762,6 @@ git commit -m "feat: add local memory embedding runtime"
 ## Verification Notes
 
 - Context7 docs check: `/huggingface/transformers.js` documents importing `pipeline` from `@huggingface/transformers`, using `feature-extraction`, `{ pooling: 'mean', normalize: true }`, setting `env.localModelPath`, and disabling remote model loading with `env.allowRemoteModels = false`.
+- Task 1 red test: `npm test -- tests/main/rag/local-embedding-runtime.test.ts` failed because `@main/rag/embedding-runtime` did not exist yet after adding the metadata and mocked Transformers runtime tests.
+- Task 1 green test: `npm test -- tests/main/rag/local-embedding-runtime.test.ts` passed with 3 tests after adding the shared runtime boundary.
+- Task 1 typecheck: `npm run typecheck` passed.
