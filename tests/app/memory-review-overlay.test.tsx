@@ -6,13 +6,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
 import { MemoryReviewDrawer } from '@features/memory';
-import type { IpcResponse } from '@shared/ipc';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
 type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 type MemoryCandidate = IpcResponse<'memory:listCandidates'>[number];
 type MemoryEvent = IpcResponse<'memory:listEvents'>[number];
 type BackgroundJob = IpcResponse<'jobs:listActive'>[number];
+type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 
 const memoryReviewCss = readFileSync(
   resolve(process.cwd(), 'src/features/memory/MemoryReviewOverlay.module.css'),
@@ -109,13 +110,35 @@ function activeJob(overrides: Partial<BackgroundJob> = {}): BackgroundJob {
   };
 }
 
+function projectConfiguration(overrides: Partial<ProjectConfiguration> = {}): ProjectConfiguration {
+  return {
+    chatModelId: 'chat-model-1',
+    embeddingModelId: null,
+    memory: {
+      enabled: true,
+      scopes: ['user', 'project', 'session', 'file'],
+      selectedMemoryIds: [],
+      types: ['fact', 'preference', 'rule', 'note', 'project-state', 'session-state'],
+    },
+    projectId: 'project-1',
+    prompts: {
+      systemPrompt: '',
+    },
+    providerId: 'provider-1',
+    rerankerModelId: null,
+    ...overrides,
+  };
+}
+
 function installInfinityMock({
   candidates = [candidate()],
+  configuration = projectConfiguration(),
   events = [memoryEvent()],
   jobs = [],
   memory = [memoryItem()],
 }: {
   readonly candidates?: readonly MemoryCandidate[];
+  readonly configuration?: ProjectConfiguration;
   readonly events?: readonly MemoryEvent[];
   readonly jobs?: readonly BackgroundJob[];
   readonly memory?: readonly MemoryItem[];
@@ -138,6 +161,12 @@ function installInfinityMock({
       },
       jobs: {
         listActive: vi.fn(async () => [...jobs]),
+      },
+      projects: {
+        getConfiguration: vi.fn(async () => configuration),
+        updateConfiguration: vi.fn(
+          async (input: IpcRequest<'projects:updateConfiguration'>) => input,
+        ),
       },
     } satisfies Partial<ElectronBridge>,
   });
@@ -181,15 +210,39 @@ describe('MemoryReviewDrawer', () => {
 
     expect(tabPanelRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
     expect(tabPanelRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
-    expect(tabPanelRule).toMatch(
-      /(?:^|\n)\s*grid-template-rows:\s*auto minmax\(0,\s*1fr\);/,
-    );
+    expect(tabPanelRule).toMatch(/(?:^|\n)\s*grid-template-rows:\s*auto minmax\(0,\s*1fr\);/);
     expect(eventPanelRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
     expect(eventPanelRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
     expect(eventPanelRule).toMatch(/(?:^|\n)\s*grid-template-rows:\s*minmax\(0,\s*1fr\);/);
     expect(listRule).not.toMatch(/(?:^|\n)\s*display:\s*grid;/);
     expect(listRule).toMatch(/(?:^|\n)\s*overflow-y:\s*auto;/);
     expect(rowRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
+  });
+
+  it('crops long scope filter tab labels inside the drawer width', () => {
+    const scopeFilterTabsRule =
+      memoryReviewCss.match(/\.scopeFilterTabs\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const scopeFilterTabRule =
+      memoryReviewCss.match(/\.scopeFilterTabs\s+\[role='tab'\]\s*{(?<body>[^}]*)}/s)?.groups
+        ?.body ?? '';
+
+    expect(scopeFilterTabsRule).toMatch(/(?:^|\n)\s*width:\s*100%;/);
+    expect(scopeFilterTabsRule).toMatch(/(?:^|\n)\s*max-width:\s*100%;/);
+    expect(scopeFilterTabRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
+    expect(scopeFilterTabRule).toMatch(/(?:^|\n)\s*overflow:\s*hidden;/);
+    expect(scopeFilterTabRule).toMatch(/(?:^|\n)\s*text-overflow:\s*ellipsis;/);
+    expect(scopeFilterTabRule).toMatch(/(?:^|\n)\s*white-space:\s*nowrap;/);
+  });
+
+  it('uses short text labels for scope filter tabs', async () => {
+    renderDrawer();
+
+    expect(await screen.findByRole('tab', { name: 'Все' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Пол...' })).toHaveAttribute('title', 'Пользователь');
+    expect(screen.getByRole('tab', { name: 'Проект' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Сессия' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Файл' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Пользователь' })).not.toBeInTheDocument();
   });
 
   it('intercepts pointer events while nested memory dialogs are open', () => {
@@ -269,17 +322,78 @@ describe('MemoryReviewDrawer', () => {
     });
 
     const rows = screen.getAllByRole('listitem');
-    expect(within(rows[0] as HTMLElement).getByText('Закрепленная запись про лимиты.')).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText('Обычная запись про лимиты.')).toBeInTheDocument();
+    expect(
+      within(rows[0] as HTMLElement).getByText('Закрепленная запись про лимиты.'),
+    ).toBeInTheDocument();
+    expect(
+      within(rows[1] as HTMLElement).getByText('Обычная запись про лимиты.'),
+    ).toBeInTheDocument();
     expect(rows[0]?.querySelector('[class*="oneLine"]')).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Открыть запись: Закрепленная запись про лимиты.' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Открыть запись: Закрепленная запись про лимиты.' }),
+    );
     expect(await screen.findByRole('dialog', { name: 'Детали записи памяти' })).toBeInTheDocument();
     expect(
       within(screen.getByRole('dialog', { name: 'Детали записи памяти' })).getByText(
         'Закрепленная запись про лимиты.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('filters records by scope and stores explicit project memory selection', async () => {
+    installInfinityMock({
+      configuration: projectConfiguration({
+        memory: {
+          enabled: true,
+          scopes: ['user', 'project', 'session', 'file'],
+          selectedMemoryIds: [],
+          types: ['fact', 'preference', 'note'],
+        },
+      }),
+      memory: [
+        memoryItem({
+          content: 'Проектная договоренность',
+          id: 'memory-project',
+          scopeType: 'project',
+          type: 'fact',
+        }),
+        memoryItem({
+          content: 'Пользователь любит краткость',
+          id: 'memory-user',
+          scopeType: 'user',
+          type: 'preference',
+        }),
+        memoryItem({
+          content: 'Сессионное ограничение',
+          id: 'memory-session',
+          scopeType: 'session',
+          type: 'note',
+        }),
+      ],
+    });
+    renderDrawer();
+
+    expect(await screen.findByText('Проектная договоренность')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Пол...' }));
+
+    expect(await screen.findByText('Пользователь любит краткость')).toBeInTheDocument();
+    expect(screen.queryByText('Проектная договоренность')).not.toBeInTheDocument();
+    expect(screen.queryByText('Сессионное ограничение')).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: /Использовать запись: Пользователь любит краткость/ }),
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.projects.updateConfiguration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memory: expect.objectContaining({
+            selectedMemoryIds: ['memory-project', 'memory-session'],
+          }),
+        }),
+      );
+    });
   });
 
   it('creates manual memory from the create modal', async () => {
@@ -318,7 +432,11 @@ describe('MemoryReviewDrawer', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Новая запись памяти' }), {
       target: { value: 'Состояние этой сессии.' },
     });
-    fireEvent.click(screen.getByRole('tab', { name: 'Сессия' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Новая запись памяти' })).getByRole('tab', {
+        name: 'Сессия',
+      }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Добавить' }));
 
     await waitFor(() => {
@@ -721,10 +839,14 @@ describe('MemoryReviewDrawer', () => {
     const firstDeleteDialog = await screen.findByRole('dialog', {
       name: 'Удалить запись памяти?',
     });
-    expect(within(firstDeleteDialog).getByText('Пользователь предпочитает краткие ответы.')).toBeInTheDocument();
+    expect(
+      within(firstDeleteDialog).getByText('Пользователь предпочитает краткие ответы.'),
+    ).toBeInTheDocument();
 
     fireEvent.click(within(firstDeleteDialog).getByRole('button', { name: 'Отмена' }));
-    expect(screen.queryByRole('dialog', { name: 'Удалить запись памяти?' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('dialog', { name: 'Удалить запись памяти?' }),
+    ).not.toBeInTheDocument();
     expect(window.infinity.memory.delete).not.toHaveBeenCalled();
 
     fireEvent.click(rowControls.getByRole('button', { name: 'Удалить' }));
@@ -791,7 +913,11 @@ describe('MemoryReviewDrawer', () => {
     const row = screen.getByText('Кандидат про Markdown.').closest('li');
     expect(row?.querySelector('[class*="oneLine"]')).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Открыть кандидата: Кандидат про Markdown.' }));
-    expect(await screen.findByRole('dialog', { name: 'Детали кандидата памяти' })).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Открыть кандидата: Кандидат про Markdown.' }),
+    );
+    expect(
+      await screen.findByRole('dialog', { name: 'Детали кандидата памяти' }),
+    ).toBeInTheDocument();
   });
 });

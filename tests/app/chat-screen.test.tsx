@@ -108,9 +108,7 @@ const rerankerModel = {
   supportsStreaming: false,
 } satisfies ProviderModel;
 
-function projectConfiguration(
-  overrides: Partial<ProjectConfiguration> = {},
-): ProjectConfiguration {
+function projectConfiguration(overrides: Partial<ProjectConfiguration> = {}): ProjectConfiguration {
   return {
     chatModelId: 'chat-model-1',
     embeddingModelId: null,
@@ -238,7 +236,9 @@ function installInfinityMock(options: {
           defaultEmbeddingModelId: embeddingModel.id,
           defaultRerankerModelId: rerankerModel.id,
           providerId: input.providerId,
-          selectedModels: [...(options.providerModels ?? [chatModel, embeddingModel, rerankerModel])],
+          selectedModels: [
+            ...(options.providerModels ?? [chatModel, embeddingModel, rerankerModel]),
+          ],
         })),
       },
       projects: {
@@ -249,7 +249,9 @@ function installInfinityMock(options: {
       },
       providers: {
         list: vi.fn(async () => [...(options.providers ?? [providerOne, disabledProvider])]),
-        listModels: vi.fn(async () => [...(options.providerModels ?? [chatModel, embeddingModel, rerankerModel])]),
+        listModels: vi.fn(async () => [
+          ...(options.providerModels ?? [chatModel, embeddingModel, rerankerModel]),
+        ]),
       },
     } satisfies Partial<ElectronBridge>,
   });
@@ -564,28 +566,6 @@ describe('ChatScreen', () => {
   });
 
   it('opens project settings from the compact toolbar and loads project configuration basics', async () => {
-    installInfinityMock({
-      projectMemory: [
-        {
-          confidence: 0.9,
-          content: 'Пользователь любит короткие ответы',
-          createdAt: '2026-05-18T07:20:00.000Z',
-          id: 'memory-1',
-          metadata: {},
-          pinned: false,
-          priority: 0,
-          projectId: 'project-1',
-          scopeType: 'project',
-          sessionId: null,
-          sourceFileId: null,
-          sourceMessageId: null,
-          sourceType: 'manual',
-          status: 'active',
-          type: 'fact',
-          updatedAt: '2026-05-18T07:20:00.000Z',
-        },
-      ],
-    });
     renderChat();
 
     fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки проекта' }));
@@ -607,23 +587,59 @@ describe('ChatScreen', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Память' }));
 
-    expect(window.infinity.memory.listProjectMemory).toHaveBeenCalledWith({
-      projectId: 'project-1',
-      sessionId: 'session-1',
-    });
+    expect(window.infinity.memory.listProjectMemory).not.toHaveBeenCalled();
     expect(screen.getByRole('checkbox', { name: 'Память включена' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /Пользователь любит короткие ответы/ })).toBeChecked();
+    expect(
+      screen.getByText(
+        'Настройка определяет, какие типы памяти проект добавляет в контекст ответа. Сами записи создаются и редактируются в панели памяти.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: 'Типы памяти, используемые проектом' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Факт' })).toBeChecked();
+    expect(screen.queryByText('Записи памяти')).not.toBeInTheDocument();
   });
 
-  it('edits the project system prompt in a large markdown modal and saves configuration', async () => {
+  it('saves project memory type filters without discarding selected memory records', async () => {
+    renderChat();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки проекта' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Память' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Факт' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Правило' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки проекта' }));
+
+    await waitFor(() => {
+      expect(window.infinity.projects.updateConfiguration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memory: {
+            enabled: true,
+            scopes: ['user', 'project', 'session', 'file'],
+            selectedMemoryIds: ['memory-1'],
+            types: ['rule'],
+          },
+        }),
+      );
+    });
+  });
+
+  it('edits the project system prompt in the current settings surface and saves configuration', async () => {
     renderChat();
 
     fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки проекта' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Редактировать системный промпт' }));
 
+    expect(screen.queryByRole('dialog', { name: 'Настройки проекта' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Системный промпт' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Промпты' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Сохранить настройки проекта' })).not.toBeInTheDocument();
+
     const editor = await screen.findByRole('textbox', { name: 'Markdown системного промпта' });
     fireEvent.change(editor, { target: { value: '# Новый промпт\nОтвечай строго.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Применить' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Настройки проекта' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки проекта' }));
 
     await waitFor(() => {
@@ -746,7 +762,9 @@ describe('ChatScreen', () => {
     expect(chatScreenCss).toMatch(/--composer-underlap:\s*[^;]+;/);
     expect(messageListRule).toMatch(/padding:[^;]*var\(--composer-underlap\)/);
     expect(composerFormRule).toMatch(/(?:^|\n)\s*z-index:\s*[1-9]\d*;/);
-    expect(composerFormRule).toMatch(/(?:^|\n)\s*margin-top:\s*calc\(var\(--composer-underlap\)\s*\*\s*-1\);/);
+    expect(composerFormRule).toMatch(
+      /(?:^|\n)\s*margin-top:\s*calc\(var\(--composer-underlap\)\s*\*\s*-1\);/,
+    );
     expect(composerFormRule).toMatch(/(?:^|\n)\s*margin-left:\s*-5px;/);
   });
 

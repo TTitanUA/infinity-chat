@@ -20,20 +20,20 @@ import {
   isModelCandidateVisibleForType,
   type ModelSettingsTab,
 } from '@features/settings/model-settings-model';
-import { describeMemoryScope, describeMemoryType } from '@features/memory/memory-review-model';
+import { describeMemoryType } from '@features/memory/memory-review-model';
 import styles from './ProjectSettingsOverlay.module.css';
 
 type ProjectSettingsTab = 'prompts' | 'provider' | 'model' | 'memory';
 type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'providers:listModels'>[number];
-type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 
 type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
+type ProjectMemoryScope = ProjectConfiguration['memory']['scopes'][number];
+type ProjectMemoryType = ProjectConfiguration['memory']['types'][number];
 
 type ProjectSettingsOverlayProps = {
   readonly onClose: () => void;
   readonly projectId: string;
-  readonly sessionId: string;
 };
 
 const projectSettingsTabs: readonly ProjectSettingsTab[] = [
@@ -44,11 +44,24 @@ const projectSettingsTabs: readonly ProjectSettingsTab[] = [
 ];
 
 const modelTabs: readonly ModelSettingsTab[] = ['chat', 'embedding', 'reranker'];
+const allProjectMemoryScopes: readonly ProjectMemoryScope[] = [
+  'user',
+  'project',
+  'session',
+  'file',
+];
+const projectMemoryTypes: readonly ProjectMemoryType[] = [
+  'fact',
+  'note',
+  'preference',
+  'project-state',
+  'rule',
+  'session-state',
+];
 
 export function ProjectSettingsOverlay({
   onClose,
   projectId,
-  sessionId,
 }: ProjectSettingsOverlayProps): JSX.Element {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<ProjectSettingsTab>('prompts');
@@ -69,10 +82,6 @@ export function ProjectSettingsOverlay({
     queryKey: ['project-settings', 'provider-selections', selectedProviderId],
     queryFn: () =>
       window.infinity.models.getProviderSelections({ providerId: selectedProviderId ?? '' }),
-  });
-  const memoryQuery = useQuery({
-    queryKey: ['project-settings', projectId, sessionId, 'memory'],
-    queryFn: () => window.infinity.memory.listProjectMemory({ projectId, sessionId }),
   });
   const updateMutation = useMutation({
     mutationFn: (input: IpcRequest<'projects:updateConfiguration'>) =>
@@ -141,16 +150,12 @@ export function ProjectSettingsOverlay({
     });
   }
 
-  function handleMemoryToggle<K extends 'scopes' | 'types' | 'selectedMemoryIds'>(
-    key: K,
-    value: string,
-    checked: boolean,
-  ): void {
+  function handleMemoryTypeToggle(value: ProjectMemoryType, checked: boolean): void {
     if (!currentDraft) {
       return;
     }
 
-    const current = new Set(currentDraft.memory[key]);
+    const current = new Set(currentDraft.memory.types);
     if (checked) {
       current.add(value);
     } else {
@@ -161,106 +166,120 @@ export function ProjectSettingsOverlay({
       ...currentDraft,
       memory: {
         ...currentDraft.memory,
-        [key]: [...current],
+        types: [...current],
       },
     });
   }
 
   function handleSave(): void {
     if (currentDraft) {
-      updateMutation.mutate(currentDraft);
+      updateMutation.mutate({
+        ...currentDraft,
+        memory: {
+          ...currentDraft.memory,
+          scopes: [...allProjectMemoryScopes],
+        },
+      });
     }
   }
 
   const isLoading =
     configurationQuery.isLoading || providersQuery.isLoading || currentDraft === null;
   const isError = configurationQuery.isError || providersQuery.isError;
+  const isPromptEditorOpen = editorDraft !== null && currentDraft !== null;
 
   return (
     <ModalBackdrop className={styles.backdrop}>
-      <ModalDialog className={styles.surface} labelledBy="project-settings-title">
-        <ModalHeader
-          closeLabel={t('projectSettings.close')}
-          onClose={onClose}
-          title={t('projectSettings.title')}
-          titleId="project-settings-title"
-        />
-        <ModalBody className={styles.body}>
-          <nav className={styles.tabs} aria-label={t('projectSettings.title')} role="tablist">
-            {projectSettingsTabs.map((tab) => (
-              <button
-                aria-selected={activeTab === tab}
-                className={styles.tab}
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                role="tab"
-                tabIndex={activeTab === tab ? 0 : -1}
-                type="button"
-              >
-                {t(`projectSettings.tabs.${tab}`)}
-              </button>
-            ))}
-          </nav>
-          {isLoading ? <QuietPanel text={t('projectSettings.loading')} /> : null}
-          {isError ? <QuietPanel text={t('projectSettings.loadError')} tone="warning" /> : null}
-          {!isLoading && !isError && currentDraft ? (
-            <ProjectSettingsPanel
-              activeTab={activeTab}
-              draft={currentDraft}
-              enabledProviders={enabledProviders}
-              memoryItems={memoryQuery.data ?? []}
-              modelLoading={providerSelectionsQuery.isLoading}
-              onEditPrompt={() => setEditorDraft(currentDraft.prompts.systemPrompt)}
-              onMemoryEnabledChange={(enabled) =>
-                updateDraft({
-                  ...currentDraft,
-                  memory: {
-                    ...currentDraft.memory,
-                    enabled,
-                  },
-                })
-              }
-              onMemoryToggle={handleMemoryToggle}
-              onModelChange={handleModelChange}
-              onProviderChange={handleProviderChange}
-              selectedModels={selectedModels}
+      <ModalDialog
+        className={isPromptEditorOpen ? styles.wideSurface : styles.surface}
+        labelledBy={isPromptEditorOpen ? 'project-system-prompt-title' : 'project-settings-title'}
+      >
+        {isPromptEditorOpen ? (
+          <PromptEditorContent
+            onApply={() => {
+              updateDraft({
+                ...currentDraft,
+                prompts: {
+                  ...currentDraft.prompts,
+                  systemPrompt: editorDraft,
+                },
+              });
+              setEditorDraft(null);
+            }}
+            onChange={setEditorDraft}
+            onClose={() => setEditorDraft(null)}
+            value={editorDraft}
+          />
+        ) : (
+          <>
+            <ModalHeader
+              closeLabel={t('projectSettings.close')}
+              onClose={onClose}
+              title={t('projectSettings.title')}
+              titleId="project-settings-title"
             />
-          ) : null}
-        </ModalBody>
-        <ModalFooter>
-          {updateMutation.isError ? (
-            <StatusChip dotLabel={t('projectSettings.saveError')} tone="warning">
-              {t('projectSettings.saveError')}
-            </StatusChip>
-          ) : null}
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button
-            disabled={!currentDraft || updateMutation.isPending}
-            onClick={handleSave}
-            variant="primary"
-          >
-            <Save size={15} aria-hidden="true" />
-            {t('projectSettings.save')}
-          </Button>
-        </ModalFooter>
+            <ModalBody className={styles.body}>
+              <nav className={styles.tabs} aria-label={t('projectSettings.title')} role="tablist">
+                {projectSettingsTabs.map((tab) => (
+                  <button
+                    aria-selected={activeTab === tab}
+                    className={styles.tab}
+                    key={tab}
+                    onClick={() => setActiveTab(tab)}
+                    role="tab"
+                    tabIndex={activeTab === tab ? 0 : -1}
+                    type="button"
+                  >
+                    {t(`projectSettings.tabs.${tab}`)}
+                  </button>
+                ))}
+              </nav>
+              {isLoading ? <QuietPanel text={t('projectSettings.loading')} /> : null}
+              {isError ? (
+                <QuietPanel text={t('projectSettings.loadError')} tone="warning" />
+              ) : null}
+              {!isLoading && !isError && currentDraft ? (
+                <ProjectSettingsPanel
+                  activeTab={activeTab}
+                  draft={currentDraft}
+                  enabledProviders={enabledProviders}
+                  modelLoading={providerSelectionsQuery.isLoading}
+                  onEditPrompt={() => setEditorDraft(currentDraft.prompts.systemPrompt)}
+                  onMemoryEnabledChange={(enabled) =>
+                    updateDraft({
+                      ...currentDraft,
+                      memory: {
+                        ...currentDraft.memory,
+                        enabled,
+                      },
+                    })
+                  }
+                  onMemoryTypeToggle={handleMemoryTypeToggle}
+                  onModelChange={handleModelChange}
+                  onProviderChange={handleProviderChange}
+                  selectedModels={selectedModels}
+                />
+              ) : null}
+            </ModalBody>
+            <ModalFooter>
+              {updateMutation.isError ? (
+                <StatusChip dotLabel={t('projectSettings.saveError')} tone="warning">
+                  {t('projectSettings.saveError')}
+                </StatusChip>
+              ) : null}
+              <Button onClick={onClose}>{t('common.cancel')}</Button>
+              <Button
+                disabled={!currentDraft || updateMutation.isPending}
+                onClick={handleSave}
+                variant="primary"
+              >
+                <Save size={15} aria-hidden="true" />
+                {t('projectSettings.save')}
+              </Button>
+            </ModalFooter>
+          </>
+        )}
       </ModalDialog>
-      {editorDraft !== null && currentDraft ? (
-        <PromptEditorDialog
-          onApply={() => {
-            updateDraft({
-              ...currentDraft,
-              prompts: {
-                ...currentDraft.prompts,
-                systemPrompt: editorDraft,
-              },
-            });
-            setEditorDraft(null);
-          }}
-          onChange={setEditorDraft}
-          onClose={() => setEditorDraft(null)}
-          value={editorDraft}
-        />
-      ) : null}
     </ModalBackdrop>
   );
 }
@@ -269,11 +288,10 @@ function ProjectSettingsPanel({
   activeTab,
   draft,
   enabledProviders,
-  memoryItems,
   modelLoading,
   onEditPrompt,
   onMemoryEnabledChange,
-  onMemoryToggle,
+  onMemoryTypeToggle,
   onModelChange,
   onProviderChange,
   selectedModels,
@@ -281,15 +299,10 @@ function ProjectSettingsPanel({
   readonly activeTab: ProjectSettingsTab;
   readonly draft: ProjectConfiguration;
   readonly enabledProviders: readonly Provider[];
-  readonly memoryItems: readonly MemoryItem[];
   readonly modelLoading: boolean;
   readonly onEditPrompt: () => void;
   readonly onMemoryEnabledChange: (enabled: boolean) => void;
-  readonly onMemoryToggle: (
-    key: 'scopes' | 'types' | 'selectedMemoryIds',
-    value: string,
-    checked: boolean,
-  ) => void;
+  readonly onMemoryTypeToggle: (value: ProjectMemoryType, checked: boolean) => void;
   readonly onModelChange: (modelType: ModelSettingsTab, modelId: string) => void;
   readonly onProviderChange: (providerId: string) => void;
   readonly selectedModels: readonly ProviderModel[];
@@ -333,9 +346,8 @@ function ProjectSettingsPanel({
     return (
       <MemoryPanel
         draft={draft}
-        items={memoryItems}
         onEnabledChange={onMemoryEnabledChange}
-        onToggle={onMemoryToggle}
+        onTypeToggle={onMemoryTypeToggle}
       />
     );
   }
@@ -413,28 +425,18 @@ function ModelPanel({
 
 function MemoryPanel({
   draft,
-  items,
   onEnabledChange,
-  onToggle,
+  onTypeToggle,
 }: {
   readonly draft: ProjectConfiguration;
-  readonly items: readonly MemoryItem[];
   readonly onEnabledChange: (enabled: boolean) => void;
-  readonly onToggle: (
-    key: 'scopes' | 'types' | 'selectedMemoryIds',
-    value: string,
-    checked: boolean,
-  ) => void;
+  readonly onTypeToggle: (value: ProjectMemoryType, checked: boolean) => void;
 }): JSX.Element {
   const { t } = useTranslation();
-  const scopeOptions = getUniqueOptions([
-    ...items.map((item) => item.scopeType),
-    ...draft.memory.scopes,
-  ]);
-  const typeOptions = getUniqueOptions([...items.map((item) => item.type), ...draft.memory.types]);
 
   return (
     <div className={styles.checkboxStack}>
+      <p className={styles.description}>{t('projectSettings.memoryDescription')}</p>
       <label className={styles.checkboxLabel}>
         <input
           checked={draft.memory.enabled}
@@ -444,49 +446,15 @@ function MemoryPanel({
         <span>{t('projectSettings.memoryEnabled')}</span>
       </label>
       <CheckboxGroup
-        checkedValues={draft.memory.scopes}
-        label={t('projectSettings.memoryScopes')}
-        onToggle={(value, checked) => onToggle('scopes', value, checked)}
-        options={scopeOptions.map((scope) => ({
-          id: scope,
-          label: describeMemoryScope(scope as MemoryItem['scopeType']),
-        }))}
-      />
-      <CheckboxGroup
         checkedValues={draft.memory.types}
         label={t('projectSettings.memoryTypes')}
-        onToggle={(value, checked) => onToggle('types', value, checked)}
-        options={typeOptions.map((type) => ({
+        onToggle={onTypeToggle}
+        options={projectMemoryTypes.map((type) => ({
           id: type,
-          label: describeMemoryType(type as MemoryItem['type']),
+          label: describeMemoryType(type),
         }))}
       />
-      <div>
-        <p className={styles.description}>{t('projectSettings.memoryRecords')}</p>
-        <div className={styles.memoryRecordList}>
-          {items.length === 0 ? (
-            <p className={styles.description}>{t('projectSettings.memoryEmpty')}</p>
-          ) : (
-            items.map((item) => (
-              <label className={styles.memoryRecordLabel} key={item.id}>
-                <input
-                  checked={draft.memory.selectedMemoryIds.includes(item.id)}
-                  onChange={(event) =>
-                    onToggle('selectedMemoryIds', item.id, event.target.checked)
-                  }
-                  type="checkbox"
-                />
-                <span className={styles.memoryRecordBody}>
-                  <span>{item.content}</span>
-                  <span className={styles.memoryRecordMeta}>
-                    {describeMemoryScope(item.scopeType)} · {describeMemoryType(item.type)}
-                  </span>
-                </span>
-              </label>
-            ))
-          )}
-        </div>
-      </div>
+      <p className={styles.description}>{t('projectSettings.memoryTypesHelp')}</p>
     </div>
   );
 }
@@ -499,8 +467,8 @@ function CheckboxGroup({
 }: {
   readonly checkedValues: readonly string[];
   readonly label: string;
-  readonly onToggle: (value: string, checked: boolean) => void;
-  readonly options: readonly { readonly id: string; readonly label: string }[];
+  readonly onToggle: (value: ProjectMemoryType, checked: boolean) => void;
+  readonly options: readonly { readonly id: ProjectMemoryType; readonly label: string }[];
 }): JSX.Element {
   return (
     <div className={styles.panel} role="group" aria-label={label}>
@@ -521,7 +489,7 @@ function CheckboxGroup({
   );
 }
 
-function PromptEditorDialog({
+function PromptEditorContent({
   onApply,
   onChange,
   onClose,
@@ -535,7 +503,7 @@ function PromptEditorDialog({
   const { t } = useTranslation();
 
   return (
-    <ModalDialog className={styles.wideSurface} labelledBy="project-system-prompt-title">
+    <>
       <ModalHeader
         closeLabel={t('projectSettings.promptEditorClose')}
         onClose={onClose}
@@ -559,7 +527,7 @@ function PromptEditorDialog({
           </Button>
         </FormActions>
       </ModalFooter>
-    </ModalDialog>
+    </>
   );
 }
 
@@ -577,8 +545,4 @@ function QuietPanel({
       </StatusChip>
     </div>
   );
-}
-
-function getUniqueOptions(values: readonly string[]): readonly string[] {
-  return [...new Set(values)].filter((value) => value.length > 0).sort();
 }

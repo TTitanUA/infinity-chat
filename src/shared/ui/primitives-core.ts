@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { Children, cloneElement, createElement, isValidElement, useId } from 'react';
+import { Children, cloneElement, createElement, isValidElement, useEffect, useId } from 'react';
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
@@ -15,6 +15,38 @@ type Tone = 'default' | 'success' | 'warning' | 'danger' | 'info';
 
 function cx(...classes: Array<string | undefined>): string {
   return classes.filter(Boolean).join(' ');
+}
+
+let modalScrollLockCount = 0;
+let previousBodyOverflow: string | null = null;
+let previousDocumentOverflow: string | null = null;
+
+function lockPageScroll(): () => void {
+  if (typeof document === 'undefined') {
+    return () => undefined;
+  }
+
+  if (modalScrollLockCount === 0) {
+    previousBodyOverflow = document.body.style.overflow;
+    previousDocumentOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+  }
+
+  modalScrollLockCount += 1;
+
+  return () => {
+    modalScrollLockCount = Math.max(0, modalScrollLockCount - 1);
+
+    if (modalScrollLockCount > 0) {
+      return;
+    }
+
+    document.body.style.overflow = previousBodyOverflow ?? '';
+    document.documentElement.style.overflow = previousDocumentOverflow ?? '';
+    previousBodyOverflow = null;
+    previousDocumentOverflow = null;
+  };
 }
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost';
@@ -225,7 +257,7 @@ export function EmptyState({
   );
 }
 
-export type ListRowProps = HTMLAttributes<HTMLDivElement> & {
+export type ListRowProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'> & {
   readonly actions?: ReactNode;
   readonly badge?: ReactNode;
   readonly meta?: ReactNode;
@@ -320,6 +352,8 @@ export function ModalSurface({
 export type ModalBackdropProps = HTMLAttributes<HTMLDivElement>;
 
 export function ModalBackdrop({ children, className, ...props }: ModalBackdropProps): ReactNode {
+  useEffect(() => lockPageScroll(), []);
+
   return createElement(
     'div',
     { className: cx(styles.modalBackdrop, className), ...props },
@@ -399,6 +433,7 @@ export type Segment = {
   readonly id: string;
   readonly label: ReactNode;
   readonly disabled?: boolean;
+  readonly title?: string;
 };
 
 export type SegmentedControlProps = {
@@ -487,6 +522,7 @@ export function SegmentedControl({
           },
           role: 'tab',
           tabIndex: isSelected ? 0 : -1,
+          title: segment.title,
           type: 'button',
         },
         segment.label,

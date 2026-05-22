@@ -78,6 +78,18 @@
   width: fit-content;
 }
 
+.scopeFilterTabs {
+  width: 100%;
+  max-width: 100%;
+}
+
+.scopeFilterTabs [role='tab'] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .searchField {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -116,6 +128,12 @@
   gap: 10px;
 }
 
+.itemControls {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
 .eventPanel {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
@@ -138,6 +156,15 @@
   gap: 10px 12px;
   border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
   padding: 10px 0;
+}
+
+.memoryRow {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.rowCheckbox {
+  align-self: start;
+  margin-top: 4px;
 }
 
 .row:first-child {

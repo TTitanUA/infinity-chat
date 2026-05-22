@@ -112,6 +112,36 @@ describe('Shared UI primitives', () => {
     expect(screen.getByRole('button', { name: 'Назад' })).toHaveAttribute('type', 'button');
   });
 
+  it('locks page scrolling while modal backdrops are mounted', () => {
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousDocumentOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'scroll';
+    document.documentElement.style.overflow = 'auto';
+
+    const first = render(<ModalBackdrop>First modal</ModalBackdrop>);
+    const second = render(<ModalBackdrop>Nested modal</ModalBackdrop>);
+
+    try {
+      expect(document.body.style.overflow).toBe('hidden');
+      expect(document.documentElement.style.overflow).toBe('hidden');
+
+      first.unmount();
+
+      expect(document.body.style.overflow).toBe('hidden');
+      expect(document.documentElement.style.overflow).toBe('hidden');
+
+      second.unmount();
+
+      expect(document.body.style.overflow).toBe('scroll');
+      expect(document.documentElement.style.overflow).toBe('auto');
+    } finally {
+      first.unmount();
+      second.unmount();
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousDocumentOverflow;
+    }
+  });
+
   it('renders Field with an accessible label and help text', () => {
     render(
       <Field label="Название" help="Понятное имя для списка">

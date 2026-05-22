@@ -265,11 +265,7 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
         <FileUploadOverlay onClose={closeOverlay} projectId={projectId} sessionId={sessionId} />
       ) : null}
       {activeOverlay === 'projectSettings' ? (
-        <ProjectSettingsOverlay
-          onClose={closeOverlay}
-          projectId={projectId}
-          sessionId={sessionId}
-        />
+        <ProjectSettingsOverlay onClose={closeOverlay} projectId={projectId} />
       ) : null}
     </section>
   );

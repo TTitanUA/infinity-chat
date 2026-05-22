@@ -1,7 +1,18 @@
 import type { FormEvent, JSX, ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Brain, Check, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import {
+  Brain,
+  Check,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import {
@@ -42,6 +53,7 @@ type MemoryScope = MemoryItem['scopeType'];
 type MemoryType = MemoryItem['type'];
 type ActiveTab = 'items' | 'candidates' | 'events';
 type WritableMemoryScope = Extract<MemoryScope, 'project' | 'session' | 'user'>;
+type MemoryScopeFilter = MemoryScope | 'all';
 
 type FormDraft = {
   readonly editingMemoryId: string | null;
@@ -68,6 +80,25 @@ const defaultDraft: FormDraft = {
 };
 
 const manualScopes: readonly WritableMemoryScope[] = ['project', 'session', 'user'];
+const memoryScopeFilters: readonly MemoryScopeFilter[] = [
+  'all',
+  'user',
+  'project',
+  'session',
+  'file',
+];
+
+function describeMemoryScopeFilter(scope: MemoryScopeFilter, allLabel: string): string {
+  if (scope === 'all') {
+    return allLabel;
+  }
+
+  if (scope === 'user') {
+    return 'Пол...';
+  }
+
+  return describeMemoryScope(scope);
+}
 
 export function MemoryReviewDrawer({
   onClose,
@@ -85,6 +116,7 @@ export function MemoryReviewDrawer({
   const [memoryPendingDelete, setMemoryPendingDelete] = useState<MemoryItem | null>(null);
   const [memoryQuery, setMemoryQuery] = useState('');
   const [candidateQuery, setCandidateQuery] = useState('');
+  const [memoryScopeFilter, setMemoryScopeFilter] = useState<MemoryScopeFilter>('all');
   const debouncedMemoryQuery = useDebouncedValue(memoryQuery, 220);
   const debouncedCandidateQuery = useDebouncedValue(candidateQuery, 220);
   const [pendingCandidateIds, setPendingCandidateIds] = useState<ReadonlySet<string>>(
@@ -97,6 +129,10 @@ export function MemoryReviewDrawer({
   const projectMemoryQuery = useQuery({
     queryKey: memoryQueryKeys.projectMemory(projectId, sessionId),
     queryFn: () => window.infinity.memory.listProjectMemory({ projectId, sessionId }),
+  });
+  const projectConfigurationQuery = useQuery({
+    queryKey: memoryQueryKeys.projectConfiguration(projectId),
+    queryFn: () => window.infinity.projects.getConfiguration({ projectId }),
   });
   const candidatesQuery = useQuery({
     queryKey: memoryQueryKeys.candidates(projectId, sessionId),
@@ -240,6 +276,13 @@ export function MemoryReviewDrawer({
       void invalidateMemoryQueries();
     },
   });
+  const updateProjectConfigurationMutation = useMutation({
+    mutationFn: (input: IpcRequest<'projects:updateConfiguration'>) =>
+      window.infinity.projects.updateConfiguration(input),
+    onSuccess: (configuration) => {
+      queryClient.setQueryData(memoryQueryKeys.projectConfiguration(projectId), configuration);
+    },
+  });
 
   const isEditedMemoryActionPending =
     draft.editingMemoryId !== null && pendingMemoryActionIds.has(draft.editingMemoryId);
@@ -251,7 +294,8 @@ export function MemoryReviewDrawer({
     deleteMutation.isError ||
     approveMutation.isError ||
     rejectMutation.isError ||
-    extractMutation.isError;
+    extractMutation.isError ||
+    updateProjectConfigurationMutation.isError;
   const isExtractingMemory = extractMutation.isPending || activeExtractionJob !== undefined;
   const memoryStatusText =
     activeExtractionJob?.userStatus ??
@@ -354,6 +398,34 @@ export function MemoryReviewDrawer({
     });
   }
 
+  function handleMemorySelectionToggle(memoryId: string, checked: boolean): void {
+    const configuration = projectConfigurationQuery.data;
+
+    if (!configuration || updateProjectConfigurationMutation.isPending) {
+      return;
+    }
+
+    const availableMemoryIds = (projectMemoryQuery.data ?? []).map((item) => item.id);
+    const selectedIds =
+      configuration.memory.selectedMemoryIds.length === 0
+        ? new Set(availableMemoryIds)
+        : new Set(configuration.memory.selectedMemoryIds);
+
+    if (checked) {
+      selectedIds.add(memoryId);
+    } else {
+      selectedIds.delete(memoryId);
+    }
+
+    updateProjectConfigurationMutation.mutate({
+      ...configuration,
+      memory: {
+        ...configuration.memory,
+        selectedMemoryIds: [...selectedIds],
+      },
+    });
+  }
+
   return (
     <aside aria-labelledby="memory-title" className={styles.drawer} role="complementary">
       <header className={styles.header}>
@@ -421,9 +493,16 @@ export function MemoryReviewDrawer({
           onEdit={startEditing}
           onOpenDetails={setSelectedMemory}
           onQueryChange={setMemoryQuery}
+          onScopeFilterChange={setMemoryScopeFilter}
+          onToggleSelection={handleMemorySelectionToggle}
           onTogglePin={(item) => rowPinMutation.mutate({ id: item.id, pinned: !item.pinned })}
           pendingMemoryActionIds={pendingMemoryActionIds}
           query={memoryQuery}
+          scopeFilter={memoryScopeFilter}
+          selectedMemoryIds={projectConfigurationQuery.data?.memory.selectedMemoryIds ?? []}
+          selectionDisabled={
+            projectConfigurationQuery.isLoading || updateProjectConfigurationMutation.isPending
+          }
         />
       ) : null}
       {activeTab === 'candidates' ? (
@@ -492,9 +571,14 @@ function MemoryItemList({
   onEdit,
   onOpenDetails,
   onQueryChange,
+  onScopeFilterChange,
+  onToggleSelection,
   onTogglePin,
   pendingMemoryActionIds,
   query,
+  scopeFilter,
+  selectedMemoryIds,
+  selectionDisabled,
 }: {
   readonly isLoading: boolean;
   readonly items: readonly MemoryItem[];
@@ -502,15 +586,40 @@ function MemoryItemList({
   readonly onEdit: (item: MemoryItem) => void;
   readonly onOpenDetails: (item: MemoryItem) => void;
   readonly onQueryChange: (query: string) => void;
+  readonly onScopeFilterChange: (scope: MemoryScopeFilter) => void;
+  readonly onToggleSelection: (memoryId: string, checked: boolean) => void;
   readonly onTogglePin: (item: MemoryItem) => void;
   readonly pendingMemoryActionIds: ReadonlySet<string>;
   readonly query: string;
+  readonly scopeFilter: MemoryScopeFilter;
+  readonly selectedMemoryIds: readonly string[];
+  readonly selectionDisabled: boolean;
 }): JSX.Element {
   const { t } = useTranslation();
+  const isExplicitSelection = selectedMemoryIds.length > 0;
+  const filteredItems =
+    scopeFilter === 'all' ? items : items.filter((item) => item.scopeType === scopeFilter);
 
   return (
     <div className={styles.tabPanel}>
-      <SearchField label="Поиск записей" onChange={onQueryChange} value={query} />
+      <div className={styles.itemControls}>
+        <SegmentedControl
+          ariaLabel={t('memory.scopeFilter')}
+          className={styles.scopeFilterTabs ?? ''}
+          onSelect={(scope) => onScopeFilterChange(scope as MemoryScopeFilter)}
+          selectedId={scopeFilter}
+          segments={memoryScopeFilters.map((scope) => {
+            const fullLabel = scope === 'all' ? t('memory.scopeAll') : describeMemoryScope(scope);
+
+            return {
+              id: scope,
+              label: describeMemoryScopeFilter(scope, fullLabel),
+              title: fullLabel,
+            };
+          })}
+        />
+        <SearchField label="Поиск записей" onChange={onQueryChange} value={query} />
+      </div>
       {isLoading ? <p className={styles.quietState}>{t('memory.loading')}</p> : null}
       {!isLoading && items.length === 0 ? (
         <div className={styles.emptyState}>
@@ -518,13 +627,25 @@ function MemoryItemList({
           <p>{t('memory.empty')}</p>
         </div>
       ) : null}
-      {!isLoading && items.length > 0 ? (
+      {!isLoading && items.length > 0 && filteredItems.length === 0 ? (
+        <p className={styles.quietState}>{t('memory.scopeEmpty')}</p>
+      ) : null}
+      {!isLoading && filteredItems.length > 0 ? (
         <ol className={styles.list}>
-          {items.map((item) => {
+          {filteredItems.map((item) => {
             const isMemoryActionPending = pendingMemoryActionIds.has(item.id);
+            const isMemorySelected = !isExplicitSelection || selectedMemoryIds.includes(item.id);
 
             return (
-              <li className={styles.row} key={item.id}>
+              <li className={`${styles.row} ${styles.memoryRow}`} key={item.id}>
+                <input
+                  aria-label={t('memory.itemSelectionLabel', { content: item.content })}
+                  checked={isMemorySelected}
+                  className={styles.rowCheckbox}
+                  disabled={selectionDisabled}
+                  onChange={(event) => onToggleSelection(item.id, event.currentTarget.checked)}
+                  type="checkbox"
+                />
                 <button
                   aria-label={`Открыть запись: ${item.content}`}
                   className={styles.rowButton}
@@ -625,9 +746,7 @@ function CandidateList({
                   onClick={() => onOpenDetails(candidate)}
                   type="button"
                 >
-                  <span className={`${styles.content} ${styles.oneLine}`}>
-                    {candidate.content}
-                  </span>
+                  <span className={`${styles.content} ${styles.oneLine}`}>{candidate.content}</span>
                   <span className={styles.meta}>
                     <span>{describeMemoryScope(candidate.scopeType)}</span>
                     <span>{describeMemoryType(candidate.type)}</span>
@@ -857,9 +976,7 @@ function MemoryDraftDialog({
                 label: describeMemoryScope(scope),
               }))}
             />
-            <p className={styles.scopeDescription}>
-              {describeMemoryScopeDetails(draft.scopeType)}
-            </p>
+            <p className={styles.scopeDescription}>{describeMemoryScopeDetails(draft.scopeType)}</p>
           </>
         ) : null}
         <div className={styles.fieldPair}>
