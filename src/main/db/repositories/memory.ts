@@ -196,6 +196,14 @@ function validateMemoryScope(input: MemoryScopeInput): void {
   }
 }
 
+function validateMemoryWriteScope(input: MemoryScopeInput): void {
+  validateMemoryScope(input);
+
+  if (input.scopeType === 'file' && !input.projectId) {
+    throw new Error('File memory scope requires projectId.');
+  }
+}
+
 function asJsonObject(value: unknown): Record<string, unknown> {
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     return { ...value };
@@ -252,7 +260,7 @@ async function insertMemoryItem(
   executor: MemoryDbExecutor,
   input: CreateMemoryItemInput,
 ): Promise<MemoryItemRow> {
-  validateMemoryScope(input);
+  validateMemoryWriteScope(input);
 
   const timestamp = nowIso();
 
@@ -285,7 +293,7 @@ async function insertMemoryCandidate(
   input: CreateMemoryCandidateInput,
   metadata: unknown = input.metadata ?? {},
 ): Promise<MemoryCandidateRow> {
-  validateMemoryScope(input);
+  validateMemoryWriteScope(input);
 
   const timestamp = nowIso();
 

@@ -841,6 +841,7 @@ describe('database repositories', () => {
       });
       const fileMemoryItemA = await repos.memory.createMemoryItem({
         scopeType: 'file',
+        projectId: projectA.id,
         sourceFileId: fileA.id,
         type: 'fact',
         content: 'Project A file memory item.',
@@ -1005,6 +1006,7 @@ describe('database repositories', () => {
       });
       const memoryItem = await repos.memory.createMemoryItem({
         scopeType: 'file',
+        projectId: projectB.id,
         sourceFileId: fileB.id,
         type: 'fact',
         content: 'Single file scoped ref is allowed.',
@@ -1216,12 +1218,14 @@ describe('database repositories', () => {
       });
       const fileMemory = await repos.memory.createMemoryItem({
         scopeType: 'file',
+        projectId: project.id,
         sourceFileId: fileA.id,
         type: 'fact',
         content: 'File A memory',
       });
       await repos.memory.createMemoryItem({
         scopeType: 'file',
+        projectId: project.id,
         sourceFileId: fileB.id,
         type: 'fact',
         content: 'File B memory',

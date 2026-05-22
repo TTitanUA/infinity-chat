@@ -454,6 +454,22 @@ describe('memory repository lifecycle', () => {
       await expect(
         repos.memory.createMemoryCandidate({
           scopeType: 'user',
+          projectId: project.id,
+          type: 'note',
+          content: 'Project-associated user candidate must fail.',
+        }),
+      ).rejects.toThrow(/global/i);
+      await expect(
+        repos.memory.createMemoryCandidate({
+          scopeType: 'user',
+          sessionId: session.id,
+          type: 'note',
+          content: 'Session-associated user candidate must fail.',
+        }),
+      ).rejects.toThrow(/global/i);
+      await expect(
+        repos.memory.createMemoryCandidate({
+          scopeType: 'user',
           sourceFileId: file.id,
           type: 'note',
           content: 'File-associated user candidate must fail.',
@@ -465,7 +481,7 @@ describe('memory repository lifecycle', () => {
   });
 
   it('includes file memory only for the project that owns the source file', async () => {
-    const { cleanup, repos } = await createMigratedRepositories();
+    const { cleanup, db, repos } = await createMigratedRepositories();
 
     try {
       const projectA = await repos.projects.createProject({
@@ -509,10 +525,75 @@ describe('memory repository lifecycle', () => {
         content: 'File B approved memory.',
       });
 
+      const timestamp = '2099-05-20T12:00:00.000Z';
+      await db
+        .insertInto('memory_items')
+        .values({
+          id: 'legacy-file-memory-project-a',
+          scope_type: 'file',
+          project_id: null,
+          session_id: null,
+          type: 'fact',
+          status: 'active',
+          priority: 0,
+          content: 'Legacy file A approved memory.',
+          source_type: 'manual',
+          source_message_id: null,
+          source_file_id: fileA.id,
+          pinned: false,
+          confidence: null,
+          metadata_json: {},
+          created_at: timestamp,
+          updated_at: timestamp,
+        })
+        .execute();
+
       const projectAMemory = await repos.memory.listProjectMemory({ projectId: projectA.id });
+      const projectBMemory = await repos.memory.listProjectMemory({ projectId: projectB.id });
 
       expect(projectAMemory.map((row) => row.id)).toContain(memoryA.id);
+      expect(projectAMemory.map((row) => row.id)).toContain('legacy-file-memory-project-a');
       expect(projectAMemory.map((row) => row.content)).not.toContain('File B approved memory.');
+      expect(projectBMemory.map((row) => row.id)).not.toContain('legacy-file-memory-project-a');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects new file memory and candidates without projectId', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'File Memory Requires Project',
+        type: 'chat',
+        tags: [],
+      });
+      const file = await repos.files.registerFile({
+        projectId: project.id,
+        originalName: 'requires-project.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\requires-project.md',
+        sha256: 'requires-project-memory',
+        sizeBytes: 1,
+      });
+
+      await expect(
+        repos.memory.createMemoryItem({
+          scopeType: 'file',
+          sourceFileId: file.id,
+          type: 'fact',
+          content: 'File memory without project must fail.',
+        }),
+      ).rejects.toThrow(/projectId/);
+      await expect(
+        repos.memory.createMemoryCandidate({
+          scopeType: 'file',
+          sourceFileId: file.id,
+          type: 'fact',
+          content: 'File candidate without project must fail.',
+        }),
+      ).rejects.toThrow(/projectId/);
     } finally {
       await cleanup();
     }
