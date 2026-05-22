@@ -232,7 +232,7 @@ Expected: PASS.
 - Modify: `tests/main/memory/memory-semantic-indexer.test.ts`
 - Modify: `00plans/v1-1-stage-5-real-local-embedding-runtime-plan.md`
 
-- [ ] **Step 1: Add failing memory point metadata test**
+- [x] **Step 1: Add failing memory point metadata test**
 
 Extend `tests/main/memory/memory-semantic-indexer.test.ts` first test to expect:
 
@@ -266,7 +266,7 @@ payload: expect.objectContaining({
 }),
 ```
 
-- [ ] **Step 2: Add failing file point metadata test**
+- [x] **Step 2: Add failing file point metadata test**
 
 In `tests/main/files/file-ingestion-pipeline.test.ts`, update the first Qdrant point expectation:
 
@@ -282,7 +282,7 @@ payload: expect.objectContaining({
 }),
 ```
 
-- [ ] **Step 3: Run red metadata tests**
+- [x] **Step 3: Run red metadata tests**
 
 Run:
 
@@ -292,7 +292,7 @@ npm test -- tests/main/memory/memory-semantic-indexer.test.ts tests/main/files/f
 
 Expected: FAIL because Qdrant point payloads do not include runtime metadata.
 
-- [ ] **Step 4: Use shared runtime type and dimension assertion**
+- [x] **Step 4: Use shared runtime type and dimension assertion**
 
 In `src/main/files/file-ingestion-pipeline.ts`, remove the local `EmbeddingRuntime` type and import it:
 
@@ -310,7 +310,7 @@ assertEmbeddingBatchDimensions([vector], 1, dependencies.embeddingRuntime.dimens
 const mapped = toMemoryItemPoint(item, vector, dependencies.embeddingRuntime.metadata);
 ```
 
-- [ ] **Step 5: Add runtime metadata to Qdrant payloads**
+- [x] **Step 5: Add runtime metadata to Qdrant payloads**
 
 In `src/main/files/file-ingestion-pipeline.ts`, merge `embeddingRuntimePayload(embeddingRuntime)` into file point payloads.
 
@@ -326,7 +326,7 @@ export function toMemoryItemPoint(
 
 and include `embeddingRuntimePayloadFromMetadata(runtimeMetadata)` only when metadata is provided.
 
-- [ ] **Step 6: Run green metadata tests**
+- [x] **Step 6: Run green metadata tests**
 
 Run:
 
@@ -765,3 +765,7 @@ git commit -m "feat: add local memory embedding runtime"
 - Task 1 red test: `npm test -- tests/main/rag/local-embedding-runtime.test.ts` failed because `@main/rag/embedding-runtime` did not exist yet after adding the metadata and mocked Transformers runtime tests.
 - Task 1 green test: `npm test -- tests/main/rag/local-embedding-runtime.test.ts` passed with 3 tests after adding the shared runtime boundary.
 - Task 1 typecheck: `npm run typecheck` passed.
+- Task 2 red tests: `npm test -- tests/main/memory/memory-semantic-indexer.test.ts tests/main/files/file-ingestion-pipeline.test.ts` failed in the first memory and file ingestion tests because Qdrant point payloads did not include embedding runtime metadata.
+- Task 2 green tests: `npm test -- tests/main/memory/memory-semantic-indexer.test.ts tests/main/files/file-ingestion-pipeline.test.ts` passed with 11 tests after adding shared runtime metadata payloads.
+- Task 2 typecheck: `npm run typecheck` passed.
+- Task 2 diff check: `git diff --check` passed.

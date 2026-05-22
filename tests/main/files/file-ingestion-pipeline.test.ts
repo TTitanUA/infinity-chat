@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { runFileIngestionPipeline } from '@main/files/file-ingestion-pipeline';
 import type { FileRow } from '@main/db/schema';
 import type { FileVaultClient } from '@main/files/file-vault-client';
+import type { EmbeddingRuntime } from '@main/rag/embedding-runtime';
 import type { SemanticIndex, SemanticPoint } from '@main/rag/semantic-index';
 
 const uuidLikePattern =
@@ -26,6 +27,27 @@ function createFileRow(overrides: Partial<FileRow> = {}): FileRow {
     created_at: '2026-05-19T00:00:00.000Z',
     updated_at: '2026-05-19T00:00:00.000Z',
     ...overrides,
+  };
+}
+
+function createHashEmbeddingRuntimeFixture(
+  dimensions: number,
+  vector: readonly number[],
+): EmbeddingRuntime {
+  return {
+    name: 'local-hash-v1',
+    version: '1',
+    dimensions,
+    metadata: {
+      kind: 'hash-fallback',
+      model: 'local-hash',
+      name: 'local-hash-v1',
+      version: '1',
+      dimensions,
+      localOnly: true,
+    },
+    isFallback: true,
+    embed: async (texts: readonly string[]) => texts.map(() => [...vector]),
   };
 }
 
@@ -89,13 +111,10 @@ describe('file ingestion pipeline', () => {
       sessionId: 'session-1',
       originalName: 'notes.md',
       text: '# Notes\n\nPostgres and Qdrant are the new memory substrate.',
-      embeddingRuntime: {
-        name: 'local-hash-v1',
-        version: '1',
-        dimensions: 64,
-        embed: async (texts) =>
-          texts.map(() => Array.from({ length: 64 }, (_, index) => index / 64)),
-      },
+      embeddingRuntime: createHashEmbeddingRuntimeFixture(
+        64,
+        Array.from({ length: 64 }, (_, index) => index / 64),
+      ),
       repositories: fixture.repositories,
       semanticIndex: fixture.semanticIndex,
       collectionName: 'knowledge_chunks',
@@ -130,14 +149,17 @@ describe('file ingestion pipeline', () => {
           expect.objectContaining({
             id: result.vectorIds[0],
             vector: expect.arrayContaining([0, 1 / 64, 2 / 64]),
-            payload: {
+            payload: expect.objectContaining({
               fileId: 'fixture-file',
               projectId: 'project-1',
               sessionId: 'session-1',
               chunkIndex: 0,
               sourceType: 'file',
               originalName: 'notes.md',
-            },
+              embeddingRuntimeName: 'local-hash-v1',
+              embeddingRuntimeKind: 'hash-fallback',
+              embeddingRuntimeDimensions: 64,
+            }),
           }),
         ],
       },
@@ -154,12 +176,7 @@ describe('file ingestion pipeline', () => {
 
     await runFileIngestionPipeline({
       fileId: 'fixture-file',
-      embeddingRuntime: {
-        name: 'local-hash-v1',
-        version: '1',
-        dimensions: 2,
-        embed: async (texts) => texts.map(() => [0.25, 0.75]),
-      },
+      embeddingRuntime: createHashEmbeddingRuntimeFixture(2, [0.25, 0.75]),
       repositories: fixture.repositories,
       semanticIndex: fixture.semanticIndex,
       fileVault,
@@ -185,12 +202,7 @@ describe('file ingestion pipeline', () => {
     await runFileIngestionPipeline({
       fileId: 'fixture-file',
       text: 'Progress updates are visible.',
-      embeddingRuntime: {
-        name: 'local-hash-v1',
-        version: '1',
-        dimensions: 2,
-        embed: async (texts) => texts.map(() => [0.2, 0.8]),
-      },
+      embeddingRuntime: createHashEmbeddingRuntimeFixture(2, [0.2, 0.8]),
       repositories: fixture.repositories,
       semanticIndex: fixture.semanticIndex,
       collectionName: 'knowledge_chunks',
@@ -228,12 +240,7 @@ describe('file ingestion pipeline', () => {
         sessionId: 'session-1',
         originalName: 'notes.md',
         text: 'Rollback after vector upsert.',
-        embeddingRuntime: {
-          name: 'local-hash-v1',
-          version: '1',
-          dimensions: 3,
-          embed: async (texts) => texts.map(() => [0.1, 0.2, 0.3]),
-        },
+        embeddingRuntime: createHashEmbeddingRuntimeFixture(3, [0.1, 0.2, 0.3]),
         repositories: fixture.repositories,
         semanticIndex: fixture.semanticIndex,
         collectionName: 'knowledge_chunks',
@@ -266,12 +273,7 @@ describe('file ingestion pipeline', () => {
         sessionId: 'session-1',
         originalName: 'notes.md',
         text: 'No rollback before upsert succeeds.',
-        embeddingRuntime: {
-          name: 'local-hash-v1',
-          version: '1',
-          dimensions: 3,
-          embed: async (texts) => texts.map(() => [0.1, 0.2, 0.3]),
-        },
+        embeddingRuntime: createHashEmbeddingRuntimeFixture(3, [0.1, 0.2, 0.3]),
         repositories: fixture.repositories,
         semanticIndex: fixture.semanticIndex,
         collectionName: 'knowledge_chunks',
@@ -301,12 +303,7 @@ describe('file ingestion pipeline', () => {
         sessionId: 'session-1',
         originalName: 'notes.md',
         text: 'Cleanup failure still marks file error.',
-        embeddingRuntime: {
-          name: 'local-hash-v1',
-          version: '1',
-          dimensions: 3,
-          embed: async (texts) => texts.map(() => [0.1, 0.2, 0.3]),
-        },
+        embeddingRuntime: createHashEmbeddingRuntimeFixture(3, [0.1, 0.2, 0.3]),
         repositories: fixture.repositories,
         semanticIndex: fixture.semanticIndex,
         collectionName: 'knowledge_chunks',

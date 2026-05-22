@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { MemoryItemRow } from '@main/db/schema';
 import { createMemorySemanticIndexer } from '@main/memory/memory-semantic-indexer';
+import type { EmbeddingRuntime } from '@main/rag/embedding-runtime';
 import { qdrantCollections } from '@main/rag/qdrant-collections';
 
 const timestamp = '2026-05-20T10:00:00.000Z';
@@ -30,13 +31,31 @@ function memoryRow(overrides: Partial<MemoryItemRow> = {}): MemoryItemRow {
   };
 }
 
+function embeddingRuntimeFixture(
+  dimensions: number,
+  vector: readonly number[],
+): EmbeddingRuntime {
+  return {
+    dimensions,
+    metadata: {
+      kind: 'transformers-local',
+      model: 'local/test-embedder',
+      name: 'local-transformers-v1',
+      version: '1',
+      dimensions,
+      localOnly: true,
+    },
+    name: 'local-transformers-v1',
+    version: '1',
+    isFallback: false,
+    embed: vi.fn(async () => [[...vector]]),
+  };
+}
+
 describe('createMemorySemanticIndexer', () => {
   it('embeds active memory content and upserts a memories point without raw content payload', async () => {
     const item = memoryRow();
-    const embeddingRuntime = {
-      dimensions: 3,
-      embed: vi.fn(async () => [[0.1, 0.2, 0.3]]),
-    };
+    const embeddingRuntime = embeddingRuntimeFixture(3, [0.1, 0.2, 0.3]);
     const semanticIndex = {
       upsert: vi.fn(async () => undefined),
       search: vi.fn(),
@@ -56,6 +75,11 @@ describe('createMemorySemanticIndexer', () => {
           memoryItemId: item.id,
           projectId: 'project-1',
           status: 'active',
+          embeddingRuntimeName: 'local-transformers-v1',
+          embeddingRuntimeVersion: '1',
+          embeddingRuntimeKind: 'transformers-local',
+          embeddingRuntimeModel: 'local/test-embedder',
+          embeddingRuntimeDimensions: 3,
         }),
       }),
     ]);
@@ -74,8 +98,7 @@ describe('createMemorySemanticIndexer', () => {
     };
     const indexer = createMemorySemanticIndexer({
       embeddingRuntime: {
-        dimensions: 2,
-        embed: vi.fn(async () => [[0.1, 0.2]]),
+        ...embeddingRuntimeFixture(2, [0.1, 0.2]),
       },
       semanticIndex,
     });
@@ -94,8 +117,7 @@ describe('createMemorySemanticIndexer', () => {
     };
     const indexer = createMemorySemanticIndexer({
       embeddingRuntime: {
-        dimensions: 2,
-        embed: vi.fn(async () => [[0.1, 0.2]]),
+        ...embeddingRuntimeFixture(2, [0.1, 0.2]),
       },
       semanticIndex,
     });
@@ -110,8 +132,7 @@ describe('createMemorySemanticIndexer', () => {
   it('throws for non-UUID item ids through the existing memory point mapper', async () => {
     const indexer = createMemorySemanticIndexer({
       embeddingRuntime: {
-        dimensions: 2,
-        embed: vi.fn(async () => [[0.1, 0.2]]),
+        ...embeddingRuntimeFixture(2, [0.1, 0.2]),
       },
       semanticIndex: {
         upsert: vi.fn(async () => undefined),

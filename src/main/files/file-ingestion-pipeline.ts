@@ -5,14 +5,14 @@ import type { FileVaultClient } from '@main/files/file-vault-client';
 import { parseTextContent, parseTextFile } from '@main/files/file-parser';
 import { chunkText } from '@main/files/text-chunker';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
+import type { EmbeddingRuntime } from '@main/rag/embedding-runtime';
+import {
+  assertEmbeddingBatchDimensions,
+  embeddingRuntimePayload,
+} from '@main/rag/embedding-runtime';
 import type { SemanticIndex, SemanticPoint } from '@main/rag/semantic-index';
 
-export type EmbeddingRuntime = {
-  readonly name: string;
-  readonly version: string;
-  readonly dimensions: number;
-  readonly embed: (texts: readonly string[]) => Promise<readonly (readonly number[])[]>;
-};
+export type { EmbeddingRuntime } from '@main/rag/embedding-runtime';
 
 export type FileIngestionRepositories = {
   readonly files: {
@@ -110,27 +110,12 @@ async function readText(
   return parseTextFile(bytes);
 }
 
-function assertEmbeddings(
-  chunksLength: number,
-  embeddings: readonly (readonly number[])[],
-  dimensions: number,
-): void {
-  if (embeddings.length !== chunksLength) {
-    throw new Error('Embedding count does not match chunk count.');
-  }
-
-  for (const embedding of embeddings) {
-    if (embedding.length !== dimensions) {
-      throw new Error('Embedding dimensions do not match runtime dimensions.');
-    }
-  }
-}
-
 function createPoint(
   context: FileContext,
   chunk: ReturnType<typeof chunkText>[number],
   vector: readonly number[],
   vectorId: string,
+  embeddingRuntime: EmbeddingRuntime,
 ): SemanticPoint {
   return {
     id: vectorId,
@@ -142,6 +127,7 @@ function createPoint(
       chunkIndex: chunk.chunkIndex,
       sourceType: 'file',
       originalName: context.originalName,
+      ...embeddingRuntimePayload(embeddingRuntime),
     },
   };
 }
@@ -289,7 +275,7 @@ export async function runFileIngestionPipeline(
       chunkCount: chunks.length,
     });
     const embeddings = await input.embeddingRuntime.embed(chunks.map((chunk) => chunk.content));
-    assertEmbeddings(chunks.length, embeddings, input.embeddingRuntime.dimensions);
+    assertEmbeddingBatchDimensions(embeddings, chunks.length, input.embeddingRuntime.dimensions);
 
     const chunkPlans = chunks.map((chunk, index) => {
       const vector = embeddings[index];
@@ -306,7 +292,7 @@ export async function runFileIngestionPipeline(
     });
     const vectorIds = chunkPlans.map((plan) => plan.vectorId);
     const points = chunkPlans.map((plan) =>
-      createPoint(context, plan.chunk, plan.vector, plan.vectorId),
+      createPoint(context, plan.chunk, plan.vector, plan.vectorId, input.embeddingRuntime),
     );
     await updateJobProgress(input, 0.9, 'Записываем индекс', 'indexing', {
       vectorCount: vectorIds.length,

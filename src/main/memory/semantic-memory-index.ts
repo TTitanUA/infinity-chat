@@ -1,4 +1,6 @@
 import type { MemoryItemRow, StoryEntityRow, StoryEventRow, SummaryRow } from '@main/db/schema';
+import type { EmbeddingRuntimeMetadata } from '@main/rag/embedding-runtime';
+import { embeddingRuntimePayloadFromMetadata } from '@main/rag/embedding-runtime';
 import { qdrantCollections } from '@main/rag/qdrant-collections';
 import type { SemanticPoint } from '@main/rag/semantic-index';
 
@@ -94,6 +96,7 @@ export function toStoryEventPoint(
 export function toMemoryItemPoint(
   row: MemoryItemRow,
   vector: readonly number[],
+  runtimeMetadata?: EmbeddingRuntimeMetadata,
 ): SemanticIndexedPoint {
   const pointId = assertQdrantPointId(row.id);
 
@@ -112,6 +115,9 @@ export function toMemoryItemPoint(
           sourceMemoryType: row.source_type,
           pinned: row.pinned,
           priority: row.priority,
+          ...(runtimeMetadata === undefined
+            ? {}
+            : embeddingRuntimePayloadFromMetadata(runtimeMetadata)),
         },
         {
           projectId: row.project_id,
