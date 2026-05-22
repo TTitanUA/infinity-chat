@@ -616,6 +616,9 @@ describe('MemoryReviewDrawer', () => {
   it('keeps context debug UI bounded and wraps long debug values', () => {
     const debugPanelRule =
       memoryReviewCss.match(/\.debugPanel\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const debugPanelScrollbarThumbRule =
+      memoryReviewCss.match(/\.debugPanel::-webkit-scrollbar-thumb\s*{(?<body>[^}]*)}/s)?.groups
+        ?.body ?? '';
     const debugListRule =
       memoryReviewCss.match(/\.debugList\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
     const debugCodeRule =
@@ -625,6 +628,17 @@ describe('MemoryReviewDrawer', () => {
 
     expect(debugPanelRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
     expect(debugPanelRule).toMatch(/(?:^|\n)\s*overflow-y:\s*auto;/);
+    expect(debugPanelRule).toMatch(/(?:^|\n)\s*scrollbar-width:\s*thin;/);
+    expect(debugPanelRule).toMatch(/(?:^|\n)\s*scrollbar-color:[^;]*transparent;/);
+    expect(memoryReviewCss).toMatch(/\.debugPanel::-webkit-scrollbar\s*{[^}]*width:\s*12px;/s);
+    expect(memoryReviewCss).toMatch(
+      /\.debugPanel::-webkit-scrollbar-track\s*{[^}]*background:\s*transparent;/s,
+    );
+    expect(debugPanelScrollbarThumbRule).toMatch(/(?:^|\n)\s*background-color:\s*color-mix\(/);
+    expect(debugPanelScrollbarThumbRule).toMatch(/transparent\);/);
+    expect(debugPanelScrollbarThumbRule).toMatch(
+      /(?:^|\n)\s*background-clip:\s*content-box;/,
+    );
     expect(debugListRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
     expect(debugCodeRule).toMatch(/(?:^|\n)\s*overflow-wrap:\s*anywhere;/);
     expect(debugPreviewRule).toMatch(/(?:^|\n)\s*overflow-wrap:\s*anywhere;/);

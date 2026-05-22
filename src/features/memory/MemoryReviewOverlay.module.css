@@ -149,6 +149,28 @@
   gap: 12px;
   border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
   padding: 0 2px 0 0;
+  scrollbar-gutter: stable;
+  scrollbar-color: color-mix(in srgb, var(--color-text-muted) 36%, transparent) transparent;
+  scrollbar-width: thin;
+}
+
+.debugPanel::-webkit-scrollbar {
+  width: 12px;
+}
+
+.debugPanel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.debugPanel::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  background-color: color-mix(in srgb, var(--color-text-muted) 34%, transparent);
+}
+
+.debugPanel::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--color-text-muted) 54%, transparent);
 }
 
 .debugSection {
