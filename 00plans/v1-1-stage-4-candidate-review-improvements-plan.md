@@ -1000,6 +1000,7 @@ git commit -m "feat: improve memory candidate review"
 - Final Stage 4 review red check: `npm test -- tests/main/services/memory-service.test.ts` failed as expected with 2 failing tests, `redacts unsafe metadata from approved candidate memory item DTOs` and `redacts unsafe metadata from existing project memory item DTOs`, because canonical `mapMemoryItem()` exposed raw `metadata_json`.
 - Final Stage 4 review fix: `mapMemoryItem()` now uses the same public memory metadata allow-list as `mapMemoryCandidate()` (`extractor`, `marker`, `sourceRole`, `rejectionReason`; scalar values only). Repository storage remains unchanged so existing rows are protected at the service DTO boundary without data migration or new IPC.
 - Final Stage 4 review green checks: `npm test -- tests/main/services/memory-service.test.ts` passed with 18 tests passing; `npm run typecheck` exited with code 0.
+- Final post-fix Stage 4 verification: reran `npm test -- tests/app/memory-review-overlay.test.tsx tests/app/memory-review-model.test.ts tests/main/services/memory-service.test.ts` (3 files, 73 tests), `npm test -- tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts` (3 files, 62 tests), `npm run typecheck`, `npm run lint`, `npm run test` (98 files, 715 tests), `npm run build`, and `git diff --check`; all exited with code 0.
 
 ## Self-Review Notes
 
