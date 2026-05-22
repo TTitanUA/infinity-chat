@@ -4,7 +4,7 @@
 
 Этот документ фиксирует готовый функциональный baseline v1 после cleanup планов. Исторические detailed implementation plans удалены из `00plans`; актуальный будущий roadmap начинается с `00plans/v1-1-rough-implementation-plan.md`.
 
-Последняя локальная проверка: 2026-05-21.
+Последняя локальная проверка: 2026-05-22.
 
 ## Готово в v1
 
@@ -22,7 +22,7 @@
 - TanStack Router routes for setup, health, projects, project/session chat and settings.
 - No permanent sidebar as a v1 design rule.
 - `Infinity Dark` theme baseline plus theme tokens through CSS custom properties.
-- Shared UI primitives for buttons, icon buttons, inputs, textarea/composer base, modal surfaces, tabs/segments, badges, status dots and chips.
+- Shared UI primitives for buttons, icon buttons, inputs, textarea/composer base, modal backdrop/dialog/header/body/footer, form fields/actions, list rows, empty states, toolbars, tabs/segments, badges, status dots and chips.
 - Russian i18n baseline through `i18next/react-i18next`.
 
 ### Local Backend Stack
@@ -114,12 +114,18 @@
 
 ### Settings, Command Palette And Overlays
 
-- Settings modal/surface with sections for general settings, providers, models, memory, interface and expert controls.
-- Basic/Advanced/Expert visibility mode in app-level Zustand store.
+- Settings route surface with sections for general settings, providers, models and memory.
+- Basic/Advanced/Expert visibility mode is selected only on the General settings tab and stored in app-level Zustand state.
+- Provider management supports add/edit/probe/sync/enable/default-provider controls.
+- Model management supports per-provider selected chat, embedding and reranker models with default model selection and manual model add flow.
+- Memory settings currently use a quiet placeholder until memory-specific settings exist.
+- Settings provider/model rows, toolbars and empty states use shared list primitives.
+- Settings provider form and model-add step 2 fields use shared form primitives.
 - Command palette through `Ctrl+K` for project/settings/memory/files/search flows.
 - Health/status overlay.
 - Background jobs overlay.
 - Journal overlay for local observability/debugging.
+- Command palette, file upload, health, background jobs, journal, chat search, model add wizard and memory nested dialogs use the shared modal contract.
 
 ### Testing, Packaging And Backup
 

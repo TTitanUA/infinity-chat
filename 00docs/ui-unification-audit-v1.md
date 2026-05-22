@@ -7,6 +7,18 @@
 - `TextInput`
 - `ComposerBase`
 - `ModalSurface`
+- `ModalBackdrop`
+- `ModalDialog`
+- `ModalHeader`
+- `ModalBody`
+- `ModalFooter`
+- `Field`
+- `FieldHelp`
+- `FieldError`
+- `FormActions`
+- `Toolbar`
+- `EmptyState`
+- `ListRow`
 - `SegmentedControl`
 - `Badge`
 - `StatusDot`
@@ -201,3 +213,29 @@ src/features\settings\SettingsSurface.tsx:21:    <section aria-labelledby="setti
 2. Modal migration for Command Palette, Files, Health, Journal, Jobs, Chat Search, Model Add Wizard, and Memory nested modals.
 3. Shared form fields/actions for Settings provider/model forms, Model Add Wizard, New Project forms, Memory create/edit forms, and then Setup provider forms if the primitive fits without route-specific concessions.
 4. Shared list rows/empty states/toolbars for Settings providers/models, Background Jobs, Journal, Files, Memory, Projects, Chat, and Health rows where the layouts match the shared primitive.
+
+## Implementation Outcome
+
+Completed on 2026-05-22:
+
+- Added the shared modal contract: `ModalBackdrop`, `ModalDialog`, `ModalHeader`, `ModalBody`, and `ModalFooter`.
+- Migrated Command Palette, Files, Health, Journal, Background Jobs, Chat Search, Model Add Wizard, and Memory nested dialogs to the shared modal contract.
+- Added shared form primitives: `Field`, `FieldHelp`, `FieldError`, and `FormActions`.
+- Migrated Settings provider form and Model Add Wizard step 2 fields to shared form primitives.
+- Added shared list primitives: `Toolbar`, `EmptyState`, and `ListRow`.
+- Migrated Settings Providers and Models toolbar/empty/row structures to shared list primitives.
+
+## Remaining Intentional Variants
+
+The final duplicate-pattern scan still reports a few allowed matches:
+
+- `ModalBackdrop className={...}` usages in overlay components are allowed feature variants. Shared `ModalBackdrop` owns the fixed positioning; feature classes only tune local sizing or bounded overlay behavior.
+- `className={styles.surface}` in migrated overlays is now passed to `ModalDialog`, not to a feature-owned modal shell.
+- `src/features/files/FileUploadOverlay.module.css` and `src/features/chat/ChatScreen.module.css` keep absolute, bounded backdrops because those overlays are constrained to their parent surface rather than full-window modal layers.
+- `src/features/settings/SettingsSurface.tsx` and `SettingsScreen.module.css` are route-page layout, not a modal contract.
+- `src/features/setup/SetupScreen.module.css` uses `position: fixed` for the toast host, not for modal layout.
+
+## Follow-Up Candidates
+
+- Memory, Files, Jobs, Journal, Projects, Chat, Setup, and Health still have feature-specific rows or empty states that can move to `ListRow`/`EmptyState` when their layouts fit without losing semantics.
+- New Project, Setup, and Memory form controls have richer icon/checkbox/notice layouts and should only move to shared form primitives when a matching primitive exists.

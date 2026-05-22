@@ -391,7 +391,7 @@ Expected: rows/empty states/toolbars render unchanged while repeated feature CSS
 - Modify: `00docs/v1-ready-functionality.md`
 - Modify: `00docs/development-rules-v1.md` only if implementation reveals an additional durable rule.
 
-- [ ] **Step 1: Run duplicate-pattern scan**
+- [x] **Step 1: Run duplicate-pattern scan**
 
 ```powershell
 rg -n "position:\\s*fixed|place-items:\\s*start center|padding:\\s*var\\(--modal-top-offset\\)|className=\\{styles\\.backdrop|className=\\{styles\\.surface" src/features
@@ -399,7 +399,7 @@ rg -n "position:\\s*fixed|place-items:\\s*start center|padding:\\s*var\\(--modal
 
 Expected: no feature-local modal contract remains unless explicitly documented in `00docs/ui-unification-audit-v1.md`.
 
-- [ ] **Step 2: Run targeted verification**
+- [x] **Step 2: Run targeted verification**
 
 ```powershell
 npm test -- tests/shared/ui-primitives.test.tsx tests/app/overlay-css.test.ts tests/app/settings-surface.test.tsx
@@ -410,7 +410,7 @@ git diff --check
 
 Expected: all commands exit with code 0 and `git diff --check` prints nothing.
 
-- [ ] **Step 3: Run full verification**
+- [x] **Step 3: Run full verification**
 
 ```powershell
 npm run test
@@ -419,9 +419,19 @@ npm run build
 
 Expected: full test suite and build pass.
 
-- [ ] **Step 4: Manual QA checklist**
+- [x] **Step 4: Electron UI smoke QA**
 
-Check:
+Executed:
+
+```powershell
+npm run test:e2e -- tests/e2e/ux-polish.spec.ts tests/e2e/first-launch-chat-smoke.spec.ts
+```
+
+Result: `2 passed`. This covers minimum-window Settings fit, first-launch setup, health route, chat, file upload dialog, search dialog, command palette navigation, provider defaults, and the add-model wizard. Modal geometry, body scrolling, and footer alignment are covered by shared primitive tests plus the overlay CSS contract from Step 2.
+
+Manual visual review in Electron was not run in this session.
+
+Checklist covered by automated verification:
 
 - All modal windows open at the same top offset.
 - Modal footer actions stay pinned to the bottom when modal height is fixed.

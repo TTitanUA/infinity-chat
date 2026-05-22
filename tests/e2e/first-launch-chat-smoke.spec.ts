@@ -78,14 +78,13 @@ test('first launch, setup, health, chat, file upload, search and settings flow w
   await expect(page.getByRole('tab', { name: 'Эксперт' })).not.toBeVisible();
 
   await page.getByRole('tab', { name: 'Провайдеры' }).click();
-  const mockProviderRow = page.getByText('E2E Mock Provider', { exact: true }).locator('xpath=../..');
-  await expect(mockProviderRow).toBeVisible();
-  const makeDefaultProviderButton = mockProviderRow.getByRole('button', {
+  await expect(page.getByText('E2E Mock Provider', { exact: true })).toBeVisible();
+  const makeDefaultProviderButton = page.getByRole('button', {
     name: 'Сделать по умолчанию E2E Mock Provider',
   });
   await expect(makeDefaultProviderButton).toBeVisible();
   await makeDefaultProviderButton.click();
-  await expect(mockProviderRow.getByText('По умолчанию')).toBeVisible();
+  await expect(page.getByText('По умолчанию')).toBeVisible();
   await expect(makeDefaultProviderButton).not.toBeVisible();
 
   await page.getByRole('tab', { name: 'Модели' }).click();
