@@ -30,8 +30,10 @@ import {
 } from '@shared/ui';
 import { memoryQueryKeys } from './memory-query-keys';
 import {
+  buildCandidateProvenance,
   buildMemoryContextDebugState,
   buildMemorySourceLabel,
+  describeCandidateConfidenceFilter,
   describeCandidateStatus,
   describeMemoryDebugFailureArea,
   describeMemoryDebugRunStatus,
@@ -43,8 +45,12 @@ import {
   filterMemoryCandidatesForReview,
   filterMemoryItemsForReview,
   formatConfidence,
+  getCandidateExtractorName,
   getMemoryTypesForScope,
   sortMemoryItemsForReview,
+  type CandidateConfidenceFilter,
+  type CandidateSourceFilter,
+  type CandidateTypeFilter,
   type MemoryContextDebugState,
   type MemoryDebugMemoryRef,
 } from './memory-review-model';
@@ -92,6 +98,26 @@ const memoryScopeFilters: readonly MemoryScopeFilter[] = [
   'session',
   'file',
 ];
+const candidateSourceFilters: readonly Exclude<CandidateSourceFilter, 'all'>[] = [
+  'message',
+  'file',
+  'summary',
+];
+const candidateTypeFilters: readonly MemoryType[] = [
+  'fact',
+  'preference',
+  'rule',
+  'note',
+  'project-state',
+  'session-state',
+];
+const candidateConfidenceFilters: readonly CandidateConfidenceFilter[] = [
+  'all',
+  'high',
+  'medium',
+  'low',
+  'unknown',
+];
 
 function describeMemoryScopeFilter(scope: MemoryScopeFilter, allLabel: string): string {
   if (scope === 'all') {
@@ -122,6 +148,10 @@ export function MemoryReviewDrawer({
   const [memoryQuery, setMemoryQuery] = useState('');
   const [candidateQuery, setCandidateQuery] = useState('');
   const [memoryScopeFilter, setMemoryScopeFilter] = useState<MemoryScopeFilter>('all');
+  const [candidateSourceFilter, setCandidateSourceFilter] = useState<CandidateSourceFilter>('all');
+  const [candidateTypeFilter, setCandidateTypeFilter] = useState<CandidateTypeFilter>('all');
+  const [candidateConfidenceFilter, setCandidateConfidenceFilter] =
+    useState<CandidateConfidenceFilter>('all');
   const debouncedMemoryQuery = useDebouncedValue(memoryQuery, 220);
   const debouncedCandidateQuery = useDebouncedValue(candidateQuery, 220);
   const [pendingCandidateIds, setPendingCandidateIds] = useState<ReadonlySet<string>>(
@@ -184,8 +214,20 @@ export function MemoryReviewDrawer({
     [debouncedMemoryQuery, projectMemoryQuery.data],
   );
   const candidates = useMemo(
-    () => filterMemoryCandidatesForReview(candidatesQuery.data ?? [], debouncedCandidateQuery),
-    [candidatesQuery.data, debouncedCandidateQuery],
+    () =>
+      filterMemoryCandidatesForReview(candidatesQuery.data ?? [], {
+        confidence: candidateConfidenceFilter,
+        query: debouncedCandidateQuery,
+        sourceType: candidateSourceFilter,
+        type: candidateTypeFilter,
+      }),
+    [
+      candidateConfidenceFilter,
+      candidateSourceFilter,
+      candidateTypeFilter,
+      candidatesQuery.data,
+      debouncedCandidateQuery,
+    ],
   );
   const contextDebugState = useMemo(
     () =>
@@ -273,6 +315,11 @@ export function MemoryReviewDrawer({
     onMutate: (input) => {
       setPendingCandidateIds((current) => new Set(current).add(input.candidateId));
     },
+    onSuccess: (_data, input) => {
+      setSelectedCandidate((current) =>
+        current !== null && current.id === input.candidateId ? null : current,
+      );
+    },
     onSettled: async (_data, _error, input) => {
       await invalidateMemoryQueries();
       setPendingCandidateIds((current) => withoutId(current, input.candidateId));
@@ -283,6 +330,11 @@ export function MemoryReviewDrawer({
       window.infinity.memory.rejectCandidate(input),
     onMutate: (input) => {
       setPendingCandidateIds((current) => new Set(current).add(input.candidateId));
+    },
+    onSuccess: (_data, input) => {
+      setSelectedCandidate((current) =>
+        current !== null && current.id === input.candidateId ? null : current,
+      );
     },
     onSettled: async (_data, _error, input) => {
       await invalidateMemoryQueries();
@@ -537,16 +589,23 @@ export function MemoryReviewDrawer({
       ) : null}
       {activeTab === 'candidates' ? (
         <CandidateList
+          confidenceFilter={candidateConfidenceFilter}
           candidates={candidates}
           isLoading={candidatesQuery.isLoading}
           onApprove={(candidate) =>
             approveMutation.mutate({ candidateId: candidate.id, pinned: false, priority: 0 })
           }
+          onConfidenceFilterChange={setCandidateConfidenceFilter}
           onOpenDetails={setSelectedCandidate}
           onQueryChange={setCandidateQuery}
           onReject={(candidate) => rejectMutation.mutate({ candidateId: candidate.id })}
+          onSourceFilterChange={setCandidateSourceFilter}
+          onTypeFilterChange={setCandidateTypeFilter}
           pendingCandidateIds={pendingCandidateIds}
           query={candidateQuery}
+          showFilters={selectedCandidate === null}
+          sourceFilter={candidateSourceFilter}
+          typeFilter={candidateTypeFilter}
         />
       ) : null}
       {activeTab === 'events' ? (
@@ -567,9 +626,13 @@ export function MemoryReviewDrawer({
         />
       )}
       {selectedCandidate === null ? null : (
-        <CandidateDetailsDialog
+        <CandidateReviewDialog
           candidate={selectedCandidate}
+          isPending={pendingCandidateIds.has(selectedCandidate.id)}
+          key={selectedCandidate.id}
+          onApprove={(input) => approveMutation.mutate(input)}
           onClose={() => setSelectedCandidate(null)}
+          onReject={(input) => rejectMutation.mutate(input)}
         />
       )}
       {draftOpen ? (
@@ -742,29 +805,99 @@ function MemoryItemList({
 }
 
 function CandidateList({
+  confidenceFilter,
   candidates,
   isLoading,
   onApprove,
+  onConfidenceFilterChange,
   onOpenDetails,
   onQueryChange,
   onReject,
+  onSourceFilterChange,
+  onTypeFilterChange,
   pendingCandidateIds,
   query,
+  showFilters,
+  sourceFilter,
+  typeFilter,
 }: {
+  readonly confidenceFilter: CandidateConfidenceFilter;
   readonly candidates: readonly MemoryCandidate[];
   readonly isLoading: boolean;
   readonly onApprove: (candidate: MemoryCandidate) => void;
+  readonly onConfidenceFilterChange: (filter: CandidateConfidenceFilter) => void;
   readonly onOpenDetails: (candidate: MemoryCandidate) => void;
   readonly onQueryChange: (query: string) => void;
   readonly onReject: (candidate: MemoryCandidate) => void;
+  readonly onSourceFilterChange: (filter: CandidateSourceFilter) => void;
+  readonly onTypeFilterChange: (filter: CandidateTypeFilter) => void;
   readonly pendingCandidateIds: ReadonlySet<string>;
   readonly query: string;
+  readonly showFilters: boolean;
+  readonly sourceFilter: CandidateSourceFilter;
+  readonly typeFilter: CandidateTypeFilter;
 }): JSX.Element {
   const { t } = useTranslation();
 
   return (
     <div className={styles.tabPanel}>
-      <SearchField label="Поиск кандидатов" onChange={onQueryChange} value={query} />
+      {showFilters ? (
+        <div className={styles.itemControls}>
+          <SearchField label="Поиск кандидатов" onChange={onQueryChange} value={query} />
+          <div className={styles.candidateFilters}>
+            <label className={styles.field}>
+              <span>{t('memory.candidates.filters.source')}</span>
+              <select
+                aria-label={t('memory.candidates.filters.source')}
+                onChange={(event) =>
+                  onSourceFilterChange(event.currentTarget.value as CandidateSourceFilter)
+                }
+                value={sourceFilter}
+              >
+                <option value="all">{t('memory.candidates.filters.allSources')}</option>
+                {candidateSourceFilters.map((sourceType) => (
+                  <option key={sourceType} value={sourceType}>
+                    {buildMemorySourceLabel({ sourceType })}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={styles.field}>
+              <span>{t('memory.candidates.filters.type')}</span>
+              <select
+                aria-label={t('memory.candidates.filters.type')}
+                onChange={(event) =>
+                  onTypeFilterChange(event.currentTarget.value as CandidateTypeFilter)
+                }
+                value={typeFilter}
+              >
+                <option value="all">{t('memory.candidates.filters.allTypes')}</option>
+                {candidateTypeFilters.map((type) => (
+                  <option key={type} value={type}>
+                    {describeMemoryType(type)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={styles.field}>
+              <span>{t('memory.candidates.filters.confidence')}</span>
+              <select
+                aria-label={t('memory.candidates.filters.confidence')}
+                onChange={(event) =>
+                  onConfidenceFilterChange(event.currentTarget.value as CandidateConfidenceFilter)
+                }
+                value={confidenceFilter}
+              >
+                {candidateConfidenceFilters.map((filter) => (
+                  <option key={filter} value={filter}>
+                    {describeCandidateConfidenceFilter(filter)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      ) : null}
       {isLoading ? <p className={styles.quietState}>{t('memory.loading')}</p> : null}
       {!isLoading && candidates.length === 0 ? (
         <p className={styles.quietState}>{t('memory.noCandidates')}</p>
@@ -773,12 +906,15 @@ function CandidateList({
         <ol className={styles.list}>
           {candidates.map((candidate) => {
             const isCandidatePending = pendingCandidateIds.has(candidate.id);
+            const provenance = buildCandidateProvenance(candidate);
+            const extractor = getCandidateExtractorName(candidate);
 
             return (
               <li className={styles.row} key={candidate.id}>
                 <button
                   aria-label={`Открыть кандидата: ${candidate.content}`}
                   className={styles.rowButton}
+                  disabled={isCandidatePending}
                   onClick={() => onOpenDetails(candidate)}
                   type="button"
                 >
@@ -786,7 +922,12 @@ function CandidateList({
                   <span className={styles.meta}>
                     <span>{describeMemoryScope(candidate.scopeType)}</span>
                     <span>{describeMemoryType(candidate.type)}</span>
-                    <span>{buildMemorySourceLabel(candidate)}</span>
+                    <span>{provenance.source}</span>
+                    <span>{provenance.sourceRef}</span>
+                    {provenance.confidence === null ? null : (
+                      <span>{t('memory.confidence', { value: provenance.confidence })}</span>
+                    )}
+                    {extractor === null ? null : <span>{extractor}</span>}
                   </span>
                   <span className={styles.badges}>
                     <StatusChip dotLabel={describeCandidateStatus(candidate.status)} tone="info">
@@ -976,7 +1117,9 @@ function MemoryDebugRefList({
                 {item.preview ?? t('memory.debug.previewUnavailable')}
               </p>
               <span className={styles.meta}>
-                {item.scopeType === null ? null : <span>{describeMemoryScope(item.scopeType)}</span>}
+                {item.scopeType === null ? null : (
+                  <span>{describeMemoryScope(item.scopeType)}</span>
+                )}
                 {item.type === null ? null : <span>{describeMemoryType(item.type)}</span>}
                 {item.sourceType === null ? null : (
                   <span>{buildMemorySourceLabel({ sourceType: item.sourceType })}</span>
@@ -1059,30 +1202,171 @@ function MemoryDetailsDialog({
   );
 }
 
-function CandidateDetailsDialog({
+function CandidateReviewDialog({
   candidate,
+  isPending,
+  onApprove,
   onClose,
+  onReject,
 }: {
   readonly candidate: MemoryCandidate;
+  readonly isPending: boolean;
+  readonly onApprove: (input: {
+    readonly candidateId: string;
+    readonly content: string;
+    readonly pinned: boolean;
+    readonly priority: number;
+    readonly type: MemoryType;
+  }) => void;
   readonly onClose: () => void;
+  readonly onReject: (input: { readonly candidateId: string; readonly reason?: string }) => void;
 }): JSX.Element {
   const { t } = useTranslation();
+  const [content, setContent] = useState(candidate.content);
+  const [type, setType] = useState<MemoryType>(candidate.type);
+  const [priority, setPriority] = useState('0');
+  const [pinned, setPinned] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const provenance = buildCandidateProvenance(candidate);
+  const provenanceItems = [
+    { label: t('memory.candidates.provenance.source'), value: provenance.source },
+    { label: t('memory.candidates.provenance.sourceRef'), value: provenance.sourceRef },
+    {
+      label: t('memory.candidates.provenance.confidence'),
+      value: provenance.confidence ?? t('memory.candidates.provenance.unknown'),
+    },
+    {
+      label: t('memory.candidates.provenance.extractor'),
+      value: provenance.extractor ?? t('memory.candidates.provenance.unknown'),
+    },
+    {
+      label: t('memory.candidates.provenance.createdAt'),
+      value: formatDateTime(provenance.createdAt),
+    },
+  ];
+
+  function handleApprove(): void {
+    const trimmedContent = content.trim();
+
+    if (trimmedContent.length === 0 || isPending) {
+      return;
+    }
+
+    onApprove({
+      candidateId: candidate.id,
+      content: trimmedContent,
+      pinned,
+      priority: toPriority(priority),
+      type,
+    });
+  }
+
+  function handleReject(): void {
+    if (isPending) {
+      return;
+    }
+
+    const reason = rejectReason.trim();
+
+    onReject({
+      candidateId: candidate.id,
+      ...(reason.length > 0 ? { reason } : {}),
+    });
+  }
 
   return (
     <ModalLayer
-      labelledBy="candidate-details-title"
-      title="Детали кандидата памяти"
+      labelledBy="candidate-review-title"
+      title={t('memory.candidates.reviewTitle')}
       onClose={onClose}
-      footer={<Button onClick={onClose}>{t('common.done')}</Button>}
+      footer={
+        <>
+          <Button disabled={isPending} onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button disabled={isPending} onClick={handleReject}>
+            <X size={16} aria-hidden="true" />
+            {t('memory.candidates.rejectWithReason')}
+          </Button>
+          <Button
+            disabled={isPending || content.trim().length === 0}
+            onClick={handleApprove}
+            variant="primary"
+          >
+            <Check size={16} aria-hidden="true" />
+            {t('memory.candidates.approveEdited')}
+          </Button>
+        </>
+      }
     >
-      <div className={styles.detailBody}>
-        <p>{candidate.content}</p>
-        <div className={styles.meta}>
-          <span>{describeMemoryScope(candidate.scopeType)}</span>
-          <span>{describeMemoryType(candidate.type)}</span>
-          <span>{buildMemorySourceLabel(candidate)}</span>
-          <span>{describeCandidateStatus(candidate.status)}</span>
+      <div className={styles.form}>
+        <section
+          className={styles.provenanceGrid}
+          aria-label={t('memory.candidates.provenance.title')}
+        >
+          {provenanceItems.map((item) => (
+            <div className={styles.provenanceItem} key={item.label}>
+              <span>{item.label}</span>
+              <span>{item.value}</span>
+            </div>
+          ))}
+        </section>
+        <label className={styles.field}>
+          <span>{t('memory.candidates.content')}</span>
+          <textarea
+            aria-label={t('memory.candidates.content')}
+            className={styles.markdownTextarea}
+            disabled={isPending}
+            onChange={(event) => setContent(event.currentTarget.value)}
+            value={content}
+          />
+        </label>
+        <div className={styles.fieldPair}>
+          <label className={styles.field}>
+            <span>{t('memory.candidates.filters.type')}</span>
+            <select
+              aria-label={t('memory.candidates.filters.type')}
+              disabled={isPending}
+              onChange={(event) => setType(event.currentTarget.value as MemoryType)}
+              value={type}
+            >
+              {candidateTypeFilters.map((memoryType) => (
+                <option key={memoryType} value={memoryType}>
+                  {describeMemoryType(memoryType)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={styles.field}>
+            <span>{t('memory.candidates.priority')}</span>
+            <input
+              aria-label={t('memory.candidates.priority')}
+              disabled={isPending}
+              onChange={(event) => setPriority(event.currentTarget.value)}
+              type="number"
+              value={priority}
+            />
+          </label>
         </div>
+        <label className={styles.checkField}>
+          <input
+            aria-label={t('memory.candidates.pinOnApprove')}
+            checked={pinned}
+            disabled={isPending}
+            onChange={(event) => setPinned(event.currentTarget.checked)}
+            type="checkbox"
+          />
+          <span>{t('memory.candidates.pinOnApprove')}</span>
+        </label>
+        <label className={styles.field}>
+          <span>{t('memory.candidates.rejectReason')}</span>
+          <textarea
+            aria-label={t('memory.candidates.rejectReason')}
+            disabled={isPending}
+            onChange={(event) => setRejectReason(event.currentTarget.value)}
+            value={rejectReason}
+          />
+        </label>
       </div>
     </ModalLayer>
   );

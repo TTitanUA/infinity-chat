@@ -330,8 +330,7 @@ export const resources = {
           modelWizardSearchDescription:
             'Начните вводить ID модели, чтобы увидеть подсказки. Можно ввести любое название модели вручную, даже если его нет в синхронизированном списке провайдера.',
           modelWizardDisplayName: 'Отображаемое название',
-          modelWizardDisplayNameHelp:
-            'Понятное имя для списка моделей. ID провайдера не меняется.',
+          modelWizardDisplayNameHelp: 'Понятное имя для списка моделей. ID провайдера не меняется.',
           modelWizardModelRequired: 'Введите ID модели.',
           modelWizardInvalidDetails: 'Проверьте название и лимит токенов.',
           memoryPlaceholder: 'Настройки памяти пока не добавлены',
@@ -481,6 +480,31 @@ export const resources = {
         extracting: 'Ищем кандидаты памяти...',
         confidence: 'Уверенность {{value}}',
         priority: 'Приоритет {{value}}',
+        candidates: {
+          filters: {
+            source: 'Источник кандидата',
+            type: 'Тип кандидата',
+            confidence: 'Уверенность кандидата',
+            allSources: 'Все источники',
+            allTypes: 'Все типы',
+          },
+          reviewTitle: 'Проверка кандидата памяти',
+          content: 'Текст кандидата',
+          priority: 'Приоритет кандидата',
+          pinOnApprove: 'Закрепить после подтверждения',
+          rejectReason: 'Причина отклонения',
+          approveEdited: 'Подтвердить с правками',
+          rejectWithReason: 'Отклонить с причиной',
+          provenance: {
+            title: 'Происхождение',
+            source: 'Источник',
+            sourceRef: 'Ссылка источника',
+            confidence: 'Уверенность',
+            extractor: 'Extractor',
+            createdAt: 'Создан',
+            unknown: 'Нет данных',
+          },
+        },
         debug: {
           loading: 'Загружаем контекст...',
           empty: 'Контекст последнего запроса пока не найден',

@@ -64,6 +64,7 @@
 ## Task 1: Candidate Metadata Redaction And Service Contract Coverage
 
 **Files:**
+
 - Modify: `tests/main/services/memory-service.test.ts`
 - Modify: `src/main/services/mappers.ts`
 - Modify: `00plans/v1-1-stage-4-candidate-review-improvements-plan.md`
@@ -236,6 +237,7 @@ Expected: PASS.
 ## Task 2: Candidate Review Model Helpers
 
 **Files:**
+
 - Modify: `tests/app/memory-review-model.test.ts`
 - Modify: `src/features/memory/memory-review-model.ts`
 - Modify: `src/features/memory/index.ts`
@@ -424,10 +426,10 @@ export function filterMemoryCandidatesForReview(
 Add private helpers for `matchesCandidateConfidenceFilter()`, `buildCandidateSearchText()`, and safe metadata scalar extraction. Use thresholds:
 
 ```ts
-high: confidence >= 0.8
-medium: confidence >= 0.5 && confidence < 0.8
-low: confidence < 0.5
-unknown: confidence === null
+high: confidence >= 0.8;
+medium: confidence >= 0.5 && confidence < 0.8;
+low: confidence < 0.5;
+unknown: confidence === null;
 ```
 
 Add exported helpers:
@@ -457,13 +459,14 @@ Expected: PASS.
 ## Task 3: Candidate Review Drawer UX
 
 **Files:**
+
 - Modify: `tests/app/memory-review-overlay.test.tsx`
 - Modify: `src/features/memory/MemoryReviewDrawer.tsx`
 - Modify: `src/features/memory/MemoryReviewOverlay.module.css`
 - Modify: `src/shared/i18n/resources.ts`
 - Modify: `00plans/v1-1-stage-4-candidate-review-improvements-plan.md`
 
-- [ ] **Step 1: Add failing component tests for filters and provenance**
+- [x] **Step 1: Add failing component tests for filters and provenance**
 
 Add tests proving:
 
@@ -514,7 +517,7 @@ it('filters candidates by source, type, confidence, and extractor search', async
 });
 ```
 
-- [ ] **Step 2: Add failing component test for edited approval**
+- [x] **Step 2: Add failing component test for edited approval**
 
 Add:
 
@@ -557,7 +560,7 @@ it('approves an edited candidate from the review dialog', async () => {
 });
 ```
 
-- [ ] **Step 3: Add failing component test for reject reason and pending guards**
+- [x] **Step 3: Add failing component test for reject reason and pending guards**
 
 Add:
 
@@ -589,15 +592,19 @@ it('rejects with a reason and disables conflicting candidate actions while pendi
       reason: 'Устарело после уточнения.',
     });
   });
-  expect(within(candidateRow as HTMLElement).getByRole('button', { name: 'Подтвердить' })).toBeDisabled();
-  expect(within(candidateRow as HTMLElement).getByRole('button', { name: 'Отклонить' })).toBeDisabled();
+  expect(
+    within(candidateRow as HTMLElement).getByRole('button', { name: 'Подтвердить' }),
+  ).toBeDisabled();
+  expect(
+    within(candidateRow as HTMLElement).getByRole('button', { name: 'Отклонить' }),
+  ).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Подтвердить с правками' })).toBeDisabled();
 
   rejection.resolve(candidate({ id: 'candidate-reject', status: 'rejected' }));
 });
 ```
 
-- [ ] **Step 4: Add failing component test for metadata redaction**
+- [x] **Step 4: Add failing component test for metadata redaction**
 
 Extend the existing internal-field test or add:
 
@@ -626,14 +633,16 @@ it('does not render unsafe candidate metadata in provenance or review dialog', a
   expect(screen.queryByText('point-secret')).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Открыть кандидата: Безопасный кандидат.' }));
-  expect(await screen.findByRole('dialog', { name: 'Проверка кандидата памяти' })).toBeInTheDocument();
+  expect(
+    await screen.findByRole('dialog', { name: 'Проверка кандидата памяти' }),
+  ).toBeInTheDocument();
   expect(screen.queryByText('internal-provider')).not.toBeInTheDocument();
   expect(screen.queryByText(localPathSentinel)).not.toBeInTheDocument();
   expect(screen.queryByText('point-secret')).not.toBeInTheDocument();
 });
 ```
 
-- [ ] **Step 5: Run red component tests**
+- [x] **Step 5: Run red component tests**
 
 Run:
 
@@ -643,7 +652,7 @@ npm test -- tests/app/memory-review-overlay.test.tsx
 
 Expected: FAIL because candidate filter controls, editable review dialog, reject reason UI, and provenance rendering are not implemented yet.
 
-- [ ] **Step 6: Implement candidate filter state and controls**
+- [x] **Step 6: Implement candidate filter state and controls**
 
 In `MemoryReviewDrawer.tsx`:
 
@@ -651,8 +660,7 @@ In `MemoryReviewDrawer.tsx`:
 - add state:
 
 ```ts
-const [candidateSourceFilter, setCandidateSourceFilter] =
-  useState<CandidateSourceFilter>('all');
+const [candidateSourceFilter, setCandidateSourceFilter] = useState<CandidateSourceFilter>('all');
 const [candidateTypeFilter, setCandidateTypeFilter] = useState<CandidateTypeFilter>('all');
 const [candidateConfidenceFilter, setCandidateConfidenceFilter] =
   useState<CandidateConfidenceFilter>('all');
@@ -691,7 +699,7 @@ const candidates = useMemo(
 
 Use menu labels from i18n and existing model labels.
 
-- [ ] **Step 7: Implement provenance row rendering**
+- [x] **Step 7: Implement provenance row rendering**
 
 In `CandidateList`, compute:
 
@@ -717,7 +725,7 @@ Render safe provenance only:
 
 Set the candidate row open button `disabled={isCandidatePending}` so pending mutations block opening the review dialog.
 
-- [ ] **Step 8: Replace read-only details dialog with review form**
+- [x] **Step 8: Replace read-only details dialog with review form**
 
 Rename `CandidateDetailsDialog` to `CandidateReviewDialog` and give it props:
 
@@ -772,7 +780,7 @@ onReject({
 
 Disable text/type/priority/pinned/reason fields while `isPending` is true.
 
-- [ ] **Step 9: Wire mutations to close the review dialog**
+- [x] **Step 9: Wire mutations to close the review dialog**
 
 Update `approveMutation` and `rejectMutation` `onSuccess` handlers to:
 
@@ -784,7 +792,7 @@ setSelectedCandidate((current) =>
 
 Keep the existing query invalidation and pending-id cleanup.
 
-- [ ] **Step 10: Add styles and labels**
+- [x] **Step 10: Add styles and labels**
 
 In `MemoryReviewOverlay.module.css`, add focused styles:
 
@@ -862,7 +870,7 @@ candidates: {
 
 If a `memory.candidates` object already exists, merge into it instead of replacing siblings.
 
-- [ ] **Step 11: Run green component tests**
+- [x] **Step 11: Run green component tests**
 
 Run:
 
@@ -875,6 +883,7 @@ Expected: PASS.
 ## Task 4: Targeted Verification, Project Verification, And Commit
 
 **Files:**
+
 - Modify: `00plans/v1-1-stage-4-candidate-review-improvements-plan.md`
 
 - [ ] **Step 1: Run targeted Stage 4 verification**
@@ -978,6 +987,9 @@ git commit -m "feat: improve memory candidate review"
 - Task 2 red check: `npm test -- tests/app/memory-review-model.test.ts` failed as expected with 2 failing tests: object candidate filters still used the old string-query path, and `buildCandidateProvenance` was not implemented/exported.
 - Task 2 green check: `npm test -- tests/app/memory-review-model.test.ts` passed with 14 tests passing.
 - Task 2 typecheck follow-up: `npm run typecheck` reproduced reviewer finding `TS2345` in `memory-review-model.ts` because the string-query fallback widened literal filter values. After preserving `CandidateReviewFilters` literal types and tightening candidate search text filtering, `npm run typecheck` passed and `npm test -- tests/app/memory-review-model.test.ts` passed with 14 tests passing.
+- Task 3 red check: `npm test -- tests/app/memory-review-overlay.test.tsx` failed as expected with 4 failing tests because candidate source/type/confidence controls, editable review fields, reject reason UI, and extractor provenance were not rendered yet.
+- Task 3 green check: `npm test -- tests/app/memory-review-overlay.test.tsx` passed with 38 tests passing after adding candidate filters, safe provenance display, editable approval, reject reason handling, and pending guards.
+- Task 3 focused verification: after formatting scoped files, `npm test -- tests/app/memory-review-overlay.test.tsx`, `npm run typecheck`, and `git diff --check` all exited with code 0.
 
 ## Self-Review Notes
 

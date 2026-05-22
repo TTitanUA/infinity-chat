@@ -636,9 +636,7 @@ describe('MemoryReviewDrawer', () => {
     );
     expect(debugPanelScrollbarThumbRule).toMatch(/(?:^|\n)\s*background-color:\s*color-mix\(/);
     expect(debugPanelScrollbarThumbRule).toMatch(/transparent\);/);
-    expect(debugPanelScrollbarThumbRule).toMatch(
-      /(?:^|\n)\s*background-clip:\s*content-box;/,
-    );
+    expect(debugPanelScrollbarThumbRule).toMatch(/(?:^|\n)\s*background-clip:\s*content-box;/);
     expect(debugListRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
     expect(debugCodeRule).toMatch(/(?:^|\n)\s*overflow-wrap:\s*anywhere;/);
     expect(debugPreviewRule).toMatch(/(?:^|\n)\s*overflow-wrap:\s*anywhere;/);
@@ -1156,6 +1154,160 @@ describe('MemoryReviewDrawer', () => {
     });
   });
 
+  it('filters candidates by source, type, confidence, and extractor search', async () => {
+    installInfinityMock({
+      candidates: [
+        candidate({
+          id: 'message-high',
+          content: 'Любит короткие ответы.',
+          confidence: 0.91,
+          sourceMessageId: 'message-42',
+          sourceType: 'message',
+          type: 'preference',
+          metadata: { extractor: 'explicit-marker-v0' },
+        }),
+        candidate({
+          id: 'file-low',
+          content: 'Файл содержит справку по API.',
+          confidence: 0.31,
+          sourceFileId: 'file-7',
+          sourceType: 'file',
+          type: 'fact',
+          metadata: { extractor: 'file-candidate-v0' },
+        }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
+    fireEvent.change(await screen.findByLabelText('Источник кандидата'), {
+      target: { value: 'message' },
+    });
+    fireEvent.change(screen.getByLabelText('Тип кандидата'), {
+      target: { value: 'preference' },
+    });
+    fireEvent.change(screen.getByLabelText('Уверенность кандидата'), {
+      target: { value: 'high' },
+    });
+    fireEvent.change(screen.getByLabelText('Поиск кандидатов'), {
+      target: { value: 'marker' },
+    });
+
+    expect(await screen.findByText('Любит короткие ответы.')).toBeInTheDocument();
+    expect(screen.getByText('message-42')).toBeInTheDocument();
+    expect(screen.getByText('explicit-marker-v0')).toBeInTheDocument();
+    expect(screen.queryByText('Файл содержит справку по API.')).not.toBeInTheDocument();
+  });
+
+  it('approves an edited candidate from the review dialog', async () => {
+    installInfinityMock({
+      candidates: [
+        candidate({
+          id: 'candidate-edit',
+          content: 'Черновик кандидата.',
+          type: 'fact',
+          metadata: { extractor: 'explicit-marker-v0' },
+        }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Открыть кандидата: Черновик кандидата.' }),
+    );
+
+    fireEvent.change(await screen.findByLabelText('Текст кандидата'), {
+      target: { value: 'Отредактированная память.' },
+    });
+    fireEvent.change(screen.getByLabelText('Тип кандидата'), { target: { value: 'rule' } });
+    fireEvent.change(screen.getByLabelText('Приоритет кандидата'), { target: { value: '5' } });
+    fireEvent.click(screen.getByLabelText('Закрепить после подтверждения'));
+    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить с правками' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.approveCandidate).toHaveBeenCalledWith({
+        candidateId: 'candidate-edit',
+        content: 'Отредактированная память.',
+        type: 'rule',
+        priority: 5,
+        pinned: true,
+      });
+    });
+  });
+
+  it('rejects with a reason and disables conflicting candidate actions while pending', async () => {
+    const rejection = createDeferred<MemoryCandidate>();
+    installInfinityMock({ candidates: [candidate({ id: 'candidate-reject' })] });
+    vi.mocked(window.infinity.memory.rejectCandidate).mockReturnValue(rejection.promise);
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
+    const row = await screen.findByText('Любит структурированные списки.');
+    const candidateRow = row.closest('li');
+    expect(candidateRow).not.toBeNull();
+
+    fireEvent.click(
+      within(candidateRow as HTMLElement).getByRole('button', {
+        name: 'Открыть кандидата: Любит структурированные списки.',
+      }),
+    );
+    fireEvent.change(await screen.findByLabelText('Причина отклонения'), {
+      target: { value: 'Устарело после уточнения.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отклонить с причиной' }));
+
+    await waitFor(() => {
+      expect(window.infinity.memory.rejectCandidate).toHaveBeenCalledWith({
+        candidateId: 'candidate-reject',
+        reason: 'Устарело после уточнения.',
+      });
+    });
+    expect(
+      within(candidateRow as HTMLElement).getByRole('button', { name: 'Подтвердить' }),
+    ).toBeDisabled();
+    expect(
+      within(candidateRow as HTMLElement).getByRole('button', { name: 'Отклонить' }),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Подтвердить с правками' })).toBeDisabled();
+
+    rejection.resolve(candidate({ id: 'candidate-reject', status: 'rejected' }));
+  });
+
+  it('does not render unsafe candidate metadata in provenance or review dialog', async () => {
+    installInfinityMock({
+      candidates: [
+        candidate({
+          content: 'Безопасный кандидат.',
+          metadata: {
+            extractor: 'explicit-marker-v0',
+            provider: 'internal-provider',
+            localPath: localPathSentinel,
+            qdrantPointId: 'point-secret',
+            normalizedContent: 'safe candidate',
+          },
+        }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Кандидаты' }));
+    expect(await screen.findByText('explicit-marker-v0')).toBeInTheDocument();
+    expect(screen.queryByText('internal-provider')).not.toBeInTheDocument();
+    expect(screen.queryByText(localPathSentinel)).not.toBeInTheDocument();
+    expect(screen.queryByText('point-secret')).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Открыть кандидата: Безопасный кандидат.' }),
+    );
+    expect(
+      await screen.findByRole('dialog', { name: 'Проверка кандидата памяти' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('internal-provider')).not.toBeInTheDocument();
+    expect(screen.queryByText(localPathSentinel)).not.toBeInTheDocument();
+    expect(screen.queryByText('point-secret')).not.toBeInTheDocument();
+  });
+
   it('pins and deletes existing memory records', async () => {
     renderDrawer();
 
@@ -1263,7 +1415,7 @@ describe('MemoryReviewDrawer', () => {
       screen.getByRole('button', { name: 'Открыть кандидата: Кандидат про Markdown.' }),
     );
     expect(
-      await screen.findByRole('dialog', { name: 'Детали кандидата памяти' }),
+      await screen.findByRole('dialog', { name: 'Проверка кандидата памяти' }),
     ).toBeInTheDocument();
   });
 });

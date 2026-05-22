@@ -134,6 +134,13 @@
   min-width: 0;
 }
 
+.candidateFilters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 0;
+  gap: 8px;
+}
+
 .eventPanel {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
@@ -347,6 +354,32 @@
   white-space: pre-wrap;
 }
 
+.provenanceGrid {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.provenanceItem {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  background: var(--color-surface-muted);
+}
+
+.provenanceItem span:first-child {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.provenanceItem span:last-child {
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-size: 13px;
+}
+
 .form {
   gap: 12px;
 }
@@ -414,6 +447,10 @@
   }
 
   .fieldPair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .candidateFilters {
     grid-template-columns: minmax(0, 1fr);
   }
 
