@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- Code-based TanStack routes colocate route objects and route components. */
 import type { JSX } from 'react';
-import { Outlet, createRootRoute, createRoute, useNavigate } from '@tanstack/react-router';
+import { Outlet, createRootRoute, createRoute, useNavigate, useRouter } from '@tanstack/react-router';
 import { StartupGate } from '@app/bootstrap/StartupGate';
 import { routePaths } from '@app/routing/routePaths';
 import { AppShell } from '@app/shell/AppShell';
@@ -67,7 +67,7 @@ const projectSessionRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
-  component: SettingsScreen,
+  component: SettingsRouteScreen,
 });
 
 function RootLayout(): JSX.Element {
@@ -104,6 +104,22 @@ function HealthRouteScreen(): JSX.Element {
   }
 
   return <HealthScreen onReady={handleReady} />;
+}
+
+function SettingsRouteScreen(): JSX.Element {
+  const navigate = useNavigate();
+  const router = useRouter();
+
+  function handleBack(): void {
+    if (router.history.canGoBack()) {
+      router.history.back();
+      return;
+    }
+
+    void navigate({ to: routePaths.projects });
+  }
+
+  return <SettingsScreen onBack={handleBack} />;
 }
 
 function ProjectRouteScreen(): JSX.Element {

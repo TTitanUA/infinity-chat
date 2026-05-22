@@ -27,6 +27,17 @@
   gap: 16px;
 }
 
+.headingGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.backButton {
+  flex: 0 0 auto;
+}
+
 .header h1 {
   margin: 0;
   font-size: 24px;
@@ -321,6 +332,16 @@
   .modeRow,
   .row {
     grid-template-columns: 1fr;
+  }
+
+  .header,
+  .headingGroup {
+    align-items: flex-start;
+  }
+
+  .headingGroup {
+    flex-direction: column-reverse;
+    gap: 10px;
   }
 
   .modeRow,

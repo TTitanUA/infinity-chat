@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { InfinityQueryProvider } from '@app/query';
@@ -194,6 +194,18 @@ function renderRoute(path: string) {
   return router;
 }
 
+function renderRouteHistory(initialEntries: string[], initialIndex: number) {
+  const router = createAppRouter(createMemoryHistory({ initialEntries, initialIndex }));
+
+  render(
+    <InfinityQueryProvider>
+      <RouterProvider router={router} />
+    </InfinityQueryProvider>,
+  );
+
+  return router;
+}
+
 describe('stage 1 routing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -244,6 +256,29 @@ describe('stage 1 routing', () => {
 
     expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Общие', selected: true })).toBeInTheDocument();
+  });
+
+  it('returns from settings to the previous route', async () => {
+    const router = renderRouteHistory(['/projects', '/settings'], 1);
+
+    expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects');
+    });
+    expect(await screen.findByRole('heading', { name: 'Проекты' })).toBeInTheDocument();
+  });
+
+  it('falls back to projects when settings has no previous route', async () => {
+    const router = renderRoute('/settings');
+
+    expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects');
+    });
   });
 
   it('keeps manual health route open after the ready delay', async () => {

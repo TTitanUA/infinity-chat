@@ -1,11 +1,17 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { isSettingsMode, selectSetSettingsMode, selectSettingsMode, useUiStore } from '@app/state';
+import { Button } from '@shared/ui';
 import { SettingsPanel, settingsTabs, type SettingsTabId } from './settings-panels';
 import styles from './SettingsScreen.module.css';
 
-export function SettingsSurface(): JSX.Element {
+export type SettingsSurfaceProps = {
+  readonly onBack?: (() => void) | undefined;
+};
+
+export function SettingsSurface({ onBack }: SettingsSurfaceProps): JSX.Element {
   const { t } = useTranslation();
   const mode = useUiStore(selectSettingsMode);
   const setMode = useUiStore(selectSetSettingsMode);
@@ -20,7 +26,15 @@ export function SettingsSurface(): JSX.Element {
   return (
     <section aria-labelledby="settings-title" className={styles.surface}>
       <header className={styles.header}>
-        <h1 id="settings-title">{t('routes.settings.title')}</h1>
+        <div className={styles.headingGroup}>
+          {onBack ? (
+            <Button className={styles.backButton} onClick={onBack}>
+              <ArrowLeft size={16} aria-hidden="true" />
+              {t('common.back')}
+            </Button>
+          ) : null}
+          <h1 id="settings-title">{t('routes.settings.title')}</h1>
+        </div>
       </header>
       <nav className={styles.tabs} aria-label={t('routes.settings.title')} role="tablist">
         {settingsTabs.map((tab) => {
