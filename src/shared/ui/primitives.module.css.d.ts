@@ -12,6 +12,16 @@ declare const styles: {
   readonly ghost: string;
   readonly iconButton: string;
   readonly iconButtonDanger: string;
+  readonly emptyState: string;
+  readonly emptyStateDescription: string;
+  readonly emptyStateTitle: string;
+  readonly listRow: string;
+  readonly listRowActions: string;
+  readonly listRowBadge: string;
+  readonly listRowBody: string;
+  readonly listRowMeta: string;
+  readonly listRowTitle: string;
+  readonly listRowTitleLine: string;
   readonly modalBackdrop: string;
   readonly modalBody: string;
   readonly modalDialog: string;
@@ -27,6 +37,7 @@ declare const styles: {
   readonly statusChip: string;
   readonly statusDot: string;
   readonly textInput: string;
+  readonly toolbar: string;
   readonly toneDanger: string;
   readonly toneDefault: string;
   readonly toneInfo: string;

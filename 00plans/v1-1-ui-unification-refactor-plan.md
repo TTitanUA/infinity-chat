@@ -336,7 +336,7 @@ Expected: form behavior remains unchanged while repeated CSS is removed from fea
 - Modify: `tests/shared/ui-primitives.test.tsx`
 - Modify feature files identified by Task 1 audit.
 
-- [ ] **Step 1: Confirm repeated list/empty/toolbar patterns**
+- [x] **Step 1: Confirm repeated list/empty/toolbar patterns**
 
 Run:
 
@@ -346,7 +346,7 @@ rg -n "quietState|Toolbar|List|Item|Row|empty|Empty|providerToolbar|modelsToolba
 
 Expected: at least three repeated row/toolbar/empty-state patterns are present before adding shared primitives.
 
-- [ ] **Step 2: Write failing shared primitive tests**
+- [x] **Step 2: Write failing shared primitive tests**
 
 Add tests for:
 
@@ -360,7 +360,7 @@ Add tests for:
 
 Assert title/meta/action text and accessible button names.
 
-- [ ] **Step 3: Implement shared primitives**
+- [x] **Step 3: Implement shared primitives**
 
 Add:
 
@@ -370,11 +370,11 @@ Add:
 
 Keep `ListRow` intentionally simple: title, optional meta, optional badge/status slot, optional action slot.
 
-- [ ] **Step 4: Migrate repeated feature rows**
+- [x] **Step 4: Migrate repeated feature rows**
 
 Start with provider/model rows in Settings, then background jobs rows, journal rows, file rows, memory rows, project rows, chat empty/search rows, and health job/status rows when their layouts match the primitive.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```powershell
 npm test -- tests/shared/ui-primitives.test.tsx tests/app/settings-surface.test.tsx tests/app/memory-review-overlay.test.tsx

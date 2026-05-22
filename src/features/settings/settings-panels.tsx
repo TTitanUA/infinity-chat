@@ -25,7 +25,17 @@ import { appThemeQueryKey } from '@app/theme';
 import type { SettingsMode } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import { applyTheme, isThemeId, themeIds, themeLabels, type ThemeId } from '@shared/theme/theme';
-import { Button, Field, FormActions, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
+import {
+  Button,
+  EmptyState,
+  Field,
+  FormActions,
+  ListRow,
+  SegmentedControl,
+  StatusChip,
+  TextInput,
+  Toolbar,
+} from '@shared/ui';
 import {
   createProviderFormDefaults,
   createProviderFormFromProvider,
@@ -356,20 +366,16 @@ function ProvidersPanel(): JSX.Element {
 
   return (
     <div className={styles.panel}>
-      <div className={styles.providerToolbar}>
+      <Toolbar>
         <Button onClick={openCreateForm} variant="primary">
           <Plus size={15} aria-hidden="true" />
           {t('routes.settings.providerAdd')}
         </Button>
-      </div>
+      </Toolbar>
       {providers.length === 0 ? (
-        <div className={styles.quietState}>
-          <StatusChip dotLabel={t('routes.settings.providersEmpty')} tone="info">
-            {t('routes.settings.providersEmpty')}
-          </StatusChip>
-        </div>
+        <EmptyState title={t('routes.settings.providersEmpty')} />
       ) : (
-        <div className={styles.providerList}>
+        <div>
           {providers.map((provider) => {
             const modelCount = modelCountsQuery.data?.[provider.id] ?? 0;
             const isDefaultProvider = defaultSelectionQuery.data?.providerId === provider.id;
@@ -474,77 +480,88 @@ function ProviderRow({
     : t('routes.settings.providerSyncUnavailable');
 
   return (
-    <div className={styles.providerItem}>
-      <div className={styles.providerMain}>
-        <strong>{provider.name}</strong>
-        <span>{formatProviderDetail(provider)}</span>
-        <span>{modelCountLabel(modelCount)}</span>
-      </div>
-      <div className={styles.providerActions}>
-        <StatusChip
-          dotLabel={provider.enabled ? t('routes.settings.active') : t('common.disabled')}
-          tone={provider.enabled ? 'success' : 'warning'}
-        >
-          {provider.enabled ? t('routes.settings.active') : t('common.disabled')}
-        </StatusChip>
-        {isDefaultProvider ? (
-          <StatusChip dotLabel={t('routes.settings.providerDefaultCurrent')} tone="success">
-            {t('routes.settings.providerDefaultCurrent')}
-          </StatusChip>
-        ) : provider.enabled ? (
-          <Button
-            aria-label={`${t('routes.settings.providerDefaultMake')} ${provider.name}`}
-            disabled={defaultProviderPending}
-            onClick={onSetDefaultProvider}
+    <ListRow
+      actions={
+        <>
+          <StatusChip
+            dotLabel={provider.enabled ? t('routes.settings.active') : t('common.disabled')}
+            tone={provider.enabled ? 'success' : 'warning'}
           >
-            <Plug size={15} aria-hidden="true" />
-            {t('routes.settings.providerDefaultMake')}
-          </Button>
-        ) : null}
-        {isOpenAiCompatible ? (
-          <Button aria-label={`${t('routes.settings.providerProbe')} ${provider.name}`} onClick={onProbe}>
-            <TestTubeDiagonal size={15} aria-hidden="true" />
-            {t('routes.settings.providerProbe')}
-          </Button>
-        ) : null}
-        <Button
-          aria-label={`${t('routes.settings.providerSyncModels')} ${provider.name}`}
-          disabled={syncPending || !provider.enabled}
-          onClick={onSync}
-          title={syncUnavailableReason}
-        >
-          <RefreshCw size={15} aria-hidden="true" />
-          {t('routes.settings.providerSync')}
-        </Button>
-        {!provider.enabled ? (
-          <StatusChip dotLabel={t('routes.settings.providerSyncUnavailable')} tone="warning">
-            {t('routes.settings.providerSyncUnavailable')}
+            {provider.enabled ? t('routes.settings.active') : t('common.disabled')}
           </StatusChip>
-        ) : null}
-        {isOpenAiCompatible ? (
-          <Button aria-label={`${t('routes.settings.providerEdit')} ${provider.name}`} onClick={onEdit}>
-            <Pencil size={15} aria-hidden="true" />
-            {t('routes.settings.providerEdit')}
+          {isDefaultProvider ? (
+            <StatusChip dotLabel={t('routes.settings.providerDefaultCurrent')} tone="success">
+              {t('routes.settings.providerDefaultCurrent')}
+            </StatusChip>
+          ) : provider.enabled ? (
+            <Button
+              aria-label={`${t('routes.settings.providerDefaultMake')} ${provider.name}`}
+              disabled={defaultProviderPending}
+              onClick={onSetDefaultProvider}
+            >
+              <Plug size={15} aria-hidden="true" />
+              {t('routes.settings.providerDefaultMake')}
+            </Button>
+          ) : null}
+          {isOpenAiCompatible ? (
+            <Button
+              aria-label={`${t('routes.settings.providerProbe')} ${provider.name}`}
+              onClick={onProbe}
+            >
+              <TestTubeDiagonal size={15} aria-hidden="true" />
+              {t('routes.settings.providerProbe')}
+            </Button>
+          ) : null}
+          <Button
+            aria-label={`${t('routes.settings.providerSyncModels')} ${provider.name}`}
+            disabled={syncPending || !provider.enabled}
+            onClick={onSync}
+            title={syncUnavailableReason}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            {t('routes.settings.providerSync')}
           </Button>
-        ) : null}
-        <Button
-          aria-label={`${
-            provider.enabled ? t('routes.settings.providerDisable') : t('routes.settings.providerEnable')
-          } ${provider.name}`}
-          disabled={setEnabledPending}
-          onClick={onSetEnabled}
-        >
-          {provider.enabled ? (
-            <PowerOff size={15} aria-hidden="true" />
-          ) : (
-            <Power size={15} aria-hidden="true" />
-          )}
-          {provider.enabled
-            ? t('routes.settings.providerDisable')
-            : t('routes.settings.providerEnable')}
-        </Button>
-      </div>
-    </div>
+          {!provider.enabled ? (
+            <StatusChip dotLabel={t('routes.settings.providerSyncUnavailable')} tone="warning">
+              {t('routes.settings.providerSyncUnavailable')}
+            </StatusChip>
+          ) : null}
+          {isOpenAiCompatible ? (
+            <Button
+              aria-label={`${t('routes.settings.providerEdit')} ${provider.name}`}
+              onClick={onEdit}
+            >
+              <Pencil size={15} aria-hidden="true" />
+              {t('routes.settings.providerEdit')}
+            </Button>
+          ) : null}
+          <Button
+            aria-label={`${
+              provider.enabled ? t('routes.settings.providerDisable') : t('routes.settings.providerEnable')
+            } ${provider.name}`}
+            disabled={setEnabledPending}
+            onClick={onSetEnabled}
+          >
+            {provider.enabled ? (
+              <PowerOff size={15} aria-hidden="true" />
+            ) : (
+              <Power size={15} aria-hidden="true" />
+            )}
+            {provider.enabled
+              ? t('routes.settings.providerDisable')
+              : t('routes.settings.providerEnable')}
+          </Button>
+        </>
+      }
+      meta={
+        <>
+          <span>{formatProviderDetail(provider)}</span>
+          <br />
+          <span>{modelCountLabel(modelCount)}</span>
+        </>
+      }
+      title={provider.name}
+    />
   );
 }
 
@@ -785,7 +802,7 @@ function ModelsPanel(): JSX.Element {
 
   return (
     <div className={styles.panel}>
-      <div className={styles.modelsToolbar}>
+      <Toolbar>
         <label className={styles.field}>
           <span className={styles.fieldLabel}>{t('routes.settings.modelsSelectedProvider')}</span>
           <select
@@ -816,7 +833,7 @@ function ModelsPanel(): JSX.Element {
           <Plus size={15} aria-hidden="true" />
           {t('routes.settings.modelAdd')}
         </Button>
-      </div>
+      </Toolbar>
       <div className={styles.modelTypeSection}>
         <SegmentedControl
           ariaLabel={t('routes.settings.modelInnerTabsLabel')}
@@ -840,77 +857,71 @@ function ModelsPanel(): JSX.Element {
         </div>
       ) : null}
       {visibleModels.length === 0 ? (
-        <div className={styles.quietState}>
-          <StatusChip
-            dotLabel={
-              activeModelType === 'chat'
-                ? t('routes.settings.modelEmptyChat')
-                : activeModelType === 'embedding'
-                  ? t('routes.settings.modelEmptyEmbedding')
-                  : t('routes.settings.modelEmptyReranker')
-            }
-            tone="info"
-          >
-            {activeModelType === 'chat'
+        <EmptyState
+          title={
+            activeModelType === 'chat'
               ? t('routes.settings.modelEmptyChat')
               : activeModelType === 'embedding'
                 ? t('routes.settings.modelEmptyEmbedding')
-                : t('routes.settings.modelEmptyReranker')}
-          </StatusChip>
-        </div>
+                : t('routes.settings.modelEmptyReranker')
+          }
+        />
       ) : (
-        <div className={styles.modelSelectionList}>
+        <div>
           {visibleModels.map((model) => (
-            <div className={styles.modelSelectionItem} key={model.id}>
-              <div className={styles.providerMain}>
-                <strong>{model.displayName}</strong>
-                <span>{model.providerModelId}</span>
-                <span>{formatModelTokenLimit(model)}</span>
-              </div>
-              <div className={styles.providerActions}>
-                {defaultModelId === model.id ? (
-                  <StatusChip dotLabel={t('routes.settings.modelDefaultCurrent')} tone="success">
-                    {t('routes.settings.modelDefaultCurrent')}
-                  </StatusChip>
-                ) : (
+            <ListRow
+              actions={
+                <>
+                  {defaultModelId !== model.id ? (
+                    <Button
+                      aria-label={`${t('routes.settings.modelDefaultMake')} ${model.displayName}`}
+                      disabled={!resolvedProviderId || setDefaultMutation.isPending}
+                      onClick={() => {
+                        if (!resolvedProviderId) {
+                          return;
+                        }
+
+                        setDefaultMutation.mutate({
+                          modelId: model.id,
+                          modelType: activeModelType,
+                          providerId: resolvedProviderId,
+                        });
+                      }}
+                    >
+                      <Star size={15} aria-hidden="true" />
+                      {t('routes.settings.modelDefaultMake')}
+                    </Button>
+                  ) : null}
                   <Button
-                    aria-label={`${t('routes.settings.modelDefaultMake')} ${model.displayName}`}
-                    disabled={!resolvedProviderId || setDefaultMutation.isPending}
+                    aria-label={`${t('routes.settings.modelRemove')} ${model.displayName}`}
+                    disabled={!resolvedProviderId || removeModelMutation.isPending}
                     onClick={() => {
                       if (!resolvedProviderId) {
                         return;
                       }
 
-                      setDefaultMutation.mutate({
+                      removeModelMutation.mutate({
                         modelId: model.id,
-                        modelType: activeModelType,
                         providerId: resolvedProviderId,
                       });
                     }}
                   >
-                    <Star size={15} aria-hidden="true" />
-                    {t('routes.settings.modelDefaultMake')}
+                    <Trash2 size={15} aria-hidden="true" />
+                    {t('routes.settings.modelRemove')}
                   </Button>
-                )}
-                <Button
-                  aria-label={`${t('routes.settings.modelRemove')} ${model.displayName}`}
-                  disabled={!resolvedProviderId || removeModelMutation.isPending}
-                  onClick={() => {
-                    if (!resolvedProviderId) {
-                      return;
-                    }
-
-                    removeModelMutation.mutate({
-                      modelId: model.id,
-                      providerId: resolvedProviderId,
-                    });
-                  }}
-                >
-                  <Trash2 size={15} aria-hidden="true" />
-                  {t('routes.settings.modelRemove')}
-                </Button>
-              </div>
-            </div>
+                </>
+              }
+              badge={
+                defaultModelId === model.id ? (
+                  <StatusChip dotLabel={t('routes.settings.modelDefaultCurrent')} tone="success">
+                    {t('routes.settings.modelDefaultCurrent')}
+                  </StatusChip>
+                ) : null
+              }
+              key={model.id}
+              meta={`${model.providerModelId} · ${formatModelTokenLimit(model)}`}
+              title={model.displayName}
+            />
           ))}
         </div>
       )}

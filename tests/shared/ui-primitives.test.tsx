@@ -9,6 +9,8 @@ import {
   FieldHelp,
   FormActions,
   IconButton,
+  EmptyState,
+  ListRow,
   ModalBackdrop,
   ModalBody,
   ModalDialog,
@@ -19,6 +21,7 @@ import {
   StatusChip,
   StatusDot,
   TextInput,
+  Toolbar,
 } from '@shared/ui';
 
 describe('Shared UI primitives', () => {
@@ -195,6 +198,44 @@ describe('Shared UI primitives', () => {
     expect(buttons.map((button) => button.textContent)).toEqual(['Отмена', 'Сохранить']);
     expect(buttons[0]).toHaveAttribute('type', 'button');
     expect(buttons[1]).toHaveAttribute('type', 'button');
+  });
+
+  it('renders Toolbar with accessible buttons in source order', () => {
+    render(
+      <Toolbar>
+        <Button>Добавить</Button>
+      </Toolbar>,
+    );
+
+    const toolbar = screen.getByRole('toolbar');
+    const buttons = within(toolbar).getAllByRole('button');
+
+    expect(screen.getByRole('button', { name: 'Добавить' })).toBeInTheDocument();
+    expect(buttons.map((button) => button.textContent)).toEqual(['Добавить']);
+    expect(buttons[0]).toHaveAttribute('type', 'button');
+  });
+
+  it('renders EmptyState title and description accessibly', () => {
+    render(<EmptyState title="Нет записей" description="Добавьте первую запись" />);
+
+    const emptyState = screen.getByRole('status', { name: 'Нет записей' });
+
+    expect(emptyState).toHaveTextContent('Нет записей');
+    expect(emptyState).toHaveAccessibleDescription('Добавьте первую запись');
+  });
+
+  it('renders ListRow title, meta, and action slot', () => {
+    render(
+      <ListRow
+        title="LMStudio"
+        meta="local · http://127.0.0.1:1234/v1"
+        actions={<Button>Выбрать</Button>}
+      />,
+    );
+
+    expect(screen.getByText('LMStudio')).toBeInTheDocument();
+    expect(screen.getByText('local · http://127.0.0.1:1234/v1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Выбрать' })).toBeInTheDocument();
   });
 
   it("marks the selected segment and calls onSelect with 'chat' when the Chat tab is clicked", () => {

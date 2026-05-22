@@ -399,6 +399,23 @@ describe('SettingsSurface', () => {
     expect(screen.getByRole('button', { name: 'Отключить Local LM Studio' })).toBeInTheDocument();
   });
 
+  it('renders the providers empty state as a status region', async () => {
+    vi.mocked(window.infinity.providers.list).mockResolvedValueOnce([]);
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Провайдеры' }));
+
+    const emptyState = await screen.findByRole('status', {
+      name: 'Провайдеры пока не настроены',
+    });
+    expect(emptyState).toHaveTextContent('Провайдеры пока не настроены');
+  });
+
   it('renders default provider status and controls in the providers tab', async () => {
     vi.mocked(window.infinity.providers.list).mockResolvedValueOnce([
       {
@@ -1144,6 +1161,7 @@ describe('SettingsSurface', () => {
     expect(
       await screen.findByRole('button', { name: 'Сделать по умолчанию local-chat' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('local-chat · 4096 tokens')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Сделать по умолчанию local-chat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Удалить local-chat' }));
