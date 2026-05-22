@@ -39,6 +39,11 @@ export type MemoryContextRetrieverDependencies = {
   readonly semanticIndex: SemanticIndex;
 };
 
+type SemanticMemoryHit = {
+  readonly id: string;
+  readonly score: number;
+};
+
 export function createMemoryContextRetriever(
   dependencies: MemoryContextRetrieverDependencies,
 ): MemoryContextRetriever {
@@ -109,11 +114,7 @@ async function retrieveRelevantItems(
   vector: readonly number[],
   budget: MemoryBudget,
 ): Promise<MemoryItemRow[]> {
-  const hits = await dependencies.semanticIndex.search(qdrantCollections.memories, {
-    vector,
-    limit: SEARCH_LIMIT,
-    filter: { projectId: input.projectId, status: 'active' },
-  });
+  const hits = await searchVisibleMemoryHits(dependencies, input, visibleMemory, vector);
 
   if (hits.length === 0) {
     return [];
@@ -143,6 +144,71 @@ async function retrieveRelevantItems(
   }
 
   return relevantItems;
+}
+
+async function searchVisibleMemoryHits(
+  dependencies: MemoryContextRetrieverDependencies,
+  input: RetrieveMemoryContextInput,
+  visibleMemory: readonly MemoryItemRow[],
+  vector: readonly number[],
+): Promise<SemanticMemoryHit[]> {
+  const hasGlobalUserMemory = visibleMemory.some((item) => item.scope_type === 'user');
+  const hasProjectLinkedMemory = visibleMemory.some(
+    (item) =>
+      item.scope_type === 'project' || item.scope_type === 'session' || item.project_id !== null,
+  );
+  const hasLegacyFileMemory = visibleMemory.some(
+    (item) => item.scope_type === 'file' && item.project_id === null,
+  );
+  const searches: Promise<readonly SemanticMemoryHit[]>[] = [];
+
+  if (hasGlobalUserMemory) {
+    searches.push(
+      dependencies.semanticIndex.search(qdrantCollections.memories, {
+        vector,
+        limit: SEARCH_LIMIT,
+        filter: { scopeType: 'user', status: 'active' },
+      }),
+    );
+  }
+
+  if (hasProjectLinkedMemory) {
+    searches.push(
+      dependencies.semanticIndex.search(qdrantCollections.memories, {
+        vector,
+        limit: SEARCH_LIMIT,
+        filter: { projectId: input.projectId, status: 'active' },
+      }),
+    );
+  }
+
+  if (hasLegacyFileMemory) {
+    searches.push(
+      dependencies.semanticIndex.search(qdrantCollections.memories, {
+        vector,
+        limit: SEARCH_LIMIT,
+        filter: { scopeType: 'file', status: 'active' },
+      }),
+    );
+  }
+
+  return mergeSemanticMemoryHits(await Promise.all(searches));
+}
+
+function mergeSemanticMemoryHits(
+  hitGroups: readonly (readonly SemanticMemoryHit[])[],
+): SemanticMemoryHit[] {
+  const byId = new Map<string, SemanticMemoryHit>();
+
+  for (const hit of hitGroups.flat()) {
+    const existing = byId.get(hit.id);
+
+    if (existing === undefined || hit.score > existing.score) {
+      byId.set(hit.id, hit);
+    }
+  }
+
+  return [...byId.values()].sort((left, right) => right.score - left.score);
 }
 
 function isVisibleToSession(row: MemoryItemRow, input: RetrieveMemoryContextInput): boolean {

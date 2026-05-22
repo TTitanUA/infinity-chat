@@ -52,6 +52,9 @@ function createDependencies(input: {
   readonly byIds?: readonly MemoryItemRow[];
   readonly summary?: SummaryRow | null;
   readonly searchIds?: readonly string[];
+  readonly searchByFilter?: (input: {
+    readonly filter?: Record<string, string | number | boolean>;
+  }) => readonly string[];
 }) {
   return {
     repositories: {
@@ -70,10 +73,17 @@ function createDependencies(input: {
     semanticIndex: {
       upsert: vi.fn(),
       deleteByIds: vi.fn(),
-      search: vi.fn(async (_collection, searchInput: { readonly limit: number }) =>
-        (input.searchIds ?? [])
-          .slice(0, searchInput.limit)
-          .map((id, index) => ({ id, score: 1 - index / 10 })),
+      search: vi.fn(
+        async (
+          _collection,
+          searchInput: {
+            readonly limit: number;
+            readonly filter?: Record<string, string | number | boolean>;
+          },
+        ) =>
+          (input.searchByFilter?.({ filter: searchInput.filter }) ?? input.searchIds ?? [])
+            .slice(0, searchInput.limit)
+            .map((id, index) => ({ id, score: 1 - index / 10 })),
       ),
     },
   };
@@ -145,6 +155,8 @@ describe('createMemoryContextRetriever', () => {
     expect(context.pinnedItems).toEqual([pinned]);
     expect(context.relevantItems).toEqual([relevant]);
     expect(context.summary).toBe(summary);
+    expect(context.pinnedItems.map((item) => item.id)).toEqual([pinned.id]);
+    expect(context.relevantItems.map((item) => item.id)).toEqual([relevant.id]);
     expect(context.messages.map((message) => message.content)).toEqual([
       expect.stringContaining('Закрепленная память Infinity Chat.'),
       expect.stringContaining('Релевантная память Infinity Chat.'),
@@ -155,9 +167,165 @@ describe('createMemoryContextRetriever', () => {
     expect(context.summaryMessage?.content).toContain(
       'Используй его как сжатый контекст старой части диалога.',
     );
-    expect(context.summaryMessage?.content).toContain('\n\nПользователь обсуждает Stage 10 memory.');
+    expect(context.summaryMessage?.content).toContain(
+      '\n\nПользователь обсуждает Stage 10 memory.',
+    );
     expect(context.messages[0]?.content).toContain(
       'Если запись конфликтует с последними сообщениями, явно уточни у пользователя.',
+    );
+  });
+
+  it('includes global user memory from semantic retrieval when user scope is enabled', async () => {
+    const userRelevant = memoryRow({
+      scope_type: 'user',
+      project_id: null,
+      session_id: null,
+      content: 'Глобальная пользовательская память.',
+    });
+    const projectRelevant = memoryRow({
+      scope_type: 'project',
+      project_id: 'project-1',
+      session_id: null,
+      content: 'Проектная память.',
+    });
+    const deps = createDependencies({
+      visibleMemory: [userRelevant, projectRelevant],
+      byIds: [userRelevant, projectRelevant],
+      searchByFilter: ({ filter }) => {
+        if (filter?.scopeType === 'user' && filter.status === 'active') {
+          return [userRelevant.id];
+        }
+
+        if (filter?.projectId === 'project-1' && filter.status === 'active') {
+          return [projectRelevant.id];
+        }
+
+        return [];
+      },
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что релевантно?',
+      enabled: true,
+    });
+
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { scopeType: 'user', status: 'active' },
+    });
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { projectId: 'project-1', status: 'active' },
+    });
+    expect(context.relevantItems.map((item) => item.id)).toEqual([
+      userRelevant.id,
+      projectRelevant.id,
+    ]);
+  });
+
+  it('does not search or include global user memory when project filters disable user scope', async () => {
+    const userRelevant = memoryRow({
+      scope_type: 'user',
+      project_id: null,
+      session_id: null,
+      content: 'Глобальная пользовательская память выключена.',
+    });
+    const projectRelevant = memoryRow({
+      scope_type: 'project',
+      project_id: 'project-1',
+      session_id: null,
+      content: 'Проектная память включена.',
+    });
+    const deps = createDependencies({
+      visibleMemory: [userRelevant, projectRelevant],
+      byIds: [userRelevant, projectRelevant],
+      searchByFilter: ({ filter }) => {
+        if (filter?.scopeType === 'user' && filter.status === 'active') {
+          return [userRelevant.id];
+        }
+
+        if (filter?.projectId === 'project-1' && filter.status === 'active') {
+          return [projectRelevant.id];
+        }
+
+        return [];
+      },
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что релевантно?',
+      enabled: true,
+      filters: {
+        scopes: ['project'],
+        types: ['fact'],
+        selectedMemoryIds: [],
+      },
+    });
+
+    expect(deps.semanticIndex.search).not.toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { scopeType: 'user', status: 'active' },
+    });
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { projectId: 'project-1', status: 'active' },
+    });
+    expect(context.relevantItems.map((item) => item.id)).toEqual([projectRelevant.id]);
+  });
+
+  it('uses selectedMemoryIds as a whitelist across user and project scopes', async () => {
+    const selectedUser = memoryRow({
+      id: 'memory-selected-user',
+      scope_type: 'user',
+      project_id: null,
+      session_id: null,
+      pinned: true,
+      type: 'fact',
+      content: 'Выбранная пользовательская память.',
+    });
+    const unselectedProject = memoryRow({
+      id: 'memory-unselected-project',
+      scope_type: 'project',
+      project_id: 'project-1',
+      session_id: null,
+      pinned: true,
+      type: 'fact',
+      content: 'Невыбранная проектная память.',
+    });
+    const deps = createDependencies({
+      visibleMemory: [selectedUser, unselectedProject],
+      byIds: [selectedUser, unselectedProject],
+      searchIds: [selectedUser.id, unselectedProject.id],
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Какая память выбрана?',
+      enabled: true,
+      filters: {
+        scopes: ['user', 'project'],
+        types: ['fact'],
+        selectedMemoryIds: [selectedUser.id],
+      },
+    });
+
+    expect(context.pinnedItems.map((item) => item.id)).toEqual([selectedUser.id]);
+    expect(context.pinnedMessage?.content).toContain(selectedUser.content);
+    expect(context.pinnedMessage?.content).not.toContain(unselectedProject.content);
+    expect(context.messages.map((message) => message.content).join('\n')).not.toContain(
+      unselectedProject.content,
     );
   });
 
