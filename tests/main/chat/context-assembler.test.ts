@@ -347,4 +347,50 @@ describe('assembleChatContextV0', () => {
     expect(joined.length).toBeLessThan(320 * 4);
     expect(joined).not.toContain('old '.repeat(50));
   });
+
+  it('preserves the newest user message even when it exceeds recent window reservation', () => {
+    const providerMessages = assembleChatContextV0({
+      project: project(),
+      session: session(),
+      selectedModelContextWindow: 320,
+      pinnedMemoryContextMessage: {
+        role: 'system',
+        content: `Закрепленная память Infinity Chat.\n${'p'.repeat(1200)}`,
+      },
+      relevantMemoryContextMessage: {
+        role: 'system',
+        content: `Релевантная память Infinity Chat.\n${'r'.repeat(1200)}`,
+      },
+      summaryContextMessage: {
+        role: 'system',
+        content: `Активное summary текущей сессии.\n${'s'.repeat(1200)}`,
+      },
+      fileContextMessage: {
+        role: 'system',
+        content: `Контекст из индексированных файлов проекта.\n${'f'.repeat(1200)}`,
+      },
+      recentMessages: [
+        message({
+          id: 'older-short-user',
+          order_index: 1,
+          role: 'user',
+          content: 'older-short-user-content',
+        }),
+        message({
+          id: 'latest-long-user',
+          order_index: 2,
+          role: 'user',
+          content: `latest-user ${'u'.repeat(1200)}`,
+        }),
+      ],
+    });
+    const joined = providerMessages.map((providerMessage) => providerMessage.content).join('\n');
+    const lastUserMessage = [...providerMessages]
+      .reverse()
+      .find((providerMessage) => providerMessage.role === 'user');
+
+    expect(joined).toContain('latest-user');
+    expect(joined).not.toContain('older-short-user-content');
+    expect(lastUserMessage?.content).toContain('latest-user');
+  });
 });

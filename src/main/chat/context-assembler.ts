@@ -3,6 +3,7 @@ import type { ProviderChatMessage } from '@main/providers/types';
 import {
   createChatContextBudget,
   estimateMessageTokens,
+  estimateTextTokens,
   trimTextToTokenBudget,
 } from './context-budget';
 import { buildRecentMessageWindow, toProviderChatMessages } from './recent-window';
@@ -59,9 +60,11 @@ export function assembleChatContextV0({
   let fileMessage = trimOptionalMessage(fileContextMessage, budget.reservations.fileContext);
   const recentWindow = buildRecentMessageWindow(recentMessages, {
     maxMessages: maxRecentMessages,
-    maxTokens: budget.reservations.recentWindow,
   });
-  let recentProviderMessages = toProviderChatMessages(recentWindow);
+  let recentProviderMessages = fitRecentMessagesToReservation(
+    toProviderChatMessages(recentWindow),
+    budget.reservations.recentWindow,
+  );
 
   let assembledMessages = buildProviderMessages({
     systemMessage,
@@ -221,6 +224,45 @@ function optionalProviderMessage(message: ProviderChatMessage | null): ProviderC
 
 function estimateMessagesTokens(messages: readonly ProviderChatMessage[]): number {
   return messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
+}
+
+function fitRecentMessagesToReservation(
+  recentProviderMessages: readonly ProviderChatMessage[],
+  maxTokens: number,
+): ProviderChatMessage[] {
+  const protectedNewestUserMessage =
+    [...recentProviderMessages].reverse().find((message) => message.role === 'user') ?? null;
+
+  if (protectedNewestUserMessage === null && maxTokens <= 0) {
+    return [];
+  }
+
+  const keptRecentMessages: ProviderChatMessage[] = [];
+  let usedTokens =
+    protectedNewestUserMessage === null
+      ? 0
+      : estimateTextTokens(protectedNewestUserMessage.content);
+
+  for (let index = recentProviderMessages.length - 1; index >= 0; index -= 1) {
+    const message = recentProviderMessages[index];
+    if (message === undefined) {
+      continue;
+    }
+
+    if (message === protectedNewestUserMessage) {
+      keptRecentMessages.push(message);
+      continue;
+    }
+
+    const messageTokens = estimateTextTokens(message.content);
+
+    if (usedTokens + messageTokens <= maxTokens) {
+      keptRecentMessages.push(message);
+      usedTokens += messageTokens;
+    }
+  }
+
+  return keptRecentMessages.reverse();
 }
 
 function dropRecentMessagesToFit(input: {
