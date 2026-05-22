@@ -195,10 +195,10 @@
 }
 
 .listRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
+  gap: 10px 18px;
   min-width: 0;
   border-bottom: 1px solid var(--color-border);
   padding: 14px 0;
@@ -206,6 +206,7 @@
 
 .listRowBody {
   display: grid;
+  flex: 1 1 260px;
   gap: 5px;
   min-width: 0;
 }
@@ -235,17 +236,22 @@
   line-height: 1.4;
 }
 
-.listRowBadge,
-.listRowActions {
+.listRowBadge {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
 }
 
 .listRowActions {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
 }
 
 .composerBase {
