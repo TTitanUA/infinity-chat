@@ -4,6 +4,7 @@ import { Check, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
+  Field,
   ModalBackdrop,
   ModalBody,
   ModalDialog,
@@ -229,8 +230,10 @@ export function ModelAddWizard({
               <span className={styles.modelWizardStep}>
                 {t('routes.settings.modelWizardStep', { step })}
               </span>
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>{t('routes.settings.modelWizardDisplayName')}</span>
+              <Field
+                help={t('routes.settings.modelWizardDisplayNameHelp')}
+                label={t('routes.settings.modelWizardDisplayName')}
+              >
                 <TextInput
                   aria-label={t('routes.settings.modelWizardDisplayName')}
                   onChange={(event) => {
@@ -239,10 +242,11 @@ export function ModelAddWizard({
                   }}
                   value={displayName}
                 />
-                <span className={styles.fieldHelp}>{t('routes.settings.modelWizardDisplayNameHelp')}</span>
-              </label>
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>{getTokenLimitLabel(modelType)}</span>
+              </Field>
+              <Field
+                help={getTokenLimitHelp(modelType)}
+                label={getTokenLimitLabel(modelType)}
+              >
                 <TextInput
                   aria-label={getTokenLimitLabel(modelType)}
                   inputMode="numeric"
@@ -253,8 +257,7 @@ export function ModelAddWizard({
                   type="number"
                   value={tokenLimit}
                 />
-                <span className={styles.fieldHelp}>{getTokenLimitHelp(modelType)}</span>
-              </label>
+              </Field>
               {error ? <strong className={styles.fieldError}>{error}</strong> : null}
             </ModalBody>
             <ModalFooter className={styles.modelWizardFooter}>

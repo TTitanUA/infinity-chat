@@ -533,7 +533,12 @@ describe('SettingsSurface', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Внешний' }));
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
 
-    expect(await screen.findByText('Для внешнего провайдера нужен API key.')).toBeInTheDocument();
+    const apiKeyInput = screen.getByLabelText('API key');
+    const apiKeyError = await screen.findByText('Для внешнего провайдера нужен API key.');
+
+    expect(apiKeyInput).toHaveAttribute('aria-invalid', 'true');
+    expect(apiKeyInput).toHaveAccessibleDescription('Для внешнего провайдера нужен API key.');
+    expect(apiKeyError).toBeInTheDocument();
     expect(
       screen.getByText('Подтвердите отправку данных внешнему провайдеру.'),
     ).toBeInTheDocument();
@@ -828,7 +833,11 @@ describe('SettingsSurface', () => {
     expect(
       within(dialog).getByText('Понятное имя для списка моделей. ID провайдера не меняется.'),
     ).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: 'Отображаемое название' }))
+      .toHaveAccessibleDescription('Понятное имя для списка моделей. ID провайдера не меняется.');
     expect(within(dialog).getByRole('spinbutton', { name: 'Контекстное окно' })).toHaveValue(8096);
+    expect(within(dialog).getByRole('spinbutton', { name: 'Контекстное окно' }))
+      .toHaveAccessibleDescription(getTokenLimitHelp('chat'));
     expect(within(dialog).getByText(/500-1000/)).toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Отображаемое название' }), {

@@ -25,7 +25,7 @@ import { appThemeQueryKey } from '@app/theme';
 import type { SettingsMode } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import { applyTheme, isThemeId, themeIds, themeLabels, type ThemeId } from '@shared/theme/theme';
-import { Button, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
+import { Button, Field, FormActions, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
 import {
   createProviderFormDefaults,
   createProviderFormFromProvider,
@@ -647,7 +647,7 @@ function ProviderForm({
           </label>
         ) : null}
       </div>
-      <div className={styles.providerFormActions}>
+      <FormActions>
         {probeResult ? (
           <StatusChip dotLabel={probeResultLabel(probeResult)} tone="success">
             {probeResultLabel(probeResult)}
@@ -662,26 +662,8 @@ function ProviderForm({
           {t('routes.settings.providerSave')}
         </Button>
         <Button onClick={onCancel}>{t('common.cancel')}</Button>
-      </div>
+      </FormActions>
     </form>
-  );
-}
-
-function Field({
-  children,
-  error,
-  label,
-}: {
-  readonly children: ReactNode;
-  readonly error: string | undefined;
-  readonly label: string;
-}): JSX.Element {
-  return (
-    <label className={styles.field}>
-      <span className={styles.fieldLabel}>{label}</span>
-      {children}
-      {error ? <strong className={styles.fieldError}>{error}</strong> : null}
-    </label>
   );
 }
 

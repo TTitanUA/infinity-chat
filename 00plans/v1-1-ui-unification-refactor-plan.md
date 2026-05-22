@@ -276,7 +276,7 @@ Expected: modal behavior and CSS contract pass after migration.
 - Modify: `tests/shared/ui-primitives.test.tsx`
 - Modify: settings, memory, and project feature files identified by Task 1 audit.
 
-- [ ] **Step 1: Confirm repeated form patterns**
+- [x] **Step 1: Confirm repeated form patterns**
 
 Run:
 
@@ -286,7 +286,7 @@ rg -n "fieldLabel|fieldHelp|fieldError|formGrid|FormActions|providerFormActions|
 
 Expected: at least three repeated form/layout patterns are present before adding shared primitives.
 
-- [ ] **Step 2: Write failing shared form tests**
+- [x] **Step 2: Write failing shared form tests**
 
 Add tests for:
 
@@ -305,7 +305,7 @@ Add tests for:
 
 Assert labels/help/errors render and actions keep button order.
 
-- [ ] **Step 3: Implement shared form primitives**
+- [x] **Step 3: Implement shared form primitives**
 
 Add:
 
@@ -316,11 +316,11 @@ Add:
 
 Use existing tokens and keep field styles compact enough for settings panels and modals.
 
-- [ ] **Step 4: Migrate repeated feature form markup**
+- [x] **Step 4: Migrate repeated feature form markup**
 
 Start with `ModelAddWizard` and Settings provider/model forms, then migrate memory create/edit forms, New Project forms, and Setup provider forms if the audit marks them as matching the same pattern.
 
-- [ ] **Step 5: Run green**
+- [x] **Step 5: Run green**
 
 ```powershell
 npm test -- tests/shared/ui-primitives.test.tsx tests/app/settings-surface.test.tsx tests/app/new-project-screen.test.tsx

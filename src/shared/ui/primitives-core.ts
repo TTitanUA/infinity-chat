@@ -1,10 +1,11 @@
 import { X } from 'lucide-react';
-import { createElement } from 'react';
+import { Children, cloneElement, createElement, isValidElement, useId } from 'react';
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
   KeyboardEvent,
   InputHTMLAttributes,
+  ReactElement,
   ReactNode,
   TextareaHTMLAttributes,
 } from 'react';
@@ -73,6 +74,105 @@ export type TextInputProps = InputHTMLAttributes<HTMLInputElement>;
 
 export function TextInput({ className, type = 'text', ...props }: TextInputProps): ReactNode {
   return createElement('input', { className: cx(styles.textInput, className), type, ...props });
+}
+
+export type FieldHelpProps = HTMLAttributes<HTMLSpanElement>;
+
+export function FieldHelp({ children, className, ...props }: FieldHelpProps): ReactNode {
+  return createElement(
+    'span',
+    { className: cx(styles.fieldHelp, className), ...props },
+    children,
+  );
+}
+
+export type FieldErrorProps = HTMLAttributes<HTMLElement>;
+
+export function FieldError({
+  children,
+  className,
+  role = 'alert',
+  ...props
+}: FieldErrorProps): ReactNode {
+  return createElement(
+    'strong',
+    { className: cx(styles.fieldError, className), role, ...props },
+    children,
+  );
+}
+
+type FieldControlProps = {
+  id?: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean | 'false' | 'true' | 'grammar' | 'spelling';
+};
+
+export type FieldProps = HTMLAttributes<HTMLDivElement> & {
+  readonly error?: ReactNode;
+  readonly help?: ReactNode;
+  readonly label: ReactNode;
+};
+
+function getDescribedById(
+  currentDescribedBy: string | undefined,
+  helpId: string | undefined,
+  errorId: string | undefined,
+): string | undefined {
+  return [currentDescribedBy, helpId, errorId].filter(Boolean).join(' ') || undefined;
+}
+
+export function Field({
+  children,
+  className,
+  error,
+  help,
+  label,
+  ...props
+}: FieldProps): ReactNode {
+  const generatedId = useId();
+  const child = Children.only(children);
+  const helpId = help ? `${generatedId}-help` : undefined;
+  const errorId = error ? `${generatedId}-error` : undefined;
+  let control = child;
+  let controlId = generatedId;
+
+  if (isValidElement<FieldControlProps>(child)) {
+    const childId = child.props.id;
+    const describedBy = getDescribedById(child.props['aria-describedby'], helpId, errorId);
+    const invalid = error ? true : child.props['aria-invalid'];
+
+    controlId = childId ?? generatedId;
+
+    control = cloneElement(child as ReactElement<FieldControlProps>, {
+      ...(describedBy === undefined ? {} : { 'aria-describedby': describedBy }),
+      ...(invalid === undefined ? {} : { 'aria-invalid': invalid }),
+      id: controlId,
+    });
+  }
+
+  return createElement(
+    'div',
+    { className: cx(styles.field, className), ...props },
+    createElement('label', { className: styles.fieldLabel, htmlFor: controlId }, label),
+    control,
+    help ? createElement(FieldHelp, { id: helpId }, help) : null,
+    error ? createElement(FieldError, { id: errorId }, error) : null,
+  );
+}
+
+export type FormActionsProps = HTMLAttributes<HTMLDivElement>;
+
+export function FormActions({
+  children,
+  className,
+  role = 'group',
+  ...props
+}: FormActionsProps): ReactNode {
+  return createElement(
+    'div',
+    { className: cx(styles.formActions, className), role, ...props },
+    children,
+  );
 }
 
 export type ComposerBaseProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {

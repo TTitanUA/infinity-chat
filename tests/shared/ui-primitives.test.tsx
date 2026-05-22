@@ -4,6 +4,10 @@ import {
   Badge,
   Button,
   ComposerBase,
+  Field,
+  FieldError,
+  FieldHelp,
+  FormActions,
   IconButton,
   ModalBackdrop,
   ModalBody,
@@ -103,6 +107,94 @@ describe('Shared UI primitives', () => {
       'Добавить',
     ]);
     expect(screen.getByRole('button', { name: 'Назад' })).toHaveAttribute('type', 'button');
+  });
+
+  it('renders Field with an accessible label and help text', () => {
+    render(
+      <Field label="Название" help="Понятное имя для списка">
+        <TextInput />
+      </Field>,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'Название' });
+
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveAccessibleDescription('Понятное имя для списка');
+    expect(screen.getByText('Понятное имя для списка')).toBeInTheDocument();
+  });
+
+  it('renders Field help and error text in order and wires them to the control description', () => {
+    render(
+      <Field label="Контекстное окно" help="Только цифры" error="Введите число">
+        <TextInput />
+      </Field>,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'Контекстное окно' });
+
+    expect(input).toHaveAccessibleDescription('Только цифры Введите число');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Только цифры')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Введите число');
+  });
+
+  it('preserves existing field control ids and merges described-by references', () => {
+    render(
+      <>
+        <span id="existing-note">Уже описано</span>
+        <Field label="ID модели" help="Подсказка" error="Ошибка">
+          <TextInput id="provider-model-id" aria-describedby="existing-note" />
+        </Field>
+      </>,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'ID модели' });
+    const describedBy = input.getAttribute('aria-describedby')?.split(' ') ?? [];
+
+    expect(input).toHaveAttribute('id', 'provider-model-id');
+    expect(describedBy).toContain('existing-note');
+    expect(input).toHaveAccessibleDescription('Уже описано Подсказка Ошибка');
+  });
+
+  it('preserves existing aria-invalid when Field has no error', () => {
+    render(
+      <Field label="Грамматика">
+        <TextInput aria-invalid="grammar" />
+      </Field>,
+    );
+
+    expect(screen.getByRole('textbox', { name: 'Грамматика' })).toHaveAttribute(
+      'aria-invalid',
+      'grammar',
+    );
+  });
+
+  it('renders standalone field help and error text accessibly', () => {
+    render(
+      <>
+        <FieldHelp id="help-text">Подсказка</FieldHelp>
+        <FieldError id="error-text">Ошибка</FieldError>
+      </>,
+    );
+
+    expect(screen.getByText('Подсказка')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Ошибка');
+  });
+
+  it('renders form actions in source order and keeps default button type', () => {
+    render(
+      <FormActions>
+        <Button>Отмена</Button>
+        <Button variant="primary">Сохранить</Button>
+      </FormActions>,
+    );
+
+    const actions = screen.getByRole('group');
+    const buttons = within(actions).getAllByRole('button');
+
+    expect(buttons.map((button) => button.textContent)).toEqual(['Отмена', 'Сохранить']);
+    expect(buttons[0]).toHaveAttribute('type', 'button');
+    expect(buttons[1]).toHaveAttribute('type', 'button');
   });
 
   it("marks the selected segment and calls onSelect with 'chat' when the Chat tab is clicked", () => {

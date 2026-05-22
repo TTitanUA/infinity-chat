@@ -4,6 +4,11 @@ declare const styles: {
   readonly composerActions: string;
   readonly composerBase: string;
   readonly composerTextarea: string;
+  readonly field: string;
+  readonly fieldError: string;
+  readonly fieldHelp: string;
+  readonly fieldLabel: string;
+  readonly formActions: string;
   readonly ghost: string;
   readonly iconButton: string;
   readonly iconButtonDanger: string;
