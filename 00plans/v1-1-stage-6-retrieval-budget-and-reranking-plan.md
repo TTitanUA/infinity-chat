@@ -840,3 +840,6 @@ git commit -m "feat: add model-aware retrieval budget"
 - Task 4 code-quality review red: `npm test -- tests/main/services/chat-runtime-service.test.ts` exited 1 with the expected failure because `chat.memory_context.retrieved` journal payload included raw debug `content`/`snippet` fields from custom retriever decisions.
 - Task 4 code-quality review green: `npm test -- tests/main/services/chat-runtime-service.test.ts` exited 0 with 1 passed test file and 20 passed tests after allow-list sanitizing debug selected/dropped decisions and aligning the empty memory-context test helper with runtime-derived budgets.
 - Task 4 code-quality review verification: `npm run typecheck` exited 0; `npm run lint` exited 0; `git diff --check` exited 0 with no output.
+- Task 4 final journal safety red: `npm test -- tests/main/services/chat-runtime-service.test.ts` exited 1 with the expected failure because a custom retriever reranker debug `content` field leaked into `payload.memoryContext.reranker`.
+- Task 4 final journal safety green: `npm test -- tests/main/services/chat-runtime-service.test.ts` exited 0 with 1 passed test file and 20 passed tests after allow-list sanitizing reranker debug fields.
+- Task 4 final journal safety verification: `npm run typecheck` exited 0; `npm run lint` exited 0; `git diff --check` exited 0 with no output.

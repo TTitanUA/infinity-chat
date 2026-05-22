@@ -9,6 +9,7 @@ import { createChatContextBudget, estimateMessageTokens } from '@main/chat/conte
 import type {
   MemoryRetrievalBudget,
   MemoryRetrievalDecision,
+  MemoryRerankerDebug,
 } from '@main/chat/memory-context-retriever';
 import type { MemoryItemRow } from '@main/db/schema';
 import { ProviderError } from '@main/providers/provider-errors';
@@ -89,6 +90,14 @@ function debugDecisionWithRawFields(
     readonly snippet: string;
   },
 ): MemoryRetrievalDecision {
+  return entry;
+}
+
+function rerankerDebugWithRawFields(
+  entry: MemoryRerankerDebug & {
+    readonly content: string;
+  },
+): MemoryRerankerDebug {
   return entry;
 }
 
@@ -672,6 +681,13 @@ describe('chat runtime service', () => {
               snippet: 'DISTINCTIVE_DEBUG_SNIPPET',
             }),
           ],
+          reranker: rerankerDebugWithRawFields({
+            configured: true,
+            applied: false,
+            modelId: 'reranker-1',
+            reason: 'reranker-failed',
+            content: 'DISTINCTIVE_RERANKER_DEBUG_SECRET',
+          }),
         },
       })),
     });
@@ -822,7 +838,12 @@ describe('chat runtime service', () => {
                   reason: 'budget-exhausted',
                 }),
               ]),
-              reranker: { configured: false, applied: false },
+              reranker: {
+                configured: true,
+                applied: false,
+                modelId: 'reranker-1',
+                reason: 'reranker-failed',
+              },
               budget: expect.objectContaining({
                 contextWindow: expect.any(Number),
                 contextWindowSource: expect.any(String),
@@ -851,6 +872,7 @@ describe('chat runtime service', () => {
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_DEBUG_MEMORY_SECRET');
       expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_DEBUG_SNIPPET');
+      expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_RERANKER_DEBUG_SECRET');
       const journalJson = JSON.stringify(journal.record.mock.calls);
 
       expect(journalJson).not.toContain('DISTINCTIVE_PINNED_MEMORY_SECRET');
@@ -858,6 +880,7 @@ describe('chat runtime service', () => {
       expect(journalJson).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
       expect(journalJson).not.toContain('DISTINCTIVE_DEBUG_MEMORY_SECRET');
       expect(journalJson).not.toContain('DISTINCTIVE_DEBUG_SNIPPET');
+      expect(journalJson).not.toContain('DISTINCTIVE_RERANKER_DEBUG_SECRET');
     } finally {
       await fixture.cleanup();
     }

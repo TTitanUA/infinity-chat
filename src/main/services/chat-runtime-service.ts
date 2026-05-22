@@ -17,6 +17,7 @@ import type { RetrievedFileContext } from '@main/chat/file-context-retriever';
 import {
   type MemoryRetrievalBudget,
   type MemoryRetrievalDecision,
+  type MemoryRerankerDebug,
   type MemoryRerankerSelection,
   type RetrievedMemoryContext,
 } from '@main/chat/memory-context-retriever';
@@ -654,7 +655,7 @@ function buildMemoryContextJournalPayload(
             },
       selected: memoryContext.debug.selected.map(toSafeMemoryRetrievalDecision),
       dropped: memoryContext.debug.dropped.map(toSafeMemoryRetrievalDecision),
-      reranker: memoryContext.debug.reranker,
+      reranker: toSafeMemoryRerankerDebug(memoryContext.debug.reranker),
       budget: {
         contextWindow: contextBudget.contextWindow,
         contextWindowSource: contextBudget.contextWindowSource,
@@ -663,6 +664,27 @@ function buildMemoryContextJournalPayload(
         reservations: contextBudget.reservations,
       },
     },
+  };
+}
+
+function toSafeMemoryRerankerDebug(entry: MemoryRerankerDebug): MemoryRerankerDebug {
+  if (!entry.configured) {
+    return { configured: false, applied: false };
+  }
+
+  if (!entry.applied) {
+    return {
+      configured: true,
+      applied: false,
+      modelId: entry.modelId,
+      ...(entry.reason === undefined ? {} : { reason: entry.reason }),
+    };
+  }
+
+  return {
+    configured: true,
+    applied: true,
+    modelId: entry.modelId,
   };
 }
 
