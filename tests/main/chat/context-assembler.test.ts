@@ -94,6 +94,27 @@ describe('buildProjectSystemPrompt', () => {
     expect(prompt).toContain(JSON.stringify(unsafeProjectTitle));
     expect(prompt).toContain(JSON.stringify(unsafeSessionTitle));
   });
+
+  it('adds the project-level system prompt after safe project metadata', () => {
+    const prompt = buildProjectSystemPrompt(
+      project({
+        settings_json: JSON.stringify({
+          chat: {
+            memoryEnabled: true,
+            filesEnabled: true,
+          },
+          prompts: {
+            systemPrompt: 'Всегда сначала перечисляй проверенные факты.',
+          },
+        }),
+      }),
+      session(),
+    );
+
+    expect(prompt).toContain('Проект: "Исследование Infinity Chat".');
+    expect(prompt).toContain('Проектный системный промпт');
+    expect(prompt).toContain('Всегда сначала перечисляй проверенные факты.');
+  });
 });
 
 describe('buildProjectSettingsPrompt', () => {

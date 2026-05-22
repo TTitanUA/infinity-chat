@@ -4,6 +4,11 @@ import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { ProviderModelRow, ProviderRow } from '@main/db/schema';
 import type { JournalService, RecordJournalEntryInput } from '@main/observability/journal-service';
+import {
+  getProjectMemoryFilters,
+  isProjectMemoryEnabled,
+  type ProjectMemoryFilters,
+} from '@main/projects/project-configuration';
 import type { RetrievedFileContext } from '@main/chat/file-context-retriever';
 import type { RetrievedMemoryContext } from '@main/chat/memory-context-retriever';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
@@ -44,6 +49,7 @@ export type ChatRuntimeContextDependencies = {
       readonly sessionId: string;
       readonly query: string;
       readonly enabled: boolean;
+      readonly filters?: ProjectMemoryFilters;
     }) => Promise<RetrievedMemoryContext>;
   };
 };
@@ -125,6 +131,7 @@ export function createChatRuntimeService(
         };
         let fileContextAttempted = false;
         const memoryEnabled = isProjectMemoryEnabled(project.settings_json);
+        const memoryFilters = getProjectMemoryFilters(project.settings_json);
 
         if (contextDependencies.fileContextRetriever !== undefined) {
           try {
@@ -156,6 +163,7 @@ export function createChatRuntimeService(
               sessionId: session.id,
               query: parsed.content,
               enabled: memoryEnabled,
+              ...(memoryFilters === null ? {} : { filters: memoryFilters }),
             });
             await recordJournalSafely(journal, {
               level: 'debug',
@@ -474,26 +482,6 @@ async function recordJournalSafely(
   } catch {
     // Runtime instrumentation must never break chat behavior.
   }
-}
-
-function isProjectMemoryEnabled(settingsJson: unknown): boolean {
-  const settings = decodeJson<JsonValue>(settingsJson);
-
-  if (!isJsonObject(settings)) {
-    return true;
-  }
-
-  const chat = settings.chat;
-
-  if (!isJsonObject(chat)) {
-    return true;
-  }
-
-  return chat.memoryEnabled !== false;
-}
-
-function isJsonObject(value: JsonValue | undefined): value is { readonly [key: string]: JsonValue } {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function redactMemoryContextMessages(

@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Brain, Search } from 'lucide-react';
+import { Brain, Search, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import { FileUploadOverlay } from '@features/files';
@@ -18,6 +18,7 @@ import { chatQueryKeys } from './chat-query-keys';
 import { ChatComposer } from './ChatComposer';
 import { ChatMessageList } from './ChatMessageList';
 import { ChatSearchOverlay } from './ChatSearchOverlay';
+import { ProjectSettingsOverlay } from './ProjectSettingsOverlay';
 import type { ChatMessage } from './chat-message-model';
 import { mergeChatStreamEvent, mergeMessage } from './chat-message-model';
 import { useChatUiStore } from './state';
@@ -218,6 +219,13 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
           <Brain size={17} aria-hidden="true" />
         </IconButton>
         <IconButton
+          className={styles.projectSettingsOpenButton}
+          label={t('projectSettings.open')}
+          onClick={() => openOverlay('projectSettings')}
+        >
+          <SlidersHorizontal size={17} aria-hidden="true" />
+        </IconButton>
+        <IconButton
           className={styles.searchOpenButton}
           label={t('chat.searchOpen')}
           onClick={() => openOverlay('search')}
@@ -255,6 +263,13 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
       ) : null}
       {activeOverlay === 'files' ? (
         <FileUploadOverlay onClose={closeOverlay} projectId={projectId} sessionId={sessionId} />
+      ) : null}
+      {activeOverlay === 'projectSettings' ? (
+        <ProjectSettingsOverlay
+          onClose={closeOverlay}
+          projectId={projectId}
+          sessionId={sessionId}
+        />
       ) : null}
     </section>
   );

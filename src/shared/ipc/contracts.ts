@@ -379,6 +379,73 @@ export const createChatProjectResultSchema = z
   })
   .strict();
 
+export const projectPromptConfigurationSchema = z
+  .object({
+    systemPrompt: z.string().max(30000).default(''),
+  })
+  .strict();
+
+export const projectMemoryConfigurationSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    scopes: z
+      .array(memoryScopeSchema)
+      .max(4)
+      .default(['user', 'project', 'session', 'file']),
+    types: z
+      .array(memoryTypeSchema)
+      .max(6)
+      .default(['fact', 'preference', 'rule', 'note', 'project-state', 'session-state']),
+    selectedMemoryIds: z.array(entityIdSchema).max(500).default([]),
+  })
+  .strict();
+
+export const projectConfigurationDtoSchema = z
+  .object({
+    projectId: entityIdSchema,
+    providerId: entityIdSchema.nullable(),
+    chatModelId: entityIdSchema.nullable(),
+    embeddingModelId: entityIdSchema.nullable(),
+    rerankerModelId: entityIdSchema.nullable().default(null),
+    prompts: projectPromptConfigurationSchema.default({ systemPrompt: '' }),
+    memory: projectMemoryConfigurationSchema.default({
+      enabled: true,
+      scopes: ['user', 'project', 'session', 'file'],
+      types: ['fact', 'preference', 'rule', 'note', 'project-state', 'session-state'],
+      selectedMemoryIds: [],
+    }),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.providerId !== null) {
+      return;
+    }
+
+    if (input.chatModelId !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Chat model must be empty when provider is empty.',
+        path: ['chatModelId'],
+      });
+    }
+
+    if (input.embeddingModelId !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Embedding model must be empty when provider is empty.',
+        path: ['embeddingModelId'],
+      });
+    }
+
+    if (input.rerankerModelId !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Reranker model must be empty when provider is empty.',
+        path: ['rerankerModelId'],
+      });
+    }
+  });
+
 export const createSessionInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -1004,6 +1071,14 @@ export const ipcContracts = {
   'projects:createChat': {
     input: createChatProjectInputSchema,
     output: createChatProjectResultSchema,
+  },
+  'projects:getConfiguration': {
+    input: z.object({ projectId: entityIdSchema }).strict(),
+    output: projectConfigurationDtoSchema,
+  },
+  'projects:updateConfiguration': {
+    input: projectConfigurationDtoSchema,
+    output: projectConfigurationDtoSchema,
   },
   'sessions:list': {
     input: z.object({ projectId: entityIdSchema }).strict(),

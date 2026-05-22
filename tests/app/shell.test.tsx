@@ -267,11 +267,32 @@ describe('TitleBar', () => {
     expect(await screen.findByRole('dialog', { name: 'Фоновые задачи' })).toBeInTheDocument();
   });
 
+  it('keeps jobs and settings in the left title cluster while right side only has window controls', async () => {
+    renderShell();
+
+    const brand = await screen.findByText('Infinity Chat');
+    const health = await screen.findByRole('button', { name: 'Требуется настройка провайдера' });
+    const journal = screen.getByRole('button', { name: 'Открыть журнал' });
+    const jobs = screen.getByRole('button', { name: 'Фоновые задачи' });
+    const settings = screen.getByRole('button', { name: 'Открыть настройки' });
+    const minimize = screen.getByRole('button', { name: 'Свернуть' });
+    const maximize = screen.getByRole('button', { name: 'Развернуть' });
+    const close = screen.getByRole('button', { name: 'Закрыть' });
+
+    expect(brand.compareDocumentPosition(health)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(health.compareDocumentPosition(journal)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(journal.compareDocumentPosition(jobs)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(jobs.compareDocumentPosition(settings)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(settings.compareDocumentPosition(minimize)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(minimize.compareDocumentPosition(maximize)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(maximize.compareDocumentPosition(close)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('opens chat-scoped overlays from command palette while on a session route', async () => {
     renderRoute('/projects/project-1/sessions/session-1');
 
     expect(await screen.findByText('Ctrl+K')).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть команды' }));
     fireEvent.change(await screen.findByRole('combobox', { name: 'Команда' }), {
       target: { value: 'файлы' },
     });
@@ -287,7 +308,7 @@ describe('TitleBar', () => {
     renderRoute('/projects/project-42/sessions/session-99');
 
     expect(await screen.findByText('Ctrl+K')).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть команды' }));
     fireEvent.change(await screen.findByRole('combobox', { name: 'Команда' }), {
       target: { value: 'Открыть память' },
     });

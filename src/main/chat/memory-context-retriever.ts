@@ -1,5 +1,6 @@
 import type { Repositories } from '@main/db/repositories';
 import type { MemoryItemRow, SummaryRow } from '@main/db/schema';
+import type { ProjectMemoryFilters } from '@main/projects/project-configuration';
 import type { ProviderChatMessage } from '@main/providers/types';
 import { qdrantCollections } from '@main/rag/qdrant-collections';
 import type { SemanticIndex } from '@main/rag/semantic-index';
@@ -25,6 +26,7 @@ export type RetrieveMemoryContextInput = {
   readonly sessionId: string;
   readonly query: string;
   readonly enabled: boolean;
+  readonly filters?: ProjectMemoryFilters;
 };
 
 export type MemoryContextRetriever = {
@@ -46,10 +48,13 @@ export function createMemoryContextRetriever(
         return emptyMemoryContext();
       }
 
-      const visibleMemory = await dependencies.repositories.memory.listProjectMemory({
-        projectId: input.projectId,
-        sessionId: input.sessionId,
-      });
+      const visibleMemory = filterMemoryItemsForProjectSettings(
+        await dependencies.repositories.memory.listProjectMemory({
+          projectId: input.projectId,
+          sessionId: input.sessionId,
+        }),
+        input.filters,
+      );
       const budget = createMemoryBudget(MAX_MEMORY_CONTENT_CHARS);
       const pinnedItems = applyMemoryBudget(
         visibleMemory
@@ -158,6 +163,36 @@ function isVisibleToSession(row: MemoryItemRow, input: RetrieveMemoryContextInpu
   }
 
   return row.scope_type === 'file';
+}
+
+function filterMemoryItemsForProjectSettings(
+  items: readonly MemoryItemRow[],
+  filters: ProjectMemoryFilters | undefined,
+): MemoryItemRow[] {
+  if (filters === undefined) {
+    return [...items];
+  }
+
+  const allowedScopes = new Set(filters.scopes);
+  const allowedTypes = new Set(filters.types);
+  const selectedIds = new Set(filters.selectedMemoryIds);
+  const hasSelectedIds = selectedIds.size > 0;
+
+  if (allowedScopes.size === 0 || allowedTypes.size === 0) {
+    return [];
+  }
+
+  return items.filter((item) => {
+    if (!allowedScopes.has(item.scope_type)) {
+      return false;
+    }
+
+    if (!allowedTypes.has(item.type)) {
+      return false;
+    }
+
+    return !hasSelectedIds || selectedIds.has(item.id);
+  });
 }
 
 function emptyMemoryContext(): RetrievedMemoryContext {

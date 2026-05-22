@@ -50,6 +50,23 @@ describe('preload domain API bridge', () => {
       title: 'Личный ассистент',
       tags: ['работа'],
     });
+    await bridge.projects.getConfiguration({ projectId: 'project-1' });
+    await bridge.projects.updateConfiguration({
+      projectId: 'project-1',
+      providerId: null,
+      chatModelId: null,
+      embeddingModelId: null,
+      rerankerModelId: null,
+      prompts: {
+        systemPrompt: 'Отвечай кратко.',
+      },
+      memory: {
+        enabled: true,
+        scopes: ['project', 'session'],
+        types: ['fact', 'rule'],
+        selectedMemoryIds: [],
+      },
+    });
     await bridge.messages.listPage({ sessionId: 'session-1', limit: 25 });
     await bridge.messages.getAround({ messageId: 'message-1' });
     await bridge.messages.search({
@@ -121,14 +138,33 @@ describe('preload domain API bridge', () => {
       title: 'Личный ассистент',
       tags: ['работа'],
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'messages:listPage', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'projects:getConfiguration', {
+      projectId: 'project-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(6, 'projects:updateConfiguration', {
+      projectId: 'project-1',
+      providerId: null,
+      chatModelId: null,
+      embeddingModelId: null,
+      rerankerModelId: null,
+      prompts: {
+        systemPrompt: 'Отвечай кратко.',
+      },
+      memory: {
+        enabled: true,
+        scopes: ['project', 'session'],
+        types: ['fact', 'rule'],
+        selectedMemoryIds: [],
+      },
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(7, 'messages:listPage', {
       sessionId: 'session-1',
       limit: 25,
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(6, 'messages:getAround', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'messages:getAround', {
       messageId: 'message-1',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(7, 'messages:search', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(9, 'messages:search', {
       query: 'луна',
       projectId: 'project-1',
       sessionId: 'session-1',
@@ -186,12 +222,12 @@ describe('preload domain API bridge', () => {
       projectId: 'project-1',
       limit: 20,
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(20, 'health:get', undefined);
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(21, 'journal:list', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(22, 'health:get', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(23, 'journal:list', {
       levels: ['error'],
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(22, 'journal:clear', {});
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(23, 'jobs:listActive', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(24, 'journal:clear', {});
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(25, 'jobs:listActive', undefined);
   });
 
   it('maps Stage 6 provider and chat runtime methods to fixed IPC channels', async () => {

@@ -178,19 +178,6 @@ export function TitleBar(): JSX.Element {
         >
           <BookOpenText size={16} aria-hidden="true" />
         </IconButton>
-      </div>
-      <div className={styles.centerCluster}>
-        <button
-          aria-label={t('titleBar.openCommandPalette')}
-          className={styles.commandButton}
-          onClick={() => openOverlay('commandPalette')}
-          type="button"
-        >
-          <Search size={15} aria-hidden="true" />
-          <kbd>{t('titleBar.commandPalette')}</kbd>
-        </button>
-      </div>
-      <div className={styles.rightCluster}>
         <IconButton
           className={styles.jobsButton}
           label={t('titleBar.backgroundJobs')}
@@ -207,6 +194,19 @@ export function TitleBar(): JSX.Element {
         >
           <Settings size={17} aria-hidden="true" />
         </IconButton>
+      </div>
+      <div className={styles.centerCluster}>
+        <button
+          aria-label={t('titleBar.openCommandPalette')}
+          className={styles.commandButton}
+          onClick={() => openOverlay('commandPalette')}
+          type="button"
+        >
+          <Search size={15} aria-hidden="true" />
+          <kbd>{t('titleBar.commandPalette')}</kbd>
+        </button>
+      </div>
+      <div className={styles.rightCluster}>
         <IconButton
           className={styles.windowButton}
           label={t('titleBar.minimize')}

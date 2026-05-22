@@ -1,5 +1,11 @@
 import type { Repositories } from '@main/db/repositories';
+import type { ProviderModelRow } from '@main/db/schema';
+import {
+  buildProjectConfiguration,
+  mergeProjectConfigurationSettings,
+} from '@main/projects/project-configuration';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import { mapProject, mapSession } from './mappers';
 
 const DEFAULT_CHAT_SESSION_TITLE = 'Основная сессия';
@@ -9,6 +15,12 @@ export type ProjectsService = {
   get(input: IpcRequest<'projects:get'>): Promise<IpcResponse<'projects:get'>>;
   create(input: IpcRequest<'projects:create'>): Promise<IpcResponse<'projects:create'>>;
   createChat(input: IpcRequest<'projects:createChat'>): Promise<IpcResponse<'projects:createChat'>>;
+  getConfiguration(
+    input: IpcRequest<'projects:getConfiguration'>,
+  ): Promise<IpcResponse<'projects:getConfiguration'>>;
+  updateConfiguration(
+    input: IpcRequest<'projects:updateConfiguration'>,
+  ): Promise<IpcResponse<'projects:updateConfiguration'>>;
 };
 
 export function createProjectsService(repositories: Repositories): ProjectsService {
@@ -82,6 +94,43 @@ export function createProjectsService(repositories: Repositories): ProjectsServi
         defaultSession: mapSession(defaultSession),
       };
     },
+
+    async getConfiguration(input) {
+      const parsed = ipcContracts['projects:getConfiguration'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.projectId);
+
+      if (!project) {
+        throw new RangeError('Проект недоступен.');
+      }
+
+      return buildProjectConfiguration(project);
+    },
+
+    async updateConfiguration(input) {
+      const parsed = ipcContracts['projects:updateConfiguration'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.projectId);
+
+      if (!project) {
+        throw new RangeError('Проект недоступен.');
+      }
+
+      const modelSelection = await validateProjectModelSelection(repositories, {
+        providerId: parsed.providerId,
+        chatModelId: parsed.chatModelId,
+        embeddingModelId: parsed.embeddingModelId,
+        rerankerModelId: parsed.rerankerModelId,
+      });
+      const updatedProject = await repositories.projects.updateProjectConfiguration({
+        id: project.id,
+        providerId: modelSelection.providerId,
+        chatModelId: modelSelection.chatModelId,
+        embeddingModelId: modelSelection.embeddingModelId,
+        rerankerModelId: modelSelection.rerankerModelId,
+        settings: mergeProjectConfigurationSettings(project.settings_json, parsed),
+      });
+
+      return buildProjectConfiguration(updatedProject);
+    },
   };
 }
 
@@ -93,6 +142,13 @@ type ChatModelSelectionInput = {
   readonly providerId?: string | null;
   readonly chatModelId?: string | null;
   readonly embeddingModelId?: string | null;
+};
+
+type ProjectModelSelectionInput = {
+  readonly providerId: string | null;
+  readonly chatModelId: string | null;
+  readonly embeddingModelId: string | null;
+  readonly rerankerModelId: string | null;
 };
 
 async function validateChatModelSelection(
@@ -142,4 +198,64 @@ async function validateChatModelSelection(
   }
 
   return { providerId, chatModelId, embeddingModelId };
+}
+
+async function validateProjectModelSelection(
+  repositories: Repositories,
+  input: ProjectModelSelectionInput,
+): Promise<ProjectModelSelectionInput> {
+  const { providerId, chatModelId, embeddingModelId, rerankerModelId } = input;
+
+  if (!providerId) {
+    if (chatModelId || embeddingModelId || rerankerModelId) {
+      throw new RangeError('Сначала выберите провайдера.');
+    }
+
+    return input;
+  }
+
+  const provider = await repositories.providers.getProvider(providerId);
+
+  if (!provider || !isDbTrue(provider.enabled)) {
+    throw new RangeError('Выбранный провайдер недоступен.');
+  }
+
+  const providerModels = await repositories.providers.listModels(providerId);
+
+  if (chatModelId) {
+    const chatModel = providerModels.find((model) => model.id === chatModelId);
+
+    if (!chatModel || chatModel.model_type !== 'chat') {
+      throw new RangeError('Выбранная модель чата недоступна для этого провайдера.');
+    }
+  }
+
+  if (embeddingModelId) {
+    const embeddingModel = providerModels.find((model) => model.id === embeddingModelId);
+
+    if (
+      !embeddingModel ||
+      (embeddingModel.model_type !== 'embedding' && !isDbTrue(embeddingModel.supports_embeddings))
+    ) {
+      throw new RangeError('Выбранная embedding-модель недоступна для этого провайдера.');
+    }
+  }
+
+  if (rerankerModelId) {
+    const rerankerModel = providerModels.find((model) => model.id === rerankerModelId);
+
+    if (!rerankerModel || !modelSupportsRerankerSelection(rerankerModel)) {
+      throw new RangeError('Выбранная reranker-модель недоступна для этого провайдера.');
+    }
+  }
+
+  return input;
+}
+
+function modelSupportsRerankerSelection(model: ProviderModelRow): boolean {
+  return (
+    model.model_type === 'reranker' ||
+    (model.model_type === 'embedding' &&
+      looksLikeRerankerModel(model.provider_model_id, model.display_name, model.name))
+  );
 }

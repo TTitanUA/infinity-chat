@@ -11,6 +11,7 @@ export type UiOverlay =
   | 'health'
   | 'journal'
   | 'memory'
+  | 'projectSettings'
   | 'search';
 
 export type UiStoreState = {

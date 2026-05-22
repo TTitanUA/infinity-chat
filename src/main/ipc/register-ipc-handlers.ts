@@ -92,6 +92,18 @@ function createHandlers(
           ipcContracts['projects:createChat'].input.parse(payload),
         ),
       ),
+    'projects:getConfiguration': async (payload) =>
+      ok(
+        await services.projects.getConfiguration(
+          ipcContracts['projects:getConfiguration'].input.parse(payload),
+        ),
+      ),
+    'projects:updateConfiguration': async (payload) =>
+      ok(
+        await services.projects.updateConfiguration(
+          ipcContracts['projects:updateConfiguration'].input.parse(payload),
+        ),
+      ),
     'sessions:list': async (payload) =>
       ok(await services.sessions.list(ipcContracts['sessions:list'].input.parse(payload))),
     'sessions:get': async (payload) =>

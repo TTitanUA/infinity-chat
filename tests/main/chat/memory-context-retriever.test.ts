@@ -194,6 +194,96 @@ describe('createMemoryContextRetriever', () => {
     expect(context.messages[1]?.content).not.toContain('Pinned duplicate.');
   });
 
+  it('applies project memory scope, type, and selected record filters before composing context', async () => {
+    const selectedRule = memoryRow({
+      id: 'memory-selected-rule',
+      pinned: true,
+      scope_type: 'project',
+      type: 'rule',
+      content: 'Отвечать только проверенными фактами.',
+    });
+    const unselectedRule = memoryRow({
+      id: 'memory-unselected-rule',
+      pinned: true,
+      scope_type: 'project',
+      type: 'rule',
+      content: 'Не должен попасть в контекст.',
+    });
+    const wrongType = memoryRow({
+      id: 'memory-note',
+      pinned: true,
+      scope_type: 'project',
+      type: 'note',
+      content: 'Заметка не подходит по типу.',
+    });
+    const wrongScope = memoryRow({
+      id: 'memory-session',
+      pinned: true,
+      scope_type: 'session',
+      session_id: 'session-1',
+      type: 'rule',
+      content: 'Сессионное правило выключено.',
+    });
+    const deps = createDependencies({
+      visibleMemory: [selectedRule, unselectedRule, wrongType, wrongScope],
+      byIds: [selectedRule, unselectedRule, wrongType, wrongScope],
+      searchIds: [selectedRule.id, unselectedRule.id, wrongType.id, wrongScope.id],
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Какие правила?',
+      enabled: true,
+      filters: {
+        scopes: ['project'],
+        types: ['rule'],
+        selectedMemoryIds: ['memory-selected-rule'],
+      },
+    });
+
+    expect(context.pinnedItems).toEqual([selectedRule]);
+    expect(context.messages.map((message) => message.content).join('\n')).toContain(
+      'Отвечать только проверенными фактами.',
+    );
+    expect(context.messages.map((message) => message.content).join('\n')).not.toContain(
+      'Не должен попасть в контекст.',
+    );
+    expect(context.messages.map((message) => message.content).join('\n')).not.toContain(
+      'Заметка не подходит по типу.',
+    );
+    expect(context.messages.map((message) => message.content).join('\n')).not.toContain(
+      'Сессионное правило выключено.',
+    );
+  });
+
+  it('treats empty selected scope or type sets as no project memory allowed', async () => {
+    const pinned = memoryRow({ pinned: true, content: 'Не использовать.' });
+    const deps = createDependencies({
+      visibleMemory: [pinned],
+      byIds: [pinned],
+      searchIds: [pinned.id],
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что помнить?',
+      enabled: true,
+      filters: {
+        scopes: [],
+        types: ['fact'],
+        selectedMemoryIds: [],
+      },
+    });
+
+    expect(context.pinnedItems).toEqual([]);
+    expect(context.relevantItems).toEqual([]);
+    expect(context.messages).toEqual([]);
+  });
+
   it('caps pinned memory to 12, relevant memory to 6, and total memory content to about 6000 chars', async () => {
     const pinned = Array.from({ length: 14 }, (_, index) =>
       memoryRow({ pinned: true, priority: index, content: `Pinned ${index}: ${'p'.repeat(700)}` }),

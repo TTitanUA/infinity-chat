@@ -371,6 +371,140 @@ describe('backend services', () => {
     }
   });
 
+  it('persists typed project configuration without exposing raw project settings', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Project Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'project-chat',
+        providerId: provider.id,
+      });
+      const embeddingModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'embedding',
+        name: 'project-embedding',
+        providerId: provider.id,
+        supportsEmbeddings: true,
+      });
+      const rerankerModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'embedding',
+        name: 'text-embedding-bge-reranker-v2-m3',
+        providerId: provider.id,
+        supportsEmbeddings: true,
+      });
+      const result = await fixture.backend.services.projects.createChat({
+        title: 'Configurable Project',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+
+      await expect(
+        fixture.backend.services.projects.updateConfiguration({
+          projectId: result.project.id,
+          providerId: provider.id,
+          chatModelId: chatModel.id,
+          embeddingModelId: embeddingModel.id,
+          rerankerModelId: rerankerModel.id,
+          prompts: {
+            systemPrompt: 'Отвечай кратко и проверяй факты.',
+          },
+          memory: {
+            enabled: true,
+            scopes: ['project', 'session'],
+            types: ['fact', 'rule'],
+            selectedMemoryIds: ['memory-1'],
+          },
+        }),
+      ).resolves.toEqual({
+        projectId: result.project.id,
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        embeddingModelId: embeddingModel.id,
+        rerankerModelId: rerankerModel.id,
+        prompts: {
+          systemPrompt: 'Отвечай кратко и проверяй факты.',
+        },
+        memory: {
+          enabled: true,
+          scopes: ['project', 'session'],
+          types: ['fact', 'rule'],
+          selectedMemoryIds: ['memory-1'],
+        },
+      });
+      await expect(
+        fixture.backend.services.projects.getConfiguration({ projectId: result.project.id }),
+      ).resolves.toEqual({
+        projectId: result.project.id,
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        embeddingModelId: embeddingModel.id,
+        rerankerModelId: rerankerModel.id,
+        prompts: {
+          systemPrompt: 'Отвечай кратко и проверяй факты.',
+        },
+        memory: {
+          enabled: true,
+          scopes: ['project', 'session'],
+          types: ['fact', 'rule'],
+          selectedMemoryIds: ['memory-1'],
+        },
+      });
+
+      const storedProject = await fixture.backend.repositories.projects.getProject(result.project.id);
+      expect(JSON.stringify(storedProject?.settings_json)).toContain('stage-5-create-project-wizard');
+      expect(JSON.stringify(storedProject?.settings_json)).toContain('Отвечай кратко');
+      expect(storedProject?.reranker_model_id).toBe(rerankerModel.id);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects incompatible project model configuration selections', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Project Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'project-chat',
+        providerId: provider.id,
+      });
+      const project = await fixture.backend.services.projects.createChat({
+        title: 'Configurable Project',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+
+      await expect(
+        fixture.backend.services.projects.updateConfiguration({
+          projectId: project.project.id,
+          providerId: provider.id,
+          chatModelId: chatModel.id,
+          embeddingModelId: chatModel.id,
+          rerankerModelId: null,
+          prompts: {
+            systemPrompt: '',
+          },
+          memory: {
+            enabled: true,
+            scopes: ['user', 'project', 'session', 'file'],
+            types: ['fact', 'preference', 'rule', 'note', 'project-state', 'session-state'],
+            selectedMemoryIds: [],
+          },
+        }),
+      ).rejects.toThrow(new RangeError('Выбранная embedding-модель недоступна для этого провайдера.'));
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('rejects a chat model selection that points to an embedding model', async () => {
     const fixture = await createBackendFixture();
 

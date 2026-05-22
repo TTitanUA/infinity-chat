@@ -672,6 +672,81 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('passes project memory filters to the memory retriever', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Память отфильтрована' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async () => ({
+        pinnedItems: [],
+        relevantItems: [],
+        summary: null,
+        pinnedMessage: null,
+        relevantMessage: null,
+        summaryMessage: null,
+        messages: [],
+      })),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      await fixture.backend.services.projects.updateConfiguration({
+        projectId: project.project.id,
+        providerId: project.project.providerId,
+        chatModelId: project.project.chatModelId,
+        embeddingModelId: null,
+        rerankerModelId: null,
+        prompts: {
+          systemPrompt: '',
+        },
+        memory: {
+          enabled: true,
+          scopes: ['project'],
+          types: ['rule'],
+          selectedMemoryIds: ['memory-1'],
+        },
+      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        undefined,
+        { memoryContextRetriever },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Что помнить?',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        query: 'Что помнить?',
+        enabled: true,
+        filters: {
+          scopes: ['project'],
+          types: ['rule'],
+          selectedMemoryIds: ['memory-1'],
+        },
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('continues chat and logs a warning when file context retrieval fails', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];

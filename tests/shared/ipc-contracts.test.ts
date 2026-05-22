@@ -14,6 +14,8 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('health:get')).toBe(true);
     expect(isIpcChannel('jobs:create')).toBe(true);
     expect(isIpcChannel('projects:createChat')).toBe(true);
+    expect(isIpcChannel('projects:getConfiguration')).toBe(true);
+    expect(isIpcChannel('projects:updateConfiguration')).toBe(true);
     expect(isIpcChannel('ipc:unknown')).toBe(false);
   });
 
@@ -469,6 +471,62 @@ describe('shared IPC contracts', () => {
         projectId: 'project-1',
       },
     });
+  });
+
+  it('validates project configuration contracts', () => {
+    const payload = {
+      projectId: 'project-1',
+      providerId: 'provider-1',
+      chatModelId: 'chat-1',
+      embeddingModelId: 'embedding-1',
+      rerankerModelId: 'reranker-1',
+      prompts: {
+        systemPrompt: 'Отвечай кратко и проверяй факты.',
+      },
+      memory: {
+        enabled: true,
+        scopes: ['project', 'session'],
+        types: ['fact', 'rule'],
+        selectedMemoryIds: ['memory-1'],
+      },
+    } satisfies IpcRequest<'projects:updateConfiguration'>;
+
+    expect(ipcContracts['projects:getConfiguration'].input.parse({ projectId: 'project-1' })).toEqual({
+      projectId: 'project-1',
+    });
+    expect(ipcContracts['projects:updateConfiguration'].input.parse(payload)).toEqual(payload);
+    expect(
+      ipcContracts['projects:getConfiguration'].output.parse({
+        projectId: 'project-1',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      providerId: null,
+      chatModelId: null,
+      embeddingModelId: null,
+      rerankerModelId: null,
+      prompts: {
+        systemPrompt: '',
+      },
+      memory: {
+        enabled: true,
+        scopes: ['user', 'project', 'session', 'file'],
+        types: ['fact', 'preference', 'rule', 'note', 'project-state', 'session-state'],
+        selectedMemoryIds: [],
+      },
+    });
+    expect(
+      ipcContracts['projects:updateConfiguration'].input.safeParse({
+        projectId: 'project-1',
+        providerId: null,
+        chatModelId: 'chat-1',
+        embeddingModelId: null,
+        rerankerModelId: null,
+      }).success,
+    ).toBe(false);
   });
 
   it('requires explicit external provider notice acceptance', () => {

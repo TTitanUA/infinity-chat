@@ -7,6 +7,7 @@ import storyMemoryFoundationsSql from '../../../migrations/postgres/0005_story_m
 import observabilityJournalSql from '../../../migrations/postgres/0006_observability_journal.sql?raw';
 import providerModelIdentitySql from '../../../migrations/postgres/0007_provider_model_identity.sql?raw';
 import providerModelRerankerTypeSql from '../../../migrations/postgres/0008_provider_model_reranker_type.sql?raw';
+import projectRerankerModelSql from '../../../migrations/postgres/0009_project_reranker_model.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -48,5 +49,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0008_provider_model_reranker_type',
     name: 'provider model reranker type',
     sql: providerModelRerankerTypeSql,
+  },
+  {
+    id: '0009_project_reranker_model',
+    name: 'project reranker model selection',
+    sql: projectRerankerModelSql,
   },
 ];

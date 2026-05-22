@@ -12,6 +12,7 @@ export type CreateProjectInput = {
   readonly providerId?: string | null;
   readonly chatModelId?: string | null;
   readonly embeddingModelId?: string | null;
+  readonly rerankerModelId?: string | null;
   readonly settings?: unknown;
 };
 
@@ -28,6 +29,14 @@ export type ProjectsRepository = {
   getProject(id: string): Promise<ProjectRow | null>;
   listProjects(): Promise<ProjectRow[]>;
   markOpened(id: string): Promise<void>;
+  updateProjectConfiguration(input: {
+    readonly id: string;
+    readonly providerId: string | null;
+    readonly chatModelId: string | null;
+    readonly embeddingModelId: string | null;
+    readonly rerankerModelId: string | null;
+    readonly settings: unknown;
+  }): Promise<ProjectRow>;
 };
 
 export function createProjectsRepository(db: Kysely<InfinityDatabase>): ProjectsRepository {
@@ -47,6 +56,7 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
           provider_id: input.providerId ?? null,
           chat_model_id: input.chatModelId ?? null,
           embedding_model_id: input.embeddingModelId ?? null,
+          reranker_model_id: input.rerankerModelId ?? null,
           settings_json: jsonb(input.settings ?? {}),
           created_at: timestamp,
           updated_at: timestamp,
@@ -71,6 +81,7 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
             provider_id: input.providerId ?? null,
             chat_model_id: input.chatModelId ?? null,
             embedding_model_id: input.embeddingModelId ?? null,
+            reranker_model_id: input.rerankerModelId ?? null,
             settings_json: jsonb(input.settings ?? {}),
             created_at: projectTimestamp,
             updated_at: projectTimestamp,
@@ -146,6 +157,24 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
         })
         .where('id', '=', id)
         .execute();
+    },
+
+    async updateProjectConfiguration(input) {
+      const timestamp = nowIso();
+
+      return db
+        .updateTable('projects')
+        .set({
+          provider_id: input.providerId,
+          chat_model_id: input.chatModelId,
+          embedding_model_id: input.embeddingModelId,
+          reranker_model_id: input.rerankerModelId,
+          settings_json: jsonb(input.settings),
+          updated_at: timestamp,
+        })
+        .where('id', '=', input.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
     },
   };
 }

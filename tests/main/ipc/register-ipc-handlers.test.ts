@@ -13,6 +13,20 @@ type CreateChatMock = ReturnType<
     (input: IpcRequest<'projects:createChat'>) => Promise<IpcResponse<'projects:createChat'>>
   >
 >;
+type GetProjectConfigurationMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'projects:getConfiguration'>,
+    ) => Promise<IpcResponse<'projects:getConfiguration'>>
+  >
+>;
+type UpdateProjectConfigurationMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'projects:updateConfiguration'>,
+    ) => Promise<IpcResponse<'projects:updateConfiguration'>>
+  >
+>;
 type SaveOpenAiCompatibleMock = ReturnType<
   typeof vi.fn<
     (
@@ -151,6 +165,8 @@ type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' 
   memory: MemoryMock;
   projects: BackendServices['projects'] & {
     createChat: CreateChatMock;
+    getConfiguration: GetProjectConfigurationMock;
+    updateConfiguration: UpdateProjectConfigurationMock;
   };
   models: {
     addProviderModel: AddProviderModelMock;
@@ -258,6 +274,14 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'projects:getConfiguration',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'projects:updateConfiguration',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'chatRuntime:sendMessage',
       expect.any(Function),
     );
@@ -316,6 +340,8 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:setDefaultProviderModel');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:getConfiguration');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateConfiguration');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
@@ -422,6 +448,51 @@ describe('registerIpcHandlers', () => {
         }),
       },
     });
+  });
+
+  it('routes project configuration requests through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const getEnvelope = await mock.handlers.get('projects:getConfiguration')?.(
+      {},
+      { projectId: 'project-1' },
+    );
+    const updatePayload = {
+      projectId: 'project-1',
+      providerId: null,
+      chatModelId: null,
+      embeddingModelId: null,
+      rerankerModelId: null,
+      prompts: {
+        systemPrompt: 'Отвечай кратко.',
+      },
+      memory: {
+        enabled: true,
+        scopes: ['project', 'session'],
+        types: ['fact', 'rule'],
+        selectedMemoryIds: [],
+      },
+    } satisfies IpcRequest<'projects:updateConfiguration'>;
+    const updateEnvelope = await mock.handlers.get('projects:updateConfiguration')?.(
+      {},
+      updatePayload,
+    );
+
+    expect(getEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({ projectId: 'project-1' }),
+    });
+    expect(updateEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        projectId: 'project-1',
+        prompts: { systemPrompt: 'Отвечай кратко.' },
+      }),
+    });
+    expect(services.projects.getConfiguration).toHaveBeenCalledWith({ projectId: 'project-1' });
+    expect(services.projects.updateConfiguration).toHaveBeenCalledWith(updatePayload);
   });
 
   it('requires external provider notice before saving an OpenAI-compatible provider', async () => {
@@ -1248,8 +1319,25 @@ function createServicesMock(): ServicesMock {
           lastMessageAt: null,
         },
       }),
+      getConfiguration: vi.fn().mockResolvedValue({
+        projectId: 'project-1',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        rerankerModelId: null,
+        prompts: {
+          systemPrompt: '',
+        },
+        memory: {
+          enabled: true,
+          scopes: ['user', 'project', 'session', 'file'],
+          types: ['fact', 'preference', 'rule', 'note', 'project-state', 'session-state'],
+          selectedMemoryIds: [],
+        },
+      }),
       get: vi.fn(),
       list: vi.fn(),
+      updateConfiguration: vi.fn(async (input: IpcRequest<'projects:updateConfiguration'>) => input),
     },
     providers: {
       list: vi.fn(),

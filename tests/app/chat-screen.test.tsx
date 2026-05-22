@@ -10,7 +10,7 @@ import { ChatScreen } from '@features/chat';
 import { chatQueryKeys } from '@features/chat/chat-query-keys';
 import { seedMessageWindow, type MessagePagesData } from '@features/chat/chat-message-pages';
 import { useChatUiStore } from '@features/chat/state';
-import type { ChatStreamEvent, IpcResponse } from '@shared/ipc';
+import type { ChatStreamEvent, IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
 const chatScreenCss = readFileSync(
@@ -22,6 +22,10 @@ type ChatMessage = IpcResponse<'messages:listRecent'>[number];
 type ChatMessagePage = IpcResponse<'messages:listPage'>;
 type ChatSearchResult = IpcResponse<'messages:search'>[number];
 type SendResult = IpcResponse<'chatRuntime:sendMessage'>;
+type Provider = IpcResponse<'providers:list'>[number];
+type ProviderModel = IpcResponse<'providers:listModels'>[number];
+
+type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 
 const listeners = new Set<(event: ChatStreamEvent) => void>();
 
@@ -46,6 +50,84 @@ function emit(event: ChatStreamEvent): void {
   for (const listener of listeners) {
     listener(event);
   }
+}
+
+const providerOne = {
+  baseUrl: 'http://127.0.0.1:1234/v1',
+  createdAt: '2026-05-18T07:20:00.000Z',
+  enabled: true,
+  id: 'provider-1',
+  kind: 'openai-compatible',
+  name: 'LM Studio',
+  settings: {
+    providerLocation: 'local',
+  },
+  updatedAt: '2026-05-18T07:20:00.000Z',
+} satisfies Provider;
+
+const disabledProvider = {
+  ...providerOne,
+  enabled: false,
+  id: 'provider-disabled',
+  name: 'Disabled Provider',
+} satisfies Provider;
+
+const chatModel = {
+  contextWindow: 128000,
+  createdAt: '2026-05-18T07:20:00.000Z',
+  displayName: 'Local Chat',
+  id: 'chat-model-1',
+  modelType: 'chat',
+  name: 'Local Chat',
+  providerId: 'provider-1',
+  providerModelId: 'local-chat',
+  supportsEmbeddings: false,
+  supportsStreaming: true,
+  supportsVision: false,
+  updatedAt: '2026-05-18T07:20:00.000Z',
+} satisfies ProviderModel;
+
+const embeddingModel = {
+  ...chatModel,
+  displayName: 'Local Embedding',
+  id: 'embedding-model-1',
+  modelType: 'embedding',
+  name: 'Local Embedding',
+  providerModelId: 'local-embedding',
+  supportsEmbeddings: true,
+  supportsStreaming: false,
+} satisfies ProviderModel;
+
+const rerankerModel = {
+  ...chatModel,
+  displayName: 'Local Reranker',
+  id: 'reranker-model-1',
+  modelType: 'reranker',
+  name: 'Local Reranker',
+  providerModelId: 'local-reranker',
+  supportsStreaming: false,
+} satisfies ProviderModel;
+
+function projectConfiguration(
+  overrides: Partial<ProjectConfiguration> = {},
+): ProjectConfiguration {
+  return {
+    chatModelId: 'chat-model-1',
+    embeddingModelId: null,
+    memory: {
+      enabled: true,
+      scopes: ['project'],
+      selectedMemoryIds: ['memory-1'],
+      types: ['fact'],
+    },
+    projectId: 'project-1',
+    prompts: {
+      systemPrompt: 'Ты полезный ассистент проекта.',
+    },
+    providerId: 'provider-1',
+    rerankerModelId: null,
+    ...overrides,
+  };
 }
 
 function renderChat(): ReturnType<typeof render> & {
@@ -91,7 +173,11 @@ function renderChatWithClientAndScope({
 
 function installInfinityMock(options: {
   readonly aroundMessages?: readonly ChatMessage[];
+  readonly configuration?: ProjectConfiguration;
   readonly messages?: readonly ChatMessage[];
+  readonly projectMemory?: IpcResponse<'memory:listProjectMemory'>;
+  readonly providers?: readonly Provider[];
+  readonly providerModels?: readonly ProviderModel[];
   readonly searchResults?: readonly ChatSearchResult[];
   readonly sendMessage?: () => Promise<SendResult>;
   readonly pageInfo?: Partial<ChatMessagePage['pageInfo']>;
@@ -131,7 +217,7 @@ function installInfinityMock(options: {
         selectAndRegister: vi.fn(async () => ({ cancelled: false, files: [], rejected: [] })),
       },
       memory: {
-        listProjectMemory: vi.fn(async () => []),
+        listProjectMemory: vi.fn(async () => options.projectMemory ?? []),
         listCandidates: vi.fn(async () => []),
         listEvents: vi.fn(async () => []),
         createManual: vi.fn(),
@@ -145,6 +231,25 @@ function installInfinityMock(options: {
         create: vi.fn(),
         update: vi.fn(),
         listActive: vi.fn(async () => []),
+      },
+      models: {
+        getProviderSelections: vi.fn(async (input: { readonly providerId: string }) => ({
+          defaultChatModelId: chatModel.id,
+          defaultEmbeddingModelId: embeddingModel.id,
+          defaultRerankerModelId: rerankerModel.id,
+          providerId: input.providerId,
+          selectedModels: [...(options.providerModels ?? [chatModel, embeddingModel, rerankerModel])],
+        })),
+      },
+      projects: {
+        getConfiguration: vi.fn(async () => options.configuration ?? projectConfiguration()),
+        updateConfiguration: vi.fn(
+          async (input: IpcRequest<'projects:updateConfiguration'>) => input,
+        ),
+      },
+      providers: {
+        list: vi.fn(async () => [...(options.providers ?? [providerOne, disabledProvider])]),
+        listModels: vi.fn(async () => [...(options.providerModels ?? [chatModel, embeddingModel, rerankerModel])]),
       },
     } satisfies Partial<ElectronBridge>,
   });
@@ -456,6 +561,112 @@ describe('ChatScreen', () => {
     expect(useUiStore.getState().activeOverlay).toBe('memory');
     expect(screen.queryByRole('complementary', { name: 'Память проекта' })).not.toBeInTheDocument();
     expect(window.infinity.memory.listProjectMemory).not.toHaveBeenCalled();
+  });
+
+  it('opens project settings from the compact toolbar and loads project configuration basics', async () => {
+    installInfinityMock({
+      projectMemory: [
+        {
+          confidence: 0.9,
+          content: 'Пользователь любит короткие ответы',
+          createdAt: '2026-05-18T07:20:00.000Z',
+          id: 'memory-1',
+          metadata: {},
+          pinned: false,
+          priority: 0,
+          projectId: 'project-1',
+          scopeType: 'project',
+          sessionId: null,
+          sourceFileId: null,
+          sourceMessageId: null,
+          sourceType: 'manual',
+          status: 'active',
+          type: 'fact',
+          updatedAt: '2026-05-18T07:20:00.000Z',
+        },
+      ],
+    });
+    renderChat();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки проекта' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Настройки проекта' })).toBeInTheDocument();
+    expect(window.infinity.projects.getConfiguration).toHaveBeenCalledWith({
+      projectId: 'project-1',
+    });
+    expect(screen.getByRole('tab', { name: 'Промпты' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('Системный промпт')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Провайдер' }));
+
+    expect(await screen.findByRole('combobox', { name: 'Провайдер проекта' })).toHaveValue(
+      'provider-1',
+    );
+    expect(screen.getByRole('option', { name: 'LM Studio' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Disabled Provider' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Память' }));
+
+    expect(window.infinity.memory.listProjectMemory).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
+    expect(screen.getByRole('checkbox', { name: 'Память включена' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Пользователь любит короткие ответы/ })).toBeChecked();
+  });
+
+  it('edits the project system prompt in a large markdown modal and saves configuration', async () => {
+    renderChat();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки проекта' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Редактировать системный промпт' }));
+
+    const editor = await screen.findByRole('textbox', { name: 'Markdown системного промпта' });
+    fireEvent.change(editor, { target: { value: '# Новый промпт\nОтвечай строго.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Применить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки проекта' }));
+
+    await waitFor(() => {
+      expect(window.infinity.projects.updateConfiguration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          prompts: {
+            systemPrompt: '# Новый промпт\nОтвечай строго.',
+          },
+        }),
+      );
+    });
+  });
+
+  it('saves project model selections from already added provider models only', async () => {
+    renderChat();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки проекта' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Модель' }));
+
+    expect(await screen.findByRole('combobox', { name: 'Chat-модель проекта' })).toHaveValue(
+      'chat-model-1',
+    );
+    expect(screen.getByRole('combobox', { name: 'Embedding-модель проекта' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Reranker-модель проекта' })).toHaveValue('');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Embedding-модель проекта' }), {
+      target: { value: 'embedding-model-1' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Reranker-модель проекта' }), {
+      target: { value: 'reranker-model-1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки проекта' }));
+
+    await waitFor(() => {
+      expect(window.infinity.projects.updateConfiguration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          chatModelId: 'chat-model-1',
+          embeddingModelId: 'embedding-model-1',
+          rerankerModelId: 'reranker-model-1',
+        }),
+      );
+    });
+    expect(screen.queryByRole('button', { name: 'Добавить модель' })).not.toBeInTheDocument();
   });
 
   it('keeps composer input full-width above the action row', () => {

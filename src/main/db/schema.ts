@@ -94,6 +94,7 @@ export interface ProjectsTable {
   provider_id: string | null;
   chat_model_id: string | null;
   embedding_model_id: string | null;
+  reranker_model_id?: string | null;
   settings_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
