@@ -9,6 +9,7 @@ import {
 } from '@main/chat';
 import {
   createChatContextBudget,
+  estimateMessageTokens,
   estimateTextTokens,
   trimTextToTokenBudget,
 } from '@main/chat/context-budget';
@@ -392,5 +393,61 @@ describe('assembleChatContextV0', () => {
     expect(joined).toContain('latest-user');
     expect(joined).not.toContain('older-short-user-content');
     expect(lastUserMessage?.content).toContain('latest-user');
+  });
+
+  it('preserves the newest complete user message even when the max message cap would omit it', () => {
+    const providerMessages = assembleChatContextV0({
+      project: project(),
+      session: session(),
+      selectedModelContextWindow: 1000,
+      maxRecentMessages: 1,
+      recentMessages: [
+        message({
+          id: 'protected-user',
+          order_index: 1,
+          role: 'user',
+          content: 'protected-user',
+        }),
+        message({
+          id: 'latest-assistant',
+          order_index: 2,
+          role: 'assistant',
+          content: 'latest assistant',
+        }),
+      ],
+    });
+
+    expect(providerMessages.map((providerMessage) => providerMessage.content)).toContain(
+      'protected-user',
+    );
+  });
+
+  it('trims the protected newest user message when needed to fit the input budget', () => {
+    const budget = createChatContextBudget({ contextWindow: 320 });
+    const providerMessages = assembleChatContextV0({
+      project: project(),
+      session: session(),
+      selectedModelContextWindow: 320,
+      recentMessages: [
+        message({
+          id: 'latest-long-user',
+          order_index: 1,
+          role: 'user',
+          content: `latest-user ${'u'.repeat(5000)}`,
+        }),
+      ],
+    });
+    const protectedUserMessage = providerMessages.find(
+      (providerMessage) =>
+        providerMessage.role === 'user' && providerMessage.content.includes('latest-user'),
+    );
+    const totalTokens = providerMessages.reduce(
+      (sum, providerMessage) => sum + estimateMessageTokens(providerMessage),
+      0,
+    );
+
+    expect(protectedUserMessage).toBeDefined();
+    expect(protectedUserMessage?.content.length).toBeGreaterThan(0);
+    expect(totalTokens).toBeLessThanOrEqual(budget.inputBudget);
   });
 });

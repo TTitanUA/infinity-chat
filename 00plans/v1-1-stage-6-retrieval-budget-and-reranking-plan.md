@@ -819,3 +819,6 @@ git commit -m "feat: add model-aware retrieval budget"
 - Task 2 review red: `npm test -- tests/main/chat/recent-window.test.ts tests/main/chat/context-assembler.test.ts` exited 1 because the assembler dropped `latest-user` while keeping `older-short-user-content` when the newest user message exceeded the recent-window reservation.
 - Task 2 review green: `npm test -- tests/main/chat/recent-window.test.ts tests/main/chat/context-assembler.test.ts` exited 0 with 2 passed test files and 19 passed tests after moving protected recent-message token filtering into the assembler.
 - Task 2 review verification: `npm run typecheck` exited 0; `git diff --check` exited 0 with no output.
+- Task 2 second review red: `npm test -- tests/main/chat/recent-window.test.ts tests/main/chat/context-assembler.test.ts` exited 1 with expected failures: the max-message cap omitted `protected-user`, and the long protected user produced `1393` estimated tokens for a `272` token input budget.
+- Task 2 second review green: `npm test -- tests/main/chat/recent-window.test.ts tests/main/chat/context-assembler.test.ts` exited 0 with 2 passed test files and 21 passed tests after selecting the protected newest user from the full recent input and trimming it during final assembly.
+- Task 2 second review verification: `npm run typecheck` exited 0; `git diff --check` exited 0 with no output.
