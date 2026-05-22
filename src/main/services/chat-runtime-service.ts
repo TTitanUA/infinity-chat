@@ -10,7 +10,10 @@ import {
   type ProjectMemoryFilters,
 } from '@main/projects/project-configuration';
 import type { RetrievedFileContext } from '@main/chat/file-context-retriever';
-import type { RetrievedMemoryContext } from '@main/chat/memory-context-retriever';
+import {
+  DEFAULT_MEMORY_RETRIEVAL_BUDGET,
+  type RetrievedMemoryContext,
+} from '@main/chat/memory-context-retriever';
 import type { MemoryExtractionPolicy } from '@main/memory/memory-extraction-policy';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError, providerErrorToUserFacing } from '@main/providers/provider-errors';
@@ -118,13 +121,7 @@ export function createChatRuntimeService(
         summaryMessage: null,
         messages: [],
         debug: {
-          budget: {
-            pinnedMemoryTokens: 1200,
-            relevantMemoryTokens: 280,
-            summaryTokens: 1500,
-            maxPinnedItems: 12,
-            maxRelevantItems: 6,
-          },
+          budget: DEFAULT_MEMORY_RETRIEVAL_BUDGET,
           selected: [],
           dropped: [],
           reranker: { configured: false, applied: false },

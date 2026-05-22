@@ -12,7 +12,7 @@ const MAX_LEGACY_FILE_SOURCE_SEARCHES = 8;
 const MAX_PINNED_ITEMS = 12;
 const MAX_RELEVANT_ITEMS = 6;
 
-const DEFAULT_MEMORY_RETRIEVAL_BUDGET: MemoryRetrievalBudget = {
+export const DEFAULT_MEMORY_RETRIEVAL_BUDGET: MemoryRetrievalBudget = {
   pinnedMemoryTokens: 1200,
   relevantMemoryTokens: 280,
   summaryTokens: 1500,
@@ -89,7 +89,7 @@ export type MemoryRerankerDebug =
       readonly configured: true;
       readonly applied: false;
       readonly modelId: string;
-      readonly reason?: 'no-local-reranker-runtime';
+      readonly reason?: 'no-local-reranker-runtime' | 'reranker-failed';
     }
   | {
       readonly configured: true;
@@ -145,6 +145,7 @@ type RelevantMemoryCandidate = {
   readonly row: MemoryItemRow;
   readonly score: number;
   readonly rerankerScore?: number;
+  readonly reranked?: boolean;
 };
 
 export function createMemoryContextRetriever(
@@ -286,7 +287,6 @@ async function retrieveRelevantItems(
       budget,
       selected,
       dropped,
-      rerankResult.reranker.applied,
     ),
     reranker: rerankResult.reranker,
   };
@@ -540,7 +540,22 @@ function selectPinnedMemoryItems(
       continue;
     }
 
+    if (remainingTokens <= 0) {
+      dropped.push(
+        toMemoryRetrievalDecision(item, 'budget-exhausted', estimateTextTokens(item.content)),
+      );
+      continue;
+    }
+
     const trimmed = trimTextToTokenBudget(item.content, remainingTokens);
+
+    if (trimmed.content.length === 0 && item.content.length > 0) {
+      dropped.push(
+        toMemoryRetrievalDecision(item, 'budget-exhausted', estimateTextTokens(item.content)),
+      );
+      continue;
+    }
+
     const budgetedItem =
       trimmed.content === item.content ? item : { ...item, content: trimmed.content };
 
@@ -561,7 +576,6 @@ function selectRelevantMemoryItems(
   budget: MemoryRetrievalBudget,
   selected: MemoryRetrievalDecision[],
   dropped: MemoryRetrievalDecision[],
-  wasReranked: boolean,
 ): MemoryItemRow[] {
   const items: MemoryItemRow[] = [];
   let remainingTokens = Math.max(0, budget.relevantMemoryTokens);
@@ -594,7 +608,7 @@ function selectRelevantMemoryItems(
     selected.push(
       toMemoryRetrievalDecision(
         row,
-        wasReranked ? 'reranked' : 'semantic-hit',
+        candidate.reranked === true ? 'reranked' : 'semantic-hit',
         trimmed.tokenEstimate,
         {
           score: candidate.rerankerScore ?? candidate.score,
@@ -616,7 +630,16 @@ function selectSummary(
     return null;
   }
 
+  if (budget.summaryTokens <= 0) {
+    return null;
+  }
+
   const trimmed = trimTextToTokenBudget(summary.content, Math.max(0, budget.summaryTokens));
+
+  if (trimmed.content.length === 0) {
+    return null;
+  }
+
   const budgetedSummary =
     trimmed.content === summary.content ? summary : { ...summary, content: trimmed.content };
 
@@ -638,11 +661,25 @@ async function rerankRelevantCandidates(
     return { candidates, reranker: fallbackDebug };
   }
 
-  const results = await dependencies.reranker.rerankMemory({
-    query: input.query,
-    reranker: input.reranker,
-    candidates: candidates.map(toRerankerCandidate),
-  });
+  let results: readonly MemoryRerankerResult[];
+
+  try {
+    results = await dependencies.reranker.rerankMemory({
+      query: input.query,
+      reranker: input.reranker,
+      candidates: candidates.map(toRerankerCandidate),
+    });
+  } catch {
+    return {
+      candidates,
+      reranker: {
+        configured: true,
+        applied: false,
+        modelId: input.reranker.modelId,
+        reason: 'reranker-failed',
+      },
+    };
+  }
 
   return {
     candidates: applyRerankerOrder(candidates, results),
@@ -671,6 +708,7 @@ function applyRerankerOrder(
 
     ordered.push({
       ...candidate,
+      reranked: true,
       ...(result.score === undefined ? {} : { rerankerScore: result.score }),
     });
     usedIds.add(result.id);

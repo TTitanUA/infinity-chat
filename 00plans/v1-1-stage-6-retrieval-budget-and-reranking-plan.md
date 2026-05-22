@@ -830,3 +830,6 @@ git commit -m "feat: add model-aware retrieval budget"
 - Task 3 green: `npm test -- tests/main/chat/memory-context-retriever.test.ts` exited 0 with 1 passed test file and 16 passed tests.
 - Task 3 typecheck red: `npm run typecheck` exited 1 because the runtime fallback `RetrievedMemoryContext` was missing the new empty debug shape.
 - Task 3 verification: `npm run typecheck` exited 0; `git diff --check` exited 0 with no output.
+- Task 3 code-quality review red: `npm test -- tests/main/chat/memory-context-retriever.test.ts` exited 1 with 4 expected failures: zero pinned budget selected an empty pinned item, zero summary budget selected an empty summary, reranker hook errors failed retrieval, and partial reranker results labeled appended semantic candidates as `reranked`.
+- Task 3 code-quality review green: `npm test -- tests/main/chat/memory-context-retriever.test.ts` exited 0 with 1 passed test file and 20 passed tests after dropping empty pinned/summary content, falling back on reranker failure with content-free debug, and labeling only returned reranker ids as `reranked`.
+- Task 3 code-quality review verification: `npm run typecheck` exited 0; `npm run lint` exited 0; `git diff --check` exited 0 with no output.
