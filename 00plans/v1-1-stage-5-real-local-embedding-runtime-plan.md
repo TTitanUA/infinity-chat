@@ -694,7 +694,7 @@ Expected: PASS.
 
 - Modify: `00plans/v1-1-stage-5-real-local-embedding-runtime-plan.md`
 
-- [ ] **Step 1: Run targeted Stage 5 verification**
+- [x] **Step 1: Run targeted Stage 5 verification**
 
 Run:
 
@@ -704,7 +704,7 @@ npm test -- tests/main/rag/local-embedding-runtime.test.ts tests/main/memory/mem
 
 Expected: all listed tests pass.
 
-- [ ] **Step 2: Run project-required verification**
+- [x] **Step 2: Run project-required verification**
 
 Run:
 
@@ -718,7 +718,7 @@ git diff --check
 
 Expected: all commands exit with code 0 and `git diff --check` prints nothing.
 
-- [ ] **Step 3: Inspect final diff**
+- [x] **Step 3: Inspect final diff**
 
 Run:
 
@@ -728,7 +728,7 @@ git diff -- package.json package-lock.json src/main/rag/embedding-runtime.ts src
 
 Expected: diff is limited to Stage 5 runtime, metadata, reindex worker/runner, tests, dependency lockfile, and this plan.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 After verification passes, stage and commit:
 
@@ -740,22 +740,22 @@ git commit -m "feat: add local memory embedding runtime"
 
 ## Acceptance Checklist
 
-- [ ] Shared embedding runtime type is no longer owned by file ingestion.
-- [ ] Hash runtime remains deterministic and marked as `hash-fallback`.
-- [ ] Transformers.js runtime exists and is marked as `transformers-local`.
-- [ ] Transformers.js runtime sets local-only model loading (`allowRemoteModels: false`).
-- [ ] Runtime selection can distinguish fallback from real local embeddings.
-- [ ] Basic flow does not use external provider embeddings.
-- [ ] Memory Qdrant points include safe embedding runtime metadata.
-- [ ] File Qdrant points include safe embedding runtime metadata.
-- [ ] Memory indexing validates embedding count and dimensions.
-- [ ] File ingestion keeps deterministic test embeddings.
-- [ ] Repository can list active memory rows for reindex.
-- [ ] `memory.reindex` worker can rebuild memory Qdrant points from Postgres.
-- [ ] Reindex worker records progress, completion result, and failure state.
-- [ ] Reindex runner is wired into backend start/stop lifecycle.
-- [ ] Targeted Stage 5 tests pass.
-- [ ] Project-required `typecheck`, `lint`, `test`, `build`, and `git diff --check` pass.
+- [x] Shared embedding runtime type is no longer owned by file ingestion.
+- [x] Hash runtime remains deterministic and marked as `hash-fallback`.
+- [x] Transformers.js runtime exists and is marked as `transformers-local`.
+- [x] Transformers.js runtime sets local-only model loading (`allowRemoteModels: false`).
+- [x] Runtime selection can distinguish fallback from real local embeddings.
+- [x] Basic flow does not use external provider embeddings.
+- [x] Memory Qdrant points include safe embedding runtime metadata.
+- [x] File Qdrant points include safe embedding runtime metadata.
+- [x] Memory indexing validates embedding count and dimensions.
+- [x] File ingestion keeps deterministic test embeddings.
+- [x] Repository can list active memory rows for reindex.
+- [x] `memory.reindex` worker can rebuild memory Qdrant points from Postgres.
+- [x] Reindex worker records progress, completion result, and failure state.
+- [x] Reindex runner is wired into backend start/stop lifecycle.
+- [x] Targeted Stage 5 tests pass.
+- [x] Project-required `typecheck`, `lint`, `test`, `build`, and `git diff --check` pass.
 
 ## Not In This Stage
 
@@ -812,3 +812,10 @@ git commit -m "feat: add local memory embedding runtime"
 - Task 5 review focused worker/runner test: `npm test -- tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/memory-reindex-runner.test.ts` passed with 8 tests.
 - Task 5 review typecheck: `npm run typecheck` passed.
 - Task 5 review diff check: `git diff --check` passed.
+- Task 5 final fix review: independent reviewer checked `f586e34..fc2f94f`, found no Critical, Important, or Minor issues, and verified backend-services, worker/runner, file-ingestion-runner, qdrant-collections, diff-check, and typecheck.
+- Task 6 targeted verification: `npm test -- tests/main/rag/local-embedding-runtime.test.ts tests/main/memory/memory-semantic-indexer.test.ts tests/main/files/file-ingestion-pipeline.test.ts tests/main/db/memory-repository.test.ts tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/memory-reindex-runner.test.ts tests/main/services/backend-services.test.ts` passed with 7 test files and 68 tests.
+- Task 6 typecheck: `npm run typecheck` passed.
+- Task 6 lint: `npm run lint` passed with `--max-warnings=0`.
+- Task 6 full test: `npm run test` passed with 100 test files and 729 tests. Node emitted the existing experimental SQLite warning.
+- Task 6 build: `npm run build` passed, including its internal typecheck and Electron/Vite main, preload, and renderer builds.
+- Task 6 diff check: `git diff --check` passed with no output.
