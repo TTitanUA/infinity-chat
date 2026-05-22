@@ -570,15 +570,12 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
             eb.and([eb('scope_type', '=', 'project'), eb('project_id', '=', input.projectId)]),
             eb.and([
               eb('scope_type', '=', 'file'),
-              eb.or([
-                eb('project_id', '=', input.projectId),
-                sql<boolean>`EXISTS (
-                  SELECT 1
-                  FROM files
-                  WHERE files.id = memory_items.source_file_id
-                    AND files.project_id = ${input.projectId}
-                )`,
-              ]),
+              sql<boolean>`EXISTS (
+                SELECT 1
+                FROM files
+                WHERE files.id = memory_items.source_file_id
+                  AND files.project_id = ${input.projectId}
+              )`,
             ]),
           ];
 

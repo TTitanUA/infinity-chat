@@ -240,6 +240,69 @@ describe('memory repository lifecycle', () => {
     }
   });
 
+  it('rejects storing a file candidate whose project does not own the source file', async () => {
+    const { cleanup, db, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Invalid Approval File Owner Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Invalid Approval File Owner Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const fileB = await repos.files.registerFile({
+        projectId: projectB.id,
+        originalName: 'project-b-file-candidate.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\project-b-file-candidate.md',
+        sha256: 'project-b-file-candidate',
+        sizeBytes: 1,
+      });
+      const timestamp = '2099-05-20T12:00:00.000Z';
+      await expect(
+        db
+          .insertInto('memory_candidates')
+          .values({
+            id: 'legacy-file-candidate-wrong-project',
+            scope_type: 'file',
+            project_id: projectA.id,
+            session_id: null,
+            type: 'fact',
+            content: 'Invalid file candidate with wrong project.',
+            confidence: null,
+            source_type: 'file',
+            source_message_id: null,
+            source_file_id: fileB.id,
+            status: 'pending',
+            metadata_json: {},
+            created_at: timestamp,
+            updated_at: timestamp,
+          })
+          .execute(),
+      ).rejects.toThrow(/project mismatch/i);
+
+      const candidates = await db
+        .selectFrom('memory_candidates')
+        .selectAll()
+        .where('id', '=', 'legacy-file-candidate-wrong-project')
+        .execute();
+      const memoryItems = await db
+        .selectFrom('memory_items')
+        .selectAll()
+        .where('content', '=', 'Invalid file candidate with wrong project.')
+        .execute();
+
+      expect(candidates).toHaveLength(0);
+      expect(memoryItems).toHaveLength(0);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('updates only provided memory item fields and refreshes updated_at', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -659,6 +722,30 @@ describe('memory repository lifecycle', () => {
           updated_at: timestamp,
         })
         .execute();
+
+      await expect(
+        db
+          .insertInto('memory_items')
+          .values({
+            id: 'malformed-file-memory-project-a-source-b',
+            scope_type: 'file',
+            project_id: projectA.id,
+            session_id: null,
+            type: 'fact',
+            status: 'active',
+            priority: 0,
+            content: 'Malformed file B memory with project A id.',
+            source_type: 'manual',
+            source_message_id: null,
+            source_file_id: fileB.id,
+            pinned: false,
+            confidence: null,
+            metadata_json: {},
+            created_at: timestamp,
+            updated_at: timestamp,
+          })
+          .execute(),
+      ).rejects.toThrow(/project mismatch/i);
 
       const projectAMemory = await repos.memory.listProjectMemory({ projectId: projectA.id });
       const projectBMemory = await repos.memory.listProjectMemory({ projectId: projectB.id });
