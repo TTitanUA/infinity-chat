@@ -100,6 +100,11 @@ export type ListActiveMemoryInput = {
   readonly sourceFileId?: string;
 };
 
+export type ListMemoryItemsForReindexInput = {
+  readonly projectId?: string | null;
+  readonly limit?: number;
+};
+
 export type ApproveMemoryCandidateResult = {
   readonly candidate: MemoryCandidateRow;
   readonly memoryItem: MemoryItemRow;
@@ -138,6 +143,7 @@ export type MemoryRepository = {
     inputs: readonly CreateMemoryCandidateInput[],
   ): Promise<CreateMemoryCandidatesFromExtractionResult>;
   listActiveMemory(input: ListActiveMemoryInput): Promise<MemoryItemRow[]>;
+  listMemoryItemsForReindex(input?: ListMemoryItemsForReindexInput): Promise<MemoryItemRow[]>;
   getMemoryItem(id: string): Promise<MemoryItemRow | null>;
   listMemoryItemsByIds(ids: readonly string[]): Promise<MemoryItemRow[]>;
   listProjectMemory(input: ListProjectMemoryInput): Promise<MemoryItemRow[]>;
@@ -529,6 +535,23 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .orderBy('pinned', 'desc')
         .orderBy('priority', 'desc')
         .orderBy('updated_at', 'desc')
+        .execute();
+    },
+
+    listMemoryItemsForReindex(input = {}) {
+      let query = db.selectFrom('memory_items').selectAll().where('status', '=', 'active');
+
+      if (input.projectId !== undefined && input.projectId !== null) {
+        const projectId = input.projectId;
+        query = query.where((eb) =>
+          eb.or([eb('scope_type', '=', 'user'), eb('project_id', '=', projectId)]),
+        );
+      }
+
+      return query
+        .orderBy('updated_at', 'asc')
+        .orderBy('id', 'asc')
+        .limit(input.limit ?? 1000)
         .execute();
     },
 

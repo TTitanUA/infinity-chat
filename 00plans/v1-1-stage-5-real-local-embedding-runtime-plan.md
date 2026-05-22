@@ -345,7 +345,7 @@ Expected: PASS.
 - Modify: `tests/main/db/memory-repository.test.ts`
 - Modify: `00plans/v1-1-stage-5-real-local-embedding-runtime-plan.md`
 
-- [ ] **Step 1: Add failing repository reindex listing test**
+- [x] **Step 1: Add failing repository reindex listing test**
 
 Add to `tests/main/db/memory-repository.test.ts`:
 
@@ -382,7 +382,7 @@ it('lists active memory rows for semantic reindex without archived or deleted ro
 });
 ```
 
-- [ ] **Step 2: Run red repository test**
+- [x] **Step 2: Run red repository test**
 
 Run:
 
@@ -392,7 +392,7 @@ npm test -- tests/main/db/memory-repository.test.ts
 
 Expected: FAIL because `listMemoryItemsForReindex()` is missing.
 
-- [ ] **Step 3: Implement repository method**
+- [x] **Step 3: Implement repository method**
 
 Add types:
 
@@ -430,7 +430,7 @@ listMemoryItemsForReindex(input = {}) {
 
 Export the input type from `src/main/db/repositories/index.ts`.
 
-- [ ] **Step 4: Run green repository test**
+- [x] **Step 4: Run green repository test**
 
 Run:
 
@@ -769,3 +769,7 @@ git commit -m "feat: add local memory embedding runtime"
 - Task 2 green tests: `npm test -- tests/main/memory/memory-semantic-indexer.test.ts tests/main/files/file-ingestion-pipeline.test.ts` passed with 11 tests after adding shared runtime metadata payloads.
 - Task 2 typecheck: `npm run typecheck` passed.
 - Task 2 diff check: `git diff --check` passed.
+- Task 3 red test: `npm test -- tests/main/db/memory-repository.test.ts` failed because `repos.memory.listMemoryItemsForReindex` was not a function after adding the repository reindex listing test.
+- Task 3 green test: `npm test -- tests/main/db/memory-repository.test.ts` passed with 21 tests after adding active memory listing for reindex.
+- Task 3 typecheck: `npm run typecheck` passed.
+- Task 3 diff check: `git diff --check` passed.

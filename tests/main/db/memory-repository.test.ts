@@ -588,6 +588,53 @@ describe('memory repository lifecycle', () => {
     }
   });
 
+  it('lists active memory rows for semantic reindex without archived or deleted rows', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Memory Reindex Project',
+        type: 'chat',
+        tags: [],
+      });
+      const active = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'fact',
+        content: 'Active memory should be reindexed.',
+      });
+      const globalUser = await repos.memory.createMemoryItem({
+        scopeType: 'user',
+        type: 'preference',
+        content: 'Global user memory should be reindexed for any project.',
+      });
+      const archivedSource = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'fact',
+        content: 'Archived memory should not be reindexed.',
+      });
+      const deletedSource = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'note',
+        content: 'Deleted memory should not be reindexed.',
+      });
+      await repos.memory.updateMemoryItem({ id: archivedSource.id, status: 'archived' });
+      const deleted = await repos.memory.softDeleteMemoryItem(deletedSource.id);
+
+      const rows = await repos.memory.listMemoryItemsForReindex({ projectId: project.id });
+      const rowIds = rows.map((row) => row.id);
+
+      expect(rowIds).toHaveLength(2);
+      expect(rowIds).toEqual(expect.arrayContaining([active.id, globalUser.id]));
+      expect(rowIds).not.toContain(archivedSource.id);
+      expect(rowIds).not.toContain(deleted.id);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('rejects new user memory and candidates that carry project, session, or file refs', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
