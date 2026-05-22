@@ -316,6 +316,7 @@ describe('assembleChatContextV0', () => {
   });
 
   it('respects the selected model context window and preserves pinned memory before relevant memory', () => {
+    const budget = createChatContextBudget({ contextWindow: 320 });
     const providerMessages = assembleChatContextV0({
       project: project(),
       session: session(),
@@ -342,9 +343,14 @@ describe('assembleChatContextV0', () => {
       ],
     });
     const joined = providerMessages.map((providerMessage) => providerMessage.content).join('\n');
+    const totalTokens = providerMessages.reduce(
+      (sum, providerMessage) => sum + estimateMessageTokens(providerMessage),
+      0,
+    );
 
     expect(joined).toContain('Закрепленная память Infinity Chat.');
     expect(joined).toContain('new question');
+    expect(totalTokens).toBeLessThanOrEqual(budget.inputBudget);
     expect(joined.length).toBeLessThan(320 * 4);
     expect(joined).not.toContain('old '.repeat(50));
   });
@@ -448,6 +454,59 @@ describe('assembleChatContextV0', () => {
 
     expect(protectedUserMessage).toBeDefined();
     expect(protectedUserMessage?.content.length).toBeGreaterThan(0);
+    expect(totalTokens).toBeLessThanOrEqual(budget.inputBudget);
+  });
+
+  it('trims required core messages instead of returning an over-budget prompt', () => {
+    const budget = createChatContextBudget({ contextWindow: 320 });
+    const providerMessages = assembleChatContextV0({
+      project: project({
+        settings_json: JSON.stringify({
+          chat: {
+            memoryEnabled: true,
+            filesEnabled: true,
+          },
+          prompts: {
+            systemPrompt: `custom-system ${'s'.repeat(5000)}`,
+          },
+          createdBy: 'stage-5-create-project-wizard',
+          settingsVersion: 1,
+        }),
+      }),
+      session: session(),
+      selectedModelContextWindow: 320,
+      recentMessages: [
+        message({
+          id: 'latest-long-user',
+          order_index: 1,
+          role: 'user',
+          content: `latest-user ${'u'.repeat(5000)}`,
+        }),
+      ],
+    });
+    const customSystemMessage = providerMessages.find(
+      (providerMessage) =>
+        providerMessage.role === 'system' && providerMessage.content.includes('custom-system'),
+    );
+    const settingsMessage = providerMessages.find(
+      (providerMessage) =>
+        providerMessage.role === 'system' && providerMessage.content.includes('Память проекта'),
+    );
+    const latestUserMessage = providerMessages.find(
+      (providerMessage) =>
+        providerMessage.role === 'user' && providerMessage.content.includes('latest-user'),
+    );
+    const totalTokens = providerMessages.reduce(
+      (sum, providerMessage) => sum + estimateMessageTokens(providerMessage),
+      0,
+    );
+
+    expect(customSystemMessage).toBeDefined();
+    expect(settingsMessage).toBeDefined();
+    expect(latestUserMessage).toBeDefined();
+    expect(customSystemMessage?.content.length).toBeGreaterThan(0);
+    expect(settingsMessage?.content.length).toBeGreaterThan(0);
+    expect(latestUserMessage?.content.length).toBeGreaterThan(0);
     expect(totalTokens).toBeLessThanOrEqual(budget.inputBudget);
   });
 });

@@ -6,7 +6,11 @@ import {
   estimateTextTokens,
   trimTextToTokenBudget,
 } from './context-budget';
-import { buildRecentMessageWindow, toProviderChatMessages } from './recent-window';
+import {
+  buildRecentMessageWindow,
+  compareMessageRowsForDisplay,
+  toProviderChatMessages,
+} from './recent-window';
 import { buildProjectSettingsPrompt, buildProjectSystemPrompt } from './system-prompt';
 
 const DEFAULT_RECENT_WINDOW_SIZE = 24;
@@ -181,7 +185,7 @@ export function assembleChatContextV0({
     inputBudget: budget.inputBudget,
   });
 
-  return buildProviderMessages({
+  assembledMessages = buildProviderMessages({
     systemMessage,
     pinnedMessage,
     projectSettingsMessage,
@@ -189,6 +193,13 @@ export function assembleChatContextV0({
     summaryMessage,
     fileMessage,
     recentProviderMessages,
+  });
+
+  return fitRequiredMessagesToBudget({
+    messages: assembledMessages,
+    systemMessage,
+    projectSettingsMessage,
+    inputBudget: budget.inputBudget,
   });
 }
 
@@ -273,20 +284,6 @@ function includeProtectedNewestUserMessage(
   return [...recentWindow, protectedNewestUserMessage].sort(compareMessageRowsForDisplay);
 }
 
-function compareMessageRowsForDisplay(first: MessageRow, second: MessageRow): number {
-  const orderDifference = first.order_index - second.order_index;
-
-  if (orderDifference !== 0) {
-    return orderDifference;
-  }
-
-  return timestampSortValue(first.created_at).localeCompare(timestampSortValue(second.created_at));
-}
-
-function timestampSortValue(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
-}
-
 function fitRecentMessagesToReservation(
   recentProviderMessages: readonly ProviderChatMessage[],
   maxTokens: number,
@@ -356,58 +353,112 @@ function dropRecentMessagesToFit(input: {
     keptRecentMessages.splice(dropIndex, 1);
   }
 
-  if (
-    protectedNewestUserMessage !== null &&
-    estimateMessagesTokens(
-      buildProviderMessages({ ...input, recentProviderMessages: keptRecentMessages }),
-    ) > input.inputBudget
-  ) {
-    return trimProtectedRecentMessageToFit({
-      ...input,
-      recentProviderMessages: keptRecentMessages,
-      protectedNewestUserMessage,
-    });
-  }
-
   return keptRecentMessages;
 }
 
-function trimProtectedRecentMessageToFit(input: {
+function fitRequiredMessagesToBudget(input: {
+  readonly messages: readonly ProviderChatMessage[];
   readonly systemMessage: ProviderChatMessage;
-  readonly pinnedMessage: ProviderChatMessage | null;
   readonly projectSettingsMessage: ProviderChatMessage;
-  readonly relevantMessage: ProviderChatMessage | null;
-  readonly summaryMessage: ProviderChatMessage | null;
-  readonly fileMessage: ProviderChatMessage | null;
-  readonly recentProviderMessages: readonly ProviderChatMessage[];
   readonly inputBudget: number;
-  readonly protectedNewestUserMessage: ProviderChatMessage;
 }): ProviderChatMessage[] {
-  const protectedIndex = input.recentProviderMessages.indexOf(input.protectedNewestUserMessage);
+  let fittedMessages = [...input.messages];
 
-  if (protectedIndex === -1) {
-    return [...input.recentProviderMessages];
+  if (estimateMessagesTokens(fittedMessages) <= input.inputBudget) {
+    return fittedMessages;
   }
 
-  const messagesWithEmptyProtectedUser = input.recentProviderMessages.map((message, index) =>
-    index === protectedIndex ? { ...message, content: '' } : message,
-  );
-  const contentBudget =
-    input.inputBudget -
-    estimateMessagesTokens(
-      buildProviderMessages({
-        ...input,
-        recentProviderMessages: messagesWithEmptyProtectedUser,
-      }),
-    );
-  const trimmedContent = trimRequiredMessageContent(
-    input.protectedNewestUserMessage.content,
-    contentBudget,
-  );
+  const protectedNewestUserIndex = findNewestProviderUserMessageIndex(fittedMessages);
 
-  return input.recentProviderMessages.map((message, index) =>
-    index === protectedIndex ? { ...message, content: trimmedContent } : message,
+  if (protectedNewestUserIndex !== -1) {
+    const protectedNewestUserMessage = fittedMessages[protectedNewestUserIndex];
+
+    if (protectedNewestUserMessage !== undefined) {
+      fittedMessages = trimProviderMessageAtIndexToFit({
+        messages: fittedMessages,
+        messageIndex: protectedNewestUserIndex,
+        inputBudget: input.inputBudget,
+        minimumContentTokens: estimateRequiredPrefixTokens(protectedNewestUserMessage.content),
+      });
+    }
+  }
+
+  if (estimateMessagesTokens(fittedMessages) <= input.inputBudget) {
+    return fittedMessages;
+  }
+
+  const systemMessageIndex = fittedMessages.indexOf(input.systemMessage);
+
+  if (systemMessageIndex !== -1) {
+    fittedMessages = trimProviderMessageAtIndexToFit({
+      messages: fittedMessages,
+      messageIndex: systemMessageIndex,
+      inputBudget: input.inputBudget,
+    });
+  }
+
+  if (estimateMessagesTokens(fittedMessages) <= input.inputBudget) {
+    return fittedMessages;
+  }
+
+  const projectSettingsMessageIndex = fittedMessages.indexOf(input.projectSettingsMessage);
+
+  if (projectSettingsMessageIndex !== -1) {
+    fittedMessages = trimProviderMessageAtIndexToFit({
+      messages: fittedMessages,
+      messageIndex: projectSettingsMessageIndex,
+      inputBudget: input.inputBudget,
+    });
+  }
+
+  return fittedMessages;
+}
+
+function findNewestProviderUserMessageIndex(messages: readonly ProviderChatMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.role === 'user') {
+      return index;
+    }
+  }
+
+  return -1;
+}
+
+function trimProviderMessageAtIndexToFit(input: {
+  readonly messages: readonly ProviderChatMessage[];
+  readonly messageIndex: number;
+  readonly inputBudget: number;
+  readonly minimumContentTokens?: number;
+}): ProviderChatMessage[] {
+  const message = input.messages[input.messageIndex];
+
+  if (message === undefined) {
+    return [...input.messages];
+  }
+
+  const messagesWithEmptyTarget = input.messages.map((item, index) =>
+    index === input.messageIndex ? { ...item, content: '' } : item,
   );
+  const availableContentTokens =
+    input.inputBudget - estimateMessagesTokens(messagesWithEmptyTarget);
+  const contentBudget = Math.max(input.minimumContentTokens ?? 1, availableContentTokens);
+  const trimmedContent = trimRequiredMessageContent(message.content, contentBudget);
+
+  return input.messages.map((item, index) =>
+    index === input.messageIndex ? { ...item, content: trimmedContent } : item,
+  );
+}
+
+const REQUIRED_PREFIX_TOKEN_CAP = 8;
+
+function estimateRequiredPrefixTokens(content: string): number {
+  const prefix = content.trimStart().match(/^\S+/)?.[0] ?? '';
+
+  if (prefix.length === 0) {
+    return 1;
+  }
+
+  return Math.min(REQUIRED_PREFIX_TOKEN_CAP, estimateTextTokens(prefix));
 }
 
 function trimRequiredMessageContent(content: string, maxTokens: number): string {

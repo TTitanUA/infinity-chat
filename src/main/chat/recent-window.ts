@@ -72,7 +72,7 @@ function isProviderContextMessage(message: MessageRow): message is RecentMessage
   );
 }
 
-function compareMessageRowsForDisplay(first: MessageRow, second: MessageRow): number {
+export function compareMessageRowsForDisplay(first: MessageRow, second: MessageRow): number {
   const orderDifference = first.order_index - second.order_index;
 
   if (orderDifference !== 0) {
