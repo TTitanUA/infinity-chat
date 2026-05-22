@@ -190,6 +190,19 @@ describe('chat context budget', () => {
     ).toBeLessThanOrEqual(budget.inputBudget);
   });
 
+  it('keeps tiny selected model budgets within the context window', () => {
+    const budget = createChatContextBudget({ contextWindow: 320 });
+    const reservedTokens = Object.values(budget.reservations).reduce(
+      (sum, value) => sum + value,
+      0,
+    );
+
+    expect(budget.contextWindow).toBe(320);
+    expect(budget.contextWindowSource).toBe('model');
+    expect(budget.inputBudget + budget.outputHeadroom).toBeLessThanOrEqual(320);
+    expect(reservedTokens).toBeLessThanOrEqual(budget.inputBudget);
+  });
+
   it('falls back to a conservative context window when the selected model has no limit', () => {
     const budget = createChatContextBudget({ contextWindow: null });
 

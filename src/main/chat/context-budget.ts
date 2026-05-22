@@ -57,8 +57,17 @@ export function createChatContextBudget(input: {
 }): ChatContextBudget {
   const hasModelWindow = typeof input.contextWindow === 'number' && input.contextWindow > 0;
   const contextWindow = hasModelWindow ? input.contextWindow : DEFAULT_CONTEXT_WINDOW;
-  const outputHeadroom = Math.max(128, Math.floor(contextWindow * OUTPUT_HEADROOM_RATIO));
-  const inputBudget = Math.max(256, Math.floor(contextWindow * INPUT_BUDGET_RATIO));
+  const outputHeadroom =
+    contextWindow > 1
+      ? Math.min(
+          contextWindow - 1,
+          Math.max(1, Math.floor(contextWindow * OUTPUT_HEADROOM_RATIO)),
+        )
+      : 0;
+  const inputBudget = Math.max(
+    1,
+    Math.min(Math.floor(contextWindow * INPUT_BUDGET_RATIO), contextWindow - outputHeadroom),
+  );
 
   return {
     contextWindow,

@@ -810,3 +810,6 @@ git commit -m "feat: add model-aware retrieval budget"
 
 - Task 1 red: `npm test -- tests/main/chat/context-assembler.test.ts` exited 1 with the expected missing module error for `@main/chat/context-budget`.
 - Task 1 green: `npm test -- tests/main/chat/context-assembler.test.ts` exited 0 with 1 passed test file and 11 passed tests.
+- Task 1 review red: `npm test -- tests/main/chat/context-assembler.test.ts` exited 1 because a `320` token model window produced `inputBudget + outputHeadroom = 400`.
+- Task 1 review green: `npm test -- tests/main/chat/context-assembler.test.ts` exited 0 with 1 passed test file and 12 passed tests after removing independent top-level budget minimums.
+- Task 1 review verification: `npm run typecheck` exited 0; `git diff --check` exited 0 with no output.
