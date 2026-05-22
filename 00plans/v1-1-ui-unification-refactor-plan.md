@@ -121,7 +121,7 @@ If the audit finds additional duplicated components, add them to the relevant ta
 - Modify: `tests/shared/ui-primitives.test.tsx`
 - Modify: `tests/app/overlay-css.test.ts`
 
-- [ ] **Step 1: Write failing shared UI tests**
+- [x] **Step 1: Write failing shared UI tests**
 
 Add tests that render:
 
@@ -145,7 +145,7 @@ Assert:
 - footer buttons render in source order;
 - default button type remains `button`.
 
-- [ ] **Step 2: Run red**
+- [x] **Step 2: Run red**
 
 ```powershell
 npm test -- tests/shared/ui-primitives.test.tsx tests/app/overlay-css.test.ts
@@ -153,7 +153,7 @@ npm test -- tests/shared/ui-primitives.test.tsx tests/app/overlay-css.test.ts
 
 Expected: FAIL because shared modal subcomponents do not exist.
 
-- [ ] **Step 3: Implement shared modal components**
+- [x] **Step 3: Implement shared modal components**
 
 Add exports:
 
@@ -178,7 +178,7 @@ Implementation rules:
 - `ModalBody` owns `min-height: 0` and internal scrolling.
 - `ModalFooter` owns `display: flex`, `align-items: center`, `justify-content: flex-end`, wrapping, and bottom alignment.
 
-- [ ] **Step 4: Run green**
+- [x] **Step 4: Run green**
 
 ```powershell
 npm test -- tests/shared/ui-primitives.test.tsx tests/app/overlay-css.test.ts
@@ -208,7 +208,7 @@ Expected: shared modal contract tests pass.
 - Modify: `tests/app/overlay-css.test.ts`
 - Modify feature component tests that assert modal behavior.
 
-- [ ] **Step 1: Write failing migration tests**
+- [x] **Step 1: Write failing migration tests**
 
 Update `tests/app/overlay-css.test.ts` so modal positioning is asserted on shared primitive CSS, and feature CSS is asserted not to redefine duplicated modal backdrop/surface contracts.
 
@@ -220,7 +220,7 @@ npm test -- tests/app/overlay-css.test.ts
 
 Expected: FAIL while feature modules still own duplicated modal backdrop/surface CSS.
 
-- [ ] **Step 2: Migrate simple modal wrappers first**
+- [x] **Step 2: Migrate simple modal wrappers first**
 
 Replace each simple overlay structure with:
 
@@ -245,7 +245,7 @@ Migrate in this order:
 7. `ModelAddWizard`
 8. Memory drawer nested modals
 
-- [ ] **Step 3: Delete duplicated feature modal CSS**
+- [x] **Step 3: Delete duplicated feature modal CSS**
 
 Remove local declarations for:
 
@@ -258,7 +258,7 @@ Remove local declarations for:
 
 Keep only feature-specific width caps, body list sizing, and content spacing.
 
-- [ ] **Step 4: Run green**
+- [x] **Step 4: Run green**
 
 ```powershell
 npm test -- tests/app/overlay-css.test.ts tests/app/settings-surface.test.tsx tests/app/command-palette.test.tsx tests/app/chat-search-overlay.test.tsx

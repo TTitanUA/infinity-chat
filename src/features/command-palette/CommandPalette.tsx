@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileText, FolderOpen, Search, Settings, Sparkles, X } from 'lucide-react';
+import { FileText, FolderOpen, Search, Settings, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { UiOverlay } from '@app/state';
 import {
@@ -9,7 +9,14 @@ import {
   selectSetCommandPaletteQuery,
   useUiStore,
 } from '@app/state';
-import { IconButton, ModalSurface, StatusChip, TextInput } from '@shared/ui';
+import {
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalHeader,
+  StatusChip,
+  TextInput,
+} from '@shared/ui';
 import {
   buildCommandPaletteCommands,
   filterCommandPaletteCommands,
@@ -95,54 +102,56 @@ export function CommandPalette({
   }
 
   return (
-    <div className={styles.backdrop}>
-      <ModalSurface
-        aria-modal="true"
+    <ModalBackdrop className={styles.backdropVariant}>
+      <ModalDialog
         className={styles.surface}
         labelledBy="command-palette-title"
-        role="dialog"
       >
-        <header className={styles.header}>
-          <div className={styles.titleBlock}>
-            <h2 id="command-palette-title">{t('commandPalette.title')}</h2>
-            <span>{t('commandPalette.shortcut')}</span>
-          </div>
-          <IconButton label={t('commandPalette.close')} onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        </header>
+        <ModalHeader
+          closeLabel={t('commandPalette.close')}
+          onClose={onClose}
+          title={t('commandPalette.title')}
+          titleId="command-palette-title"
+        />
 
-        <label className={styles.searchField}>
-          <Search size={17} aria-hidden="true" />
-          <TextInput
-            aria-label={t('commandPalette.inputLabel')}
-            autoFocus
-            onChange={(event) => setQuery(event.currentTarget.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={t('commandPalette.placeholder')}
-            role="combobox"
-            value={query}
-          />
-        </label>
-
-        {projectsQuery.isError ? (
-          <StatusChip dotLabel={t('commandPalette.projectLoadError')} tone="warning">
-            {t('commandPalette.projectLoadError')}
-          </StatusChip>
-        ) : null}
-
-        <ol className={styles.results} role="listbox">
-          {filteredCommands.map((command, index) => (
-            <CommandRow
-              command={command}
-              key={command.id}
-              onExecute={() => execute(command)}
-              selected={index === activeIndex}
+        <ModalBody className={styles.body}>
+          <p className={styles.description}>{t('commandPalette.shortcut')}</p>
+          <label className={styles.searchField}>
+            <Search size={17} aria-hidden="true" />
+            <TextInput
+              aria-label={t('commandPalette.inputLabel')}
+              autoFocus
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={t('commandPalette.placeholder')}
+              role="combobox"
+              value={query}
             />
-          ))}
-        </ol>
-      </ModalSurface>
-    </div>
+          </label>
+
+          <div className={styles.statusSlot}>
+            {projectsQuery.isError ? (
+              <StatusChip dotLabel={t('commandPalette.projectLoadError')} tone="warning">
+                {t('commandPalette.projectLoadError')}
+              </StatusChip>
+            ) : null}
+          </div>
+
+          <div className={styles.scrollRegion}>
+            <ol className={styles.results} role="listbox">
+              {filteredCommands.map((command, index) => (
+                <CommandRow
+                  command={command}
+                  key={command.id}
+                  onExecute={() => execute(command)}
+                  selected={index === activeIndex}
+                />
+              ))}
+            </ol>
+          </div>
+        </ModalBody>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

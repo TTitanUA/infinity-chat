@@ -1,10 +1,18 @@
 import type { JSX } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Paperclip, Upload, X } from 'lucide-react';
+import { Paperclip, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcResponse } from '@shared/ipc';
-import { Badge, Button, IconButton, ModalSurface, StatusChip } from '@shared/ui';
+import {
+  Badge,
+  Button,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalHeader,
+  StatusChip,
+} from '@shared/ui';
 import {
   describeFileKind,
   describeFileStatus,
@@ -79,44 +87,43 @@ export function FileUploadOverlay({
   }, [onClose]);
 
   return (
-    <div className={styles.backdrop}>
-      <ModalSurface
-        aria-modal="true"
+    <ModalBackdrop className={styles.backdrop}>
+      <ModalDialog
         className={styles.surface}
         labelledBy="files-title"
-        role="dialog"
       >
-        <header className={styles.header}>
-          <div className={styles.titleBlock}>
-            <h2 id="files-title">{t('files.title')}</h2>
-            <p>{t('files.description')}</p>
-          </div>
-          <IconButton label={t('files.close')} onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        </header>
-
-        <div className={styles.toolbar}>
-          <Button
-            disabled={uploadMutation.isPending}
-            onClick={() => uploadMutation.mutate()}
-            variant="primary"
-          >
-            <Upload size={16} aria-hidden="true" />
-            {t('files.add')}
-          </Button>
-          <p className={styles.note}>{t('files.supported')}</p>
-        </div>
-
-        <RejectedFiles files={rejectedFiles} />
-        <FileList
-          activeJobsByFileId={activeJobsByFileId}
-          files={filesQuery.data ?? []}
-          isError={filesQuery.isError}
-          isLoading={filesQuery.isLoading}
+        <ModalHeader
+          closeLabel={t('files.close')}
+          onClose={onClose}
+          title={t('files.title')}
+          titleId="files-title"
         />
-      </ModalSurface>
-    </div>
+        <ModalBody className={styles.body}>
+          <p className={styles.description}>{t('files.description')}</p>
+          <div className={styles.toolbar}>
+            <Button
+              disabled={uploadMutation.isPending}
+              onClick={() => uploadMutation.mutate()}
+              variant="primary"
+            >
+              <Upload size={16} aria-hidden="true" />
+              {t('files.add')}
+            </Button>
+            <p className={styles.note}>{t('files.supported')}</p>
+          </div>
+
+          <RejectedFiles files={rejectedFiles} />
+          <div className={styles.scrollRegion}>
+            <FileList
+              activeJobsByFileId={activeJobsByFileId}
+              files={filesQuery.data ?? []}
+              isError={filesQuery.isError}
+              isLoading={filesQuery.isLoading}
+            />
+          </div>
+        </ModalBody>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

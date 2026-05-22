@@ -1,8 +1,16 @@
 import type { FormEvent, JSX, KeyboardEvent } from 'react';
 import { useId, useMemo, useState } from 'react';
-import { Check, Search, X } from 'lucide-react';
+import { Check, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Button, IconButton, ModalSurface, TextInput } from '@shared/ui';
+import {
+  Button,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
+  TextInput,
+} from '@shared/ui';
 import {
   DEFAULT_MODEL_TOKEN_LIMIT,
   createAddProviderModelInput,
@@ -147,26 +155,24 @@ export function ModelAddWizard({
   }
 
   return (
-    <div className={styles.modelWizardBackdrop}>
-      <ModalSurface
-        aria-modal="true"
-        className={styles.modelWizardSurface}
+    <ModalBackdrop>
+      <ModalDialog
+        className={styles.modelWizardDialog}
         labelledBy="model-add-wizard-title"
         onKeyDown={handleWizardKeyDown}
-        role="dialog"
       >
-        <header className={styles.modelWizardHeader}>
-          <div>
-            <h2 id="model-add-wizard-title">{t('routes.settings.modelAdd')}</h2>
-            <span>{t('routes.settings.modelWizardStep', { step })}</span>
-          </div>
-          <IconButton label={t('common.cancel')} onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        </header>
+        <ModalHeader
+          closeLabel={t('common.cancel')}
+          onClose={onClose}
+          title={t('routes.settings.modelAdd')}
+          titleId="model-add-wizard-title"
+        />
 
         {step === 1 ? (
-          <div className={styles.modelWizardBody}>
+          <ModalBody className={styles.modelWizardBody}>
+            <span className={styles.modelWizardStep}>
+              {t('routes.settings.modelWizardStep', { step })}
+            </span>
             <label className={styles.modelSearchField}>
               <Search size={16} aria-hidden="true" />
               <TextInput
@@ -212,58 +218,64 @@ export function ModelAddWizard({
                 </p>
               )}
             </div>
-          </div>
+            {error ? <strong className={styles.fieldError}>{error}</strong> : null}
+          </ModalBody>
         ) : (
           <form
-            className={`${styles.modelWizardBody} ${styles.modelWizardForm}`}
+            className={styles.modelWizardForm}
             onSubmit={submitForm}
           >
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>{t('routes.settings.modelWizardDisplayName')}</span>
-              <TextInput
-                aria-label={t('routes.settings.modelWizardDisplayName')}
-                onChange={(event) => {
-                  setDisplayName(event.currentTarget.value);
-                  setError(null);
-                }}
-                value={displayName}
-              />
-              <span className={styles.fieldHelp}>{t('routes.settings.modelWizardDisplayNameHelp')}</span>
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>{getTokenLimitLabel(modelType)}</span>
-              <TextInput
-                aria-label={getTokenLimitLabel(modelType)}
-                inputMode="numeric"
-                onChange={(event) => {
-                  setTokenLimit(event.currentTarget.value);
-                  setError(null);
-                }}
-                type="number"
-                value={tokenLimit}
-              />
-              <span className={styles.fieldHelp}>{getTokenLimitHelp(modelType)}</span>
-            </label>
-            <div className={styles.modelWizardActions}>
+            <ModalBody className={styles.modelWizardBody}>
+              <span className={styles.modelWizardStep}>
+                {t('routes.settings.modelWizardStep', { step })}
+              </span>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>{t('routes.settings.modelWizardDisplayName')}</span>
+                <TextInput
+                  aria-label={t('routes.settings.modelWizardDisplayName')}
+                  onChange={(event) => {
+                    setDisplayName(event.currentTarget.value);
+                    setError(null);
+                  }}
+                  value={displayName}
+                />
+                <span className={styles.fieldHelp}>{t('routes.settings.modelWizardDisplayNameHelp')}</span>
+              </label>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>{getTokenLimitLabel(modelType)}</span>
+                <TextInput
+                  aria-label={getTokenLimitLabel(modelType)}
+                  inputMode="numeric"
+                  onChange={(event) => {
+                    setTokenLimit(event.currentTarget.value);
+                    setError(null);
+                  }}
+                  type="number"
+                  value={tokenLimit}
+                />
+                <span className={styles.fieldHelp}>{getTokenLimitHelp(modelType)}</span>
+              </label>
+              {error ? <strong className={styles.fieldError}>{error}</strong> : null}
+            </ModalBody>
+            <ModalFooter className={styles.modelWizardFooter}>
               <Button onClick={() => setStep(1)}>{t('common.back')}</Button>
               <Button disabled={pending} type="submit" variant="primary">
                 <Check size={15} aria-hidden="true" />
                 {t('routes.settings.modelAddSubmit')}
               </Button>
-            </div>
+            </ModalFooter>
           </form>
         )}
 
-        {error ? <strong className={styles.fieldError}>{error}</strong> : null}
         {step === 1 ? (
-          <div className={styles.modelWizardActions}>
+          <ModalFooter className={styles.modelWizardFooter}>
             <Button onClick={onClose}>{t('common.cancel')}</Button>
             <Button disabled={pending} onClick={continueToDetails} variant="primary">
               {t('common.next')}
             </Button>
-          </div>
+          </ModalFooter>
         ) : null}
-      </ModalSurface>
-    </div>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }

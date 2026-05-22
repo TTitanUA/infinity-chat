@@ -4,7 +4,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Brain, Check, Pencil, Pin, PinOff, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
-import { Badge, Button, IconButton, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
+import {
+  Badge,
+  Button,
+  IconButton,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
+  SegmentedControl,
+  StatusChip,
+  TextInput,
+} from '@shared/ui';
 import { memoryQueryKeys } from './memory-query-keys';
 import {
   buildMemorySourceLabel,
@@ -734,7 +746,20 @@ function MemoryDetailsDialog({
   const { t } = useTranslation();
 
   return (
-    <ModalLayer labelledBy="memory-details-title" title="Детали записи памяти" onClose={onClose}>
+    <ModalLayer
+      labelledBy="memory-details-title"
+      title="Детали записи памяти"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={() => onEdit(item)} variant="primary">
+            <Pencil size={16} aria-hidden="true" />
+            {t('memory.edit')}
+          </Button>
+          <Button onClick={onClose}>{t('common.done')}</Button>
+        </>
+      }
+    >
       <div className={styles.detailBody}>
         <p>{item.content}</p>
         <div className={styles.meta}>
@@ -742,13 +767,6 @@ function MemoryDetailsDialog({
           <span>{describeMemoryType(item.type)}</span>
           <span>{buildMemorySourceLabel(item)}</span>
         </div>
-      </div>
-      <div className={styles.modalActions}>
-        <Button onClick={() => onEdit(item)} variant="primary">
-          <Pencil size={16} aria-hidden="true" />
-          {t('memory.edit')}
-        </Button>
-        <Button onClick={onClose}>{t('common.done')}</Button>
       </div>
     </ModalLayer>
   );
@@ -764,7 +782,12 @@ function CandidateDetailsDialog({
   const { t } = useTranslation();
 
   return (
-    <ModalLayer labelledBy="candidate-details-title" title="Детали кандидата памяти" onClose={onClose}>
+    <ModalLayer
+      labelledBy="candidate-details-title"
+      title="Детали кандидата памяти"
+      onClose={onClose}
+      footer={<Button onClick={onClose}>{t('common.done')}</Button>}
+    >
       <div className={styles.detailBody}>
         <p>{candidate.content}</p>
         <div className={styles.meta}>
@@ -773,9 +796,6 @@ function CandidateDetailsDialog({
           <span>{buildMemorySourceLabel(candidate)}</span>
           <span>{describeCandidateStatus(candidate.status)}</span>
         </div>
-      </div>
-      <div className={styles.modalActions}>
-        <Button onClick={onClose}>{t('common.done')}</Button>
       </div>
     </ModalLayer>
   );
@@ -798,14 +818,33 @@ function MemoryDraftDialog({
   const contentLabel =
     draft.editingMemoryId === null ? t('memory.form.content') : t('memory.form.editContent');
   const priority = toPriority(draft.priority);
+  const formId = 'memory-draft-form';
 
   return (
     <ModalLayer
       labelledBy="memory-draft-title"
       title={draft.editingMemoryId === null ? 'Новая запись памяти' : 'Редактирование памяти'}
       onClose={onCancel}
+      footer={
+        <>
+          <Button onClick={onCancel}>{t('common.cancel')}</Button>
+          <Button
+            disabled={isPending || draft.content.trim().length === 0}
+            form={formId}
+            type="submit"
+            variant="primary"
+          >
+            {draft.editingMemoryId === null ? (
+              <Plus size={16} aria-hidden="true" />
+            ) : (
+              <Pencil size={16} aria-hidden="true" />
+            )}
+            {draft.editingMemoryId === null ? t('memory.add') : t('memory.save')}
+          </Button>
+        </>
+      }
     >
-      <form className={styles.form} onSubmit={onSubmit}>
+      <form className={styles.form} id={formId} onSubmit={onSubmit}>
         {draft.editingMemoryId === null ? (
           <>
             <SegmentedControl
@@ -873,21 +912,6 @@ function MemoryDraftDialog({
             value={draft.content}
           />
         </label>
-        <div className={styles.modalActions}>
-          <Button onClick={onCancel}>{t('common.cancel')}</Button>
-          <Button
-            disabled={isPending || draft.content.trim().length === 0}
-            type="submit"
-            variant="primary"
-          >
-            {draft.editingMemoryId === null ? (
-              <Plus size={16} aria-hidden="true" />
-            ) : (
-              <Pencil size={16} aria-hidden="true" />
-            )}
-            {draft.editingMemoryId === null ? t('memory.add') : t('memory.save')}
-          </Button>
-        </div>
       </form>
     </ModalLayer>
   );
@@ -907,18 +931,24 @@ function DeleteMemoryDialog({
   const { t } = useTranslation();
 
   return (
-    <ModalLayer labelledBy="memory-delete-title" title="Удалить запись памяти?" onClose={onCancel}>
+    <ModalLayer
+      labelledBy="memory-delete-title"
+      title="Удалить запись памяти?"
+      onClose={onCancel}
+      footer={
+        <>
+          <Button disabled={isPending} onClick={onCancel}>
+            {t('common.cancel')}
+          </Button>
+          <Button disabled={isPending} onClick={onConfirm} variant="primary">
+            <Trash2 size={16} aria-hidden="true" />
+            {t('memory.delete')}
+          </Button>
+        </>
+      }
+    >
       <div className={styles.detailBody}>
         <p>{item.content}</p>
-      </div>
-      <div className={styles.modalActions}>
-        <Button disabled={isPending} onClick={onCancel}>
-          {t('common.cancel')}
-        </Button>
-        <Button disabled={isPending} onClick={onConfirm} variant="primary">
-          <Trash2 size={16} aria-hidden="true" />
-          {t('memory.delete')}
-        </Button>
       </div>
     </ModalLayer>
   );
@@ -926,32 +956,25 @@ function DeleteMemoryDialog({
 
 function ModalLayer({
   children,
+  footer,
   labelledBy,
   onClose,
   title,
 }: {
   readonly children: ReactNode;
+  readonly footer?: ReactNode;
   readonly labelledBy: string;
   readonly onClose: () => void;
   readonly title: string;
 }): JSX.Element {
   return (
-    <div className={styles.modalLayer}>
-      <section
-        aria-labelledby={labelledBy}
-        aria-modal="true"
-        className={styles.modalSurface}
-        role="dialog"
-      >
-        <header className={styles.modalHeader}>
-          <h3 id={labelledBy}>{title}</h3>
-          <IconButton label="Закрыть" onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        </header>
-        {children}
-      </section>
-    </div>
+    <ModalBackdrop className={styles.modalBackdrop}>
+      <ModalDialog className={styles.modalDialog} labelledBy={labelledBy}>
+        <ModalHeader closeLabel="Закрыть" onClose={onClose} title={title} titleId={labelledBy} />
+        <ModalBody>{children}</ModalBody>
+        {footer === undefined ? null : <ModalFooter>{footer}</ModalFooter>}
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

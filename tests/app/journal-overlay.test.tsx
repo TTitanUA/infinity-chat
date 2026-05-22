@@ -24,6 +24,27 @@ describe('JournalOverlay', () => {
     vi.useRealTimers();
   });
 
+  it('uses the title-only accessible dialog name', async () => {
+    Object.defineProperty(window, 'infinity', {
+      configurable: true,
+      value: {
+        journal: {
+          list: vi.fn().mockResolvedValue(emptyJournalResponse),
+          clear: vi.fn().mockResolvedValue({ deletedCount: 0 }),
+        },
+      } satisfies Partial<ElectronBridge>,
+    });
+
+    renderOverlay();
+
+    expect(await screen.findByRole('dialog', { name: 'Журнал' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('dialog', {
+        name: /Последние события приложения и payloads локальных моделей\./,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
   it('lists entries, filters and clears the journal', async () => {
     Object.defineProperty(window, 'infinity', {
       configurable: true,

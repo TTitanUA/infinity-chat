@@ -193,14 +193,13 @@ describe('MemoryReviewDrawer', () => {
   });
 
   it('intercepts pointer events while nested memory dialogs are open', () => {
-    const modalLayerRule =
-      memoryReviewCss.match(/\.modalLayer\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
-    const modalSurfaceRule =
-      memoryReviewCss.match(/\.modalSurface\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const modalBackdropRule =
+      memoryReviewCss.match(/\.modalBackdrop\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
 
-    expect(modalLayerRule).toMatch(/(?:^|\n)\s*pointer-events:\s*auto;/);
-    expect(modalLayerRule).toMatch(/(?:^|\n)\s*padding:\s*var\(--modal-top-offset\) 24px 24px;/);
-    expect(modalSurfaceRule).toMatch(/(?:^|\n)\s*pointer-events:\s*auto;/);
+    expect(modalBackdropRule).toMatch(/(?:^|\n)\s*pointer-events:\s*auto;/);
+    expect(memoryReviewCss).not.toMatch(/\.modalLayer\s*{/);
+    expect(memoryReviewCss).not.toMatch(/\.modalSurface\s*{/);
+    expect(memoryReviewCss).not.toMatch(/\.modalHeader\s*{/);
   });
 
   it('centers memory status text vertically beside its icon', () => {

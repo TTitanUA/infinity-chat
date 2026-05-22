@@ -12,9 +12,7 @@
 
 .header,
 .toolbar,
-.statusRow,
-.modalHeader,
-.modalActions {
+.statusRow {
   display: flex;
   align-items: start;
   justify-content: space-between;
@@ -37,17 +35,12 @@
   gap: 6px;
 }
 
-.titleBlock h2,
-.modalHeader h3 {
+.titleBlock h2 {
   margin: 0;
   color: var(--color-text);
   font-size: 20px;
   font-weight: 640;
   letter-spacing: 0;
-}
-
-.modalHeader h3 {
-  font-size: 18px;
 }
 
 .titleBlock p,
@@ -204,29 +197,15 @@
   flex: 0 0 auto;
 }
 
-.modalLayer {
-  position: fixed;
-  inset: 0;
+.modalBackdrop {
   z-index: 30;
-  display: grid;
-  place-items: start center;
-  padding: var(--modal-top-offset) 24px 24px;
   background: color-mix(in srgb, var(--color-app-bg) 28%, transparent);
   pointer-events: auto;
 }
 
-.modalSurface {
-  display: grid;
+.modalDialog {
   width: min(640px, calc(100vw - 48px));
-  max-height: calc(100vh - var(--modal-top-offset) - 24px);
-  gap: 16px;
-  overflow: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 22px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-window);
-  pointer-events: auto;
+  max-height: min(700px, calc(100vh - var(--modal-top-offset) - 24px));
 }
 
 .detailBody p {
@@ -277,10 +256,6 @@
   min-height: 180px;
   resize: vertical;
   line-height: 1.5;
-}
-
-.modalActions {
-  justify-content: end;
 }
 
 @keyframes spin {

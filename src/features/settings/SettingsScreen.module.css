@@ -278,42 +278,13 @@
   line-height: 1.45;
 }
 
-.modelWizardBackdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: start center;
-  padding: var(--modal-top-offset) 24px 24px;
-  background: rgb(0 0 0 / 46%);
-}
-
-.modelWizardSurface {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 16px;
+.modelWizardDialog {
   width: min(720px, calc(100vw - 48px));
   height: min(480px, calc(100vh - var(--modal-top-offset) - 24px));
   overflow: hidden;
 }
 
-.modelWizardHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.modelWizardHeader h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 620;
-  letter-spacing: 0;
-}
-
-.modelWizardHeader span {
-  display: block;
-  margin-top: 4px;
+.modelWizardStep {
   color: var(--color-text-muted);
   font-size: 13px;
 }
@@ -326,19 +297,10 @@
 }
 
 .modelWizardForm {
-  grid-template-rows: auto auto minmax(0, 1fr);
-  align-content: stretch;
+  display: contents;
 }
 
-.modelWizardActions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.modelWizardForm .modelWizardActions {
+.modelWizardFooter {
   align-self: end;
 }
 
@@ -442,7 +404,6 @@
 
   .providerActions,
   .providerFormActions,
-  .modelWizardActions,
   .providerToolbar {
     justify-content: flex-start;
   }

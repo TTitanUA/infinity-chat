@@ -1,10 +1,19 @@
 import type { JSX } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RotateCw, Trash2, X } from 'lucide-react';
+import { RotateCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcResponse } from '@shared/ipc';
-import { Badge, Button, IconButton, ModalSurface, StatusChip, TextInput } from '@shared/ui';
+import {
+  Badge,
+  Button,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalHeader,
+  StatusChip,
+  TextInput,
+} from '@shared/ui';
 import {
   buildJournalListInput,
   defaultJournalFilterState,
@@ -83,120 +92,121 @@ export function JournalOverlay({ onClose }: JournalOverlayProps): JSX.Element {
   }
 
   return (
-    <div className={styles.backdrop}>
-      <ModalSurface
-        aria-modal="true"
+    <ModalBackdrop className={styles.backdropVariant}>
+      <ModalDialog
         className={styles.surface}
         labelledBy="journal-title"
-        role="dialog"
       >
-        <header className={styles.header}>
-          <div className={styles.titleBlock}>
-            <h2 id="journal-title">{t('journal.title')}</h2>
-            <p>{t('journal.description')}</p>
-          </div>
-          <IconButton label={t('journal.close')} onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        </header>
+        <ModalHeader
+          closeLabel={t('journal.close')}
+          onClose={onClose}
+          title={t('journal.title')}
+          titleId="journal-title"
+        />
 
-        <div className={styles.toolbar}>
-          <div className={styles.primaryControls}>
-            <label className={styles.control}>
-              <span>{t('journal.query')}</span>
-              <TextInput
-                aria-label={t('journal.query')}
-                onChange={(event) => patchFilters({ query: event.target.value })}
-                value={filters.query}
-              />
-            </label>
-            <label className={styles.control}>
-              <span>{t('journal.area')}</span>
-              <select
-                aria-label={t('journal.area')}
-                onChange={(event) =>
-                  patchFilters({ area: event.target.value as JournalAreaFilter })
-                }
-                value={filters.area}
-              >
-                {areaOptions.map((area) => (
-                  <option key={area} value={area}>
-                    {t(`journal.areas.${area}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className={styles.secondaryControls}>
-            <label className={styles.control}>
-              <span>{t('journal.level')}</span>
-              <select
-                aria-label={t('journal.level')}
-                onChange={(event) =>
-                  patchFilters({ level: event.target.value as JournalLevelFilter })
-                }
-                value={filters.level}
-              >
-                {levelOptions.map((level) => (
-                  <option key={level} value={level}>
-                    {level === 'all' ? t('journal.all') : level}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={styles.control}>
-              <span>{t('journal.since')}</span>
-              <TextInput
-                aria-label={t('journal.since')}
-                onChange={(event) => patchFilters({ since: event.target.value })}
-                type="datetime-local"
-                value={filters.since}
-              />
-            </label>
-            <label className={styles.control}>
-              <span>{t('journal.until')}</span>
-              <TextInput
-                aria-label={t('journal.until')}
-                onChange={(event) => patchFilters({ until: event.target.value })}
-                type="datetime-local"
-                value={filters.until}
-              />
-            </label>
-            <div className={styles.actions}>
-              <Button
-                disabled={entriesQuery.isFetching}
-                onClick={() => void entriesQuery.refetch()}
-                variant="secondary"
-              >
-                <RotateCw size={15} aria-hidden="true" />
-                {t('journal.refresh')}
-              </Button>
-              {confirmClear ? (
-                <Button
-                  disabled={clearMutation.isPending}
-                  onClick={() => clearMutation.mutate()}
-                  variant="primary"
+        <ModalBody className={styles.body}>
+          <p className={styles.description}>{t('journal.description')}</p>
+
+          <div className={styles.toolbar}>
+            <div className={styles.primaryControls}>
+              <label className={styles.control}>
+                <span>{t('journal.query')}</span>
+                <TextInput
+                  aria-label={t('journal.query')}
+                  onChange={(event) => patchFilters({ query: event.target.value })}
+                  value={filters.query}
+                />
+              </label>
+              <label className={styles.control}>
+                <span>{t('journal.area')}</span>
+                <select
+                  aria-label={t('journal.area')}
+                  onChange={(event) =>
+                    patchFilters({ area: event.target.value as JournalAreaFilter })
+                  }
+                  value={filters.area}
                 >
-                  <Trash2 size={15} aria-hidden="true" />
-                  {t('journal.confirmClear')}
+                  {areaOptions.map((area) => (
+                    <option key={area} value={area}>
+                      {t(`journal.areas.${area}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className={styles.secondaryControls}>
+              <label className={styles.control}>
+                <span>{t('journal.level')}</span>
+                <select
+                  aria-label={t('journal.level')}
+                  onChange={(event) =>
+                    patchFilters({ level: event.target.value as JournalLevelFilter })
+                  }
+                  value={filters.level}
+                >
+                  {levelOptions.map((level) => (
+                    <option key={level} value={level}>
+                      {level === 'all' ? t('journal.all') : level}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={styles.control}>
+                <span>{t('journal.since')}</span>
+                <TextInput
+                  aria-label={t('journal.since')}
+                  onChange={(event) => patchFilters({ since: event.target.value })}
+                  type="datetime-local"
+                  value={filters.since}
+                />
+              </label>
+              <label className={styles.control}>
+                <span>{t('journal.until')}</span>
+                <TextInput
+                  aria-label={t('journal.until')}
+                  onChange={(event) => patchFilters({ until: event.target.value })}
+                  type="datetime-local"
+                  value={filters.until}
+                />
+              </label>
+              <div className={styles.actions}>
+                <Button
+                  disabled={entriesQuery.isFetching}
+                  onClick={() => void entriesQuery.refetch()}
+                  variant="secondary"
+                >
+                  <RotateCw size={15} aria-hidden="true" />
+                  {t('journal.refresh')}
                 </Button>
-              ) : (
-                <Button onClick={() => setConfirmClear(true)} variant="secondary">
-                  <Trash2 size={15} aria-hidden="true" />
-                  {t('journal.clear')}
-                </Button>
-              )}
+                {confirmClear ? (
+                  <Button
+                    disabled={clearMutation.isPending}
+                    onClick={() => clearMutation.mutate()}
+                    variant="primary"
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                    {t('journal.confirmClear')}
+                  </Button>
+                ) : (
+                  <Button onClick={() => setConfirmClear(true)} variant="secondary">
+                    <Trash2 size={15} aria-hidden="true" />
+                    {t('journal.clear')}
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        <JournalEntryList
-          entries={entriesQuery.data?.entries ?? []}
-          isError={entriesQuery.isError || clearMutation.isError}
-          isLoading={entriesQuery.isLoading}
-        />
-      </ModalSurface>
-    </div>
+          <div className={styles.scrollRegion}>
+            <JournalEntryList
+              entries={entriesQuery.data?.entries ?? []}
+              isError={entriesQuery.isError || clearMutation.isError}
+              isLoading={entriesQuery.isLoading}
+            />
+          </div>
+        </ModalBody>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

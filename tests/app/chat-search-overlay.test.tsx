@@ -68,6 +68,17 @@ function renderOverlay({
 }
 
 describe('ChatSearchOverlay', () => {
+  it('uses the title-only accessible dialog name', () => {
+    renderOverlay({ searchMessages: vi.fn(async () => []) });
+
+    expect(screen.getByRole('dialog', { name: 'Поиск по сообщениям' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('dialog', {
+        name: /Найдите фрагмент в текущей сессии или во всем проекте\./,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
   it('searches the current session and jumps to a result without rendering unsafe html', async () => {
     const onJumpToMessage = vi.fn();
     const searchMessages = vi.fn(async () => [searchResult()]);

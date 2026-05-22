@@ -1,46 +1,22 @@
-.backdrop {
-  position: absolute;
-  inset: 0;
+.backdropVariant {
   z-index: 22;
-  display: grid;
-  place-items: start center;
-  padding: var(--modal-top-offset) 24px 24px;
-  background: color-mix(in srgb, var(--color-app-bg) 68%, transparent);
 }
 
 .surface {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
   width: min(1040px, calc(100vw - 48px));
   height: min(820px, calc(100vh - var(--modal-top-offset) - 24px));
   max-height: min(820px, calc(100vh - var(--modal-top-offset) - 24px));
   min-height: 0;
+}
+
+.body {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
   gap: 16px;
   overflow: hidden;
-  padding: 22px;
 }
 
-.header {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 18px;
-}
-
-.titleBlock {
-  display: grid;
-  gap: 4px;
-}
-
-.titleBlock h2 {
-  margin: 0;
-  color: var(--color-text);
-  font-size: 20px;
-  font-weight: 640;
-  letter-spacing: 0;
-}
-
-.titleBlock p,
+.description,
 .control span,
 .meta,
 .message,
@@ -49,6 +25,10 @@
   color: var(--color-text-muted);
   font-size: 13px;
   line-height: 1.45;
+}
+
+.description {
+  margin: 0;
 }
 
 .toolbar {
@@ -115,12 +95,19 @@
   align-content: start;
   gap: 10px;
   min-height: 0;
+  height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   margin: 0;
   padding: 0 4px 0 0;
   list-style: none;
+}
+
+.scrollRegion {
+  grid-row: 3;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .list,
@@ -267,10 +254,6 @@
 }
 
 @media (max-width: 900px) {
-  .backdrop {
-    padding: var(--modal-top-offset) 24px 24px;
-  }
-
   .toolbar,
   .primaryControls,
   .rowHeader,

@@ -1,10 +1,18 @@
 import type { JSX } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search, X } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
-import { IconButton, ModalSurface, SegmentedControl, StatusChip, TextInput } from '@shared/ui';
+import {
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalHeader,
+  SegmentedControl,
+  StatusChip,
+  TextInput,
+} from '@shared/ui';
 import { chatQueryKeys } from './chat-query-keys';
 import { splitSearchSnippet } from './chat-search-model';
 import styles from './ChatScreen.module.css';
@@ -94,67 +102,68 @@ export function ChatSearchOverlay({
   }
 
   return (
-    <div className={styles.searchOverlayBackdrop}>
-      <ModalSurface
-        aria-modal="true"
+    <ModalBackdrop className={styles.searchOverlayBackdrop}>
+      <ModalDialog
         className={styles.searchOverlaySurface}
         labelledBy="chat-search-title"
-        role="dialog"
       >
-        <header className={styles.searchOverlayHeader}>
-          <div>
-            <h2 id="chat-search-title">{t('chat.searchTitle')}</h2>
-            <span>{t('chat.searchSubtitle')}</span>
-          </div>
-          <IconButton label={t('chat.searchClose')} onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        </header>
-
-        <div className={styles.searchControls}>
-          <label className={styles.searchField}>
-            <Search size={17} aria-hidden="true" />
-            <TextInput
-              aria-label={t('chat.searchInputLabel')}
-              autoFocus
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('chat.searchPlaceholder')}
-              value={query}
-            />
-          </label>
-          <SegmentedControl
-            ariaLabel={t('chat.searchScopeLabel')}
-            onSelect={handleScopeSelect}
-            selectedId={scope}
-            segments={[
-              { id: 'session', label: t('chat.searchScopeSession') },
-              { id: 'project', label: t('chat.searchScopeProject') },
-            ]}
-          />
-          <SegmentedControl
-            ariaLabel={t('chat.searchRoleLabel')}
-            onSelect={handleRoleSelect}
-            selectedId={role}
-            segments={[
-              { id: 'all', label: t('chat.searchRoleAll') },
-              { id: 'user', label: t('chat.userLabel') },
-              { id: 'assistant', label: t('chat.assistantLabel') },
-            ]}
-          />
-        </div>
-
-        <SearchOverlayResults
-          jumpingMessageId={jumpingMessageId}
-          minQueryMet={trimmedQuery.length >= 2}
-          onJump={(messageId) => {
-            void handleJump(messageId);
-          }}
-          results={results}
-          searchError={searchQuery.error}
-          searching={searchQuery.isFetching}
+        <ModalHeader
+          closeLabel={t('chat.searchClose')}
+          onClose={onClose}
+          title={t('chat.searchTitle')}
+          titleId="chat-search-title"
         />
-      </ModalSurface>
-    </div>
+
+        <ModalBody className={styles.searchOverlayBody}>
+          <p className={styles.searchOverlayDescription}>{t('chat.searchSubtitle')}</p>
+
+          <div className={styles.searchControls}>
+            <label className={styles.searchField}>
+              <Search size={17} aria-hidden="true" />
+              <TextInput
+                aria-label={t('chat.searchInputLabel')}
+                autoFocus
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t('chat.searchPlaceholder')}
+                value={query}
+              />
+            </label>
+            <SegmentedControl
+              ariaLabel={t('chat.searchScopeLabel')}
+              onSelect={handleScopeSelect}
+              selectedId={scope}
+              segments={[
+                { id: 'session', label: t('chat.searchScopeSession') },
+                { id: 'project', label: t('chat.searchScopeProject') },
+              ]}
+            />
+            <SegmentedControl
+              ariaLabel={t('chat.searchRoleLabel')}
+              onSelect={handleRoleSelect}
+              selectedId={role}
+              segments={[
+                { id: 'all', label: t('chat.searchRoleAll') },
+                { id: 'user', label: t('chat.userLabel') },
+                { id: 'assistant', label: t('chat.assistantLabel') },
+              ]}
+            />
+          </div>
+
+          <div className={styles.searchResultsRegion}>
+            <SearchOverlayResults
+              jumpingMessageId={jumpingMessageId}
+              minQueryMet={trimmedQuery.length >= 2}
+              onJump={(messageId) => {
+                void handleJump(messageId);
+              }}
+              results={results}
+              searchError={searchQuery.error}
+              searching={searchQuery.isFetching}
+            />
+          </div>
+        </ModalBody>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

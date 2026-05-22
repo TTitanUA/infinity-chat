@@ -1,53 +1,34 @@
-.backdrop {
-  position: fixed;
-  inset: 0;
+.backdropVariant {
   z-index: 40;
-  display: grid;
-  place-items: start center;
-  padding: var(--modal-top-offset) 24px 24px;
-  background: color-mix(in srgb, var(--color-app-bg) 54%, transparent);
 }
 
 .surface {
   width: min(720px, calc(100vw - 48px));
   max-height: min(680px, calc(100vh - var(--modal-top-offset) - 24px));
-  display: grid;
-  grid-template-rows: auto auto auto 1fr;
-  gap: 16px;
-  overflow: hidden;
 }
 
-.header,
-.titleBlock,
 .searchField,
 .result,
 .commandText {
   min-width: 0;
 }
 
-.header {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.titleBlock {
-  display: grid;
-  gap: 4px;
-}
-
-.titleBlock h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 650;
-}
-
-.titleBlock span,
+.description,
 .commandText span,
 .section {
   color: var(--color-text-muted);
   font-size: 13px;
+}
+
+.description {
+  margin: 0;
+}
+
+.body {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  gap: 16px;
+  overflow: hidden;
 }
 
 .searchField {
@@ -57,9 +38,17 @@
   gap: 10px;
 }
 
+.scrollRegion {
+  grid-row: 4;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .results {
   min-height: 0;
+  height: 100%;
   display: grid;
+  align-content: start;
   gap: 6px;
   margin: 0;
   padding: 0;

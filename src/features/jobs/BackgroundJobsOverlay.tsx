@@ -1,10 +1,10 @@
 import type { JSX } from 'react';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ListChecks, X } from 'lucide-react';
+import { ListChecks } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcResponse } from '@shared/ipc';
-import { IconButton, ModalSurface, StatusChip } from '@shared/ui';
+import { ModalBackdrop, ModalBody, ModalDialog, ModalHeader, StatusChip } from '@shared/ui';
 import { formatJobProgress, getJobStatusTone, sortBackgroundJobs } from './background-jobs-model';
 import { jobsQueryKeys } from './jobs-query-keys';
 import styles from './BackgroundJobsOverlay.module.css';
@@ -25,25 +25,23 @@ export function BackgroundJobsOverlay({ onClose }: BackgroundJobsOverlayProps): 
   const jobs = useMemo(() => sortBackgroundJobs(jobsQuery.data ?? []), [jobsQuery.data]);
 
   return (
-    <div className={styles.backdrop}>
-      <ModalSurface
-        aria-modal="true"
+    <ModalBackdrop className={styles.backdropVariant}>
+      <ModalDialog
         className={styles.surface}
         labelledBy="jobs-title"
-        role="dialog"
       >
-        <header className={styles.header}>
-          <div className={styles.titleBlock}>
-            <h2 id="jobs-title">{t('jobs.title')}</h2>
-            <span>{t('jobs.description')}</span>
-          </div>
-          <IconButton label={t('jobs.close')} onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        </header>
-        <JobList isError={jobsQuery.isError} isLoading={jobsQuery.isLoading} jobs={jobs} />
-      </ModalSurface>
-    </div>
+        <ModalHeader
+          closeLabel={t('jobs.close')}
+          onClose={onClose}
+          title={t('jobs.title')}
+          titleId="jobs-title"
+        />
+        <ModalBody className={styles.body}>
+          <p className={styles.description}>{t('jobs.description')}</p>
+          <JobList isError={jobsQuery.isError} isLoading={jobsQuery.isLoading} jobs={jobs} />
+        </ModalBody>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

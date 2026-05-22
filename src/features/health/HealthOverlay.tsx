@@ -1,7 +1,6 @@
 import type { JSX } from 'react';
-import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { IconButton, ModalSurface } from '@shared/ui';
+import { ModalBackdrop, ModalBody, ModalDialog, ModalHeader } from '@shared/ui';
 import { HealthStatusContent } from './HealthScreen';
 import styles from './HealthScreen.module.css';
 
@@ -13,21 +12,21 @@ export function HealthOverlay({ onClose }: HealthOverlayProps): JSX.Element {
   const { t } = useTranslation();
 
   return (
-    <div className={styles.backdrop}>
-      <ModalSurface
-        aria-modal="true"
+    <ModalBackdrop className={styles.backdropVariant}>
+      <ModalDialog
         className={styles.overlaySurface}
         labelledBy="health-title"
-        role="dialog"
       >
-        <header className={styles.overlayHeader}>
-          <h2 id="health-title">{t('routes.health.title')}</h2>
-          <IconButton label={t('routes.health.close')} onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        </header>
-        <HealthStatusContent />
-      </ModalSurface>
-    </div>
+        <ModalHeader
+          closeLabel={t('routes.health.close')}
+          onClose={onClose}
+          title={t('routes.health.title')}
+          titleId="health-title"
+        />
+        <ModalBody className={styles.overlayBody}>
+          <HealthStatusContent />
+        </ModalBody>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }

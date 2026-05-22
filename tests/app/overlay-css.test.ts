@@ -6,28 +6,64 @@ const commandPaletteCss = readFileSync(
   resolve(process.cwd(), 'src/features/command-palette/CommandPalette.module.css'),
   'utf8',
 );
+const commandPaletteTsx = readFileSync(
+  resolve(process.cwd(), 'src/features/command-palette/CommandPalette.tsx'),
+  'utf8',
+);
 const fileUploadCss = readFileSync(
   resolve(process.cwd(), 'src/features/files/FileUploadOverlay.module.css'),
+  'utf8',
+);
+const fileUploadTsx = readFileSync(
+  resolve(process.cwd(), 'src/features/files/FileUploadOverlay.tsx'),
   'utf8',
 );
 const healthCss = readFileSync(
   resolve(process.cwd(), 'src/features/health/HealthScreen.module.css'),
   'utf8',
 );
+const healthTsx = readFileSync(
+  resolve(process.cwd(), 'src/features/health/HealthOverlay.tsx'),
+  'utf8',
+);
 const journalCss = readFileSync(
   resolve(process.cwd(), 'src/features/journal/JournalOverlay.module.css'),
+  'utf8',
+);
+const journalTsx = readFileSync(
+  resolve(process.cwd(), 'src/features/journal/JournalOverlay.tsx'),
   'utf8',
 );
 const jobsCss = readFileSync(
   resolve(process.cwd(), 'src/features/jobs/BackgroundJobsOverlay.module.css'),
   'utf8',
 );
+const jobsTsx = readFileSync(
+  resolve(process.cwd(), 'src/features/jobs/BackgroundJobsOverlay.tsx'),
+  'utf8',
+);
+const memoryCss = readFileSync(
+  resolve(process.cwd(), 'src/features/memory/MemoryReviewOverlay.module.css'),
+  'utf8',
+);
+const memoryTsx = readFileSync(
+  resolve(process.cwd(), 'src/features/memory/MemoryReviewDrawer.tsx'),
+  'utf8',
+);
 const settingsCss = readFileSync(
   resolve(process.cwd(), 'src/features/settings/SettingsScreen.module.css'),
   'utf8',
 );
+const modelAddWizardTsx = readFileSync(
+  resolve(process.cwd(), 'src/features/settings/ModelAddWizard.tsx'),
+  'utf8',
+);
 const chatScreenCss = readFileSync(
   resolve(process.cwd(), 'src/features/chat/ChatScreen.module.css'),
+  'utf8',
+);
+const chatSearchTsx = readFileSync(
+  resolve(process.cwd(), 'src/features/chat/ChatSearchOverlay.tsx'),
   'utf8',
 );
 const sharedPrimitivesCss = readFileSync(
@@ -36,12 +72,23 @@ const sharedPrimitivesCss = readFileSync(
 );
 const tokensCss = readFileSync(resolve(process.cwd(), 'src/shared/theme/tokens.css'), 'utf8');
 
-const modalBackdrops = [
+const migratedModalFeatureCss = [
   ['command palette', commandPaletteCss],
-  ['file upload', fileUploadCss],
-  ['health', healthCss],
   ['journal', journalCss],
+  ['health', healthCss],
   ['background jobs', jobsCss],
+  ['memory review', memoryCss],
+] as const;
+
+const migratedModalFeatureTsx = [
+  ['command palette', commandPaletteTsx],
+  ['file upload', fileUploadTsx],
+  ['journal', journalTsx],
+  ['chat search', chatSearchTsx],
+  ['health', healthTsx],
+  ['background jobs', jobsTsx],
+  ['memory review', memoryTsx],
+  ['model add wizard', modelAddWizardTsx],
 ] as const;
 
 describe('overlay CSS', () => {
@@ -77,17 +124,56 @@ describe('overlay CSS', () => {
     expect(sharedPrimitivesCss).toMatch(/\.modalFooter\s*{[^}]*align-self:\s*end;/s);
   });
 
-  it('aligns owned modal backdrops to the shared top offset', () => {
-    for (const [name, css] of modalBackdrops) {
-      expect(css, `${name} backdrop should align from the top`).toMatch(
-        /\.backdrop\s*{[^}]*place-items:\s*start center;/s,
+  it('keeps migrated feature modules out of the shared fixed backdrop contract', () => {
+    for (const [name, css] of migratedModalFeatureCss) {
+      expect(css, `${name} should not redefine a feature backdrop shell`).not.toMatch(
+        /\.(?:backdrop|modelWizardBackdrop)\s*{/,
       );
-      expect(css, `${name} backdrop should use the shared top offset token`).toMatch(
-        /\.backdrop\s*{[^}]*padding:\s*var\(--modal-top-offset\)\s+24px\s+24px;/s,
+      expect(css, `${name} should not own fixed modal positioning`).not.toMatch(
+        /position:\s*fixed;/,
       );
-      expect(css, `${name} backdrop should not be centered`).not.toMatch(
-        /\.backdrop\s*{[^}]*place-items:\s*center;/s,
+      expect(css, `${name} should not own modal inset`).not.toMatch(/inset:\s*0;/);
+      expect(css, `${name} should not own modal placement`).not.toMatch(
+        /place-items:\s*start center;/,
       );
+      expect(css, `${name} should not own shared modal top padding`).not.toMatch(
+        /padding:\s*var\(--modal-top-offset\)\s+24px\s+24px;/,
+      );
+    }
+
+    expect(fileUploadCss).toMatch(/\.backdrop\s*{[^}]*position:\s*absolute;/s);
+    expect(fileUploadCss).toMatch(/\.backdrop\s*{[^}]*inset:\s*0;/s);
+    expect(fileUploadCss).toMatch(/\.backdrop\s*{[^}]*z-index:\s*20;/s);
+    expect(fileUploadCss).toMatch(
+      /\.backdrop\s*{[^}]*background:\s*color-mix\(in srgb,\s*var\(--color-app-bg\)[^;]*;/s,
+    );
+    expect(fileUploadCss).not.toMatch(/\.backdrop\s*{[^}]*position:\s*fixed;/s);
+    expect(fileUploadCss).not.toMatch(/\.backdrop\s*{[^}]*place-items:\s*start center;/s);
+    expect(fileUploadCss).not.toMatch(
+      /\.backdrop\s*{[^}]*padding:\s*var\(--modal-top-offset\)\s+24px\s+24px;/s,
+    );
+
+    expect(chatScreenCss).toMatch(/\.searchOverlayBackdrop\s*{[^}]*position:\s*absolute;/s);
+    expect(chatScreenCss).toMatch(/\.searchOverlayBackdrop\s*{[^}]*inset:\s*0;/s);
+    expect(chatScreenCss).toMatch(/\.searchOverlayBackdrop\s*{[^}]*z-index:\s*10;/s);
+    expect(chatScreenCss).toMatch(
+      /\.searchOverlayBackdrop\s*{[^}]*background:\s*color-mix\(in srgb,\s*var\(--color-app-bg\)[^;]*;/s,
+    );
+    expect(chatScreenCss).not.toMatch(
+      /\.searchOverlayBackdrop\s*{[^}]*place-items:\s*start center;/s,
+    );
+    expect(chatScreenCss).not.toMatch(
+      /\.searchOverlayBackdrop\s*{[^}]*padding:\s*var\(--modal-top-offset\)\s+24px\s+24px;/s,
+    );
+  });
+
+  it('uses the shared modal primitives for migrated overlays', () => {
+    for (const [name, source] of migratedModalFeatureTsx) {
+      expect(source, `${name} should use ModalBackdrop`).toMatch(/ModalBackdrop/);
+      expect(source, `${name} should use ModalDialog`).toMatch(/ModalDialog/);
+      expect(source, `${name} should use ModalHeader`).toMatch(/ModalHeader/);
+      expect(source, `${name} should use ModalBody`).toMatch(/ModalBody/);
+      expect(source, `${name} should stop using ModalSurface`).not.toMatch(/ModalSurface/);
     }
   });
 
@@ -95,15 +181,29 @@ describe('overlay CSS', () => {
     const fixedModalHeightCap = /max-height:\s*min\([^;]*calc\(100vh - var\(--modal-top-offset\) - 24px\)/s;
 
     expect(settingsCss).not.toMatch(/position:\s*sticky;\s*left:/);
-    expect(commandPaletteCss).toMatch(/\.backdrop\s*{[^}]*position:\s*fixed;/s);
     expect(commandPaletteCss).toMatch(/\.surface\s*{[^}]*max-height:\s*min\(/s);
     expect(commandPaletteCss).toMatch(fixedModalHeightCap);
+    expect(commandPaletteCss).toMatch(
+      /\.body\s*{[^}]*grid-template-rows:\s*auto auto auto minmax\(0,\s*1fr\);/s,
+    );
+    expect(commandPaletteCss).toMatch(/\.scrollRegion\s*{[^}]*grid-row:\s*4;/s);
+    expect(commandPaletteCss).toMatch(/\.scrollRegion\s*{[^}]*min-height:\s*0;/s);
     expect(healthCss).toMatch(/\.overlaySurface\s*{[^}]*max-height:\s*min\(/s);
     expect(healthCss).toMatch(fixedModalHeightCap);
     expect(jobsCss).toMatch(/\.surface\s*{[^}]*max-height:\s*min\(/s);
     expect(jobsCss).toMatch(fixedModalHeightCap);
     expect(journalCss).toMatch(/\.surface\s*{[^}]*max-height:\s*min\(/s);
     expect(journalCss).toMatch(fixedModalHeightCap);
+    expect(journalCss).toMatch(
+      /\.body\s*{[^}]*grid-template-rows:\s*auto auto minmax\(0,\s*1fr\);/s,
+    );
+    expect(journalCss).toMatch(/\.scrollRegion\s*{[^}]*grid-row:\s*3;/s);
+    expect(journalCss).toMatch(/\.scrollRegion\s*{[^}]*min-height:\s*0;/s);
+    expect(fileUploadCss).toMatch(
+      /\.body\s*{[^}]*grid-template-rows:\s*auto auto auto minmax\(0,\s*1fr\);/s,
+    );
+    expect(fileUploadCss).toMatch(/\.scrollRegion\s*{[^}]*grid-row:\s*4;/s);
+    expect(fileUploadCss).toMatch(/\.scrollRegion\s*{[^}]*min-height:\s*0;/s);
   });
 
   it('keeps routed settings out of the modal backdrop contract', () => {
@@ -116,15 +216,18 @@ describe('overlay CSS', () => {
 
   it('keeps the add-model wizard stable while suggestions scroll internally', () => {
     expect(settingsCss).toMatch(
-      /\.modelWizardSurface\s*{[^}]*height:\s*min\(480px,\s*calc\(100vh - var\(--modal-top-offset\) - 24px\)\);/s,
+      /\.modelWizardDialog\s*{[^}]*width:\s*min\(720px,\s*calc\(100vw - 48px\)\);/s,
     );
-    expect(settingsCss).toMatch(/\.modelWizardSurface\s*{[^}]*overflow:\s*hidden;/s);
-    expect(settingsCss).toMatch(/\.modelWizardBody\s*{[^}]*align-content:\s*start;/s);
     expect(settingsCss).toMatch(
-      /\.modelWizardForm\s*{[^}]*grid-template-rows:\s*auto auto minmax\(0,\s*1fr\);/s,
+      /\.modelWizardDialog\s*{[^}]*height:\s*min\(480px,\s*calc\(100vh - var\(--modal-top-offset\) - 24px\)\);/s,
     );
-    expect(settingsCss).toMatch(/\.modelWizardForm\s+\.modelWizardActions\s*{[^}]*align-self:\s*end;/s);
-    expect(settingsCss).toMatch(/\.modelWizardActions\s*{[^}]*align-items:\s*center;/s);
+    expect(settingsCss).toMatch(/\.modelWizardDialog\s*{[^}]*overflow:\s*hidden;/s);
+    expect(settingsCss).not.toMatch(/\.modelWizardBackdrop\s*{/);
+    expect(settingsCss).not.toMatch(/\.modelWizardHeader\s*{/);
+    expect(settingsCss).toMatch(/\.modelWizardBody\s*{[^}]*align-content:\s*start;/s);
+    expect(settingsCss).toMatch(/\.modelWizardForm\s*{[^}]*display:\s*contents;/s);
+    expect(settingsCss).toMatch(/\.modelWizardFooter\s*{[^}]*align-self:\s*end;/s);
+    expect(settingsCss).not.toMatch(/\.modelWizardActions\s*{/);
     expect(settingsCss).toMatch(/\.modelSuggestionsPanel\s*{[^}]*overflow-y:\s*auto;/s);
     expect(settingsCss).toMatch(/\.modelSuggestionKey\s*{[^}]*text-overflow:\s*ellipsis;/s);
     expect(settingsCss).toMatch(/\.modelSuggestionKey\s*{[^}]*white-space:\s*nowrap;/s);
@@ -145,13 +248,15 @@ describe('overlay CSS', () => {
 
   it('aligns the chat search overlay to the shared modal top offset', () => {
     expect(chatScreenCss).toMatch(
-      /\.searchOverlayBackdrop\s*{[^}]*place-items:\s*start center;/s,
+      /\.searchOverlaySurface\s*{[^}]*max-height:\s*min\(680px,\s*100%\);/s,
     );
-    expect(chatScreenCss).toMatch(
-      /\.searchOverlayBackdrop\s*{[^}]*padding:\s*var\(--modal-top-offset\)\s+24px\s+24px;/s,
-    );
-    expect(chatScreenCss).toMatch(
+    expect(chatScreenCss).not.toMatch(
       /\.searchOverlaySurface\s*{[^}]*max-height:\s*min\(680px,\s*calc\(100vh - var\(--modal-top-offset\) - 24px\)\);/s,
     );
+    expect(chatScreenCss).toMatch(
+      /\.searchOverlayBody\s*{[^}]*grid-template-rows:\s*auto auto minmax\(0,\s*1fr\);/s,
+    );
+    expect(chatScreenCss).toMatch(/\.searchResultsRegion\s*{[^}]*grid-row:\s*3;/s);
+    expect(chatScreenCss).toMatch(/\.searchResultsRegion\s*{[^}]*min-height:\s*0;/s);
   });
 });
