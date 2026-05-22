@@ -709,6 +709,8 @@ describe('backend services', () => {
 
     try {
       expect(fixture.backend.services.memoryExtractionRunner).toBeDefined();
+      expect(fixture.backend.services.summaryRefreshRunner).toBeDefined();
+      expect(fixture.backend.services.summaryRefreshRunner?.isRunning()).toBe(true);
       const project = await fixture.backend.services.projects.create({
         title: 'Memory Extraction Project',
         type: 'chat',
@@ -734,8 +736,26 @@ describe('backend services', () => {
         userStatus: 'Ищем кандидаты памяти',
         details: { limit: 7 },
       });
+
+      const summaryJob = await fixture.backend.services.memory.refreshSummary({
+        projectId: project.id,
+        sessionId: session.id,
+        recentWindow: 10,
+        limit: 120,
+      });
+
+      expect(summaryJob).toMatchObject({
+        type: 'summary.refresh',
+        status: 'queued',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Обновляем summary сессии',
+        details: { trigger: 'manual', recentWindow: 10, limit: 120 },
+      });
       await expect(fixture.backend.services.jobs.listActive()).resolves.toEqual([
         expect.objectContaining({ id: job.id, type: 'memory.extract' }),
+        expect.objectContaining({ id: summaryJob.id, type: 'summary.refresh' }),
       ]);
     } finally {
       await fixture.cleanup();
@@ -746,15 +766,19 @@ describe('backend services', () => {
     const fixture = await createBackendFixture();
     const fileRunner = fixture.backend.services.fileIngestionRunner;
     const memoryRunner = fixture.backend.services.memoryExtractionRunner;
+    const summaryRunner = fixture.backend.services.summaryRefreshRunner;
 
     expect(memoryRunner).toBeDefined();
     expect(memoryRunner?.isRunning()).toBe(true);
+    expect(summaryRunner).toBeDefined();
+    expect(summaryRunner?.isRunning()).toBe(true);
 
     await expect(fixture.backend.dispose()).resolves.toBeUndefined();
     fixture.markDisposed();
 
     expect(fileRunner?.isRunning()).toBe(false);
     expect(memoryRunner?.isRunning()).toBe(false);
+    expect(summaryRunner?.isRunning()).toBe(false);
     await fixture.cleanup();
   });
 

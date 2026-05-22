@@ -43,6 +43,12 @@ export type ListMessagePageInput = {
   readonly limit?: number;
 };
 
+export type ListCompletedMessagesBeforeRecentWindowInput = {
+  readonly sessionId: string;
+  readonly recentWindow: number;
+  readonly limit: number;
+};
+
 export type GetMessagesAroundInput = {
   readonly messageId: string;
   readonly beforeLimit?: number;
@@ -73,6 +79,9 @@ export type MessagesRepository = {
   createStreamingAssistantMessage(input: CreateStreamingAssistantMessageInput): Promise<MessageRow>;
   updateMessage(input: UpdateMessageInput): Promise<MessageRow>;
   listRecentMessages(sessionId: string, limit: number): Promise<MessageRow[]>;
+  listCompletedMessagesBeforeRecentWindow(
+    input: ListCompletedMessagesBeforeRecentWindowInput,
+  ): Promise<MessageRow[]>;
   listMessagePage(input: ListMessagePageInput): Promise<MessagePage>;
   getMessagesAround(input: GetMessagesAroundInput): Promise<MessagePage>;
   searchMessages(input: SearchMessagesInput): Promise<MessageSearchResult[]>;
@@ -83,6 +92,7 @@ const DEFAULT_MESSAGE_PAGE_LIMIT = 50;
 const DEFAULT_CONTEXT_LIMIT = 2;
 const MAX_MESSAGE_LIMIT = 100;
 const MAX_CONTEXT_LIMIT = 5;
+const MAX_SUMMARY_MESSAGE_LIMIT = 500;
 
 const MESSAGE_ROW_COLUMNS = [
   'id',
@@ -104,6 +114,22 @@ function normalizeLimit(limit: number): number {
   }
 
   return Math.min(Math.floor(limit), MAX_MESSAGE_LIMIT);
+}
+
+function normalizeRecentWindow(recentWindow: number): number {
+  if (!Number.isFinite(recentWindow) || recentWindow < 0) {
+    throw new RangeError('Recent message window must be a non-negative finite number.');
+  }
+
+  return Math.floor(recentWindow);
+}
+
+function normalizeSummaryMessageLimit(limit: number): number {
+  if (!Number.isFinite(limit) || limit <= 0) {
+    throw new RangeError('Summary message query limit must be a positive finite number.');
+  }
+
+  return Math.min(Math.floor(limit), MAX_SUMMARY_MESSAGE_LIMIT);
 }
 
 function toMessageRow(row: MessageRow): MessageRow {
@@ -338,6 +364,23 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         .where('session_id', '=', sessionId)
         .orderBy('order_index', 'desc')
         .limit(normalizedLimit)
+        .execute();
+
+      return messages.map(toMessageRow).reverse();
+    },
+
+    async listCompletedMessagesBeforeRecentWindow(input) {
+      const recentWindow = normalizeRecentWindow(input.recentWindow);
+      const limit = normalizeSummaryMessageLimit(input.limit);
+      const messages = await db
+        .selectFrom('messages')
+        .select(MESSAGE_ROW_COLUMNS)
+        .where('session_id', '=', input.sessionId)
+        .where('status', '=', 'complete')
+        .where('role', 'in', ['user', 'assistant'])
+        .orderBy('order_index', 'desc')
+        .offset(recentWindow)
+        .limit(limit)
         .execute();
 
       return messages.map(toMessageRow).reverse();

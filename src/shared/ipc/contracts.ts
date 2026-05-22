@@ -974,6 +974,15 @@ export const extractMemoryCandidatesInputSchema = z
   })
   .strict();
 
+export const refreshSummaryInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    recentWindow: z.number().int().min(1).max(100).default(50),
+    limit: z.number().int().min(1).max(500).default(200),
+  })
+  .strict();
+
 export const listMemoryEventsInputSchema = z
   .object({
     projectId: entityIdSchema.optional(),
@@ -1255,6 +1264,10 @@ export const ipcContracts = {
   },
   'memory:extractCandidates': {
     input: extractMemoryCandidatesInputSchema,
+    output: backgroundJobDtoSchema,
+  },
+  'memory:refreshSummary': {
+    input: refreshSummaryInputSchema,
     output: backgroundJobDtoSchema,
   },
   'memory:listEvents': {

@@ -346,6 +346,38 @@ describe('memory service lifecycle', () => {
     expect(result).toMatchObject({ id: job.id, type: 'memory.extract', details: { limit: 12 } });
   });
 
+  it('enqueues manual summary refresh for project session scope', async () => {
+    const job = backgroundJob({
+      type: 'summary.refresh',
+      user_status: 'Обновляем summary сессии',
+      details_json: { trigger: 'manual', recentWindow: 12, limit: 80 },
+    });
+    const enqueue = vi.fn().mockResolvedValue(job);
+    const memory = createMemoryRepositoryMock();
+    const service = createMemoryService({ memory } as never, { jobQueue: { enqueue } });
+
+    const result = await service.refreshSummary({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      recentWindow: 12,
+      limit: 80,
+    });
+
+    expect(enqueue).toHaveBeenCalledWith({
+      type: 'summary.refresh',
+      scopeType: 'session',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      userStatus: 'Обновляем summary сессии',
+      details: { trigger: 'manual', recentWindow: 12, limit: 80 },
+    });
+    expect(result).toMatchObject({
+      id: job.id,
+      type: 'summary.refresh',
+      details: { trigger: 'manual', recentWindow: 12, limit: 80 },
+    });
+  });
+
   it('does not fail create, update, delete, or approve when indexing fails', async () => {
     const item = memoryItem();
     const updated = memoryItem({ id: 'updated-memory' });
@@ -433,5 +465,13 @@ describe('memory service lifecycle', () => {
     await expect(
       service.extractCandidates({ projectId: 'project-1', sessionId: 'session-1' }),
     ).rejects.toThrow('Memory extraction queue is unavailable.');
+  });
+
+  it('throws when summary refresh queue dependency is unavailable', async () => {
+    const { service } = createService();
+
+    await expect(
+      service.refreshSummary({ projectId: 'project-1', sessionId: 'session-1' }),
+    ).rejects.toThrow('Summary refresh queue is unavailable.');
   });
 });

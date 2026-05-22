@@ -62,6 +62,7 @@ export type {
 export type {
   AppendMessageInput,
   CreateStreamingAssistantMessageInput,
+  ListCompletedMessagesBeforeRecentWindowInput,
   MessagesRepository,
   SearchMessagesInput,
   UpdateMessageInput,
@@ -79,4 +80,8 @@ export type {
   UpdateProviderInput,
 } from './providers';
 export type { CreateSessionInput, SessionsRepository } from './sessions';
-export type { CreateSummaryInput, SummariesRepository } from './summaries';
+export type {
+  CreateSummaryInput,
+  ReplaceActiveSessionSummaryInput,
+  SummariesRepository,
+} from './summaries';

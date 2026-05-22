@@ -175,6 +175,7 @@ describe('createMemoryContextRetriever', () => {
     expect(context.summaryMessage?.content).toContain(
       'Используй его как сжатый контекст старой части диалога.',
     );
+    expect(context.summaryMessage?.content).toContain('Пользователь обсуждает Stage 10 memory.');
     expect(context.summaryMessage?.content).toContain(
       '\n\nПользователь обсуждает Stage 10 memory.',
     );

@@ -67,6 +67,7 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
     });
     services.fileIngestionRunner?.start();
     services.memoryExtractionRunner?.start();
+    services.summaryRefreshRunner?.start();
 
     return {
       db,
@@ -78,6 +79,7 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
       dispose: async () => {
         services.fileIngestionRunner?.stop();
         await services.memoryExtractionRunner?.stop();
+        await services.summaryRefreshRunner?.stop();
         await recordJournalSafely(services.journal, {
           level: 'info',
           source: 'main',

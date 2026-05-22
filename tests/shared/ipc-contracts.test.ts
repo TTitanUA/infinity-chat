@@ -839,6 +839,7 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('memory:approveCandidate')).toBe(true);
     expect(isIpcChannel('memory:rejectCandidate')).toBe(true);
     expect(isIpcChannel('memory:extractCandidates')).toBe(true);
+    expect(isIpcChannel('memory:refreshSummary')).toBe(true);
     expect(isIpcChannel('memory:listEvents')).toBe(true);
   });
 
@@ -943,6 +944,17 @@ describe('shared IPC contracts', () => {
       limit: 30,
     });
     expect(
+      ipcContracts['memory:refreshSummary'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      recentWindow: 50,
+      limit: 200,
+    });
+    expect(
       ipcContracts['memory:listEvents'].input.parse({
         projectId: 'project-1',
       }),
@@ -950,6 +962,23 @@ describe('shared IPC contracts', () => {
       projectId: 'project-1',
       limit: 50,
     });
+  });
+
+  it('rejects invalid summary refresh options', () => {
+    expect(
+      ipcContracts['memory:refreshSummary'].input.safeParse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        recentWindow: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['memory:refreshSummary'].input.safeParse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        limit: 501,
+      }).success,
+    ).toBe(false);
   });
 
   it('trims memory candidate rejection reasons', () => {

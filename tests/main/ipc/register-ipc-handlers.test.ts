@@ -152,6 +152,13 @@ type MemoryMock = BackendServices['memory'] & {
       ) => Promise<IpcResponse<'memory:extractCandidates'>>
     >
   >;
+  refreshSummary: ReturnType<
+    typeof vi.fn<
+      (
+        input: IpcRequest<'memory:refreshSummary'>,
+      ) => Promise<IpcResponse<'memory:refreshSummary'>>
+    >
+  >;
   listEvents: ReturnType<
     typeof vi.fn<
       (input: IpcRequest<'memory:listEvents'>) => Promise<IpcResponse<'memory:listEvents'>>
@@ -216,6 +223,7 @@ describe('registerIpcHandlers', () => {
     expect(typeof service.approveCandidate).toBe('function');
     expect(typeof service.rejectCandidate).toBe('function');
     expect(typeof service.extractCandidates).toBe('function');
+    expect(typeof service.refreshSummary).toBe('function');
     expect(typeof service.listEvents).toBe('function');
   });
 
@@ -316,6 +324,10 @@ describe('registerIpcHandlers', () => {
       'memory:extractCandidates',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'memory:refreshSummary',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:listEvents', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('jobs:create', expect.any(Function));
 
@@ -359,6 +371,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:approveCandidate');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:rejectCandidate');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:extractCandidates');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:refreshSummary');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('memory:listEvents');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('jobs:create');
   });
@@ -851,6 +864,10 @@ describe('registerIpcHandlers', () => {
       {},
       { projectId: 'project-1', sessionId: 'session-1', limit: 10 },
     );
+    await mock.handlers.get('memory:refreshSummary')?.(
+      {},
+      { projectId: 'project-1', sessionId: 'session-1', recentWindow: 12, limit: 80 },
+    );
     await mock.handlers.get('memory:listEvents')?.({}, { projectId: 'project-1', limit: 20 });
 
     expect(services.files.listProjectFiles).toHaveBeenCalledWith({ projectId: 'project-1' });
@@ -897,6 +914,12 @@ describe('registerIpcHandlers', () => {
       projectId: 'project-1',
       sessionId: 'session-1',
       limit: 10,
+    });
+    expect(services.memory.refreshSummary).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      recentWindow: 12,
+      limit: 80,
     });
     expect(services.memory.listEvents).toHaveBeenCalledWith({
       projectId: 'project-1',
@@ -1193,6 +1216,23 @@ function createServicesMock(): ServicesMock {
         progress: 0,
         userStatus: 'Queued',
         details: {},
+        error: null,
+        createdAt: '2026-05-20T10:00:00.000Z',
+        updatedAt: '2026-05-20T10:00:00.000Z',
+        startedAt: null,
+        finishedAt: null,
+      }),
+      refreshSummary: vi.fn().mockResolvedValue({
+        id: 'job-2',
+        type: 'summary.refresh',
+        status: 'queued',
+        scopeType: 'session',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        fileId: null,
+        progress: 0,
+        userStatus: 'Обновляем summary сессии',
+        details: { trigger: 'manual', recentWindow: 12, limit: 80 },
         error: null,
         createdAt: '2026-05-20T10:00:00.000Z',
         updatedAt: '2026-05-20T10:00:00.000Z',

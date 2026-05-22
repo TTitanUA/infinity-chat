@@ -30,6 +30,11 @@ import {
   type MemoryExtractionRunner,
 } from '@main/memory/memory-extraction-runner';
 import { claimAndRunMemoryExtractionJob } from '@main/memory/memory-extraction-worker';
+import {
+  createSummaryRefreshRunner,
+  type SummaryRefreshRunner,
+} from '@main/memory/summary-refresh-runner';
+import { claimAndRunSummaryRefreshJob } from '@main/memory/summary-refresh-worker';
 import { createLocalHashEmbeddingRuntime } from '@main/rag/local-embedding-runtime';
 import { createQdrantClient } from '@main/rag/qdrant-client';
 import { ensureInfinityCollections, qdrantCollections } from '@main/rag/qdrant-collections';
@@ -71,6 +76,7 @@ export type BackendServices = {
   readonly setup: ReturnType<typeof createSetupService>;
   readonly fileIngestionRunner?: FileIngestionRunner;
   readonly memoryExtractionRunner?: MemoryExtractionRunner;
+  readonly summaryRefreshRunner?: SummaryRefreshRunner;
 };
 
 export function createBackendServices(
@@ -187,6 +193,27 @@ export function createBackendServices(
         });
     },
   });
+  const summaryRefreshRunner = createSummaryRefreshRunner({
+    claimAndRun: () =>
+      claimAndRunSummaryRefreshJob({
+        repositories,
+        jobQueue,
+      }),
+    onError: (error) => {
+      void journal
+        .record({
+          level: 'error',
+          source: 'job',
+          area: 'memory',
+          event: 'summary.refresh.runner.failed',
+          message: 'Summary refresh runner failed.',
+          error,
+        })
+        .catch((journalError: unknown) => {
+          console.warn('Journal record failed.', journalError);
+        });
+    },
+  });
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -221,6 +248,7 @@ export function createBackendServices(
     }),
     ...(fileIngestionRunner === undefined ? {} : { fileIngestionRunner }),
     memoryExtractionRunner,
+    summaryRefreshRunner,
   };
 }
 

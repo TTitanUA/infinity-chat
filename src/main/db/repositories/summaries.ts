@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
 import type { InfinityDatabase, SummaryRow } from '../schema';
@@ -13,11 +13,28 @@ export type CreateSummaryInput = {
   readonly metadata?: unknown;
 };
 
+export type ReplaceActiveSessionSummaryInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly content: string;
+  readonly rangeStartMessageId?: string | null;
+  readonly rangeEndMessageId?: string | null;
+  readonly metadata?: unknown;
+};
+
 export type SummariesRepository = {
   createSummary(input: CreateSummaryInput): Promise<SummaryRow>;
+  replaceActiveSessionSummary(input: ReplaceActiveSessionSummaryInput): Promise<SummaryRow>;
   getActiveSessionSummary(sessionId: string): Promise<SummaryRow | null>;
   listProjectSummaries(projectId: string): Promise<SummaryRow[]>;
 };
+
+async function lockSessionSummaryReplacement(
+  db: Transaction<InfinityDatabase>,
+  sessionId: string,
+): Promise<void> {
+  await sql`SELECT pg_advisory_xact_lock(1947337042, hashtext(${sessionId}))`.execute(db);
+}
 
 export function createSummariesRepository(db: Kysely<InfinityDatabase>): SummariesRepository {
   return {
@@ -41,6 +58,41 @@ export function createSummariesRepository(db: Kysely<InfinityDatabase>): Summari
         })
         .returningAll()
         .executeTakeFirstOrThrow();
+    },
+
+    replaceActiveSessionSummary(input) {
+      return db.transaction().execute(async (trx) => {
+        const timestamp = nowIso();
+
+        await lockSessionSummaryReplacement(trx, input.sessionId);
+
+        await trx
+          .updateTable('summaries')
+          .set({ status: 'stale', updated_at: timestamp })
+          .where('project_id', '=', input.projectId)
+          .where('session_id', '=', input.sessionId)
+          .where('kind', '=', 'session')
+          .where('status', '=', 'active')
+          .execute();
+
+        return trx
+          .insertInto('summaries')
+          .values({
+            id: createId(),
+            project_id: input.projectId,
+            session_id: input.sessionId,
+            kind: 'session',
+            status: 'active',
+            content: input.content,
+            range_start_message_id: input.rangeStartMessageId ?? null,
+            range_end_message_id: input.rangeEndMessageId ?? null,
+            metadata_json: jsonb(input.metadata ?? {}),
+            created_at: timestamp,
+            updated_at: timestamp,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+      });
     },
 
     async getActiveSessionSummary(sessionId) {

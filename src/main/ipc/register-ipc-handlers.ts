@@ -325,6 +325,12 @@ function createHandlers(
           ipcContracts['memory:extractCandidates'].input.parse(payload),
         ),
       ),
+    'memory:refreshSummary': async (payload) =>
+      ok(
+        await services.memory.refreshSummary(
+          ipcContracts['memory:refreshSummary'].input.parse(payload),
+        ),
+      ),
     'memory:listEvents': async (payload) =>
       ok(
         await services.memory.listEvents(

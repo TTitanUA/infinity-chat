@@ -38,6 +38,9 @@ export type MemoryService = {
   extractCandidates(
     input: IpcRequest<'memory:extractCandidates'>,
   ): Promise<IpcResponse<'memory:extractCandidates'>>;
+  refreshSummary(
+    input: IpcRequest<'memory:refreshSummary'>,
+  ): Promise<IpcResponse<'memory:refreshSummary'>>;
   listEvents(input: IpcRequest<'memory:listEvents'>): Promise<IpcResponse<'memory:listEvents'>>;
 };
 
@@ -283,6 +286,29 @@ export function createMemoryService(
           sessionId: parsed.sessionId,
           userStatus: 'Ищем кандидаты памяти',
           details: { limit: parsed.limit },
+        }),
+      );
+    },
+
+    async refreshSummary(input) {
+      const parsed = ipcContracts['memory:refreshSummary'].input.parse(input);
+
+      if (jobQueue === undefined) {
+        throw new Error('Summary refresh queue is unavailable.');
+      }
+
+      return mapBackgroundJob(
+        await jobQueue.enqueue({
+          type: 'summary.refresh',
+          scopeType: 'session',
+          projectId: parsed.projectId,
+          sessionId: parsed.sessionId,
+          userStatus: 'Обновляем summary сессии',
+          details: {
+            trigger: 'manual',
+            recentWindow: parsed.recentWindow,
+            limit: parsed.limit,
+          },
         }),
       );
     },

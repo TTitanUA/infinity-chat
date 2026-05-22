@@ -95,6 +95,7 @@ const bridge: ElectronBridge = {
     approveCandidate: (input) => invokeDomain('memory:approveCandidate', input),
     rejectCandidate: (input) => invokeDomain('memory:rejectCandidate', input),
     extractCandidates: (input) => invokeDomain('memory:extractCandidates', input),
+    refreshSummary: (input) => invokeDomain('memory:refreshSummary', input),
     listEvents: (input) => invokeDomain('memory:listEvents', input),
   },
   jobs: {

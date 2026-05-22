@@ -205,6 +205,125 @@ describe('database repositories', () => {
     }
   });
 
+  it('lists older completed user and assistant messages before the recent window', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Older Messages Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Default',
+      });
+
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'system',
+        content: 'System instruction',
+      });
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Older user fact',
+      });
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Older assistant answer',
+      });
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'tool',
+        content: 'Tool result',
+      });
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        status: 'error',
+        content: 'Errored user message',
+      });
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        status: 'streaming',
+        content: 'Streaming assistant draft',
+      });
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Recent user message',
+      });
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Recent assistant answer',
+      });
+
+      const olderMessages = await repos.messages.listCompletedMessagesBeforeRecentWindow({
+        sessionId: session.id,
+        recentWindow: 2,
+        limit: 10,
+      });
+
+      expect(olderMessages.map((message) => message.content)).toEqual([
+        'Older user fact',
+        'Older assistant answer',
+      ]);
+      expect(olderMessages.every((message) => message.status === 'complete')).toBe(true);
+      expect(olderMessages.map((message) => message.role)).toEqual(['user', 'assistant']);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('allows summary older-message queries above the public recent-message cap', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Long Summary Source Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Default',
+      });
+
+      for (let index = 0; index < 105; index += 1) {
+        await repos.messages.appendMessage({
+          projectId: project.id,
+          sessionId: session.id,
+          role: index % 2 === 0 ? 'user' : 'assistant',
+          content: `Summary source message ${index}`,
+        });
+      }
+
+      const olderMessages = await repos.messages.listCompletedMessagesBeforeRecentWindow({
+        sessionId: session.id,
+        recentWindow: 0,
+        limit: 105,
+      });
+
+      expect(olderMessages).toHaveLength(105);
+      expect(olderMessages[0]?.content).toBe('Summary source message 0');
+      expect(olderMessages.at(-1)?.content).toBe('Summary source message 104');
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('keeps message order contiguous under concurrent inserts for one session', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -750,6 +869,138 @@ describe('database repositories', () => {
       expect(activeMemory).toHaveLength(1);
       expect(activeMemory[0]?.id).toBe(memoryItem.id);
       expect(projectSummaries[0]?.content).toBe('Project prefers concise assistant responses.');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('replaces the active session summary and stales the previous active summary', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Session Summary Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Default',
+      });
+      const firstMessage = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'First message',
+      });
+      const secondMessage = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Second message',
+      });
+      const thirdMessage = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Third message',
+      });
+
+      const first = await repos.summaries.replaceActiveSessionSummary({
+        projectId: project.id,
+        sessionId: session.id,
+        content: 'First summary.',
+        rangeStartMessageId: firstMessage.id,
+        rangeEndMessageId: secondMessage.id,
+        metadata: { messageCount: 2 },
+      });
+      const second = await repos.summaries.replaceActiveSessionSummary({
+        projectId: project.id,
+        sessionId: session.id,
+        content: 'Second summary.',
+        rangeStartMessageId: firstMessage.id,
+        rangeEndMessageId: thirdMessage.id,
+        metadata: { messageCount: 3 },
+      });
+
+      await expect(repos.summaries.getActiveSessionSummary(session.id)).resolves.toMatchObject({
+        id: second.id,
+        content: 'Second summary.',
+        status: 'active',
+      });
+      const projectSummaries = await repos.summaries.listProjectSummaries(project.id);
+
+      expect(projectSummaries.filter((row) => row.status === 'active')).toHaveLength(1);
+      expect(projectSummaries.find((row) => row.id === first.id)?.status).toBe('stale');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('serializes concurrent active session summary replacement for one session', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Concurrent Summary Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Default',
+      });
+      const firstMessage = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'First summary source',
+      });
+      const secondMessage = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Second summary source',
+      });
+
+      await repos.summaries.createSummary({
+        projectId: project.id,
+        sessionId: session.id,
+        kind: 'session',
+        content: 'Previous active summary.',
+      });
+
+      await Promise.all(
+        Array.from({ length: 5 }, (_, index) =>
+          repos.summaries.replaceActiveSessionSummary({
+            projectId: project.id,
+            sessionId: session.id,
+            content: `Concurrent summary ${index}`,
+            rangeStartMessageId: firstMessage.id,
+            rangeEndMessageId: secondMessage.id,
+            metadata: { index },
+          }),
+        ),
+      );
+
+      const projectSummaries = await repos.summaries.listProjectSummaries(project.id);
+      const activeSummaries = projectSummaries.filter(
+        (summary) =>
+          summary.kind === 'session' &&
+          summary.session_id === session.id &&
+          summary.status === 'active',
+      );
+
+      expect(activeSummaries).toHaveLength(1);
+      expect(activeSummaries[0]?.content).toMatch(/^Concurrent summary \d$/u);
+      expect(
+        projectSummaries.filter(
+          (summary) =>
+            summary.kind === 'session' &&
+            summary.session_id === session.id &&
+            summary.status === 'stale',
+        ),
+      ).toHaveLength(5);
     } finally {
       await cleanup();
     }

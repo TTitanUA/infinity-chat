@@ -77,7 +77,7 @@
 - Modify: `src/main/db/repositories/summaries.ts`
 - Modify: `src/main/db/repositories/index.ts`
 
-- [ ] **Step 1: Add failing repository test for older completed messages**
+- [x] **Step 1: Add failing repository test for older completed messages**
 
 Add a test to `tests/main/db/repositories.test.ts` that creates a project/session, appends mixed messages, and proves the new query returns only completed `user`/`assistant` messages before the newest `recentWindow` completed messages:
 
@@ -98,7 +98,7 @@ expect(olderMessages.map((message) => message.role)).toEqual(['user', 'assistant
 
 Include at least one `system`, one `tool`, one `error`, and one `streaming` message in the fixture so the desired filter is explicit.
 
-- [ ] **Step 2: Add failing repository test for active session summary replacement**
+- [x] **Step 2: Add failing repository test for active session summary replacement**
 
 Add a test to `tests/main/db/repositories.test.ts`:
 
@@ -129,7 +129,7 @@ expect((await repos.summaries.listProjectSummaries(project.id)).filter((row) => 
 expect((await repos.summaries.listProjectSummaries(project.id)).find((row) => row.id === first.id)?.status).toBe('stale');
 ```
 
-- [ ] **Step 3: Run red repository test**
+- [x] **Step 3: Run red repository test**
 
 Run:
 
@@ -139,7 +139,7 @@ npm test -- tests/main/db/repositories.test.ts
 
 Expected: FAIL because the repository methods do not exist.
 
-- [ ] **Step 4: Implement message repository query**
+- [x] **Step 4: Implement message repository query**
 
 Add this type and method to `src/main/db/repositories/messages.ts`:
 
@@ -162,7 +162,7 @@ Implementation behavior:
 
 Use the existing `MESSAGE_ROW_COLUMNS`, `normalizeLimit()`, and `toMessageRow()` helpers.
 
-- [ ] **Step 5: Implement atomic active summary replacement**
+- [x] **Step 5: Implement atomic active summary replacement**
 
 Add this input type to `src/main/db/repositories/summaries.ts`:
 
@@ -192,7 +192,7 @@ await trx
 
 Then insert a new `kind: 'session'`, `status: 'active'` summary with the provided range ids and metadata.
 
-- [ ] **Step 6: Export repository types**
+- [x] **Step 6: Export repository types**
 
 Update `src/main/db/repositories/index.ts` to export:
 
@@ -201,7 +201,7 @@ export type { ListCompletedMessagesBeforeRecentWindowInput } from './messages';
 export type { ReplaceActiveSessionSummaryInput } from './summaries';
 ```
 
-- [ ] **Step 7: Run green repository tests**
+- [x] **Step 7: Run green repository tests**
 
 Run:
 
@@ -217,7 +217,7 @@ Expected: PASS.
 - Create: `tests/main/memory/summary-refresh-worker.test.ts`
 - Create: `src/main/memory/summary-refresh-worker.ts`
 
-- [ ] **Step 1: Add failing worker tests**
+- [x] **Step 1: Add failing worker tests**
 
 Create `tests/main/memory/summary-refresh-worker.test.ts` following the fixture pattern from `tests/main/memory/memory-extraction-worker.test.ts`.
 
@@ -256,7 +256,7 @@ Test 3: malformed jobs with missing project or session fail through `jobQueue.fa
 
 Test 4: injected summarizer is called with chronological older messages and its returned content is persisted.
 
-- [ ] **Step 2: Run red worker tests**
+- [x] **Step 2: Run red worker tests**
 
 Run:
 
@@ -266,7 +266,7 @@ npm test -- tests/main/memory/summary-refresh-worker.test.ts
 
 Expected: FAIL because the worker module does not exist.
 
-- [ ] **Step 3: Implement worker public types**
+- [x] **Step 3: Implement worker public types**
 
 Create `src/main/memory/summary-refresh-worker.ts` with:
 
@@ -305,7 +305,7 @@ export type SummaryRefreshWorkerResult =
     };
 ```
 
-- [ ] **Step 4: Implement safe job detail parsing**
+- [x] **Step 4: Implement safe job detail parsing**
 
 Defaults:
 
@@ -318,7 +318,7 @@ const maxSummaryMessageLimit = 500;
 
 Parse `job.details_json.recentWindow` and `job.details_json.limit` only when they are finite numbers, clamp them to the max constants, and floor them.
 
-- [ ] **Step 5: Implement local deterministic summarizer**
+- [x] **Step 5: Implement local deterministic summarizer**
 
 Add `createLocalSummaryRefreshSummarizer()` in the same file. It must not call provider adapters or network APIs. Suggested content:
 
@@ -332,7 +332,7 @@ Add `createLocalSummaryRefreshSummarizer()` in the same file. It must not call p
 
 Keep the final content bounded to roughly 6000 characters by truncating individual message content and then the full summary.
 
-- [ ] **Step 6: Implement `claimAndRunSummaryRefreshJob()`**
+- [x] **Step 6: Implement `claimAndRunSummaryRefreshJob()`**
 
 Behavior:
 
@@ -349,7 +349,7 @@ Behavior:
 11. Complete the job with the safe result.
 12. On error, call `jobQueue.fail(job.id, error)` and return `null`.
 
-- [ ] **Step 7: Run green worker tests**
+- [x] **Step 7: Run green worker tests**
 
 Run:
 
@@ -365,7 +365,7 @@ Expected: PASS.
 - Create: `tests/main/memory/summary-refresh-runner.test.ts`
 - Create: `src/main/memory/summary-refresh-runner.ts`
 
-- [ ] **Step 1: Add failing runner tests**
+- [x] **Step 1: Add failing runner tests**
 
 Copy the behavioral shape from `tests/main/memory/memory-extraction-runner.test.ts`, but import `createSummaryRefreshRunner`. Tests must prove:
 
@@ -373,7 +373,7 @@ Copy the behavioral shape from `tests/main/memory/memory-extraction-runner.test.
 - `start()` is idempotent and `stop()` clears the polling timer;
 - `stop()` waits for an active run and no new interval ticks run after stop.
 
-- [ ] **Step 2: Run red runner tests**
+- [x] **Step 2: Run red runner tests**
 
 Run:
 
@@ -383,7 +383,7 @@ npm test -- tests/main/memory/summary-refresh-runner.test.ts
 
 Expected: FAIL because the runner module does not exist.
 
-- [ ] **Step 3: Implement runner**
+- [x] **Step 3: Implement runner**
 
 Create `src/main/memory/summary-refresh-runner.ts` using the same public shape as `MemoryExtractionRunner`:
 
@@ -398,7 +398,7 @@ export type SummaryRefreshRunner = {
 
 Use a default interval of `2500` ms, one active promise guard, and `onError` callback behavior identical to `createMemoryExtractionRunner()`.
 
-- [ ] **Step 4: Run green runner tests**
+- [x] **Step 4: Run green runner tests**
 
 Run:
 
@@ -420,7 +420,7 @@ Expected: PASS.
 - Modify: `src/main/services/memory-service.ts`
 - Modify: `src/main/ipc/register-ipc-handlers.ts`
 
-- [ ] **Step 1: Add failing memory service test**
+- [x] **Step 1: Add failing memory service test**
 
 In `tests/main/services/memory-service.test.ts`, add a test that `refreshSummary()` enqueues a session-scoped `summary.refresh` job:
 
@@ -444,7 +444,7 @@ expect(enqueue).toHaveBeenCalledWith({
 
 Add a second assertion that the method throws `Summary refresh queue is unavailable.` when `jobQueue` is missing.
 
-- [ ] **Step 2: Add failing IPC contract tests**
+- [x] **Step 2: Add failing IPC contract tests**
 
 In `tests/shared/ipc-contracts.test.ts`, update the memory channel test to expect `memory:refreshSummary`. Add defaults:
 
@@ -464,7 +464,7 @@ expect(
 
 Assert invalid `recentWindow: 0` and `limit: 501` are rejected.
 
-- [ ] **Step 3: Add failing IPC handler routing tests**
+- [x] **Step 3: Add failing IPC handler routing tests**
 
 In `tests/main/ipc/register-ipc-handlers.test.ts`:
 
@@ -473,7 +473,7 @@ In `tests/main/ipc/register-ipc-handlers.test.ts`:
 - expect handler registration and disposal for `memory:refreshSummary`;
 - route a payload `{ projectId, sessionId, recentWindow: 12, limit: 80 }` and assert `services.memory.refreshSummary` receives parsed defaults/values.
 
-- [ ] **Step 4: Run red IPC/service tests**
+- [x] **Step 4: Run red IPC/service tests**
 
 Run:
 
@@ -483,7 +483,7 @@ npm test -- tests/main/services/memory-service.test.ts tests/shared/ipc-contract
 
 Expected: FAIL because the method/channel/handler do not exist.
 
-- [ ] **Step 5: Add shared IPC contract**
+- [x] **Step 5: Add shared IPC contract**
 
 In `src/shared/ipc/contracts.ts`, add:
 
@@ -507,7 +507,7 @@ Add to `ipcContracts`:
 },
 ```
 
-- [ ] **Step 6: Add bridge and handler plumbing**
+- [x] **Step 6: Add bridge and handler plumbing**
 
 Update:
 
@@ -516,7 +516,7 @@ Update:
 - `src/main/services/memory-service.ts`: add `refreshSummary()` to `MemoryService` and enqueue the job.
 - `src/main/ipc/register-ipc-handlers.ts`: add the handler branch.
 
-- [ ] **Step 7: Run green IPC/service tests**
+- [x] **Step 7: Run green IPC/service tests**
 
 Run:
 
@@ -534,7 +534,7 @@ Expected: PASS.
 - Modify: `src/main/services/index.ts`
 - Modify: `src/main/backend.ts`
 
-- [ ] **Step 1: Add failing backend service construction test**
+- [x] **Step 1: Add failing backend service construction test**
 
 In `tests/main/services/backend-services.test.ts`, add or extend tests to prove:
 
@@ -566,7 +566,7 @@ expect(job).toMatchObject({
 
 Extend the dispose test to assert the summary runner stops.
 
-- [ ] **Step 2: Add failing chat runtime proof if missing**
+- [x] **Step 2: Add failing chat runtime proof if missing**
 
 In `tests/main/chat/memory-context-retriever.test.ts`, add a small assertion to the existing summary test or a focused test proving the latest active summary row becomes the summary context message:
 
@@ -577,7 +577,7 @@ expect(context.summaryMessage?.content).toContain('Пользователь об
 
 This should already pass after Stage 0; keep it as the Stage 2 integration guard.
 
-- [ ] **Step 3: Run red backend wiring tests**
+- [x] **Step 3: Run red backend wiring tests**
 
 Run:
 
@@ -587,7 +587,7 @@ npm test -- tests/main/services/backend-services.test.ts tests/main/chat/memory-
 
 Expected: FAIL only on missing `summaryRefreshRunner` wiring and service method if Task 4 is not applied yet.
 
-- [ ] **Step 4: Wire summary refresh runner into backend services**
+- [x] **Step 4: Wire summary refresh runner into backend services**
 
 In `src/main/services/index.ts`:
 
@@ -614,7 +614,7 @@ In `src/main/backend.ts`:
 - call `services.summaryRefreshRunner?.start()` after `memoryExtractionRunner?.start()`;
 - await `services.summaryRefreshRunner?.stop()` during dispose.
 
-- [ ] **Step 5: Run green backend wiring tests**
+- [x] **Step 5: Run green backend wiring tests**
 
 Run:
 
@@ -629,7 +629,7 @@ Expected: PASS.
 **Files:**
 - Modify: `00plans/v1-1-stage-2-summary-refresh-pipeline-plan.md`
 
-- [ ] **Step 1: Run targeted Stage 2 verification**
+- [x] **Step 1: Run targeted Stage 2 verification**
 
 Run:
 
@@ -639,7 +639,14 @@ npm test -- tests/main/memory/summary-refresh-worker.test.ts tests/main/memory/s
 
 Expected: all listed test files pass.
 
-- [ ] **Step 2: Run project-required verification**
+Verification notes:
+
+- 2026-05-22: `npm test -- tests/main/memory/summary-refresh-worker.test.ts tests/main/memory/summary-refresh-runner.test.ts tests/main/services/memory-service.test.ts tests/shared/ipc-contracts.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/services/backend-services.test.ts tests/main/chat/memory-context-retriever.test.ts tests/main/db/repositories.test.ts` passed: 8 files, 141 tests.
+- During integration review, `tests/main/db/repositories.test.ts` exposed that `listCompletedMessagesBeforeRecentWindow()` was capped at 100 through the generic public message limit. Added a red regression test for 105 messages, then split summary-query limit normalization to allow up to 500; the repository test passed afterward.
+- Worker concern resolved by adding a Postgres-backed worker test in `tests/main/memory/summary-refresh-worker.test.ts`, in addition to the fake repository harness.
+- Code review follow-up added a red concurrency regression for parallel active summary replacement. The red run produced multiple active summaries; the fix added a session-scoped advisory transaction lock in the summaries repository. Post-review targeted verification passed: 8 files, 142 tests.
+
+- [x] **Step 2: Run project-required verification**
 
 Run:
 
@@ -653,33 +660,46 @@ git diff --check
 
 Expected: all commands exit with code 0 and `git diff --check` prints nothing.
 
-- [ ] **Step 3: Inspect final diff**
+Verification notes:
+
+- 2026-05-22: `npm run typecheck` passed.
+- 2026-05-22: `npm run lint` passed.
+- 2026-05-22: `npm run test` passed: 97 files, 681 tests after the concurrency regression was added.
+- 2026-05-22: `npm run build` passed.
+- 2026-05-22: `git diff --check` passed with no output.
+
+- [x] **Step 3: Inspect final diff**
 
 Run:
 
 ```powershell
-git diff -- 00plans/v1-1-stage-2-summary-refresh-pipeline-plan.md src/main/db/repositories/messages.ts src/main/db/repositories/summaries.ts src/main/db/repositories/index.ts src/main/memory/summary-refresh-worker.ts src/main/memory/summary-refresh-runner.ts src/main/services/memory-service.ts src/shared/ipc/contracts.ts src/shared/lib/electron-api.ts src/preload/index.ts src/main/ipc/register-ipc-handlers.ts src/main/services/index.ts src/main/backend.ts tests/main/memory/summary-refresh-worker.test.ts tests/main/memory/summary-refresh-runner.test.ts tests/main/db/repositories.test.ts tests/main/services/memory-service.test.ts tests/shared/ipc-contracts.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/services/backend-services.test.ts tests/main/chat/memory-context-retriever.test.ts
+git diff --cached -- 00plans/v1-1-stage-2-summary-refresh-pipeline-plan.md src/main/db/repositories/messages.ts src/main/db/repositories/summaries.ts src/main/db/repositories/index.ts src/main/memory/summary-refresh-worker.ts src/main/memory/summary-refresh-runner.ts src/main/services/memory-service.ts src/shared/ipc/contracts.ts src/shared/lib/electron-api.ts src/preload/index.ts src/main/ipc/register-ipc-handlers.ts src/main/services/index.ts src/main/backend.ts tests/main/memory/summary-refresh-worker.test.ts tests/main/memory/summary-refresh-runner.test.ts tests/main/db/repositories.test.ts tests/main/services/memory-service.test.ts tests/shared/ipc-contracts.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/services/backend-services.test.ts tests/main/chat/memory-context-retriever.test.ts
 ```
 
 Expected: diff is limited to the Stage 2 summary refresh pipeline, typed manual trigger, worker/runner wiring, tests, and this plan checklist.
 
+Verification notes:
+
+- 2026-05-22: `git diff --stat` and targeted staged diff reviewed. Diff is limited to Stage 2 summary refresh pipeline files, tests, and this plan update.
+- 2026-05-22 code review follow-up: updated the final-diff command to use `git diff --cached -- ...`, matching the staged review workflow.
+
 ## Acceptance Checklist
 
-- [ ] `memory:refreshSummary` enqueues a durable `summary.refresh` session job.
-- [ ] The job payload defaults to `recentWindow: 50` and `limit: 200`.
-- [ ] The summary worker claims only `summary.refresh` jobs.
-- [ ] The worker rejects malformed jobs without project/session scope through normal job failure.
-- [ ] The worker reads completed older user/assistant messages outside the recent window.
-- [ ] The worker does not summarize `system`, `tool`, `pending`, `streaming`, or `error` messages.
-- [ ] A queued job with older messages produces one active session summary.
-- [ ] Previous active session summaries for the same session become `stale`.
-- [ ] Re-running refresh does not leave multiple active session summaries.
-- [ ] A queued job with no older messages succeeds as skipped and does not create an empty summary.
-- [ ] Summary events are recorded as `summary.refreshed` or `summary.refresh.skipped`.
-- [ ] Job results and event payloads do not contain raw message text or summary content.
-- [ ] Chat runtime continues to include the latest active summary through the existing memory context retriever.
-- [ ] Runner starts with backend services and stops during backend dispose.
-- [ ] Failed summary jobs fail visibly in background jobs and do not affect chat send.
+- [x] `memory:refreshSummary` enqueues a durable `summary.refresh` session job.
+- [x] The job payload defaults to `recentWindow: 50` and `limit: 200`.
+- [x] The summary worker claims only `summary.refresh` jobs.
+- [x] The worker rejects malformed jobs without project/session scope through normal job failure.
+- [x] The worker reads completed older user/assistant messages outside the recent window.
+- [x] The worker does not summarize `system`, `tool`, `pending`, `streaming`, or `error` messages.
+- [x] A queued job with older messages produces one active session summary.
+- [x] Previous active session summaries for the same session become `stale`.
+- [x] Re-running refresh does not leave multiple active session summaries.
+- [x] A queued job with no older messages succeeds as skipped and does not create an empty summary.
+- [x] Summary events are recorded as `summary.refreshed` or `summary.refresh.skipped`.
+- [x] Job results and event payloads do not contain raw message text or summary content.
+- [x] Chat runtime continues to include the latest active summary through the existing memory context retriever.
+- [x] Runner starts with backend services and stops during backend dispose.
+- [x] Failed summary jobs fail visibly in background jobs and do not affect chat send.
 
 ## Not In This Stage
 
