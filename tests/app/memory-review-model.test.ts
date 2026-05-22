@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  buildMemoryContextDebugState,
   buildMemorySourceLabel,
   describeCandidateStatus,
+  describeMemoryDebugFailureArea,
+  describeMemoryDebugRunStatus,
   describeMemoryScope,
   describeMemoryScopeDetails,
   describeMemoryType,
@@ -15,6 +18,7 @@ import {
 
 type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 type MemoryCandidate = IpcResponse<'memory:listCandidates'>[number];
+type JournalEntry = IpcResponse<'journal:list'>['entries'][number];
 
 function memoryItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
   return {
@@ -54,6 +58,30 @@ function candidate(overrides: Partial<MemoryCandidate> = {}): MemoryCandidate {
     metadata: {},
     createdAt: '2026-05-20T08:01:00.000Z',
     updatedAt: '2026-05-20T08:01:00.000Z',
+    ...overrides,
+  };
+}
+
+function journalEntry(overrides: Partial<JournalEntry> = {}): JournalEntry {
+  return {
+    id: 'journal-1',
+    createdAt: '2026-05-20T08:00:00.000Z',
+    level: 'debug',
+    source: 'main',
+    area: 'chat',
+    event: 'chat.memory_context.retrieved',
+    message: 'Memory context retrieved.',
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    fileId: null,
+    jobId: null,
+    providerId: null,
+    runId: 'run-1',
+    correlationId: null,
+    durationMs: null,
+    details: {},
+    payload: null,
+    error: null,
     ...overrides,
   };
 }
@@ -149,5 +177,233 @@ describe('memory review model', () => {
     expect(describeCandidateStatus('pending')).toBe('Ждет проверки');
     expect(describeCandidateStatus('approved')).toBe('Подтвержден');
     expect(describeCandidateStatus('rejected')).toBe('Отклонен');
+  });
+
+  it('builds latest context debug run from safe chat journal entries', () => {
+    const state = buildMemoryContextDebugState({
+      entries: [
+        journalEntry({
+          id: 'old-memory',
+          createdAt: '2026-05-20T08:00:00.000Z',
+          runId: 'run-old',
+          details: { enabled: false },
+          payload: {
+            memoryContext: {
+              pinned: [{ id: 'memory-old', scopeType: 'project', type: 'fact' }],
+              relevant: [],
+            },
+          },
+        }),
+        journalEntry({
+          id: 'new-memory',
+          createdAt: '2026-05-20T08:05:00.000Z',
+          runId: 'run-new',
+          details: { enabled: true, summaryId: 'summary-fallback' },
+          payload: {
+            memoryContext: {
+              pinned: [
+                {
+                  id: 'memory-pinned',
+                  scopeType: 'project',
+                  type: 'rule',
+                  sourceType: 'manual',
+                  pinned: true,
+                  priority: 8,
+                  confidence: 0.9,
+                  content: 'journal payload content must not be used',
+                },
+              ],
+              relevant: [
+                {
+                  id: 'memory-relevant',
+                  scopeType: 'session',
+                  type: 'session-state',
+                  sourceType: 'summary',
+                  pinned: false,
+                  priority: 2,
+                  confidence: 0.6,
+                },
+              ],
+              summary: {
+                id: 'summary-active',
+                content: 'summary payload content must not be used',
+              },
+            },
+          },
+        }),
+        journalEntry({
+          id: 'new-files',
+          createdAt: '2026-05-20T08:06:00.000Z',
+          event: 'chat.file_context.retrieved',
+          runId: 'run-new',
+          details: { chunkCount: 2 },
+        }),
+      ],
+      memoryItems: [
+        memoryItem({ id: 'memory-pinned', content: 'Pinned memory preview from current state.' }),
+        memoryItem({ id: 'memory-relevant', content: 'Relevant memory preview from current state.' }),
+      ],
+    });
+
+    expect(state.latest?.runId).toBe('run-new');
+    expect(state.latest?.memoryEnabled).toBe(true);
+    expect(state.latest?.activeSummaryId).toBe('summary-active');
+    expect(state.latest?.fileContextCount).toBe(2);
+    expect(state.latest?.pinnedMemory).toEqual([
+      {
+        id: 'memory-pinned',
+        scopeType: 'project',
+        type: 'rule',
+        sourceType: 'manual',
+        pinned: true,
+        priority: 8,
+        confidence: 0.9,
+        preview: 'Pinned memory preview from current state.',
+      },
+    ]);
+    expect(state.latest?.relevantMemory).toEqual([
+      {
+        id: 'memory-relevant',
+        scopeType: 'session',
+        type: 'session-state',
+        sourceType: 'summary',
+        pinned: false,
+        priority: 2,
+        confidence: 0.6,
+        preview: 'Relevant memory preview from current state.',
+      },
+    ]);
+  });
+
+  it('keeps debug state free of raw journal payload content and internal backend fields', () => {
+    const state = buildMemoryContextDebugState({
+      entries: [
+        journalEntry({
+          id: 'safe-memory',
+          runId: 'run-safe',
+          details: { enabled: true, summaryId: 'summary-safe', storageKey: 'secret-key' },
+          payload: {
+            memoryContext: {
+              pinned: [
+                {
+                  id: 'memory-safe',
+                  scopeType: 'project',
+                  type: 'fact',
+                  sourceType: 'manual',
+                  pinned: true,
+                  priority: 1,
+                  confidence: null,
+                  content: 'DISTINCTIVE_RAW_MEMORY_CONTENT',
+                  qdrantId: 'qdrant-secret',
+                },
+              ],
+              relevant: [],
+              summary: {
+                id: 'summary-safe',
+                content: 'DISTINCTIVE_RAW_SUMMARY_CONTENT',
+              },
+            },
+            chunks: [{ path: 'F:\\secret\\notes.md', hash: 'qdrant-secret' }],
+          },
+        }),
+        journalEntry({
+          id: 'safe-failure',
+          event: 'chat.file_context.failed',
+          level: 'error',
+          runId: 'run-safe',
+          message: 'Safe file retrieval failed.',
+          error: {
+            message: 'Safe failure message',
+            localPath: 'F:\\secret\\notes.md',
+            storageKey: 'secret-key',
+          },
+        }),
+      ],
+      memoryItems: [memoryItem({ id: 'memory-safe', content: 'Current safe preview.' })],
+    });
+
+    const serialized = JSON.stringify(state);
+
+    expect(serialized).toContain('memory-safe');
+    expect(serialized).toContain('Safe failure message');
+    expect(serialized).not.toContain('DISTINCTIVE_RAW_MEMORY_CONTENT');
+    expect(serialized).not.toContain('DISTINCTIVE_RAW_SUMMARY_CONTENT');
+    expect(serialized).not.toContain('F:\\secret\\notes.md');
+    expect(serialized).not.toContain('qdrant-secret');
+    expect(serialized).not.toContain('secret-key');
+  });
+
+  it('formats debug labels and truncates long current memory previews', () => {
+    const state = buildMemoryContextDebugState({
+      entries: [
+        journalEntry({
+          runId: 'run-long',
+          details: { enabled: false },
+          payload: {
+            memoryContext: {
+              pinned: [
+                {
+                  id: 'memory-long',
+                  scopeType: 'project',
+                  type: 'note',
+                  sourceType: 'manual',
+                  pinned: true,
+                  priority: 0,
+                  confidence: null,
+                },
+              ],
+              relevant: [],
+            },
+          },
+        }),
+      ],
+      memoryItems: [
+        memoryItem({
+          id: 'memory-long',
+          content: `Long preview ${'word '.repeat(40)}`,
+        }),
+      ],
+    });
+
+    const preview = state.latest?.pinnedMemory[0]?.preview;
+
+    expect(describeMemoryDebugRunStatus(false)).toBe('Память отключена');
+    expect(describeMemoryDebugFailureArea('memory')).toBe('Память');
+    expect(preview).toBeDefined();
+    expect(preview?.endsWith('...')).toBe(true);
+    expect(preview?.length).toBeLessThanOrEqual(123);
+  });
+
+  it('replaces sensitive failure messages with a generic debug message', () => {
+    const state = buildMemoryContextDebugState({
+      entries: [
+        journalEntry({
+          id: 'sensitive-failure',
+          event: 'chat.file_context.failed',
+          level: 'error',
+          runId: 'run-sensitive',
+          message: 'Fallback failure message.',
+          error: {
+            message:
+              'Failed for F:\\secret\\notes.md qdrant-secret storage-secret secret-key.',
+          },
+        }),
+      ],
+      memoryItems: [],
+    });
+
+    const serialized = JSON.stringify(state);
+
+    expect(state.latest?.retrievalFailures).toEqual([
+      {
+        area: 'files',
+        message: 'Ошибка извлечения контекста.',
+      },
+    ]);
+    expect(describeMemoryDebugFailureArea('files')).toBe('Файлы');
+    expect(serialized).not.toContain('F:\\secret\\notes.md');
+    expect(serialized).not.toContain('qdrant-secret');
+    expect(serialized).not.toContain('storage-secret');
+    expect(serialized).not.toContain('secret-key');
   });
 });
