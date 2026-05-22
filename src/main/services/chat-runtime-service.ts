@@ -181,11 +181,10 @@ export function createChatRuntimeService(
                 pinnedCount: memoryContext.pinnedItems.length,
                 relevantCount: memoryContext.relevantItems.length,
                 summaryId: memoryContext.summary?.id ?? null,
+                debugVersion: 1,
+                ...(memoryFilters === null ? {} : { filters: memoryFilters }),
               },
-              payload: {
-                pinnedMemoryIds: memoryContext.pinnedItems.map((item) => item.id),
-                relevantMemoryIds: memoryContext.relevantItems.map((item) => item.id),
-              },
+              payload: buildMemoryContextJournalPayload(memoryContext),
             });
           } catch (error) {
             await recordJournalSafely(journal, {
@@ -501,6 +500,37 @@ function redactMemoryContextMessages(
       ? { ...message, content: '[redacted:memory-context]' }
       : message,
   );
+}
+
+function buildMemoryContextJournalPayload(memoryContext: RetrievedMemoryContext) {
+  return {
+    memoryContext: {
+      pinned: memoryContext.pinnedItems.map(toJournalMemoryRef),
+      relevant: memoryContext.relevantItems.map(toJournalMemoryRef),
+      summary:
+        memoryContext.summary === null
+          ? null
+          : {
+              id: memoryContext.summary.id,
+              kind: memoryContext.summary.kind,
+              status: memoryContext.summary.status,
+            },
+    },
+  };
+}
+
+function toJournalMemoryRef(item: RetrievedMemoryContext['pinnedItems'][number]) {
+  return {
+    id: item.id,
+    scopeType: item.scope_type,
+    type: item.type,
+    sourceType: item.source_type,
+    sourceMessageId: item.source_message_id,
+    sourceFileId: item.source_file_id,
+    pinned: item.pinned,
+    priority: item.priority,
+    confidence: item.confidence,
+  };
 }
 
 function providerErrorToJournalDetails(error: ProviderError): Record<string, unknown> {

@@ -5,10 +5,35 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
+import type { MemoryItemRow } from '@main/db/schema';
 import { ProviderError } from '@main/providers/provider-errors';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import { createChatRuntimeService } from '@main/services/chat-runtime-service';
 import { createPostgresTestDb } from '../db/postgres-test-db';
+
+const timestamp = '2026-05-20T10:00:00.000Z';
+
+function memoryRow(overrides: Partial<MemoryItemRow> = {}): MemoryItemRow {
+  return {
+    id: crypto.randomUUID(),
+    scope_type: 'project',
+    project_id: 'project-1',
+    session_id: null,
+    type: 'fact',
+    status: 'active',
+    priority: 0,
+    content: 'Runtime memory.',
+    source_type: 'manual',
+    source_message_id: null,
+    source_file_id: null,
+    pinned: false,
+    confidence: null,
+    metadata_json: {},
+    created_at: timestamp,
+    updated_at: timestamp,
+    ...overrides,
+  };
+}
 
 async function createBackendFixture() {
   const userDataPath = join(tmpdir(), `infinity-chat-runtime-${crypto.randomUUID()}`);
@@ -388,11 +413,41 @@ describe('chat runtime service', () => {
     const journal = {
       record: vi.fn(async () => null),
     };
-    const memoryContextRetriever = {
+    const pinnedMemory = memoryRow({
+      id: 'memory-pinned-1',
+      scope_type: 'user',
+      project_id: null,
+      type: 'preference',
+      priority: 5,
+      pinned: true,
+      content: 'DISTINCTIVE_PINNED_MEMORY_SECRET пользователь любит краткость.',
+    });
+    const relevantMemory = memoryRow({
+      id: 'memory-relevant-1',
+      scope_type: 'project',
+      type: 'fact',
+      source_type: 'message',
+      source_message_id: 'message-source-1',
+      confidence: 0.82,
+      content: 'DISTINCTIVE_RELEVANT_MEMORY_SECRET проект: Infinity Chat.',
+    });
+    const createMemoryContextRetriever = (projectId: string) => ({
       retrieve: vi.fn(async () => ({
-        pinnedItems: [{ id: 'memory-pinned-1' }],
-        relevantItems: [{ id: 'memory-relevant-1' }],
-        summary: { id: 'summary-1' },
+        pinnedItems: [pinnedMemory],
+        relevantItems: [{ ...relevantMemory, project_id: projectId }],
+        summary: {
+          id: 'summary-1',
+          project_id: projectId,
+          session_id: null,
+          kind: 'session' as const,
+          status: 'active' as const,
+          content: 'DISTINCTIVE_SUMMARY_MEMORY_SECRET работа над Stage 10.',
+          range_start_message_id: null,
+          range_end_message_id: null,
+          metadata_json: {},
+          created_at: timestamp,
+          updated_at: timestamp,
+        },
         pinnedMessage: {
           role: 'system' as const,
           content:
@@ -426,10 +481,11 @@ describe('chat runtime service', () => {
           },
         ],
       })),
-    };
+    });
 
     try {
       const project = await createMockChatProject(fixture.backend);
+      const memoryContextRetriever = createMemoryContextRetriever(project.project.id);
       const runtime = createChatRuntimeService(
         fixture.backend.repositories,
         fakeRegistry,
@@ -490,6 +546,9 @@ describe('chat runtime service', () => {
       expect(capturedMessages[0]?.map((message) => message.content).join('\n')).toContain(
         'DISTINCTIVE_SUMMARY_MEMORY_SECRET',
       );
+      expect(JSON.stringify(journal.record.mock.calls)).not.toContain(
+        'DISTINCTIVE_PINNED_MEMORY_SECRET',
+      );
       expect(journal.record).toHaveBeenCalledWith(
         expect.objectContaining({
           level: 'debug',
@@ -499,18 +558,60 @@ describe('chat runtime service', () => {
           projectId: project.project.id,
           sessionId: project.defaultSession.id,
           runId: result.runId,
-          details: {
+          details: expect.objectContaining({
             enabled: true,
             pinnedCount: 1,
             relevantCount: 1,
             summaryId: 'summary-1',
-          },
+            debugVersion: 1,
+          }),
           payload: {
-            pinnedMemoryIds: ['memory-pinned-1'],
-            relevantMemoryIds: ['memory-relevant-1'],
+            memoryContext: {
+              pinned: [
+                {
+                  id: 'memory-pinned-1',
+                  scopeType: 'user',
+                  type: 'preference',
+                  sourceType: 'manual',
+                  sourceMessageId: null,
+                  sourceFileId: null,
+                  pinned: true,
+                  priority: 5,
+                  confidence: null,
+                },
+              ],
+              relevant: [
+                {
+                  id: 'memory-relevant-1',
+                  scopeType: 'project',
+                  type: 'fact',
+                  sourceType: 'message',
+                  sourceMessageId: 'message-source-1',
+                  sourceFileId: null,
+                  pinned: false,
+                  priority: 0,
+                  confidence: 0.82,
+                },
+              ],
+              summary: {
+                id: 'summary-1',
+                kind: 'session',
+                status: 'active',
+              },
+            },
           },
         }),
       );
+      const memoryContextCall = journal.record.mock.calls.find(
+        ([entry]) => entry.event === 'chat.memory_context.retrieved',
+      );
+      const memoryContextJournalJson = JSON.stringify(memoryContextCall?.[0]);
+
+      expect(memoryContextJournalJson).toContain('memory-pinned-1');
+      expect(memoryContextJournalJson).toContain('memory-relevant-1');
+      expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_PINNED_MEMORY_SECRET');
+      expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_RELEVANT_MEMORY_SECRET');
+      expect(memoryContextJournalJson).not.toContain('DISTINCTIVE_SUMMARY_MEMORY_SECRET');
     } finally {
       await fixture.cleanup();
     }
@@ -660,10 +761,14 @@ describe('chat runtime service', () => {
             pinnedCount: 0,
             relevantCount: 0,
             summaryId: null,
+            debugVersion: 1,
           },
           payload: {
-            pinnedMemoryIds: [],
-            relevantMemoryIds: [],
+            memoryContext: {
+              pinned: [],
+              relevant: [],
+              summary: null,
+            },
           },
         }),
       );
