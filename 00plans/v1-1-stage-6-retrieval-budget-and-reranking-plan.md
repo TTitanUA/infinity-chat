@@ -57,7 +57,7 @@
 - Modify: `tests/main/chat/context-assembler.test.ts`
 - Modify: `00plans/v1-1-stage-6-retrieval-budget-and-reranking-plan.md`
 
-- [ ] **Step 1: Add failing token budget tests**
+- [x] **Step 1: Add failing token budget tests**
 
 Add a `describe('chat context budget')` block in `tests/main/chat/context-assembler.test.ts`:
 
@@ -102,7 +102,7 @@ describe('chat context budget', () => {
 });
 ```
 
-- [ ] **Step 2: Run red token budget tests**
+- [x] **Step 2: Run red token budget tests**
 
 Run:
 
@@ -112,7 +112,7 @@ npm test -- tests/main/chat/context-assembler.test.ts
 
 Expected: FAIL because `@main/chat/context-budget` does not exist.
 
-- [ ] **Step 3: Implement budget helpers**
+- [x] **Step 3: Implement budget helpers**
 
 Create `src/main/chat/context-budget.ts` with these exports:
 
@@ -197,7 +197,7 @@ export function trimTextToTokenBudget(
 }
 ```
 
-- [ ] **Step 4: Run green token budget tests**
+- [x] **Step 4: Run green token budget tests**
 
 Run:
 
@@ -808,4 +808,5 @@ git commit -m "feat: add model-aware retrieval budget"
 
 ## Verification Notes
 
-- Pending implementation.
+- Task 1 red: `npm test -- tests/main/chat/context-assembler.test.ts` exited 1 with the expected missing module error for `@main/chat/context-budget`.
+- Task 1 green: `npm test -- tests/main/chat/context-assembler.test.ts` exited 0 with 1 passed test file and 11 passed tests.

@@ -7,6 +7,11 @@ import {
   buildProjectSettingsPrompt,
   buildProjectSystemPrompt,
 } from '@main/chat';
+import {
+  createChatContextBudget,
+  estimateTextTokens,
+  trimTextToTokenBudget,
+} from '@main/chat/context-budget';
 
 const now = '2026-05-18T09:00:00.000Z';
 
@@ -169,6 +174,39 @@ describe('buildProjectSettingsPrompt', () => {
     expect(prompt).not.toContain('createdBy');
     expect(prompt).not.toContain('fakeSecret');
     expect(prompt).not.toContain('sk-test-do-not-leak');
+  });
+});
+
+describe('chat context budget', () => {
+  it('uses the selected model context window with reserved provider output headroom', () => {
+    const budget = createChatContextBudget({ contextWindow: 1000 });
+
+    expect(budget.contextWindow).toBe(1000);
+    expect(budget.contextWindowSource).toBe('model');
+    expect(budget.inputBudget).toBe(850);
+    expect(budget.reservations.pinnedMemory).toBeGreaterThan(budget.reservations.relevantMemory);
+    expect(
+      Object.values(budget.reservations).reduce((sum, value) => sum + value, 0),
+    ).toBeLessThanOrEqual(budget.inputBudget);
+  });
+
+  it('falls back to a conservative context window when the selected model has no limit', () => {
+    const budget = createChatContextBudget({ contextWindow: null });
+
+    expect(budget.contextWindow).toBe(8192);
+    expect(budget.contextWindowSource).toBe('fallback');
+    expect(budget.inputBudget).toBe(Math.floor(8192 * 0.85));
+  });
+
+  it('estimates and trims text by tokens without cutting empty text into one token', () => {
+    expect(estimateTextTokens('')).toBe(0);
+    expect(estimateTextTokens('12345')).toBe(2);
+
+    const trimmed = trimTextToTokenBudget('abcdefghijklmnop', 2);
+
+    expect(trimmed.content).toBe('abcdefgh');
+    expect(trimmed.tokenEstimate).toBe(2);
+    expect(trimmed.truncated).toBe(true);
   });
 });
 
