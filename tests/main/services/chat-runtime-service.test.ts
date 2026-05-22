@@ -634,8 +634,13 @@ describe('chat runtime service', () => {
     const fixture = await createBackendFixture();
     const providerError = new ProviderError({
       code: 'provider_network',
-      message: 'Network down',
+      message:
+        'Network down after echoing DISTINCTIVE_PINNED_MEMORY_SECRET from provider diagnostics.',
       retryable: true,
+      details: {
+        bodyText:
+          'Provider diagnostic echo: DISTINCTIVE_RELEVANT_MEMORY_SECRET DISTINCTIVE_SUMMARY_MEMORY_SECRET',
+      },
     });
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
@@ -734,6 +739,24 @@ describe('chat runtime service', () => {
 
       expect(providerFailedCall?.[0].payload).toEqual({
         partialContent: '[redacted:memory-derived-content]',
+      });
+      expect(providerFailedCall?.[0].details).toEqual(
+        expect.objectContaining({
+          providerError: {
+            code: 'provider_network',
+            message: '[redacted:memory-derived-content]',
+            retryable: true,
+            status: null,
+            details: '[redacted:memory-derived-content]',
+          },
+        }),
+      );
+      expect(providerFailedCall?.[0].error).toEqual({
+        code: 'provider_network',
+        message: '[redacted:memory-derived-content]',
+        retryable: true,
+        status: null,
+        details: '[redacted:memory-derived-content]',
       });
       const journalJson = JSON.stringify(journal.record.mock.calls);
 

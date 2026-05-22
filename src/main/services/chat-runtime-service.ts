@@ -25,6 +25,7 @@ import {
 import { mapMessage } from './mappers';
 
 const DEFAULT_MODELS_KEY = 'defaultModels';
+const MEMORY_DERIVED_CONTENT_REDACTION = '[redacted:memory-derived-content]';
 
 export type ChatRuntimeEventEmitter = (event: ChatStreamEvent) => void;
 
@@ -380,13 +381,13 @@ export function createChatRuntimeService(
             providerModelId: chatModel.provider_model_id,
             runId,
             ...(error instanceof ProviderError
-              ? { providerError: providerErrorToJournalDetails(error) }
+              ? { providerError: providerErrorToJournalDetails(error, memoryContext) }
               : {}),
           },
           payload: {
             partialContent: sanitizeMemoryDerivedProviderText(content, memoryContext),
           },
-          error: errorToJournalError(error),
+          error: errorToJournalError(error, memoryContext),
         });
 
         throw error;
@@ -527,7 +528,7 @@ function sanitizeMemoryDerivedProviderText(
     return content;
   }
 
-  return content === '' ? '' : '[redacted:memory-derived-content]';
+  return content === '' ? '' : MEMORY_DERIVED_CONTENT_REDACTION;
 }
 
 function hasRetrievedMemoryContext(memoryContext: RetrievedMemoryContext): boolean {
@@ -552,29 +553,46 @@ function toJournalMemoryRef(item: RetrievedMemoryContext['pinnedItems'][number])
   };
 }
 
-function providerErrorToJournalDetails(error: ProviderError): Record<string, unknown> {
+function providerErrorToJournalDetails(
+  error: ProviderError,
+  memoryContext?: RetrievedMemoryContext,
+): Record<string, unknown> {
+  const shouldRedact = memoryContext !== undefined && hasRetrievedMemoryContext(memoryContext);
+
   return {
     code: error.code,
-    message: error.message,
+    message: shouldRedact ? MEMORY_DERIVED_CONTENT_REDACTION : error.message,
     retryable: error.retryable,
     status: error.status,
-    details: error.details,
+    details:
+      shouldRedact && error.details !== undefined
+        ? MEMORY_DERIVED_CONTENT_REDACTION
+        : error.details,
   };
 }
 
-function errorToJournalError(error: unknown): Record<string, unknown> {
+function errorToJournalError(
+  error: unknown,
+  memoryContext?: RetrievedMemoryContext,
+): Record<string, unknown> {
   if (error instanceof ProviderError) {
-    return providerErrorToJournalDetails(error);
+    return providerErrorToJournalDetails(error, memoryContext);
   }
 
   if (error instanceof Error) {
     return {
       name: error.name,
-      message: error.message,
+      message:
+        memoryContext === undefined
+          ? error.message
+          : sanitizeMemoryDerivedProviderText(error.message, memoryContext),
     };
   }
 
   return {
-    message: String(error),
+    message:
+      memoryContext === undefined
+        ? String(error)
+        : sanitizeMemoryDerivedProviderText(String(error), memoryContext),
   };
 }
