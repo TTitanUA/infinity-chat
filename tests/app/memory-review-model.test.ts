@@ -178,6 +178,18 @@ describe('memory review model', () => {
         type: 'session-state',
         metadata: {},
       }),
+      candidate({
+        id: 'boundary-high',
+        confidence: 0.8,
+        sourceType: 'message',
+        type: 'fact',
+      }),
+      candidate({
+        id: 'boundary-medium',
+        confidence: 0.5,
+        sourceType: 'file',
+        type: 'note',
+      }),
     ];
 
     const filters: CandidateReviewFilters = {
@@ -206,6 +218,22 @@ describe('memory review model', () => {
         type: 'all',
       }).map((item) => item.id),
     ).toEqual(['summary-unknown']);
+    expect(
+      filterMemoryCandidatesForReview(candidates, {
+        confidence: 'high',
+        query: '',
+        sourceType: 'all',
+        type: 'all',
+      }).map((item) => item.id),
+    ).toEqual(['message-high', 'boundary-high']);
+    expect(
+      filterMemoryCandidatesForReview(candidates, {
+        confidence: 'medium',
+        query: '',
+        sourceType: 'all',
+        type: 'all',
+      }).map((item) => item.id),
+    ).toEqual(['boundary-medium']);
   });
 
   it('builds safe candidate provenance without raw metadata objects', () => {

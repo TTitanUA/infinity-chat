@@ -977,6 +977,7 @@ git commit -m "feat: improve memory candidate review"
 - Task 1 green check: `npm test -- tests/main/services/memory-service.test.ts` passed with 16 tests passing.
 - Task 2 red check: `npm test -- tests/app/memory-review-model.test.ts` failed as expected with 2 failing tests: object candidate filters still used the old string-query path, and `buildCandidateProvenance` was not implemented/exported.
 - Task 2 green check: `npm test -- tests/app/memory-review-model.test.ts` passed with 14 tests passing.
+- Task 2 typecheck follow-up: `npm run typecheck` reproduced reviewer finding `TS2345` in `memory-review-model.ts` because the string-query fallback widened literal filter values. After preserving `CandidateReviewFilters` literal types and tightening candidate search text filtering, `npm run typecheck` passed and `npm test -- tests/app/memory-review-model.test.ts` passed with 14 tests passing.
 
 ## Self-Review Notes
 

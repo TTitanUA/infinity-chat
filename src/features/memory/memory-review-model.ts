@@ -199,12 +199,12 @@ export function filterMemoryCandidatesForReview(
 ): MemoryCandidate[] {
   const filters =
     typeof filtersOrQuery === 'string'
-      ? {
+      ? ({
           confidence: 'all',
           query: filtersOrQuery,
           sourceType: 'all',
           type: 'all',
-        }
+        } satisfies CandidateReviewFilters)
       : filtersOrQuery;
   const normalizedQuery = normalizeSearch(filters.query);
 
@@ -438,7 +438,7 @@ function buildCandidateSearchText(candidate: MemoryCandidate): string {
     confidenceLabel,
     getCandidateExtractorName(candidate),
   ]
-    .filter((value): value is string => value !== null)
+    .filter((value): value is string => typeof value === 'string')
     .join(' ');
 }
 
