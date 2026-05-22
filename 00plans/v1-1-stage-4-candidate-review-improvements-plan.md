@@ -886,7 +886,7 @@ Expected: PASS.
 
 - Modify: `00plans/v1-1-stage-4-candidate-review-improvements-plan.md`
 
-- [ ] **Step 1: Run targeted Stage 4 verification**
+- [x] **Step 1: Run targeted Stage 4 verification**
 
 Run:
 
@@ -896,7 +896,7 @@ npm test -- tests/app/memory-review-overlay.test.tsx tests/app/memory-review-mod
 
 Expected: all listed tests pass.
 
-- [ ] **Step 2: Run IPC regression tests**
+- [x] **Step 2: Run IPC regression tests**
 
 Run:
 
@@ -906,7 +906,7 @@ npm test -- tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts 
 
 Expected: PASS. This verifies Stage 4 did not require new IPC channels or break the typed bridge.
 
-- [ ] **Step 3: Run project-required verification**
+- [x] **Step 3: Run project-required verification**
 
 Run:
 
@@ -920,7 +920,7 @@ git diff --check
 
 Expected: all commands exit with code 0 and `git diff --check` prints nothing.
 
-- [ ] **Step 4: Inspect final diff**
+- [x] **Step 4: Inspect final diff**
 
 Run:
 
@@ -930,7 +930,7 @@ git diff -- 00plans/v1-1-stage-4-candidate-review-improvements-plan.md src/main/
 
 Expected: diff is limited to candidate review improvements, safe metadata mapping, tests, labels, styles, and this plan.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 After verification passes, stage and commit the Stage 4 changes in the current branch:
 
@@ -942,24 +942,24 @@ git commit -m "feat: improve memory candidate review"
 
 ## Acceptance Checklist
 
-- [ ] User can approve an edited candidate into canonical memory.
-- [ ] Edited approval can change candidate content.
-- [ ] Edited approval can change candidate type.
-- [ ] Edited approval can set canonical memory priority.
-- [ ] Edited approval can pin canonical memory.
-- [ ] User can reject a candidate with a reason.
-- [ ] Candidate provenance shows source type.
-- [ ] Candidate provenance shows source message id, source file id, or a safe fallback label.
-- [ ] Candidate provenance shows confidence.
-- [ ] Candidate provenance shows extractor name when available.
-- [ ] Candidate provenance shows created time.
-- [ ] Candidate search covers content, type, status, source label, source ids, confidence label, and extractor.
-- [ ] Candidate explicit filters cover source/type/confidence.
-- [ ] UI never renders raw/internal candidate metadata.
-- [ ] Service mapper does not expose arbitrary candidate metadata to renderer DTOs.
-- [ ] Pending candidate mutations disable conflicting row actions.
-- [ ] No new IPC channel is added.
-- [ ] Existing memory records, context debug, events, create/edit/delete/pin, extraction, and Escape behavior keep passing tests.
+- [x] User can approve an edited candidate into canonical memory.
+- [x] Edited approval can change candidate content.
+- [x] Edited approval can change candidate type.
+- [x] Edited approval can set canonical memory priority.
+- [x] Edited approval can pin canonical memory.
+- [x] User can reject a candidate with a reason.
+- [x] Candidate provenance shows source type.
+- [x] Candidate provenance shows source message id, source file id, or a safe fallback label.
+- [x] Candidate provenance shows confidence.
+- [x] Candidate provenance shows extractor name when available.
+- [x] Candidate provenance shows created time.
+- [x] Candidate search covers content, type, status, source label, source ids, confidence label, and extractor.
+- [x] Candidate explicit filters cover source/type/confidence.
+- [x] UI never renders raw/internal candidate metadata.
+- [x] Service mapper does not expose arbitrary candidate metadata to renderer DTOs.
+- [x] Pending candidate mutations disable conflicting row actions.
+- [x] No new IPC channel is added.
+- [x] Existing memory records, context debug, events, create/edit/delete/pin, extraction, and Escape behavior keep passing tests.
 
 ## Not In This Stage
 
@@ -991,6 +991,11 @@ git commit -m "feat: improve memory candidate review"
 - Task 3 green check: `npm test -- tests/app/memory-review-overlay.test.tsx` passed with 38 tests passing after adding candidate filters, safe provenance display, editable approval, reject reason handling, and pending guards.
 - Task 3 focused verification: after formatting scoped files, `npm test -- tests/app/memory-review-overlay.test.tsx`, `npm run typecheck`, and `git diff --check` all exited with code 0.
 - Task 3 spec-review fix: split the combined candidate filter/provenance component test into independent source-only, type-only, confidence-bucket-only, and extractor-search-only tests so each filter/search path has its own negative candidate. `npm test -- tests/app/memory-review-overlay.test.tsx` passed with 41 tests passing, and `npm run typecheck` passed.
+- Task 4 targeted verification: `npm test -- tests/app/memory-review-overlay.test.tsx tests/app/memory-review-model.test.ts tests/main/services/memory-service.test.ts` passed with 3 files and 71 tests.
+- Task 4 IPC regression: `npm test -- tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts` passed with 3 files and 62 tests.
+- Task 4 project verification: `npm run typecheck`, `npm run lint`, `npm run test` (98 files, 713 tests), `npm run build`, and `git diff --check` all exited with code 0.
+- Task 4 final diff inspection: `git diff -- 00plans/v1-1-stage-4-candidate-review-improvements-plan.md src/main/services/mappers.ts src/features/memory/memory-review-model.ts src/features/memory/index.ts src/features/memory/MemoryReviewDrawer.tsx src/features/memory/MemoryReviewOverlay.module.css src/shared/i18n/resources.ts tests/main/services/memory-service.test.ts tests/app/memory-review-model.test.ts tests/app/memory-review-overlay.test.tsx` showed only the stage-plan verification/acceptance updates after task commits.
+- Task 4 commit: final stage-plan verification notes and acceptance checklist are committed after successful verification.
 
 ## Self-Review Notes
 
