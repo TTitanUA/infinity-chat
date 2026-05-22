@@ -466,7 +466,7 @@ Expected: PASS.
 - Create: `tests/main/memory/memory-reindex-runner.test.ts`
 - Modify: `00plans/v1-1-stage-5-real-local-embedding-runtime-plan.md`
 
-- [ ] **Step 1: Add failing worker tests**
+- [x] **Step 1: Add failing worker tests**
 
 Create `tests/main/memory/memory-reindex-worker.test.ts` covering:
 
@@ -536,7 +536,7 @@ it('returns null when there is no queued reindex job', async () => {
 
 Include a failure test proving `jobQueue.fail(job.id, error)` is called when indexing throws.
 
-- [ ] **Step 2: Add failing runner tests**
+- [x] **Step 2: Add failing runner tests**
 
 Create `tests/main/memory/memory-reindex-runner.test.ts` similar to extraction/summary runners:
 
@@ -560,7 +560,7 @@ it('serializes concurrent runOnce calls', async () => {
 });
 ```
 
-- [ ] **Step 3: Run red worker/runner tests**
+- [x] **Step 3: Run red worker/runner tests**
 
 Run:
 
@@ -570,7 +570,7 @@ npm test -- tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/me
 
 Expected: FAIL because files do not exist.
 
-- [ ] **Step 4: Implement worker**
+- [x] **Step 4: Implement worker**
 
 `claimAndRunMemoryReindexJob()` should:
 
@@ -582,11 +582,11 @@ Expected: FAIL because files do not exist.
 6. Complete with `{ reindexedCount, runtime }`.
 7. Fail the job and rethrow on errors.
 
-- [ ] **Step 5: Implement runner**
+- [x] **Step 5: Implement runner**
 
 `createMemoryReindexRunner()` should mirror `createMemoryExtractionRunner()` with `start()`, `stop()`, `runOnce()`, and `isRunning()`.
 
-- [ ] **Step 6: Run green worker/runner tests**
+- [x] **Step 6: Run green worker/runner tests**
 
 Run:
 
@@ -793,3 +793,7 @@ git commit -m "feat: add local memory embedding runtime"
 - Task 3 review green test: `npm test -- tests/main/db/memory-repository.test.ts` passed with 22 tests after including file-owned legacy rows and applying `limit` only when provided.
 - Task 3 review typecheck: `npm run typecheck` passed.
 - Task 3 review diff check: `git diff --check` passed.
+- Task 4 red test: `npm test -- tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/memory-reindex-runner.test.ts` failed because `@main/memory/memory-reindex-worker` and `@main/memory/memory-reindex-runner` did not exist yet after adding the worker and runner tests.
+- Task 4 green test: `npm test -- tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/memory-reindex-runner.test.ts` passed with 7 tests after adding the memory reindex worker and polling runner.
+- Task 4 typecheck: `npm run typecheck` passed.
+- Task 4 diff check: `git diff --check` passed.
