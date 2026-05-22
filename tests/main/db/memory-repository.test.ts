@@ -589,19 +589,46 @@ describe('memory repository lifecycle', () => {
   });
 
   it('lists active memory rows for semantic reindex without archived or deleted rows', async () => {
-    const { cleanup, repos } = await createMigratedRepositories();
+    const { cleanup, db, repos } = await createMigratedRepositories();
 
     try {
-      const project = await repos.projects.createProject({
-        title: 'Memory Reindex Project',
+      const projectA = await repos.projects.createProject({
+        title: 'Memory Reindex Project A',
         type: 'chat',
         tags: [],
       });
-      const active = await repos.memory.createMemoryItem({
+      const projectB = await repos.projects.createProject({
+        title: 'Memory Reindex Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const fileA = await repos.files.registerFile({
+        projectId: projectA.id,
+        originalName: 'reindex-a.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\reindex-a.md',
+        sha256: 'reindex-a-memory',
+        sizeBytes: 1,
+      });
+      const fileB = await repos.files.registerFile({
+        projectId: projectB.id,
+        originalName: 'reindex-b.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\reindex-b.md',
+        sha256: 'reindex-b-memory',
+        sizeBytes: 1,
+      });
+      const activeA = await repos.memory.createMemoryItem({
         scopeType: 'project',
-        projectId: project.id,
+        projectId: projectA.id,
         type: 'fact',
-        content: 'Active memory should be reindexed.',
+        content: 'Project A active memory should be reindexed.',
+      });
+      const activeB = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: projectB.id,
+        type: 'fact',
+        content: 'Project B active memory should be reindexed.',
       });
       const globalUser = await repos.memory.createMemoryItem({
         scopeType: 'user',
@@ -610,26 +637,132 @@ describe('memory repository lifecycle', () => {
       });
       const archivedSource = await repos.memory.createMemoryItem({
         scopeType: 'project',
-        projectId: project.id,
+        projectId: projectA.id,
         type: 'fact',
         content: 'Archived memory should not be reindexed.',
       });
       const deletedSource = await repos.memory.createMemoryItem({
         scopeType: 'project',
-        projectId: project.id,
+        projectId: projectA.id,
         type: 'note',
         content: 'Deleted memory should not be reindexed.',
       });
       await repos.memory.updateMemoryItem({ id: archivedSource.id, status: 'archived' });
       const deleted = await repos.memory.softDeleteMemoryItem(deletedSource.id);
+      const timestamp = '2099-05-20T12:00:00.000Z';
+      await db
+        .insertInto('memory_items')
+        .values([
+          {
+            id: 'legacy-reindex-file-memory-project-a',
+            scope_type: 'file',
+            project_id: null,
+            session_id: null,
+            type: 'fact',
+            status: 'active',
+            priority: 0,
+            content: 'Legacy project A file memory should be reindexed.',
+            source_type: 'manual',
+            source_message_id: null,
+            source_file_id: fileA.id,
+            pinned: false,
+            confidence: null,
+            metadata_json: {},
+            created_at: timestamp,
+            updated_at: timestamp,
+          },
+          {
+            id: 'legacy-reindex-file-memory-project-b',
+            scope_type: 'file',
+            project_id: null,
+            session_id: null,
+            type: 'fact',
+            status: 'active',
+            priority: 0,
+            content: 'Legacy project B file memory should be reindexed.',
+            source_type: 'manual',
+            source_message_id: null,
+            source_file_id: fileB.id,
+            pinned: false,
+            confidence: null,
+            metadata_json: {},
+            created_at: timestamp,
+            updated_at: timestamp,
+          },
+        ])
+        .execute();
 
-      const rows = await repos.memory.listMemoryItemsForReindex({ projectId: project.id });
-      const rowIds = rows.map((row) => row.id);
+      const projectARows = await repos.memory.listMemoryItemsForReindex({
+        projectId: projectA.id,
+      });
+      const projectBRows = await repos.memory.listMemoryItemsForReindex({
+        projectId: projectB.id,
+      });
+      const projectARowIds = projectARows.map((row) => row.id);
+      const projectBRowIds = projectBRows.map((row) => row.id);
 
-      expect(rowIds).toHaveLength(2);
-      expect(rowIds).toEqual(expect.arrayContaining([active.id, globalUser.id]));
-      expect(rowIds).not.toContain(archivedSource.id);
-      expect(rowIds).not.toContain(deleted.id);
+      expect(projectARowIds).toHaveLength(3);
+      expect(projectARowIds).toEqual(
+        expect.arrayContaining([activeA.id, globalUser.id, 'legacy-reindex-file-memory-project-a']),
+      );
+      expect(projectARowIds).not.toContain(activeB.id);
+      expect(projectARowIds).not.toContain('legacy-reindex-file-memory-project-b');
+      expect(projectARowIds).not.toContain(archivedSource.id);
+      expect(projectARowIds).not.toContain(deleted.id);
+
+      expect(projectBRowIds).toHaveLength(3);
+      expect(projectBRowIds).toEqual(
+        expect.arrayContaining([activeB.id, globalUser.id, 'legacy-reindex-file-memory-project-b']),
+      );
+      expect(projectBRowIds).not.toContain(activeA.id);
+      expect(projectBRowIds).not.toContain('legacy-reindex-file-memory-project-a');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('does not cap semantic reindex rows unless an explicit limit is provided', async () => {
+    const { cleanup, db, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Memory Reindex Limit Project',
+        type: 'chat',
+        tags: [],
+      });
+      const timestamp = '2099-05-20T12:00:00.000Z';
+      await db
+        .insertInto('memory_items')
+        .values(
+          Array.from({ length: 1001 }, (_, index) => ({
+            id: `reindex-limit-${String(index).padStart(4, '0')}`,
+            scope_type: 'project' as const,
+            project_id: project.id,
+            session_id: null,
+            type: 'fact' as const,
+            status: 'active' as const,
+            priority: 0,
+            content: `Memory reindex limit row ${index}.`,
+            source_type: 'manual' as const,
+            source_message_id: null,
+            source_file_id: null,
+            pinned: false,
+            confidence: null,
+            metadata_json: {},
+            created_at: timestamp,
+            updated_at: timestamp,
+          })),
+        )
+        .execute();
+
+      const allRows = await repos.memory.listMemoryItemsForReindex({ projectId: project.id });
+      const limitedRows = await repos.memory.listMemoryItemsForReindex({
+        projectId: project.id,
+        limit: 7,
+      });
+
+      expect(allRows).toHaveLength(1001);
+      expect(limitedRows).toHaveLength(7);
     } finally {
       await cleanup();
     }

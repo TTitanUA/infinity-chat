@@ -544,15 +544,26 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
       if (input.projectId !== undefined && input.projectId !== null) {
         const projectId = input.projectId;
         query = query.where((eb) =>
-          eb.or([eb('scope_type', '=', 'user'), eb('project_id', '=', projectId)]),
+          eb.or([
+            eb('scope_type', '=', 'user'),
+            eb('project_id', '=', projectId),
+            sql<boolean>`EXISTS (
+              SELECT 1
+              FROM files
+              WHERE files.id = memory_items.source_file_id
+                AND files.project_id = ${projectId}
+            )`,
+          ]),
         );
       }
 
-      return query
-        .orderBy('updated_at', 'asc')
-        .orderBy('id', 'asc')
-        .limit(input.limit ?? 1000)
-        .execute();
+      query = query.orderBy('updated_at', 'asc').orderBy('id', 'asc');
+
+      if (input.limit !== undefined) {
+        query = query.limit(input.limit);
+      }
+
+      return query.execute();
     },
 
     async getMemoryItem(id) {

@@ -419,12 +419,28 @@ listMemoryItemsForReindex(input = {}) {
     .where('status', '=', 'active');
 
   if (input.projectId !== undefined && input.projectId !== null) {
+    const projectId = input.projectId;
     query = query.where((eb) =>
-      eb.or([eb('scope_type', '=', 'user'), eb('project_id', '=', input.projectId)]),
+      eb.or([
+        eb('scope_type', '=', 'user'),
+        eb('project_id', '=', projectId),
+        sql<boolean>`EXISTS (
+          SELECT 1
+          FROM files
+          WHERE files.id = memory_items.source_file_id
+            AND files.project_id = ${projectId}
+        )`,
+      ]),
     );
   }
 
-  return query.orderBy('updated_at', 'asc').orderBy('id', 'asc').limit(input.limit ?? 1000).execute();
+  query = query.orderBy('updated_at', 'asc').orderBy('id', 'asc');
+
+  if (input.limit !== undefined) {
+    query = query.limit(input.limit);
+  }
+
+  return query.execute();
 }
 ```
 
@@ -773,3 +789,7 @@ git commit -m "feat: add local memory embedding runtime"
 - Task 3 green test: `npm test -- tests/main/db/memory-repository.test.ts` passed with 21 tests after adding active memory listing for reindex.
 - Task 3 typecheck: `npm run typecheck` passed.
 - Task 3 diff check: `git diff --check` passed.
+- Task 3 review red test: `npm test -- tests/main/db/memory-repository.test.ts` failed after adding project isolation, legacy file-owned memory, and no-default-limit assertions. The failures showed project reindex rows were missing legacy file-owned memory (`expected length 3, got 2`) and omitted `limit` still capped results at 1000 (`expected length 1001, got 1000`).
+- Task 3 review green test: `npm test -- tests/main/db/memory-repository.test.ts` passed with 22 tests after including file-owned legacy rows and applying `limit` only when provided.
+- Task 3 review typecheck: `npm run typecheck` passed.
+- Task 3 review diff check: `git diff --check` passed.
