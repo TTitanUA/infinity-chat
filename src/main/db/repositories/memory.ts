@@ -169,6 +169,14 @@ function validateMemoryScope(input: MemoryScopeInput): void {
     throw new Error('Memory scopeType is required.');
   }
 
+  if (input.scopeType === 'user') {
+    if (input.projectId || input.sessionId || input.sourceFileId) {
+      throw new Error('User memory is global and cannot carry project, session, or file refs.');
+    }
+
+    return;
+  }
+
   if (input.scopeType === 'project' && !input.projectId) {
     throw new Error('Project memory scope requires projectId.');
   }
@@ -550,8 +558,20 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .where('status', 'in', statuses)
         .where((eb) => {
           const scopes = [
-            eb.and([eb('scope_type', '=', 'user'), eb('status', '=', 'active')]),
+            eb('scope_type', '=', 'user'),
             eb.and([eb('scope_type', '=', 'project'), eb('project_id', '=', input.projectId)]),
+            eb.and([
+              eb('scope_type', '=', 'file'),
+              eb.or([
+                eb('project_id', '=', input.projectId),
+                sql<boolean>`EXISTS (
+                  SELECT 1
+                  FROM files
+                  WHERE files.id = memory_items.source_file_id
+                    AND files.project_id = ${input.projectId}
+                )`,
+              ]),
+            ]),
           ];
 
           if (input.sessionId) {

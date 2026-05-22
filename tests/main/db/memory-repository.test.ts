@@ -364,6 +364,160 @@ describe('memory repository lifecycle', () => {
     }
   });
 
+  it('treats user memory as global and keeps archived visibility controlled by includeArchived', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Global User Memory Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Global User Memory Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const activeUser = await repos.memory.createMemoryItem({
+        scopeType: 'user',
+        type: 'preference',
+        content: 'User prefers concise answers.',
+        pinned: true,
+      });
+      const archivedUserSource = await repos.memory.createMemoryItem({
+        scopeType: 'user',
+        type: 'note',
+        content: 'Archived global user memory.',
+      });
+      const archivedUser = await repos.memory.updateMemoryItem({
+        id: archivedUserSource.id,
+        status: 'archived',
+      });
+
+      const projectAActive = await repos.memory.listProjectMemory({ projectId: projectA.id });
+      const projectBActive = await repos.memory.listProjectMemory({ projectId: projectB.id });
+      const projectAWithArchived = await repos.memory.listProjectMemory({
+        projectId: projectA.id,
+        includeArchived: true,
+      });
+
+      expect(activeUser.project_id).toBeNull();
+      expect(activeUser.session_id).toBeNull();
+      expect(activeUser.source_file_id).toBeNull();
+      expect(projectAActive.map((row) => row.id)).toContain(activeUser.id);
+      expect(projectBActive.map((row) => row.id)).toContain(activeUser.id);
+      expect(projectAActive.map((row) => row.id)).not.toContain(archivedUser.id);
+      expect(projectAWithArchived.map((row) => row.id)).toContain(archivedUser.id);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects new user memory and candidates that carry project, session, or file refs', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Invalid User Scope Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Invalid User Scope Session',
+      });
+      const file = await repos.files.registerFile({
+        projectId: project.id,
+        originalName: 'user-scope-source.txt',
+        mimeType: 'text/plain',
+        filePath: 'F:\\uploads\\user-scope-source.txt',
+        sha256: 'user-scope-source',
+        sizeBytes: 1,
+      });
+
+      await expect(
+        repos.memory.createMemoryItem({
+          scopeType: 'user',
+          projectId: project.id,
+          type: 'note',
+          content: 'Project-associated user memory must fail.',
+        }),
+      ).rejects.toThrow(/global/i);
+      await expect(
+        repos.memory.createMemoryItem({
+          scopeType: 'user',
+          sessionId: session.id,
+          type: 'note',
+          content: 'Session-associated user memory must fail.',
+        }),
+      ).rejects.toThrow(/global/i);
+      await expect(
+        repos.memory.createMemoryCandidate({
+          scopeType: 'user',
+          sourceFileId: file.id,
+          type: 'note',
+          content: 'File-associated user candidate must fail.',
+        }),
+      ).rejects.toThrow(/global/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('includes file memory only for the project that owns the source file', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'File Memory Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'File Memory Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const fileA = await repos.files.registerFile({
+        projectId: projectA.id,
+        originalName: 'file-a.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\file-a.md',
+        sha256: 'file-a-project-memory',
+        sizeBytes: 1,
+      });
+      const fileB = await repos.files.registerFile({
+        projectId: projectB.id,
+        originalName: 'file-b.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\file-b.md',
+        sha256: 'file-b-project-memory',
+        sizeBytes: 1,
+      });
+      const memoryA = await repos.memory.createMemoryItem({
+        scopeType: 'file',
+        projectId: projectA.id,
+        sourceFileId: fileA.id,
+        type: 'fact',
+        content: 'File A approved memory.',
+      });
+      await repos.memory.createMemoryItem({
+        scopeType: 'file',
+        projectId: projectB.id,
+        sourceFileId: fileB.id,
+        type: 'fact',
+        content: 'File B approved memory.',
+      });
+
+      const projectAMemory = await repos.memory.listProjectMemory({ projectId: projectA.id });
+
+      expect(projectAMemory.map((row) => row.id)).toContain(memoryA.id);
+      expect(projectAMemory.map((row) => row.content)).not.toContain('File B approved memory.');
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('lists candidates, rejects candidates with reason metadata, and prevents reapproval', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
