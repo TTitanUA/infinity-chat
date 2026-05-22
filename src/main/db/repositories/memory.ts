@@ -665,6 +665,13 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
           throw new RangeError('Кандидат памяти недоступен.');
         }
 
+        validateMemoryWriteScope({
+          scopeType: candidate.scope_type,
+          projectId: candidate.project_id,
+          sessionId: candidate.session_id,
+          sourceFileId: candidate.source_file_id,
+        });
+
         const timestamp = nowIso();
         const approvedContent = input.content ?? candidate.content;
         const approvedType = input.type ?? candidate.type;

@@ -128,6 +128,118 @@ describe('memory repository lifecycle', () => {
     }
   });
 
+  it('rejects approving a legacy user candidate that carries project refs', async () => {
+    const { cleanup, db, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Invalid Approval User Candidate Project',
+        type: 'chat',
+        tags: [],
+      });
+      const timestamp = '2099-05-20T12:00:00.000Z';
+      await db
+        .insertInto('memory_candidates')
+        .values({
+          id: 'legacy-user-candidate-with-project',
+          scope_type: 'user',
+          project_id: project.id,
+          session_id: null,
+          type: 'note',
+          content: 'Invalid global user candidate.',
+          confidence: null,
+          source_type: 'message',
+          source_message_id: null,
+          source_file_id: null,
+          status: 'pending',
+          metadata_json: {},
+          created_at: timestamp,
+          updated_at: timestamp,
+        })
+        .execute();
+
+      await expect(
+        repos.memory.approveCandidate({ candidateId: 'legacy-user-candidate-with-project' }),
+      ).rejects.toThrow(/global/i);
+
+      const candidate = await db
+        .selectFrom('memory_candidates')
+        .selectAll()
+        .where('id', '=', 'legacy-user-candidate-with-project')
+        .executeTakeFirstOrThrow();
+      const memoryItems = await db
+        .selectFrom('memory_items')
+        .selectAll()
+        .where('content', '=', 'Invalid global user candidate.')
+        .execute();
+
+      expect(candidate.status).toBe('pending');
+      expect(memoryItems).toHaveLength(0);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects approving a legacy file candidate without projectId', async () => {
+    const { cleanup, db, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Invalid Approval File Candidate Project',
+        type: 'chat',
+        tags: [],
+      });
+      const file = await repos.files.registerFile({
+        projectId: project.id,
+        originalName: 'legacy-file-candidate.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\legacy-file-candidate.md',
+        sha256: 'legacy-file-candidate',
+        sizeBytes: 1,
+      });
+      const timestamp = '2099-05-20T12:00:00.000Z';
+      await db
+        .insertInto('memory_candidates')
+        .values({
+          id: 'legacy-file-candidate-without-project',
+          scope_type: 'file',
+          project_id: null,
+          session_id: null,
+          type: 'fact',
+          content: 'Invalid file candidate without project.',
+          confidence: null,
+          source_type: 'file',
+          source_message_id: null,
+          source_file_id: file.id,
+          status: 'pending',
+          metadata_json: {},
+          created_at: timestamp,
+          updated_at: timestamp,
+        })
+        .execute();
+
+      await expect(
+        repos.memory.approveCandidate({ candidateId: 'legacy-file-candidate-without-project' }),
+      ).rejects.toThrow(/projectId/i);
+
+      const candidate = await db
+        .selectFrom('memory_candidates')
+        .selectAll()
+        .where('id', '=', 'legacy-file-candidate-without-project')
+        .executeTakeFirstOrThrow();
+      const memoryItems = await db
+        .selectFrom('memory_items')
+        .selectAll()
+        .where('content', '=', 'Invalid file candidate without project.')
+        .execute();
+
+      expect(candidate.status).toBe('pending');
+      expect(memoryItems).toHaveLength(0);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('updates only provided memory item fields and refreshes updated_at', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
