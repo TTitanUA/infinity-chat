@@ -18,12 +18,7 @@ type ProjectDto = NonNullable<IpcResponse<'projects:get'>>;
 type SessionDto = NonNullable<IpcResponse<'sessions:get'>>;
 type JsonObject = { readonly [key: string]: JsonValue };
 
-const publicMemoryCandidateMetadataKeys = new Set([
-  'extractor',
-  'marker',
-  'rejectionreason',
-  'sourcerole',
-]);
+const publicMemoryMetadataKeys = new Set(['extractor', 'marker', 'rejectionreason', 'sourcerole']);
 
 function decodeJsonValue(value: unknown): JsonValue {
   return decodeJson<JsonValue>(value);
@@ -51,7 +46,7 @@ function redactProviderSettings(row: ProviderRow): JsonValue {
   return value;
 }
 
-function redactMemoryCandidateMetadata(value: JsonValue): JsonValue {
+function redactPublicMemoryMetadata(value: JsonValue): JsonValue {
   if (!isJsonObject(value)) {
     return {};
   }
@@ -60,7 +55,7 @@ function redactMemoryCandidateMetadata(value: JsonValue): JsonValue {
     Object.entries(value).filter(([key, entry]) => {
       const normalizedKey = key.replace(/[-_]/gu, '').toLocaleLowerCase('en-US');
 
-      return publicMemoryCandidateMetadataKeys.has(normalizedKey) && isPublicMetadataScalar(entry);
+      return publicMemoryMetadataKeys.has(normalizedKey) && isPublicMetadataScalar(entry);
     }),
   ) as JsonObject;
 }
@@ -183,7 +178,7 @@ export function mapMemoryItem(row: MemoryItemRow): IpcResponse<'memory:listActiv
     sourceFileId: row.source_file_id,
     pinned: mapDbBoolean(row.pinned),
     confidence: row.confidence,
-    metadata: decodeJsonValue(row.metadata_json),
+    metadata: redactPublicMemoryMetadata(decodeJsonValue(row.metadata_json)),
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
   };
@@ -204,7 +199,7 @@ export function mapMemoryCandidate(
     sourceMessageId: row.source_message_id,
     sourceFileId: row.source_file_id,
     status: row.status,
-    metadata: redactMemoryCandidateMetadata(decodeJsonValue(row.metadata_json)),
+    metadata: redactPublicMemoryMetadata(decodeJsonValue(row.metadata_json)),
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
   };

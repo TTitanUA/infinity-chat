@@ -957,6 +957,7 @@ git commit -m "feat: improve memory candidate review"
 - [x] Candidate explicit filters cover source/type/confidence.
 - [x] UI never renders raw/internal candidate metadata.
 - [x] Service mapper does not expose arbitrary candidate metadata to renderer DTOs.
+- [x] Service mapper does not expose arbitrary canonical memory metadata through approve/list DTOs.
 - [x] Pending candidate mutations disable conflicting row actions.
 - [x] No new IPC channel is added.
 - [x] Existing memory records, context debug, events, create/edit/delete/pin, extraction, and Escape behavior keep passing tests.
@@ -996,6 +997,9 @@ git commit -m "feat: improve memory candidate review"
 - Task 4 project verification: `npm run typecheck`, `npm run lint`, `npm run test` (98 files, 713 tests), `npm run build`, and `git diff --check` all exited with code 0.
 - Task 4 final diff inspection: `git diff -- 00plans/v1-1-stage-4-candidate-review-improvements-plan.md src/main/services/mappers.ts src/features/memory/memory-review-model.ts src/features/memory/index.ts src/features/memory/MemoryReviewDrawer.tsx src/features/memory/MemoryReviewOverlay.module.css src/shared/i18n/resources.ts tests/main/services/memory-service.test.ts tests/app/memory-review-model.test.ts tests/app/memory-review-overlay.test.tsx` showed only the stage-plan verification/acceptance updates after task commits.
 - Task 4 commit: final stage-plan verification notes and acceptance checklist are committed after successful verification.
+- Final Stage 4 review red check: `npm test -- tests/main/services/memory-service.test.ts` failed as expected with 2 failing tests, `redacts unsafe metadata from approved candidate memory item DTOs` and `redacts unsafe metadata from existing project memory item DTOs`, because canonical `mapMemoryItem()` exposed raw `metadata_json`.
+- Final Stage 4 review fix: `mapMemoryItem()` now uses the same public memory metadata allow-list as `mapMemoryCandidate()` (`extractor`, `marker`, `sourceRole`, `rejectionReason`; scalar values only). Repository storage remains unchanged so existing rows are protected at the service DTO boundary without data migration or new IPC.
+- Final Stage 4 review green checks: `npm test -- tests/main/services/memory-service.test.ts` passed with 18 tests passing; `npm run typecheck` exited with code 0.
 
 ## Self-Review Notes
 

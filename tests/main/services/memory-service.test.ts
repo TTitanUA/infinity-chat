@@ -320,6 +320,84 @@ describe('memory service lifecycle', () => {
     });
   });
 
+  it('redacts unsafe metadata from approved candidate memory item DTOs', async () => {
+    const unsafeMetadata = {
+      extractor: 'explicit-marker-v0',
+      marker: 'Запомни',
+      sourceRole: 'user',
+      provider: 'internal-provider',
+      apiKey: 'provider-secret',
+      localPath: 'C:\\Users\\xttit\\vault\\secret.txt',
+      normalizedContent: 'candidate content',
+      qdrantPointId: 'point-1',
+      nested: { token: 'nested-secret' },
+      tags: ['secret-tag'],
+      nothing: null,
+    };
+    const item = memoryItem({ id: 'approved-memory', metadata_json: unsafeMetadata });
+    const { memory, service } = createService();
+    vi.mocked(memory.approveCandidate).mockResolvedValue({
+      candidate: memoryCandidate({ status: 'approved', metadata_json: unsafeMetadata }),
+      memoryItem: item,
+      events: [memoryEvent({ event_type: 'memory.candidate.approved' }), memoryEvent()],
+    });
+
+    const result = await service.approveCandidate({ candidateId: 'candidate-1' });
+
+    expect(result.metadata).toEqual({
+      extractor: 'explicit-marker-v0',
+      marker: 'Запомни',
+      sourceRole: 'user',
+    });
+    expect(JSON.stringify(result)).not.toContain('internal-provider');
+    expect(JSON.stringify(result)).not.toContain('provider-secret');
+    expect(JSON.stringify(result)).not.toContain('localPath');
+    expect(JSON.stringify(result)).not.toContain('normalized');
+    expect(JSON.stringify(result)).not.toContain('point-1');
+    expect(JSON.stringify(result)).not.toContain('nested-secret');
+    expect(JSON.stringify(result)).not.toContain('secret-tag');
+  });
+
+  it('redacts unsafe metadata from existing project memory item DTOs', async () => {
+    const unsafeMetadata = {
+      extractor: 'explicit-marker-v0',
+      marker: 'Запомни',
+      sourceRole: 'assistant',
+      rejectionReason: 'Дубль',
+      provider: 'internal-provider',
+      apiKey: 'provider-secret',
+      localPath: 'C:\\Users\\xttit\\vault\\secret.txt',
+      normalizedContent: 'normalized existing row',
+      qdrantPointId: 'point-1',
+      nested: { token: 'nested-secret' },
+      tags: ['secret-tag'],
+      nothing: null,
+    };
+    const { memory, service } = createService();
+    vi.mocked(memory.listProjectMemory).mockResolvedValue([
+      memoryItem({ id: 'existing-memory', metadata_json: unsafeMetadata }),
+    ]);
+
+    const result = await service.listProjectMemory({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
+
+    expect(result[0]?.metadata).toEqual({
+      extractor: 'explicit-marker-v0',
+      marker: 'Запомни',
+      sourceRole: 'assistant',
+      rejectionReason: 'Дубль',
+    });
+    expect(JSON.stringify(result)).not.toContain('internal-provider');
+    expect(JSON.stringify(result)).not.toContain('provider-secret');
+    expect(JSON.stringify(result)).not.toContain('localPath');
+    expect(JSON.stringify(result)).not.toContain('normalized');
+    expect(JSON.stringify(result)).not.toContain('point-1');
+    expect(JSON.stringify(result)).not.toContain('nested-secret');
+    expect(JSON.stringify(result)).not.toContain('secret-tag');
+  });
+
   it('rejects a candidate and returns the rejected candidate DTO', async () => {
     const rejected = memoryCandidate({
       status: 'rejected',
