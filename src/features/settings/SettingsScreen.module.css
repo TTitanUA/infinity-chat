@@ -138,11 +138,22 @@
   justify-content: center;
 }
 
+.modelToolbar {
+  align-items: flex-end;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.modelToolbar .field {
+  flex: 0 1 260px;
+}
+
 .modelTypeSection {
   display: grid;
   justify-items: start;
   gap: 8px;
   margin-top: 14px;
+  margin-bottom: 18px;
 }
 
 .modelTypeDescription {
@@ -313,6 +324,15 @@
   .rowValue {
     align-items: flex-start;
     justify-content: flex-start;
+  }
+
+  .modelToolbar {
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  .modelToolbar .field {
+    flex-basis: 100%;
   }
 
   .formGrid {

@@ -214,6 +214,13 @@ describe('overlay CSS', () => {
     expect(settingsCss).toMatch(/\.panel\s*{[^}]*padding:\s*4px;/s);
   });
 
+  it('keeps the models tab provider selector and type description spacing stable', () => {
+    expect(settingsCss).toMatch(/\.modelToolbar\s*{[^}]*align-items:\s*flex-end;/s);
+    expect(settingsCss).toMatch(/\.modelToolbar\s*{[^}]*justify-content:\s*space-between;/s);
+    expect(settingsCss).toMatch(/\.modelToolbar\s*{[^}]*width:\s*100%;/s);
+    expect(settingsCss).toMatch(/\.modelTypeSection\s*{[^}]*margin-bottom:\s*18px;/s);
+  });
+
   it('keeps the add-model wizard stable while suggestions scroll internally', () => {
     expect(settingsCss).toMatch(
       /\.modelWizardDialog\s*{[^}]*width:\s*min\(720px,\s*calc\(100vw - 48px\)\);/s,

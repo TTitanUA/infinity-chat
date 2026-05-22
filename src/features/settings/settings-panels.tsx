@@ -802,7 +802,7 @@ function ModelsPanel(): JSX.Element {
 
   return (
     <div className={styles.panel}>
-      <Toolbar>
+      <Toolbar className={styles.modelToolbar}>
         <label className={styles.field}>
           <span className={styles.fieldLabel}>{t('routes.settings.modelsSelectedProvider')}</span>
           <select
