@@ -157,9 +157,20 @@ async function searchVisibleMemoryHits(
     (item) =>
       item.scope_type === 'project' || item.scope_type === 'session' || item.project_id !== null,
   );
-  const hasLegacyFileMemory = visibleMemory.some(
-    (item) => item.scope_type === 'file' && item.project_id === null,
-  );
+  const legacyFileSourceIds = new Set<string>();
+  let hasLegacyFileMemoryWithoutSourceFile = false;
+
+  for (const item of visibleMemory) {
+    if (item.scope_type !== 'file' || item.project_id !== null) {
+      continue;
+    }
+
+    if (item.source_file_id === null) {
+      hasLegacyFileMemoryWithoutSourceFile = true;
+    } else {
+      legacyFileSourceIds.add(item.source_file_id);
+    }
+  }
   const searches: Promise<readonly SemanticMemoryHit[]>[] = [];
 
   if (hasGlobalUserMemory) {
@@ -182,7 +193,17 @@ async function searchVisibleMemoryHits(
     );
   }
 
-  if (hasLegacyFileMemory) {
+  for (const sourceFileId of legacyFileSourceIds) {
+    searches.push(
+      dependencies.semanticIndex.search(qdrantCollections.memories, {
+        vector,
+        limit: SEARCH_LIMIT,
+        filter: { sourceFileId, status: 'active' },
+      }),
+    );
+  }
+
+  if (hasLegacyFileMemoryWithoutSourceFile) {
     searches.push(
       dependencies.semanticIndex.search(qdrantCollections.memories, {
         vector,

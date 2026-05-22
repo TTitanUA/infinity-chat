@@ -60,7 +60,15 @@ function createDependencies(input: {
     repositories: {
       memory: {
         listProjectMemory: vi.fn(async () => [...(input.visibleMemory ?? [])]),
-        listMemoryItemsByIds: vi.fn(async () => [...(input.byIds ?? [])]),
+        listMemoryItemsByIds: vi.fn(async (ids: readonly string[]) => {
+          const byId = new Map((input.byIds ?? []).map((item) => [item.id, item]));
+
+          return ids.flatMap((id) => {
+            const item = byId.get(id);
+
+            return item === undefined ? [] : [item];
+          });
+        }),
       },
       summaries: {
         getActiveSessionSummary: vi.fn(async () => input.summary ?? null),
@@ -295,7 +303,7 @@ describe('createMemoryContextRetriever', () => {
       visibleMemory: [legacyFileRelevant],
       byIds: [legacyFileRelevant],
       searchByFilter: ({ filter }) => {
-        if (filter?.scopeType === 'file' && filter.status === 'active') {
+        if (filter?.sourceFileId === 'file-1' && filter.status === 'active') {
           return [legacyFileRelevant.id];
         }
 
@@ -312,6 +320,61 @@ describe('createMemoryContextRetriever', () => {
     });
 
     expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { sourceFileId: 'file-1', status: 'active' },
+    });
+    expect(context.relevantItems.map((item) => item.id)).toEqual([legacyFileRelevant.id]);
+    expect(context.relevantMessage?.content).toContain(legacyFileRelevant.content);
+  });
+
+  it('finds visible legacy file memory by source file id when broad file results are unrelated', async () => {
+    const legacyFileRelevant = memoryRow({
+      scope_type: 'file',
+      project_id: null,
+      session_id: null,
+      source_file_id: 'file-1',
+      content: 'Видимая legacy file память.',
+    });
+    const unrelatedFileRows = Array.from({ length: 40 }, (_, index) =>
+      memoryRow({
+        scope_type: 'file',
+        project_id: null,
+        session_id: null,
+        source_file_id: `other-file-${index}`,
+        content: `Чужая file память ${index}.`,
+      }),
+    );
+    const deps = createDependencies({
+      visibleMemory: [legacyFileRelevant],
+      byIds: [legacyFileRelevant, ...unrelatedFileRows],
+      searchByFilter: ({ filter }) => {
+        if (filter?.sourceFileId === 'file-1' && filter.status === 'active') {
+          return [legacyFileRelevant.id];
+        }
+
+        if (filter?.scopeType === 'file' && filter.status === 'active') {
+          return unrelatedFileRows.map((item) => item.id);
+        }
+
+        return [];
+      },
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что было в файле?',
+      enabled: true,
+    });
+
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { sourceFileId: 'file-1', status: 'active' },
+    });
+    expect(deps.semanticIndex.search).not.toHaveBeenCalledWith(qdrantCollections.memories, {
       vector: [0.3, 0.7],
       limit: expect.any(Number),
       filter: { scopeType: 'file', status: 'active' },
