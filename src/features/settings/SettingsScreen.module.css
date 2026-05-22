@@ -243,7 +243,6 @@
 }
 
 .modelSuggestionsPanel {
-  display: grid;
   height: 190px;
   min-height: 0;
   overflow-y: auto;
@@ -252,8 +251,6 @@
 }
 
 .modelSuggestions {
-  display: grid;
-  gap: 2px;
   margin: 0;
   padding: 4px;
   list-style: none;
@@ -264,6 +261,10 @@
   border-radius: var(--radius-sm);
   padding: 9px 10px;
   cursor: pointer;
+}
+
+.modelSuggestions li + li {
+  margin-top: 2px;
 }
 
 .modelSuggestions li:hover,
@@ -282,7 +283,9 @@
 }
 
 .modelSuggestionsEmpty {
-  align-self: center;
+  display: flex;
+  min-height: 100%;
+  align-items: center;
   margin: 0;
   padding: 18px;
   color: var(--color-text-muted);

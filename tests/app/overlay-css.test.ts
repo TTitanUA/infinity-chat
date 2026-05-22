@@ -236,6 +236,9 @@ describe('overlay CSS', () => {
     expect(settingsCss).toMatch(/\.modelWizardFooter\s*{[^}]*align-self:\s*end;/s);
     expect(settingsCss).not.toMatch(/\.modelWizardActions\s*{/);
     expect(settingsCss).toMatch(/\.modelSuggestionsPanel\s*{[^}]*overflow-y:\s*auto;/s);
+    expect(settingsCss).not.toMatch(/\.modelSuggestionsPanel\s*{[^}]*display:\s*grid;/s);
+    expect(settingsCss).not.toMatch(/\.modelSuggestions\s*{[^}]*display:\s*grid;/s);
+    expect(settingsCss).toMatch(/\.modelSuggestions li \+ li\s*{[^}]*margin-top:\s*2px;/s);
     expect(settingsCss).toMatch(/\.modelSuggestionKey\s*{[^}]*text-overflow:\s*ellipsis;/s);
     expect(settingsCss).toMatch(/\.modelSuggestionKey\s*{[^}]*white-space:\s*nowrap;/s);
   });
