@@ -338,7 +338,7 @@ Expected: PASS.
 - Modify: `tests/main/chat/memory-context-retriever.test.ts`
 - Modify: `00plans/v1-1-stage-6-retrieval-budget-and-reranking-plan.md`
 
-- [ ] **Step 1: Add failing memory budget/debug tests**
+- [x] **Step 1: Add failing memory budget/debug tests**
 
 Add to `tests/main/chat/memory-context-retriever.test.ts`:
 
@@ -391,7 +391,7 @@ it('uses token budgets so pinned memory outranks relevant memory and dropped ids
 });
 ```
 
-- [ ] **Step 2: Add failing reranker hook test**
+- [x] **Step 2: Add failing reranker hook test**
 
 Add:
 
@@ -441,7 +441,7 @@ it('reranks semantic candidates through the optional local reranker hook', async
 });
 ```
 
-- [ ] **Step 3: Run red memory retrieval tests**
+- [x] **Step 3: Run red memory retrieval tests**
 
 Run:
 
@@ -451,7 +451,7 @@ npm test -- tests/main/chat/memory-context-retriever.test.ts
 
 Expected: FAIL because budget input, debug output, and reranker hook do not exist.
 
-- [ ] **Step 4: Add memory retrieval budget/debug types**
+- [x] **Step 4: Add memory retrieval budget/debug types**
 
 In `src/main/chat/memory-context-retriever.ts`, add:
 
@@ -493,7 +493,7 @@ export type MemoryRetrievalDecision = {
 
 Extend `RetrievedMemoryContext` with `debug: MemoryRetrievalDebug`.
 
-- [ ] **Step 5: Replace char budget with token budget**
+- [x] **Step 5: Replace char budget with token budget**
 
 Use `trimTextToTokenBudget()` and `estimateTextTokens()` from `context-budget.ts` in `memory-context-retriever.ts`.
 
@@ -506,7 +506,7 @@ Rules:
 5. Existing active/visibility/pinned-duplicate filters remain intact and add dropped debug records where an id is known.
 6. Summary content is trimmed with `budget.summaryTokens` and `debug.selected` gets a `reason: 'summary'` entry only if a summary exists.
 
-- [ ] **Step 6: Add optional reranker hook**
+- [x] **Step 6: Add optional reranker hook**
 
 Add dependency type:
 
@@ -531,7 +531,7 @@ reranker: {
 }
 ```
 
-- [ ] **Step 7: Run green memory retrieval tests**
+- [x] **Step 7: Run green memory retrieval tests**
 
 Run:
 
@@ -825,3 +825,8 @@ git commit -m "feat: add model-aware retrieval budget"
 - Task 2 code-quality review red: `npm test -- tests/main/chat/recent-window.test.ts tests/main/chat/context-assembler.test.ts` exited 1 because the oversized project system prompt caused the final protected latest-user message assertion to fail before required core messages were fitted to the input budget.
 - Task 2 code-quality review green: `npm test -- tests/main/chat/recent-window.test.ts tests/main/chat/context-assembler.test.ts` exited 0 with 2 passed test files and 22 passed tests after adding a final required-message fitting pass.
 - Task 2 code-quality review verification: `npm run typecheck` exited 0; `npm run lint` exited 0; `git diff --check` exited 0 with no output.
+- Task 3 red: `npm test -- tests/main/chat/memory-context-retriever.test.ts` exited 1 with expected failures for missing disabled debug metadata, token-budget pinned trimming, reranker hook invocation, and configured-reranker skip debug.
+- Task 3 implementation check: `npm test -- tests/main/chat/memory-context-retriever.test.ts` exited 1 because default token budgeting produced `6664` combined memory-message chars for the legacy `<= 6600` guard; the default relevant-memory budget was tightened.
+- Task 3 green: `npm test -- tests/main/chat/memory-context-retriever.test.ts` exited 0 with 1 passed test file and 16 passed tests.
+- Task 3 typecheck red: `npm run typecheck` exited 1 because the runtime fallback `RetrievedMemoryContext` was missing the new empty debug shape.
+- Task 3 verification: `npm run typecheck` exited 0; `git diff --check` exited 0 with no output.

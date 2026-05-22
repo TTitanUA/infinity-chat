@@ -117,6 +117,18 @@ export function createChatRuntimeService(
         relevantMessage: null,
         summaryMessage: null,
         messages: [],
+        debug: {
+          budget: {
+            pinnedMemoryTokens: 1200,
+            relevantMemoryTokens: 280,
+            summaryTokens: 1500,
+            maxPinnedItems: 12,
+            maxRelevantItems: 6,
+          },
+          selected: [],
+          dropped: [],
+          reranker: { configured: false, applied: false },
+        },
       };
 
       emit({

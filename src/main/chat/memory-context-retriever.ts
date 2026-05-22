@@ -5,12 +5,104 @@ import type { ProviderChatMessage } from '@main/providers/types';
 import { qdrantCollections } from '@main/rag/qdrant-collections';
 import type { SemanticIndex } from '@main/rag/semantic-index';
 import type { MemoryEmbeddingRuntime } from '@main/memory/memory-semantic-indexer';
+import { estimateTextTokens, trimTextToTokenBudget } from './context-budget';
 
 const SEARCH_LIMIT = 32;
 const MAX_LEGACY_FILE_SOURCE_SEARCHES = 8;
 const MAX_PINNED_ITEMS = 12;
 const MAX_RELEVANT_ITEMS = 6;
-const MAX_MEMORY_CONTENT_CHARS = 6000;
+
+const DEFAULT_MEMORY_RETRIEVAL_BUDGET: MemoryRetrievalBudget = {
+  pinnedMemoryTokens: 1200,
+  relevantMemoryTokens: 280,
+  summaryTokens: 1500,
+  maxPinnedItems: MAX_PINNED_ITEMS,
+  maxRelevantItems: MAX_RELEVANT_ITEMS,
+};
+
+export type MemoryRetrievalBudget = {
+  readonly pinnedMemoryTokens: number;
+  readonly relevantMemoryTokens: number;
+  readonly summaryTokens: number;
+  readonly maxPinnedItems: number;
+  readonly maxRelevantItems: number;
+};
+
+export type MemoryRetrievalDecisionReason =
+  | 'pinned'
+  | 'semantic-hit'
+  | 'summary'
+  | 'inactive'
+  | 'not-visible'
+  | 'pinned-duplicate'
+  | 'budget-exhausted'
+  | 'reranked';
+
+export type MemoryRetrievalDecision = {
+  readonly id: string;
+  readonly scopeType: MemoryItemRow['scope_type'];
+  readonly type: MemoryItemRow['type'];
+  readonly sourceType: MemoryItemRow['source_type'];
+  readonly reason: MemoryRetrievalDecisionReason;
+  readonly tokenEstimate: number;
+  readonly score?: number;
+  readonly truncated?: boolean;
+};
+
+export type MemoryRerankerSelection = {
+  readonly modelId: string;
+  readonly providerModelId: string;
+  readonly contextWindow: number | null;
+};
+
+export type MemoryRerankerCandidate = {
+  readonly id: string;
+  readonly score: number;
+  readonly content: string;
+  readonly scopeType: MemoryItemRow['scope_type'];
+  readonly type: MemoryItemRow['type'];
+  readonly sourceType: MemoryItemRow['source_type'];
+  readonly priority: number;
+  readonly confidence: number | null;
+  readonly metadataJson: MemoryItemRow['metadata_json'];
+};
+
+export type MemoryRerankerResult = {
+  readonly id: string;
+  readonly score?: number;
+};
+
+export type MemoryReranker = {
+  readonly rerankMemory: (input: {
+    readonly query: string;
+    readonly reranker: MemoryRerankerSelection;
+    readonly candidates: readonly MemoryRerankerCandidate[];
+  }) => Promise<readonly MemoryRerankerResult[]>;
+};
+
+export type MemoryRerankerDebug =
+  | {
+      readonly configured: false;
+      readonly applied: false;
+    }
+  | {
+      readonly configured: true;
+      readonly applied: false;
+      readonly modelId: string;
+      readonly reason?: 'no-local-reranker-runtime';
+    }
+  | {
+      readonly configured: true;
+      readonly applied: true;
+      readonly modelId: string;
+    };
+
+export type MemoryRetrievalDebug = {
+  readonly budget: MemoryRetrievalBudget;
+  readonly selected: readonly MemoryRetrievalDecision[];
+  readonly dropped: readonly MemoryRetrievalDecision[];
+  readonly reranker: MemoryRerankerDebug;
+};
 
 export type RetrievedMemoryContext = {
   readonly pinnedItems: readonly MemoryItemRow[];
@@ -20,6 +112,7 @@ export type RetrievedMemoryContext = {
   readonly relevantMessage: ProviderChatMessage | null;
   readonly summaryMessage: ProviderChatMessage | null;
   readonly messages: readonly ProviderChatMessage[];
+  readonly debug: MemoryRetrievalDebug;
 };
 
 export type RetrieveMemoryContextInput = {
@@ -28,6 +121,8 @@ export type RetrieveMemoryContextInput = {
   readonly query: string;
   readonly enabled: boolean;
   readonly filters?: ProjectMemoryFilters;
+  readonly budget?: MemoryRetrievalBudget;
+  readonly reranker?: MemoryRerankerSelection;
 };
 
 export type MemoryContextRetriever = {
@@ -38,6 +133,7 @@ export type MemoryContextRetrieverDependencies = {
   readonly repositories: Pick<Repositories, 'memory' | 'summaries'>;
   readonly embeddingRuntime: MemoryEmbeddingRuntime;
   readonly semanticIndex: SemanticIndex;
+  readonly reranker?: MemoryReranker;
 };
 
 type SemanticMemoryHit = {
@@ -45,13 +141,21 @@ type SemanticMemoryHit = {
   readonly score: number;
 };
 
+type RelevantMemoryCandidate = {
+  readonly row: MemoryItemRow;
+  readonly score: number;
+  readonly rerankerScore?: number;
+};
+
 export function createMemoryContextRetriever(
   dependencies: MemoryContextRetrieverDependencies,
 ): MemoryContextRetriever {
   return {
     async retrieve(input) {
+      const budget = normalizeMemoryRetrievalBudget(input.budget);
+
       if (!input.enabled) {
-        return emptyMemoryContext();
+        return emptyMemoryContext(createMemoryRetrievalDebug(budget, [], [], input.reranker));
       }
 
       const visibleMemory = filterMemoryItemsForProjectSettings(
@@ -61,19 +165,19 @@ export function createMemoryContextRetriever(
         }),
         input.filters,
       );
-      const budget = createMemoryBudget(MAX_MEMORY_CONTENT_CHARS);
-      const pinnedItems = applyMemoryBudget(
-        visibleMemory
-          .filter((item) => item.status === 'active' && item.pinned)
-          .slice(0, MAX_PINNED_ITEMS),
-        budget,
-        { keepEmptyItems: true },
+      const selected: MemoryRetrievalDecision[] = [];
+      const dropped: MemoryRetrievalDecision[] = [];
+      const pinnedItems = selectPinnedMemoryItems(visibleMemory, budget, selected, dropped);
+      const pinnedIds = new Set(
+        visibleMemory.filter((item) => item.pinned).map((item) => item.id),
       );
-      const pinnedIds = new Set(pinnedItems.map((item) => item.id));
       const [vector] = await dependencies.embeddingRuntime.embed([input.query]);
-      const relevantItems =
+      const relevantResult =
         vector === undefined
-          ? []
+          ? {
+              items: [],
+              reranker: createRerankerDebug(input.reranker, dependencies.reranker),
+            }
           : await retrieveRelevantItems(
               dependencies,
               input,
@@ -81,12 +185,16 @@ export function createMemoryContextRetriever(
               pinnedIds,
               vector,
               budget,
+              selected,
+              dropped,
             );
-      const summary = await dependencies.repositories.summaries.getActiveSessionSummary(
-        input.sessionId,
+      const summary = selectSummary(
+        await dependencies.repositories.summaries.getActiveSessionSummary(input.sessionId),
+        budget,
+        selected,
       );
       const pinnedMessage = buildPinnedMemoryMessage(pinnedItems);
-      const relevantMessage = buildRelevantMemoryMessage(relevantItems);
+      const relevantMessage = buildRelevantMemoryMessage(relevantResult.items);
       const summaryMessage = buildSummaryMessage(summary);
       const messages = [
         optionalMessage(pinnedMessage),
@@ -96,12 +204,15 @@ export function createMemoryContextRetriever(
 
       return {
         pinnedItems,
-        relevantItems,
+        relevantItems: relevantResult.items,
         summary,
         pinnedMessage,
         relevantMessage,
         summaryMessage,
         messages,
+        debug: createMemoryRetrievalDebug(budget, selected, dropped, input.reranker, {
+          reranker: relevantResult.reranker,
+        }),
       };
     },
   };
@@ -113,38 +224,72 @@ async function retrieveRelevantItems(
   visibleMemory: readonly MemoryItemRow[],
   pinnedIds: ReadonlySet<string>,
   vector: readonly number[],
-  budget: MemoryBudget,
-): Promise<MemoryItemRow[]> {
+  budget: MemoryRetrievalBudget,
+  selected: MemoryRetrievalDecision[],
+  dropped: MemoryRetrievalDecision[],
+): Promise<{ readonly items: MemoryItemRow[]; readonly reranker: MemoryRerankerDebug }> {
   const hits = await searchVisibleMemoryHits(dependencies, input, visibleMemory, vector);
 
   if (hits.length === 0) {
-    return [];
+    return {
+      items: [],
+      reranker: createRerankerDebug(input.reranker, dependencies.reranker),
+    };
   }
 
+  const hitScoreById = new Map(hits.map((hit) => [hit.id, hit.score]));
   const visibleIds = new Set(visibleMemory.map((item) => item.id));
   const rows = await dependencies.repositories.memory.listMemoryItemsByIds(
     hits.map((hit) => hit.id),
   );
-  const relevantItems: MemoryItemRow[] = [];
+  const candidates: RelevantMemoryCandidate[] = [];
 
   for (const row of rows) {
-    if (
-      row.status !== 'active' ||
-      pinnedIds.has(row.id) ||
-      !visibleIds.has(row.id) ||
-      !isVisibleToSession(row, input)
-    ) {
+    const score = hitScoreById.get(row.id) ?? 0;
+
+    if (row.status !== 'active') {
+      dropped.push(toMemoryRetrievalDecision(row, 'inactive', estimateTextTokens(row.content), {
+        score,
+      }));
       continue;
     }
 
-    if (relevantItems.length >= MAX_RELEVANT_ITEMS || budget.remaining <= 0) {
-      break;
+    if (pinnedIds.has(row.id)) {
+      dropped.push(
+        toMemoryRetrievalDecision(row, 'pinned-duplicate', estimateTextTokens(row.content), {
+          score,
+        }),
+      );
+      continue;
     }
 
-    relevantItems.push(applyBudgetToItem(row, budget));
+    if (!visibleIds.has(row.id) || !isVisibleToSession(row, input)) {
+      dropped.push(toMemoryRetrievalDecision(row, 'not-visible', estimateTextTokens(row.content), {
+        score,
+      }));
+      continue;
+    }
+
+    candidates.push({ row, score });
   }
 
-  return relevantItems;
+  const rerankResult = await rerankRelevantCandidates(
+    dependencies,
+    input,
+    candidates,
+    createRerankerDebug(input.reranker, dependencies.reranker),
+  );
+
+  return {
+    items: selectRelevantMemoryItems(
+      rerankResult.candidates,
+      budget,
+      selected,
+      dropped,
+      rerankResult.reranker.applied,
+    ),
+    reranker: rerankResult.reranker,
+  };
 }
 
 async function searchVisibleMemoryHits(
@@ -292,7 +437,7 @@ function filterMemoryItemsForProjectSettings(
   });
 }
 
-function emptyMemoryContext(): RetrievedMemoryContext {
+function emptyMemoryContext(debug: MemoryRetrievalDebug): RetrievedMemoryContext {
   return {
     pinnedItems: [],
     relevantItems: [],
@@ -301,6 +446,7 @@ function emptyMemoryContext(): RetrievedMemoryContext {
     relevantMessage: null,
     summaryMessage: null,
     messages: [],
+    debug,
   };
 }
 
@@ -362,41 +508,266 @@ function formatMemoryItems(items: readonly MemoryItemRow[]): string {
     .join('\n');
 }
 
-type MemoryBudget = {
-  remaining: number;
-};
-
-function createMemoryBudget(maxChars: number): MemoryBudget {
-  return { remaining: maxChars };
+function normalizeMemoryRetrievalBudget(
+  budget: MemoryRetrievalBudget | undefined,
+): MemoryRetrievalBudget {
+  return budget ?? DEFAULT_MEMORY_RETRIEVAL_BUDGET;
 }
 
-function applyMemoryBudget(
-  items: readonly MemoryItemRow[],
-  budget: MemoryBudget,
-  options: { readonly keepEmptyItems: boolean },
+function selectPinnedMemoryItems(
+  visibleMemory: readonly MemoryItemRow[],
+  budget: MemoryRetrievalBudget,
+  selected: MemoryRetrievalDecision[],
+  dropped: MemoryRetrievalDecision[],
 ): MemoryItemRow[] {
-  const budgetedItems: MemoryItemRow[] = [];
+  const items: MemoryItemRow[] = [];
+  let remainingTokens = Math.max(0, budget.pinnedMemoryTokens);
 
-  for (const item of items) {
-    if (budget.remaining <= 0) {
-      if (options.keepEmptyItems) {
-        budgetedItems.push({ ...item, content: '' });
-      }
-
+  for (const item of visibleMemory) {
+    if (!item.pinned) {
       continue;
     }
 
-    budgetedItems.push(applyBudgetToItem(item, budget));
+    if (item.status !== 'active') {
+      dropped.push(toMemoryRetrievalDecision(item, 'inactive', estimateTextTokens(item.content)));
+      continue;
+    }
+
+    if (items.length >= budget.maxPinnedItems) {
+      dropped.push(
+        toMemoryRetrievalDecision(item, 'budget-exhausted', estimateTextTokens(item.content)),
+      );
+      continue;
+    }
+
+    const trimmed = trimTextToTokenBudget(item.content, remainingTokens);
+    const budgetedItem =
+      trimmed.content === item.content ? item : { ...item, content: trimmed.content };
+
+    remainingTokens = Math.max(0, remainingTokens - trimmed.tokenEstimate);
+    items.push(budgetedItem);
+    selected.push(
+      toMemoryRetrievalDecision(item, 'pinned', trimmed.tokenEstimate, {
+        truncated: trimmed.truncated,
+      }),
+    );
   }
 
-  return budgetedItems;
+  return items;
 }
 
-function applyBudgetToItem(item: MemoryItemRow, budget: MemoryBudget): MemoryItemRow {
-  const content =
-    item.content.length > budget.remaining ? item.content.slice(0, budget.remaining) : item.content;
+function selectRelevantMemoryItems(
+  candidates: readonly RelevantMemoryCandidate[],
+  budget: MemoryRetrievalBudget,
+  selected: MemoryRetrievalDecision[],
+  dropped: MemoryRetrievalDecision[],
+  wasReranked: boolean,
+): MemoryItemRow[] {
+  const items: MemoryItemRow[] = [];
+  let remainingTokens = Math.max(0, budget.relevantMemoryTokens);
 
-  budget.remaining -= content.length;
+  for (const candidate of candidates) {
+    const { row } = candidate;
 
-  return content.length === item.content.length ? item : { ...item, content };
+    if (items.length >= budget.maxRelevantItems || remainingTokens <= 0) {
+      dropped.push(
+        toMemoryRetrievalDecision(row, 'budget-exhausted', estimateTextTokens(row.content), {
+          score: candidate.rerankerScore ?? candidate.score,
+        }),
+      );
+      continue;
+    }
+
+    const trimmed = trimTextToTokenBudget(row.content, remainingTokens);
+
+    if (trimmed.content.length === 0 && row.content.length > 0) {
+      dropped.push(
+        toMemoryRetrievalDecision(row, 'budget-exhausted', estimateTextTokens(row.content), {
+          score: candidate.rerankerScore ?? candidate.score,
+        }),
+      );
+      continue;
+    }
+
+    remainingTokens = Math.max(0, remainingTokens - trimmed.tokenEstimate);
+    items.push(trimmed.content === row.content ? row : { ...row, content: trimmed.content });
+    selected.push(
+      toMemoryRetrievalDecision(
+        row,
+        wasReranked ? 'reranked' : 'semantic-hit',
+        trimmed.tokenEstimate,
+        {
+          score: candidate.rerankerScore ?? candidate.score,
+          truncated: trimmed.truncated,
+        },
+      ),
+    );
+  }
+
+  return items;
+}
+
+function selectSummary(
+  summary: SummaryRow | null,
+  budget: MemoryRetrievalBudget,
+  selected: MemoryRetrievalDecision[],
+): SummaryRow | null {
+  if (summary === null) {
+    return null;
+  }
+
+  const trimmed = trimTextToTokenBudget(summary.content, Math.max(0, budget.summaryTokens));
+  const budgetedSummary =
+    trimmed.content === summary.content ? summary : { ...summary, content: trimmed.content };
+
+  selected.push(toSummaryRetrievalDecision(summary, trimmed.tokenEstimate, trimmed.truncated));
+
+  return budgetedSummary;
+}
+
+async function rerankRelevantCandidates(
+  dependencies: MemoryContextRetrieverDependencies,
+  input: RetrieveMemoryContextInput,
+  candidates: readonly RelevantMemoryCandidate[],
+  fallbackDebug: MemoryRerankerDebug,
+): Promise<{
+  readonly candidates: readonly RelevantMemoryCandidate[];
+  readonly reranker: MemoryRerankerDebug;
+}> {
+  if (input.reranker === undefined || dependencies.reranker === undefined) {
+    return { candidates, reranker: fallbackDebug };
+  }
+
+  const results = await dependencies.reranker.rerankMemory({
+    query: input.query,
+    reranker: input.reranker,
+    candidates: candidates.map(toRerankerCandidate),
+  });
+
+  return {
+    candidates: applyRerankerOrder(candidates, results),
+    reranker: {
+      configured: true,
+      applied: true,
+      modelId: input.reranker.modelId,
+    },
+  };
+}
+
+function applyRerankerOrder(
+  candidates: readonly RelevantMemoryCandidate[],
+  results: readonly MemoryRerankerResult[],
+): RelevantMemoryCandidate[] {
+  const byId = new Map(candidates.map((candidate) => [candidate.row.id, candidate]));
+  const usedIds = new Set<string>();
+  const ordered: RelevantMemoryCandidate[] = [];
+
+  for (const result of results) {
+    const candidate = byId.get(result.id);
+
+    if (candidate === undefined || usedIds.has(result.id)) {
+      continue;
+    }
+
+    ordered.push({
+      ...candidate,
+      ...(result.score === undefined ? {} : { rerankerScore: result.score }),
+    });
+    usedIds.add(result.id);
+  }
+
+  for (const candidate of candidates) {
+    if (!usedIds.has(candidate.row.id)) {
+      ordered.push(candidate);
+    }
+  }
+
+  return ordered;
+}
+
+function toRerankerCandidate(candidate: RelevantMemoryCandidate): MemoryRerankerCandidate {
+  return {
+    id: candidate.row.id,
+    score: candidate.score,
+    content: candidate.row.content,
+    scopeType: candidate.row.scope_type,
+    type: candidate.row.type,
+    sourceType: candidate.row.source_type,
+    priority: candidate.row.priority,
+    confidence: candidate.row.confidence,
+    metadataJson: candidate.row.metadata_json,
+  };
+}
+
+function createMemoryRetrievalDebug(
+  budget: MemoryRetrievalBudget,
+  selected: readonly MemoryRetrievalDecision[],
+  dropped: readonly MemoryRetrievalDecision[],
+  rerankerSelection: MemoryRerankerSelection | undefined,
+  options?: { readonly reranker?: MemoryRerankerDebug },
+): MemoryRetrievalDebug {
+  return {
+    budget,
+    selected,
+    dropped,
+    reranker: options?.reranker ?? createRerankerDebug(rerankerSelection),
+  };
+}
+
+function createRerankerDebug(
+  rerankerSelection: MemoryRerankerSelection | undefined,
+  reranker?: MemoryReranker,
+): MemoryRerankerDebug {
+  if (rerankerSelection === undefined) {
+    return { configured: false, applied: false };
+  }
+
+  if (reranker === undefined) {
+    return {
+      configured: true,
+      applied: false,
+      modelId: rerankerSelection.modelId,
+      reason: 'no-local-reranker-runtime',
+    };
+  }
+
+  return {
+    configured: true,
+    applied: false,
+    modelId: rerankerSelection.modelId,
+  };
+}
+
+function toMemoryRetrievalDecision(
+  item: MemoryItemRow,
+  reason: MemoryRetrievalDecisionReason,
+  tokenEstimate: number,
+  options: { readonly score?: number; readonly truncated?: boolean } = {},
+): MemoryRetrievalDecision {
+  return {
+    id: item.id,
+    scopeType: item.scope_type,
+    type: item.type,
+    sourceType: item.source_type,
+    reason,
+    tokenEstimate,
+    ...(options.score === undefined ? {} : { score: options.score }),
+    ...(options.truncated === undefined ? {} : { truncated: options.truncated }),
+  };
+}
+
+function toSummaryRetrievalDecision(
+  summary: SummaryRow,
+  tokenEstimate: number,
+  truncated: boolean,
+): MemoryRetrievalDecision {
+  return {
+    id: summary.id,
+    scopeType: summary.session_id === null ? 'project' : 'session',
+    type: 'session-state',
+    sourceType: 'summary',
+    reason: 'summary',
+    tokenEstimate,
+    ...(truncated ? { truncated } : {}),
+  };
 }

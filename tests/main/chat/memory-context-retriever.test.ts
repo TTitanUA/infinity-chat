@@ -117,6 +117,18 @@ describe('createMemoryContextRetriever', () => {
       relevantMessage: null,
       summaryMessage: null,
       messages: [],
+      debug: {
+        budget: {
+          pinnedMemoryTokens: expect.any(Number),
+          relevantMemoryTokens: expect.any(Number),
+          summaryTokens: expect.any(Number),
+          maxPinnedItems: 12,
+          maxRelevantItems: 6,
+        },
+        selected: [],
+        dropped: [],
+        reranker: { configured: false, applied: false },
+      },
     });
     expect(deps.repositories.memory.listProjectMemory).not.toHaveBeenCalled();
     expect(deps.semanticIndex.search).not.toHaveBeenCalled();
@@ -642,6 +654,126 @@ describe('createMemoryContextRetriever', () => {
     const totalMemoryMessageLength =
       (pinnedMessage?.content.length ?? 0) + (relevantMessage?.content.length ?? 0);
     expect(totalMemoryMessageLength).toBeLessThanOrEqual(6600);
+  });
+
+  it('uses token budgets so pinned memory outranks relevant memory and dropped ids are explained', async () => {
+    const pinned = memoryRow({
+      id: 'memory-pinned-budget',
+      pinned: true,
+      content: 'Pinned '.repeat(160),
+    });
+    const relevant = Array.from({ length: 3 }, (_, index) =>
+      memoryRow({
+        id: `memory-relevant-budget-${index}`,
+        content: `Relevant ${index} ${'x'.repeat(500)}`,
+      }),
+    );
+    const deps = createDependencies({
+      visibleMemory: [pinned, ...relevant],
+      byIds: relevant,
+      searchIds: relevant.map((item) => item.id),
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'budget',
+      enabled: true,
+      budget: {
+        pinnedMemoryTokens: 32,
+        relevantMemoryTokens: 16,
+        summaryTokens: 16,
+        maxPinnedItems: 12,
+        maxRelevantItems: 6,
+      },
+    });
+
+    expect(context.pinnedItems).toHaveLength(1);
+    expect(context.pinnedItems[0]?.content.length).toBeLessThan(pinned.content.length);
+    expect(context.relevantItems.length).toBeLessThan(relevant.length);
+    expect(context.debug.selected.map((entry) => entry.id)).toContain('memory-pinned-budget');
+    expect(context.debug.dropped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'memory-relevant-budget-1',
+          reason: 'budget-exhausted',
+        }),
+      ]),
+    );
+  });
+
+  it('reranks semantic candidates through the optional local reranker hook', async () => {
+    const first = memoryRow({ id: 'memory-first', content: 'First semantic hit.' });
+    const second = memoryRow({ id: 'memory-second', content: 'Second semantic hit.' });
+    const reranker = {
+      rerankMemory: vi.fn(async () => [
+        { id: second.id, score: 0.99 },
+        { id: first.id, score: 0.1 },
+      ]),
+    };
+    const deps = createDependencies({
+      visibleMemory: [first, second],
+      byIds: [first, second],
+      searchIds: [first.id, second.id],
+    });
+    const retriever = createMemoryContextRetriever({ ...deps, reranker });
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'rerank',
+      enabled: true,
+      reranker: {
+        modelId: 'reranker-1',
+        providerModelId: 'local-reranker',
+        contextWindow: 4096,
+      },
+    });
+
+    expect(reranker.rerankMemory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: 'rerank',
+        reranker: expect.objectContaining({ modelId: 'reranker-1' }),
+        candidates: expect.arrayContaining([
+          expect.objectContaining({ id: first.id }),
+          expect.objectContaining({ id: second.id }),
+        ]),
+      }),
+    );
+    expect(context.relevantItems.map((item) => item.id)).toEqual([second.id, first.id]);
+    expect(context.debug.reranker).toEqual(
+      expect.objectContaining({ configured: true, applied: true, modelId: 'reranker-1' }),
+    );
+  });
+
+  it('marks configured reranker selection as skipped when no local hook is wired', async () => {
+    const relevant = memoryRow({ id: 'memory-reranker-skipped', content: 'Semantic hit.' });
+    const deps = createDependencies({
+      visibleMemory: [relevant],
+      byIds: [relevant],
+      searchIds: [relevant.id],
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'rerank unavailable',
+      enabled: true,
+      reranker: {
+        modelId: 'reranker-1',
+        providerModelId: 'local-reranker',
+        contextWindow: 4096,
+      },
+    });
+
+    expect(context.debug.reranker).toEqual({
+      configured: true,
+      applied: false,
+      modelId: 'reranker-1',
+      reason: 'no-local-reranker-runtime',
+    });
   });
 
   it('over-fetches semantic hits so filtering pinned, stale, and invisible rows still fills relevant memory', async () => {
