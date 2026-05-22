@@ -217,7 +217,7 @@ Expected: PASS.
 - Modify: `tests/main/chat/context-assembler.test.ts`
 - Modify: `00plans/v1-1-stage-6-retrieval-budget-and-reranking-plan.md`
 
-- [ ] **Step 1: Add failing recent-window token tests**
+- [x] **Step 1: Add failing recent-window token tests**
 
 Add to `tests/main/chat/recent-window.test.ts`:
 
@@ -235,7 +235,7 @@ it('keeps the newest complete messages that fit the token budget', () => {
 });
 ```
 
-- [ ] **Step 2: Add failing assembler budget tests**
+- [x] **Step 2: Add failing assembler budget tests**
 
 Add to `tests/main/chat/context-assembler.test.ts`:
 
@@ -275,7 +275,7 @@ it('respects the selected model context window and preserves pinned memory befor
 });
 ```
 
-- [ ] **Step 3: Run red assembler tests**
+- [x] **Step 3: Run red assembler tests**
 
 Run:
 
@@ -285,7 +285,7 @@ npm test -- tests/main/chat/recent-window.test.ts tests/main/chat/context-assemb
 
 Expected: FAIL because `maxTokens` and `selectedModelContextWindow` are not implemented.
 
-- [ ] **Step 4: Implement token-aware recent window**
+- [x] **Step 4: Implement token-aware recent window**
 
 Update `RecentWindowOptions` in `src/main/chat/recent-window.ts`:
 
@@ -300,7 +300,7 @@ type RecentWindowOptions = {
 
 After sorting/filtering and applying the count cap, walk from newest to oldest and keep messages while `estimateTextTokens(message.content)` stays within `maxTokens`. Return the kept rows in display order. If `maxTokens` is `undefined`, preserve current behavior.
 
-- [ ] **Step 5: Implement model-aware context assembly**
+- [x] **Step 5: Implement model-aware context assembly**
 
 Update `AssembleChatContextInput` in `src/main/chat/context-assembler.ts`:
 
@@ -320,7 +320,7 @@ Inside `assembleChatContextV0()`:
 4. Build recent messages with `buildRecentMessageWindow(recentMessages, { maxMessages, maxTokens: budget.reservations.recentWindow })`.
 5. If estimated final messages still exceed `budget.inputBudget`, drop optional messages in this order: relevant memory, file context, active summary, then trim pinned memory. Never drop the system prompt, settings prompt, or the newest user message if it is present in the recent window.
 
-- [ ] **Step 6: Run green assembler tests**
+- [x] **Step 6: Run green assembler tests**
 
 Run:
 
@@ -813,3 +813,6 @@ git commit -m "feat: add model-aware retrieval budget"
 - Task 1 review red: `npm test -- tests/main/chat/context-assembler.test.ts` exited 1 because a `320` token model window produced `inputBudget + outputHeadroom = 400`.
 - Task 1 review green: `npm test -- tests/main/chat/context-assembler.test.ts` exited 0 with 1 passed test file and 12 passed tests after removing independent top-level budget minimums.
 - Task 1 review verification: `npm run typecheck` exited 0; `git diff --check` exited 0 with no output.
+- Task 2 red: `npm test -- tests/main/chat/recent-window.test.ts tests/main/chat/context-assembler.test.ts` exited 1 with expected failures: recent-window returned `old`, and assembler joined context length was `3556` for a `320` token model window.
+- Task 2 green: `npm test -- tests/main/chat/recent-window.test.ts tests/main/chat/context-assembler.test.ts` exited 0 with 2 passed test files and 18 passed tests.
+- Task 2 verification: `npm run typecheck` exited 0; `git diff --check` exited 0 with no output.

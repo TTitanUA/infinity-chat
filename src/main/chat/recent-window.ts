@@ -1,5 +1,6 @@
 import type { MessageRow } from '@main/db/schema';
 import type { ProviderChatMessage } from '@main/providers/types';
+import { estimateTextTokens } from './context-budget';
 
 type RecentMessageRole = Extract<MessageRow['role'], 'user' | 'assistant'>;
 
@@ -10,20 +11,48 @@ type RecentMessageRow = MessageRow & {
 
 type RecentWindowOptions = {
   readonly maxMessages: number;
+  readonly maxTokens?: number;
 };
 
 export function buildRecentMessageWindow(
   messages: readonly MessageRow[],
-  { maxMessages }: RecentWindowOptions,
+  { maxMessages, maxTokens }: RecentWindowOptions,
 ): RecentMessageRow[] {
   if (maxMessages <= 0) {
     return [];
   }
 
-  return [...messages]
+  const countCappedMessages = [...messages]
     .filter(isProviderContextMessage)
     .sort(compareMessageRowsForDisplay)
     .slice(-maxMessages);
+
+  if (maxTokens === undefined) {
+    return countCappedMessages;
+  }
+
+  if (maxTokens <= 0) {
+    return [];
+  }
+
+  const keptMessages: RecentMessageRow[] = [];
+  let usedTokens = 0;
+
+  for (let index = countCappedMessages.length - 1; index >= 0; index -= 1) {
+    const message = countCappedMessages[index];
+    if (message === undefined) {
+      continue;
+    }
+
+    const messageTokens = estimateTextTokens(message.content);
+
+    if (usedTokens + messageTokens <= maxTokens) {
+      keptMessages.push(message);
+      usedTokens += messageTokens;
+    }
+  }
+
+  return keptMessages.reverse();
 }
 
 export function toProviderChatMessages(

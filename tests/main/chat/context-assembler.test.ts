@@ -313,4 +313,38 @@ describe('assembleChatContextV0', () => {
       { role: 'user', content: 'Что сказано в файле?' },
     ]);
   });
+
+  it('respects the selected model context window and preserves pinned memory before relevant memory', () => {
+    const providerMessages = assembleChatContextV0({
+      project: project(),
+      session: session(),
+      selectedModelContextWindow: 320,
+      pinnedMemoryContextMessage: {
+        role: 'system',
+        content: `Закрепленная память Infinity Chat.\n${'p'.repeat(720)}`,
+      },
+      relevantMemoryContextMessage: {
+        role: 'system',
+        content: `Релевантная память Infinity Chat.\n${'r'.repeat(720)}`,
+      },
+      summaryContextMessage: {
+        role: 'system',
+        content: `Активное summary текущей сессии.\n${'s'.repeat(320)}`,
+      },
+      fileContextMessage: {
+        role: 'system',
+        content: `Контекст из индексированных файлов проекта.\n${'f'.repeat(720)}`,
+      },
+      recentMessages: [
+        message({ id: 'old', order_index: 1, role: 'user', content: 'old '.repeat(100) }),
+        message({ id: 'new', order_index: 2, role: 'user', content: 'new question' }),
+      ],
+    });
+    const joined = providerMessages.map((providerMessage) => providerMessage.content).join('\n');
+
+    expect(joined).toContain('Закрепленная память Infinity Chat.');
+    expect(joined).toContain('new question');
+    expect(joined.length).toBeLessThan(320 * 4);
+    expect(joined).not.toContain('old '.repeat(50));
+  });
 });

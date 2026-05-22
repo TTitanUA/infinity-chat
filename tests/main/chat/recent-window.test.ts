@@ -90,6 +90,18 @@ describe('buildRecentMessageWindow', () => {
       'next-order',
     ]);
   });
+
+  it('keeps the newest complete messages that fit the token budget', () => {
+    const messages = [
+      message({ id: 'old', order_index: 1, content: 'o'.repeat(80) }),
+      message({ id: 'middle', order_index: 2, content: 'm'.repeat(40) }),
+      message({ id: 'new', order_index: 3, content: 'n'.repeat(20) }),
+    ];
+
+    const window = buildRecentMessageWindow(messages, { maxMessages: 10, maxTokens: 20 });
+
+    expect(window.map((row) => row.id)).toEqual(['middle', 'new']);
+  });
 });
 
 describe('toProviderChatMessages', () => {
