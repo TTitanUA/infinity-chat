@@ -800,9 +800,24 @@ describe('SettingsSurface', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
     const modelInput = within(dialog).getByRole('combobox', { name: 'ID модели провайдера' });
+    expect(
+      within(dialog).getByText(/Начните вводить ID модели, чтобы увидеть подсказки/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Можно ввести любое название модели вручную/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('option', { name: /davidau\/tiefighter-holodeck/ }),
+    ).not.toBeInTheDocument();
+
     fireEvent.change(modelInput, { target: { value: 'holodeck' } });
 
-    expect(within(dialog).getByRole('option', { name: /davidau\/tiefighter-holodeck/ })).toBeInTheDocument();
+    const suggestedModel = within(dialog).getByRole('option', {
+      name: 'davidau/tiefighter-holodeck',
+    });
+    expect(suggestedModel).toBeInTheDocument();
+    expect(suggestedModel).toHaveAttribute('title', 'davidau/tiefighter-holodeck');
+    expect(within(dialog).queryByText('Holodeck Mythomax')).not.toBeInTheDocument();
 
     fireEvent.change(modelInput, { target: { value: 'custom/free-form-chat' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить' }));
@@ -872,6 +887,44 @@ describe('SettingsSurface', () => {
         tokenLimit: 8096,
       });
     });
+  });
+
+  it('limits add-model suggestions to six single-line provider keys', async () => {
+    vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce(
+      Array.from({ length: 8 }, (_, index) => ({
+        contextWindow: 4096,
+        createdAt: '2026-05-20T10:00:00.000Z',
+        displayName: `Gemma Friendly ${index}`,
+        id: `catalog-gemma-${index}`,
+        modelType: 'chat',
+        name: `Gemma Friendly ${index}`,
+        providerId: 'provider-1',
+        providerModelId: `google/gemma-long-model-key-${index}`,
+        supportsEmbeddings: false,
+        supportsStreaming: true,
+        supportsVision: false,
+        updatedAt: '2026-05-20T10:00:00.000Z',
+      })),
+    );
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить модель' }));
+    const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'ID модели провайдера' }), {
+      target: { value: 'gemma' },
+    });
+
+    const options = within(dialog).getAllByRole('option');
+    expect(options).toHaveLength(6);
+    expect(options[0]).toHaveTextContent('google/gemma-long-model-key-0');
+    expect(options[0]).toHaveAttribute('title', 'google/gemma-long-model-key-0');
+    expect(within(dialog).queryByText('Gemma Friendly 0')).not.toBeInTheDocument();
   });
 
   it('adds a reranker model with the reranker token help', async () => {
@@ -981,8 +1034,12 @@ describe('SettingsSurface', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Добавить модель' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
-    const listbox = within(dialog).getByRole('listbox');
+    expect(within(dialog).queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'ID модели провайдера' }), {
+      target: { value: 'catalog' },
+    });
 
+    const listbox = within(dialog).getByRole('listbox');
     expect(within(listbox).queryByRole('option', { name: /catalog-chat-only/ })).not.toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: /catalog-embedding/ })).toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: /catalog-dual-capability/ })).toBeInTheDocument();

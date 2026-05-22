@@ -327,6 +327,8 @@ export const resources = {
           modelEmptyReranker: 'Добавьте reranker-модель для пересортировки результатов поиска.',
           modelWizardStep: 'Шаг {{step}} из 2',
           modelWizardProviderModelId: 'ID модели провайдера',
+          modelWizardSearchDescription:
+            'Начните вводить ID модели, чтобы увидеть подсказки. Можно ввести любое название модели вручную, даже если его нет в синхронизированном списке провайдера.',
           modelWizardDisplayName: 'Отображаемое название',
           modelWizardDisplayNameHelp:
             'Понятное имя для списка моделей. ID провайдера не меняется.',

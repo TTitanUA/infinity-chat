@@ -82,6 +82,22 @@ describe('overlay CSS', () => {
     expect(settingsCss).toMatch(/\.panel\s*{[^}]*padding:\s*4px;/s);
   });
 
+  it('keeps the add-model wizard stable while suggestions scroll internally', () => {
+    expect(settingsCss).toMatch(
+      /\.modelWizardSurface\s*{[^}]*height:\s*min\(480px,\s*calc\(100vh - var\(--modal-top-offset\) - 24px\)\);/s,
+    );
+    expect(settingsCss).toMatch(/\.modelWizardSurface\s*{[^}]*overflow:\s*hidden;/s);
+    expect(settingsCss).toMatch(/\.modelWizardBody\s*{[^}]*align-content:\s*start;/s);
+    expect(settingsCss).toMatch(
+      /\.modelWizardForm\s*{[^}]*grid-template-rows:\s*auto auto minmax\(0,\s*1fr\);/s,
+    );
+    expect(settingsCss).toMatch(/\.modelWizardForm\s+\.modelWizardActions\s*{[^}]*align-self:\s*end;/s);
+    expect(settingsCss).toMatch(/\.modelWizardActions\s*{[^}]*align-items:\s*center;/s);
+    expect(settingsCss).toMatch(/\.modelSuggestionsPanel\s*{[^}]*overflow-y:\s*auto;/s);
+    expect(settingsCss).toMatch(/\.modelSuggestionKey\s*{[^}]*text-overflow:\s*ellipsis;/s);
+    expect(settingsCss).toMatch(/\.modelSuggestionKey\s*{[^}]*white-space:\s*nowrap;/s);
+  });
+
   it('bounds the absolute file upload overlay against its chat container', () => {
     expect(fileUploadCss).toMatch(/\.backdrop\s*{[^}]*position:\s*absolute;/s);
     expect(fileUploadCss).toMatch(

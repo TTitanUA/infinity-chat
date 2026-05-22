@@ -290,10 +290,11 @@
 
 .modelWizardSurface {
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 16px;
-  width: min(560px, 100%);
-  max-height: min(640px, calc(100vh - var(--modal-top-offset) - 24px));
-  overflow-y: auto;
+  width: min(720px, calc(100vw - 48px));
+  height: min(480px, calc(100vh - var(--modal-top-offset) - 24px));
+  overflow: hidden;
 }
 
 .modelWizardHeader {
@@ -319,14 +320,26 @@
 
 .modelWizardBody {
   display: grid;
+  align-content: start;
   gap: 12px;
+  min-height: 0;
+}
+
+.modelWizardForm {
+  grid-template-rows: auto auto minmax(0, 1fr);
+  align-content: stretch;
 }
 
 .modelWizardActions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.modelWizardForm .modelWizardActions {
+  align-self: end;
 }
 
 .modelSearchField {
@@ -336,22 +349,27 @@
   gap: 8px;
 }
 
-.modelSuggestions {
+.modelSuggestionsPanel {
   display: grid;
-  max-height: 240px;
+  height: 190px;
+  min-height: 0;
   overflow-y: auto;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+}
+
+.modelSuggestions {
+  display: grid;
+  gap: 2px;
   margin: 0;
   padding: 4px;
   list-style: none;
 }
 
 .modelSuggestions li {
-  display: grid;
-  gap: 3px;
+  min-width: 0;
   border-radius: var(--radius-sm);
-  padding: 8px;
+  padding: 9px 10px;
   cursor: pointer;
 }
 
@@ -360,13 +378,23 @@
   background: var(--color-surface-muted);
 }
 
-.modelSuggestions strong {
+.modelSuggestionKey {
+  display: block;
+  overflow: hidden;
   font-size: 13px;
+  font-weight: 620;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.modelSuggestions span {
+.modelSuggestionsEmpty {
+  align-self: center;
+  margin: 0;
+  padding: 18px;
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .checkboxLabel {

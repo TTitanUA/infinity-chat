@@ -52,9 +52,10 @@ export function ModelAddWizard({
     () => candidates.filter((candidate) => isModelCandidateVisibleForType(candidate, modelType)),
     [candidates, modelType],
   );
+  const hasCandidateQuery = candidateValue.trim().length > 0;
   const suggestions = useMemo(
-    () => filterModelCandidates(compatibleCandidates, candidateValue).slice(0, 8),
-    [compatibleCandidates, candidateValue],
+    () => (hasCandidateQuery ? filterModelCandidates(compatibleCandidates, candidateValue).slice(0, 6) : []),
+    [compatibleCandidates, candidateValue, hasCandidateQuery],
   );
   const activeSuggestion =
     activeSuggestionIndex >= 0 && activeSuggestionIndex < suggestions.length
@@ -172,7 +173,7 @@ export function ModelAddWizard({
                 aria-label={t('routes.settings.modelWizardProviderModelId')}
                 aria-activedescendant={activeSuggestion ? getSuggestionOptionId(activeSuggestion) : undefined}
                 aria-autocomplete="list"
-                aria-controls={suggestionsListboxId}
+                aria-controls={hasCandidateQuery ? suggestionsListboxId : undefined}
                 aria-expanded={suggestions.length > 0}
                 autoFocus
                 onChange={(event) => {
@@ -185,25 +186,38 @@ export function ModelAddWizard({
                 value={candidateValue}
               />
             </label>
-            <ul className={styles.modelSuggestions} id={suggestionsListboxId} role="listbox">
-              {suggestions.map((candidate) => (
-                <li
-                  aria-selected={activeSuggestion?.id === candidate.id}
-                  id={getSuggestionOptionId(candidate)}
-                  key={candidate.id}
-                  onClick={() => {
-                    selectSuggestion(candidate);
-                  }}
-                  role="option"
-                >
-                  <strong>{candidate.providerModelId}</strong>
-                  <span>{candidate.displayName}</span>
-                </li>
-              ))}
-            </ul>
+            <div className={styles.modelSuggestionsPanel}>
+              {hasCandidateQuery ? (
+                <ul className={styles.modelSuggestions} id={suggestionsListboxId} role="listbox">
+                  {suggestions.map((candidate) => (
+                    <li
+                      aria-selected={activeSuggestion?.id === candidate.id}
+                      id={getSuggestionOptionId(candidate)}
+                      key={candidate.id}
+                      onClick={() => {
+                        selectSuggestion(candidate);
+                      }}
+                      role="option"
+                      title={candidate.providerModelId}
+                    >
+                      <span className={styles.modelSuggestionKey}>
+                        {candidate.providerModelId}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className={styles.modelSuggestionsEmpty}>
+                  {t('routes.settings.modelWizardSearchDescription')}
+                </p>
+              )}
+            </div>
           </div>
         ) : (
-          <form className={styles.modelWizardBody} onSubmit={submitForm}>
+          <form
+            className={`${styles.modelWizardBody} ${styles.modelWizardForm}`}
+            onSubmit={submitForm}
+          >
             <label className={styles.field}>
               <span className={styles.fieldLabel}>{t('routes.settings.modelWizardDisplayName')}</span>
               <TextInput
