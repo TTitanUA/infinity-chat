@@ -55,6 +55,7 @@ import {
 import { ModelAddWizard } from './ModelAddWizard';
 import {
   getModelTypeDescription,
+  isModelCandidateVisibleForType,
   modelTypeFromSettingsTab,
   type ModelSettingsTab,
 } from './model-settings-model';
@@ -75,6 +76,32 @@ export const settingsTabs: readonly SettingsTabDefinition[] = [
   { icon: Brain, id: 'models', translationKey: 'routes.settings.tabs.models' },
   { icon: Database, id: 'memory', translationKey: 'routes.settings.tabs.memory' },
 ];
+
+type ProviderSelections = IpcResponse<'models:getProviderSelections'>;
+type ProviderSelectionModel = IpcResponse<'models:addProviderModel'>;
+
+function upsertProviderSelectionModel(
+  current: ProviderSelections | undefined,
+  model: ProviderSelectionModel,
+  modelType: ModelSettingsTab,
+  providerId: string,
+): ProviderSelections {
+  const base = current?.providerId === providerId ? current : undefined;
+  const selectedModels = base?.selectedModels ?? [];
+  const nextSelectedModels = selectedModels.some((selectedModel) => selectedModel.id === model.id)
+    ? selectedModels.map((selectedModel) => (selectedModel.id === model.id ? model : selectedModel))
+    : [...selectedModels, model];
+
+  return {
+    providerId,
+    selectedModels: nextSelectedModels,
+    defaultChatModelId: base?.defaultChatModelId ?? (modelType === 'chat' ? model.id : null),
+    defaultEmbeddingModelId:
+      base?.defaultEmbeddingModelId ?? (modelType === 'embedding' ? model.id : null),
+    defaultRerankerModelId:
+      base?.defaultRerankerModelId ?? (modelType === 'reranker' ? model.id : null),
+  };
+}
 
 export type SettingsPanelProps = {
   readonly activeTab: SettingsTabId;
@@ -720,13 +747,17 @@ function ModelsPanel(): JSX.Element {
   const addModelMutation = useMutation({
     mutationFn: (input: Parameters<typeof window.infinity.models.addProviderModel>[0]) =>
       window.infinity.models.addProviderModel(input),
-    onSuccess: async () => {
+    onSuccess: async (model, input) => {
       setMutationError(null);
       setWizardOpen(false);
+      queryClient.setQueryData<ProviderSelections>(
+        ['settings', 'models', 'provider-selections', input.providerId],
+        (current) => upsertProviderSelectionModel(current, model, input.modelType, input.providerId),
+      );
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['settings', 'models'] }),
-        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'provider-selections'] }),
-        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'catalog'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'default-selection'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'provider-selections', input.providerId] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'catalog', input.providerId] }),
       ]);
     },
     onError: (error) => {
@@ -764,11 +795,7 @@ function ModelsPanel(): JSX.Element {
   const activeModelType = modelTypeFromSettingsTab(activeModelTab);
   const selectedModels = providerSelectionsQuery.data?.selectedModels ?? [];
   const visibleModels = selectedModels.filter((model) =>
-    activeModelType === 'embedding'
-      ? model.modelType === 'embedding' || model.supportsEmbeddings === true
-      : activeModelType === 'reranker'
-        ? model.modelType === 'reranker'
-        : model.modelType === 'chat',
+    isModelCandidateVisibleForType(model, activeModelType),
   );
   const defaultModelId =
     activeModelType === 'chat'

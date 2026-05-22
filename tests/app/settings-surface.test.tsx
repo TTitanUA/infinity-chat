@@ -975,29 +975,40 @@ describe('SettingsSurface', () => {
   });
 
   it('adds a reranker model with the reranker token help', async () => {
-    vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([
-      {
-        contextWindow: 8192,
-        createdAt: '2026-05-20T10:00:00.000Z',
-        displayName: 'BGE Reranker v2 m3',
-        id: 'catalog-reranker',
-        modelType: 'embedding',
-        name: 'text-embedding-bge-reranker-v2-m3',
-        providerId: 'provider-1',
-        providerModelId: 'text-embedding-bge-reranker-v2-m3',
-        supportsEmbeddings: true,
-        supportsStreaming: false,
-        supportsVision: false,
-        updatedAt: '2026-05-20T10:00:00.000Z',
-      },
-    ]);
-    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
-      defaultChatModelId: null,
-      defaultEmbeddingModelId: null,
-      defaultRerankerModelId: null,
+    const embeddingTypedReranker = {
+      contextWindow: 8192,
+      createdAt: '2026-05-20T10:00:00.000Z',
+      displayName: 'BGE Reranker v2 m3',
+      id: 'catalog-reranker',
+      modelType: 'embedding',
+      name: 'text-embedding-bge-reranker-v2-m3',
       providerId: 'provider-1',
-      selectedModels: [],
-    });
+      providerModelId: 'text-embedding-bge-reranker-v2-m3',
+      supportsEmbeddings: true,
+      supportsStreaming: false,
+      supportsVision: false,
+      updatedAt: '2026-05-20T10:00:00.000Z',
+    } as const;
+
+    vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([
+      embeddingTypedReranker,
+    ]);
+    vi.mocked(window.infinity.models.getProviderSelections)
+      .mockResolvedValueOnce({
+        defaultChatModelId: null,
+        defaultEmbeddingModelId: null,
+        defaultRerankerModelId: null,
+        providerId: 'provider-1',
+        selectedModels: [],
+      })
+      .mockResolvedValueOnce({
+        defaultChatModelId: null,
+        defaultEmbeddingModelId: null,
+        defaultRerankerModelId: embeddingTypedReranker.id,
+        providerId: 'provider-1',
+        selectedModels: [embeddingTypedReranker],
+      });
+    vi.mocked(window.infinity.models.addProviderModel).mockResolvedValueOnce(embeddingTypedReranker);
 
     render(
       <QueryClientProvider client={createInfinityQueryClient()}>
@@ -1036,6 +1047,10 @@ describe('SettingsSurface', () => {
         tokenLimit: 8096,
       });
     });
+    expect(screen.queryByRole('dialog', { name: 'Добавить модель' })).not.toBeInTheDocument();
+    expect(await screen.findByText('BGE Reranker v2 m3')).toBeInTheDocument();
+    expect(screen.getByText('text-embedding-bge-reranker-v2-m3 · 8192 tokens')).toBeInTheDocument();
+    expect(screen.getByText('По умолчанию')).toBeInTheDocument();
   });
 
   it('shows only embedding-capable suggestions in the embedding add-model wizard', async () => {
