@@ -7,5 +7,7 @@ export const memoryQueryKeys = {
     ['memory', 'candidates', projectId, sessionId] as const,
   events: (projectId: string, sessionId: string | null) =>
     ['memory', 'events', projectId, sessionId] as const,
+  contextDebug: (projectId: string, sessionId: string | null) =>
+    ['memory', 'context-debug', projectId, sessionId] as const,
   activeJobs: () => ['jobs', 'active'] as const,
 };

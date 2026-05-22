@@ -30,8 +30,11 @@ import {
 } from '@shared/ui';
 import { memoryQueryKeys } from './memory-query-keys';
 import {
+  buildMemoryContextDebugState,
   buildMemorySourceLabel,
   describeCandidateStatus,
+  describeMemoryDebugFailureArea,
+  describeMemoryDebugRunStatus,
   describeMemoryCombination,
   describeMemoryEventType,
   describeMemoryScope,
@@ -42,6 +45,8 @@ import {
   formatConfidence,
   getMemoryTypesForScope,
   sortMemoryItemsForReview,
+  type MemoryContextDebugState,
+  type MemoryDebugMemoryRef,
 } from './memory-review-model';
 import styles from './MemoryReviewOverlay.module.css';
 
@@ -51,7 +56,7 @@ type MemoryEvent = IpcResponse<'memory:listEvents'>[number];
 type BackgroundJob = IpcResponse<'jobs:listActive'>[number];
 type MemoryScope = MemoryItem['scopeType'];
 type MemoryType = MemoryItem['type'];
-type ActiveTab = 'items' | 'candidates' | 'events';
+type ActiveTab = 'items' | 'candidates' | 'events' | 'context';
 type WritableMemoryScope = Extract<MemoryScope, 'project' | 'session' | 'user'>;
 type MemoryScopeFilter = MemoryScope | 'all';
 
@@ -148,6 +153,18 @@ export function MemoryReviewDrawer({
         ...(sessionId === null ? {} : { sessionId }),
       }),
   });
+  const contextDebugQuery = useQuery({
+    enabled: activeTab === 'context',
+    queryKey: memoryQueryKeys.contextDebug(projectId, sessionId),
+    queryFn: () =>
+      window.infinity.journal.list({
+        projectId,
+        ...(sessionId === null ? {} : { sessionId }),
+        areas: ['chat'],
+        limit: 30,
+      }),
+    refetchInterval: activeTab === 'context' ? 3000 : false,
+  });
   const activeJobsQuery = useQuery({
     queryKey: memoryQueryKeys.activeJobs(),
     queryFn: () => window.infinity.jobs.listActive(),
@@ -169,6 +186,14 @@ export function MemoryReviewDrawer({
   const candidates = useMemo(
     () => filterMemoryCandidatesForReview(candidatesQuery.data ?? [], debouncedCandidateQuery),
     [candidatesQuery.data, debouncedCandidateQuery],
+  );
+  const contextDebugState = useMemo(
+    () =>
+      buildMemoryContextDebugState({
+        entries: contextDebugQuery.data?.entries ?? [],
+        memoryItems: projectMemoryQuery.data ?? [],
+      }),
+    [contextDebugQuery.data?.entries, projectMemoryQuery.data],
   );
 
   const invalidateMemoryQueries = async (): Promise<void> => {
@@ -286,7 +311,11 @@ export function MemoryReviewDrawer({
 
   const isEditedMemoryActionPending =
     draft.editingMemoryId !== null && pendingMemoryActionIds.has(draft.editingMemoryId);
-  const hasLoadError = projectMemoryQuery.isError || candidatesQuery.isError || eventsQuery.isError;
+  const hasLoadError =
+    projectMemoryQuery.isError ||
+    candidatesQuery.isError ||
+    eventsQuery.isError ||
+    (activeTab === 'context' && contextDebugQuery.isError);
   const hasMutationError =
     createManualMutation.isError ||
     formUpdateMutation.isError ||
@@ -448,6 +477,7 @@ export function MemoryReviewDrawer({
             { id: 'items', label: t('memory.tabs.items') },
             { id: 'candidates', label: t('memory.tabs.candidates') },
             { id: 'events', label: t('memory.tabs.events') },
+            { id: 'context', label: t('memory.tabs.context') },
           ]}
         />
         <div className={styles.toolbarActions}>
@@ -521,6 +551,12 @@ export function MemoryReviewDrawer({
       ) : null}
       {activeTab === 'events' ? (
         <EventList events={eventsQuery.data ?? []} isLoading={eventsQuery.isLoading} />
+      ) : null}
+      {activeTab === 'context' ? (
+        <MemoryContextDebugPanel
+          isLoading={contextDebugQuery.isLoading}
+          state={contextDebugState}
+        />
       ) : null}
 
       {selectedMemory === null ? null : (
@@ -828,6 +864,138 @@ function EventList({
         ))}
       </ol>
     </div>
+  );
+}
+
+function MemoryContextDebugPanel({
+  isLoading,
+  state,
+}: {
+  readonly isLoading: boolean;
+  readonly state: MemoryContextDebugState;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const latest = state.latest;
+
+  if (isLoading) {
+    return (
+      <div className={styles.debugPanel}>
+        <p className={styles.quietState}>{t('memory.debug.loading')}</p>
+      </div>
+    );
+  }
+
+  if (latest === null) {
+    return (
+      <div className={styles.debugPanel}>
+        <div className={styles.emptyState}>
+          <Brain size={18} aria-hidden="true" />
+          <p>{t('memory.debug.empty')}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.debugPanel}>
+      <section className={styles.debugSection}>
+        <div className={styles.debugHeader}>
+          <h3>{t('memory.debug.lastRun')}</h3>
+          <span className={styles.debugCode}>{latest.runId}</span>
+        </div>
+        <div className={styles.debugMetric}>
+          <time dateTime={latest.createdAt}>{formatDateTime(latest.createdAt)}</time>
+          <span>{describeMemoryDebugRunStatus(latest.memoryEnabled)}</span>
+        </div>
+      </section>
+
+      <section className={styles.debugSection}>
+        <div className={styles.debugHeader}>
+          <h3>{t('memory.debug.summary')}</h3>
+          <span className={styles.debugCode}>
+            {latest.activeSummaryId ?? t('memory.debug.none')}
+          </span>
+        </div>
+        <div className={styles.debugMetric}>
+          <span>{t('memory.debug.files')}</span>
+          <span>
+            {latest.fileContextCount === null
+              ? t('memory.debug.unknown')
+              : t('memory.debug.fileChunks', { count: latest.fileContextCount })}
+          </span>
+        </div>
+      </section>
+
+      <MemoryDebugRefList items={latest.pinnedMemory} title={t('memory.debug.pinned')} />
+      <MemoryDebugRefList items={latest.relevantMemory} title={t('memory.debug.relevant')} />
+
+      <section className={styles.debugSection}>
+        <div className={styles.debugHeader}>
+          <h3>{t('memory.debug.failures')}</h3>
+        </div>
+        {latest.retrievalFailures.length === 0 ? (
+          <p className={styles.quietState}>{t('memory.debug.noFailures')}</p>
+        ) : (
+          <ol className={styles.debugList}>
+            {latest.retrievalFailures.map((failure, index) => (
+              <li className={styles.debugFailure} key={`${failure.area}-${index}`}>
+                <span>
+                  {describeMemoryDebugFailureArea(failure.area)}: {failure.message}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function MemoryDebugRefList({
+  items,
+  title,
+}: {
+  readonly items: readonly MemoryDebugMemoryRef[];
+  readonly title: string;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <section className={styles.debugSection}>
+      <div className={styles.debugHeader}>
+        <h3>{title}</h3>
+      </div>
+      {items.length === 0 ? (
+        <p className={styles.quietState}>{t('memory.debug.noItems')}</p>
+      ) : (
+        <ol className={styles.debugList}>
+          {items.map((item) => (
+            <li className={styles.debugMemoryRef} key={item.id}>
+              <span className={styles.debugCode}>{item.id}</span>
+              <p className={styles.debugPreview}>
+                {item.preview ?? t('memory.debug.previewUnavailable')}
+              </p>
+              <span className={styles.meta}>
+                {item.scopeType === null ? null : <span>{describeMemoryScope(item.scopeType)}</span>}
+                {item.type === null ? null : <span>{describeMemoryType(item.type)}</span>}
+                {item.sourceType === null ? null : (
+                  <span>{buildMemorySourceLabel({ sourceType: item.sourceType })}</span>
+                )}
+                {item.priority === null ? null : (
+                  <span>{t('memory.priority', { value: item.priority })}</span>
+                )}
+                {formatConfidence(item.confidence) === null ? null : (
+                  <span>
+                    {t('memory.confidence', { value: formatConfidence(item.confidence) })}
+                  </span>
+                )}
+              </span>
+              {item.pinned === true ? <Badge tone="info">{t('memory.pinned')}</Badge> : null}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 

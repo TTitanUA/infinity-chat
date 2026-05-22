@@ -141,6 +141,89 @@
   gap: 10px;
 }
 
+.debugPanel {
+  display: grid;
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+  gap: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  padding: 0 2px 0 0;
+}
+
+.debugSection {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  padding-top: 12px;
+}
+
+.debugSection:first-child {
+  border-top: 0;
+}
+
+.debugHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 10px;
+}
+
+.debugHeader h3 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 640;
+  letter-spacing: 0;
+}
+
+.debugCode {
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.debugMetric {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.debugList {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.debugMemoryRef,
+.debugFailure {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  background: var(--color-surface-muted);
+}
+
+.debugPreview {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .list {
   min-height: 0;
   overflow-y: auto;

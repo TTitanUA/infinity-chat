@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
@@ -14,6 +14,7 @@ type MemoryCandidate = IpcResponse<'memory:listCandidates'>[number];
 type MemoryEvent = IpcResponse<'memory:listEvents'>[number];
 type BackgroundJob = IpcResponse<'jobs:listActive'>[number];
 type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
+type JournalEntry = IpcResponse<'journal:list'>['entries'][number];
 
 const memoryReviewCss = readFileSync(
   resolve(process.cwd(), 'src/features/memory/MemoryReviewOverlay.module.css'),
@@ -110,6 +111,30 @@ function activeJob(overrides: Partial<BackgroundJob> = {}): BackgroundJob {
   };
 }
 
+function journalEntry(overrides: Partial<JournalEntry> = {}): JournalEntry {
+  return {
+    id: 'journal-1',
+    createdAt: '2026-05-20T08:00:00.000Z',
+    level: 'debug',
+    source: 'main',
+    area: 'chat',
+    event: 'chat.memory_context.retrieved',
+    message: 'Memory context retrieved.',
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    fileId: null,
+    jobId: null,
+    providerId: null,
+    runId: 'run-1',
+    correlationId: null,
+    durationMs: null,
+    details: {},
+    payload: null,
+    error: null,
+    ...overrides,
+  };
+}
+
 function projectConfiguration(overrides: Partial<ProjectConfiguration> = {}): ProjectConfiguration {
   return {
     chatModelId: 'chat-model-1',
@@ -134,12 +159,14 @@ function installInfinityMock({
   candidates = [candidate()],
   configuration = projectConfiguration(),
   events = [memoryEvent()],
+  journalEntries = [],
   jobs = [],
   memory = [memoryItem()],
 }: {
   readonly candidates?: readonly MemoryCandidate[];
   readonly configuration?: ProjectConfiguration;
   readonly events?: readonly MemoryEvent[];
+  readonly journalEntries?: readonly JournalEntry[];
   readonly jobs?: readonly BackgroundJob[];
   readonly memory?: readonly MemoryItem[];
 } = {}): void {
@@ -161,6 +188,10 @@ function installInfinityMock({
       },
       jobs: {
         listActive: vi.fn(async () => [...jobs]),
+      },
+      journal: {
+        list: vi.fn(async () => ({ entries: [...journalEntries], nextCursor: null })),
+        clear: vi.fn(async () => ({ deletedCount: 0 })),
       },
       projects: {
         getConfiguration: vi.fn(async () => configuration),
@@ -198,6 +229,7 @@ describe('MemoryReviewDrawer', () => {
     expect(screen.getByRole('tab', { name: 'Записи' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Кандидаты' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'События' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Контекст' })).toBeInTheDocument();
   });
 
   it('keeps tab content in a bounded scroll panel', () => {
@@ -296,6 +328,306 @@ describe('MemoryReviewDrawer', () => {
 
     expect(await screen.findByText('Запись создана')).toBeInTheDocument();
     expect(screen.queryByText('event-internal-id')).not.toBeInTheDocument();
+  });
+
+  it('loads the Context tab lazily from the journal and displays the latest run id', async () => {
+    installInfinityMock({
+      journalEntries: [
+        journalEntry({
+          createdAt: '2026-05-20T08:05:00.000Z',
+          runId: 'run-context-latest',
+          details: { enabled: true },
+          payload: { memoryContext: { pinned: [], relevant: [] } },
+        }),
+      ],
+    });
+    renderDrawer();
+
+    expect(await screen.findByRole('tab', { name: 'Контекст' })).toBeInTheDocument();
+    expect(window.infinity.journal.list).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Контекст' }));
+
+    await waitFor(() => {
+      expect(window.infinity.journal.list).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        areas: ['chat'],
+        limit: 30,
+      });
+    });
+    expect(await screen.findByText('run-context-latest')).toBeInTheDocument();
+  });
+
+  it('polls context debug data only while the Context tab is active', async () => {
+    vi.useFakeTimers();
+    installInfinityMock({
+      journalEntries: [
+        journalEntry({
+          runId: 'run-polled',
+          details: { enabled: true },
+          payload: { memoryContext: { pinned: [], relevant: [] } },
+        }),
+      ],
+    });
+
+    try {
+      const view = renderDrawer();
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Контекст' }));
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(window.infinity.journal.list).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+
+      expect(window.infinity.journal.list).toHaveBeenCalledTimes(2);
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Записи' }));
+      const callsBeforeInactiveTimer = vi.mocked(window.infinity.journal.list).mock.calls.length;
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+
+      expect(window.infinity.journal.list).toHaveBeenCalledTimes(callsBeforeInactiveTimer);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows context load errors only while the Context tab is active', async () => {
+    renderDrawer();
+    vi.mocked(window.infinity.journal.list).mockRejectedValue(new Error('context debug failed'));
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Контекст' }));
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('Не удалось загрузить память.')).toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Записи' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Не удалось загрузить память.')).not.toBeInTheDocument();
+    });
+  });
+
+  it('displays latest context memory refs, summary, file chunk count, and retrieval failures', async () => {
+    installInfinityMock({
+      memory: [
+        memoryItem({
+          id: 'memory-pinned',
+          content: 'Pinned preview from current memory.',
+          priority: 8,
+          type: 'rule',
+          pinned: true,
+          confidence: 0.91,
+          sourceType: 'manual',
+        }),
+        memoryItem({
+          id: 'memory-relevant',
+          content: 'Relevant preview from current memory.',
+          priority: 2,
+          scopeType: 'session',
+          type: 'session-state',
+          confidence: 0.62,
+          sourceType: 'summary',
+        }),
+      ],
+      journalEntries: [
+        journalEntry({
+          createdAt: '2026-05-20T08:10:00.000Z',
+          runId: 'run-debug-rich',
+          details: { enabled: true },
+          payload: {
+            memoryContext: {
+              pinned: [
+                {
+                  id: 'memory-pinned',
+                  scopeType: 'project',
+                  type: 'rule',
+                  sourceType: 'manual',
+                  pinned: true,
+                  priority: 8,
+                  confidence: 0.91,
+                },
+              ],
+              relevant: [
+                {
+                  id: 'memory-relevant',
+                  scopeType: 'session',
+                  type: 'session-state',
+                  sourceType: 'summary',
+                  pinned: false,
+                  priority: 2,
+                  confidence: 0.62,
+                },
+              ],
+              summary: { id: 'summary-active' },
+            },
+          },
+        }),
+        journalEntry({
+          id: 'files-debug-rich',
+          createdAt: '2026-05-20T08:11:00.000Z',
+          event: 'chat.file_context.retrieved',
+          runId: 'run-debug-rich',
+          details: { chunkCount: 4 },
+        }),
+        journalEntry({
+          id: 'failure-debug-rich',
+          createdAt: '2026-05-20T08:12:00.000Z',
+          event: 'chat.memory_context.failed',
+          level: 'error',
+          runId: 'run-debug-rich',
+          message: 'Safe memory retrieval failed.',
+          error: { message: 'Safe memory retrieval failed.' },
+        }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Контекст' }));
+
+    expect(await screen.findByText('run-debug-rich')).toBeInTheDocument();
+    expect(screen.getByText('Память включена')).toBeInTheDocument();
+    expect(screen.getByText('summary-active')).toBeInTheDocument();
+    expect(screen.getByText('4 фрагм.')).toBeInTheDocument();
+    expect(screen.getByText('memory-pinned')).toBeInTheDocument();
+    expect(screen.getByText('Pinned preview from current memory.')).toBeInTheDocument();
+    expect(screen.getByText('memory-relevant')).toBeInTheDocument();
+    expect(screen.getByText('Relevant preview from current memory.')).toBeInTheDocument();
+    expect(screen.getByText('Память: Safe memory retrieval failed.')).toBeInTheDocument();
+    expect(screen.getByText('Приоритет 8')).toBeInTheDocument();
+    expect(screen.getByText('Уверенность 91%')).toBeInTheDocument();
+  });
+
+  it('does not render raw context journal payload content or internal fields', async () => {
+    installInfinityMock({
+      memory: [memoryItem({ id: 'memory-safe', content: 'Current safe preview.' })],
+      journalEntries: [
+        journalEntry({
+          runId: 'run-safe',
+          details: {
+            enabled: true,
+            summaryId: 'summary-safe',
+            localPath: localPathSentinel,
+            storageKey: 'storage-secret',
+            hash: 'hash-secret',
+            apiKey: 'secret-key',
+          },
+          payload: {
+            memoryContext: {
+              pinned: [
+                {
+                  id: 'memory-safe',
+                  scopeType: 'project',
+                  type: 'fact',
+                  sourceType: 'manual',
+                  pinned: true,
+                  priority: 1,
+                  confidence: null,
+                  content: 'DISTINCTIVE_RAW_MEMORY_CONTENT',
+                  qdrantId: 'qdrant-secret',
+                },
+                {
+                  id: 'memory-missing',
+                  scopeType: 'project',
+                  type: 'note',
+                  sourceType: 'summary',
+                  pinned: false,
+                  priority: 0,
+                  confidence: null,
+                },
+              ],
+              relevant: [],
+              summary: {
+                id: 'summary-safe',
+                content: 'DISTINCTIVE_RAW_SUMMARY_CONTENT',
+              },
+            },
+            chunks: [
+              {
+                content: 'DISTINCTIVE_RAW_FILE_CHUNK_CONTENT',
+                localPath: localPathSentinel,
+                qdrantId: 'qdrant-secret',
+                storageKey: 'storage-secret',
+                hash: 'hash-secret',
+              },
+            ],
+          },
+        }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Контекст' }));
+
+    expect(await screen.findByText('run-safe')).toBeInTheDocument();
+    expect(screen.getByText('Current safe preview.')).toBeInTheDocument();
+    expect(screen.getByText('Текущий текст записи недоступен')).toBeInTheDocument();
+
+    const bodyText = document.body.textContent ?? '';
+    expect(bodyText).not.toContain('DISTINCTIVE_RAW_MEMORY_CONTENT');
+    expect(bodyText).not.toContain('DISTINCTIVE_RAW_SUMMARY_CONTENT');
+    expect(bodyText).not.toContain('DISTINCTIVE_RAW_FILE_CHUNK_CONTENT');
+    expect(bodyText).not.toContain(localPathSentinel);
+    expect(bodyText).not.toContain('qdrant-secret');
+    expect(bodyText).not.toContain('storage-secret');
+    expect(bodyText).not.toContain('hash-secret');
+    expect(bodyText).not.toContain('secret-key');
+  });
+
+  it('shows an empty context state when no allowed journal entries exist', async () => {
+    installInfinityMock({
+      journalEntries: [
+        journalEntry({
+          event: 'provider.chat.completed',
+          providerId: 'provider-1',
+          runId: 'provider-only-run-secret',
+          message: 'provider-only-secret',
+          details: { apiKey: 'secret-key' },
+          payload: { raw: 'provider-only-secret' },
+        }),
+      ],
+    });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Контекст' }));
+
+    expect(
+      await screen.findByText('Контекст последнего запроса пока не найден'),
+    ).toBeInTheDocument();
+    const bodyText = document.body.textContent ?? '';
+    expect(bodyText).not.toContain('provider-only-run-secret');
+    expect(bodyText).not.toContain('provider-only-secret');
+    expect(bodyText).not.toContain('secret-key');
+  });
+
+  it('keeps context debug UI bounded and wraps long debug values', () => {
+    const debugPanelRule =
+      memoryReviewCss.match(/\.debugPanel\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const debugListRule =
+      memoryReviewCss.match(/\.debugList\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const debugCodeRule =
+      memoryReviewCss.match(/\.debugCode\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const debugPreviewRule =
+      memoryReviewCss.match(/\.debugPreview\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(debugPanelRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
+    expect(debugPanelRule).toMatch(/(?:^|\n)\s*overflow-y:\s*auto;/);
+    expect(debugListRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
+    expect(debugCodeRule).toMatch(/(?:^|\n)\s*overflow-wrap:\s*anywhere;/);
+    expect(debugPreviewRule).toMatch(/(?:^|\n)\s*overflow-wrap:\s*anywhere;/);
   });
 
   it('filters records with debounced search, keeps pinned records first, and opens details', async () => {
