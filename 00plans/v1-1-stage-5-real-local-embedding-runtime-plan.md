@@ -807,3 +807,8 @@ git commit -m "feat: add local memory embedding runtime"
 - Task 5 typecheck: `npm run typecheck` passed.
 - Task 5 diff check: `git diff --check` passed.
 - Task 5 addresses the earlier aggregate reviewer wiring finding: the memory reindex runner is now exposed through backend services and started/stopped with the backend lifecycle.
+- Task 5 review red test: `npm test -- tests/main/services/backend-services.test.ts` failed after adding a real queued `memory.reindex` backend wiring test because the wired runner did not create the `memories` Qdrant collection before indexing (`expected qdrantCollectionNames.has('memories') to be true`, got `false`).
+- Task 5 review green test: `npm test -- tests/main/services/backend-services.test.ts` passed with 24 tests after moving semantic collection readiness into shared backend service wiring and awaiting it before `claimAndRunMemoryReindexJob()`. The first green attempt exposed a test fetch shim method-handling issue, which was fixed before the passing rerun.
+- Task 5 review focused worker/runner test: `npm test -- tests/main/memory/memory-reindex-worker.test.ts tests/main/memory/memory-reindex-runner.test.ts` passed with 8 tests.
+- Task 5 review typecheck: `npm run typecheck` passed.
+- Task 5 review diff check: `git diff --check` passed.

@@ -125,6 +125,20 @@ export function createBackendServices(
         });
   const qdrantClient =
     localServicesConfig === undefined ? undefined : createQdrantClient(localServicesConfig.qdrant);
+  let semanticCollectionsReady: Promise<void> | null = null;
+  const ensureSemanticCollections =
+    qdrantClient === undefined || embeddingRuntime === undefined
+      ? undefined
+      : () => {
+          semanticCollectionsReady ??= ensureInfinityCollections(qdrantClient, {
+            vectorSize: embeddingRuntime.dimensions,
+          }).catch((error) => {
+            semanticCollectionsReady = null;
+            throw error;
+          });
+
+          return semanticCollectionsReady;
+        };
   const semanticIndex =
     qdrantClient === undefined ? undefined : createQdrantSemanticIndex(qdrantClient);
   const fileContextRetriever =
@@ -144,16 +158,21 @@ export function createBackendServices(
           semanticIndex,
         });
   const memoryReindexRunner =
-    memorySemanticIndexer === undefined || embeddingRuntime === undefined
+    memorySemanticIndexer === undefined ||
+    embeddingRuntime === undefined ||
+    ensureSemanticCollections === undefined
       ? undefined
       : createMemoryReindexRunner({
-          claimAndRun: () =>
-            claimAndRunMemoryReindexJob({
+          claimAndRun: async () => {
+            await ensureSemanticCollections();
+
+            return claimAndRunMemoryReindexJob({
               repositories,
               jobQueue,
               memoryIndex: memorySemanticIndexer,
               embeddingRuntimeMetadata: embeddingRuntime.metadata,
-            }),
+            });
+          },
           onError: (error) => {
             void journal
               .record({
@@ -182,13 +201,11 @@ export function createBackendServices(
     fileVault === undefined ||
     embeddingRuntime === undefined ||
     semanticIndex === undefined ||
-    qdrantClient === undefined
+    qdrantClient === undefined ||
+    ensureSemanticCollections === undefined
       ? undefined
       : createFileIngestionRunner({
-          ensureCollections: () =>
-            ensureInfinityCollections(qdrantClient, {
-              vectorSize: embeddingRuntime.dimensions,
-            }),
+          ensureCollections: ensureSemanticCollections,
           claimAndRun: () =>
             claimAndRunFileIngestionJob({
               repositories,

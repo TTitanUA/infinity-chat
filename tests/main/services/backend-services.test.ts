@@ -13,10 +13,15 @@ function mockLocalServicesFetch(
   responses: {
     readonly qdrantStatus?: number;
     readonly fileVaultStatus?: number;
+    readonly qdrantApi?: boolean;
   } = {},
 ) {
-  globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+  const qdrantCollectionNames = new Set<string>();
+
+  globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const value = String(url);
+    const parsed = new URL(value);
+    const method = init?.method ?? (url instanceof Request ? url.method : 'GET');
 
     if (value === 'http://127.0.0.1:17002/healthz') {
       return new Response('healthz check passed', { status: responses.qdrantStatus ?? 200 });
@@ -26,8 +31,56 @@ function mockLocalServicesFetch(
       return Response.json({ ok: true }, { status: responses.fileVaultStatus ?? 200 });
     }
 
+    if (responses.qdrantApi === true && parsed.origin === 'http://127.0.0.1:17002') {
+      if (parsed.pathname === '/collections' && method === 'GET') {
+        return qdrantResponse({
+          collections: [...qdrantCollectionNames].map((name) => ({ name })),
+        });
+      }
+
+      const collectionMatch = /^\/collections\/([^/]+)$/u.exec(parsed.pathname);
+
+      if (collectionMatch !== null && method === 'PUT') {
+        qdrantCollectionNames.add(decodeURIComponent(collectionMatch[1] ?? ''));
+
+        return qdrantResponse(true);
+      }
+
+      const upsertMatch = /^\/collections\/([^/]+)\/points$/u.exec(parsed.pathname);
+
+      if (upsertMatch !== null && method === 'PUT') {
+        const collectionName = decodeURIComponent(upsertMatch[1] ?? '');
+
+        if (!qdrantCollectionNames.has(collectionName)) {
+          return qdrantResponse(
+            { error: `Collection ${collectionName} does not exist` },
+            { status: 404 },
+          );
+        }
+
+        return qdrantResponse({ operation_id: 1, status: 'completed' });
+      }
+    }
+
     return new Response('not found', { status: 404 });
   }) as typeof fetch;
+
+  return {
+    qdrantCollectionNames,
+  };
+}
+
+function qdrantResponse(result: unknown, init: { readonly status?: number } = {}) {
+  const status = init.status ?? 200;
+
+  return Response.json(
+    {
+      result,
+      status: status >= 200 && status < 300 ? 'ok' : 'error',
+      time: 0,
+    },
+    { status },
+  );
 }
 
 async function createBackendFixture() {
@@ -776,6 +829,64 @@ describe('backend services', () => {
     try {
       expect(fixture.backend.services.memoryReindexRunner).toBeDefined();
       expect(fixture.backend.services.memoryReindexRunner?.isRunning()).toBe(true);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('processes queued memory reindex jobs through the wired runner with runtime metadata', async () => {
+    const qdrant = mockLocalServicesFetch({ qdrantApi: true });
+    const fixture = await createBackendFixture();
+
+    try {
+      const runner = fixture.backend.services.memoryReindexRunner;
+
+      expect(runner).toBeDefined();
+      await runner?.stop();
+      const project = await fixture.backend.services.projects.create({
+        title: 'Memory Reindex Wiring Project',
+        type: 'chat',
+        tags: [],
+      });
+      await fixture.backend.repositories.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'fact',
+        content: 'Wired reindex runner should embed this active memory.',
+      });
+      const job = await fixture.backend.services.jobs.create({
+        type: 'memory.reindex',
+        scopeType: 'project',
+        projectId: project.id,
+        userStatus: 'Переиндексируем память',
+      });
+
+      await runner?.runOnce();
+
+      const storedJob = await fixture.backend.repositories.jobs.getJob(job.id);
+
+      expect(qdrant.qdrantCollectionNames.has('memories')).toBe(true);
+      expect(storedJob).toEqual(
+        expect.objectContaining({
+          id: job.id,
+          status: 'succeeded',
+          progress: 1,
+        }),
+      );
+      expect(storedJob?.result_json).toEqual(
+        expect.objectContaining({
+          jobId: job.id,
+          reindexedCount: 1,
+          runtime: {
+            name: 'local-hash-v1',
+            kind: 'hash-fallback',
+            model: 'local-hash',
+            version: '1',
+            dimensions: 64,
+            localOnly: true,
+          },
+        }),
+      );
     } finally {
       await fixture.cleanup();
     }
