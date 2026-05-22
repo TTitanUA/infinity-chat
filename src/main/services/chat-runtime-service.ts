@@ -11,6 +11,7 @@ import {
 } from '@main/projects/project-configuration';
 import type { RetrievedFileContext } from '@main/chat/file-context-retriever';
 import type { RetrievedMemoryContext } from '@main/chat/memory-context-retriever';
+import type { MemoryExtractionPolicy } from '@main/memory/memory-extraction-policy';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError, providerErrorToUserFacing } from '@main/providers/provider-errors';
 import type { ProviderChatMessage } from '@main/providers/types';
@@ -53,6 +54,7 @@ export type ChatRuntimeContextDependencies = {
       readonly filters?: ProjectMemoryFilters;
     }) => Promise<RetrievedMemoryContext>;
   };
+  readonly memoryExtractionPolicy?: MemoryExtractionPolicy;
 };
 
 export function createChatRuntimeService(
@@ -325,6 +327,15 @@ export function createChatRuntimeService(
           },
         });
 
+        void runMemoryExtractionPolicySafely(contextDependencies.memoryExtractionPolicy, journal, {
+          projectId: project.id,
+          sessionId: session.id,
+          runId,
+          userMessageId: userMessage.id,
+          assistantMessageId: assistantMessage.id,
+          memoryEnabled,
+        });
+
         return {
           runId,
           userMessage: mapMessage(userMessage),
@@ -394,6 +405,40 @@ export function createChatRuntimeService(
       }
     },
   };
+}
+
+async function runMemoryExtractionPolicySafely(
+  memoryExtractionPolicy: MemoryExtractionPolicy | undefined,
+  journal: Pick<JournalService, 'record'> | undefined,
+  input: Parameters<MemoryExtractionPolicy['afterAssistantCompletion']>[0],
+): Promise<void> {
+  if (memoryExtractionPolicy === undefined) {
+    return;
+  }
+
+  try {
+    await memoryExtractionPolicy.afterAssistantCompletion(input);
+  } catch (error) {
+    await recordJournalSafely(journal, {
+      level: 'warn',
+      source: 'job',
+      area: 'chat',
+      event: 'chat.memory_extraction_policy.failed',
+      message: 'Memory extraction policy failed after chat completion.',
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      details: {
+        projectId: input.projectId,
+        sessionId: input.sessionId,
+        runId: input.runId,
+        userMessageId: input.userMessageId,
+        assistantMessageId: input.assistantMessageId,
+        memoryEnabled: input.memoryEnabled,
+      },
+      error: errorToJournalError(error),
+    });
+  }
 }
 
 type RuntimeChatModelSelection = {
@@ -497,9 +542,7 @@ function redactMemoryContextMessages(
   );
 
   return messages.map((message) =>
-    memoryMessages.has(message)
-      ? { ...message, content: '[redacted:memory-context]' }
-      : message,
+    memoryMessages.has(message) ? { ...message, content: '[redacted:memory-context]' } : message,
   );
 }
 

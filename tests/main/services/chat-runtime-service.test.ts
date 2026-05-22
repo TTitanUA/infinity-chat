@@ -13,6 +13,17 @@ import { createPostgresTestDb } from '../db/postgres-test-db';
 
 const timestamp = '2026-05-20T10:00:00.000Z';
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+
+  return { promise, resolve, reject };
+}
+
 function memoryRow(overrides: Partial<MemoryItemRow> = {}): MemoryItemRow {
   return {
     id: crypto.randomUUID(),
@@ -351,8 +362,14 @@ describe('chat runtime service', () => {
         query: 'Какие файлы доступны?',
       });
       expect(capturedMessages[0]).toEqual([
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Infinity Chat'),
+        }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Память проекта'),
+        }),
         expect.objectContaining({
           role: 'system',
           content: expect.stringContaining('deep-research-briefs.md'),
@@ -513,13 +530,19 @@ describe('chat runtime service', () => {
         enabled: true,
       });
       expect(capturedMessages[0]).toEqual([
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Infinity Chat'),
+        }),
         {
           role: 'system',
           content:
             'Закрепленная память Infinity Chat.\nDISTINCTIVE_PINNED_MEMORY_SECRET пользователь любит краткость.',
         },
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Память проекта'),
+        }),
         {
           role: 'system',
           content:
@@ -812,8 +835,14 @@ describe('chat runtime service', () => {
 
       expect(result.assistantMessage.content).toBe('Ответ без памяти');
       expect(capturedMessages[0]).toEqual([
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Infinity Chat'),
+        }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Память проекта'),
+        }),
         { role: 'user', content: 'Привет' },
       ]);
       expect(journal.record).toHaveBeenCalledWith(
@@ -894,8 +923,14 @@ describe('chat runtime service', () => {
         enabled: false,
       });
       expect(capturedMessages[0]).toEqual([
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Infinity Chat'),
+        }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Память проекта'),
+        }),
         { role: 'user', content: 'Привет' },
       ]);
       expect(journal.record).toHaveBeenCalledWith(
@@ -1003,6 +1038,246 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('calls memory extraction policy after successful assistant completion', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Готово' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'skipped' as const,
+        reason: 'already-queued' as const,
+      })),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Запомни это',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledTimes(1);
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        runId: result.runId,
+        userMessageId: result.userMessage.id,
+        assistantMessageId: result.assistantMessage.id,
+        memoryEnabled: true,
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('records provider response before invoking memory extraction policy', async () => {
+    const fixture = await createBackendFixture();
+    const events: string[] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Готово' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async (entry: { readonly event: string }) => {
+        events.push(entry.event);
+        return null;
+      }),
+    };
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => {
+        events.push('memoryExtractionPolicy.afterAssistantCompletion');
+        return { status: 'skipped' as const, reason: 'already-queued' as const };
+      }),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { memoryExtractionPolicy },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Запомни это',
+        },
+        vi.fn(),
+      );
+
+      expect(events.indexOf('provider.chat.response')).toBeGreaterThan(-1);
+      expect(events.indexOf('memoryExtractionPolicy.afterAssistantCompletion')).toBeGreaterThan(
+        events.indexOf('provider.chat.response'),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('does not wait for slow memory extraction policy before resolving completed chat', async () => {
+    const fixture = await createBackendFixture();
+    const policyCompletion = deferred<{
+      readonly status: 'skipped';
+      readonly reason: 'already-queued';
+    }>();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Ответ готов' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(() => policyCompletion.promise),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { memoryExtractionPolicy },
+      );
+      const sendPromise = runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Запомни это',
+        },
+        vi.fn(),
+      );
+
+      await vi.waitFor(() => {
+        expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledTimes(1);
+      });
+
+      const raceResult = await Promise.race([
+        sendPromise.then((result) => ({ status: 'resolved' as const, result })),
+        new Promise<{ readonly status: 'pending' }>((resolve) => {
+          setTimeout(() => resolve({ status: 'pending' }), 25);
+        }),
+      ]);
+
+      expect(raceResult.status).toBe('resolved');
+      if (raceResult.status === 'resolved') {
+        expect(raceResult.result.assistantMessage).toMatchObject({
+          status: 'complete',
+          content: 'Ответ готов',
+        });
+      }
+
+      policyCompletion.resolve({ status: 'skipped', reason: 'already-queued' });
+      await policyCompletion.promise;
+    } finally {
+      policyCompletion.resolve({ status: 'skipped', reason: 'already-queued' });
+      await fixture.cleanup();
+    }
+  });
+
+  it('returns completed assistant message and journals warning when memory extraction policy fails', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Ответ сохранен' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fakeRegistry = {
+      get: () => fakeAdapter,
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => {
+        throw new Error('queue unavailable');
+      }),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { memoryExtractionPolicy },
+      );
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Запомни это',
+        },
+        vi.fn(),
+      );
+
+      expect(result.assistantMessage).toMatchObject({
+        status: 'complete',
+        content: 'Ответ сохранен',
+      });
+      await vi.waitFor(() => {
+        expect(journal.record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            level: 'warn',
+            source: 'job',
+            area: 'chat',
+            event: 'chat.memory_extraction_policy.failed',
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            runId: result.runId,
+            error: {
+              name: 'Error',
+              message: 'queue unavailable',
+            },
+          }),
+        );
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('continues chat and logs a warning when file context retrieval fails', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];
@@ -1047,8 +1322,14 @@ describe('chat runtime service', () => {
 
       expect(result.assistantMessage.content).toBe('Ответ без файлов');
       expect(capturedMessages[0]).toEqual([
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Infinity Chat') }),
-        expect.objectContaining({ role: 'system', content: expect.stringContaining('Память проекта') }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Infinity Chat'),
+        }),
+        expect.objectContaining({
+          role: 'system',
+          content: expect.stringContaining('Память проекта'),
+        }),
         { role: 'user', content: 'Привет' },
       ]);
       expect(journal.record).toHaveBeenCalledWith(
@@ -1144,11 +1425,22 @@ describe('chat runtime service', () => {
     const journal = {
       record: vi.fn(async () => null),
     };
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'skipped' as const,
+        reason: 'already-queued' as const,
+      })),
+    };
 
     try {
       const project = await createMockChatProject(fixture.backend);
       const emit = vi.fn();
-      const runtime = createChatRuntimeService(fixture.backend.repositories, fakeRegistry, journal);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        fakeRegistry,
+        journal,
+        { memoryExtractionPolicy },
+      );
 
       await expect(
         runtime.sendMessage(
@@ -1222,6 +1514,7 @@ describe('chat runtime service', () => {
           }),
         }),
       );
+      expect(memoryExtractionPolicy.afterAssistantCompletion).not.toHaveBeenCalled();
     } finally {
       await fixture.cleanup();
     }

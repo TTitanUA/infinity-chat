@@ -182,7 +182,9 @@ describe('backend services', () => {
           chatModelId: chatModel.id,
           embeddingModelId: chatModel.id,
         }),
-      ).rejects.toThrow(new RangeError('Выбранная embedding-модель недоступна для этого провайдера.'));
+      ).rejects.toThrow(
+        new RangeError('Выбранная embedding-модель недоступна для этого провайдера.'),
+      );
       await expect(fixture.backend.services.models.getDefaultSelection()).resolves.toEqual({
         providerId: null,
         chatModelId: null,
@@ -454,8 +456,12 @@ describe('backend services', () => {
         },
       });
 
-      const storedProject = await fixture.backend.repositories.projects.getProject(result.project.id);
-      expect(JSON.stringify(storedProject?.settings_json)).toContain('stage-5-create-project-wizard');
+      const storedProject = await fixture.backend.repositories.projects.getProject(
+        result.project.id,
+      );
+      expect(JSON.stringify(storedProject?.settings_json)).toContain(
+        'stage-5-create-project-wizard',
+      );
       expect(JSON.stringify(storedProject?.settings_json)).toContain('Отвечай кратко');
       expect(storedProject?.reranker_model_id).toBe(rerankerModel.id);
     } finally {
@@ -499,7 +505,9 @@ describe('backend services', () => {
             selectedMemoryIds: [],
           },
         }),
-      ).rejects.toThrow(new RangeError('Выбранная embedding-модель недоступна для этого провайдера.'));
+      ).rejects.toThrow(
+        new RangeError('Выбранная embedding-модель недоступна для этого провайдера.'),
+      );
     } finally {
       await fixture.cleanup();
     }
@@ -762,6 +770,64 @@ describe('backend services', () => {
     }
   });
 
+  it('wires chat completion to automatic memory extraction job queue', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      await fixture.backend.services.memoryExtractionRunner?.stop();
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Mock Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'mock-chat',
+        providerId: provider.id,
+        supportsStreaming: true,
+      });
+      const project = await fixture.backend.services.projects.createChat({
+        title: 'Automatic Memory Project',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        settings: {
+          memoryEnabled: true,
+          filesEnabled: true,
+        },
+      });
+
+      await fixture.backend.services.chatRuntime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Запомни: авто-extraction должна поставить job.',
+        },
+        vi.fn(),
+      );
+
+      await vi.waitFor(async () => {
+        const jobs = await fixture.backend.services.jobs.listActive();
+
+        expect(jobs).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: 'memory.extract',
+              status: 'queued',
+              projectId: project.project.id,
+              sessionId: project.defaultSession.id,
+              details: expect.objectContaining({
+                trigger: 'automatic',
+                source: 'chat-completion',
+                runId: expect.any(String),
+              }),
+            }),
+          ]),
+        );
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('constructs and stops background runners during dispose', async () => {
     const fixture = await createBackendFixture();
     const fileRunner = fixture.backend.services.fileIngestionRunner;
@@ -868,9 +934,7 @@ describe('backend services', () => {
       });
       expect(token).toBe(fixture.backend.localServicesConfig.fileVault.token);
       expect(JSON.stringify(snapshot.localServices)).not.toContain(token);
-      expect(probedUrls.filter((url) => url === 'http://127.0.0.1:17002/healthz')).toHaveLength(
-        1,
-      );
+      expect(probedUrls.filter((url) => url === 'http://127.0.0.1:17002/healthz')).toHaveLength(1);
       expect(probedUrls.filter((url) => url === 'http://127.0.0.1:17003/health')).toHaveLength(1);
     } finally {
       await fixture.cleanup();

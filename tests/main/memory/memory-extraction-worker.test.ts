@@ -7,6 +7,7 @@ import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
 import { createRepositories } from '@main/db/repositories';
 import { createPostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import { claimAndRunMemoryExtractionJob } from '@main/memory/memory-extraction-worker';
+import { localMockMemoryCandidateExtractor } from '@main/memory/memory-candidate-extractor';
 import type { BackgroundJobRow } from '@main/db/schema';
 import { createPostgresTestDb } from '../db/postgres-test-db';
 
@@ -188,6 +189,59 @@ describe('memory extraction worker', () => {
       expect(events.filter((event) => event.event_type === 'memory.candidate.created')).toHaveLength(
         1,
       );
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('accepts injected extractors for memory extraction jobs', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const project = await repositories.projects.createProject({
+        title: 'Injected Extractor Worker Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Injected Extractor Session',
+      });
+      await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'mock-memory[fact]: Stage 3 runs automatic extraction through jobs.',
+      });
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({
+          repositories,
+          jobQueue,
+          extractors: [localMockMemoryCandidateExtractor],
+        }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(candidates).toEqual([
+        expect.objectContaining({
+          status: 'pending',
+          type: 'fact',
+          content: 'Stage 3 runs automatic extraction through jobs.',
+          metadata_json: expect.objectContaining({ extractor: 'local-mock-v0' }),
+        }),
+      ]);
     } finally {
       await cleanup();
     }

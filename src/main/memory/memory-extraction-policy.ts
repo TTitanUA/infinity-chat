@@ -1,0 +1,203 @@
+import type { BackgroundJobRow } from '@main/db/schema';
+import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
+import type { JournalService, RecordJournalEntryInput } from '@main/observability/journal-service';
+
+export type MemoryExtractionPolicyResult =
+  | { readonly status: 'enqueued'; readonly jobId: string }
+  | { readonly status: 'skipped'; readonly reason: 'memory-disabled' | 'already-queued' };
+
+export type MemoryExtractionPolicyInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly userMessageId: string;
+  readonly assistantMessageId: string;
+  readonly memoryEnabled: boolean;
+};
+
+export type MemoryExtractionPolicy = {
+  readonly afterAssistantCompletion: (
+    input: MemoryExtractionPolicyInput,
+  ) => Promise<MemoryExtractionPolicyResult>;
+};
+
+export type MemoryExtractionPolicyDependencies = {
+  readonly jobQueue: Pick<PostgresJobQueue, 'enqueue' | 'listActive'>;
+  readonly journal?: Pick<JournalService, 'record'>;
+  readonly now?: () => Date;
+  readonly limit?: number;
+  readonly debounceMs?: number;
+};
+
+type MemoryExtractionPolicyEvaluation = {
+  readonly result: MemoryExtractionPolicyResult;
+  readonly knownJobId?: string;
+};
+
+const defaultLimit = 30;
+const defaultDebounceMs = 3000;
+const automaticMemoryExtractionPriority = -10;
+
+function getPolicyKey(input: MemoryExtractionPolicyInput): string {
+  return `${input.projectId}\u0000${input.sessionId}`;
+}
+
+function resolveLimit(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) {
+    return defaultLimit;
+  }
+
+  return Math.floor(value);
+}
+
+function resolveDebounceMs(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value) || value < 0) {
+    return defaultDebounceMs;
+  }
+
+  return Math.floor(value);
+}
+
+function isQueuedMatchingExtractionJob(
+  job: BackgroundJobRow,
+  input: MemoryExtractionPolicyInput,
+): boolean {
+  return (
+    job.status === 'queued' &&
+    job.type === 'memory.extract' &&
+    job.project_id === input.projectId &&
+    job.session_id === input.sessionId
+  );
+}
+
+async function recordPolicyDecision(
+  journal: Pick<JournalService, 'record'> | undefined,
+  input: MemoryExtractionPolicyInput,
+  result: MemoryExtractionPolicyResult,
+  existingJobId?: string,
+): Promise<void> {
+  if (journal === undefined) {
+    return;
+  }
+
+  const details = {
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+    runId: input.runId,
+    status: result.status,
+    ...(result.status === 'enqueued' ? { jobId: result.jobId } : { reason: result.reason }),
+    ...(existingJobId === undefined ? {} : { jobId: existingJobId }),
+  };
+  const journalInput: RecordJournalEntryInput = {
+    level: 'debug',
+    source: 'job',
+    area: 'memory',
+    event: 'memory.extraction_policy.evaluated',
+    message: 'Memory extraction policy evaluated.',
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+    runId: input.runId,
+    ...(result.status === 'enqueued' ? { jobId: result.jobId } : {}),
+    ...(result.status === 'skipped' && existingJobId !== undefined ? { jobId: existingJobId } : {}),
+    details,
+  };
+
+  try {
+    await journal.record(journalInput);
+  } catch (error) {
+    console.warn('Memory extraction policy journal record failed.', error);
+  }
+}
+
+export function createMemoryExtractionPolicy(
+  dependencies: MemoryExtractionPolicyDependencies,
+): MemoryExtractionPolicy {
+  const limit = resolveLimit(dependencies.limit);
+  const debounceMs = resolveDebounceMs(dependencies.debounceMs);
+  const now = dependencies.now ?? (() => new Date());
+  const inFlightEvaluations = new Map<string, Promise<MemoryExtractionPolicyEvaluation>>();
+
+  async function evaluateEnabledCompletion(
+    input: MemoryExtractionPolicyInput,
+  ): Promise<MemoryExtractionPolicyEvaluation> {
+    const activeJobs = await dependencies.jobQueue.listActive();
+    const queuedExtractionJob = activeJobs.find((job) => isQueuedMatchingExtractionJob(job, input));
+
+    if (queuedExtractionJob !== undefined) {
+      const result: MemoryExtractionPolicyResult = {
+        status: 'skipped',
+        reason: 'already-queued',
+      };
+      await recordPolicyDecision(dependencies.journal, input, result, queuedExtractionJob.id);
+
+      return { result, knownJobId: queuedExtractionJob.id };
+    }
+
+    const runAfter = new Date(now().getTime() + debounceMs);
+    const job = await dependencies.jobQueue.enqueue({
+      type: 'memory.extract',
+      scopeType: 'session',
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      userStatus: 'Ищем кандидаты памяти',
+      details: {
+        trigger: 'automatic',
+        source: 'chat-completion',
+        runId: input.runId,
+        userMessageId: input.userMessageId,
+        assistantMessageId: input.assistantMessageId,
+        limit,
+      },
+      priority: automaticMemoryExtractionPriority,
+      runAfter,
+    });
+    const result: MemoryExtractionPolicyResult = { status: 'enqueued', jobId: job.id };
+    await recordPolicyDecision(dependencies.journal, input, result);
+
+    return { result, knownJobId: job.id };
+  }
+
+  return {
+    async afterAssistantCompletion(input) {
+      if (!input.memoryEnabled) {
+        const result: MemoryExtractionPolicyResult = {
+          status: 'skipped',
+          reason: 'memory-disabled',
+        };
+        await recordPolicyDecision(dependencies.journal, input, result);
+
+        return result;
+      }
+
+      const key = getPolicyKey(input);
+      const inFlightEvaluation = inFlightEvaluations.get(key);
+
+      if (inFlightEvaluation !== undefined) {
+        const inFlightEvaluationResult = await inFlightEvaluation;
+        const result: MemoryExtractionPolicyResult = {
+          status: 'skipped',
+          reason: 'already-queued',
+        };
+        await recordPolicyDecision(
+          dependencies.journal,
+          input,
+          result,
+          inFlightEvaluationResult.knownJobId,
+        );
+
+        return result;
+      }
+
+      const evaluation = evaluateEnabledCompletion(input);
+      inFlightEvaluations.set(key, evaluation);
+
+      try {
+        return (await evaluation).result;
+      } finally {
+        if (inFlightEvaluations.get(key) === evaluation) {
+          inFlightEvaluations.delete(key);
+        }
+      }
+    },
+  };
+}

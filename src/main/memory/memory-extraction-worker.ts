@@ -1,11 +1,15 @@
 import type { Repositories } from '@main/db/repositories';
 import type { JsonValue } from '@main/db/schema';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
-import { extractMemoryCandidatesFromMessages } from './memory-candidate-extractor';
+import {
+  extractMemoryCandidatesFromMessages,
+  type MemoryCandidateExtractor,
+} from './memory-candidate-extractor';
 
 export type MemoryExtractionWorkerDependencies = {
   readonly repositories: Repositories;
   readonly jobQueue: PostgresJobQueue;
+  readonly extractors?: readonly MemoryCandidateExtractor[];
 };
 
 export type MemoryExtractionWorkerResult = {
@@ -60,10 +64,16 @@ export async function claimAndRunMemoryExtractionJob(
       job.session_id,
       getRecentMessageLimit(job.details_json),
     );
-    const candidates = extractMemoryCandidatesFromMessages(messages, {
+    const scope = {
       projectId: job.project_id,
       sessionId: job.session_id,
-    });
+    };
+    const candidates =
+      dependencies.extractors === undefined
+        ? extractMemoryCandidatesFromMessages(messages, scope)
+        : extractMemoryCandidatesFromMessages(messages, scope, {
+            extractors: dependencies.extractors,
+          });
 
     await dependencies.jobQueue.updateProgress(job.id, {
       progress: 0.65,

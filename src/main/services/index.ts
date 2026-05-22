@@ -25,6 +25,7 @@ import {
   type JournalRepository,
 } from '@main/observability/journal-service';
 import { createMemorySemanticIndexer } from '@main/memory/memory-semantic-indexer';
+import { createMemoryExtractionPolicy } from '@main/memory/memory-extraction-policy';
 import {
   createMemoryExtractionRunner,
   type MemoryExtractionRunner,
@@ -137,6 +138,7 @@ export function createBackendServices(
           embeddingRuntime,
           semanticIndex,
         });
+  const memoryExtractionPolicy = createMemoryExtractionPolicy({ jobQueue, journal });
   const fileIngestionRunner =
     fileVault === undefined ||
     embeddingRuntime === undefined ||
@@ -220,6 +222,7 @@ export function createBackendServices(
     chatRuntime: createChatRuntimeService(repositories, providerAdapters, journal, {
       ...(fileContextRetriever === undefined ? {} : { fileContextRetriever }),
       ...(memoryContextRetriever === undefined ? {} : { memoryContextRetriever }),
+      memoryExtractionPolicy,
     }),
     files: createFilesService(repositories, filesDependencies),
     health: createHealthService(
