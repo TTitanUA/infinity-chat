@@ -8,14 +8,18 @@ import styles from './ChatScreen.module.css';
 type ChatComposerProps = {
   readonly sessionId: string;
   readonly disabled: boolean;
+  readonly modelLabel: string;
   readonly onOpenFiles: () => void;
+  readonly onOpenModelSelector: () => void;
   readonly onSend: (content: string) => void;
 };
 
 export function ChatComposer({
   sessionId,
   disabled,
+  modelLabel,
   onOpenFiles,
+  onOpenModelSelector,
   onSend,
 }: ChatComposerProps): JSX.Element {
   const { t } = useTranslation();
@@ -90,9 +94,19 @@ export function ChatComposer({
           </>
         }
         trailingActions={
-          <IconButton disabled={!canSend} label={t('composer.send')} type="submit">
-            <Send size={17} aria-hidden="true" />
-          </IconButton>
+          <>
+            <button
+              aria-label={t('composer.currentModel', { model: modelLabel })}
+              className={styles.composerModelButton}
+              onClick={onOpenModelSelector}
+              type="button"
+            >
+              <span>{modelLabel}</span>
+            </button>
+            <IconButton disabled={!canSend} label={t('composer.send')} type="submit">
+              <Send size={17} aria-hidden="true" />
+            </IconButton>
+          </>
         }
       />
       {macrosOpen ? (

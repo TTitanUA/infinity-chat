@@ -269,4 +269,31 @@ describe('overlay CSS', () => {
     expect(chatScreenCss).toMatch(/\.searchResultsRegion\s*{[^}]*grid-row:\s*3;/s);
     expect(chatScreenCss).toMatch(/\.searchResultsRegion\s*{[^}]*min-height:\s*0;/s);
   });
+
+  it('keeps chat session control dimensions stable', () => {
+    expect(chatScreenCss).toMatch(/\.composerModelButton\s*{[^}]*max-width:\s*220px;/s);
+    expect(chatScreenCss).toMatch(/\.contextIndicatorButton\s*{[^}]*width:\s*36px;/s);
+    expect(chatScreenCss).toMatch(/\.contextIndicatorButton\s*{[^}]*height:\s*36px;/s);
+    expect(chatScreenCss).not.toMatch(/letter-spacing:\s*-/);
+  });
+
+  it('lets the composer model control shrink inside narrow action rows', () => {
+    const composerSurfaceRule =
+      chatScreenCss.match(/\.composerSurface\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const composerTrailingActionsRule =
+      chatScreenCss.match(/\.composerTrailingActions\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const composerModelButtonRule =
+      chatScreenCss.match(/\.composerModelButton\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const composerModelButtonTextRule =
+      chatScreenCss.match(/\.composerModelButton span\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+
+    expect(composerSurfaceRule).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*auto\);/);
+    expect(composerTrailingActionsRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
+    expect(composerTrailingActionsRule).toMatch(/(?:^|\n)\s*max-width:\s*100%;/);
+    expect(composerTrailingActionsRule).toMatch(/(?:^|\n)\s*flex-wrap:\s*wrap;/);
+    expect(composerModelButtonRule).toMatch(/(?:^|\n)\s*flex:\s*1 1 0;/);
+    expect(composerModelButtonRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
+    expect(composerModelButtonTextRule).toMatch(/(?:^|\n)\s*text-overflow:\s*ellipsis;/);
+    expect(composerModelButtonTextRule).toMatch(/(?:^|\n)\s*white-space:\s*nowrap;/);
+  });
 });

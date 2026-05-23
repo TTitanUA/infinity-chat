@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import type { CSSProperties, JSX } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Brain, FileText, Search, SlidersHorizontal } from 'lucide-react';
@@ -25,10 +25,13 @@ import {
   type MessagePagesData,
   upsertMessageIntoPages,
 } from './chat-message-pages';
+import { formatContextPercent } from './chat-context-state-model';
 import { chatQueryKeys } from './chat-query-keys';
 import { ChatComposer } from './ChatComposer';
 import { ChatMessageList } from './ChatMessageList';
 import { ChatSearchOverlay } from './ChatSearchOverlay';
+import { ContextUsageDialog } from './ContextUsageDialog';
+import { SessionModelDialog } from './SessionModelDialog';
 import type { ChatMessage } from './chat-message-model';
 import { mergeChatStreamEvent, mergeMessage } from './chat-message-model';
 import { useChatUiStore } from './state';
@@ -84,10 +87,20 @@ function ChatScreenBody({
   const clearMessageStreaming = useChatUiStore((state) => state.clearMessageStreaming);
   const markMessageStreaming = useChatUiStore((state) => state.markMessageStreaming);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
+  const [isSessionModelDialogOpen, setIsSessionModelDialogOpen] = useState(false);
   const [isSessionPromptEditorOpen, setIsSessionPromptEditorOpen] = useState(false);
   const [jumpToMessageId, setJumpToMessageId] = useState<string | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
   const queryKey = useMemo(() => chatQueryKeys.sessionMessagePages(sessionId), [sessionId]);
+  const contextQueryKey = useMemo(
+    () => ['chat-context-state', projectId, sessionId] as const,
+    [projectId, sessionId],
+  );
+  const projectConfigurationQueryKey = useMemo(
+    () => ['project-configuration', projectId] as const,
+    [projectId],
+  );
   const sessionQueryKey = useMemo(() => ['chat-session', sessionId] as const, [sessionId]);
 
   const messagesQuery = useInfiniteQuery<
@@ -129,7 +142,32 @@ function ChatScreenBody({
     queryKey: sessionQueryKey,
     queryFn: () => window.infinity.sessions.get({ id: sessionId }),
   });
+  const contextQuery = useQuery({
+    queryKey: contextQueryKey,
+    queryFn: () => window.infinity.chatRuntime.getContextState({ projectId, sessionId }),
+  });
+  const projectConfigurationQuery = useQuery({
+    queryKey: projectConfigurationQueryKey,
+    queryFn: () => window.infinity.projects.getConfiguration({ projectId }),
+  });
+  const providerSelectionsQuery = useQuery({
+    enabled: typeof projectConfigurationQuery.data?.providerId === 'string',
+    queryKey: ['provider-selections', projectConfigurationQuery.data?.providerId] as const,
+    queryFn: () =>
+      window.infinity.models.getProviderSelections({
+        providerId: projectConfigurationQuery.data?.providerId ?? '',
+      }),
+  });
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
+  const contextPercent = formatContextPercent(contextQuery.data);
+  const providerModels = providerSelectionsQuery.data?.selectedModels ?? [];
+  const currentModelId =
+    contextQuery.data?.model.id ?? projectConfigurationQuery.data?.chatModelId ?? null;
+  const modelLabel =
+    contextQuery.data?.model.displayName ??
+    providerModels.find((model) => model.id === projectConfigurationQuery.data?.chatModelId)
+      ?.displayName ??
+    t('composer.modelUnavailable');
 
   const sendMutation = useMutation({
     mutationFn: (content: string) =>
@@ -164,6 +202,22 @@ function ChatScreenBody({
     onSuccess: (session) => {
       queryClient.setQueryData(sessionQueryKey, session);
       setIsSessionPromptEditorOpen(false);
+    },
+  });
+  const updateSessionModelMutation = useMutation({
+    mutationFn: (chatModelId: string) =>
+      window.infinity.sessions.update({
+        id: sessionId,
+        settings: {
+          model: {
+            chatModelId,
+          },
+        },
+      }),
+    onSuccess: (session) => {
+      queryClient.setQueryData(sessionQueryKey, session);
+      void queryClient.invalidateQueries({ queryKey: contextQueryKey });
+      setIsSessionModelDialogOpen(false);
     },
   });
 
@@ -249,6 +303,11 @@ function ChatScreenBody({
   function handleOpenSessionPromptEditor(): void {
     updateSessionPromptMutation.reset();
     setIsSessionPromptEditorOpen(true);
+  }
+
+  function handleOpenSessionModelDialog(): void {
+    updateSessionModelMutation.reset();
+    setIsSessionModelDialogOpen(true);
   }
 
   function handleCloseSessionPromptEditor(): void {
@@ -339,6 +398,17 @@ function ChatScreenBody({
         >
           <FileText size={17} aria-hidden="true" />
         </IconButton>
+        <button
+          aria-label={t('chat.contextIndicatorLabel', { percent: contextPercent })}
+          className={styles.contextIndicatorButton}
+          onClick={() => setIsContextDialogOpen(true)}
+          type="button"
+        >
+          <span
+            className={styles.contextIndicatorFill}
+            style={{ '--context-fill': `${contextPercent}%` } as CSSProperties}
+          />
+        </button>
       </div>
       <div className={styles.topActions}>
         <IconButton
@@ -379,7 +449,9 @@ function ChatScreenBody({
       />
       <ChatComposer
         disabled={sendMutation.isPending}
+        modelLabel={modelLabel}
         onOpenFiles={() => openOverlay('files')}
+        onOpenModelSelector={handleOpenSessionModelDialog}
         onSend={handleSend}
         sessionId={sessionId}
       />
@@ -416,6 +488,21 @@ function ChatScreenBody({
           onClose={handleCloseSessionPromptEditor}
           onSave={(draft) => updateSessionPromptMutation.mutate(draft)}
           isSaving={updateSessionPromptMutation.isPending}
+        />
+      ) : null}
+      {isSessionModelDialogOpen ? (
+        <SessionModelDialog
+          currentModelId={currentModelId}
+          isSaving={updateSessionModelMutation.isPending}
+          models={providerModels}
+          onClose={() => setIsSessionModelDialogOpen(false)}
+          onSelect={(modelId) => updateSessionModelMutation.mutate(modelId)}
+        />
+      ) : null}
+      {isContextDialogOpen && contextQuery.data !== undefined ? (
+        <ContextUsageDialog
+          onClose={() => setIsContextDialogOpen(false)}
+          state={contextQuery.data}
         />
       ) : null}
     </section>

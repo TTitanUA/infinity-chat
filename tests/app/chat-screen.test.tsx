@@ -26,6 +26,7 @@ type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'providers:listModels'>[number];
 type Project = NonNullable<IpcResponse<'projects:get'>>;
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
+type ChatContextState = IpcResponse<'chatRuntime:getContextState'>;
 
 type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 
@@ -126,6 +127,38 @@ function projectConfiguration(overrides: Partial<ProjectConfiguration> = {}): Pr
     },
     providerId: 'provider-1',
     rerankerModelId: null,
+    ...overrides,
+  };
+}
+
+function chatContextState(overrides: Partial<ChatContextState> = {}): ChatContextState {
+  return {
+    model: {
+      id: 'chat-model-1',
+      displayName: 'Local Chat',
+      providerModelId: 'local-chat',
+      source: 'project',
+      contextWindow: 128000,
+    },
+    budget: {
+      contextWindow: 128000,
+      contextWindowSource: 'model',
+      inputBudget: 108800,
+      outputHeadroom: 19200,
+    },
+    usage: {
+      estimatedInputTokens: 2048,
+      ratio: 0.0188,
+    },
+    segments: [
+      {
+        id: 'recentMessages',
+        label: 'Сообщения',
+        tokenEstimate: 1200,
+        budget: 54400,
+        source: 'estimated',
+      },
+    ],
     ...overrides,
   };
 }
@@ -256,6 +289,7 @@ function renderChatWithSessionNavigation(
 function installInfinityMock(options: {
   readonly aroundMessages?: readonly ChatMessage[];
   readonly configuration?: ProjectConfiguration;
+  readonly contextState?: ChatContextState;
   readonly messages?: readonly ChatMessage[];
   readonly project?: Project;
   readonly projectMemory?: IpcResponse<'memory:listProjectMemory'>;
@@ -290,6 +324,7 @@ function installInfinityMock(options: {
         append: vi.fn(),
       },
       chatRuntime: {
+        getContextState: vi.fn(async () => options.contextState ?? chatContextState()),
         onStreamEvent: vi.fn((listener: (event: ChatStreamEvent) => void) => {
           listeners.add(listener);
 
@@ -349,7 +384,14 @@ function installInfinityMock(options: {
         update: vi.fn(async (input: IpcRequest<'sessions:update'>) => {
           currentSession = {
             ...currentSession,
-            ...(input.settings === undefined ? {} : { settings: input.settings }),
+            ...(input.settings === undefined
+              ? {}
+              : {
+                  settings: {
+                    ...(isJsonObject(currentSession.settings) ? currentSession.settings : {}),
+                    ...input.settings,
+                  },
+                }),
             ...(input.status === undefined ? {} : { status: input.status }),
             ...(input.title === undefined ? {} : { title: input.title }),
             updatedAt: '2026-05-18T08:00:00.000Z',
@@ -366,6 +408,10 @@ function installInfinityMock(options: {
       },
     } satisfies Partial<ElectronBridge>,
   });
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function defaultSendResult(): SendResult {
@@ -642,6 +688,53 @@ describe('ChatScreen', () => {
     expect(screen.getAllByText('Новый вопрос')).toHaveLength(1);
     expect(screen.getAllByText('Полный ответ')).toHaveLength(1);
     expect(screen.queryByText('Чужой ответ')).not.toBeInTheDocument();
+  });
+
+  it('shows the effective model near send and saves session model selection only to the session', async () => {
+    installInfinityMock({
+      providerModels: [
+        chatModel,
+        {
+          ...chatModel,
+          id: 'chat-model-2',
+          displayName: 'Second Chat',
+          providerModelId: 'second-chat',
+        },
+      ],
+    });
+
+    renderChat();
+
+    expect(
+      await screen.findByRole('button', { name: /Текущая модель: Local Chat/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Текущая модель: Local Chat/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'Модель сессии' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Second Chat' }));
+
+    await waitFor(() => {
+      expect(window.infinity.sessions.update).toHaveBeenCalledWith({
+        id: 'session-1',
+        settings: {
+          model: { chatModelId: 'chat-model-2' },
+        },
+      });
+    });
+    expect(window.infinity.projects.updateConfiguration).not.toHaveBeenCalled();
+  });
+
+  it('opens rough context usage from the top-left context indicator', async () => {
+    renderChat();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Контекст сессии:/i }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Контекст сессии' });
+
+    expect(within(dialog).getByText('Local Chat')).toBeInTheDocument();
+    expect(within(dialog).getByText('Сообщения')).toBeInTheDocument();
+    expect(within(dialog).getByText(/приблизительные/i)).toBeInTheDocument();
   });
 
   it('renders composer affordances and opens the files overlay', async () => {

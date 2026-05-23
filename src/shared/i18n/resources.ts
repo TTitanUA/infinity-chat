@@ -431,6 +431,8 @@ export const resources = {
         macros: 'Макросы',
         suggestions: 'Подсказки',
         send: 'Отправить',
+        currentModel: 'Текущая модель: {{model}}',
+        modelUnavailable: 'Модель не выбрана',
       },
       chat: {
         loadingHistory: 'Загружаем историю...',
@@ -448,6 +450,11 @@ export const resources = {
         assistantLabel: 'Infinity',
         systemLabel: 'System',
         toolLabel: 'Tool',
+        sessionModelTitle: 'Модель сессии',
+        contextTitle: 'Контекст сессии',
+        contextIndicatorLabel: 'Контекст сессии: {{percent}}%',
+        contextApproximateNote:
+          'Значения приблизительные: сейчас используется грубая оценка, точный токенайзер вынесен в отдельный этап.',
         searchOpen: 'Открыть поиск',
         searchClose: 'Закрыть поиск',
         searchTitle: 'Поиск по сообщениям',
