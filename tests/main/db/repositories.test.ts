@@ -1451,6 +1451,11 @@ describe('database repositories', () => {
         type: 'chat',
         tags: [],
       });
+      const otherProject = await repos.projects.createProject({
+        title: 'Other File Memory Project',
+        type: 'chat',
+        tags: [],
+      });
       const fileA = await repos.files.registerFile({
         projectId: project.id,
         originalName: 'file-a.txt',
@@ -1484,12 +1489,19 @@ describe('database repositories', () => {
 
       const activeMemory = await repos.memory.listActiveMemory({
         scopeType: 'file',
+        projectId: project.id,
+        sourceFileId: fileA.id,
+      });
+      const otherProjectMemory = await repos.memory.listActiveMemory({
+        scopeType: 'file',
+        projectId: otherProject.id,
         sourceFileId: fileA.id,
       });
 
       expect(activeMemory).toHaveLength(1);
       expect(activeMemory[0]?.id).toBe(fileMemory.id);
       expect(activeMemory[0]?.source_file_id).toBe(fileA.id);
+      expect(otherProjectMemory).toHaveLength(0);
     } finally {
       await cleanup();
     }

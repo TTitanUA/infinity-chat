@@ -210,6 +210,42 @@ function validateMemoryWriteScope(input: MemoryScopeInput): void {
   }
 }
 
+function validateActiveMemoryReadScope(input: MemoryScopeInput): void {
+  if (!input.scopeType) {
+    throw new Error('Memory scopeType is required.');
+  }
+
+  if (input.sourceFileId && input.scopeType !== 'file') {
+    throw new Error('sourceFileId can only be used with file memory scope.');
+  }
+
+  if ((input.scopeType === 'file' || input.sourceFileId) && !input.projectId) {
+    throw new Error('File memory scope requires projectId.');
+  }
+
+  if (input.scopeType === 'user') {
+    if (input.projectId || input.sessionId) {
+      throw new Error('User memory is global and cannot carry project or session refs.');
+    }
+
+    return;
+  }
+
+  if (input.scopeType === 'project' && !input.projectId) {
+    throw new Error('Project memory scope requires projectId.');
+  }
+
+  if (input.scopeType === 'session') {
+    if (!input.projectId) {
+      throw new Error('Session memory scope requires projectId.');
+    }
+
+    if (!input.sessionId) {
+      throw new Error('Session memory scope requires sessionId.');
+    }
+  }
+}
+
 function asJsonObject(value: unknown): Record<string, unknown> {
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     return { ...value };
@@ -459,7 +495,7 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         let reusedCount = 0;
 
         for (const input of inputs) {
-          validateMemoryScope(input);
+          validateMemoryWriteScope(input);
 
           const metadata = asJsonObject(input.metadata);
           const extractor =
@@ -511,7 +547,7 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
     },
 
     async listActiveMemory(input) {
-      validateMemoryScope(input);
+      validateActiveMemoryReadScope(input);
 
       let query = db
         .selectFrom('memory_items')
@@ -519,7 +555,14 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .where('status', '=', 'active')
         .where('scope_type', '=', input.scopeType);
 
-      if (input.projectId !== undefined) {
+      if (input.scopeType === 'file') {
+        query = query.where(sql<boolean>`EXISTS (
+          SELECT 1
+          FROM files
+          WHERE files.id = memory_items.source_file_id
+            AND files.project_id = ${input.projectId}
+        )`);
+      } else if (input.projectId !== undefined) {
         query = query.where('project_id', '=', input.projectId);
       }
 

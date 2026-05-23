@@ -398,6 +398,62 @@ describe('memory service lifecycle', () => {
     expect(JSON.stringify(result)).not.toContain('secret-tag');
   });
 
+  it('forwards file listActive ownership fields and redacts returned metadata', async () => {
+    const unsafeMetadata = {
+      extractor: 'file-ingestion-chunk-v0',
+      sourceRole: 'user',
+      provider: 'internal-provider',
+      apiKey: 'provider-secret',
+      localPath: 'C:\\Users\\xttit\\vault\\secret.txt',
+      normalizedContent: 'file memory',
+      qdrantPointId: 'point-1',
+      nested: { token: 'nested-secret' },
+    };
+    const { memory, service } = createService();
+    vi.mocked(memory.listActiveMemory).mockResolvedValue([
+      memoryItem({
+        id: 'file-memory',
+        scope_type: 'file',
+        project_id: 'project-1',
+        source_type: 'file',
+        source_file_id: 'file-1',
+        metadata_json: unsafeMetadata,
+      }),
+    ]);
+
+    const result = await service.listActive({
+      scopeType: 'file',
+      projectId: 'project-1',
+      sourceFileId: 'file-1',
+    });
+
+    expect(memory.listActiveMemory).toHaveBeenCalledWith({
+      scopeType: 'file',
+      projectId: 'project-1',
+      sourceFileId: 'file-1',
+    });
+    expect(result[0]?.metadata).toEqual({
+      extractor: 'file-ingestion-chunk-v0',
+      sourceRole: 'user',
+    });
+    expect(JSON.stringify(result)).not.toContain('internal-provider');
+    expect(JSON.stringify(result)).not.toContain('provider-secret');
+    expect(JSON.stringify(result)).not.toContain('localPath');
+    expect(JSON.stringify(result)).not.toContain('normalized');
+    expect(JSON.stringify(result)).not.toContain('point-1');
+    expect(JSON.stringify(result)).not.toContain('nested-secret');
+  });
+
+  it('rejects file listActive requests without project ownership before repository access', async () => {
+    const { memory, service } = createService();
+    vi.mocked(memory.listActiveMemory).mockResolvedValue([]);
+
+    await expect(
+      service.listActive({ scopeType: 'file', sourceFileId: 'file-1' }),
+    ).rejects.toThrow(/projectId/i);
+    expect(memory.listActiveMemory).not.toHaveBeenCalled();
+  });
+
   it('rejects a candidate and returns the rejected candidate DTO', async () => {
     const rejected = memoryCandidate({
       status: 'rejected',

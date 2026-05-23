@@ -8,7 +8,6 @@ import type { MemoryEmbeddingRuntime } from '@main/memory/memory-semantic-indexe
 import { estimateTextTokens, trimTextToTokenBudget } from './context-budget';
 
 const SEARCH_LIMIT = 32;
-const MAX_LEGACY_FILE_SOURCE_SEARCHES = 8;
 const MAX_PINNED_ITEMS = 12;
 const MAX_RELEVANT_ITEMS = 6;
 
@@ -122,6 +121,7 @@ export type RetrieveMemoryContextInput = {
   readonly enabled: boolean;
   readonly selectedModelContextWindow?: number | null;
   readonly filters?: ProjectMemoryFilters;
+  readonly referencedFileIds?: readonly string[];
   readonly budget?: MemoryRetrievalBudget;
   readonly reranker?: MemoryRerankerSelection;
 };
@@ -160,12 +160,16 @@ export function createMemoryContextRetriever(
         return emptyMemoryContext(createMemoryRetrievalDebug(budget, [], [], input.reranker));
       }
 
-      const visibleMemory = filterMemoryItemsForProjectSettings(
-        await dependencies.repositories.memory.listProjectMemory({
-          projectId: input.projectId,
-          sessionId: input.sessionId,
-        }),
-        input.filters,
+      const referencedFileIds = normalizeReferencedFileIds(input.referencedFileIds);
+      const visibleMemory = filterFileMemoryByReferencedFileIds(
+        filterMemoryItemsForProjectSettings(
+          await dependencies.repositories.memory.listProjectMemory({
+            projectId: input.projectId,
+            sessionId: input.sessionId,
+          }),
+          input.filters,
+        ),
+        referencedFileIds,
       );
       const selected: MemoryRetrievalDecision[] = [];
       const dropped: MemoryRetrievalDecision[] = [];
@@ -300,29 +304,9 @@ async function searchVisibleMemoryHits(
   vector: readonly number[],
 ): Promise<SemanticMemoryHit[]> {
   const hasGlobalUserMemory = visibleMemory.some((item) => item.scope_type === 'user');
-  const hasProjectLinkedMemory = visibleMemory.some(
-    (item) =>
-      item.scope_type === 'project' || item.scope_type === 'session' || item.project_id !== null,
-  );
-  const legacyFileSourceIds = new Set<string>();
-  let hasLegacyFileMemoryWithoutSourceFile = false;
-
-  for (const item of visibleMemory) {
-    if (item.scope_type !== 'file' || item.project_id !== null) {
-      continue;
-    }
-
-    if (item.source_file_id === null) {
-      hasLegacyFileMemoryWithoutSourceFile = true;
-    } else {
-      legacyFileSourceIds.add(item.source_file_id);
-    }
-  }
-  const targetedLegacyFileSourceIds = [...legacyFileSourceIds].slice(
-    0,
-    MAX_LEGACY_FILE_SOURCE_SEARCHES,
-  );
-  const hasLegacyFileSourceOverflow = legacyFileSourceIds.size > MAX_LEGACY_FILE_SOURCE_SEARCHES;
+  const hasProjectMemory = visibleMemory.some((item) => item.scope_type === 'project');
+  const hasSessionMemory = visibleMemory.some((item) => item.scope_type === 'session');
+  const referencedFileIds = normalizeReferencedFileIds(input.referencedFileIds);
   const searches: Promise<readonly SemanticMemoryHit[]>[] = [];
 
   if (hasGlobalUserMemory) {
@@ -335,32 +319,49 @@ async function searchVisibleMemoryHits(
     );
   }
 
-  if (hasProjectLinkedMemory) {
+  if (hasProjectMemory) {
     searches.push(
       dependencies.semanticIndex.search(qdrantCollections.memories, {
         vector,
         limit: SEARCH_LIMIT,
-        filter: { projectId: input.projectId, status: 'active' },
+        filter: { scopeType: 'project', projectId: input.projectId, status: 'active' },
       }),
     );
   }
 
-  for (const sourceFileId of targetedLegacyFileSourceIds) {
+  if (hasSessionMemory) {
     searches.push(
       dependencies.semanticIndex.search(qdrantCollections.memories, {
         vector,
         limit: SEARCH_LIMIT,
-        filter: { sourceFileId, status: 'active' },
+        filter: {
+          scopeType: 'session',
+          projectId: input.projectId,
+          sessionId: input.sessionId,
+          status: 'active',
+        },
       }),
     );
   }
 
-  if (hasLegacyFileMemoryWithoutSourceFile || hasLegacyFileSourceOverflow) {
+  for (const sourceFileId of referencedFileIds) {
     searches.push(
       dependencies.semanticIndex.search(qdrantCollections.memories, {
         vector,
         limit: SEARCH_LIMIT,
-        filter: { scopeType: 'file', status: 'active' },
+        filter: {
+          scopeType: 'file',
+          projectId: input.projectId,
+          sourceFileId,
+          status: 'active',
+        },
+      }),
+    );
+    searches.push(
+      dependencies.semanticIndex.search(qdrantCollections.memories, {
+        vector,
+        limit: SEARCH_LIMIT,
+        filter: { scopeType: 'file', sourceFileId, status: 'active' },
       }),
     );
   }
@@ -436,6 +437,37 @@ function filterMemoryItemsForProjectSettings(
 
     return !hasSelectedIds || selectedIds.has(item.id);
   });
+}
+
+function filterFileMemoryByReferencedFileIds(
+  items: readonly MemoryItemRow[],
+  referencedFileIds: readonly string[],
+): MemoryItemRow[] {
+  const referencedFileIdSet = new Set(referencedFileIds);
+
+  return items.filter((item) => {
+    if (item.scope_type !== 'file') {
+      return true;
+    }
+
+    return item.source_file_id !== null && referencedFileIdSet.has(item.source_file_id);
+  });
+}
+
+function normalizeReferencedFileIds(fileIds: readonly string[] | undefined): string[] {
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+
+  for (const fileId of fileIds ?? []) {
+    if (fileId.length === 0 || seen.has(fileId)) {
+      continue;
+    }
+
+    normalized.push(fileId);
+    seen.add(fileId);
+  }
+
+  return normalized;
 }
 
 function emptyMemoryContext(debug: MemoryRetrievalDebug): RetrievedMemoryContext {

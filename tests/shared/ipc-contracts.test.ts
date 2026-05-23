@@ -672,6 +672,28 @@ describe('shared IPC contracts', () => {
     const timestamp = '2026-05-18T10:00:00.000Z';
 
     expect(
+      ipcContracts['chatRuntime:sendMessage'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        content: 'Use this file',
+        referencedFileIds: ['file-1', 'file-1', 'file-2'],
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      content: 'Use this file',
+      referencedFileIds: ['file-1', 'file-1', 'file-2'],
+    });
+    expect(
+      ipcContracts['chatRuntime:sendMessage'].input.safeParse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        content: 'Too many files',
+        referencedFileIds: Array.from({ length: 21 }, (_, index) => `file-${index}`),
+      }).success,
+    ).toBe(false);
+
+    expect(
       chatStreamEventSchema.parse({
         type: 'delta',
         runId: 'run-1',
@@ -905,6 +927,33 @@ describe('shared IPC contracts', () => {
         }),
       ]);
     }
+  });
+
+  it('requires project ownership for file-scoped active memory reads', () => {
+    expect(
+      ipcContracts['memory:listActive'].input.safeParse({
+        scopeType: 'file',
+        sourceFileId: 'file-1',
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['memory:listActive'].input.safeParse({
+        scopeType: 'project',
+        projectId: 'project-1',
+        sourceFileId: 'file-1',
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['memory:listActive'].input.parse({
+        scopeType: 'file',
+        projectId: 'project-1',
+        sourceFileId: 'file-1',
+      }),
+    ).toEqual({
+      scopeType: 'file',
+      projectId: 'project-1',
+      sourceFileId: 'file-1',
+    });
   });
 
   it('defaults typed memory v1 input options', () => {

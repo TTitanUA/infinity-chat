@@ -24,6 +24,7 @@ export type RetrieveFileContextInput = {
   readonly projectId: string;
   readonly sessionId: string;
   readonly query: string;
+  readonly referencedFileIds?: readonly string[];
   readonly limit?: number;
 };
 
@@ -49,11 +50,7 @@ export function createFileContextRetriever(
         return { chunks: [], message: null };
       }
 
-      const hits = await dependencies.semanticIndex.search(dependencies.collectionName, {
-        vector,
-        limit: input.limit ?? DEFAULT_SEARCH_LIMIT,
-        filter: { projectId: input.projectId, sourceType: 'file' },
-      });
+      const hits = await searchFileContextHits(dependencies, input, vector);
 
       if (hits.length === 0) {
         return { chunks: [], message: null };
@@ -62,8 +59,14 @@ export function createFileContextRetriever(
       const rows = await dependencies.filesRepository.listChunksByVectorIds(
         hits.map((hit) => hit.id),
       );
+      const referencedFileIds = normalizeReferencedFileIds(input.referencedFileIds);
+      const referencedFileIdSet = new Set(referencedFileIds);
       const scoreByVectorId = new Map(hits.map((hit) => [hit.id, hit.score]));
       const chunks = rows
+        .filter((row) => row.project_id === input.projectId)
+        .filter(
+          (row) => referencedFileIdSet.size === 0 || referencedFileIdSet.has(row.file_id),
+        )
         .filter((row) => row.session_id === null || row.session_id === input.sessionId)
         .slice(0, MAX_CONTEXT_CHUNKS)
         .map((row) => ({
@@ -80,6 +83,67 @@ export function createFileContextRetriever(
       };
     },
   };
+}
+
+async function searchFileContextHits(
+  dependencies: FileContextRetrieverDependencies,
+  input: RetrieveFileContextInput,
+  vector: readonly number[],
+): Promise<readonly { readonly id: string; readonly score: number }[]> {
+  const limit = input.limit ?? DEFAULT_SEARCH_LIMIT;
+  const referencedFileIds = normalizeReferencedFileIds(input.referencedFileIds);
+
+  if (referencedFileIds.length === 0) {
+    return dependencies.semanticIndex.search(dependencies.collectionName, {
+      vector,
+      limit,
+      filter: { projectId: input.projectId, sourceType: 'file' },
+    });
+  }
+
+  return mergeFileContextHits(
+    await Promise.all(
+      referencedFileIds.map((fileId) =>
+        dependencies.semanticIndex.search(dependencies.collectionName, {
+          vector,
+          limit,
+          filter: { projectId: input.projectId, sourceType: 'file', fileId },
+        }),
+      ),
+    ),
+  ).slice(0, limit);
+}
+
+function mergeFileContextHits(
+  hitGroups: readonly (readonly { readonly id: string; readonly score: number }[])[],
+): { readonly id: string; readonly score: number }[] {
+  const byId = new Map<string, { readonly id: string; readonly score: number }>();
+
+  for (const hit of hitGroups.flat()) {
+    const existing = byId.get(hit.id);
+
+    if (existing === undefined || hit.score > existing.score) {
+      byId.set(hit.id, hit);
+    }
+  }
+
+  return [...byId.values()].sort((left, right) => right.score - left.score);
+}
+
+function normalizeReferencedFileIds(fileIds: readonly string[] | undefined): string[] {
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+
+  for (const fileId of fileIds ?? []) {
+    if (fileId.length === 0 || seen.has(fileId)) {
+      continue;
+    }
+
+    normalized.push(fileId);
+    seen.add(fileId);
+  }
+
+  return normalized;
 }
 
 function trimChunkContent(content: string): string {

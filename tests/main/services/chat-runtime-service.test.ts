@@ -467,6 +467,134 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('forwards validated referenced file ids into file and memory retrieval', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Файл выбран' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fileContextRetriever = {
+      retrieve: vi.fn(async () => ({ chunks: [], message: null })),
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async (input: { readonly budget: MemoryRetrievalBudget }) =>
+        emptyMemoryContext(input.budget),
+      ),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const file = await fixture.backend.repositories.files.registerFile({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        originalName: 'referenced.md',
+        mimeType: 'text/markdown',
+        filePath: 'vault-referenced',
+        storageKey: 'vault-referenced',
+        kind: 'rag-text',
+        sha256: 'referenced-file',
+        sizeBytes: 1,
+      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { fileContextRetriever, memoryContextRetriever },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Используй выбранный файл',
+          referencedFileIds: [file.id, file.id],
+        },
+        vi.fn(),
+      );
+
+      expect(fileContextRetriever.retrieve).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        query: 'Используй выбранный файл',
+        referencedFileIds: [file.id],
+      });
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          query: 'Используй выбранный файл',
+          referencedFileIds: [file.id],
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects referenced file ids that do not belong to the chat project', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      streamChat: vi.fn(async function* () {
+        yield { type: 'delta', delta: 'Не должно быть вызвано' };
+      }),
+    };
+    const fileContextRetriever = {
+      retrieve: vi.fn(async () => ({ chunks: [], message: null })),
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async () => emptyMemoryContext()),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const otherProject = await fixture.backend.services.projects.createChat({
+        title: 'Other Runtime Project',
+        providerId: project.project.providerId,
+        chatModelId: project.project.chatModelId,
+      });
+      const otherFile = await fixture.backend.repositories.files.registerFile({
+        projectId: otherProject.project.id,
+        originalName: 'other.md',
+        mimeType: 'text/markdown',
+        filePath: 'vault-other',
+        storageKey: 'vault-other',
+        kind: 'rag-text',
+        sha256: 'other-file',
+        sizeBytes: 1,
+      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { fileContextRetriever, memoryContextRetriever },
+      );
+
+      await expect(
+        runtime.sendMessage(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Используй чужой файл',
+            referencedFileIds: [otherFile.id],
+          },
+          vi.fn(),
+        ),
+      ).rejects.toThrow(new RangeError('Файл недоступен.'));
+
+      expect(fileContextRetriever.retrieve).not.toHaveBeenCalled();
+      expect(memoryContextRetriever.retrieve).not.toHaveBeenCalled();
+      expect(fakeAdapter.streamChat).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('passes selected model context window into memory retrieval and context assembly', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];

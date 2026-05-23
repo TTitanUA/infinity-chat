@@ -602,6 +602,7 @@ export const sendChatMessageInputSchema = z
     projectId: entityIdSchema,
     sessionId: entityIdSchema,
     content: nonEmptyTextSchema,
+    referencedFileIds: z.array(entityIdSchema).max(20).optional(),
   })
   .strict();
 
@@ -881,7 +882,24 @@ export const listActiveMemoryInputSchema = z
     sessionId: entityIdSchema.optional(),
     sourceFileId: entityIdSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.sourceFileId !== undefined && input.scopeType !== 'file') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'sourceFileId can only be used with file memory scope.',
+        path: ['sourceFileId'],
+      });
+    }
+
+    if ((input.scopeType === 'file' || input.sourceFileId !== undefined) && !input.projectId) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'File memory scope requires projectId.',
+        path: ['projectId'],
+      });
+    }
+  });
 
 export const createManualMemoryInputSchema = z
   .object({

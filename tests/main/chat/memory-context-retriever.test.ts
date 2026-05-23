@@ -168,7 +168,7 @@ describe('createMemoryContextRetriever', () => {
     expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
       vector: [0.3, 0.7],
       limit: expect.any(Number),
-      filter: { projectId: 'project-1', status: 'active' },
+      filter: { scopeType: 'project', projectId: 'project-1', status: 'active' },
     });
     expect(deps.repositories.memory.listMemoryItemsByIds).toHaveBeenCalledWith([relevant.id]);
     expect(deps.repositories.summaries.getActiveSessionSummary).toHaveBeenCalledWith('session-1');
@@ -217,7 +217,11 @@ describe('createMemoryContextRetriever', () => {
           return [userRelevant.id];
         }
 
-        if (filter?.projectId === 'project-1' && filter.status === 'active') {
+        if (
+          filter?.scopeType === 'project' &&
+          filter.projectId === 'project-1' &&
+          filter.status === 'active'
+        ) {
           return [projectRelevant.id];
         }
 
@@ -241,7 +245,7 @@ describe('createMemoryContextRetriever', () => {
     expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
       vector: [0.3, 0.7],
       limit: expect.any(Number),
-      filter: { projectId: 'project-1', status: 'active' },
+      filter: { scopeType: 'project', projectId: 'project-1', status: 'active' },
     });
     expect(context.relevantItems.map((item) => item.id)).toEqual([
       userRelevant.id,
@@ -270,7 +274,11 @@ describe('createMemoryContextRetriever', () => {
           return [userRelevant.id];
         }
 
-        if (filter?.projectId === 'project-1' && filter.status === 'active') {
+        if (
+          filter?.scopeType === 'project' &&
+          filter.projectId === 'project-1' &&
+          filter.status === 'active'
+        ) {
           return [projectRelevant.id];
         }
 
@@ -299,13 +307,82 @@ describe('createMemoryContextRetriever', () => {
     expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
       vector: [0.3, 0.7],
       limit: expect.any(Number),
-      filter: { projectId: 'project-1', status: 'active' },
+      filter: { scopeType: 'project', projectId: 'project-1', status: 'active' },
     });
     expect(context.relevantItems.map((item) => item.id)).toEqual([projectRelevant.id]);
   });
 
-  it('includes legacy file memory from semantic retrieval when Postgres marks it visible', async () => {
+  it('excludes file memory when no file ids are referenced, including pinned file memory', async () => {
+    const pinnedFile = memoryRow({
+      id: 'memory-pinned-file',
+      scope_type: 'file',
+      project_id: 'project-1',
+      session_id: null,
+      source_file_id: 'file-1',
+      pinned: true,
+      content: 'Закрепленная память из файла не должна попасть без ссылки.',
+    });
+    const fileRelevant = memoryRow({
+      id: 'memory-relevant-file',
+      scope_type: 'file',
+      project_id: 'project-1',
+      session_id: null,
+      source_file_id: 'file-2',
+      content: 'Семантическая память из файла не должна попасть без ссылки.',
+    });
+    const projectRelevant = memoryRow({
+      id: 'memory-project-relevant',
+      content: 'Проектная память остается доступной.',
+    });
+    const deps = createDependencies({
+      visibleMemory: [pinnedFile, fileRelevant, projectRelevant],
+      byIds: [fileRelevant, projectRelevant],
+      searchByFilter: ({ filter }) => {
+        if (
+          filter?.scopeType === 'project' &&
+          filter.projectId === 'project-1' &&
+          filter.status === 'active'
+        ) {
+          return [projectRelevant.id];
+        }
+
+        return [];
+      },
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что учитывать?',
+      enabled: true,
+    });
+
+    expect(context.pinnedItems).toEqual([]);
+    expect(context.relevantItems.map((item) => item.id)).toEqual([projectRelevant.id]);
+    expect(context.messages.map((message) => message.content).join('\n')).toContain(
+      projectRelevant.content,
+    );
+    expect(context.messages.map((message) => message.content).join('\n')).not.toContain(
+      pinnedFile.content,
+    );
+    expect(context.messages.map((message) => message.content).join('\n')).not.toContain(
+      fileRelevant.content,
+    );
+    expect(context.debug.dropped.map((entry) => entry.id)).not.toContain(fileRelevant.id);
+  });
+
+  it('includes file memory only when its source file id is explicitly referenced', async () => {
+    const projectFileRelevant = memoryRow({
+      id: 'memory-project-file',
+      scope_type: 'file',
+      project_id: 'project-1',
+      session_id: null,
+      source_file_id: 'file-1',
+      content: 'Память из файла проекта.',
+    });
     const legacyFileRelevant = memoryRow({
+      id: 'memory-legacy-file',
       scope_type: 'file',
       project_id: null,
       session_id: null,
@@ -313,10 +390,24 @@ describe('createMemoryContextRetriever', () => {
       content: 'Память из legacy file scope.',
     });
     const deps = createDependencies({
-      visibleMemory: [legacyFileRelevant],
-      byIds: [legacyFileRelevant],
+      visibleMemory: [projectFileRelevant, legacyFileRelevant],
+      byIds: [projectFileRelevant, legacyFileRelevant],
       searchByFilter: ({ filter }) => {
-        if (filter?.sourceFileId === 'file-1' && filter.status === 'active') {
+        if (
+          filter?.scopeType === 'file' &&
+          filter.projectId === 'project-1' &&
+          filter.sourceFileId === 'file-1' &&
+          filter.status === 'active'
+        ) {
+          return [projectFileRelevant.id];
+        }
+
+        if (
+          filter?.scopeType === 'file' &&
+          filter.projectId === undefined &&
+          filter.sourceFileId === 'file-1' &&
+          filter.status === 'active'
+        ) {
           return [legacyFileRelevant.id];
         }
 
@@ -330,18 +421,89 @@ describe('createMemoryContextRetriever', () => {
       sessionId: 'session-1',
       query: 'Что было в файле?',
       enabled: true,
+      referencedFileIds: ['file-1'],
     });
 
     expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
       vector: [0.3, 0.7],
       limit: expect.any(Number),
-      filter: { sourceFileId: 'file-1', status: 'active' },
+      filter: {
+        scopeType: 'file',
+        projectId: 'project-1',
+        sourceFileId: 'file-1',
+        status: 'active',
+      },
+    });
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { scopeType: 'file', sourceFileId: 'file-1', status: 'active' },
+    });
+    expect(deps.semanticIndex.search).not.toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { projectId: 'project-1', status: 'active' },
+    });
+    expect(context.relevantItems.map((item) => item.id)).toEqual([
+      projectFileRelevant.id,
+      legacyFileRelevant.id,
+    ]);
+  });
+
+  it('includes legacy file memory from semantic retrieval when its source file id is referenced', async () => {
+    const legacyFileRelevant = memoryRow({
+      scope_type: 'file',
+      project_id: null,
+      session_id: null,
+      source_file_id: 'file-1',
+      content: 'Память из legacy file scope.',
+    });
+    const deps = createDependencies({
+      visibleMemory: [legacyFileRelevant],
+      byIds: [legacyFileRelevant],
+      searchByFilter: ({ filter }) => {
+        if (
+          filter?.scopeType === 'file' &&
+          filter.projectId === undefined &&
+          filter.sourceFileId === 'file-1' &&
+          filter.status === 'active'
+        ) {
+          return [legacyFileRelevant.id];
+        }
+
+        return [];
+      },
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что было в файле?',
+      enabled: true,
+      referencedFileIds: ['file-1'],
+    });
+
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: {
+        scopeType: 'file',
+        projectId: 'project-1',
+        sourceFileId: 'file-1',
+        status: 'active',
+      },
+    });
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { scopeType: 'file', sourceFileId: 'file-1', status: 'active' },
     });
     expect(context.relevantItems.map((item) => item.id)).toEqual([legacyFileRelevant.id]);
     expect(context.relevantMessage?.content).toContain(legacyFileRelevant.content);
   });
 
-  it('finds visible legacy file memory by source file id when broad file results are unrelated', async () => {
+  it('finds visible legacy file memory by referenced source file id without broad file fallback', async () => {
     const legacyFileRelevant = memoryRow({
       scope_type: 'file',
       project_id: null,
@@ -362,7 +524,12 @@ describe('createMemoryContextRetriever', () => {
       visibleMemory: [legacyFileRelevant],
       byIds: [legacyFileRelevant, ...unrelatedFileRows],
       searchByFilter: ({ filter }) => {
-        if (filter?.sourceFileId === 'file-1' && filter.status === 'active') {
+        if (
+          filter?.scopeType === 'file' &&
+          filter.projectId === undefined &&
+          filter.sourceFileId === 'file-1' &&
+          filter.status === 'active'
+        ) {
           return [legacyFileRelevant.id];
         }
 
@@ -380,12 +547,23 @@ describe('createMemoryContextRetriever', () => {
       sessionId: 'session-1',
       query: 'Что было в файле?',
       enabled: true,
+      referencedFileIds: ['file-1'],
     });
 
     expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
       vector: [0.3, 0.7],
       limit: expect.any(Number),
-      filter: { sourceFileId: 'file-1', status: 'active' },
+      filter: {
+        scopeType: 'file',
+        projectId: 'project-1',
+        sourceFileId: 'file-1',
+        status: 'active',
+      },
+    });
+    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+      vector: [0.3, 0.7],
+      limit: expect.any(Number),
+      filter: { scopeType: 'file', sourceFileId: 'file-1', status: 'active' },
     });
     expect(deps.semanticIndex.search).not.toHaveBeenCalledWith(qdrantCollections.memories, {
       vector: [0.3, 0.7],
@@ -396,7 +574,7 @@ describe('createMemoryContextRetriever', () => {
     expect(context.relevantMessage?.content).toContain(legacyFileRelevant.content);
   });
 
-  it('caps legacy source file searches and adds broad file fallback when source count exceeds cap', async () => {
+  it('searches every referenced file id with project and legacy filters without broad fallback', async () => {
     const legacyFileRows = Array.from({ length: 10 }, (_, index) =>
       memoryRow({
         scope_type: 'file',
@@ -410,7 +588,11 @@ describe('createMemoryContextRetriever', () => {
       visibleMemory: legacyFileRows,
       byIds: legacyFileRows,
       searchByFilter: ({ filter }) => {
-        if (typeof filter?.sourceFileId === 'string' && filter.status === 'active') {
+        if (
+          filter?.scopeType === 'file' &&
+          typeof filter.sourceFileId === 'string' &&
+          filter.status === 'active'
+        ) {
           return legacyFileRows
             .filter((item) => item.source_file_id === filter.sourceFileId)
             .map((item) => item.id);
@@ -430,27 +612,97 @@ describe('createMemoryContextRetriever', () => {
       sessionId: 'session-1',
       query: 'Что было в файлах?',
       enabled: true,
+      referencedFileIds: legacyFileRows.flatMap((item) =>
+        item.source_file_id === null ? [] : [item.source_file_id],
+      ),
     });
 
     const searchFilters = deps.semanticIndex.search.mock.calls.map((call) => call[1].filter);
-    const sourceFileFilters = searchFilters.filter((filter) => filter?.sourceFileId !== undefined);
+    const sourceFileFilters = searchFilters.filter(
+      (filter) => filter?.scopeType === 'file' && filter.sourceFileId !== undefined,
+    );
 
-    expect(sourceFileFilters).toHaveLength(8);
-    expect(sourceFileFilters.map((filter) => filter?.sourceFileId)).toEqual([
-      'file-0',
-      'file-1',
-      'file-2',
-      'file-3',
-      'file-4',
-      'file-5',
-      'file-6',
-      'file-7',
-    ]);
-    expect(deps.semanticIndex.search).toHaveBeenCalledWith(qdrantCollections.memories, {
+    expect(sourceFileFilters).toHaveLength(20);
+    for (const row of legacyFileRows) {
+      expect(searchFilters).toContainEqual({
+        scopeType: 'file',
+        projectId: 'project-1',
+        sourceFileId: row.source_file_id,
+        status: 'active',
+      });
+      expect(searchFilters).toContainEqual({
+        scopeType: 'file',
+        sourceFileId: row.source_file_id,
+        status: 'active',
+      });
+    }
+    expect(deps.semanticIndex.search).not.toHaveBeenCalledWith(qdrantCollections.memories, {
       vector: [0.3, 0.7],
       limit: expect.any(Number),
       filter: { scopeType: 'file', status: 'active' },
     });
+  });
+
+  it('does not let referenced file ids bypass project memory selected id filters', async () => {
+    const referencedFile = memoryRow({
+      id: 'memory-referenced-file-not-selected',
+      scope_type: 'file',
+      project_id: 'project-1',
+      session_id: null,
+      source_file_id: 'file-1',
+      pinned: true,
+      content: 'Файл упомянут, но запись памяти не выбрана настройками проекта.',
+    });
+    const selectedProject = memoryRow({
+      id: 'memory-selected-project',
+      pinned: true,
+      content: 'Выбранная проектная память.',
+    });
+    const deps = createDependencies({
+      visibleMemory: [referencedFile, selectedProject],
+      byIds: [referencedFile, selectedProject],
+      searchByFilter: ({ filter }) => {
+        if (
+          filter?.scopeType === 'file' &&
+          filter.sourceFileId === 'file-1' &&
+          filter.status === 'active'
+        ) {
+          return [referencedFile.id];
+        }
+
+        if (
+          filter?.scopeType === 'project' &&
+          filter.projectId === 'project-1' &&
+          filter.status === 'active'
+        ) {
+          return [selectedProject.id];
+        }
+
+        return [];
+      },
+    });
+    const retriever = createMemoryContextRetriever(deps);
+
+    const context = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Какая память выбрана?',
+      enabled: true,
+      referencedFileIds: ['file-1'],
+      filters: {
+        scopes: ['file', 'project'],
+        types: ['fact'],
+        selectedMemoryIds: [selectedProject.id],
+      },
+    });
+
+    expect(context.pinnedItems.map((item) => item.id)).toEqual([selectedProject.id]);
+    expect(context.messages.map((message) => message.content).join('\n')).toContain(
+      selectedProject.content,
+    );
+    expect(context.messages.map((message) => message.content).join('\n')).not.toContain(
+      referencedFile.content,
+    );
   });
 
   it('uses selectedMemoryIds as a whitelist across user and project scopes', async () => {

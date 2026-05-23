@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { ReplaceFileChunkInput } from '@main/db/repositories';
+import type {
+  CreateMemoryCandidateInput,
+  CreateMemoryCandidatesFromExtractionResult,
+  ReplaceFileChunkInput,
+} from '@main/db/repositories';
 import type { FileChunkRow, FileRow } from '@main/db/schema';
 import type { FileVaultClient } from '@main/files/file-vault-client';
 import { parseTextContent, parseTextFile } from '@main/files/file-parser';
@@ -28,6 +32,11 @@ export type FileIngestionRepositories = {
       readonly chunks: readonly ReplaceFileChunkInput[];
     }) => Promise<readonly FileChunkRow[] | readonly ReplaceFileChunkInput[]>;
   };
+  readonly memory?: {
+    readonly createMemoryCandidatesFromExtraction: (
+      inputs: readonly CreateMemoryCandidateInput[],
+    ) => Promise<CreateMemoryCandidatesFromExtractionResult>;
+  };
 };
 
 export type RunFileIngestionPipelineInput = {
@@ -49,6 +58,9 @@ export type FileIngestionPipelineResult = {
   readonly fileId: string;
   readonly chunkCount: number;
   readonly vectorIds: readonly string[];
+  readonly memoryCandidateCount?: number;
+  readonly memoryCandidateCreatedCount?: number;
+  readonly memoryCandidateReusedCount?: number;
 };
 
 type FileContext = {
@@ -158,6 +170,29 @@ function createChunkRow(
       },
     },
   };
+}
+
+function createFileMemoryCandidates(
+  context: FileContext,
+  chunks: ReturnType<typeof chunkText>,
+): CreateMemoryCandidateInput[] {
+  return chunks.map((chunk) => ({
+    scopeType: 'file',
+    projectId: context.projectId,
+    sessionId: context.sessionId,
+    type: 'fact',
+    content: chunk.content,
+    confidence: 0.64,
+    sourceType: 'file',
+    sourceFileId: context.fileId,
+    metadata: {
+      extractor: 'file-ingestion-chunk-v0',
+      chunkIndex: chunk.chunkIndex,
+      charStart: chunk.charStart,
+      charEnd: chunk.charEnd,
+      tokenEstimate: chunk.tokenEstimate,
+    },
+  }));
 }
 
 async function updateJobProgress(
@@ -308,10 +343,27 @@ export async function runFileIngestionPipeline(
     });
     replacedPostgresChunks = true;
 
-    const result = {
+    const memoryCandidateResult =
+      input.repositories.memory === undefined
+        ? undefined
+        : await input.repositories.memory.createMemoryCandidatesFromExtraction(
+            createFileMemoryCandidates(
+              context,
+              chunkPlans.map((plan) => plan.chunk),
+            ),
+          );
+
+    const result: FileIngestionPipelineResult = {
       fileId: input.fileId,
       chunkCount: chunks.length,
       vectorIds,
+      ...(memoryCandidateResult === undefined
+        ? {}
+        : {
+            memoryCandidateCount: memoryCandidateResult.matchedCount,
+            memoryCandidateCreatedCount: memoryCandidateResult.createdCount,
+            memoryCandidateReusedCount: memoryCandidateResult.reusedCount,
+          }),
     };
 
     await input.repositories.files.updateFileStatus(input.fileId, 'indexed');

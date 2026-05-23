@@ -978,6 +978,106 @@ describe('memory repository lifecycle', () => {
     }
   });
 
+  it('lists active file memory through source-file project ownership', async () => {
+    const { cleanup, db, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Active File Memory Owner Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Active File Memory Owner Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const fileA = await repos.files.registerFile({
+        projectId: projectA.id,
+        originalName: 'active-file-a.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\active-file-a.md',
+        sha256: 'active-file-a-memory',
+        sizeBytes: 1,
+      });
+      const fileB = await repos.files.registerFile({
+        projectId: projectB.id,
+        originalName: 'active-file-b.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\active-file-b.md',
+        sha256: 'active-file-b-memory',
+        sizeBytes: 1,
+      });
+      const memoryA = await repos.memory.createMemoryItem({
+        scopeType: 'file',
+        projectId: projectA.id,
+        sourceFileId: fileA.id,
+        type: 'fact',
+        content: 'Project A active file memory.',
+      });
+      await repos.memory.createMemoryItem({
+        scopeType: 'file',
+        projectId: projectB.id,
+        sourceFileId: fileB.id,
+        type: 'fact',
+        content: 'Project B active file memory.',
+      });
+      const timestamp = '2099-05-20T12:00:00.000Z';
+      await db
+        .insertInto('memory_items')
+        .values({
+          id: 'legacy-active-file-memory-project-a',
+          scope_type: 'file',
+          project_id: null,
+          session_id: null,
+          type: 'fact',
+          status: 'active',
+          priority: 0,
+          content: 'Legacy Project A active file memory.',
+          source_type: 'manual',
+          source_message_id: null,
+          source_file_id: fileA.id,
+          pinned: false,
+          confidence: null,
+          metadata_json: {},
+          created_at: timestamp,
+          updated_at: timestamp,
+        })
+        .execute();
+
+      const projectAFileMemory = await repos.memory.listActiveMemory({
+        scopeType: 'file',
+        projectId: projectA.id,
+        sourceFileId: fileA.id,
+      });
+      const projectBFileMemory = await repos.memory.listActiveMemory({
+        scopeType: 'file',
+        projectId: projectB.id,
+        sourceFileId: fileA.id,
+      });
+
+      expect(projectAFileMemory.map((row) => row.id)).toEqual(
+        expect.arrayContaining([memoryA.id, 'legacy-active-file-memory-project-a']),
+      );
+      expect(projectAFileMemory.map((row) => row.content)).not.toContain(
+        'Project B active file memory.',
+      );
+      expect(projectBFileMemory).toHaveLength(0);
+      await expect(
+        repos.memory.listActiveMemory({ scopeType: 'file', sourceFileId: fileA.id }),
+      ).rejects.toThrow(/projectId/i);
+      await expect(
+        repos.memory.listActiveMemory({
+          scopeType: 'project',
+          projectId: projectA.id,
+          sourceFileId: fileA.id,
+        }),
+      ).rejects.toThrow(/file/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('lists candidates, rejects candidates with reason metadata, and prevents reapproval', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -1039,6 +1139,62 @@ describe('memory repository lifecycle', () => {
       await expect(
         repos.memory.rejectCandidate({ candidateId: rejectedSource.id }),
       ).rejects.toThrow(new RangeError('Кандидат памяти недоступен.'));
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects extracted file candidates without projectId before reusing existing rows', async () => {
+    const { cleanup, db, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Extraction File Scope Requires Project',
+        type: 'chat',
+        tags: [],
+      });
+      const file = await repos.files.registerFile({
+        projectId: project.id,
+        originalName: 'extraction-file-scope.md',
+        mimeType: 'text/markdown',
+        filePath: 'F:\\uploads\\extraction-file-scope.md',
+        sha256: 'extraction-file-scope',
+        sizeBytes: 1,
+      });
+      const timestamp = '2099-05-20T12:00:00.000Z';
+      await db
+        .insertInto('memory_candidates')
+        .values({
+          id: 'legacy-extracted-file-candidate-without-project',
+          scope_type: 'file',
+          project_id: null,
+          session_id: null,
+          type: 'fact',
+          content: 'File extraction duplicate.',
+          confidence: 0.64,
+          source_type: 'file',
+          source_message_id: null,
+          source_file_id: file.id,
+          status: 'pending',
+          metadata_json: { extractor: 'file-ingestion-chunk-v0' },
+          created_at: timestamp,
+          updated_at: timestamp,
+        })
+        .execute();
+
+      await expect(
+        repos.memory.createMemoryCandidatesFromExtraction([
+          {
+            scopeType: 'file',
+            sourceFileId: file.id,
+            sourceType: 'file',
+            type: 'fact',
+            content: ' file   extraction duplicate. ',
+            confidence: 0.64,
+            metadata: { extractor: 'file-ingestion-chunk-v0' },
+          },
+        ]),
+      ).rejects.toThrow(/projectId/i);
     } finally {
       await cleanup();
     }

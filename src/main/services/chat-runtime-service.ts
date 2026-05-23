@@ -54,6 +54,7 @@ export type ChatRuntimeContextDependencies = {
       readonly projectId: string;
       readonly sessionId: string;
       readonly query: string;
+      readonly referencedFileIds?: readonly string[];
     }) => Promise<RetrievedFileContext>;
   };
   readonly memoryContextRetriever?: {
@@ -66,6 +67,7 @@ export type ChatRuntimeContextDependencies = {
       readonly budget: MemoryRetrievalBudget;
       readonly reranker?: MemoryRerankerSelection;
       readonly filters?: ProjectMemoryFilters;
+      readonly referencedFileIds?: readonly string[];
     }) => Promise<RetrievedMemoryContext>;
   };
   readonly memoryExtractionPolicy?: MemoryExtractionPolicy;
@@ -86,6 +88,12 @@ export function createChatRuntimeService(
       if (!project || !session || session.project_id !== project.id) {
         throw new RangeError('Проект или сессия недоступны.');
       }
+
+      const referencedFileIds = await resolveReferencedFileIds(
+        repositories,
+        project.id,
+        parsed.referencedFileIds,
+      );
 
       const modelSelection = await resolveRuntimeChatModel(repositories, {
         chatModelId: project.chat_model_id,
@@ -153,6 +161,7 @@ export function createChatRuntimeService(
               projectId: project.id,
               sessionId: session.id,
               query: parsed.content,
+              ...optionalReferencedFileIds(referencedFileIds),
             });
             fileContextAttempted = true;
           } catch (error) {
@@ -181,6 +190,7 @@ export function createChatRuntimeService(
               budget: memoryRetrievalBudget,
               ...(rerankerSelection === undefined ? {} : { reranker: rerankerSelection }),
               ...(memoryFilters === null ? {} : { filters: memoryFilters }),
+              ...optionalReferencedFileIds(referencedFileIds),
             });
             await recordJournalSafely(journal, {
               level: 'debug',
@@ -469,6 +479,46 @@ function createRuntimeMemoryRetrievalBudget(contextBudget: ChatContextBudget): M
     maxPinnedItems: 12,
     maxRelevantItems: 6,
   };
+}
+
+async function resolveReferencedFileIds(
+  repositories: Repositories,
+  projectId: string,
+  fileIds: readonly string[] | undefined,
+): Promise<string[]> {
+  const referencedFileIds = normalizeReferencedFileIds(fileIds);
+
+  for (const fileId of referencedFileIds) {
+    const file = await repositories.files.getFile(fileId);
+
+    if (file === null || file.project_id !== projectId) {
+      throw new RangeError('Файл недоступен.');
+    }
+  }
+
+  return referencedFileIds;
+}
+
+function normalizeReferencedFileIds(fileIds: readonly string[] | undefined): string[] {
+  const referencedFileIds: string[] = [];
+  const seen = new Set<string>();
+
+  for (const fileId of fileIds ?? []) {
+    if (seen.has(fileId)) {
+      continue;
+    }
+
+    referencedFileIds.push(fileId);
+    seen.add(fileId);
+  }
+
+  return referencedFileIds;
+}
+
+function optionalReferencedFileIds(
+  referencedFileIds: readonly string[],
+): { readonly referencedFileIds?: readonly string[] } {
+  return referencedFileIds.length === 0 ? {} : { referencedFileIds };
 }
 
 function createEmptyRuntimeMemoryContext(budget: MemoryRetrievalBudget): RetrievedMemoryContext {

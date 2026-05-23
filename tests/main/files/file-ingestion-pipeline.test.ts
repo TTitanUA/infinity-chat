@@ -168,6 +168,77 @@ describe('file ingestion pipeline', () => {
     expect(fixture.upserts[0]?.points[0]?.payload).not.toHaveProperty('filePath');
   });
 
+  it('creates file-scoped memory candidates from parsed chunks without unsafe internals', async () => {
+    const fixture = createFixture();
+    const memory = {
+      createMemoryCandidatesFromExtraction: vi.fn(async (inputs: readonly unknown[]) => {
+        fixture.calls.push('memory-candidates');
+
+        return {
+          candidates: [],
+          matchedCount: inputs.length,
+          createdCount: inputs.length,
+          reusedCount: 0,
+        };
+      }),
+    };
+
+    await runFileIngestionPipeline({
+      fileId: 'fixture-file',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      originalName: 'notes.md',
+      text: '# Notes\n\nFile memory should become review candidates.',
+      embeddingRuntime: createHashEmbeddingRuntimeFixture(2, [0.1, 0.9]),
+      repositories: {
+        ...fixture.repositories,
+        memory,
+      },
+      semanticIndex: fixture.semanticIndex,
+      collectionName: 'knowledge_chunks',
+    });
+
+    expect(fixture.calls).toEqual([
+      'status:parsing',
+      'status:chunking',
+      'status:embedding',
+      'upsert-vectors',
+      'replace-chunks',
+      'memory-candidates',
+      'status:indexed',
+    ]);
+    expect(memory.createMemoryCandidatesFromExtraction).toHaveBeenCalledWith([
+      expect.objectContaining({
+        scopeType: 'file',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        type: 'fact',
+        content: '# Notes\n\nFile memory should become review candidates.',
+        confidence: 0.64,
+        sourceType: 'file',
+        sourceFileId: 'fixture-file',
+        metadata: {
+          extractor: 'file-ingestion-chunk-v0',
+          chunkIndex: 0,
+          charStart: 0,
+          charEnd: '# Notes\n\nFile memory should become review candidates.'.length,
+          tokenEstimate: expect.any(Number),
+        },
+      }),
+    ]);
+
+    const [candidateInputs] = memory.createMemoryCandidatesFromExtraction.mock.calls[0] ?? [];
+    const candidate = candidateInputs?.[0];
+
+    expect(JSON.stringify(candidate?.metadata)).not.toContain('vault-storage-key');
+    expect(JSON.stringify(candidate?.metadata)).not.toContain('vault-file-id');
+    expect(JSON.stringify(candidate?.metadata)).not.toContain('filePath');
+    expect(JSON.stringify(candidate?.metadata)).not.toContain('storageKey');
+    expect(JSON.stringify(candidate?.metadata)).not.toContain('sha256');
+    expect(JSON.stringify(candidate?.metadata)).not.toContain('vectorId');
+    expect(JSON.stringify(candidate?.metadata)).not.toContain('qdrant');
+  });
+
   it('reads bytes from file-vault when text is not provided', async () => {
     const fixture = createFixture();
     const fileVault = {

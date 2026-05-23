@@ -128,6 +128,162 @@ describe('file context retriever', () => {
     expect(result.message?.content).not.toContain('Чужая сессия');
   });
 
+  it('preserves broad project file search when referenced file ids are empty', async () => {
+    const embeddingRuntime = createEmbeddingRuntime();
+    const semanticIndex = createSemanticIndex([{ id: 'vector-1', score: 0.91 }]);
+    const filesRepository = {
+      listChunksByVectorIds: vi.fn(async () => [createChunk({ vector_id: 'vector-1' })]),
+    };
+    const retriever = createFileContextRetriever({
+      collectionName: 'knowledge_chunks',
+      embeddingRuntime,
+      filesRepository,
+      semanticIndex,
+    });
+
+    await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Какие файлы релевантны?',
+      referencedFileIds: [],
+    });
+
+    expect(semanticIndex.search).toHaveBeenCalledWith('knowledge_chunks', {
+      vector: [0.25, 0.75],
+      limit: 8,
+      filter: { projectId: 'project-1', sourceType: 'file' },
+    });
+  });
+
+  it('searches referenced files individually, merges duplicate vectors by best score, then loads limited chunks', async () => {
+    const embeddingRuntime = createEmbeddingRuntime();
+    const semanticIndex: SemanticIndex = {
+      upsert: vi.fn(),
+      deleteByIds: vi.fn(),
+      search: vi.fn(
+        async (_collection, input: Parameters<SemanticIndex['search']>[1]) => {
+          if (input.filter?.fileId === 'file-1') {
+            return [
+              { id: 'vector-shared', score: 0.6 },
+              { id: 'vector-file-1', score: 0.4 },
+            ];
+          }
+
+          if (input.filter?.fileId === 'file-2') {
+            return [
+              { id: 'vector-file-2', score: 0.95 },
+              { id: 'vector-shared', score: 0.8 },
+            ];
+          }
+
+          return [];
+        },
+      ),
+    };
+    const filesRepository = {
+      listChunksByVectorIds: vi.fn(async (vectorIds: readonly string[]) =>
+        vectorIds.map((vectorId, index) =>
+          createChunk({
+            id: `chunk-${vectorId}`,
+            file_id: vectorId === 'vector-file-2' ? 'file-2' : 'file-1',
+            vector_id: vectorId,
+            chunk_index: index,
+            content: `Контекст ${vectorId}.`,
+            session_id: vectorId === 'vector-file-1' ? 'session-2' : 'session-1',
+          }),
+        ),
+      ),
+    };
+    const retriever = createFileContextRetriever({
+      collectionName: 'knowledge_chunks',
+      embeddingRuntime,
+      filesRepository,
+      semanticIndex,
+    });
+
+    const result = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что сказано в выбранных файлах?',
+      limit: 2,
+      referencedFileIds: ['file-1', 'file-2'],
+    });
+
+    expect(semanticIndex.search).toHaveBeenCalledWith('knowledge_chunks', {
+      vector: [0.25, 0.75],
+      limit: 2,
+      filter: { projectId: 'project-1', sourceType: 'file', fileId: 'file-1' },
+    });
+    expect(semanticIndex.search).toHaveBeenCalledWith('knowledge_chunks', {
+      vector: [0.25, 0.75],
+      limit: 2,
+      filter: { projectId: 'project-1', sourceType: 'file', fileId: 'file-2' },
+    });
+    expect(filesRepository.listChunksByVectorIds).toHaveBeenCalledWith([
+      'vector-file-2',
+      'vector-shared',
+    ]);
+    expect(result.chunks.map((chunk) => ({ fileId: chunk.fileId, score: chunk.score }))).toEqual([
+      { fileId: 'file-2', score: 0.95 },
+      { fileId: 'file-1', score: 0.8 },
+    ]);
+    expect(result.message?.content).toContain('Контекст vector-file-2.');
+    expect(result.message?.content).toContain('Контекст vector-shared.');
+    expect(result.message?.content).not.toContain('vector-file-1');
+  });
+
+  it('filters hydrated chunks by project and referenced file ids after semantic search', async () => {
+    const embeddingRuntime = createEmbeddingRuntime();
+    const semanticIndex = createSemanticIndex([
+      { id: 'vector-allowed', score: 0.91 },
+      { id: 'vector-unreferenced', score: 0.87 },
+      { id: 'vector-other-project', score: 0.82 },
+    ]);
+    const filesRepository = {
+      listChunksByVectorIds: vi.fn(async () => [
+        createChunk({
+          id: 'chunk-allowed',
+          file_id: 'file-1',
+          project_id: 'project-1',
+          vector_id: 'vector-allowed',
+          content: 'Разрешенный файл проекта.',
+        }),
+        createChunk({
+          id: 'chunk-unreferenced',
+          file_id: 'file-2',
+          project_id: 'project-1',
+          vector_id: 'vector-unreferenced',
+          content: 'Невыбранный файл проекта.',
+        }),
+        createChunk({
+          id: 'chunk-other-project',
+          file_id: 'file-1',
+          project_id: 'project-2',
+          vector_id: 'vector-other-project',
+          content: 'Файл другого проекта.',
+        }),
+      ]),
+    };
+    const retriever = createFileContextRetriever({
+      collectionName: 'knowledge_chunks',
+      embeddingRuntime,
+      filesRepository,
+      semanticIndex,
+    });
+
+    const result = await retriever.retrieve({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      query: 'Что в выбранном файле?',
+      referencedFileIds: ['file-1'],
+    });
+
+    expect(result.chunks.map((chunk) => chunk.content)).toEqual(['Разрешенный файл проекта.']);
+    expect(result.message?.content).toContain('Разрешенный файл проекта.');
+    expect(result.message?.content).not.toContain('Невыбранный файл проекта.');
+    expect(result.message?.content).not.toContain('Файл другого проекта.');
+  });
+
   it('returns no message when semantic search has no hits', async () => {
     const filesRepository = {
       listChunksByVectorIds: vi.fn(),
