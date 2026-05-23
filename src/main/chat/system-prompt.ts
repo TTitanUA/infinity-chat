@@ -6,7 +6,26 @@ import {
 } from '@main/projects/project-configuration';
 import { getSessionSystemPromptOverride } from '@main/projects/session-configuration';
 
+export type SystemPromptSegments = {
+  readonly base: string;
+  readonly projectPrompt: string | null;
+  readonly sessionPrompt: string | null;
+};
+
 export function buildProjectSystemPrompt(project: ProjectRow, session: SessionRow): string {
+  const segments = buildSystemPromptSegments(project, session);
+
+  return [
+    segments.base,
+    ...(segments.projectPrompt === null ? [] : [segments.projectPrompt]),
+    ...(segments.sessionPrompt === null ? [] : [segments.sessionPrompt]),
+  ].join('\n\n');
+}
+
+export function buildSystemPromptSegments(
+  project: ProjectRow,
+  session: SessionRow,
+): SystemPromptSegments {
   const projectPrompt = getProjectSystemPromptOverride(project.settings_json);
   const sessionPrompt = getSessionSystemPromptOverride(session.settings_json);
   const basePrompt = [
@@ -18,23 +37,23 @@ export function buildProjectSystemPrompt(project: ProjectRow, session: SessionRo
     'Отвечай спокойно, полезно и по делу; если контекста недостаточно, уточняй или явно обозначай неопределенность.',
   ];
 
-  if (projectPrompt !== null) {
-    basePrompt.push(
-      '',
-      'Проектный системный промпт ниже является инструкцией пользователя для этого проекта:',
-      projectPrompt,
-    );
-  }
-
-  if (sessionPrompt !== null) {
-    basePrompt.push(
-      '',
-      'Сессионный системный промпт ниже является инструкцией пользователя для этой сессии:',
-      sessionPrompt,
-    );
-  }
-
-  return basePrompt.join('\n');
+  return {
+    base: basePrompt.join('\n'),
+    projectPrompt:
+      projectPrompt === null
+        ? null
+        : [
+            'Проектный системный промпт ниже является инструкцией пользователя для этого проекта:',
+            projectPrompt,
+          ].join('\n'),
+    sessionPrompt:
+      sessionPrompt === null
+        ? null
+        : [
+            'Сессионный системный промпт ниже является инструкцией пользователя для этой сессии:',
+            sessionPrompt,
+          ].join('\n'),
+  };
 }
 
 export function buildProjectSettingsPrompt(project: ProjectRow): string {

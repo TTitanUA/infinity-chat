@@ -143,6 +143,9 @@ export type ModelsBridge = {
 };
 
 export type ChatRuntimeBridge = {
+  readonly getContextState: (
+    input: IpcRequest<'chatRuntime:getContextState'>,
+  ) => Promise<IpcResponse<'chatRuntime:getContextState'>>;
   readonly regenerateAssistantMessage: (
     input: IpcRequest<'chatRuntime:regenerateAssistantMessage'>,
   ) => Promise<IpcResponse<'chatRuntime:regenerateAssistantMessage'>>;

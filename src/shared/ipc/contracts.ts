@@ -751,6 +751,47 @@ export const regenerateAssistantMessageInputSchema = z
   })
   .strict();
 
+export const contextSegmentSourceSchema = z.enum(['estimated', 'reserved', 'lastRun']);
+
+export const chatContextStateSchema = z
+  .object({
+    model: z
+      .object({
+        id: entityIdSchema,
+        displayName: nonEmptyTextSchema,
+        providerModelId: nonEmptyTextSchema,
+        source: z.enum(['session', 'project', 'app']),
+        contextWindow: z.number().int().positive(),
+      })
+      .strict(),
+    budget: z
+      .object({
+        contextWindow: z.number().int().positive(),
+        contextWindowSource: z.enum(['model', 'fallback']),
+        inputBudget: z.number().int().positive(),
+        outputHeadroom: z.number().int().nonnegative(),
+      })
+      .strict(),
+    usage: z
+      .object({
+        estimatedInputTokens: z.number().int().nonnegative(),
+        ratio: z.number().min(0),
+      })
+      .strict(),
+    segments: z.array(
+      z
+        .object({
+          id: nonEmptyTextSchema,
+          label: nonEmptyTextSchema,
+          tokenEstimate: z.number().int().nonnegative(),
+          budget: z.number().int().nonnegative().nullable(),
+          source: contextSegmentSourceSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
 export const sendChatMessageResultSchema = z
   .object({
     runId: entityIdSchema,
@@ -1328,6 +1369,10 @@ export const ipcContracts = {
   'chatRuntime:regenerateAssistantMessage': {
     input: regenerateAssistantMessageInputSchema,
     output: sendChatMessageResultSchema,
+  },
+  'chatRuntime:getContextState': {
+    input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
+    output: chatContextStateSchema,
   },
   'providers:list': {
     input: emptyPayloadSchema,

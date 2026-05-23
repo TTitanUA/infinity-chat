@@ -1,4 +1,5 @@
 import { assembleChatContextV0 } from '@main/chat';
+import { buildRoughChatContextState } from '@main/chat/chat-context-state';
 import { createChatContextBudget, type ChatContextBudget } from '@main/chat/context-budget';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import { createId } from '@main/db/ids';
@@ -45,6 +46,9 @@ const MEMORY_DERIVED_CONTENT_REDACTION = '[redacted:memory-derived-content]';
 export type ChatRuntimeEventEmitter = (event: ChatStreamEvent) => void;
 
 export type ChatRuntimeService = {
+  getContextState(
+    input: IpcRequest<'chatRuntime:getContextState'>,
+  ): Promise<IpcResponse<'chatRuntime:getContextState'>>;
   regenerateAssistantMessage(
     input: IpcRequest<'chatRuntime:regenerateAssistantMessage'>,
     emit: ChatRuntimeEventEmitter,
@@ -98,6 +102,34 @@ export function createChatRuntimeService(
   contextDependencies: ChatRuntimeContextDependencies = {},
 ): ChatRuntimeService {
   return {
+    async getContextState(input) {
+      const parsed = ipcContracts['chatRuntime:getContextState'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.projectId);
+      const session = await repositories.sessions.getSession(parsed.sessionId);
+
+      if (!project || !session || session.project_id !== project.id) {
+        throw new RangeError('Проект или сессия недоступны.');
+      }
+
+      const modelSelection = await resolveRuntimeChatModel({
+        repositories,
+        project,
+        session,
+      });
+
+      if (!modelSelection) {
+        throw new RangeError('Для проекта не выбрана модель чата.');
+      }
+
+      const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
+
+      return buildRoughChatContextState({
+        modelSelection,
+        project,
+        session,
+        recentMessages,
+      });
+    },
     async regenerateAssistantMessage(input, emit) {
       const parsed = ipcContracts['chatRuntime:regenerateAssistantMessage'].input.parse(input);
       const project = await repositories.projects.getProject(parsed.projectId);

@@ -804,6 +804,7 @@ describe('shared IPC contracts', () => {
 
     expect(isIpcChannel('chatRuntime:rollbackToMessage')).toBe(true);
     expect(isIpcChannel('chatRuntime:regenerateAssistantMessage')).toBe(true);
+    expect(isIpcChannel('chatRuntime:getContextState')).toBe(true);
     expect(
       ipcContracts['chatRuntime:sendMessage'].input.parse({
         projectId: 'project-1',
@@ -850,6 +851,15 @@ describe('shared IPC contracts', () => {
       sessionId: 'session-1',
       assistantMessageId: 'message-assistant-1',
       instructions: 'Сделай мягче',
+    });
+    expect(
+      ipcContracts['chatRuntime:getContextState'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
     });
 
     expect(
@@ -903,6 +913,53 @@ describe('shared IPC contracts', () => {
         },
       }),
     ).toMatchObject({ runId: 'run-1' });
+
+    expect(
+      ipcContracts['chatRuntime:getContextState'].output.parse({
+        model: {
+          id: 'model-1',
+          displayName: 'Local Chat',
+          providerModelId: 'local-chat',
+          source: 'session',
+          contextWindow: 8192,
+        },
+        budget: {
+          contextWindow: 8192,
+          contextWindowSource: 'model',
+          inputBudget: 6963,
+          outputHeadroom: 1228,
+        },
+        usage: {
+          estimatedInputTokens: 128,
+          ratio: 0.018,
+        },
+        segments: [
+          {
+            id: 'recentMessages',
+            label: 'Сообщения',
+            tokenEstimate: 64,
+            budget: 1950,
+            source: 'estimated',
+          },
+          {
+            id: 'reservedMemory',
+            label: 'Память',
+            tokenEstimate: 0,
+            budget: 1950,
+            source: 'reserved',
+          },
+        ],
+      }),
+    ).toMatchObject({
+      model: {
+        displayName: 'Local Chat',
+        source: 'session',
+      },
+      segments: expect.arrayContaining([
+        expect.objectContaining({ id: 'recentMessages', source: 'estimated' }),
+        expect.objectContaining({ id: 'reservedMemory', source: 'reserved' }),
+      ]),
+    });
   });
 
   it('validates paged message and search contracts', () => {

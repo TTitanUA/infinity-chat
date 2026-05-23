@@ -195,6 +195,12 @@ function createHandlers(
         ),
       );
     },
+    'chatRuntime:getContextState': async (payload) =>
+      ok(
+        await services.chatRuntime.getContextState(
+          ipcContracts['chatRuntime:getContextState'].input.parse(payload),
+        ),
+      ),
     'providers:list': async (payload) => {
       ipcContracts['providers:list'].input.parse(payload);
       return ok(await services.providers.list());

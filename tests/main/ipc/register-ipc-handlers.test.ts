@@ -96,6 +96,13 @@ type RegenerateRuntimeMessageMock = ReturnType<
     ) => Promise<IpcResponse<'chatRuntime:regenerateAssistantMessage'>>
   >
 >;
+type GetRuntimeContextStateMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'chatRuntime:getContextState'>,
+    ) => Promise<IpcResponse<'chatRuntime:getContextState'>>
+  >
+>;
 type GetDefaultModelSelectionMock = ReturnType<
   typeof vi.fn<() => Promise<IpcResponse<'models:getDefaultSelection'>>>
 >;
@@ -198,6 +205,7 @@ type MemoryMock = BackendServices['memory'] & {
 };
 type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' | 'providers'> & {
   chatRuntime: {
+    getContextState: GetRuntimeContextStateMock;
     regenerateAssistantMessage: RegenerateRuntimeMessageMock;
     rollbackToMessage: RollbackRuntimeMessageMock;
     sendMessage: SendRuntimeMessageMock;
@@ -348,6 +356,10 @@ describe('registerIpcHandlers', () => {
       'chatRuntime:regenerateAssistantMessage',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'chatRuntime:getContextState',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:listPage', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
@@ -425,6 +437,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
       'chatRuntime:regenerateAssistantMessage',
     );
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:getContextState');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:search');
@@ -864,6 +877,34 @@ describe('registerIpcHandlers', () => {
       'chatRuntime:streamEvent',
       expect.objectContaining({ runId: 'run-regenerate', delta: 'Р' }),
     );
+  });
+
+  it('routes context state runtime handler without stream events', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    const sender = { send: vi.fn() };
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const envelope = await mock.handlers.get('chatRuntime:getContextState')?.(
+      { sender },
+      { projectId: 'project-1', sessionId: 'session-1' },
+    );
+
+    expect(services.chatRuntime.getContextState).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(envelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        model: expect.objectContaining({ displayName: 'Local Chat' }),
+        segments: expect.arrayContaining([
+          expect.objectContaining({ id: 'recentMessages' }),
+          expect.objectContaining({ id: 'reservedMemory' }),
+        ]),
+      }),
+    });
   });
 
   it('routes app-level default model selection through typed services', async () => {
@@ -1306,6 +1347,41 @@ function createServicesMock(): ServicesMock {
       set: vi.fn(),
     },
     chatRuntime: {
+      getContextState: vi.fn().mockResolvedValue({
+        model: {
+          id: 'model-1',
+          displayName: 'Local Chat',
+          providerModelId: 'local-chat',
+          source: 'project',
+          contextWindow: 8192,
+        },
+        budget: {
+          contextWindow: 8192,
+          contextWindowSource: 'model',
+          inputBudget: 6963,
+          outputHeadroom: 1228,
+        },
+        usage: {
+          estimatedInputTokens: 128,
+          ratio: 0.018,
+        },
+        segments: [
+          {
+            id: 'recentMessages',
+            label: 'Сообщения',
+            tokenEstimate: 64,
+            budget: 1950,
+            source: 'estimated',
+          },
+          {
+            id: 'reservedMemory',
+            label: 'Память',
+            tokenEstimate: 0,
+            budget: 1950,
+            source: 'reserved',
+          },
+        ],
+      }),
       regenerateAssistantMessage: vi.fn().mockResolvedValue({
         runId: 'run-regenerate',
         userMessage: {

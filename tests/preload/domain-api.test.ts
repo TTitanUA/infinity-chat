@@ -367,6 +367,10 @@ describe('preload domain API bridge', () => {
       assistantMessageId: 'message-assistant-1',
       instructions: 'Сделай мягче',
     });
+    await bridge.chatRuntime.getContextState({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
 
     expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'providers:saveOpenAiCompatible', {
       apiKey: 'secret-key',
@@ -455,6 +459,10 @@ describe('preload domain API bridge', () => {
         instructions: 'Сделай мягче',
       },
     );
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(17, 'chatRuntime:getContextState', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
   });
 
   it('wraps chat runtime stream subscriptions without exposing raw ipcRenderer', async () => {

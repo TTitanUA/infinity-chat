@@ -411,6 +411,68 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('returns rough context usage for the effective session model', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const providerId = project.project.providerId;
+
+      if (providerId === null) {
+        throw new Error('Expected project provider id in test fixture.');
+      }
+
+      const sessionModel = await fixture.backend.repositories.providers.createModel({
+        providerId,
+        name: 'Session Context Chat',
+        providerModelId: 'session-context-chat-id',
+        displayName: 'Session Context Chat',
+        modelType: 'chat',
+        contextWindow: 4096,
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsEmbeddings: false,
+      });
+
+      await fixture.backend.services.sessions.update({
+        id: project.defaultSession.id,
+        settings: {
+          model: { chatModelId: sessionModel.id },
+        },
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Покажи примерный расход контекста.',
+      });
+
+      const state = await fixture.backend.services.chatRuntime.getContextState({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(state.model).toMatchObject({
+        id: sessionModel.id,
+        displayName: expect.any(String),
+        providerModelId: 'session-context-chat-id',
+        source: 'session',
+        contextWindow: 4096,
+      });
+      expect(state.model.displayName.length).toBeGreaterThan(0);
+      expect(state.budget.inputBudget).toBeGreaterThan(0);
+      expect(state.usage.estimatedInputTokens).toBeGreaterThan(0);
+      expect(state.segments).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'recentMessages' }),
+          expect.objectContaining({ id: 'reservedMemory' }),
+        ]),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('rejects a session chat model that does not belong to the project provider', async () => {
     const fixture = await createBackendFixture();
     const fakeAdapter: ProviderAdapter = {
