@@ -356,6 +356,118 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('uses the session chat model before the project chat model', async () => {
+    const fixture = await createBackendFixture();
+    const capturedModels: string[] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedModels.push(input.model);
+        yield { type: 'delta', delta: 'ok' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const providerId = project.project.providerId;
+
+      if (providerId === null) {
+        throw new Error('Expected project provider id in test fixture.');
+      }
+
+      const sessionModel = await fixture.backend.repositories.providers.createModel({
+        providerId,
+        name: 'Session Chat',
+        providerModelId: 'session-chat-id',
+        displayName: 'Session Chat',
+        modelType: 'chat',
+        contextWindow: 4096,
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsEmbeddings: false,
+      });
+
+      await fixture.backend.services.sessions.update({
+        id: project.defaultSession.id,
+        settings: {
+          model: { chatModelId: sessionModel.id },
+        },
+      });
+
+      const runtime = createChatRuntimeService(fixture.backend.repositories, {
+        get: () => fakeAdapter,
+      });
+
+      await runtime.sendMessage(
+        { projectId: project.project.id, sessionId: project.defaultSession.id, content: 'Привет' },
+        vi.fn(),
+      );
+
+      expect(capturedModels).toEqual(['session-chat-id']);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects a session chat model that does not belong to the project provider', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Не должно быть вызвано' };
+      },
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const otherProvider = await fixture.backend.repositories.providers.createProvider({
+        name: 'Other',
+        kind: 'mock',
+        baseUrl: null,
+        enabled: true,
+        settings: {},
+      });
+      const otherModel = await fixture.backend.repositories.providers.createModel({
+        providerId: otherProvider.id,
+        name: 'Other Chat',
+        providerModelId: 'other-chat-id',
+        displayName: 'Other Chat',
+        modelType: 'chat',
+        contextWindow: 4096,
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsEmbeddings: false,
+      });
+
+      await fixture.backend.services.sessions.update({
+        id: project.defaultSession.id,
+        settings: {
+          model: { chatModelId: otherModel.id },
+        },
+      });
+
+      const runtime = createChatRuntimeService(fixture.backend.repositories, {
+        get: () => fakeAdapter,
+      });
+
+      await expect(
+        runtime.sendMessage(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Привет',
+          },
+          vi.fn(),
+        ),
+      ).rejects.toThrow('Выбранная модель сессии недоступна.');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('adds retrieved file context to provider messages and journals selected chunks', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];

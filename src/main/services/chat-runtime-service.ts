@@ -1,12 +1,10 @@
 import { assembleChatContextV0 } from '@main/chat';
-import {
-  createChatContextBudget,
-  type ChatContextBudget,
-} from '@main/chat/context-budget';
+import { createChatContextBudget, type ChatContextBudget } from '@main/chat/context-budget';
+import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
-import type { ProjectRow, ProviderModelRow, ProviderRow } from '@main/db/schema';
+import type { ProjectRow, ProviderModelRow } from '@main/db/schema';
 import type { JournalService, RecordJournalEntryInput } from '@main/observability/journal-service';
 import {
   getProjectMemoryFilters,
@@ -42,7 +40,6 @@ import {
 } from '@shared/memory-settings';
 import { mapMessage } from './mappers';
 
-const DEFAULT_MODELS_KEY = 'defaultModels';
 const MEMORY_DERIVED_CONTENT_REDACTION = '[redacted:memory-derived-content]';
 
 export type ChatRuntimeEventEmitter = (event: ChatStreamEvent) => void;
@@ -101,9 +98,10 @@ export function createChatRuntimeService(
         parsed.referencedFileIds,
       );
 
-      const modelSelection = await resolveRuntimeChatModel(repositories, {
-        chatModelId: project.chat_model_id,
-        providerId: project.provider_id,
+      const modelSelection = await resolveRuntimeChatModel({
+        repositories,
+        project,
+        session,
       });
 
       if (!modelSelection) {
@@ -145,9 +143,8 @@ export function createChatRuntimeService(
       );
       const assistantMessageId = assistantStreamingMessage.id;
       let content = '';
-      let memoryContext: RetrievedMemoryContext = createEmptyRuntimeMemoryContext(
-        memoryRetrievalBudget,
-      );
+      let memoryContext: RetrievedMemoryContext =
+        createEmptyRuntimeMemoryContext(memoryRetrievalBudget);
 
       emit({
         type: 'started',
@@ -291,6 +288,7 @@ export function createChatRuntimeService(
             modelId: chatModel.id,
             modelName: chatModel.display_name,
             providerModelId: chatModel.provider_model_id,
+            modelSource: modelSelection.source,
             runId,
           },
           payload: {
@@ -357,6 +355,7 @@ export function createChatRuntimeService(
             modelId: chatModel.id,
             modelName: chatModel.display_name,
             providerModelId: chatModel.provider_model_id,
+            modelSource: modelSelection.source,
             runId,
           },
           payload: {
@@ -427,6 +426,7 @@ export function createChatRuntimeService(
             modelId: chatModel.id,
             modelName: chatModel.display_name,
             providerModelId: chatModel.provider_model_id,
+            modelSource: modelSelection.source,
             runId,
             ...(error instanceof ProviderError
               ? { providerError: providerErrorToJournalDetails(error, memoryContext) }
@@ -478,11 +478,6 @@ async function runMemoryExtractionPolicySafely(
   }
 }
 
-type RuntimeChatModelSelection = {
-  readonly provider: ProviderRow;
-  readonly chatModel: ProviderModelRow;
-};
-
 function createRuntimeMemoryRetrievalBudget(
   contextBudget: ChatContextBudget,
   retrievalBudgetLevel: MemoryRetrievalBudgetLevel,
@@ -532,9 +527,9 @@ function normalizeReferencedFileIds(fileIds: readonly string[] | undefined): str
   return referencedFileIds;
 }
 
-function optionalReferencedFileIds(
-  referencedFileIds: readonly string[],
-): { readonly referencedFileIds?: readonly string[] } {
+function optionalReferencedFileIds(referencedFileIds: readonly string[]): {
+  readonly referencedFileIds?: readonly string[];
+} {
   return referencedFileIds.length === 0 ? {} : { referencedFileIds };
 }
 
@@ -589,74 +584,6 @@ function modelSupportsRuntimeRerankerSelection(model: ProviderModelRow): boolean
     (model.model_type === 'embedding' &&
       looksLikeRerankerModel(model.provider_model_id, model.display_name, model.name))
   );
-}
-
-async function resolveRuntimeChatModel(
-  repositories: Repositories,
-  projectSelection: {
-    readonly providerId: string | null;
-    readonly chatModelId: string | null;
-  },
-): Promise<RuntimeChatModelSelection | null> {
-  if (projectSelection.providerId !== null || projectSelection.chatModelId !== null) {
-    if (projectSelection.providerId === null || projectSelection.chatModelId === null) {
-      throw new RangeError('Для проекта не выбрана модель чата.');
-    }
-
-    return getAvailableChatModelOrThrow(
-      repositories,
-      projectSelection.providerId,
-      projectSelection.chatModelId,
-    );
-  }
-
-  const appSelection = await repositories.appSettings.get<unknown>(DEFAULT_MODELS_KEY);
-
-  if (appSelection === null) {
-    return null;
-  }
-
-  const parsed = ipcContracts['models:getDefaultSelection'].output.parse(appSelection);
-
-  if (parsed.providerId === null || parsed.chatModelId === null) {
-    return null;
-  }
-
-  return getAvailableDefaultChatModel(repositories, parsed.providerId, parsed.chatModelId);
-}
-
-async function getAvailableChatModelOrThrow(
-  repositories: Repositories,
-  providerId: string,
-  chatModelId: string,
-): Promise<RuntimeChatModelSelection> {
-  const selection = await getAvailableDefaultChatModel(repositories, providerId, chatModelId);
-
-  if (selection === null) {
-    throw new RangeError('Выбранная модель чата недоступна.');
-  }
-
-  return selection;
-}
-
-async function getAvailableDefaultChatModel(
-  repositories: Repositories,
-  providerId: string,
-  chatModelId: string,
-): Promise<RuntimeChatModelSelection | null> {
-  const provider = await repositories.providers.getProvider(providerId);
-  const models = await repositories.providers.listModels(provider?.id ?? '');
-  const chatModel = models.find((model) => model.id === chatModelId);
-
-  if (!provider || !isDbTrue(provider.enabled) || !chatModel || chatModel.model_type !== 'chat') {
-    return null;
-  }
-
-  return { provider, chatModel };
-}
-
-function isDbTrue(value: unknown): boolean {
-  return value === true || value === 1;
 }
 
 async function recordJournalSafely(
