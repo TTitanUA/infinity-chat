@@ -31,10 +31,11 @@ import { ChatComposer } from './ChatComposer';
 import { ChatMessageList } from './ChatMessageList';
 import { ChatSearchOverlay } from './ChatSearchOverlay';
 import { ContextUsageDialog } from './ContextUsageDialog';
+import { MessageEditorDialog } from './MessageEditorDialog';
 import { SessionModelDialog } from './SessionModelDialog';
 import type { ChatMessage } from './chat-message-model';
 import { mergeChatStreamEvent, mergeMessage } from './chat-message-model';
-import { useChatUiStore } from './state';
+import { selectRollbackTarget, useChatUiStore } from './state';
 import styles from './ChatScreen.module.css';
 
 type ChatScreenProps = {
@@ -85,12 +86,18 @@ function ChatScreenBody({
   const openOverlay = useUiStore((state) => state.openOverlay);
   const clearDraft = useChatUiStore((state) => state.clearDraft);
   const clearMessageStreaming = useChatUiStore((state) => state.clearMessageStreaming);
+  const clearRollbackTarget = useChatUiStore((state) => state.clearRollbackTarget);
   const markMessageStreaming = useChatUiStore((state) => state.markMessageStreaming);
+  const rollbackTarget = useChatUiStore(selectRollbackTarget(sessionId));
+  const setDraft = useChatUiStore((state) => state.setDraft);
+  const setRollbackTarget = useChatUiStore((state) => state.setRollbackTarget);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
   const [isSessionModelDialogOpen, setIsSessionModelDialogOpen] = useState(false);
   const [isSessionPromptEditorOpen, setIsSessionPromptEditorOpen] = useState(false);
   const [jumpToMessageId, setJumpToMessageId] = useState<string | null>(null);
+  const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
   const queryKey = useMemo(() => chatQueryKeys.sessionMessagePages(sessionId), [sessionId]);
   const contextQueryKey = useMemo(
@@ -220,6 +227,111 @@ function ChatScreenBody({
       setIsSessionModelDialogOpen(false);
     },
   });
+  const updateMessageMutation = useMutation({
+    mutationFn: (input: { readonly id: string; readonly content: string }) =>
+      window.infinity.messages.update({
+        id: input.id,
+        sessionId,
+        content: input.content,
+      }),
+    onSuccess: (message) => {
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        upsertMessageIntoPages(current, message),
+      );
+      setEditingMessage(null);
+    },
+  });
+  const deleteAssistantMutation = useMutation({
+    mutationFn: (message: ChatMessage) =>
+      window.infinity.messages.delete({
+        id: message.id,
+        sessionId,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+  const rollbackMutation = useMutation({
+    mutationFn: (content: string) => {
+      if (rollbackTarget === null) {
+        throw new Error('Rollback target is not selected.');
+      }
+
+      return window.infinity.chatRuntime.rollbackToMessage({
+        projectId,
+        sessionId,
+        targetUserMessageId: rollbackTarget.messageId,
+        content,
+      });
+    },
+    onError: (error) => {
+      setRuntimeError(toUserFacingError(error, t('chat.sendError')));
+    },
+    onSuccess: (result) => {
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        upsertMessageIntoPages(
+          upsertMessageIntoPages(current, result.userMessage),
+          result.assistantMessage,
+        ),
+      );
+      clearDraft(sessionId);
+      clearRollbackTarget(sessionId);
+      clearMessageStreaming(sessionId, result.assistantMessage.id);
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+  const regenerateMutation = useMutation({
+    mutationFn: (input: { readonly assistantMessageId: string; readonly instructions: string }) =>
+      window.infinity.chatRuntime.regenerateAssistantMessage({
+        projectId,
+        sessionId,
+        assistantMessageId: input.assistantMessageId,
+        instructions: input.instructions,
+      }),
+    onError: (error) => {
+      setRuntimeError(toUserFacingError(error, t('chat.sendError')));
+    },
+    onSuccess: (result) => {
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        upsertMessageIntoPages(
+          upsertMessageIntoPages(current, result.userMessage),
+          result.assistantMessage,
+        ),
+      );
+      clearDraft(sessionId);
+      clearRollbackTarget(sessionId);
+      clearMessageStreaming(sessionId, result.assistantMessage.id);
+      setRegeneratingMessage(null);
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+  const messageActions = useMemo(
+    () => ({
+      onDeleteAssistant: (message: ChatMessage) => {
+        deleteAssistantMutation.mutate(message);
+      },
+      onEditMessage: (message: ChatMessage) => {
+        updateMessageMutation.reset();
+        setEditingMessage(message);
+      },
+      onRegenerateAssistant: (message: ChatMessage) => {
+        regenerateMutation.reset();
+        setRegeneratingMessage(message);
+      },
+      onRollbackToUser: (message: ChatMessage) => {
+        setRollbackTarget(sessionId, { messageId: message.id, content: message.content });
+        setDraft(sessionId, message.content);
+      },
+    }),
+    [
+      deleteAssistantMutation,
+      regenerateMutation,
+      sessionId,
+      setDraft,
+      setRollbackTarget,
+      updateMessageMutation,
+    ],
+  );
 
   useEffect(() => {
     return window.infinity.chatRuntime.onStreamEvent((event: ChatStreamEvent) => {
@@ -290,14 +402,24 @@ function ChatScreenBody({
   function handleSend(content: string): void {
     const trimmedContent = content.trim();
 
-    if (!trimmedContent || sendMutation.isPending) {
+    if (!trimmedContent || sendMutation.isPending || rollbackMutation.isPending) {
       return;
     }
 
     setRuntimeError(null);
+    if (rollbackTarget !== null) {
+      void queryClient.cancelQueries({ queryKey });
+      rollbackMutation.mutate(trimmedContent);
+      return;
+    }
+
     clearDraft(sessionId);
     void queryClient.cancelQueries({ queryKey });
     sendMutation.mutate(trimmedContent);
+  }
+
+  function handleCancelRollback(): void {
+    clearRollbackTarget(sessionId);
   }
 
   function handleOpenSessionPromptEditor(): void {
@@ -440,6 +562,7 @@ function ChatScreenBody({
         isLoading={messagesQuery.isLoading}
         jumpToMessageId={jumpToMessageId}
         loadingOlder={messagesQuery.isFetchingNextPage}
+        messageActions={messageActions}
         messages={messages}
         onJumpHandled={() => {
           setJumpToMessageId(null);
@@ -448,11 +571,13 @@ function ChatScreenBody({
         sessionId={sessionId}
       />
       <ChatComposer
-        disabled={sendMutation.isPending}
+        disabled={sendMutation.isPending || rollbackMutation.isPending}
         modelLabel={modelLabel}
+        onCancelRollback={handleCancelRollback}
         onOpenFiles={() => openOverlay('files')}
         onOpenModelSelector={handleOpenSessionModelDialog}
         onSend={handleSend}
+        rollbackTarget={rollbackTarget}
         sessionId={sessionId}
       />
       {activeOverlay === 'search' ? (
@@ -505,7 +630,79 @@ function ChatScreenBody({
           state={contextQuery.data}
         />
       ) : null}
+      {editingMessage ? (
+        <MessageEditorDialog
+          initialContent={editingMessage.content}
+          isSaving={updateMessageMutation.isPending}
+          onClose={() => setEditingMessage(null)}
+          onSave={(content) => updateMessageMutation.mutate({ id: editingMessage.id, content })}
+          title={t('chat.editMessage')}
+        />
+      ) : null}
+      {regeneratingMessage ? (
+        <RegenerateAssistantDialog
+          isSaving={regenerateMutation.isPending}
+          onClose={() => setRegeneratingMessage(null)}
+          onSave={(instructions) =>
+            regenerateMutation.mutate({
+              assistantMessageId: regeneratingMessage.id,
+              instructions,
+            })
+          }
+        />
+      ) : null}
     </section>
+  );
+}
+
+function RegenerateAssistantDialog({
+  isSaving,
+  onClose,
+  onSave,
+}: {
+  readonly isSaving: boolean;
+  readonly onClose: () => void;
+  readonly onSave: (instructions: string) => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const [instructions, setInstructions] = useState('');
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog className={styles.messageEditorDialog} labelledBy="regenerate-message-title">
+        <ModalHeader
+          closeLabel={t('chat.regenerateAssistantClose')}
+          onClose={onClose}
+          title={t('chat.regenerateAssistant')}
+          titleId="regenerate-message-title"
+        />
+        <ModalBody className={styles.messageEditorBody}>
+          <label className={styles.messageEditorField}>
+            <span>{t('chat.regenerateInstructionsLabel')}</span>
+            <textarea
+              className={styles.messageEditorTextarea}
+              onChange={(event) => setInstructions(event.target.value)}
+              value={instructions}
+            />
+          </label>
+          <p className={styles.messageEditorHelp}>{t('chat.regenerateInstructionsHelp')}</p>
+        </ModalBody>
+        <ModalFooter>
+          <FormActions>
+            <Button disabled={isSaving} onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              disabled={isSaving}
+              onClick={() => onSave(instructions.trim())}
+              variant="primary"
+            >
+              {t('chat.regenerateAssistantSubmit')}
+            </Button>
+          </FormActions>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

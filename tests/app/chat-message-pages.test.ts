@@ -62,6 +62,30 @@ describe('chat message pages', () => {
     expect(flattenMessagePages(next).map((row) => row.id)).toEqual(['m1', 'm2']);
   });
 
+  it('replaces an existing message in an older page without duplicating it in the latest page', () => {
+    const data: InfiniteData<MessagePage, number | undefined> = {
+      pageParams: [undefined, 2],
+      pages: [
+        page([message('m3', 3), message('m4', 4)]),
+        page([message('m1', 1), message('m2', 2)]),
+      ],
+    };
+
+    const next = upsertMessageIntoPages(data, {
+      ...message('m1', 1),
+      content: 'edited older message',
+    });
+
+    expect(next.pages[0]?.messages.map((row) => row.id)).toEqual(['m3', 'm4']);
+    expect(next.pages[1]?.messages).toEqual([
+      expect.objectContaining({ id: 'm1', content: 'edited older message' }),
+      expect.objectContaining({ id: 'm2', content: 'm2' }),
+    ]);
+    expect(flattenMessagePages(next).filter((row) => row.id === 'm1')).toEqual([
+      expect.objectContaining({ content: 'edited older message' }),
+    ]);
+  });
+
   it('seeds an around-message window as a fresh infinite query', () => {
     const seeded = seedMessageWindow(page([message('m10', 10)]));
 

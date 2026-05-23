@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { IpcResponse, UserFacingError } from '@shared/ipc';
 import { StatusChip } from '@shared/ui';
 import { sortMessagesForDisplay } from './chat-message-model';
+import type { MessageActions } from './ChatMessageItem';
 import { VirtualizedMessageList } from './VirtualizedMessageList';
 import styles from './ChatScreen.module.css';
 
@@ -15,6 +16,7 @@ type ChatMessageListProps = {
   readonly highlightedMessageId: string | null;
   readonly jumpToMessageId: string | null;
   readonly loadingOlder: boolean;
+  readonly messageActions: MessageActions;
   readonly onJumpHandled: () => void;
   readonly onLoadOlder: () => void;
 };
@@ -28,6 +30,7 @@ export function ChatMessageList({
   highlightedMessageId,
   jumpToMessageId,
   loadingOlder,
+  messageActions,
   onJumpHandled,
   onLoadOlder,
 }: ChatMessageListProps): JSX.Element {
@@ -68,6 +71,7 @@ export function ChatMessageList({
         highlightedMessageId={highlightedMessageId}
         jumpToMessageId={jumpToMessageId}
         loadingOlder={loadingOlder}
+        messageActions={messageActions}
         messages={sortedMessages}
         onJumpHandled={onJumpHandled}
         onLoadOlder={onLoadOlder}

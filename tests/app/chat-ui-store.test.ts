@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { selectChatDraft, selectIsMessageStreaming, useChatUiStore } from '@features/chat/state';
+import {
+  selectChatDraft,
+  selectIsMessageStreaming,
+  useChatUiStore,
+} from '@features/chat/state';
 
 describe('useChatUiStore', () => {
   afterEach(() => {
@@ -23,6 +27,22 @@ describe('useChatUiStore', () => {
     expect(useChatUiStore.getState().suggestionsOpenBySessionId['session-2']).toBe(true);
     expect('files' in useChatUiStore.getState()).toBe(false);
     expect('backgroundJobs' in useChatUiStore.getState()).toBe(false);
+  });
+
+  it('tracks rollback composer state by session', () => {
+    useChatUiStore.getState().setRollbackTarget('session-1', {
+      messageId: 'message-user-1',
+      content: 'Вернуться сюда',
+    });
+
+    expect(useChatUiStore.getState().rollbackTargetsBySessionId['session-1']).toEqual({
+      messageId: 'message-user-1',
+      content: 'Вернуться сюда',
+    });
+
+    useChatUiStore.getState().clearRollbackTarget('session-1');
+
+    expect(useChatUiStore.getState().rollbackTargetsBySessionId['session-1']).toBeUndefined();
   });
 
   it('tracks transient streaming ids and clears them', () => {

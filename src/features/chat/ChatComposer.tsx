@@ -1,14 +1,16 @@
 import type { ChangeEvent, FormEvent, JSX, KeyboardEvent } from 'react';
-import { Command, Paperclip, Send, Sparkles } from 'lucide-react';
+import { Command, Paperclip, Send, Sparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ComposerBase, IconButton } from '@shared/ui';
-import { selectChatDraft, useChatUiStore } from './state';
+import { selectChatDraft, type RollbackTarget, useChatUiStore } from './state';
 import styles from './ChatScreen.module.css';
 
 type ChatComposerProps = {
   readonly sessionId: string;
   readonly disabled: boolean;
   readonly modelLabel: string;
+  readonly rollbackTarget: RollbackTarget | null;
+  readonly onCancelRollback: () => void;
   readonly onOpenFiles: () => void;
   readonly onOpenModelSelector: () => void;
   readonly onSend: (content: string) => void;
@@ -18,6 +20,8 @@ export function ChatComposer({
   sessionId,
   disabled,
   modelLabel,
+  rollbackTarget,
+  onCancelRollback,
   onOpenFiles,
   onOpenModelSelector,
   onSend,
@@ -59,6 +63,14 @@ export function ChatComposer({
 
   return (
     <form className={styles.composerForm} onSubmit={submit}>
+      {rollbackTarget ? (
+        <div className={styles.rollbackBanner} role="status">
+          <span>{t('chat.rollbackBanner')}</span>
+          <IconButton label={t('chat.rollbackCancel')} onClick={onCancelRollback}>
+            <X size={16} aria-hidden="true" />
+          </IconButton>
+        </div>
+      ) : null}
       <ComposerBase
         aria-label={t('composer.placeholder')}
         className={styles.composerInput}

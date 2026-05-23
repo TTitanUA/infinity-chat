@@ -221,6 +221,7 @@
 .messageActions {
   display: inline-flex;
   gap: 6px;
+  min-height: 32px;
   opacity: 0;
   transition: opacity 150ms ease;
 }
@@ -277,6 +278,26 @@
   margin-top: calc(var(--composer-underlap) * -1);
   margin-left: -5px;
   margin-bottom: 32px;
+}
+
+.rollbackBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 46%, var(--color-border));
+  border-radius: var(--radius-sm);
+  padding: 8px 10px 8px 14px;
+  background: color-mix(in srgb, var(--color-warning) 13%, var(--color-surface));
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.rollbackBanner span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .composerSurface {
@@ -503,6 +524,49 @@
 
 .sessionPromptDialog {
   width: min(760px, calc(100vw - 48px));
+}
+
+.messageEditorDialog {
+  width: min(680px, calc(100vw - 48px));
+}
+
+.messageEditorBody {
+  display: grid;
+  gap: 10px;
+}
+
+.messageEditorField {
+  display: grid;
+  gap: 8px;
+  color: var(--color-text);
+  font-weight: 620;
+}
+
+.messageEditorTextarea {
+  min-height: 220px;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  background: color-mix(in srgb, var(--color-app-bg) 82%, transparent);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.messageEditorTextarea:focus {
+  border-color: var(--color-accent);
+  outline: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 26%, transparent);
+}
+
+.messageEditorHelp {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .sessionPromptBody {

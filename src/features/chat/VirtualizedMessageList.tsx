@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ChatMessage } from './chat-message-model';
-import { ChatMessageItem } from './ChatMessageItem';
+import { ChatMessageItem, type MessageActions } from './ChatMessageItem';
 import { selectIsMessageStreaming, useChatUiStore } from './state';
 import styles from './ChatScreen.module.css';
 
@@ -14,6 +14,7 @@ type VirtualizedMessageListProps = {
   readonly loadingOlder: boolean;
   readonly sessionId: string;
   readonly jumpToMessageId: string | null;
+  readonly messageActions: MessageActions;
   readonly onJumpHandled: () => void;
 };
 
@@ -25,6 +26,7 @@ export function VirtualizedMessageList({
   loadingOlder,
   sessionId,
   jumpToMessageId,
+  messageActions,
   onJumpHandled,
 }: VirtualizedMessageListProps): JSX.Element {
   const parentRef = useRef<HTMLDivElement>(null);
@@ -194,6 +196,7 @@ export function VirtualizedMessageList({
             >
               <ConnectedVirtualMessageItem
                 highlighted={message.id === highlightedMessageId}
+                messageActions={messageActions}
                 message={message}
                 sessionId={sessionId}
               />
@@ -207,18 +210,28 @@ export function VirtualizedMessageList({
 
 type ConnectedVirtualMessageItemProps = {
   readonly highlighted: boolean;
+  readonly messageActions: MessageActions;
   readonly message: ChatMessage;
   readonly sessionId: string;
 };
 
 function ConnectedVirtualMessageItem({
   highlighted,
+  messageActions,
   message,
   sessionId,
 }: ConnectedVirtualMessageItemProps): JSX.Element {
-  const streaming = useChatUiStore(selectIsMessageStreaming(sessionId, message.id));
+  const hasLocalStreamingMarker = useChatUiStore(selectIsMessageStreaming(sessionId, message.id));
+  const streaming = message.status === 'streaming' || hasLocalStreamingMarker;
 
-  return <ChatMessageItem highlighted={highlighted} message={message} streaming={streaming} />;
+  return (
+    <ChatMessageItem
+      actions={messageActions}
+      highlighted={highlighted}
+      message={message}
+      streaming={streaming}
+    />
+  );
 }
 
 function getBottomScrollTop(element: HTMLElement, virtualTotalSize: number): number {

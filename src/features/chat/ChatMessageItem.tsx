@@ -1,18 +1,26 @@
 import type { JSX } from 'react';
-import { Copy } from 'lucide-react';
+import { Copy, Pencil, RefreshCcw, Trash2, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { IpcResponse } from '@shared/ipc';
 import { IconButton } from '@shared/ui';
-import { formatMessageTime } from './chat-message-model';
+import { formatMessageTime, type ChatMessage } from './chat-message-model';
 import styles from './ChatScreen.module.css';
 
+export type MessageActions = {
+  readonly onDeleteAssistant: (message: ChatMessage) => void;
+  readonly onEditMessage: (message: ChatMessage) => void;
+  readonly onRegenerateAssistant: (message: ChatMessage) => void;
+  readonly onRollbackToUser: (message: ChatMessage) => void;
+};
+
 type ChatMessageItemProps = {
-  readonly message: IpcResponse<'messages:listRecent'>[number];
+  readonly message: ChatMessage;
+  readonly actions: MessageActions;
   readonly streaming: boolean;
   readonly highlighted?: boolean;
 };
 
 export function ChatMessageItem({
+  actions,
   highlighted = false,
   message,
   streaming,
@@ -56,6 +64,49 @@ export function ChatMessageItem({
         <IconButton label={t('chat.copyMessage')} onClick={copyMessage}>
           <Copy size={16} aria-hidden="true" />
         </IconButton>
+        {isAssistant ? (
+          <>
+            <IconButton
+              disabled={streaming}
+              label={t('chat.deleteAssistant')}
+              onClick={() => actions.onDeleteAssistant(message)}
+              tone="danger"
+            >
+              <Trash2 size={16} aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              disabled={streaming}
+              label={t('chat.regenerateAssistant')}
+              onClick={() => actions.onRegenerateAssistant(message)}
+            >
+              <RefreshCcw size={16} aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              disabled={streaming}
+              label={t('chat.editMessage')}
+              onClick={() => actions.onEditMessage(message)}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </IconButton>
+          </>
+        ) : (
+          <>
+            <IconButton
+              disabled={streaming}
+              label={t('chat.editMessage')}
+              onClick={() => actions.onEditMessage(message)}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              disabled={streaming}
+              label={t('chat.rollbackToMessage')}
+              onClick={() => actions.onRollbackToUser(message)}
+            >
+              <Undo2 size={16} aria-hidden="true" />
+            </IconButton>
+          </>
+        )}
       </div>
     </article>
   );

@@ -32,6 +32,33 @@ export function upsertMessageIntoPages(
     });
   }
 
+  const existingMessageFound = data.pages.some((page) =>
+    page.messages.some((message) => message.id === nextMessage.id),
+  );
+
+  if (existingMessageFound) {
+    return {
+      pageParams: data.pageParams,
+      pages: data.pages.map((page) => {
+        if (!page.messages.some((message) => message.id === nextMessage.id)) {
+          return page;
+        }
+
+        const messages = mergeMessage(page.messages, nextMessage);
+
+        return {
+          ...page,
+          messages,
+          pageInfo: {
+            ...page.pageInfo,
+            oldestOrderIndex: messages[0]?.orderIndex ?? null,
+            newestOrderIndex: messages.at(-1)?.orderIndex ?? null,
+          },
+        };
+      }),
+    };
+  }
+
   const latestPage = data.pages[0];
 
   if (!latestPage) {
