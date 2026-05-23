@@ -60,6 +60,7 @@ export function ProjectsScreen(): JSX.Element {
   const [query, setQuery] = useState('');
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<ProjectTypeFilter>('all');
   const [advancedFilterVisible, setAdvancedFilterVisible] = useState(false);
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [includeNsfw, setIncludeNsfw] = useState(false);
   const [needsAttentionOnly, setNeedsAttentionOnly] = useState(false);
   const [loadState, setLoadState] = useState<ProjectsLoadState>({
@@ -74,7 +75,9 @@ export function ProjectsScreen(): JSX.Element {
       setLoadState({ projects: [], status: 'loading' });
 
       try {
-        const projects: IpcResponse<'projects:list'> = await window.infinity.projects.list();
+        const projects: IpcResponse<'projects:list'> = await window.infinity.projects.list(
+          includeArchived ? { includeArchived: true } : undefined,
+        );
 
         if (!cancelled) {
           setLoadState({ projects, status: 'loaded' });
@@ -91,17 +94,25 @@ export function ProjectsScreen(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [includeArchived]);
 
   const filteredProjects = useMemo(
     () =>
       filterProjects(loadState.projects, {
+        includeArchived,
         includeNsfw,
         needsAttentionOnly,
         query,
         type: selectedTypeFilter,
       }),
-    [includeNsfw, loadState.projects, needsAttentionOnly, query, selectedTypeFilter],
+    [
+      includeArchived,
+      includeNsfw,
+      loadState.projects,
+      needsAttentionOnly,
+      query,
+      selectedTypeFilter,
+    ],
   );
   const projectTypeSegments = useMemo(
     () =>
@@ -259,6 +270,14 @@ export function ProjectsScreen(): JSX.Element {
               type="checkbox"
             />
             <span>{t('routes.projects.includeNsfw')}</span>
+          </label>
+          <label className={styles.checkboxLabel}>
+            <input
+              checked={includeArchived}
+              onChange={(event) => setIncludeArchived(event.target.checked)}
+              type="checkbox"
+            />
+            <span>{t('routes.projects.includeArchived')}</span>
           </label>
           <label className={styles.checkboxLabel}>
             <input

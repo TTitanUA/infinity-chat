@@ -86,6 +86,7 @@ function projectsList(): IpcResponse<'projects:list'> {
       lastOpenedAt: '2026-05-18T07:22:00.000Z',
       nsfw: false,
       providerId: 'provider-local',
+      status: 'active',
       tags: ['работа', 'продуктивность'],
       title: 'Личный ассистент',
       type: 'chat',
@@ -151,13 +152,14 @@ function mockInfinity(): void {
             lastOpenedAt: null,
             nsfw: false,
             providerId: null,
+            status: 'active',
             tags: [],
             title: 'Новый чат',
             type: 'chat',
             updatedAt: '2026-05-18T07:20:00.000Z',
           },
         }),
-        get: vi.fn().mockResolvedValue(null),
+        get: vi.fn().mockResolvedValue(projectsList()[0] ?? null),
         list: vi.fn().mockResolvedValue(projectsList()),
       },
       sessions: {
@@ -219,7 +221,7 @@ describe('stage 1 routing', () => {
     ['/health/startup', 'Состояние приложения'],
     ['/projects', 'Проекты'],
     ['/projects/new', 'Создание проекта'],
-    ['/projects/personal-assistant', 'Сессия'],
+    ['/projects/personal-assistant', 'Личный ассистент'],
     ['/projects/personal-assistant/sessions/default', 'Сессия'],
     ['/settings', 'Настройки'],
   ])('renders %s', async (path, heading) => {
@@ -229,13 +231,16 @@ describe('stage 1 routing', () => {
     expect(screen.getByText('Infinity Chat')).toBeInTheDocument();
   });
 
-  it('redirects project overview route to the first project session', async () => {
+  it('keeps project overview route on the project hub and loads scoped sessions', async () => {
     const router = renderRoute('/projects/personal-assistant');
 
-    expect(await screen.findByRole('heading', { name: 'Сессия' })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/projects/personal-assistant/sessions/default');
+    expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/projects/personal-assistant');
     expect(window.infinity.sessions.list).toHaveBeenCalledWith({
       projectId: 'personal-assistant',
+    });
+    expect(window.infinity.projects.get).toHaveBeenCalledWith({
+      id: 'personal-assistant',
     });
   });
 
@@ -244,7 +249,7 @@ describe('stage 1 routing', () => {
 
     const router = renderRoute('/projects/personal-assistant');
 
-    expect(await screen.findByRole('heading', { name: 'Проект' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/projects/personal-assistant');
     expect(
       screen.queryByRole('textbox', { name: 'Напишите сообщение...' }),

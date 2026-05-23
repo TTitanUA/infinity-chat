@@ -97,6 +97,7 @@ const projects = [
     lastOpenedAt: '2026-05-18T07:22:00.000Z',
     nsfw: false,
     providerId: 'provider-local',
+    status: 'active',
     tags: ['работа', 'продуктивность'],
     title: 'Личный ассистент',
     type: 'chat',
@@ -111,6 +112,7 @@ const projects = [
     lastOpenedAt: null,
     nsfw: true,
     providerId: null,
+    status: 'active',
     tags: ['черновики'],
     title: 'Тренировочный чат',
     type: 'chat',
@@ -157,6 +159,7 @@ function mockInfinity(
         sendMessage: vi.fn(),
       },
       projects: {
+        get: vi.fn().mockResolvedValue(projects[0] ?? null),
         list: projectsList,
       },
       sessions: {
@@ -207,6 +210,62 @@ describe('ProjectsScreen', () => {
     expect(screen.getByText('Сегодня, 10:22')).toBeInTheDocument();
     expect(screen.getAllByText('Chat').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('ru')).toBeInTheDocument();
+  });
+
+  it('hides archived projects by default and asks the backend for active projects', async () => {
+    const archivedProject = {
+      ...projects[0],
+      id: 'archived-assistant',
+      status: 'archived',
+      title: 'Архивный ассистент',
+      updatedAt: '2026-05-17T07:22:00.000Z',
+    } satisfies IpcResponse<'projects:list'>[number];
+    const projectsWithArchived = [
+      projects[0],
+      archivedProject,
+    ] satisfies IpcResponse<'projects:list'>;
+
+    projectsList.mockImplementation((input?: { readonly includeArchived?: boolean }) =>
+      Promise.resolve(input?.includeArchived ? projectsWithArchived : [projects[0]]),
+    );
+
+    renderProjectsRoute();
+
+    expect(await screen.findByText('Личный ассистент')).toBeInTheDocument();
+    expect(screen.queryByText('Архивный ассистент')).not.toBeInTheDocument();
+
+    const firstCallInput = projectsList.mock.calls[0]?.[0] as
+      | { readonly includeArchived?: boolean }
+      | undefined;
+    expect(firstCallInput?.includeArchived ?? false).toBe(false);
+  });
+
+  it('reloads projects with archived rows when the archived filter is enabled', async () => {
+    const archivedProject = {
+      ...projects[0],
+      id: 'archived-assistant',
+      status: 'archived',
+      title: 'Архивный ассистент',
+      updatedAt: '2026-05-17T07:22:00.000Z',
+    } satisfies IpcResponse<'projects:list'>[number];
+    const projectsWithArchived = [
+      projects[0],
+      archivedProject,
+    ] satisfies IpcResponse<'projects:list'>;
+
+    projectsList.mockImplementation((input?: { readonly includeArchived?: boolean }) =>
+      Promise.resolve(input?.includeArchived ? projectsWithArchived : [projects[0]]),
+    );
+
+    renderProjectsRoute();
+
+    expect(await screen.findByText('Личный ассистент')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Расширенные фильтры' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Показывать архивные' }));
+
+    expect(await screen.findByText('Архивный ассистент')).toBeInTheDocument();
+    expect(screen.getByText('Архив')).toBeInTheDocument();
+    expect(projectsList).toHaveBeenLastCalledWith({ includeArchived: true });
   });
 
   it('renders new project as a visible text link', async () => {
@@ -305,7 +364,7 @@ describe('ProjectsScreen', () => {
     expect(await screen.findByText('Не удалось загрузить проекты.')).toBeInTheDocument();
   });
 
-  it('opens a project chat by clicking the row without showing an open action label', async () => {
+  it('opens a project hub by clicking the row without showing an open action label', async () => {
     renderProjectsRoute();
 
     expect(await screen.findByRole('heading', { name: 'Проекты' })).toBeInTheDocument();
@@ -313,7 +372,7 @@ describe('ProjectsScreen', () => {
 
     fireEvent.click(await screen.findByRole('link', { name: /Личный ассистент/ }));
 
-    expect(await screen.findByRole('heading', { name: 'Сессия' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
   });
 
   it('renders two project row columns with the date beside the title and badges on the right', async () => {

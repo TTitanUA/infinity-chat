@@ -1,0 +1,390 @@
+import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import { InfinityQueryProvider } from '@app/query';
+import { createAppRouter } from '@app/routing/router';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { ElectronBridge } from '@shared/lib/electron-api';
+
+type Project = NonNullable<IpcResponse<'projects:get'>>;
+type Session = IpcResponse<'sessions:list'>[number];
+type MessagePage = IpcResponse<'messages:listPage'>;
+
+beforeAll(() => {
+  Object.defineProperty(window, 'scrollTo', {
+    configurable: true,
+    value: vi.fn(),
+  });
+});
+
+function setupStatus(): IpcResponse<'setup:getStatus'> {
+  return {
+    configured: true,
+    dataDirectory: 'F:\\mock-user-data\\data',
+    databasePath: 'postgres://127.0.0.1:17001/infinity_chat',
+    embeddings: {
+      configured: false,
+      count: 0,
+    },
+    locale: 'ru',
+    models: {
+      chatConfigured: false,
+      chatCount: 0,
+    },
+    providers: {
+      configured: false,
+      count: 0,
+      enabledCount: 0,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
+
+function healthStatus(): IpcResponse<'health:get'> {
+  return {
+    backgroundJobs: {
+      active: 0,
+    },
+    database: {
+      status: 'ok',
+    },
+    qdrant: {
+      status: 'ok',
+    },
+    fileVault: {
+      status: 'ok',
+    },
+    embeddings: {
+      configured: false,
+      count: 0,
+    },
+    models: {
+      chatConfigured: false,
+      chatCount: 0,
+    },
+    overall: 'warning',
+    providers: {
+      configured: false,
+      count: 0,
+      enabledCount: 0,
+    },
+    vision: {
+      available: false,
+      count: 0,
+    },
+  };
+}
+
+function project(overrides: Partial<Project> = {}): Project {
+  return {
+    chatModelId: 'model-chat',
+    createdAt: '2026-05-18T07:20:00.000Z',
+    embeddingModelId: null,
+    id: 'project-1',
+    language: 'ru',
+    lastOpenedAt: '2026-05-18T07:22:00.000Z',
+    nsfw: false,
+    providerId: 'provider-local',
+    status: 'active',
+    tags: ['работа', 'память'],
+    title: 'Личный ассистент',
+    type: 'chat',
+    updatedAt: '2026-05-18T07:22:00.000Z',
+    ...overrides,
+  };
+}
+
+function session(overrides: Partial<Session> = {}): Session {
+  return {
+    createdAt: '2026-05-18T07:20:00.000Z',
+    id: 'session-1',
+    lastMessageAt: '2026-05-18T07:30:00.000Z',
+    projectId: 'project-1',
+    settings: {},
+    status: 'active',
+    title: 'Основная сессия',
+    updatedAt: '2026-05-18T07:30:00.000Z',
+    ...overrides,
+  };
+}
+
+function emptyMessagePage(): MessagePage {
+  return {
+    messages: [],
+    pageInfo: {
+      hasMoreAfter: false,
+      hasMoreBefore: false,
+      newestOrderIndex: null,
+      oldestOrderIndex: null,
+    },
+  };
+}
+
+function renderProjectRoute({
+  initialEntries = ['/projects/project-1'],
+  projectValue = project(),
+  sessionsValue = [
+    session(),
+    session({
+      id: 'session-archived',
+      status: 'archived',
+      title: 'Архивная сессия',
+    }),
+  ],
+}: {
+  readonly initialEntries?: readonly string[];
+  readonly projectValue?: Project | null;
+  readonly sessionsValue?: readonly Session[];
+} = {}) {
+  let currentSessions = [...sessionsValue];
+  const sessionsList = vi.fn(async () => [...currentSessions]);
+  const sessionsCreate = vi.fn(async (input: IpcRequest<'sessions:create'>) => {
+    const created = session({
+      id: 'session-new',
+      lastMessageAt: null,
+      projectId: input.projectId,
+      title: input.title,
+    });
+
+    currentSessions = [created, ...currentSessions];
+
+    return created;
+  });
+  const sessionsUpdate = vi.fn(async (input: IpcRequest<'sessions:update'>) => {
+    const current =
+      currentSessions.find((item) => item.id === input.id) ?? session({ id: input.id });
+    const updated = {
+      ...current,
+      ...('status' in input && input.status !== undefined ? { status: input.status } : {}),
+      ...('title' in input && input.title !== undefined ? { title: input.title } : {}),
+      updatedAt: '2026-05-18T08:00:00.000Z',
+    } satisfies Session;
+
+    currentSessions = currentSessions.map((item) => (item.id === input.id ? updated : item));
+
+    return updated;
+  });
+  const sessionsDelete = vi.fn(async (input: IpcRequest<'sessions:delete'>) => {
+    const removed = currentSessions.find((item) => item.id === input.id);
+
+    currentSessions = currentSessions.filter((item) => item.id !== input.id);
+
+    return {
+      id: input.id,
+      projectId: removed?.projectId ?? 'project-1',
+    };
+  });
+
+  Object.defineProperty(window, 'infinity', {
+    configurable: true,
+    value: {
+      setup: {
+        complete: vi.fn().mockResolvedValue(setupStatus()),
+        getStatus: vi.fn().mockResolvedValue(setupStatus()),
+      },
+      health: {
+        get: vi.fn().mockResolvedValue(healthStatus()),
+      },
+      jobs: {
+        listActive: vi.fn().mockResolvedValue([]),
+      },
+      messages: {
+        append: vi.fn(),
+        getAround: vi.fn().mockResolvedValue(emptyMessagePage()),
+        listPage: vi.fn().mockResolvedValue(emptyMessagePage()),
+        listRecent: vi.fn().mockResolvedValue([]),
+        search: vi.fn().mockResolvedValue([]),
+      },
+      chatRuntime: {
+        onStreamEvent: vi.fn().mockReturnValue(vi.fn()),
+        sendMessage: vi.fn(),
+      },
+      projects: {
+        get: vi.fn().mockResolvedValue(projectValue),
+        list: vi.fn().mockResolvedValue(projectValue ? [projectValue] : []),
+      },
+      sessions: {
+        create: sessionsCreate,
+        delete: sessionsDelete,
+        get: vi.fn(),
+        list: sessionsList,
+        update: sessionsUpdate,
+      },
+      providers: {
+        list: vi.fn().mockResolvedValue([]),
+        listModels: vi.fn().mockResolvedValue([]),
+        probeOpenAiCompatible: vi.fn().mockResolvedValue({ chatModelCount: 1, modelCount: 1 }),
+        saveOpenAiCompatible: vi.fn(),
+        syncModels: vi.fn().mockResolvedValue([]),
+      },
+      windowControls: {
+        close: vi.fn().mockResolvedValue(undefined),
+        getState: vi.fn().mockResolvedValue({ isMaximized: false }),
+        minimize: vi.fn().mockResolvedValue(undefined),
+        toggleMaximize: vi.fn().mockResolvedValue({ isMaximized: false }),
+      },
+    } satisfies Partial<ElectronBridge>,
+  });
+
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [...initialEntries] }));
+
+  render(
+    <InfinityQueryProvider>
+      <RouterProvider router={router} />
+    </InfinityQueryProvider>,
+  );
+
+  return {
+    router,
+    sessionsCreate,
+    sessionsDelete,
+    sessionsList,
+    sessionsUpdate,
+  };
+}
+
+describe('ProjectScreen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('renders the project hub, metadata, scoped sessions, and top action buttons', async () => {
+    renderProjectRoute();
+
+    expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
+    expect(window.infinity.projects.get).toHaveBeenCalledWith({ id: 'project-1' });
+    expect(window.infinity.sessions.list).toHaveBeenCalledWith({ projectId: 'project-1' });
+    expect(screen.getByText('Chat')).toBeInTheDocument();
+    expect(screen.getByText('работа')).toBeInTheDocument();
+    expect(screen.getByText('память')).toBeInTheDocument();
+    expect(screen.getByText('ru')).toBeInTheDocument();
+    expect(screen.getByText('Готов')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Создать сессию' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Настройки проекта' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Память проекта' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Поиск по проекту' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+    expect(screen.queryByText('Архивная сессия')).not.toBeInTheDocument();
+  });
+
+  it('navigates to a session route when a session row is opened', async () => {
+    const { router } = renderProjectRoute();
+
+    fireEvent.click(await screen.findByRole('link', { name: /Основная сессия/ }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/sessions/session-1');
+    });
+  });
+
+  it('shows archived sessions through the session status filter', async () => {
+    renderProjectRoute();
+
+    expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Архивные' }));
+
+    expect(await screen.findByRole('link', { name: /Архивная сессия/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Основная сессия/ })).not.toBeInTheDocument();
+  });
+
+  it('shows an empty state when there are no sessions for the current filter', async () => {
+    renderProjectRoute({ sessionsValue: [] });
+
+    expect(await screen.findByText('Сессии проекта пока не найдены.')).toBeInTheDocument();
+  });
+
+  it('shows a load error when project data cannot be loaded', async () => {
+    renderProjectRoute({ projectValue: null });
+
+    expect(await screen.findByText('Не удалось загрузить проект.')).toBeInTheDocument();
+  });
+
+  it('creates a new session and navigates to its chat route', async () => {
+    const { router, sessionsCreate } = renderProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Создать сессию' }));
+
+    await waitFor(() => {
+      expect(sessionsCreate).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        title: 'Новая сессия',
+      });
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/sessions/session-new');
+    });
+  });
+
+  it('renames a session through the shared modal flow and refreshes the row', async () => {
+    const { sessionsUpdate } = renderProjectRoute();
+
+    expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Переименовать сессию' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название сессии' }), {
+      target: { value: 'Новая тема' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить сессию' }));
+
+    await waitFor(() => {
+      expect(sessionsUpdate).toHaveBeenCalledWith({
+        id: 'session-1',
+        title: 'Новая тема',
+      });
+    });
+    expect(await screen.findByRole('link', { name: /Новая тема/ })).toBeInTheDocument();
+    expect(screen.queryByText('Основная сессия')).not.toBeInTheDocument();
+  });
+
+  it('archives a session, hides it from active sessions, then restores it from archived sessions', async () => {
+    const { sessionsUpdate } = renderProjectRoute({
+      sessionsValue: [session()],
+    });
+
+    expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Архивировать сессию' }));
+
+    await waitFor(() => {
+      expect(sessionsUpdate).toHaveBeenCalledWith({
+        id: 'session-1',
+        status: 'archived',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: /Основная сессия/ })).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Архивные' }));
+
+    const archivedRow = await screen.findByRole('link', { name: /Основная сессия/ });
+    expect(within(archivedRow).getByText('Архив')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Восстановить сессию' }));
+
+    await waitFor(() => {
+      expect(sessionsUpdate).toHaveBeenCalledWith({
+        id: 'session-1',
+        status: 'active',
+      });
+    });
+  });
+
+  it('deletes a session after confirmation and stays on the project hub', async () => {
+    const { router, sessionsDelete } = renderProjectRoute();
+
+    expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить сессию' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Удалить сессию?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(sessionsDelete).toHaveBeenCalledWith({ id: 'session-1' });
+    });
+    expect(router.state.location.pathname).toBe('/projects/project-1');
+    expect(screen.queryByRole('link', { name: /Основная сессия/ })).not.toBeInTheDocument();
+  });
+});

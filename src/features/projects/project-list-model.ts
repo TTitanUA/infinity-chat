@@ -4,17 +4,18 @@ const PROJECT_DATE_TIME_ZONE = 'Europe/Kiev';
 
 export type ProjectListItem = IpcResponse<'projects:list'>[number];
 export type ProjectTypeFilter = 'all' | ProjectListItem['type'];
-export type ProjectStatusTone = 'success' | 'warning';
+export type ProjectStatusTone = 'success' | 'warning' | 'info';
 
 export type ProjectFilters = {
   readonly query: string;
   readonly type: ProjectTypeFilter;
+  readonly includeArchived?: boolean;
   readonly includeNsfw?: boolean;
   readonly needsAttentionOnly?: boolean;
 };
 
 export type ProjectStatus = {
-  readonly labelKey: 'ready' | 'providerRequired';
+  readonly labelKey: 'ready' | 'providerRequired' | 'archived';
   readonly tone: ProjectStatusTone;
 };
 
@@ -124,6 +125,13 @@ export function formatProjectLastOpened(
 }
 
 export function getProjectStatus(project: ProjectListItem): ProjectStatus {
+  if (project.status === 'archived') {
+    return {
+      labelKey: 'archived',
+      tone: 'info',
+    };
+  }
+
   if (!project.providerId || !project.chatModelId) {
     return {
       labelKey: 'providerRequired',
@@ -154,6 +162,10 @@ export function filterProjects(
   const normalizedQuery = filters.query.trim().toLocaleLowerCase('ru-RU');
 
   return projects.filter((project) => {
+    if (!filters.includeArchived && project.status === 'archived') {
+      return false;
+    }
+
     if (filters.type !== 'all' && project.type !== filters.type) {
       return false;
     }

@@ -129,6 +129,7 @@ export const resources = {
           filter: 'Тип проекта',
           advancedFilterToggle: 'Расширенные фильтры',
           includeNsfw: 'Показывать NSFW',
+          includeArchived: 'Показывать архивные',
           needsAttentionOnly: 'Только требующие внимания',
           identityLabel: 'Основное проекта: {{name}}',
           metadataLabel: 'Метаданные проекта: {{name}}',
@@ -151,6 +152,7 @@ export const resources = {
           status: {
             ready: 'Готов',
             providerRequired: 'Требуется провайдер',
+            archived: 'Архив',
           },
         },
         newProject: {
@@ -247,9 +249,46 @@ export const resources = {
           title: 'Проект',
           description:
             'Рабочее пространство проекта готово принять чатовый экран на следующих этапах.',
+          loading: 'Загружаем проект...',
+          loadError: 'Не удалось загрузить проект.',
           openingChat: 'Открываем чат проекта...',
           noSessions: 'Сессии проекта пока не найдены.',
+          noActiveSessions: 'Активных сессий пока нет.',
+          noArchivedSessions: 'Архивных сессий пока нет.',
           sessionsLoadError: 'Не удалось открыть сессии проекта.',
+          actions: 'Действия проекта',
+          metadata: 'Метаданные проекта',
+          createSession: 'Создать сессию',
+          defaultSessionTitle: 'Новая сессия',
+          projectSettings: 'Настройки проекта',
+          projectMemory: 'Память проекта',
+          projectSearch: 'Поиск по проекту',
+          sessionList: 'Сессии',
+          activeSessions: 'Активные сессии',
+          archivedSessions: 'Архивные сессии',
+          sessionStatusFilter: 'Статус сессий',
+          renameSession: 'Переименовать сессию',
+          archiveSession: 'Архивировать сессию',
+          restoreSession: 'Восстановить сессию',
+          deleteSession: 'Удалить сессию',
+          deleteSessionTitle: 'Удалить сессию?',
+          deleteSessionDescription: 'Сессия «{{name}}» будет удалена из проекта.',
+          confirmDelete: 'Удалить',
+          saveSession: 'Сохранить сессию',
+          sessionTitleLabel: 'Название сессии',
+          sessionActions: 'Действия сессии: {{name}}',
+          sessionMutationError: 'Не удалось обновить сессию.',
+          sessionDate: {
+            never: 'Сообщений нет',
+          },
+          sessionStatus: {
+            active: 'Активные',
+            archived: 'Архивные',
+          },
+          sessionStatusLabel: {
+            active: 'Активна',
+            archived: 'Архив',
+          },
         },
         session: {
           title: 'Сессия',
@@ -342,7 +381,8 @@ export const resources = {
             summaryRefreshDescription:
               'Сохраняет глобальный флаг для summary pipeline, без скрытого запуска фоновой политики.',
             retrievalBudget: 'Бюджет памяти',
-            retrievalBudgetDescription: 'Управляет объемом памяти, который можно добавить в контекст ответа.',
+            retrievalBudgetDescription:
+              'Управляет объемом памяти, который можно добавить в контекст ответа.',
             reviewStrictness: 'Строгость кандидатов',
             reviewStrictnessDescription:
               'Строгий режим отсекает слабые кандидаты до очереди проверки и не подтверждает память автоматически.',

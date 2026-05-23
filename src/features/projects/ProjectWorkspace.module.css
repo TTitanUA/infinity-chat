@@ -1,69 +1,217 @@
 .workspace {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  min-height: 100%;
-  padding: 72px 24px 32px;
+  width: min(var(--screen-width), calc(100vw - 40px));
+  margin: 0 auto;
+  padding: 104px 0 48px;
 }
 
-.center {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  max-width: 640px;
-  gap: 14px;
-  text-align: center;
+.header,
+.metadata,
+.topActions,
+.sessionHeader,
+.sessionLink,
+.sessionIdentity,
+.sessionMeta,
+.rowActions {
+  display: flex;
+  align-items: center;
 }
 
-.center h1 {
+.header {
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 26px;
+}
+
+.titleBlock {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.titleBlock h1 {
   margin: 0;
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 600;
   letter-spacing: 0;
 }
 
-.center p {
-  margin: 0;
-  color: var(--color-text-muted);
-  line-height: 1.65;
+.metadata {
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
 }
 
-.chips {
-  display: flex;
+.metadataBadge {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.languageBadge {
+  text-transform: lowercase;
+}
+
+.statusChip {
+  min-width: 0;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topActions {
+  justify-content: flex-end;
   flex-wrap: wrap;
-  justify-content: center;
   gap: 8px;
 }
 
-.workspace > div:last-child {
-  width: min(var(--chat-column-width), 100%);
+.sessionSection {
+  display: grid;
+  gap: 16px;
 }
 
-.messages {
-  display: grid;
-  align-content: end;
-  width: min(var(--chat-column-width), 100%);
+.sessionHeader {
+  justify-content: space-between;
   gap: 18px;
-  padding: 24px 0;
+  min-width: 0;
 }
 
-.message {
+.sessionHeader h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.sessionList {
+  border-top: 1px solid var(--color-border);
+}
+
+.sessionRow {
   display: grid;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  min-height: 68px;
+  border-bottom: 1px solid var(--color-border);
+  padding: 0 16px;
+}
+
+.sessionRow > * {
+  min-width: 0;
+}
+
+.sessionLink {
+  justify-content: space-between;
+  gap: 18px;
+  min-width: 0;
   color: var(--color-text);
-  line-height: 1.65;
-  white-space: pre-wrap;
+  text-decoration: none;
 }
 
-.messageMeta {
+.sessionLink:hover {
+  color: var(--color-text);
+}
+
+.sessionLink:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 64%, transparent);
+  outline-offset: 4px;
+}
+
+.sessionIdentity {
+  gap: 10px;
+  min-width: 0;
+}
+
+.sessionIdentity strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.updated {
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
-.composerForm {
-  width: min(var(--chat-column-width), 100%);
+.sessionMeta {
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  min-width: 0;
 }
 
-.composerForm > div {
-  width: 100%;
+.rowActions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.message,
+.mutationError {
+  margin: 0;
+  border-top: 1px solid var(--color-border);
+  padding: 22px 0 0;
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+.mutationError {
+  margin-bottom: 18px;
+  color: var(--color-warning);
+}
+
+.modalForm {
+  display: contents;
+}
+
+.modalText {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+@media (max-width: 760px) {
+  .workspace {
+    width: min(var(--screen-width), calc(100vw - 32px));
+    padding-top: 88px;
+  }
+
+  .header,
+  .sessionHeader {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .topActions {
+    justify-content: flex-start;
+  }
+
+  .sessionRow {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+
+  .sessionLink {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .sessionIdentity {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .rowActions {
+    justify-content: flex-start;
+  }
 }
