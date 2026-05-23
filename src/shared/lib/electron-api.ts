@@ -84,6 +84,15 @@ export type MessagesBridge = {
   readonly append: (
     input: IpcRequest<'messages:append'>,
   ) => Promise<IpcResponse<'messages:append'>>;
+  readonly update: (
+    input: IpcRequest<'messages:update'>,
+  ) => Promise<IpcResponse<'messages:update'>>;
+  readonly delete: (
+    input: IpcRequest<'messages:delete'>,
+  ) => Promise<IpcResponse<'messages:delete'>>;
+  readonly deleteAfter: (
+    input: IpcRequest<'messages:deleteAfter'>,
+  ) => Promise<IpcResponse<'messages:deleteAfter'>>;
 };
 
 export type ProvidersBridge = {

@@ -325,6 +325,12 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:listPage', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:update', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:delete', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'messages:deleteAfter',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('journal:list', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('journal:clear', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('files:listProjectFiles', expect.any(Function));
@@ -392,6 +398,9 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:search');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:update');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:delete');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:deleteAfter');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('journal:list');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('journal:clear');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('files:listProjectFiles');
@@ -902,6 +911,51 @@ describe('registerIpcHandlers', () => {
     );
   });
 
+  it('routes message mutation requests through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const update = await mock.handlers.get('messages:update')?.(
+      {},
+      { id: 'message-1', sessionId: 'session-1', content: 'Edited' },
+    );
+    const deleted = await mock.handlers.get('messages:delete')?.(
+      {},
+      { id: 'message-1', sessionId: 'session-1' },
+    );
+    const deleteAfter = await mock.handlers.get('messages:deleteAfter')?.(
+      {},
+      { messageId: 'message-1', sessionId: 'session-1' },
+    );
+
+    expect(update).toEqual({
+      ok: true,
+      data: expect.objectContaining({ id: 'message-1', content: 'Edited' }),
+    });
+    expect(deleted).toEqual({
+      ok: true,
+      data: { id: 'message-1', sessionId: 'session-1' },
+    });
+    expect(deleteAfter).toEqual({
+      ok: true,
+      data: { sessionId: 'session-1', deletedCount: 2 },
+    });
+    expect(services.messages.update).toHaveBeenCalledWith({
+      id: 'message-1',
+      sessionId: 'session-1',
+      content: 'Edited',
+    });
+    expect(services.messages.delete).toHaveBeenCalledWith({
+      id: 'message-1',
+      sessionId: 'session-1',
+    });
+    expect(services.messages.deleteAfter).toHaveBeenCalledWith({
+      messageId: 'message-1',
+      sessionId: 'session-1',
+    });
+  });
+
   it('routes files and memory requests through typed services', async () => {
     const mock = createIpcMainMock();
     const services = createServicesMock();
@@ -1379,6 +1433,18 @@ function createServicesMock(): ServicesMock {
           contextAfter: [],
         },
       ]),
+      update: vi.fn().mockResolvedValue({
+        ...messageDto,
+        content: 'Edited',
+      }),
+      delete: vi.fn().mockResolvedValue({
+        id: 'message-1',
+        sessionId: 'session-1',
+      }),
+      deleteAfter: vi.fn().mockResolvedValue({
+        sessionId: 'session-1',
+        deletedCount: 2,
+      }),
     },
     models: {
       addProviderModel: vi.fn().mockResolvedValue({

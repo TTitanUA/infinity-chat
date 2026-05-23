@@ -878,6 +878,10 @@ describe('shared IPC contracts', () => {
   });
 
   it('validates paged message and search contracts', () => {
+    expect(isIpcChannel('messages:update')).toBe(true);
+    expect(isIpcChannel('messages:delete')).toBe(true);
+    expect(isIpcChannel('messages:deleteAfter')).toBe(true);
+
     expect(
       ipcContracts['messages:listPage'].input.parse({
         sessionId: 'session-1',
@@ -904,6 +908,26 @@ describe('shared IPC contracts', () => {
       query: 'луна',
       projectId: 'project-1',
       role: 'assistant',
+    });
+    expect(
+      ipcContracts['messages:update'].input.parse({
+        id: 'message-1',
+        sessionId: 'session-1',
+        content: 'Новый текст',
+      }),
+    ).toEqual({
+      id: 'message-1',
+      sessionId: 'session-1',
+      content: 'Новый текст',
+    });
+    expect(
+      ipcContracts['messages:deleteAfter'].input.parse({
+        messageId: 'message-1',
+        sessionId: 'session-1',
+      }),
+    ).toEqual({
+      messageId: 'message-1',
+      sessionId: 'session-1',
     });
   });
 

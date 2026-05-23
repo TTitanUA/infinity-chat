@@ -28,6 +28,27 @@ export type UpdateMessageInput = {
   readonly tokenCount?: number | null;
 };
 
+export type UpdateMessageContentInput = {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly content: string;
+};
+
+export type DeleteMessageInput = {
+  readonly id: string;
+  readonly sessionId: string;
+};
+
+export type DeleteMessagesAfterInput = {
+  readonly sessionId: string;
+  readonly messageId: string;
+};
+
+export type FindNearestCompleteUserBeforeInput = {
+  readonly sessionId: string;
+  readonly orderIndex: number;
+};
+
 export type SearchMessagesInput = {
   readonly query: string;
   readonly projectId?: string;
@@ -78,6 +99,13 @@ export type MessagesRepository = {
   appendMessage(input: AppendMessageInput): Promise<MessageRow>;
   createStreamingAssistantMessage(input: CreateStreamingAssistantMessageInput): Promise<MessageRow>;
   updateMessage(input: UpdateMessageInput): Promise<MessageRow>;
+  getMessage(id: string): Promise<MessageRow | null>;
+  updateMessageContent(input: UpdateMessageContentInput): Promise<MessageRow | null>;
+  deleteMessage(input: DeleteMessageInput): Promise<MessageRow | null>;
+  deleteMessagesAfter(input: DeleteMessagesAfterInput): Promise<number>;
+  findNearestCompleteUserBefore(
+    input: FindNearestCompleteUserBeforeInput,
+  ): Promise<MessageRow | null>;
   listRecentMessages(sessionId: string, limit: number): Promise<MessageRow[]>;
   listCompletedMessagesBeforeRecentWindow(
     input: ListCompletedMessagesBeforeRecentWindowInput,
@@ -354,6 +382,81 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         .executeTakeFirstOrThrow();
 
       return toMessageRow(message);
+    },
+
+    async getMessage(id) {
+      const message = await db
+        .selectFrom('messages')
+        .select(MESSAGE_ROW_COLUMNS)
+        .where('id', '=', id)
+        .executeTakeFirst();
+
+      return message === undefined ? null : toMessageRow(message);
+    },
+
+    async updateMessageContent(input) {
+      const timestamp = nowIso();
+      const message = await db
+        .updateTable('messages')
+        .set({
+          content: input.content,
+          updated_at: timestamp,
+        })
+        .where('id', '=', input.id)
+        .where('session_id', '=', input.sessionId)
+        .returning(MESSAGE_ROW_COLUMNS)
+        .executeTakeFirst();
+
+      return message === undefined ? null : toMessageRow(message);
+    },
+
+    async deleteMessage(input) {
+      const message = await db
+        .deleteFrom('messages')
+        .where('id', '=', input.id)
+        .where('session_id', '=', input.sessionId)
+        .returning(MESSAGE_ROW_COLUMNS)
+        .executeTakeFirst();
+
+      return message === undefined ? null : toMessageRow(message);
+    },
+
+    async deleteMessagesAfter(input) {
+      return db.transaction().execute(async (trx) => {
+        const target = await trx
+          .selectFrom('messages')
+          .select(['order_index'])
+          .where('id', '=', input.messageId)
+          .where('session_id', '=', input.sessionId)
+          .executeTakeFirst();
+
+        if (target === undefined) {
+          return 0;
+        }
+
+        const result = await trx
+          .deleteFrom('messages')
+          .where('session_id', '=', input.sessionId)
+          .where('order_index', '>', target.order_index)
+          .executeTakeFirst();
+
+        return Number(result.numDeletedRows);
+      });
+    },
+
+    async findNearestCompleteUserBefore(input) {
+      const message = await db
+        .selectFrom('messages')
+        .select(MESSAGE_ROW_COLUMNS)
+        .where('session_id', '=', input.sessionId)
+        .where('order_index', '<', input.orderIndex)
+        .where('role', '=', 'user')
+        .where('status', '=', 'complete')
+        .orderBy('order_index', 'desc')
+        .limit(1)
+        .executeTakeFirst();
+
+      return message === undefined ? null : toMessageRow(message);
     },
 
     async listRecentMessages(sessionId, limit) {

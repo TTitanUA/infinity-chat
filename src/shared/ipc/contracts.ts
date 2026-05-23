@@ -614,6 +614,42 @@ export const appendMessageInputSchema = z
   })
   .strict();
 
+export const updateMessageInputSchema = z
+  .object({
+    id: entityIdSchema,
+    sessionId: entityIdSchema,
+    content: z.string().trim().min(1),
+  })
+  .strict();
+
+export const deleteMessageInputSchema = z
+  .object({
+    id: entityIdSchema,
+    sessionId: entityIdSchema,
+  })
+  .strict();
+
+export const deleteMessagesAfterInputSchema = z
+  .object({
+    messageId: entityIdSchema,
+    sessionId: entityIdSchema,
+  })
+  .strict();
+
+export const deleteMessageResultSchema = z
+  .object({
+    id: entityIdSchema,
+    sessionId: entityIdSchema,
+  })
+  .strict();
+
+export const deleteMessagesAfterResultSchema = z
+  .object({
+    sessionId: entityIdSchema,
+    deletedCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
 export const listRecentMessagesInputSchema = z
   .object({
     sessionId: entityIdSchema,
@@ -1248,6 +1284,18 @@ export const ipcContracts = {
   'messages:append': {
     input: appendMessageInputSchema,
     output: messageDtoSchema,
+  },
+  'messages:update': {
+    input: updateMessageInputSchema,
+    output: messageDtoSchema,
+  },
+  'messages:delete': {
+    input: deleteMessageInputSchema,
+    output: deleteMessageResultSchema,
+  },
+  'messages:deleteAfter': {
+    input: deleteMessagesAfterInputSchema,
+    output: deleteMessagesAfterResultSchema,
   },
   'chatRuntime:sendMessage': {
     input: sendChatMessageInputSchema,

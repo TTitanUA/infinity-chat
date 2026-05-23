@@ -239,6 +239,62 @@ describe('database repositories', () => {
     }
   });
 
+  it('updates message content, deletes later messages, and finds nearest complete user before assistant', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Mutable Messages Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Default',
+      });
+
+      const first = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Первое',
+      });
+      const second = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Второе',
+      });
+      await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Третье',
+      });
+
+      const updated = await repos.messages.updateMessageContent({
+        id: first.id,
+        sessionId: session.id,
+        content: 'Первое изменено',
+      });
+      const nearest = await repos.messages.findNearestCompleteUserBefore({
+        sessionId: session.id,
+        orderIndex: second.order_index,
+      });
+      const deletedCount = await repos.messages.deleteMessagesAfter({
+        sessionId: session.id,
+        messageId: first.id,
+      });
+
+      expect(updated?.content).toBe('Первое изменено');
+      expect(nearest?.id).toBe(first.id);
+      expect(deletedCount).toBe(2);
+      expect(await repos.messages.getMessage(second.id)).toBeNull();
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('lists older completed user and assistant messages before the recent window', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

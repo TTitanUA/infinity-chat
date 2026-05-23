@@ -12,6 +12,11 @@ export type MessagesService = {
   ): Promise<IpcResponse<'messages:getAround'>>;
   search(input: IpcRequest<'messages:search'>): Promise<IpcResponse<'messages:search'>>;
   append(input: IpcRequest<'messages:append'>): Promise<IpcResponse<'messages:append'>>;
+  update(input: IpcRequest<'messages:update'>): Promise<IpcResponse<'messages:update'>>;
+  delete(input: IpcRequest<'messages:delete'>): Promise<IpcResponse<'messages:delete'>>;
+  deleteAfter(
+    input: IpcRequest<'messages:deleteAfter'>,
+  ): Promise<IpcResponse<'messages:deleteAfter'>>;
 };
 
 export function createMessagesService(repositories: Repositories): MessagesService {
@@ -82,6 +87,51 @@ export function createMessagesService(repositories: Repositories): MessagesServi
           ...(parsed.tokenCount !== undefined ? { tokenCount: parsed.tokenCount } : {}),
         }),
       );
+    },
+
+    async update(input) {
+      const parsed = ipcContracts['messages:update'].input.parse(input);
+      const message = await repositories.messages.updateMessageContent({
+        id: parsed.id,
+        sessionId: parsed.sessionId,
+        content: parsed.content,
+      });
+
+      if (message === null) {
+        throw new RangeError('Сообщение недоступно.');
+      }
+
+      return mapMessage(message);
+    },
+
+    async delete(input) {
+      const parsed = ipcContracts['messages:delete'].input.parse(input);
+      const message = await repositories.messages.deleteMessage({
+        id: parsed.id,
+        sessionId: parsed.sessionId,
+      });
+
+      if (message === null) {
+        throw new RangeError('Сообщение недоступно.');
+      }
+
+      return {
+        id: message.id,
+        sessionId: message.session_id,
+      };
+    },
+
+    async deleteAfter(input) {
+      const parsed = ipcContracts['messages:deleteAfter'].input.parse(input);
+      const deletedCount = await repositories.messages.deleteMessagesAfter({
+        sessionId: parsed.sessionId,
+        messageId: parsed.messageId,
+      });
+
+      return {
+        sessionId: parsed.sessionId,
+        deletedCount,
+      };
     },
   };
 }

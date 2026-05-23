@@ -315,6 +315,52 @@ describe('backend services', () => {
           targetMessageId: message.id,
         },
       });
+      await expect(
+        fixture.backend.services.messages.update({
+          id: message.id,
+          sessionId: session.id,
+          content: 'Привет заново',
+        }),
+      ).resolves.toEqual(expect.objectContaining({ id: message.id, content: 'Привет заново' }));
+      await expect(
+        fixture.backend.services.messages.delete({
+          id: message.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toEqual({ id: message.id, sessionId: session.id });
+      await expect(
+        fixture.backend.services.messages.update({
+          id: message.id,
+          sessionId: session.id,
+          content: 'Недоступно',
+        }),
+      ).rejects.toThrow(new RangeError('Сообщение недоступно.'));
+
+      const first = await fixture.backend.services.messages.append({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Первое',
+      });
+      await fixture.backend.services.messages.append({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Второе',
+      });
+      await fixture.backend.services.messages.append({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Третье',
+      });
+
+      await expect(
+        fixture.backend.services.messages.deleteAfter({
+          sessionId: session.id,
+          messageId: first.id,
+        }),
+      ).resolves.toEqual({ sessionId: session.id, deletedCount: 2 });
     } finally {
       await fixture.cleanup();
     }

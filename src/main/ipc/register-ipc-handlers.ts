@@ -137,6 +137,16 @@ function createHandlers(
       ok(await services.messages.search(ipcContracts['messages:search'].input.parse(payload))),
     'messages:append': async (payload) =>
       ok(await services.messages.append(ipcContracts['messages:append'].input.parse(payload))),
+    'messages:update': async (payload) =>
+      ok(await services.messages.update(ipcContracts['messages:update'].input.parse(payload))),
+    'messages:delete': async (payload) =>
+      ok(await services.messages.delete(ipcContracts['messages:delete'].input.parse(payload))),
+    'messages:deleteAfter': async (payload) =>
+      ok(
+        await services.messages.deleteAfter(
+          ipcContracts['messages:deleteAfter'].input.parse(payload),
+        ),
+      ),
     'chatRuntime:sendMessage': async (payload, event) => {
       const sender = event.sender;
 

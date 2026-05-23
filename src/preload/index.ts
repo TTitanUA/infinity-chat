@@ -43,6 +43,9 @@ const bridge: ElectronBridge = {
     getAround: (input) => invokeDomain('messages:getAround', input),
     search: (input) => invokeDomain('messages:search', input),
     append: (input) => invokeDomain('messages:append', input),
+    update: (input) => invokeDomain('messages:update', input),
+    delete: (input) => invokeDomain('messages:delete', input),
+    deleteAfter: (input) => invokeDomain('messages:deleteAfter', input),
   },
   chatRuntime: {
     sendMessage: (input) => invokeDomain('chatRuntime:sendMessage', input),
