@@ -385,6 +385,48 @@ describe('backend services', () => {
         projectId: sessionProject.id,
       });
       await expect(fixture.backend.services.sessions.get({ id: session.id })).resolves.toBeNull();
+
+      const promptSession = await fixture.backend.services.sessions.create({
+        projectId: sessionProject.id,
+        title: 'Prompt Session',
+        settings: {
+          createdBy: 'test',
+          prompts: {
+            systemPrompt: 'Старый сессионный промпт.',
+          },
+        },
+      });
+
+      await expect(
+        fixture.backend.services.sessions.update({
+          id: promptSession.id,
+          settings: {
+            prompts: {
+              systemPrompt: 'Новый сессионный промпт.',
+            },
+          },
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          id: promptSession.id,
+          settings: {
+            createdBy: 'test',
+            prompts: {
+              systemPrompt: 'Новый сессионный промпт.',
+            },
+          },
+        }),
+      );
+      await expect(fixture.backend.services.sessions.get({ id: promptSession.id })).resolves.toEqual(
+        expect.objectContaining({
+          settings: {
+            createdBy: 'test',
+            prompts: {
+              systemPrompt: 'Новый сессионный промпт.',
+            },
+          },
+        }),
+      );
     } finally {
       await fixture.cleanup();
     }

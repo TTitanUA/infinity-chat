@@ -468,6 +468,23 @@ describe('shared IPC contracts', () => {
       title: 'Renamed Session',
       status: 'archived',
     });
+    expect(
+      ipcContracts['sessions:update'].input.parse({
+        id: 'session-1',
+        settings: {
+          prompts: {
+            systemPrompt: 'Сессионная инструкция.',
+          },
+        },
+      }),
+    ).toEqual({
+      id: 'session-1',
+      settings: {
+        prompts: {
+          systemPrompt: 'Сессионная инструкция.',
+        },
+      },
+    });
     expect(ipcContracts['sessions:delete'].output.parse({
       id: 'session-1',
       projectId: 'project-1',

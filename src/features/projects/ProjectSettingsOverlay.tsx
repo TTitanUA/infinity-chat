@@ -36,6 +36,7 @@ type ProjectMemoryScope = ProjectConfiguration['memory']['scopes'][number];
 type ProjectMemoryType = ProjectConfiguration['memory']['types'][number];
 
 type ProjectSettingsOverlayProps = {
+  readonly allowPromptTab?: boolean;
   readonly onClose: () => void;
   readonly onDeleted?: () => void;
   readonly onProjectChanged?: () => void;
@@ -116,6 +117,7 @@ function getProjectDetailsUpdateInput({
 }
 
 export function ProjectSettingsOverlay({
+  allowPromptTab = true,
   onClose,
   onDeleted,
   onProjectChanged,
@@ -123,6 +125,7 @@ export function ProjectSettingsOverlay({
 }: ProjectSettingsOverlayProps): JSX.Element {
   return (
     <ProjectSettingsOverlayBody
+      allowPromptTab={allowPromptTab}
       key={projectId}
       onClose={onClose}
       projectId={projectId}
@@ -133,6 +136,7 @@ export function ProjectSettingsOverlay({
 }
 
 function ProjectSettingsOverlayBody({
+  allowPromptTab = true,
   onClose,
   onDeleted,
   onProjectChanged,
@@ -221,6 +225,13 @@ function ProjectSettingsOverlayBody({
   const enabledProviders = useMemo(
     () => (providersQuery.data ?? []).filter((provider) => provider.enabled),
     [providersQuery.data],
+  );
+  const availableProjectSettingsTabs = useMemo(
+    () =>
+      allowPromptTab
+        ? projectSettingsTabs
+        : projectSettingsTabs.filter((tab) => tab !== 'prompts'),
+    [allowPromptTab],
   );
   const selectedModels = providerSelectionsQuery.data?.selectedModels ?? [];
   const currentProject = detailsQuery.data ?? null;
@@ -419,7 +430,7 @@ function ProjectSettingsOverlayBody({
                   aria-label={t('projectSettings.title')}
                   role="tablist"
                 >
-                  {projectSettingsTabs.map((tab) => (
+                  {availableProjectSettingsTabs.map((tab) => (
                     <button
                       aria-selected={activeTab === tab}
                       className={styles.tab}

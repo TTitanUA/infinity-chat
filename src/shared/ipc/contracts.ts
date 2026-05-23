@@ -424,6 +424,18 @@ export const projectPromptConfigurationSchema = z
   })
   .strict();
 
+export const sessionPromptConfigurationSchema = z
+  .object({
+    systemPrompt: z.string().max(30000).default(''),
+  })
+  .strict();
+
+export const sessionSettingsUpdateSchema = z
+  .object({
+    prompts: sessionPromptConfigurationSchema.default({ systemPrompt: '' }),
+  })
+  .strict();
+
 export const projectMemoryConfigurationSchema = z
   .object({
     enabled: z.boolean().default(true),
@@ -496,12 +508,13 @@ export const createSessionInputSchema = z
 export const updateSessionInputSchema = z
   .object({
     id: entityIdSchema,
+    settings: sessionSettingsUpdateSchema.optional(),
     title: nonEmptyTextSchema.optional(),
     status: projectStatusSchema.optional(),
   })
   .strict()
   .superRefine((input, ctx) => {
-    if (input.title !== undefined || input.status !== undefined) {
+    if (input.title !== undefined || input.status !== undefined || input.settings !== undefined) {
       return;
     }
 

@@ -25,6 +25,7 @@ type SendResult = IpcResponse<'chatRuntime:sendMessage'>;
 type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'providers:listModels'>[number];
 type Project = NonNullable<IpcResponse<'projects:get'>>;
+type Session = NonNullable<IpcResponse<'sessions:get'>>;
 
 type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 
@@ -148,6 +149,20 @@ function project(overrides: Partial<Project> = {}): Project {
   };
 }
 
+function chatSession(overrides: Partial<Session> = {}): Session {
+  return {
+    createdAt: '2026-05-18T07:20:00.000Z',
+    id: 'session-1',
+    lastMessageAt: '2026-05-18T07:30:00.000Z',
+    projectId: 'project-1',
+    settings: {},
+    status: 'active',
+    title: 'Основная сессия',
+    updatedAt: '2026-05-18T07:30:00.000Z',
+    ...overrides,
+  };
+}
+
 function renderChat(): ReturnType<typeof render> & {
   readonly queryClient: ReturnType<typeof createInfinityQueryClient>;
 } {
@@ -205,6 +220,22 @@ function renderChatWithProjectDeleted(
   );
 }
 
+function renderChatWithProjectBack(
+  onBackToProject: () => Promise<void> | void,
+): ReturnType<typeof render> {
+  const queryClient = createInfinityQueryClient();
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ChatScreen
+        onBackToProject={onBackToProject}
+        projectId="project-1"
+        sessionId="session-1"
+      />
+    </QueryClientProvider>,
+  );
+}
+
 function renderChatWithSessionNavigation(
   navigateToSessionMessage: (messageId: string, sessionId: string) => Promise<void> | void,
 ): ReturnType<typeof render> {
@@ -231,10 +262,12 @@ function installInfinityMock(options: {
   readonly providers?: readonly Provider[];
   readonly providerModels?: readonly ProviderModel[];
   readonly searchResults?: readonly ChatSearchResult[];
+  readonly session?: Session;
   readonly sendMessage?: () => Promise<SendResult>;
   readonly pageInfo?: Partial<ChatMessagePage['pageInfo']>;
 }): void {
   listeners.clear();
+  let currentSession = options.session ?? chatSession();
   const page = (messages = options.messages ?? []): ChatMessagePage => ({
     messages: [...messages],
     pageInfo: {
@@ -307,6 +340,23 @@ function installInfinityMock(options: {
         updateConfiguration: vi.fn(
           async (input: IpcRequest<'projects:updateConfiguration'>) => input,
         ),
+      },
+      sessions: {
+        create: vi.fn(),
+        delete: vi.fn(),
+        get: vi.fn(async () => currentSession),
+        list: vi.fn(async () => [currentSession]),
+        update: vi.fn(async (input: IpcRequest<'sessions:update'>) => {
+          currentSession = {
+            ...currentSession,
+            ...(input.settings === undefined ? {} : { settings: input.settings }),
+            ...(input.status === undefined ? {} : { status: input.status }),
+            ...(input.title === undefined ? {} : { title: input.title }),
+            updatedAt: '2026-05-18T08:00:00.000Z',
+          };
+
+          return currentSession;
+        }),
       },
       providers: {
         list: vi.fn(async () => [...(options.providers ?? [providerOne, disabledProvider])]),
@@ -616,6 +666,58 @@ describe('ChatScreen', () => {
     expect(screen.getByText('Подсказки появятся после настройки сценариев.')).toBeInTheDocument();
   });
 
+  it('shows a project return button when project navigation is available', () => {
+    const onBackToProject = vi.fn();
+
+    renderChatWithProjectBack(onBackToProject);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Вернуться к проекту' }));
+
+    expect(onBackToProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('edits the current session system prompt from the chat screen', async () => {
+    installInfinityMock({
+      session: chatSession({
+        settings: {
+          prompts: {
+            systemPrompt: 'Старый промпт сессии.',
+          },
+        },
+      }),
+    });
+
+    renderChat();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Редактировать промпт сессии' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Системный промпт сессии' });
+    const editor = await within(dialog).findByRole('textbox', {
+      name: 'Markdown системного промпта сессии',
+    });
+
+    expect(editor).toHaveValue('Старый промпт сессии.');
+
+    fireEvent.change(editor, { target: { value: '# Новый промпт\nОтвечай в рамках сессии.' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.sessions.update).toHaveBeenCalledWith({
+        id: 'session-1',
+        settings: {
+          prompts: {
+            systemPrompt: '# Новый промпт\nОтвечай в рамках сессии.',
+          },
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'Системный промпт сессии' }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   it('opens global memory overlay state from the compact toolbar button without local rendering', async () => {
     renderChat();
 
@@ -640,10 +742,6 @@ describe('ChatScreen', () => {
     expect(await screen.findByRole('textbox', { name: 'Название проекта' })).toHaveValue(
       'Личный ассистент',
     );
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Промпты' }));
-
-    expect(await screen.findByText('Системный промпт')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Провайдер' }));
 
@@ -717,35 +815,14 @@ describe('ChatScreen', () => {
     });
   });
 
-  it('edits the project system prompt in the current settings surface and saves configuration', async () => {
+  it('does not expose project prompt editing from the chat settings shortcut', async () => {
     renderChat();
 
     fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки проекта' }));
-    fireEvent.click(await screen.findByRole('tab', { name: 'Промпты' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Редактировать системный промпт' }));
 
-    expect(screen.queryByRole('dialog', { name: 'Настройки проекта' })).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Системный промпт' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Промпты' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Сохранить настройки проекта' })).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
 
-    const editor = await screen.findByRole('textbox', { name: 'Markdown системного промпта' });
-    fireEvent.change(editor, { target: { value: '# Новый промпт\nОтвечай строго.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Применить' }));
-
-    expect(await screen.findByRole('dialog', { name: 'Настройки проекта' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки проекта' }));
-
-    await waitFor(() => {
-      expect(window.infinity.projects.updateConfiguration).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'project-1',
-          prompts: {
-            systemPrompt: '# Новый промпт\nОтвечай строго.',
-          },
-        }),
-      );
-    });
+    expect(within(dialog).queryByRole('tab', { name: 'Промпты' })).not.toBeInTheDocument();
   });
 
   it('saves project model selections from already added provider models only', async () => {

@@ -33,6 +33,18 @@
   gap: 8px;
 }
 
+.leftActions {
+  position: absolute;
+  top: 24px;
+  left: 28px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.projectBackButton,
+.sessionPromptOpenButton,
 .memoryOpenButton,
 .projectSettingsOpenButton,
 .searchOpenButton {
@@ -418,6 +430,39 @@
   font-weight: 650;
 }
 
+.sessionPromptDialog {
+  width: min(760px, calc(100vw - 48px));
+}
+
+.sessionPromptBody {
+  display: grid;
+  gap: 12px;
+}
+
+.sessionPromptStatus {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.sessionPromptEditor {
+  min-height: 360px;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  background: color-mix(in srgb, var(--color-app-bg) 82%, transparent);
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1.55;
+}
+
+.sessionPromptEditor:focus {
+  border-color: var(--color-accent);
+  outline: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 26%, transparent);
+}
+
 @media (max-width: 760px) {
   .searchControls {
     grid-template-columns: minmax(0, 1fr);
@@ -426,5 +471,10 @@
   .topActions {
     top: 18px;
     right: 18px;
+  }
+
+  .leftActions {
+    top: 18px;
+    left: 18px;
   }
 }

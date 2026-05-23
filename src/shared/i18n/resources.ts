@@ -297,6 +297,7 @@ export const resources = {
         session: {
           title: 'Сессия',
           description: 'Маршрут сессии готов для будущего message runtime.',
+          backToProject: 'Вернуться к проекту',
         },
         settings: {
           title: 'Настройки',
@@ -527,6 +528,15 @@ export const resources = {
           embedding: 'Embedding-модель проекта',
           reranker: 'Reranker-модель проекта',
         },
+      },
+      sessionSettings: {
+        open: 'Редактировать промпт сессии',
+        loading: 'Загружаем настройки сессии...',
+        saveError: 'Не удалось сохранить настройки сессии.',
+        promptEditorTitle: 'Системный промпт сессии',
+        promptEditorLabel: 'Markdown системного промпта сессии',
+        promptEditorClose: 'Закрыть редактор системного промпта сессии',
+        applyPrompt: 'Применить',
       },
       files: {
         title: 'Файлы проекта',

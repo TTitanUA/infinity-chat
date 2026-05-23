@@ -121,6 +121,33 @@ describe('buildProjectSystemPrompt', () => {
     expect(prompt).toContain('Проектный системный промпт');
     expect(prompt).toContain('Всегда сначала перечисляй проверенные факты.');
   });
+
+  it('adds project and session system prompts as separate instruction blocks', () => {
+    const prompt = buildProjectSystemPrompt(
+      project({
+        settings_json: JSON.stringify({
+          prompts: {
+            systemPrompt: 'Проектная инструкция.',
+          },
+        }),
+      }),
+      session({
+        settings_json: JSON.stringify({
+          prompts: {
+            systemPrompt: 'Сессионная инструкция.',
+          },
+        }),
+      }),
+    );
+
+    expect(prompt).toContain('Проектный системный промпт');
+    expect(prompt).toContain('Проектная инструкция.');
+    expect(prompt).toContain('Сессионный системный промпт');
+    expect(prompt).toContain('Сессионная инструкция.');
+    expect(prompt.indexOf('Проектная инструкция.')).toBeLessThan(
+      prompt.indexOf('Сессионная инструкция.'),
+    );
+  });
 });
 
 describe('buildProjectSettingsPrompt', () => {

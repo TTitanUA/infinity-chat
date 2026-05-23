@@ -1,13 +1,23 @@
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Brain, Search, SlidersHorizontal } from 'lucide-react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Brain, FileText, Search, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import { FileUploadOverlay } from '@features/files';
 import { ProjectSettingsOverlay } from '@features/projects/ProjectSettingsOverlay';
 import type { ChatStreamEvent, IpcResponse, UserFacingError } from '@shared/ipc';
-import { IconButton } from '@shared/ui';
+import {
+  Button,
+  FormActions,
+  IconButton,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
+  StatusChip,
+} from '@shared/ui';
 import {
   flattenMessagePages,
   seedMessageWindow,
@@ -29,6 +39,7 @@ type ChatScreenProps = {
   readonly navigateToSessionMessage?:
     | ((messageId: string, sessionId: string) => Promise<void> | void)
     | undefined;
+  readonly onBackToProject?: (() => Promise<void> | void) | undefined;
   readonly onProjectDeleted?: (() => Promise<void> | void) | undefined;
   readonly projectId: string;
   readonly sessionId: string;
@@ -37,6 +48,7 @@ type ChatScreenProps = {
 export function ChatScreen({
   highlightedMessageId = null,
   navigateToSessionMessage,
+  onBackToProject,
   onProjectDeleted,
   projectId,
   sessionId,
@@ -46,6 +58,7 @@ export function ChatScreen({
       highlightedMessageId={highlightedMessageId}
       key={`${projectId}:${sessionId}`}
       navigateToSessionMessage={navigateToSessionMessage}
+      onBackToProject={onBackToProject}
       onProjectDeleted={onProjectDeleted}
       projectId={projectId}
       sessionId={sessionId}
@@ -56,6 +69,7 @@ export function ChatScreen({
 function ChatScreenBody({
   highlightedMessageId: routedHighlightedMessageId = null,
   navigateToSessionMessage,
+  onBackToProject,
   onProjectDeleted,
   projectId,
   sessionId,
@@ -70,9 +84,11 @@ function ChatScreenBody({
   const clearMessageStreaming = useChatUiStore((state) => state.clearMessageStreaming);
   const markMessageStreaming = useChatUiStore((state) => state.markMessageStreaming);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [isSessionPromptEditorOpen, setIsSessionPromptEditorOpen] = useState(false);
   const [jumpToMessageId, setJumpToMessageId] = useState<string | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
   const queryKey = useMemo(() => chatQueryKeys.sessionMessagePages(sessionId), [sessionId]);
+  const sessionQueryKey = useMemo(() => ['chat-session', sessionId] as const, [sessionId]);
 
   const messagesQuery = useInfiniteQuery<
     MessagePage,
@@ -108,6 +124,11 @@ function ChatScreenBody({
         ? lastPage.pageInfo.oldestOrderIndex
         : undefined,
   });
+  const sessionQuery = useQuery({
+    enabled: isSessionPromptEditorOpen,
+    queryKey: sessionQueryKey,
+    queryFn: () => window.infinity.sessions.get({ id: sessionId }),
+  });
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
 
   const sendMutation = useMutation({
@@ -128,6 +149,21 @@ function ChatScreenBody({
         ),
       );
       clearMessageStreaming(sessionId, result.assistantMessage.id);
+    },
+  });
+  const updateSessionPromptMutation = useMutation({
+    mutationFn: (systemPrompt: string) =>
+      window.infinity.sessions.update({
+        id: sessionId,
+        settings: {
+          prompts: {
+            systemPrompt,
+          },
+        },
+    }),
+    onSuccess: (session) => {
+      queryClient.setQueryData(sessionQueryKey, session);
+      setIsSessionPromptEditorOpen(false);
     },
   });
 
@@ -210,6 +246,16 @@ function ChatScreenBody({
     sendMutation.mutate(trimmedContent);
   }
 
+  function handleOpenSessionPromptEditor(): void {
+    updateSessionPromptMutation.reset();
+    setIsSessionPromptEditorOpen(true);
+  }
+
+  function handleCloseSessionPromptEditor(): void {
+    updateSessionPromptMutation.reset();
+    setIsSessionPromptEditorOpen(false);
+  }
+
   const { fetchNextPage } = messagesQuery;
   const handleLoadOlder = useCallback((): void => {
     void fetchNextPage();
@@ -274,6 +320,26 @@ function ChatScreenBody({
       <h1 id="chat-screen-title" className={styles.screenTitle}>
         {t('routes.session.title')}
       </h1>
+      <div className={styles.leftActions}>
+        {onBackToProject ? (
+          <IconButton
+            className={styles.projectBackButton}
+            label={t('routes.session.backToProject')}
+            onClick={() => {
+              void onBackToProject();
+            }}
+          >
+            <ArrowLeft size={17} aria-hidden="true" />
+          </IconButton>
+        ) : null}
+        <IconButton
+          className={styles.sessionPromptOpenButton}
+          label={t('sessionSettings.open')}
+          onClick={handleOpenSessionPromptEditor}
+        >
+          <FileText size={17} aria-hidden="true" />
+        </IconButton>
+      </div>
       <div className={styles.topActions}>
         <IconButton
           className={styles.memoryOpenButton}
@@ -330,13 +396,157 @@ function ChatScreenBody({
       ) : null}
       {activeOverlay === 'projectSettings' ? (
         <ProjectSettingsOverlay
+          allowPromptTab={false}
           onClose={closeOverlay}
           onDeleted={handleProjectDeleted}
           projectId={projectId}
         />
       ) : null}
+      {isSessionPromptEditorOpen ? (
+        <SessionPromptEditorDialog
+          initialDraft={
+            sessionQuery.data === undefined
+              ? null
+              : sessionQuery.data === null
+                ? ''
+                : getSessionPromptFromSettings(sessionQuery.data.settings)
+          }
+          isError={sessionQuery.isError || updateSessionPromptMutation.isError}
+          isLoading={sessionQuery.isLoading}
+          onClose={handleCloseSessionPromptEditor}
+          onSave={(draft) => updateSessionPromptMutation.mutate(draft)}
+          isSaving={updateSessionPromptMutation.isPending}
+        />
+      ) : null}
     </section>
   );
+}
+
+function SessionPromptEditorDialog({
+  initialDraft,
+  isError,
+  isLoading,
+  isSaving,
+  onClose,
+  onSave,
+}: {
+  readonly initialDraft: string | null;
+  readonly isError: boolean;
+  readonly isLoading: boolean;
+  readonly isSaving: boolean;
+  readonly onClose: () => void;
+  readonly onSave: (draft: string) => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog className={styles.sessionPromptDialog} labelledBy="session-system-prompt-title">
+        <ModalHeader
+          closeLabel={t('sessionSettings.promptEditorClose')}
+          onClose={onClose}
+          title={t('sessionSettings.promptEditorTitle')}
+          titleId="session-system-prompt-title"
+        />
+        {isLoading || initialDraft === null ? (
+          <>
+            <ModalBody className={styles.sessionPromptBody}>
+              <p className={styles.sessionPromptStatus}>{t('sessionSettings.loading')}</p>
+              {isError ? (
+                <StatusChip dotLabel={t('sessionSettings.saveError')} role="alert" tone="warning">
+                  {t('sessionSettings.saveError')}
+                </StatusChip>
+              ) : null}
+            </ModalBody>
+            <ModalFooter>
+              <FormActions>
+                <Button disabled={isSaving} onClick={onClose}>
+                  {t('common.cancel')}
+                </Button>
+                <Button disabled variant="primary">
+                  {t('sessionSettings.applyPrompt')}
+                </Button>
+              </FormActions>
+            </ModalFooter>
+          </>
+        ) : (
+          <SessionPromptEditorForm
+            initialDraft={initialDraft}
+            isError={isError}
+            isSaving={isSaving}
+            onClose={onClose}
+            onSave={onSave}
+          />
+        )}
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
+function SessionPromptEditorForm({
+  initialDraft,
+  isError,
+  isSaving,
+  onClose,
+  onSave,
+}: {
+  readonly initialDraft: string;
+  readonly isError: boolean;
+  readonly isSaving: boolean;
+  readonly onClose: () => void;
+  readonly onSave: (draft: string) => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(initialDraft);
+
+  return (
+    <>
+      <ModalBody className={styles.sessionPromptBody}>
+        <textarea
+          aria-label={t('sessionSettings.promptEditorLabel')}
+          className={styles.sessionPromptEditor}
+          onChange={(event) => setDraft(event.target.value)}
+          spellCheck={false}
+          value={draft}
+        />
+        {isError ? (
+          <StatusChip dotLabel={t('sessionSettings.saveError')} role="alert" tone="warning">
+            {t('sessionSettings.saveError')}
+          </StatusChip>
+        ) : null}
+      </ModalBody>
+      <ModalFooter>
+        <FormActions>
+          <Button disabled={isSaving} onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button disabled={isSaving} onClick={() => onSave(draft)} variant="primary">
+            {t('sessionSettings.applyPrompt')}
+          </Button>
+        </FormActions>
+      </ModalFooter>
+    </>
+  );
+}
+
+function getSessionPromptFromSettings(
+  settings: NonNullable<IpcResponse<'sessions:get'>>['settings'],
+): string {
+  if (!isJsonRecord(settings)) {
+    return '';
+  }
+
+  const prompts = settings.prompts;
+
+  if (!isJsonRecord(prompts) || typeof prompts.systemPrompt !== 'string') {
+    return '';
+  }
+
+  return prompts.systemPrompt;
+}
+
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function mergeMessageIntoPage(page: MessagePage, streamingMessage: ChatMessage): MessagePage {

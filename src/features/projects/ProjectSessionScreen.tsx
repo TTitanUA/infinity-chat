@@ -6,6 +6,7 @@ type ProjectSessionScreenProps = {
   readonly navigateToSessionMessage?:
     | ((messageId: string, sessionId: string) => Promise<void> | void)
     | undefined;
+  readonly onBackToProject?: (() => Promise<void> | void) | undefined;
   readonly onProjectDeleted?: (() => Promise<void> | void) | undefined;
   readonly projectId: string;
   readonly sessionId: string;
@@ -14,6 +15,7 @@ type ProjectSessionScreenProps = {
 export function ProjectSessionScreen({
   highlightedMessageId = null,
   navigateToSessionMessage,
+  onBackToProject,
   onProjectDeleted,
   projectId,
   sessionId,
@@ -22,6 +24,7 @@ export function ProjectSessionScreen({
     <ChatScreen
       highlightedMessageId={highlightedMessageId}
       navigateToSessionMessage={navigateToSessionMessage}
+      onBackToProject={onBackToProject}
       onProjectDeleted={onProjectDeleted}
       projectId={projectId}
       sessionId={sessionId}

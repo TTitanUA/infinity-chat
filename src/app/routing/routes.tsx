@@ -2,7 +2,7 @@
 import type { JSX } from 'react';
 import { Outlet, createRootRoute, createRoute, useNavigate, useRouter } from '@tanstack/react-router';
 import { StartupGate } from '@app/bootstrap/StartupGate';
-import { projectSessionPath, routePaths } from '@app/routing/routePaths';
+import { projectPath, projectSessionPath, routePaths } from '@app/routing/routePaths';
 import { AppShell } from '@app/shell/AppShell';
 import { HealthScreen } from '@features/health/HealthScreen';
 import { NewProjectScreen } from '@features/projects/NewProjectScreen';
@@ -150,10 +150,15 @@ function ProjectSessionRouteScreen(): JSX.Element {
     await navigate({ to: routePaths.projects });
   }
 
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
   return (
     <ProjectSessionScreen
       highlightedMessageId={messageId}
       navigateToSessionMessage={handleNavigateToSessionMessage}
+      onBackToProject={handleBackToProject}
       onProjectDeleted={handleProjectDeleted}
       projectId={projectId}
       sessionId={sessionId}

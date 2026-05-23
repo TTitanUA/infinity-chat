@@ -1,4 +1,5 @@
 import type { Repositories } from '@main/db/repositories';
+import { mergeSessionSettings } from '@main/projects/session-configuration';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { mapSession } from './mappers';
 
@@ -48,6 +49,9 @@ export function createSessionsService(repositories: Repositories): SessionsServi
       return mapSession(
         await repositories.sessions.updateSession({
           id: session.id,
+          ...(parsed.settings !== undefined
+            ? { settings: mergeSessionSettings(session.settings_json, parsed.settings) }
+            : {}),
           ...(parsed.title !== undefined ? { title: parsed.title } : {}),
           ...(parsed.status !== undefined ? { status: parsed.status } : {}),
         }),

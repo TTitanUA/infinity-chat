@@ -606,6 +606,35 @@ describe('ProjectScreen', () => {
     expect(window.infinity.projects.updateConfiguration).not.toHaveBeenCalled();
   });
 
+  it('edits the project system prompt from project settings', async () => {
+    renderProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Промпты' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Редактировать системный промпт' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Настройки проекта' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Системный промпт' })).toBeInTheDocument();
+
+    const editor = await screen.findByRole('textbox', { name: 'Markdown системного промпта' });
+    fireEvent.change(editor, { target: { value: '# Новый проектный промпт\nПроверяй факты.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Применить' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Настройки проекта' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки проекта' }));
+
+    await waitFor(() => {
+      expect(window.infinity.projects.updateConfiguration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          prompts: {
+            systemPrompt: '# Новый проектный промпт\nПроверяй факты.',
+          },
+        }),
+      );
+    });
+  });
+
   it('refreshes the project hub after saving project configuration changes', async () => {
     const { sessionsList } = renderProjectRoute();
 

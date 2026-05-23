@@ -1,7 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
-import type { InfinityDatabase, SessionRow, SessionUpdate } from '../schema';
+import type { InfinityDatabase, SessionRow } from '../schema';
 
 export type CreateSessionInput = {
   readonly projectId: string;
@@ -11,6 +11,7 @@ export type CreateSessionInput = {
 
 export type UpdateSessionInput = {
   readonly id: string;
+  readonly settings?: unknown;
   readonly title?: string;
   readonly status?: SessionRow['status'];
 };
@@ -67,21 +68,23 @@ export function createSessionsRepository(db: Kysely<InfinityDatabase>): Sessions
 
     async updateSession(input) {
       const timestamp = nowIso();
-      const update: SessionUpdate = {
+      let updateQuery = db.updateTable('sessions').set({
         updated_at: timestamp,
-      };
+      });
 
       if (input.title !== undefined) {
-        update.title = input.title;
+        updateQuery = updateQuery.set({ title: input.title });
       }
 
       if (input.status !== undefined) {
-        update.status = input.status;
+        updateQuery = updateQuery.set({ status: input.status });
       }
 
-      return db
-        .updateTable('sessions')
-        .set(update)
+      if (input.settings !== undefined) {
+        updateQuery = updateQuery.set({ settings_json: jsonb(input.settings) });
+      }
+
+      return updateQuery
         .where('id', '=', input.id)
         .returningAll()
         .executeTakeFirstOrThrow();
