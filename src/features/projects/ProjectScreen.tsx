@@ -77,7 +77,28 @@ function isSessionStatusFilter(value: string): value is SessionStatusFilter {
   return sessionStatusFilters.includes(value as SessionStatusFilter);
 }
 
+async function readProjectHubState(projectId: string): Promise<ProjectHubLoadState> {
+  try {
+    const [project, sessions] = await Promise.all([
+      window.infinity.projects.get({ id: projectId }),
+      window.infinity.sessions.list({ projectId }),
+    ]);
+
+    if (!project) {
+      return { project: null, sessions: [], status: 'error' };
+    }
+
+    return { project, sessions, status: 'loaded' };
+  } catch {
+    return { project: null, sessions: [], status: 'error' };
+  }
+}
+
 export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
+  return <ProjectScreenBody key={projectId} projectId={projectId} />;
+}
+
+function ProjectScreenBody({ projectId }: ProjectScreenProps): JSX.Element {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const currentProjectIdRef = useRef(projectId);
@@ -103,38 +124,18 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
     loadRequestIdRef.current = requestId;
     setLoadState({ project: null, sessions: [], status: 'loading' });
 
-    try {
-      const [project, sessions] = await Promise.all([
-        window.infinity.projects.get({ id: targetProjectId }),
-        window.infinity.sessions.list({ projectId: targetProjectId }),
-      ]);
+    const nextState = await readProjectHubState(targetProjectId);
 
-      if (
-        !mountedRef.current ||
-        loadRequestIdRef.current !== requestId ||
-        currentProjectIdRef.current !== targetProjectId
-      ) {
-        return false;
-      }
-
-      if (!project) {
-        setLoadState({ project: null, sessions: [], status: 'error' });
-        return true;
-      }
-
-      setLoadState({ project, sessions, status: 'loaded' });
-      return true;
-    } catch {
-      if (
-        mountedRef.current &&
-        loadRequestIdRef.current === requestId &&
-        currentProjectIdRef.current === targetProjectId
-      ) {
-        setLoadState({ project: null, sessions: [], status: 'error' });
-      }
-
+    if (
+      !mountedRef.current ||
+      loadRequestIdRef.current !== requestId ||
+      currentProjectIdRef.current !== targetProjectId
+    ) {
       return false;
     }
+
+    setLoadState(nextState);
+    return nextState.status === 'loaded';
   }, []);
 
   useEffect(() => {
@@ -148,18 +149,27 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
 
   useEffect(() => {
     currentProjectIdRef.current = projectId;
-    setDeleteTarget(null);
-    setMutationError(null);
-    setModalMutationError(null);
-    setRenameTarget(null);
-    setActiveProjectOverlay(null);
+    const requestId = loadRequestIdRef.current + 1;
+    loadRequestIdRef.current = requestId;
 
-    void loadProject(projectId);
+    async function loadInitialProject(): Promise<void> {
+      const nextState = await readProjectHubState(projectId);
+
+      if (
+        mountedRef.current &&
+        loadRequestIdRef.current === requestId &&
+        currentProjectIdRef.current === projectId
+      ) {
+        setLoadState(nextState);
+      }
+    }
+
+    void loadInitialProject();
 
     return () => {
       loadRequestIdRef.current += 1;
     };
-  }, [loadProject, projectId]);
+  }, [projectId]);
 
   const sessionStatusSegments = useMemo(
     () =>

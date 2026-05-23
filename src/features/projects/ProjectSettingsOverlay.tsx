@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -121,12 +121,28 @@ export function ProjectSettingsOverlay({
   onProjectChanged,
   projectId,
 }: ProjectSettingsOverlayProps): JSX.Element {
+  return (
+    <ProjectSettingsOverlayBody
+      key={projectId}
+      onClose={onClose}
+      projectId={projectId}
+      {...(onDeleted === undefined ? {} : { onDeleted })}
+      {...(onProjectChanged === undefined ? {} : { onProjectChanged })}
+    />
+  );
+}
+
+function ProjectSettingsOverlayBody({
+  onClose,
+  onDeleted,
+  onProjectChanged,
+  projectId,
+}: ProjectSettingsOverlayProps): JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ProjectSettingsTab>('general');
   const [draft, setDraft] = useState<ProjectConfiguration | null>(null);
   const [editorDraft, setEditorDraft] = useState<string | null>(null);
-  const [isProjectDraftDirty, setIsProjectDraftDirty] = useState(false);
   const [projectDraft, setProjectDraft] = useState<ProjectDetailsDraft | null>(null);
   const [confirmation, setConfirmation] = useState<ProjectActionConfirmation | null>(null);
   const detailsQuery = useQuery({
@@ -171,6 +187,11 @@ export function ProjectSettingsOverlay({
       onClose();
     },
   });
+  const closeConfirmation = useCallback((): void => {
+    deleteMutation.reset();
+    updateDetailsMutation.reset();
+    setConfirmation(null);
+  }, [deleteMutation, updateDetailsMutation]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
@@ -194,29 +215,7 @@ export function ProjectSettingsOverlay({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [confirmation, editorDraft, onClose]);
-
-  useEffect(() => {
-    setConfirmation(null);
-    setDraft(null);
-    setEditorDraft(null);
-    setIsProjectDraftDirty(false);
-    setProjectDraft(null);
-  }, [projectId]);
-
-  useEffect(() => {
-    if (detailsQuery.data) {
-      if (!isProjectDraftDirty) {
-        setProjectDraft(toProjectDetailsDraft(detailsQuery.data));
-      }
-      return;
-    }
-
-    if (detailsQuery.data === null) {
-      setIsProjectDraftDirty(false);
-      setProjectDraft(null);
-    }
-  }, [detailsQuery.data, isProjectDraftDirty]);
+  }, [closeConfirmation, confirmation, editorDraft, onClose]);
 
   const enabledProviders = useMemo(
     () => (providersQuery.data ?? []).filter((provider) => provider.enabled),
@@ -238,7 +237,6 @@ export function ProjectSettingsOverlay({
       return;
     }
 
-    setIsProjectDraftDirty(true);
     setProjectDraft({
       ...currentProjectDraft,
       ...next,
@@ -249,12 +247,6 @@ export function ProjectSettingsOverlay({
     deleteMutation.reset();
     updateDetailsMutation.reset();
     setConfirmation(nextConfirmation);
-  }
-
-  function closeConfirmation(): void {
-    deleteMutation.reset();
-    updateDetailsMutation.reset();
-    setConfirmation(null);
   }
 
   function handleProviderChange(providerId: string): void {
@@ -326,7 +318,6 @@ export function ProjectSettingsOverlay({
     try {
       if (detailsInput) {
         const updatedProject = await updateDetailsMutation.mutateAsync(detailsInput);
-        setIsProjectDraftDirty(false);
         setProjectDraft(toProjectDetailsDraft(updatedProject));
       }
 

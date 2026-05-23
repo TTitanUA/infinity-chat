@@ -51,32 +51,34 @@ export function ChatSearchOverlay({
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<SearchRole>('all');
   const [scope, setScope] = useState<SearchScope>(sessionId === null ? 'project' : defaultScope);
+  const effectiveScope: SearchScope = sessionId === null ? 'project' : scope;
   const scopeSwitcherHidden = hideScopeSwitcher || sessionId === null;
-  const usesProjectOnlyCopy = scopeSwitcherHidden && (scope === 'project' || sessionId === null);
+  const usesProjectOnlyCopy = scopeSwitcherHidden && effectiveScope === 'project';
   const trimmedQuery = query.trim();
   const selectedRole = role === 'all' ? null : role;
   const searchInput = useMemo(
-    () => buildSearchInput({ projectId, query: trimmedQuery, role: selectedRole, scope, sessionId }),
-    [projectId, scope, selectedRole, sessionId, trimmedQuery],
+    () =>
+      buildSearchInput({
+        projectId,
+        query: trimmedQuery,
+        role: selectedRole,
+        scope: effectiveScope,
+        sessionId,
+      }),
+    [effectiveScope, projectId, selectedRole, sessionId, trimmedQuery],
   );
   const searchQuery = useQuery({
     queryKey: chatQueryKeys.messageSearch({
       projectId,
       query: trimmedQuery,
       role: selectedRole,
-      scope,
+      scope: effectiveScope,
       sessionId,
     }),
     queryFn: () => searchMessages(searchInput),
     enabled: trimmedQuery.length >= 2,
   });
   const results = searchQuery.data ?? [];
-
-  useEffect(() => {
-    if (sessionId === null && scope !== 'project') {
-      setScope('project');
-    }
-  }, [scope, sessionId]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
@@ -92,6 +94,10 @@ export function ChatSearchOverlay({
   }, [onClose]);
 
   function handleScopeSelect(nextScope: string): void {
+    if (sessionId === null && nextScope === 'session') {
+      return;
+    }
+
     if (isSearchScope(nextScope)) {
       setScope(nextScope);
     }
@@ -146,7 +152,7 @@ export function ChatSearchOverlay({
               <SegmentedControl
                 ariaLabel={t('chat.searchScopeLabel')}
                 onSelect={handleScopeSelect}
-                selectedId={scope}
+                selectedId={effectiveScope}
                 segments={[
                   { id: 'session', label: t('chat.searchScopeSession') },
                   { id: 'project', label: t('chat.searchScopeProject') },
