@@ -274,6 +274,7 @@ describe('overlay CSS', () => {
     expect(chatScreenCss).toMatch(/\.composerModelButton\s*{[^}]*max-width:\s*220px;/s);
     expect(chatScreenCss).toMatch(/\.contextIndicatorButton\s*{[^}]*width:\s*36px;/s);
     expect(chatScreenCss).toMatch(/\.contextIndicatorButton\s*{[^}]*height:\s*36px;/s);
+    expect(chatScreenCss).toMatch(/\.rollbackBanner\s*{[^}]*display:\s*flex;/s);
     expect(chatScreenCss).not.toMatch(/letter-spacing:\s*-/);
   });
 
