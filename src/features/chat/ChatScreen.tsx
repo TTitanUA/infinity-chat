@@ -109,6 +109,13 @@ function ChatScreenBody({
     [projectId],
   );
   const sessionQueryKey = useMemo(() => ['chat-session', sessionId] as const, [sessionId]);
+  const invalidateContextState = useCallback((): void => {
+    void queryClient.invalidateQueries({ queryKey: contextQueryKey });
+  }, [contextQueryKey, queryClient]);
+  const invalidateMessagesAndContext = useCallback((): void => {
+    void queryClient.invalidateQueries({ queryKey });
+    invalidateContextState();
+  }, [invalidateContextState, queryClient, queryKey]);
 
   const messagesQuery = useInfiniteQuery<
     MessagePage,
@@ -194,6 +201,7 @@ function ChatScreenBody({
         ),
       );
       clearMessageStreaming(sessionId, result.assistantMessage.id);
+      invalidateContextState();
     },
   });
   const updateSessionPromptMutation = useMutation({
@@ -208,6 +216,7 @@ function ChatScreenBody({
     }),
     onSuccess: (session) => {
       queryClient.setQueryData(sessionQueryKey, session);
+      invalidateContextState();
       setIsSessionPromptEditorOpen(false);
     },
   });
@@ -223,7 +232,7 @@ function ChatScreenBody({
       }),
     onSuccess: (session) => {
       queryClient.setQueryData(sessionQueryKey, session);
-      void queryClient.invalidateQueries({ queryKey: contextQueryKey });
+      invalidateContextState();
       setIsSessionModelDialogOpen(false);
     },
   });
@@ -238,6 +247,7 @@ function ChatScreenBody({
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
         upsertMessageIntoPages(current, message),
       );
+      invalidateContextState();
       setEditingMessage(null);
     },
   });
@@ -248,7 +258,7 @@ function ChatScreenBody({
         sessionId,
       }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey });
+      invalidateMessagesAndContext();
     },
   });
   const rollbackMutation = useMutation({
@@ -265,6 +275,7 @@ function ChatScreenBody({
       });
     },
     onError: (error) => {
+      invalidateMessagesAndContext();
       setRuntimeError(toUserFacingError(error, t('chat.sendError')));
     },
     onSuccess: (result) => {
@@ -277,7 +288,7 @@ function ChatScreenBody({
       clearDraft(sessionId);
       clearRollbackTarget(sessionId);
       clearMessageStreaming(sessionId, result.assistantMessage.id);
-      void queryClient.invalidateQueries({ queryKey });
+      invalidateMessagesAndContext();
     },
   });
   const regenerateMutation = useMutation({
@@ -289,6 +300,7 @@ function ChatScreenBody({
         instructions: input.instructions,
       }),
     onError: (error) => {
+      invalidateMessagesAndContext();
       setRuntimeError(toUserFacingError(error, t('chat.sendError')));
     },
     onSuccess: (result) => {
@@ -302,7 +314,7 @@ function ChatScreenBody({
       clearRollbackTarget(sessionId);
       clearMessageStreaming(sessionId, result.assistantMessage.id);
       setRegeneratingMessage(null);
-      void queryClient.invalidateQueries({ queryKey });
+      invalidateMessagesAndContext();
     },
   });
   const messageActions = useMemo(

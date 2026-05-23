@@ -681,6 +681,9 @@ describe('ChatScreen', () => {
     renderChat();
 
     const composer = screen.getByLabelText('Напишите сообщение...');
+    await screen.findByRole('button', { name: /Контекст сессии:/i });
+    vi.mocked(window.infinity.chatRuntime.getContextState).mockClear();
+
     fireEvent.change(composer, { target: { value: '  Новый вопрос  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
 
@@ -698,6 +701,12 @@ describe('ChatScreen', () => {
     expect(screen.getAllByText('Новый вопрос')).toHaveLength(1);
     expect(screen.getAllByText('Полный ответ')).toHaveLength(1);
     expect(screen.queryByText('Чужой ответ')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.getContextState).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      });
+    });
   });
 
   it('shows the effective model near send and saves session model selection only to the session', async () => {
@@ -801,6 +810,7 @@ describe('ChatScreen', () => {
 
     expect(editor).toHaveValue('Старый промпт сессии.');
 
+    vi.mocked(window.infinity.chatRuntime.getContextState).mockClear();
     fireEvent.change(editor, { target: { value: '# Новый промпт\nОтвечай в рамках сессии.' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
 
@@ -818,6 +828,12 @@ describe('ChatScreen', () => {
       expect(
         screen.queryByRole('dialog', { name: 'Системный промпт сессии' }),
       ).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.getContextState).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      });
     });
   });
 
@@ -1400,6 +1416,9 @@ describe('ChatScreen', () => {
     renderChat();
 
     const row = (await screen.findAllByRole('article'))[0] as HTMLElement;
+    await screen.findByRole('button', { name: /Контекст сессии:/i });
+    vi.mocked(window.infinity.chatRuntime.getContextState).mockClear();
+
     fireEvent.click(within(row).getByRole('button', { name: 'Редактировать сообщение' }));
     const dialog = await screen.findByRole('dialog', { name: 'Редактировать сообщение' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Текст сообщения' }), {
@@ -1413,6 +1432,81 @@ describe('ChatScreen', () => {
         sessionId: 'session-1',
         content: 'Новый текст',
       });
+    });
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.getContextState).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      });
+    });
+  });
+
+  it('refetches messages and context after rollback generation fails', async () => {
+    let backendMessages: readonly ChatMessage[] = [
+      message({ id: 'message-user-1', role: 'user', content: 'Старый вопрос', orderIndex: 1 }),
+      message({
+        id: 'message-assistant-1',
+        role: 'assistant',
+        content: 'Старый ответ',
+        orderIndex: 2,
+      }),
+      message({
+        id: 'message-user-stale',
+        role: 'user',
+        content: 'Удаленная ветка',
+        orderIndex: 3,
+      }),
+    ];
+    installInfinityMock({ messages: [] });
+    vi.mocked(window.infinity.messages.listPage).mockImplementation(async () => ({
+      messages: [...backendMessages],
+      pageInfo: {
+        oldestOrderIndex: backendMessages[0]?.orderIndex ?? null,
+        newestOrderIndex: backendMessages.at(-1)?.orderIndex ?? null,
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      },
+    }));
+    vi.mocked(window.infinity.chatRuntime.rollbackToMessage).mockRejectedValueOnce(
+      new Error('provider failed'),
+    );
+    renderChat();
+
+    const row = (await screen.findAllByRole('article'))[0] as HTMLElement;
+    expect(screen.getByText('Удаленная ветка')).toBeInTheDocument();
+    await screen.findByRole('button', { name: /Контекст сессии:/i });
+    vi.mocked(window.infinity.messages.listPage).mockClear();
+    vi.mocked(window.infinity.chatRuntime.getContextState).mockClear();
+    backendMessages = [
+      message({ id: 'message-user-1', role: 'user', content: 'Старый вопрос', orderIndex: 1 }),
+    ];
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Откатиться к сообщению' }));
+    fireEvent.change(screen.getByLabelText('Напишите сообщение...'), {
+      target: { value: 'Новый вопрос' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.rollbackToMessage).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        targetUserMessageId: 'message-user-1',
+        content: 'Новый вопрос',
+      });
+    });
+    await waitFor(() => {
+      expect(window.infinity.messages.listPage).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        limit: 50,
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('Удаленная ветка')).not.toBeInTheDocument();
+    });
+    expect(window.infinity.chatRuntime.getContextState).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
     });
   });
 
@@ -1456,6 +1550,9 @@ describe('ChatScreen', () => {
     renderChat();
 
     const assistantRow = (await screen.findAllByRole('article'))[1] as HTMLElement;
+    await screen.findByRole('button', { name: /Контекст сессии:/i });
+    vi.mocked(window.infinity.chatRuntime.getContextState).mockClear();
+
     fireEvent.click(within(assistantRow).getByRole('button', { name: 'Удалить ответ' }));
 
     await waitFor(() => {
@@ -1464,7 +1561,14 @@ describe('ChatScreen', () => {
         sessionId: 'session-1',
       });
     });
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.getContextState).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      });
+    });
 
+    vi.mocked(window.infinity.chatRuntime.getContextState).mockClear();
     fireEvent.click(within(assistantRow).getByRole('button', { name: 'Редактировать сообщение' }));
     const editDialog = await screen.findByRole('dialog', { name: 'Редактировать сообщение' });
     fireEvent.change(within(editDialog).getByRole('textbox', { name: 'Текст сообщения' }), {
@@ -1479,7 +1583,14 @@ describe('ChatScreen', () => {
         content: 'Исправленный ответ',
       });
     });
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.getContextState).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      });
+    });
 
+    vi.mocked(window.infinity.chatRuntime.getContextState).mockClear();
     fireEvent.click(within(assistantRow).getByRole('button', { name: 'Перегенерировать ответ' }));
     const regenerateDialog = await screen.findByRole('dialog', { name: 'Перегенерировать ответ' });
     fireEvent.change(within(regenerateDialog).getByRole('textbox', { name: 'Инструкции' }), {
@@ -1493,6 +1604,12 @@ describe('ChatScreen', () => {
         sessionId: 'session-1',
         assistantMessageId: 'message-assistant-1',
         instructions: 'Сделай мягче',
+      });
+    });
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.getContextState).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
       });
     });
   });
