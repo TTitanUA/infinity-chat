@@ -383,10 +383,19 @@ function ChatScreenBody({
         event.projectId === projectId &&
         event.sessionId === sessionId
       ) {
+        invalidateContextState();
         setRuntimeError(toStableUserFacingError(event.error));
       }
     });
-  }, [clearMessageStreaming, markMessageStreaming, projectId, queryClient, queryKey, sessionId]);
+  }, [
+    clearMessageStreaming,
+    invalidateContextState,
+    markMessageStreaming,
+    projectId,
+    queryClient,
+    queryKey,
+    sessionId,
+  ]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {

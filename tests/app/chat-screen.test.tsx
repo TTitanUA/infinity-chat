@@ -605,6 +605,69 @@ describe('ChatScreen', () => {
     expect(screen.queryByText('Текущая сессия упала')).not.toBeInTheDocument();
   });
 
+  it('refetches context after normal send provider failure mutates history', async () => {
+    installInfinityMock({
+      sendMessage: async () => {
+        emit({
+          type: 'started',
+          runId: 'run-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          userMessage: message({
+            id: 'message-user-new',
+            role: 'user',
+            content: 'Новый вопрос',
+            orderIndex: 1,
+          }),
+          assistantMessage: message({
+            id: 'message-assistant-new',
+            role: 'assistant',
+            status: 'streaming',
+            content: '',
+            orderIndex: 2,
+          }),
+        });
+        emit({
+          type: 'failed',
+          runId: 'run-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          assistantMessageId: 'message-assistant-new',
+          error: {
+            code: 'provider_error',
+            message: 'Провайдер не ответил',
+          },
+        });
+
+        throw new Error('provider failed');
+      },
+    });
+
+    renderChat();
+
+    const composer = screen.getByLabelText('Напишите сообщение...');
+    await screen.findByRole('button', { name: /Контекст сессии:/i });
+    vi.mocked(window.infinity.chatRuntime.getContextState).mockClear();
+
+    fireEvent.change(composer, { target: { value: 'Новый вопрос' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    expect(await screen.findByText('Новый вопрос')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.sendMessage).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        content: 'Новый вопрос',
+      });
+    });
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.getContextState).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      });
+    });
+  });
+
   it('sends composer draft, merges stream events, clears draft, and ignores other scopes', async () => {
     installInfinityMock({
       sendMessage: async () => {
