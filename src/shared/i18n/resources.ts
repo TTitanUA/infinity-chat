@@ -334,6 +334,37 @@ export const resources = {
           modelWizardModelRequired: 'Введите ID модели.',
           modelWizardInvalidDetails: 'Проверьте название и лимит токенов.',
           memoryPlaceholder: 'Настройки памяти пока не добавлены',
+          memory: {
+            automaticExtraction: 'Автоматически искать кандидаты',
+            automaticExtractionDescription:
+              'После ответа ассистента приложение будет искать записи, которые стоит проверить.',
+            summaryRefresh: 'Автоматически обновлять summary',
+            summaryRefreshDescription:
+              'Сохраняет глобальный флаг для summary pipeline, без скрытого запуска фоновой политики.',
+            retrievalBudget: 'Бюджет памяти',
+            retrievalBudgetDescription: 'Управляет объемом памяти, который можно добавить в контекст ответа.',
+            reviewStrictness: 'Строгость кандидатов',
+            reviewStrictnessDescription:
+              'Строгий режим отсекает слабые кандидаты до очереди проверки и не подтверждает память автоматически.',
+            reindexTitle: 'Индексация памяти',
+            reindexDescription: 'Ставит безопасную переиндексацию памяти в очередь фоновых задач.',
+            reindex: 'Переиндексировать память',
+            saved: 'Настройки памяти сохранены',
+            saveError: 'Не удалось сохранить настройки памяти.',
+            loadError: 'Не удалось загрузить настройки памяти.',
+            reindexQueued: 'Переиндексация памяти поставлена в очередь',
+            reindexError: 'Не удалось запустить переиндексацию памяти.',
+            budget: {
+              compact: 'Compact',
+              balanced: 'Balanced',
+              expanded: 'Expanded',
+            },
+            strictness: {
+              relaxed: 'Relaxed',
+              balanced: 'Balanced',
+              strict: 'Strict',
+            },
+          },
           embeddingsStatus: 'Embeddings runtime',
           embeddingsCount: 'Моделей embeddings: {{count}}',
           embeddingsMissing: 'Не настроено',

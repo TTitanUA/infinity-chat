@@ -587,6 +587,34 @@ describe('memory service lifecycle', () => {
     });
   });
 
+  it('enqueues app-wide memory reindex from settings', async () => {
+    const job = backgroundJob({
+      type: 'memory.reindex',
+      scope_type: 'app',
+      project_id: null,
+      session_id: null,
+      user_status: 'Переиндексируем память',
+      details_json: { trigger: 'settings' },
+    });
+    const enqueue = vi.fn().mockResolvedValue(job);
+    const memory = createMemoryRepositoryMock();
+    const service = createMemoryService({ memory } as never, { jobQueue: { enqueue } });
+
+    const result = await service.reindex();
+
+    expect(enqueue).toHaveBeenCalledWith({
+      type: 'memory.reindex',
+      scopeType: 'app',
+      userStatus: 'Переиндексируем память',
+      details: { trigger: 'settings' },
+    });
+    expect(result).toMatchObject({
+      type: 'memory.reindex',
+      scopeType: 'app',
+      status: 'queued',
+    });
+  });
+
   it('does not fail create, update, delete, or approve when indexing fails', async () => {
     const item = memoryItem();
     const updated = memoryItem({ id: 'updated-memory' });
@@ -682,5 +710,11 @@ describe('memory service lifecycle', () => {
     await expect(
       service.refreshSummary({ projectId: 'project-1', sessionId: 'session-1' }),
     ).rejects.toThrow('Summary refresh queue is unavailable.');
+  });
+
+  it('throws when memory reindex queue dependency is unavailable', async () => {
+    const { service } = createService();
+
+    await expect(service.reindex()).rejects.toThrow(/Memory reindex queue is unavailable/i);
   });
 });

@@ -2,6 +2,10 @@ import type { Repositories } from '@main/db/repositories';
 import type { JsonValue } from '@main/db/schema';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import {
+  candidateReviewConfidenceThreshold,
+  parseMemorySettings,
+} from '@shared/memory-settings';
+import {
   extractMemoryCandidatesFromMessages,
   type MemoryCandidateExtractor,
 } from './memory-candidate-extractor';
@@ -74,15 +78,26 @@ export async function claimAndRunMemoryExtractionJob(
         : extractMemoryCandidatesFromMessages(messages, scope, {
             extractors: dependencies.extractors,
           });
+    const memorySettings = parseMemorySettings(
+      await dependencies.repositories.appSettings.get('memorySettings'),
+    );
+    const confidenceThreshold = candidateReviewConfidenceThreshold(
+      memorySettings.candidateReviewStrictness,
+    );
+    const candidatesForReview = candidates.filter(
+      (candidate) => (candidate.confidence ?? 1) >= confidenceThreshold,
+    );
 
     await dependencies.jobQueue.updateProgress(job.id, {
       progress: 0.65,
       userStatus: 'Сохраняем кандидаты памяти',
-      detailsPatch: { candidateCount: candidates.length },
+      detailsPatch: { candidateCount: candidatesForReview.length },
     });
 
     const persisted =
-      await dependencies.repositories.memory.createMemoryCandidatesFromExtraction(candidates);
+      await dependencies.repositories.memory.createMemoryCandidatesFromExtraction(
+        candidatesForReview,
+      );
     const result = {
       candidateCount: persisted.matchedCount,
       createdCount: persisted.createdCount,

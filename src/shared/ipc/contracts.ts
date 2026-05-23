@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { memorySettingsSchema } from '../memory-settings';
 import { jsonValueSchema } from './json';
 
 const entityIdSchema = z.string().trim().min(1).max(160);
@@ -62,7 +63,7 @@ export const memoryCandidateSourceTypeSchema = z.enum(['message', 'file', 'summa
 
 export const setupProviderModeSchema = z.enum(['skip', 'openai-compatible']);
 export const providerLocationSchema = z.enum(['local', 'external']);
-export const appSettingKeySchema = z.enum(['configured', 'locale', 'theme']);
+export const appSettingKeySchema = z.enum(['configured', 'locale', 'theme', 'memorySettings']);
 
 export const userFacingErrorSchema = z
   .object({
@@ -302,11 +303,20 @@ export const getAppSettingInputSchema = z
   .strict();
 
 export const setAppSettingInputSchema = z
-  .object({
-    key: appSettingKeySchema,
-    value: jsonValueSchema,
-  })
-  .strict();
+  .discriminatedUnion('key', [
+    z
+      .object({
+        key: z.literal('memorySettings'),
+        value: memorySettingsSchema,
+      })
+      .strict(),
+    z
+      .object({
+        key: z.enum(['configured', 'locale', 'theme']),
+        value: jsonValueSchema,
+      })
+      .strict(),
+  ]);
 
 export const projectDtoSchema = z
   .object({
@@ -1286,6 +1296,10 @@ export const ipcContracts = {
   },
   'memory:refreshSummary': {
     input: refreshSummaryInputSchema,
+    output: backgroundJobDtoSchema,
+  },
+  'memory:reindex': {
+    input: emptyPayloadSchema,
     output: backgroundJobDtoSchema,
   },
   'memory:listEvents': {

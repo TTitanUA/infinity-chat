@@ -179,6 +179,7 @@ export type MemoryBridge = {
   readonly refreshSummary: (
     input: IpcRequest<'memory:refreshSummary'>,
   ) => Promise<IpcResponse<'memory:refreshSummary'>>;
+  readonly reindex: () => Promise<IpcResponse<'memory:reindex'>>;
   readonly listEvents: (
     input: IpcRequest<'memory:listEvents'>,
   ) => Promise<IpcResponse<'memory:listEvents'>>;

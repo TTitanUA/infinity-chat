@@ -34,6 +34,12 @@ import {
   type UserFacingError,
 } from '@shared/ipc';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
+import {
+  memoryBudgetLevelMultiplier,
+  memoryRelevantItemLimit,
+  parseMemorySettings,
+  type MemoryRetrievalBudgetLevel,
+} from '@shared/memory-settings';
 import { mapMessage } from './mappers';
 
 const DEFAULT_MODELS_KEY = 'defaultModels';
@@ -106,7 +112,13 @@ export function createChatRuntimeService(
 
       const { provider, chatModel } = modelSelection;
       const contextBudget = createChatContextBudget({ contextWindow: chatModel.context_window });
-      const memoryRetrievalBudget = createRuntimeMemoryRetrievalBudget(contextBudget);
+      const memorySettings = parseMemorySettings(
+        await repositories.appSettings.get('memorySettings'),
+      );
+      const memoryRetrievalBudget = createRuntimeMemoryRetrievalBudget(
+        contextBudget,
+        memorySettings.retrievalBudgetLevel,
+      );
 
       const runId = createId();
       const userMessage = await repositories.messages.appendMessage({
@@ -358,7 +370,7 @@ export function createChatRuntimeService(
           runId,
           userMessageId: userMessage.id,
           assistantMessageId: assistantMessage.id,
-          memoryEnabled,
+          memoryEnabled: memoryEnabled && memorySettings.automaticExtractionEnabled,
         });
 
         return {
@@ -471,13 +483,18 @@ type RuntimeChatModelSelection = {
   readonly chatModel: ProviderModelRow;
 };
 
-function createRuntimeMemoryRetrievalBudget(contextBudget: ChatContextBudget): MemoryRetrievalBudget {
+function createRuntimeMemoryRetrievalBudget(
+  contextBudget: ChatContextBudget,
+  retrievalBudgetLevel: MemoryRetrievalBudgetLevel,
+): MemoryRetrievalBudget {
+  const multiplier = memoryBudgetLevelMultiplier(retrievalBudgetLevel);
+
   return {
-    pinnedMemoryTokens: contextBudget.reservations.pinnedMemory,
-    relevantMemoryTokens: contextBudget.reservations.relevantMemory,
-    summaryTokens: contextBudget.reservations.activeSummary,
+    pinnedMemoryTokens: Math.floor(contextBudget.reservations.pinnedMemory * multiplier),
+    relevantMemoryTokens: Math.floor(contextBudget.reservations.relevantMemory * multiplier),
+    summaryTokens: Math.floor(contextBudget.reservations.activeSummary * multiplier),
     maxPinnedItems: 12,
-    maxRelevantItems: 6,
+    maxRelevantItems: memoryRelevantItemLimit(retrievalBudgetLevel),
   };
 }
 

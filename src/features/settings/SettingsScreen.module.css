@@ -149,6 +149,31 @@
   justify-content: center;
 }
 
+.memorySettingsList {
+  display: grid;
+  gap: 0;
+}
+
+.checkboxControl {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.memoryRowValue {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.memoryStatus {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+}
+
 .modelToolbar {
   align-items: flex-end;
   justify-content: space-between;
@@ -347,6 +372,10 @@
   .modeRow,
   .rowValue {
     align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  .memoryStatus {
     justify-content: flex-start;
   }
 

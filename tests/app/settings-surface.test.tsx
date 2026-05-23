@@ -121,7 +121,21 @@ describe('SettingsSurface', () => {
       configurable: true,
       value: {
         appSettings: {
-          get: vi.fn().mockResolvedValue({ key: 'theme', value: 'infinity-dark' }),
+          get: vi.fn().mockImplementation(async (input) => {
+            if (input.key === 'memorySettings') {
+              return {
+                key: 'memorySettings',
+                value: {
+                  automaticExtractionEnabled: true,
+                  summaryRefreshEnabled: false,
+                  retrievalBudgetLevel: 'balanced',
+                  candidateReviewStrictness: 'balanced',
+                },
+              };
+            }
+
+            return { key: 'theme', value: 'infinity-dark' };
+          }),
           set: vi
             .fn()
             .mockImplementation(async (input) => ({ key: input.key, value: input.value })),
@@ -261,6 +275,23 @@ describe('SettingsSurface', () => {
             rerankerModelId: input.modelType === 'reranker' ? input.modelId : null,
           })),
           setDefaultSelection: vi.fn().mockImplementation(async (input) => input),
+        },
+        memory: {
+          reindex: vi.fn().mockResolvedValue({
+            completedAt: null,
+            createdAt: '2026-05-20T10:00:00.000Z',
+            details: { trigger: 'settings' },
+            error: null,
+            id: 'job-memory-reindex',
+            progress: 0,
+            scopeId: null,
+            scopeType: 'app',
+            startedAt: null,
+            status: 'queued',
+            type: 'memory.reindex',
+            updatedAt: '2026-05-20T10:00:00.000Z',
+            userStatus: 'Переиндексируем память',
+          }),
         },
       } satisfies Partial<ElectronBridge>,
     });
@@ -1256,7 +1287,7 @@ describe('SettingsSurface', () => {
     expect(await screen.findByText('Добавьте chat-модель для этого провайдера.')).toBeInTheDocument();
   });
 
-  it('renders Memory settings as a quiet placeholder without opening memory review', async () => {
+  it('renders Memory settings controls without opening memory review', async () => {
     render(
       <QueryClientProvider client={createInfinityQueryClient()}>
         <SettingsSurface />
@@ -1265,12 +1296,46 @@ describe('SettingsSurface', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Память' }));
 
-    expect(
-      await screen.findByText('Настройки памяти пока не добавлены'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Автоматически искать кандидаты')).toBeInTheDocument();
+    expect(screen.getByLabelText('Автоматически искать кандидаты')).toBeChecked();
+    expect(screen.queryByText('Настройки памяти пока не добавлены')).not.toBeInTheDocument();
     expect(window.infinity.health.get).not.toHaveBeenCalled();
     expect(screen.queryByText('Открыть память текущей сессии')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Открыть память/ })).not.toBeInTheDocument();
+  });
+
+  it('saves memory settings and gates advanced and expert controls by settings mode', async () => {
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Память' }));
+    fireEvent.click(await screen.findByLabelText('Автоматически искать кандидаты'));
+
+    await waitFor(() => {
+      expect(window.infinity.appSettings.set).toHaveBeenCalledWith({
+        key: 'memorySettings',
+        value: expect.objectContaining({ automaticExtractionEnabled: false }),
+      });
+    });
+    expect(screen.queryByRole('tablist', { name: 'Бюджет памяти' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Общие' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Память' }));
+
+    expect(await screen.findByRole('tablist', { name: 'Бюджет памяти' })).toBeInTheDocument();
+    expect(screen.getByRole('tablist', { name: 'Строгость кандидатов' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Переиндексировать память' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Общие' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Expert' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Память' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Переиндексировать память' }));
+
+    await waitFor(() => expect(window.infinity.memory.reindex).toHaveBeenCalled());
   });
 
   it('shows the settings mode selector only on the general tab after selecting expert mode', async () => {

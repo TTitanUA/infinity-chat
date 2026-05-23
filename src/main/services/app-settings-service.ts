@@ -1,5 +1,6 @@
 import type { Repositories } from '@main/db/repositories';
-import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import { ipcContracts, jsonValueSchema, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import { parseMemorySettings } from '@shared/memory-settings';
 
 export type AppSettingsService = {
   get(input: IpcRequest<'settings:get'>): Promise<IpcResponse<'settings:get'>>;
@@ -10,20 +11,27 @@ export function createAppSettingsService(repositories: Repositories): AppSetting
   return {
     async get(input) {
       const parsed = ipcContracts['settings:get'].input.parse(input);
+      const stored = await repositories.appSettings.get(parsed.key);
+      const value =
+        parsed.key === 'memorySettings'
+          ? parseMemorySettings(stored)
+          : jsonValueSchema.nullable().parse(stored);
 
       return {
         key: parsed.key,
-        value: await repositories.appSettings.get(parsed.key),
+        value,
       };
     },
 
     async set(input) {
       const parsed = ipcContracts['settings:set'].input.parse(input);
-      await repositories.appSettings.set(parsed.key, parsed.value);
+      const value =
+        parsed.key === 'memorySettings' ? parseMemorySettings(parsed.value) : parsed.value;
+      await repositories.appSettings.set(parsed.key, value);
 
       return {
         key: parsed.key,
-        value: parsed.value,
+        value,
       };
     },
   };

@@ -41,6 +41,7 @@ export type MemoryService = {
   refreshSummary(
     input: IpcRequest<'memory:refreshSummary'>,
   ): Promise<IpcResponse<'memory:refreshSummary'>>;
+  reindex(): Promise<IpcResponse<'memory:reindex'>>;
   listEvents(input: IpcRequest<'memory:listEvents'>): Promise<IpcResponse<'memory:listEvents'>>;
 };
 
@@ -309,6 +310,21 @@ export function createMemoryService(
             recentWindow: parsed.recentWindow,
             limit: parsed.limit,
           },
+        }),
+      );
+    },
+
+    async reindex() {
+      if (jobQueue === undefined) {
+        throw new Error('Memory reindex queue is unavailable.');
+      }
+
+      return mapBackgroundJob(
+        await jobQueue.enqueue({
+          type: 'memory.reindex',
+          scopeType: 'app',
+          userStatus: 'Переиндексируем память',
+          details: { trigger: 'settings' },
         }),
       );
     },

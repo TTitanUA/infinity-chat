@@ -331,6 +331,10 @@ function createHandlers(
           ipcContracts['memory:refreshSummary'].input.parse(payload),
         ),
       ),
+    'memory:reindex': async (payload) => {
+      ipcContracts['memory:reindex'].input.parse(payload);
+      return ok(await services.memory.reindex());
+    },
     'memory:listEvents': async (payload) =>
       ok(
         await services.memory.listEvents(

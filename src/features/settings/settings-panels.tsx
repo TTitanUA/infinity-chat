@@ -26,6 +26,12 @@ import type { SettingsMode } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import { applyTheme, isThemeId, themeIds, themeLabels, type ThemeId } from '@shared/theme/theme';
 import {
+  parseMemorySettings,
+  type MemoryCandidateReviewStrictness,
+  type MemoryRetrievalBudgetLevel,
+  type MemorySettings,
+} from '@shared/memory-settings';
+import {
   Button,
   EmptyState,
   Field,
@@ -123,7 +129,7 @@ export function SettingsPanel({
   }
 
   if (activeTab === 'memory') {
-    return <MemoryPanel />;
+    return <MemoryPanel currentMode={currentMode} />;
   }
 
   return <GeneralPanel currentMode={currentMode} onModeSelect={onModeSelect} />;
@@ -966,10 +972,179 @@ function ModelsPanel(): JSX.Element {
   );
 }
 
-function MemoryPanel(): JSX.Element {
-  const { t } = useTranslation();
+const memorySettingsQueryKey = ['settings', 'memory'] as const;
+const retrievalBudgetLevels: readonly MemoryRetrievalBudgetLevel[] = [
+  'compact',
+  'balanced',
+  'expanded',
+];
+const candidateReviewStrictnessLevels: readonly MemoryCandidateReviewStrictness[] = [
+  'relaxed',
+  'balanced',
+  'strict',
+];
 
-  return <QuietPanel text={t('routes.settings.memoryPlaceholder')} />;
+function MemoryPanel({ currentMode }: { readonly currentMode: SettingsMode }): JSX.Element {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const settingsQuery = useQuery({
+    queryKey: memorySettingsQueryKey,
+    queryFn: () => window.infinity.appSettings.get({ key: 'memorySettings' }),
+  });
+  const memorySettings = parseMemorySettings(settingsQuery.data?.value);
+  const saveMutation = useMutation({
+    mutationFn: (value: MemorySettings) =>
+      window.infinity.appSettings.set({ key: 'memorySettings', value }),
+    onSuccess: async (setting) => {
+      queryClient.setQueryData(memorySettingsQueryKey, setting);
+      await queryClient.invalidateQueries({ queryKey: memorySettingsQueryKey });
+    },
+  });
+  const reindexMutation = useMutation({
+    mutationFn: () => window.infinity.memory.reindex(),
+  });
+  const controlsDisabled = settingsQuery.isLoading || saveMutation.isPending;
+
+  function saveMemorySettings(value: MemorySettings): void {
+    saveMutation.mutate(value);
+  }
+
+  if (settingsQuery.isError) {
+    return <QuietPanel text={t('routes.settings.memory.loadError')} tone="warning" />;
+  }
+
+  return (
+    <div className={styles.panel}>
+      <div className={styles.memorySettingsList}>
+        <SettingsRow
+          detail={t('routes.settings.memory.automaticExtractionDescription')}
+          title={t('routes.settings.memory.automaticExtraction')}
+          value={
+            <input
+              aria-label={t('routes.settings.memory.automaticExtraction')}
+              checked={memorySettings.automaticExtractionEnabled}
+              className={styles.checkboxControl}
+              disabled={controlsDisabled}
+              onChange={(event) =>
+                saveMemorySettings({
+                  ...memorySettings,
+                  automaticExtractionEnabled: event.target.checked,
+                })
+              }
+              type="checkbox"
+            />
+          }
+        />
+        <SettingsRow
+          detail={t('routes.settings.memory.summaryRefreshDescription')}
+          title={t('routes.settings.memory.summaryRefresh')}
+          value={
+            <input
+              aria-label={t('routes.settings.memory.summaryRefresh')}
+              checked={memorySettings.summaryRefreshEnabled}
+              className={styles.checkboxControl}
+              disabled={controlsDisabled}
+              onChange={(event) =>
+                saveMemorySettings({
+                  ...memorySettings,
+                  summaryRefreshEnabled: event.target.checked,
+                })
+              }
+              type="checkbox"
+            />
+          }
+        />
+        <SettingsRow
+          detail={t('routes.settings.memory.retrievalBudgetDescription')}
+          minimumMode="advanced"
+          mode={currentMode}
+          title={t('routes.settings.memory.retrievalBudget')}
+          value={
+            <div className={styles.memoryRowValue}>
+              <SegmentedControl
+                ariaLabel={t('routes.settings.memory.retrievalBudget')}
+                onSelect={(id) => {
+                  if (isMemoryRetrievalBudgetLevel(id)) {
+                    saveMemorySettings({ ...memorySettings, retrievalBudgetLevel: id });
+                  }
+                }}
+                selectedId={memorySettings.retrievalBudgetLevel}
+                segments={retrievalBudgetLevels.map((id) => ({
+                  disabled: controlsDisabled,
+                  id,
+                  label: t(`routes.settings.memory.budget.${id}`),
+                }))}
+              />
+            </div>
+          }
+        />
+        <SettingsRow
+          detail={t('routes.settings.memory.reviewStrictnessDescription')}
+          minimumMode="advanced"
+          mode={currentMode}
+          title={t('routes.settings.memory.reviewStrictness')}
+          value={
+            <div className={styles.memoryRowValue}>
+              <SegmentedControl
+                ariaLabel={t('routes.settings.memory.reviewStrictness')}
+                onSelect={(id) => {
+                  if (isCandidateReviewStrictness(id)) {
+                    saveMemorySettings({ ...memorySettings, candidateReviewStrictness: id });
+                  }
+                }}
+                selectedId={memorySettings.candidateReviewStrictness}
+                segments={candidateReviewStrictnessLevels.map((id) => ({
+                  disabled: controlsDisabled,
+                  id,
+                  label: t(`routes.settings.memory.strictness.${id}`),
+                }))}
+              />
+            </div>
+          }
+        />
+        <SettingsRow
+          detail={t('routes.settings.memory.reindexDescription')}
+          minimumMode="expert"
+          mode={currentMode}
+          title={t('routes.settings.memory.reindexTitle')}
+          value={
+            <Button disabled={reindexMutation.isPending} onClick={() => reindexMutation.mutate()}>
+              <RefreshCw size={15} aria-hidden="true" />
+              {t('routes.settings.memory.reindex')}
+            </Button>
+          }
+        />
+      </div>
+      <div className={styles.memoryStatus}>
+        {saveMutation.isError ? (
+          <StatusChip dotLabel={t('routes.settings.memory.saveError')} tone="warning">
+            {t('routes.settings.memory.saveError')}
+          </StatusChip>
+        ) : saveMutation.isSuccess ? (
+          <StatusChip dotLabel={t('routes.settings.memory.saved')} tone="success">
+            {t('routes.settings.memory.saved')}
+          </StatusChip>
+        ) : null}
+        {reindexMutation.isError ? (
+          <StatusChip dotLabel={t('routes.settings.memory.reindexError')} tone="warning">
+            {t('routes.settings.memory.reindexError')}
+          </StatusChip>
+        ) : reindexMutation.isSuccess ? (
+          <StatusChip dotLabel={t('routes.settings.memory.reindexQueued')} tone="success">
+            {t('routes.settings.memory.reindexQueued')}
+          </StatusChip>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function isMemoryRetrievalBudgetLevel(value: string): value is MemoryRetrievalBudgetLevel {
+  return retrievalBudgetLevels.includes(value as MemoryRetrievalBudgetLevel);
+}
+
+function isCandidateReviewStrictness(value: string): value is MemoryCandidateReviewStrictness {
+  return candidateReviewStrictnessLevels.includes(value as MemoryCandidateReviewStrictness);
 }
 
 function SettingsRow({

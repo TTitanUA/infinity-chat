@@ -862,7 +862,28 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('memory:rejectCandidate')).toBe(true);
     expect(isIpcChannel('memory:extractCandidates')).toBe(true);
     expect(isIpcChannel('memory:refreshSummary')).toBe(true);
+    expect(isIpcChannel('memory:reindex')).toBe(true);
     expect(isIpcChannel('memory:listEvents')).toBe(true);
+  });
+
+  it('validates app-wide memory settings and reindex contracts', () => {
+    expect(
+      ipcContracts['settings:get'].input.parse({ key: 'memorySettings' }),
+    ).toEqual({ key: 'memorySettings' });
+
+    expect(
+      ipcContracts['settings:set'].input.parse({
+        key: 'memorySettings',
+        value: {
+          automaticExtractionEnabled: false,
+          summaryRefreshEnabled: true,
+          retrievalBudgetLevel: 'compact',
+          candidateReviewStrictness: 'strict',
+        },
+      }),
+    ).toMatchObject({ key: 'memorySettings' });
+
+    expect(ipcContracts['memory:reindex'].input.parse(undefined)).toBeUndefined();
   });
 
   it('validates memory candidate and event DTOs', () => {

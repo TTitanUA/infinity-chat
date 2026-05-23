@@ -247,6 +247,60 @@ describe('memory extraction worker', () => {
     }
   });
 
+  it('filters low-confidence extracted candidates when app review strictness is strict', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const project = await repositories.projects.createProject({
+        title: 'Strict Memory Worker Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Strict Memory Session',
+      });
+      await repositories.appSettings.set('memorySettings', {
+        automaticExtractionEnabled: true,
+        summaryRefreshEnabled: false,
+        retrievalBudgetLevel: 'balanced',
+        candidateReviewStrictness: 'strict',
+      });
+      await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Запомни: strict mode should drop this low confidence marker.',
+      });
+      const job = await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({ repositories, jobQueue }),
+      ).resolves.toEqual({ candidateCount: 0, createdCount: 0, reusedCount: 0 });
+
+      const completed = await jobQueue.getJob(job.id);
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(completed).toMatchObject({
+        status: 'succeeded',
+        result_json: { candidateCount: 0, createdCount: 0, reusedCount: 0 },
+        details_json: { candidateCount: 0, createdCount: 0, reusedCount: 0 },
+      });
+      expect(candidates).toEqual([]);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('returns null when there is no queued memory extraction job', async () => {
     const { cleanup, jobQueue, repositories } = await createWorkerFixture();
 

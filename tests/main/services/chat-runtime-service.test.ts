@@ -677,6 +677,90 @@ describe('chat runtime service', () => {
     }
   });
 
+  it.each([
+    ['compact', 0.65, 4],
+    ['expanded', 1.35, 8],
+  ] as const)(
+    'applies %s app memory retrieval budget level to runtime memory retrieval',
+    async (retrievalBudgetLevel, expectedMultiplier, expectedMaxRelevantItems) => {
+      const fixture = await createBackendFixture();
+      const contextBudget = createChatContextBudget({ contextWindow: 512 });
+      const fakeAdapter: ProviderAdapter = {
+        kind: 'mock',
+        listModels: async () => [],
+        async *streamChat() {
+          yield { type: 'delta', delta: 'budgeted' };
+          yield { type: 'completed', finishReason: 'stop' };
+        },
+      };
+      const memoryContextRetriever = {
+        retrieve: vi.fn(async (input: { readonly budget: MemoryRetrievalBudget }) =>
+          emptyMemoryContext(input.budget),
+        ),
+      };
+
+      try {
+        const provider = await fixture.backend.repositories.providers.createProvider({
+          kind: 'mock',
+          name: 'Budget Provider',
+        });
+        const chatModel = await fixture.backend.repositories.providers.createModel({
+          modelType: 'chat',
+          name: `budget-${retrievalBudgetLevel}-chat`,
+          providerId: provider.id,
+          contextWindow: 512,
+          supportsStreaming: true,
+        });
+        const project = await fixture.backend.services.projects.createChat({
+          title: `Budget ${retrievalBudgetLevel} Project`,
+          providerId: provider.id,
+          chatModelId: chatModel.id,
+        });
+        await fixture.backend.repositories.appSettings.set('memorySettings', {
+          automaticExtractionEnabled: true,
+          summaryRefreshEnabled: false,
+          retrievalBudgetLevel,
+          candidateReviewStrictness: 'balanced',
+        });
+        const runtime = createChatRuntimeService(
+          fixture.backend.repositories,
+          { get: () => fakeAdapter },
+          undefined,
+          { memoryContextRetriever },
+        );
+
+        await runtime.sendMessage(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Настрой бюджет памяти',
+          },
+          vi.fn(),
+        );
+
+        expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith(
+          expect.objectContaining({
+            budget: {
+              pinnedMemoryTokens: Math.floor(
+                contextBudget.reservations.pinnedMemory * expectedMultiplier,
+              ),
+              relevantMemoryTokens: Math.floor(
+                contextBudget.reservations.relevantMemory * expectedMultiplier,
+              ),
+              summaryTokens: Math.floor(
+                contextBudget.reservations.activeSummary * expectedMultiplier,
+              ),
+              maxPinnedItems: 12,
+              maxRelevantItems: expectedMaxRelevantItems,
+            },
+          }),
+        );
+      } finally {
+        await fixture.cleanup();
+      }
+    },
+  );
+
   it('adds retrieved memory context to provider messages and journals selected memory ids', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];
@@ -1540,6 +1624,67 @@ describe('chat runtime service', () => {
         assistantMessageId: result.assistantMessage.id,
         memoryEnabled: true,
       });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('gates automatic extraction with app memory settings without disabling retrieval', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Готово' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async (input: { readonly budget: MemoryRetrievalBudget }) =>
+        emptyMemoryContext(input.budget),
+      ),
+    };
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'skipped' as const,
+        reason: 'already-queued' as const,
+      })),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      await fixture.backend.repositories.appSettings.set('memorySettings', {
+        automaticExtractionEnabled: false,
+        summaryRefreshEnabled: false,
+        retrievalBudgetLevel: 'balanced',
+        candidateReviewStrictness: 'balanced',
+      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { memoryContextRetriever, memoryExtractionPolicy },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Запомни это',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryContextRetriever.retrieve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          enabled: true,
+        }),
+      );
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memoryEnabled: false,
+        }),
+      );
     } finally {
       await fixture.cleanup();
     }
