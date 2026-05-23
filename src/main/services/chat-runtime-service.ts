@@ -162,16 +162,21 @@ export function createChatRuntimeService(
         throw new RangeError('Для перегенерации не найдено сообщение пользователя.');
       }
 
-      await repositories.messages.deleteMessagesAfter({
-        sessionId: session.id,
-        messageId: userMessage.id,
-      });
-
       const referencedFileIds = await resolveReferencedFileIds(
         repositories,
         project.id,
         parsed.referencedFileIds,
       );
+      const responsePlan = await resolveAssistantResponsePlan({
+        repositories,
+        project,
+        session,
+      });
+
+      await repositories.messages.deleteMessagesAfter({
+        sessionId: session.id,
+        messageId: userMessage.id,
+      });
 
       return createAssistantResponse({
         repositories,
@@ -183,6 +188,7 @@ export function createChatRuntimeService(
         userMessage,
         referencedFileIds,
         emit,
+        responsePlan,
         ...(parsed.instructions === undefined || parsed.instructions.length === 0
           ? {}
           : { transientInstruction: parsed.instructions }),
@@ -211,6 +217,17 @@ export function createChatRuntimeService(
         throw new RangeError('Откат возможен только к сообщению пользователя.');
       }
 
+      const referencedFileIds = await resolveReferencedFileIds(
+        repositories,
+        project.id,
+        parsed.referencedFileIds,
+      );
+      const responsePlan = await resolveAssistantResponsePlan({
+        repositories,
+        project,
+        session,
+      });
+
       const updatedUserMessage = await repositories.messages.updateMessageContent({
         id: targetMessage.id,
         sessionId: session.id,
@@ -226,12 +243,6 @@ export function createChatRuntimeService(
         messageId: updatedUserMessage.id,
       });
 
-      const referencedFileIds = await resolveReferencedFileIds(
-        repositories,
-        project.id,
-        parsed.referencedFileIds,
-      );
-
       return createAssistantResponse({
         repositories,
         adapterRegistry,
@@ -242,6 +253,7 @@ export function createChatRuntimeService(
         userMessage: updatedUserMessage,
         referencedFileIds,
         emit,
+        responsePlan,
       });
     },
     async sendMessage(input, emit) {

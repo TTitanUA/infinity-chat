@@ -2253,6 +2253,93 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('does not mutate rollback branch when runtime model selection fails before streaming', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Не должно быть вызвано' };
+      },
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const user = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Старый вопрос',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Старый ответ',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Позже',
+      });
+      const otherProvider = await fixture.backend.repositories.providers.createProvider({
+        name: 'Other',
+        kind: 'mock',
+        baseUrl: null,
+        enabled: true,
+        settings: {},
+      });
+      const otherModel = await fixture.backend.repositories.providers.createModel({
+        providerId: otherProvider.id,
+        name: 'Other Chat',
+        providerModelId: 'other-chat-id',
+        displayName: 'Other Chat',
+        modelType: 'chat',
+        contextWindow: 4096,
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsEmbeddings: false,
+      });
+      await fixture.backend.services.sessions.update({
+        id: project.defaultSession.id,
+        settings: {
+          model: { chatModelId: otherModel.id },
+        },
+      });
+      const runtime = createChatRuntimeService(fixture.backend.repositories, {
+        get: () => fakeAdapter,
+      });
+      const emit = vi.fn();
+
+      await expect(
+        runtime.rollbackToMessage(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            targetUserMessageId: user.id,
+            content: 'Новый вопрос',
+          },
+          emit,
+        ),
+      ).rejects.toThrow('Выбранная модель сессии недоступна.');
+
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      expect(messages.map((message) => message.content)).toEqual([
+        'Старый вопрос',
+        'Старый ответ',
+        'Позже',
+      ]);
+      expect(emit).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('regenerates an assistant message with transient instructions without persisting them', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];
@@ -2323,6 +2410,88 @@ describe('chat runtime service', () => {
       expect(messages.map((message) => message.content)).not.toContain(
         'Инструкция для перегенерации ответа: Сделай мягче',
       );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('does not mutate regenerate branch when runtime model selection fails before streaming', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Не должно быть вызвано' };
+      },
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Вопрос',
+      });
+      const assistant = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Старый ответ',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Позже',
+      });
+      const otherProvider = await fixture.backend.repositories.providers.createProvider({
+        name: 'Other',
+        kind: 'mock',
+        baseUrl: null,
+        enabled: true,
+        settings: {},
+      });
+      const otherModel = await fixture.backend.repositories.providers.createModel({
+        providerId: otherProvider.id,
+        name: 'Other Chat',
+        providerModelId: 'other-chat-id',
+        displayName: 'Other Chat',
+        modelType: 'chat',
+        contextWindow: 4096,
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsEmbeddings: false,
+      });
+      await fixture.backend.services.sessions.update({
+        id: project.defaultSession.id,
+        settings: {
+          model: { chatModelId: otherModel.id },
+        },
+      });
+      const runtime = createChatRuntimeService(fixture.backend.repositories, {
+        get: () => fakeAdapter,
+      });
+      const emit = vi.fn();
+
+      await expect(
+        runtime.regenerateAssistantMessage(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            assistantMessageId: assistant.id,
+          },
+          emit,
+        ),
+      ).rejects.toThrow('Выбранная модель сессии недоступна.');
+
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      expect(messages.map((message) => message.content)).toEqual(['Вопрос', 'Старый ответ', 'Позже']);
+      expect(emit).not.toHaveBeenCalled();
     } finally {
       await fixture.cleanup();
     }
