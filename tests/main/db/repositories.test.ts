@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createPostgresKysely } from '@main/db/postgres';
 import { postgresMigrations } from '@main/db/postgres-migrations';
 import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
-import { createRepositories } from '@main/db/repositories';
+import { createRepositories, type ProjectDeletionTargets } from '@main/db/repositories';
 import type { TimestampValue } from '@main/db/schema';
 import { createPostgresTestDb } from './postgres-test-db';
 
@@ -629,6 +629,283 @@ describe('database repositories', () => {
           fileStatus: 'indexed',
         },
       ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('returns project cleanup targets for file and memory vectors', async () => {
+    const { cleanup, connection, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Cleanup Target Project',
+        type: 'chat',
+        tags: [],
+      });
+      const otherProject = await repos.projects.createProject({
+        title: 'Other Cleanup Target Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Cleanup Target Session',
+      });
+      const file = await repos.files.registerFile({
+        projectId: project.id,
+        sessionId: session.id,
+        originalName: 'cleanup-target.txt',
+        mimeType: 'text/plain',
+        filePath: 'vault-cleanup-target',
+        storageKey: 'vault-cleanup-target',
+        kind: 'rag-text',
+        sha256: 'd'.repeat(64),
+        sizeBytes: 64,
+      });
+      const message = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Cleanup source message',
+      });
+      const otherFile = await repos.files.registerFile({
+        projectId: otherProject.id,
+        originalName: 'other-cleanup-target.txt',
+        mimeType: 'text/plain',
+        filePath: 'vault-other-cleanup-target',
+        storageKey: 'vault-other-cleanup-target',
+        kind: 'rag-text',
+        sha256: 'e'.repeat(64),
+        sizeBytes: 64,
+      });
+      await repos.files.replaceFileChunks({
+        fileId: file.id,
+        chunks: [
+          {
+            id: 'cleanup-chunk-a',
+            fileId: file.id,
+            projectId: project.id,
+            sessionId: session.id,
+            chunkIndex: 0,
+            content: 'Cleanup chunk A',
+            tokenEstimate: 3,
+            charStart: 0,
+            charEnd: 15,
+            embeddingStatus: 'embedded',
+            vectorId: 'cleanup-vector-b',
+          },
+          {
+            id: 'cleanup-chunk-b',
+            fileId: file.id,
+            projectId: project.id,
+            sessionId: session.id,
+            chunkIndex: 1,
+            content: 'Cleanup chunk B',
+            tokenEstimate: 3,
+            charStart: 16,
+            charEnd: 31,
+            embeddingStatus: 'pending',
+            vectorId: null,
+          },
+          {
+            id: 'cleanup-chunk-c',
+            fileId: file.id,
+            projectId: project.id,
+            sessionId: session.id,
+            chunkIndex: 2,
+            content: 'Cleanup chunk C',
+            tokenEstimate: 3,
+            charStart: 32,
+            charEnd: 47,
+            embeddingStatus: 'embedded',
+            vectorId: 'cleanup-vector-a',
+          },
+        ],
+      });
+      await repos.files.replaceFileChunks({
+        fileId: otherFile.id,
+        chunks: [
+          {
+            id: 'other-cleanup-chunk',
+            fileId: otherFile.id,
+            projectId: otherProject.id,
+            sessionId: null,
+            chunkIndex: 0,
+            content: 'Other cleanup chunk',
+            tokenEstimate: 3,
+            charStart: 0,
+            charEnd: 19,
+            embeddingStatus: 'embedded',
+            vectorId: 'other-cleanup-vector',
+          },
+        ],
+      });
+      const projectMemory = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'note',
+        content: 'Project cleanup memory',
+      });
+      const sessionMemory = await repos.memory.createMemoryItem({
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        type: 'note',
+        content: 'Session cleanup memory',
+      });
+      const otherProjectMemory = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: otherProject.id,
+        type: 'note',
+        content: 'Other project cleanup memory',
+      });
+      await connection.db
+        .insertInto('memory_items')
+        .values({
+          id: 'legacy-session-cleanup-memory',
+          scope_type: 'session',
+          project_id: null,
+          session_id: session.id,
+          type: 'note',
+          content: 'Legacy session cleanup memory',
+        })
+        .executeTakeFirstOrThrow();
+      await connection.db
+        .insertInto('memory_items')
+        .values({
+          id: 'legacy-file-cleanup-memory',
+          scope_type: 'file',
+          project_id: null,
+          session_id: null,
+          type: 'note',
+          content: 'Legacy file cleanup memory',
+          source_file_id: file.id,
+        })
+        .executeTakeFirstOrThrow();
+      await connection.db
+        .insertInto('memory_items')
+        .values({
+          id: 'legacy-message-cleanup-memory',
+          scope_type: 'project',
+          project_id: null,
+          session_id: null,
+          type: 'note',
+          content: 'Legacy message cleanup memory',
+          source_message_id: message.id,
+        })
+        .executeTakeFirstOrThrow();
+      await connection.db
+        .insertInto('memory_candidates')
+        .values({
+          id: 'legacy-file-cleanup-candidate',
+          scope_type: 'file',
+          project_id: null,
+          session_id: null,
+          type: 'note',
+          content: 'Legacy file cleanup candidate',
+          source_type: 'file',
+          source_file_id: file.id,
+        })
+        .executeTakeFirstOrThrow();
+      await connection.db
+        .insertInto('memory_candidates')
+        .values({
+          id: 'legacy-message-cleanup-candidate',
+          scope_type: 'project',
+          project_id: null,
+          session_id: null,
+          type: 'note',
+          content: 'Legacy message cleanup candidate',
+          source_type: 'message',
+          source_message_id: message.id,
+        })
+        .executeTakeFirstOrThrow();
+      await connection.db
+        .insertInto('memory_events')
+        .values({
+          id: 'legacy-file-cleanup-event',
+          memory_item_id: 'legacy-file-cleanup-memory',
+          project_id: null,
+          session_id: null,
+          event_type: 'legacy.file.cleanup',
+        })
+        .executeTakeFirstOrThrow();
+
+      await expect(repos.files.listProjectVectorIds(project.id)).resolves.toEqual([
+        'cleanup-vector-a',
+        'cleanup-vector-b',
+      ]);
+      await expect(repos.memory.listProjectMemoryItemIds(project.id)).resolves.toEqual(
+        expect.arrayContaining([
+          projectMemory.id,
+          sessionMemory.id,
+          'legacy-file-cleanup-memory',
+          'legacy-message-cleanup-memory',
+          'legacy-session-cleanup-memory',
+        ]),
+      );
+      await expect(repos.memory.listProjectMemoryItemIds(project.id)).resolves.not.toContain(
+        otherProjectMemory.id,
+      );
+
+      let cleanupTargets: ProjectDeletionTargets | undefined;
+
+      const deletedProject = await repos.projects.deleteProjectWithExternalCleanup({
+        id: project.id,
+        cleanup: async (targets) => {
+          cleanupTargets = targets;
+        },
+      });
+
+      expect(deletedProject?.id).toBe(project.id);
+      expect(cleanupTargets).toEqual({
+        fileStorageKeys: ['vault-cleanup-target'],
+        fileVectorIds: ['cleanup-vector-a', 'cleanup-vector-b'],
+        memoryVectorIds: expect.arrayContaining([
+          projectMemory.id,
+          sessionMemory.id,
+          'legacy-file-cleanup-memory',
+          'legacy-message-cleanup-memory',
+          'legacy-session-cleanup-memory',
+        ]),
+      });
+      await expect(repos.projects.getProject(project.id)).resolves.toBeNull();
+      await expect(repos.files.listProjectFiles(project.id)).resolves.toEqual([]);
+      await expect(repos.memory.listProjectMemoryItemIds(project.id)).resolves.toEqual([]);
+      await expect(
+        connection.db
+          .selectFrom('memory_items')
+          .select('id')
+          .where('id', 'in', [
+            projectMemory.id,
+            sessionMemory.id,
+            'legacy-file-cleanup-memory',
+            'legacy-message-cleanup-memory',
+            'legacy-session-cleanup-memory',
+          ])
+          .execute(),
+      ).resolves.toEqual([]);
+      await expect(
+        connection.db
+          .selectFrom('memory_candidates')
+          .select('id')
+          .where('id', 'in', [
+            'legacy-file-cleanup-candidate',
+            'legacy-message-cleanup-candidate',
+          ])
+          .execute(),
+      ).resolves.toEqual([]);
+      await expect(
+        connection.db
+          .selectFrom('memory_events')
+          .select('id')
+          .where('id', '=', 'legacy-file-cleanup-event')
+          .execute(),
+      ).resolves.toEqual([]);
+      await expect(repos.memory.getMemoryItem(otherProjectMemory.id)).resolves.toEqual(
+        otherProjectMemory,
+      );
     } finally {
       await cleanup();
     }

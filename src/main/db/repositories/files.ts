@@ -54,6 +54,7 @@ export type FilesRepository = {
   }): Promise<FileChunkRow[]>;
   listChunksByVectorIds(vectorIds: readonly string[]): Promise<RetrievedFileChunkRow[]>;
   listProjectFiles(projectId: string): Promise<FileRow[]>;
+  listProjectVectorIds(projectId: string): Promise<string[]>;
 };
 
 export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesRepository {
@@ -193,6 +194,18 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
         .where('project_id', '=', projectId)
         .orderBy('created_at', 'desc')
         .execute();
+    },
+
+    async listProjectVectorIds(projectId) {
+      const rows = await db
+        .selectFrom('file_chunks')
+        .select('vector_id')
+        .where('project_id', '=', projectId)
+        .where('vector_id', 'is not', null)
+        .orderBy('vector_id', 'asc')
+        .execute();
+
+      return rows.flatMap((row) => (row.vector_id === null ? [] : [row.vector_id]));
     },
 
     async listChunksByVectorIds(vectorIds) {

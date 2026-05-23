@@ -606,6 +606,31 @@ describe('ProjectScreen', () => {
     expect(window.infinity.projects.updateConfiguration).not.toHaveBeenCalled();
   });
 
+  it('refreshes the project hub after saving project configuration changes', async () => {
+    const { sessionsList } = renderProjectRoute();
+
+    expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
+    expect(sessionsList).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Настройки проекта' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Память' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Факт' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить настройки проекта' }));
+
+    await waitFor(() => {
+      expect(window.infinity.projects.updateConfiguration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memory: expect.objectContaining({
+            types: expect.not.arrayContaining(['fact']),
+          }),
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(sessionsList).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('archives an active project after confirmation and refreshes the hub', async () => {
     const { projectsUpdateDetails } = renderProjectRoute();
 
@@ -886,10 +911,34 @@ describe('ProjectScreen', () => {
     expect(screen.queryByRole('link', { name: /Основная сессия/ })).not.toBeInTheDocument();
   });
 
+  it('shows all project sessions through the all session status filter', async () => {
+    renderProjectRoute();
+
+    expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Архивная сессия/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Все' }));
+
+    expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Архивная сессия/ })).toBeInTheDocument();
+  });
+
   it('shows an empty state when there are no sessions for the current filter', async () => {
     renderProjectRoute({ sessionsValue: [] });
 
     expect(await screen.findByText('Сессии проекта пока не найдены.')).toBeInTheDocument();
+  });
+
+  it('keeps project metadata visible when the project sessions fail to load', async () => {
+    renderProjectRoute({
+      sessionsList: async () => {
+        throw new Error('sessions failed');
+      },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
+    expect(screen.getByText('Не удалось открыть сессии проекта.')).toBeInTheDocument();
+    expect(screen.queryByText('Не удалось загрузить проект.')).not.toBeInTheDocument();
   });
 
   it('shows a load error when project data cannot be loaded', async () => {

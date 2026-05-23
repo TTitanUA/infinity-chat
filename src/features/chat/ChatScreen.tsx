@@ -223,12 +223,17 @@ function ChatScreenBody({
         afterLimit: 20,
       });
 
+      if (!messagePageMatchesScope(page, { messageId, projectId, sessionId })) {
+        void queryClient.invalidateQueries({ queryKey });
+        return;
+      }
+
       queryClient.setQueryData<MessagePagesData>(queryKey, seedMessageWindow(page));
       setHighlightedMessageId(messageId);
       setJumpToMessageId(messageId);
       closeOverlay();
     },
-    [closeOverlay, queryClient, queryKey],
+    [closeOverlay, projectId, queryClient, queryKey, sessionId],
   );
   const handleSearchResultJump = useCallback(
     async (
@@ -346,6 +351,26 @@ function mergeMessageIntoPage(page: MessagePage, streamingMessage: ChatMessage):
       newestOrderIndex: messages.at(-1)?.orderIndex ?? null,
     },
   };
+}
+
+function messagePageMatchesScope(
+  page: MessagePage,
+  {
+    messageId,
+    projectId,
+    sessionId,
+  }: {
+    readonly messageId: string;
+    readonly projectId: string;
+    readonly sessionId: string;
+  },
+): boolean {
+  return (
+    page.messages.some((message) => message.id === messageId) &&
+    page.messages.every(
+      (message) => message.projectId === projectId && message.sessionId === sessionId,
+    )
+  );
 }
 
 function toQueryError(error: unknown, fallback: string): UserFacingError | null {

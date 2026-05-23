@@ -32,6 +32,12 @@ export type FileIngestionRepositories = {
       readonly chunks: readonly ReplaceFileChunkInput[];
     }) => Promise<readonly FileChunkRow[] | readonly ReplaceFileChunkInput[]>;
   };
+  readonly projects?: {
+    readonly withProjectIndexingLock: <T>(
+      projectId: string,
+      operation: () => Promise<T>,
+    ) => Promise<T | null>;
+  };
   readonly memory?: {
     readonly createMemoryCandidatesFromExtraction: (
       inputs: readonly CreateMemoryCandidateInput[],
@@ -329,29 +335,45 @@ export async function runFileIngestionPipeline(
     const points = chunkPlans.map((plan) =>
       createPoint(context, plan.chunk, plan.vector, plan.vectorId, input.embeddingRuntime),
     );
+    let memoryCandidateResult: CreateMemoryCandidatesFromExtractionResult | undefined;
     await updateJobProgress(input, 0.9, 'Записываем индекс', 'indexing', {
       vectorCount: vectorIds.length,
     });
 
-    await input.semanticIndex.upsert(input.collectionName, points);
-    rollbackVectorIds = vectorIds;
-    await input.repositories.files.replaceFileChunks({
-      fileId: input.fileId,
-      chunks: chunkPlans.map((plan) =>
-        createChunkRow(context, plan.chunk, plan.vectorId, input.embeddingRuntime),
-      ),
-    });
-    replacedPostgresChunks = true;
+    const writeIndexedFile = async (): Promise<void> => {
+      await input.semanticIndex.upsert(input.collectionName, points);
+      rollbackVectorIds = vectorIds;
+      await input.repositories.files.replaceFileChunks({
+        fileId: input.fileId,
+        chunks: chunkPlans.map((plan) =>
+          createChunkRow(context, plan.chunk, plan.vectorId, input.embeddingRuntime),
+        ),
+      });
+      replacedPostgresChunks = true;
 
-    const memoryCandidateResult =
-      input.repositories.memory === undefined
-        ? undefined
-        : await input.repositories.memory.createMemoryCandidatesFromExtraction(
-            createFileMemoryCandidates(
-              context,
-              chunkPlans.map((plan) => plan.chunk),
-            ),
-          );
+      memoryCandidateResult =
+        input.repositories.memory === undefined
+          ? undefined
+          : await input.repositories.memory.createMemoryCandidatesFromExtraction(
+              createFileMemoryCandidates(
+                context,
+                chunkPlans.map((plan) => plan.chunk),
+              ),
+            );
+    };
+
+    if (input.repositories.projects === undefined) {
+      await writeIndexedFile();
+    } else {
+      const lockResult = await input.repositories.projects.withProjectIndexingLock(
+        context.projectId,
+        writeIndexedFile,
+      );
+
+      if (lockResult === null) {
+        throw new Error('Project no longer exists for file ingestion.');
+      }
+    }
 
     const result: FileIngestionPipelineResult = {
       fileId: input.fileId,

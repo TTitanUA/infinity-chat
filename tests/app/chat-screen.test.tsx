@@ -1017,6 +1017,64 @@ describe('ChatScreen', () => {
     expect(screen.queryByRole('dialog', { name: 'Поиск по сообщениям' })).not.toBeInTheDocument();
   });
 
+  it('does not seed the current chat cache from a routed message window in another session', async () => {
+    const queryClient = createInfinityQueryClient();
+    queryClient.setQueryData<MessagePagesData>(
+      chatQueryKeys.sessionMessagePages('session-1'),
+      seedMessageWindow({
+        messages: [
+          message({
+            id: 'message-current',
+            content: 'Сообщение текущей сессии',
+          }),
+        ],
+        pageInfo: {
+          oldestOrderIndex: 0,
+          newestOrderIndex: 0,
+          hasMoreBefore: false,
+          hasMoreAfter: false,
+        },
+      }),
+    );
+    installInfinityMock({
+      aroundMessages: [
+        message({
+          id: 'message-stale',
+          projectId: 'project-1',
+          sessionId: 'session-other',
+          content: 'Сообщение из другой сессии',
+        }),
+      ],
+      messages: [
+        message({
+          id: 'message-current',
+          content: 'Сообщение текущей сессии',
+        }),
+      ],
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ChatScreen
+          highlightedMessageId="message-stale"
+          projectId="project-1"
+          sessionId="session-1"
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.messages.getAround).toHaveBeenCalledWith({
+        messageId: 'message-stale',
+        beforeLimit: 40,
+        afterLimit: 20,
+      });
+    });
+
+    expect(await screen.findByText('Сообщение текущей сессии')).toBeInTheDocument();
+    expect(screen.queryByText('Сообщение из другой сессии')).not.toBeInTheDocument();
+  });
+
   it('navigates to another session for project-scope search results outside the current session', async () => {
     const navigateToSessionMessage = vi.fn();
     const targetMessage = message({

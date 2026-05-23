@@ -47,6 +47,7 @@ type ProjectScreenProps = {
 
 type Project = NonNullable<IpcResponse<'projects:get'>>;
 type ProjectLocalOverlay = 'memory' | 'projectSettings' | 'search';
+type ProjectSessionsLoadStatus = 'loaded' | 'error';
 
 type ProjectHubLoadState =
   | {
@@ -57,6 +58,7 @@ type ProjectHubLoadState =
   | {
       readonly project: Project;
       readonly sessions: readonly ProjectSessionListItem[];
+      readonly sessionsStatus: ProjectSessionsLoadStatus;
       readonly status: 'loaded';
     }
   | {
@@ -71,27 +73,28 @@ const projectTypeLabels: Record<Project['type'], string> = {
   roleplay: 'routes.projects.type.roleplay',
 };
 
-const sessionStatusFilters: readonly SessionStatusFilter[] = ['active', 'archived'];
+const sessionStatusFilters: readonly SessionStatusFilter[] = ['active', 'archived', 'all'];
 
 function isSessionStatusFilter(value: string): value is SessionStatusFilter {
   return sessionStatusFilters.includes(value as SessionStatusFilter);
 }
 
 async function readProjectHubState(projectId: string): Promise<ProjectHubLoadState> {
-  try {
-    const [project, sessions] = await Promise.all([
-      window.infinity.projects.get({ id: projectId }),
-      window.infinity.sessions.list({ projectId }),
-    ]);
+  const [projectResult, sessionsResult] = await Promise.allSettled([
+    window.infinity.projects.get({ id: projectId }),
+    window.infinity.sessions.list({ projectId }),
+  ]);
 
-    if (!project) {
-      return { project: null, sessions: [], status: 'error' };
-    }
-
-    return { project, sessions, status: 'loaded' };
-  } catch {
+  if (projectResult.status === 'rejected' || !projectResult.value) {
     return { project: null, sessions: [], status: 'error' };
   }
+
+  return {
+    project: projectResult.value,
+    sessions: sessionsResult.status === 'fulfilled' ? sessionsResult.value : [],
+    sessionsStatus: sessionsResult.status === 'fulfilled' ? 'loaded' : 'error',
+    status: 'loaded',
+  };
 }
 
 export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
@@ -175,12 +178,15 @@ function ProjectScreenBody({ projectId }: ProjectScreenProps): JSX.Element {
     () =>
       sessionStatusFilters.map((status) => ({
         id: status,
-        label: t(`routes.project.sessionStatus.${status}`),
+        label:
+          status === 'all' ? t('routes.projects.all') : t(`routes.project.sessionStatus.${status}`),
       })),
     [t],
   );
   const filteredSessions =
-    loadState.status === 'loaded' ? filterProjectSessions(loadState.sessions, sessionFilter) : [];
+    loadState.status === 'loaded' && loadState.sessionsStatus === 'loaded'
+      ? filterProjectSessions(loadState.sessions, sessionFilter)
+      : [];
 
   function handleSessionStatusSelect(value: string): void {
     if (isSessionStatusFilter(value)) {
@@ -264,7 +270,7 @@ function ProjectScreenBody({ projectId }: ProjectScreenProps): JSX.Element {
 
   async function updateSessionStatus(
     session: ProjectSessionListItem,
-    status: SessionStatusFilter,
+    status: ProjectSessionListItem['status'],
   ): Promise<void> {
     setMutationError(null);
 
@@ -407,6 +413,10 @@ function ProjectScreenBody({ projectId }: ProjectScreenProps): JSX.Element {
   function renderSessions(sessions: readonly ProjectSessionListItem[]): JSX.Element {
     if (loadState.status !== 'loaded') {
       return <></>;
+    }
+
+    if (loadState.sessionsStatus === 'error') {
+      return <p className={styles.message}>{t('routes.project.sessionsLoadError')}</p>;
     }
 
     if (loadState.sessions.length === 0) {

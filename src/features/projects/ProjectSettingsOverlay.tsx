@@ -178,6 +178,7 @@ function ProjectSettingsOverlayBody({
       window.infinity.projects.updateConfiguration(input),
     onSuccess: (configuration) => {
       setDraft(configuration);
+      onProjectChanged?.();
     },
   });
   const deleteMutation = useMutation({

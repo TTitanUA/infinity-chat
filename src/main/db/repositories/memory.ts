@@ -144,6 +144,7 @@ export type MemoryRepository = {
   ): Promise<CreateMemoryCandidatesFromExtractionResult>;
   listActiveMemory(input: ListActiveMemoryInput): Promise<MemoryItemRow[]>;
   listMemoryItemsForReindex(input?: ListMemoryItemsForReindexInput): Promise<MemoryItemRow[]>;
+  listProjectMemoryItemIds(projectId: string): Promise<string[]>;
   getMemoryItem(id: string): Promise<MemoryItemRow | null>;
   listMemoryItemsByIds(ids: readonly string[]): Promise<MemoryItemRow[]>;
   listProjectMemory(input: ListProjectMemoryInput): Promise<MemoryItemRow[]>;
@@ -607,6 +608,39 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
       }
 
       return query.execute();
+    },
+
+    async listProjectMemoryItemIds(projectId) {
+      const rows = await db
+        .selectFrom('memory_items')
+        .select('id')
+        .where((eb) =>
+          eb.or([
+            eb('project_id', '=', projectId),
+            sql<boolean>`EXISTS (
+              SELECT 1
+              FROM sessions
+              WHERE sessions.id = memory_items.session_id
+                AND sessions.project_id = ${projectId}
+            )`,
+            sql<boolean>`EXISTS (
+              SELECT 1
+              FROM files
+              WHERE files.id = memory_items.source_file_id
+                AND files.project_id = ${projectId}
+            )`,
+            sql<boolean>`EXISTS (
+              SELECT 1
+              FROM messages
+              WHERE messages.id = memory_items.source_message_id
+                AND messages.project_id = ${projectId}
+            )`,
+          ]),
+        )
+        .orderBy('id', 'asc')
+        .execute();
+
+      return rows.map((row) => row.id);
     },
 
     async getMemoryItem(id) {

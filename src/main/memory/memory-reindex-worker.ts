@@ -1,5 +1,5 @@
 import type { Repositories } from '@main/db/repositories';
-import type { BackgroundJobRow } from '@main/db/schema';
+import type { BackgroundJobRow, MemoryItemRow } from '@main/db/schema';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import type { EmbeddingRuntimeMetadata } from '@main/rag/embedding-runtime';
 import type { MemorySemanticIndexer } from './memory-semantic-indexer';
@@ -17,6 +17,7 @@ export type MemoryReindexWorkerDependencies = {
 export type MemoryReindexWorkerResult = {
   readonly jobId: string;
   readonly reindexedCount: number;
+  readonly skippedCount: number;
   readonly runtime: EmbeddingRuntimeMetadata;
 };
 
@@ -77,6 +78,9 @@ export async function claimAndRunMemoryReindexJob(
       });
     }
 
+    let reindexedCount = 0;
+    let skippedCount = 0;
+
     for (let index = 0; index < items.length; index += 1) {
       const item = items[index];
 
@@ -84,17 +88,25 @@ export async function claimAndRunMemoryReindexJob(
         continue;
       }
 
-      await dependencies.memoryIndex.upsertItem(item);
+      const indexed = await upsertMemoryItemWithProjectLock(dependencies, item);
+
+      if (indexed) {
+        reindexedCount += 1;
+      } else {
+        skippedCount += 1;
+      }
+
       await dependencies.jobQueue.updateProgress(job.id, {
         progress: 0.1 + ((index + 1) / items.length) * 0.8,
         userStatus: 'Переиндексируем память',
-        detailsPatch: { reindexedCount: index + 1 },
+        detailsPatch: { reindexedCount, skippedCount },
       });
     }
 
     const result = {
       jobId: job.id,
-      reindexedCount: items.length,
+      reindexedCount,
+      skippedCount,
       runtime: dependencies.embeddingRuntimeMetadata,
     };
 
@@ -106,4 +118,30 @@ export async function claimAndRunMemoryReindexJob(
 
     return null;
   }
+}
+
+async function upsertMemoryItemWithProjectLock(
+  dependencies: MemoryReindexWorkerDependencies,
+  item: MemoryItemRow,
+): Promise<boolean> {
+  if (item.project_id === null) {
+    if (item.scope_type !== 'user') {
+      return false;
+    }
+
+    await dependencies.memoryIndex.upsertItem(item);
+
+    return true;
+  }
+
+  const result = await dependencies.repositories.projects.withProjectIndexingLock(
+    item.project_id,
+    async () => {
+      await dependencies.memoryIndex.upsertItem(item);
+
+      return true;
+    },
+  );
+
+  return result === true;
 }

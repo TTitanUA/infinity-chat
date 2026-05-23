@@ -122,9 +122,16 @@ function createService(
   memoryIndex?: MemoryIndexingAdapter,
   journal?: Pick<JournalService, 'record'>,
 ) {
+  const projects = {
+    withProjectIndexingLock: vi.fn(async (_projectId: string, operation: () => Promise<void>) =>
+      operation(),
+    ),
+  };
+
   return {
     memory,
-    service: createMemoryService({ memory } as never, {
+    projects,
+    service: createMemoryService({ memory, projects } as never, {
       ...(memoryIndex ? { memoryIndex } : {}),
       ...(journal ? { journal } : {}),
     }),
@@ -135,7 +142,7 @@ describe('memory service lifecycle', () => {
   it('creates manual memory, writes an audit event, and indexes the row', async () => {
     const item = memoryItem({ id: 'created-memory', content: 'Manual memory.' });
     const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
-    const { memory, service } = createService(undefined, memoryIndex);
+    const { memory, projects, service } = createService(undefined, memoryIndex);
     vi.mocked(memory.createMemoryItemWithEvent).mockResolvedValue({
       memoryItem: item,
       event: memoryEvent({ event_type: 'memory.created' }),
@@ -164,7 +171,31 @@ describe('memory service lifecycle', () => {
       },
     );
     expect(memory.addMemoryEvent).not.toHaveBeenCalled();
+    expect(projects.withProjectIndexingLock).toHaveBeenCalledWith('project-1', expect.any(Function));
     expect(memoryIndex.upsertItem).toHaveBeenCalledWith(item);
+  });
+
+  it('skips project memory indexing when the project delete lock is unavailable', async () => {
+    const item = memoryItem({ id: 'created-memory', content: 'Manual memory.' });
+    const memoryIndex = { upsertItem: vi.fn(), deleteItem: vi.fn() };
+    const { memory, projects, service } = createService(undefined, memoryIndex);
+    vi.mocked(projects.withProjectIndexingLock).mockResolvedValueOnce(null);
+    vi.mocked(memory.createMemoryItemWithEvent).mockResolvedValue({
+      memoryItem: item,
+      event: memoryEvent({ event_type: 'memory.created' }),
+    });
+
+    await expect(
+      service.createManual({
+        scopeType: 'project',
+        projectId: 'project-1',
+        type: 'note',
+        content: 'Manual memory.',
+      }),
+    ).resolves.toMatchObject({ id: item.id });
+
+    expect(projects.withProjectIndexingLock).toHaveBeenCalledWith('project-1', expect.any(Function));
+    expect(memoryIndex.upsertItem).not.toHaveBeenCalled();
   });
 
   it('does not persist a session id for project-scope manual memory', async () => {

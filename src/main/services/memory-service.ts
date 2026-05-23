@@ -55,7 +55,8 @@ function toRepositoryListInput(input: IpcRequest<'memory:listActive'>): ListActi
 }
 
 async function recordIndexingFailure(
-  operation: Promise<void>,
+  repositories: Repositories,
+  operation: () => Promise<void>,
   context: {
     readonly operation: 'upsert' | 'delete';
     readonly item: MemoryItemRow;
@@ -63,7 +64,13 @@ async function recordIndexingFailure(
   journal?: Pick<JournalService, 'record'>,
 ): Promise<void> {
   try {
-    await operation;
+    if (context.item.project_id !== null) {
+      await repositories.projects.withProjectIndexingLock(context.item.project_id, operation);
+
+      return;
+    }
+
+    await operation();
   } catch (error) {
     if (journal === undefined) {
       return;
@@ -136,7 +143,8 @@ export function createMemoryService(
 
       if (memoryIndex !== undefined) {
         await recordIndexingFailure(
-          memoryIndex.upsertItem(item),
+          repositories,
+          () => memoryIndex.upsertItem(item),
           { operation: 'upsert', item },
           journal,
         );
@@ -193,13 +201,15 @@ export function createMemoryService(
       if (memoryIndex !== undefined) {
         if (updated.status === 'active') {
           await recordIndexingFailure(
-            memoryIndex.upsertItem(updated),
+            repositories,
+            () => memoryIndex.upsertItem(updated),
             { operation: 'upsert', item: updated },
             journal,
           );
         } else {
           await recordIndexingFailure(
-            memoryIndex.deleteItem(updated.id),
+            repositories,
+            () => memoryIndex.deleteItem(updated.id),
             { operation: 'delete', item: updated },
             journal,
           );
@@ -220,7 +230,8 @@ export function createMemoryService(
 
       if (memoryIndex !== undefined) {
         await recordIndexingFailure(
-          memoryIndex.deleteItem(deleted.id),
+          repositories,
+          () => memoryIndex.deleteItem(deleted.id),
           { operation: 'delete', item: deleted },
           journal,
         );
@@ -253,7 +264,8 @@ export function createMemoryService(
 
       if (memoryIndex !== undefined) {
         await recordIndexingFailure(
-          memoryIndex.upsertItem(approved.memoryItem),
+          repositories,
+          () => memoryIndex.upsertItem(approved.memoryItem),
           { operation: 'upsert', item: approved.memoryItem },
           journal,
         );

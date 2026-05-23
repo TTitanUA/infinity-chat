@@ -100,6 +100,11 @@ describe('memory reindex worker', () => {
       memory: {
         listMemoryItemsForReindex: vi.fn(async () => items),
       },
+      projects: {
+        withProjectIndexingLock: vi.fn(
+          async (_projectId: string, operation: () => Promise<boolean>) => operation(),
+        ),
+      },
     };
     const memoryIndex = {
       upsertItem: vi.fn(async () => undefined),
@@ -115,6 +120,7 @@ describe('memory reindex worker', () => {
     ).resolves.toEqual({
       jobId: 'job-1',
       reindexedCount: 2,
+      skippedCount: 0,
       runtime: metadata,
     });
 
@@ -122,11 +128,74 @@ describe('memory reindex worker', () => {
     expect(repositories.memory.listMemoryItemsForReindex).toHaveBeenCalledWith({
       projectId: 'project-1',
     });
+    expect(repositories.projects.withProjectIndexingLock).toHaveBeenNthCalledWith(
+      1,
+      'project-1',
+      expect.any(Function),
+    );
+    expect(repositories.projects.withProjectIndexingLock).toHaveBeenNthCalledWith(
+      2,
+      'project-1',
+      expect.any(Function),
+    );
     expect(memoryIndex.upsertItem).toHaveBeenNthCalledWith(1, items[0]);
     expect(memoryIndex.upsertItem).toHaveBeenNthCalledWith(2, items[1]);
     expect(jobQueue.complete).toHaveBeenCalledWith('job-1', {
       jobId: 'job-1',
       reindexedCount: 2,
+      skippedCount: 0,
+      runtime: metadata,
+    });
+  });
+
+  it('skips project memory rows when the project indexing lock is unavailable', async () => {
+    const items = [memoryRow({ id: 'memory-1' }), memoryRow({ id: 'memory-2' })];
+    const metadata = createHashMetadataFixture();
+    const jobQueue = {
+      claimNext: vi.fn(async () => jobRow()),
+      updateProgress: vi.fn(async (jobId: string) => jobRow({ id: jobId })),
+      complete: vi.fn(async (jobId: string, result: unknown) =>
+        jobRow({
+          id: jobId,
+          status: 'succeeded',
+          progress: 1,
+          result_json: result as BackgroundJobRow['result_json'],
+        }),
+      ),
+      fail: vi.fn(),
+    };
+    const repositories = {
+      memory: {
+        listMemoryItemsForReindex: vi.fn(async () => items),
+      },
+      projects: {
+        withProjectIndexingLock: vi.fn(async () => null),
+      },
+    };
+    const memoryIndex = {
+      upsertItem: vi.fn(async () => undefined),
+    };
+
+    await expect(
+      claimAndRunMemoryReindexJob({
+        repositories: repositories as never,
+        jobQueue: jobQueue as never,
+        memoryIndex,
+        embeddingRuntimeMetadata: metadata,
+      }),
+    ).resolves.toEqual({
+      jobId: 'job-1',
+      reindexedCount: 0,
+      skippedCount: 2,
+      runtime: metadata,
+    });
+
+    expect(repositories.projects.withProjectIndexingLock).toHaveBeenCalledTimes(2);
+    expect(memoryIndex.upsertItem).not.toHaveBeenCalled();
+    expect(jobQueue.complete).toHaveBeenCalledWith('job-1', {
+      jobId: 'job-1',
+      reindexedCount: 0,
+      skippedCount: 2,
       runtime: metadata,
     });
   });
@@ -160,6 +229,11 @@ describe('memory reindex worker', () => {
       memory: {
         listMemoryItemsForReindex: vi.fn(async () => [memoryRow()]),
       },
+      projects: {
+        withProjectIndexingLock: vi.fn(
+          async (_projectId: string, operation: () => Promise<boolean>) => operation(),
+        ),
+      },
     };
 
     await expect(
@@ -186,6 +260,11 @@ describe('memory reindex worker', () => {
       memory: {
         listMemoryItemsForReindex: vi.fn(async () => [memoryRow()]),
       },
+      projects: {
+        withProjectIndexingLock: vi.fn(
+          async (_projectId: string, operation: () => Promise<boolean>) => operation(),
+        ),
+      },
     };
 
     await claimAndRunMemoryReindexJob({
@@ -196,6 +275,65 @@ describe('memory reindex worker', () => {
     });
 
     expect(repositories.memory.listMemoryItemsForReindex).toHaveBeenCalledWith();
+  });
+
+  it('does not reindex legacy project-scoped rows that no longer carry a project id', async () => {
+    const items = [
+      memoryRow({
+        id: 'global-memory',
+        scope_type: 'user',
+        project_id: null,
+      }),
+      memoryRow({
+        id: 'legacy-file-memory',
+        scope_type: 'file',
+        project_id: null,
+        source_file_id: 'deleted-project-file',
+      }),
+    ];
+    const metadata = createHashMetadataFixture();
+    const jobQueue = {
+      claimNext: vi.fn(async () => jobRow({ scope_type: 'app', project_id: null })),
+      updateProgress: vi.fn(async (jobId: string) => jobRow({ id: jobId })),
+      complete: vi.fn(async (jobId: string, result: unknown) =>
+        jobRow({
+          id: jobId,
+          status: 'succeeded',
+          progress: 1,
+          result_json: result as BackgroundJobRow['result_json'],
+        }),
+      ),
+      fail: vi.fn(),
+    };
+    const repositories = {
+      memory: {
+        listMemoryItemsForReindex: vi.fn(async () => items),
+      },
+      projects: {
+        withProjectIndexingLock: vi.fn(),
+      },
+    };
+    const memoryIndex = {
+      upsertItem: vi.fn(async () => undefined),
+    };
+
+    await expect(
+      claimAndRunMemoryReindexJob({
+        repositories: repositories as never,
+        jobQueue: jobQueue as never,
+        memoryIndex,
+        embeddingRuntimeMetadata: metadata,
+      }),
+    ).resolves.toEqual({
+      jobId: 'job-1',
+      reindexedCount: 1,
+      skippedCount: 1,
+      runtime: metadata,
+    });
+
+    expect(memoryIndex.upsertItem).toHaveBeenCalledWith(items[0]);
+    expect(memoryIndex.upsertItem).not.toHaveBeenCalledWith(items[1]);
+    expect(repositories.projects.withProjectIndexingLock).not.toHaveBeenCalled();
   });
 
   it('fails claimed project-scoped jobs that are missing a project id', async () => {

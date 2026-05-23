@@ -1,4 +1,4 @@
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
 import type { InfinityDatabase, ProjectRow, ProjectUpdate, SessionRow } from '../schema';
@@ -32,6 +32,17 @@ export type UpdateProjectDetailsInput = {
   readonly status?: ProjectRow['status'];
 };
 
+export type ProjectDeletionTargets = {
+  readonly fileStorageKeys: readonly string[];
+  readonly fileVectorIds: readonly string[];
+  readonly memoryVectorIds: readonly string[];
+};
+
+export type DeleteProjectWithExternalCleanupInput = {
+  readonly id: string;
+  readonly cleanup: (targets: ProjectDeletionTargets) => Promise<void>;
+};
+
 export type ProjectsRepository = {
   createProject(input: CreateProjectInput): Promise<ProjectRow>;
   createChatProjectWithDefaultSession(
@@ -41,7 +52,9 @@ export type ProjectsRepository = {
   listProjects(input?: ListProjectsInput): Promise<ProjectRow[]>;
   markOpened(id: string): Promise<void>;
   updateProjectDetails(input: UpdateProjectDetailsInput): Promise<ProjectRow>;
-  deleteProject(id: string): Promise<ProjectRow | null>;
+  deleteProjectWithExternalCleanup(
+    input: DeleteProjectWithExternalCleanupInput,
+  ): Promise<ProjectRow | null>;
   updateProjectConfiguration(input: {
     readonly id: string;
     readonly providerId: string | null;
@@ -50,7 +63,188 @@ export type ProjectsRepository = {
     readonly rerankerModelId: string | null;
     readonly settings: unknown;
   }): Promise<ProjectRow>;
+  withProjectIndexingLock<T>(
+    projectId: string,
+    operation: () => Promise<T>,
+  ): Promise<T | null>;
 };
+
+type ProjectDbExecutor = Kysely<InfinityDatabase> | Transaction<InfinityDatabase>;
+
+async function collectProjectDeletionTargets(
+  executor: ProjectDbExecutor,
+  projectId: string,
+): Promise<ProjectDeletionTargets> {
+  const [files, fileVectors, memoryItems] = await Promise.all([
+    executor
+      .selectFrom('files')
+      .select('storage_key')
+      .where('project_id', '=', projectId)
+      .where('storage_key', 'is not', null)
+      .execute(),
+    executor
+      .selectFrom('file_chunks')
+      .select('vector_id')
+      .where('project_id', '=', projectId)
+      .where('vector_id', 'is not', null)
+      .execute(),
+    listProjectMemoryItemIdsForDeletion(executor, projectId),
+  ]);
+
+  return {
+    fileStorageKeys: uniqueStrings(
+      files.flatMap((file) => (file.storage_key === null ? [] : [file.storage_key])),
+    ),
+    fileVectorIds: uniqueStrings(
+      fileVectors.flatMap((chunk) => (chunk.vector_id === null ? [] : [chunk.vector_id])),
+    ),
+    memoryVectorIds: uniqueStrings(memoryItems),
+  };
+}
+
+async function listProjectMemoryItemIdsForDeletion(
+  executor: ProjectDbExecutor,
+  projectId: string,
+): Promise<string[]> {
+  const rows = await executor
+    .selectFrom('memory_items')
+    .select('id')
+    .where((eb) =>
+      eb.or([
+        eb('project_id', '=', projectId),
+        sql<boolean>`EXISTS (
+          SELECT 1
+          FROM sessions
+          WHERE sessions.id = memory_items.session_id
+            AND sessions.project_id = ${projectId}
+        )`,
+        sql<boolean>`EXISTS (
+          SELECT 1
+          FROM files
+          WHERE files.id = memory_items.source_file_id
+            AND files.project_id = ${projectId}
+        )`,
+        sql<boolean>`EXISTS (
+          SELECT 1
+          FROM messages
+          WHERE messages.id = memory_items.source_message_id
+            AND messages.project_id = ${projectId}
+        )`,
+      ]),
+    )
+    .orderBy('id', 'asc')
+    .execute();
+
+  return rows.map((row) => row.id);
+}
+
+function memoryCandidateBelongsToProject(projectId: string) {
+  return sql<boolean>`(
+    memory_candidates.project_id = ${projectId}
+    OR EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = memory_candidates.session_id
+        AND sessions.project_id = ${projectId}
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = memory_candidates.source_file_id
+        AND files.project_id = ${projectId}
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = memory_candidates.source_message_id
+        AND messages.project_id = ${projectId}
+    )
+  )`;
+}
+
+function memoryEventBelongsToProject(projectId: string) {
+  return sql<boolean>`(
+    memory_events.project_id = ${projectId}
+    OR EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = memory_events.session_id
+        AND sessions.project_id = ${projectId}
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM memory_items
+      WHERE memory_items.id = memory_events.memory_item_id
+        AND (
+          memory_items.project_id = ${projectId}
+          OR EXISTS (
+            SELECT 1
+            FROM sessions
+            WHERE sessions.id = memory_items.session_id
+              AND sessions.project_id = ${projectId}
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM files
+            WHERE files.id = memory_items.source_file_id
+              AND files.project_id = ${projectId}
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM messages
+            WHERE messages.id = memory_items.source_message_id
+              AND messages.project_id = ${projectId}
+          )
+        )
+    )
+  )`;
+}
+
+function memoryItemBelongsToProject(projectId: string) {
+  return sql<boolean>`(
+    memory_items.project_id = ${projectId}
+    OR EXISTS (
+      SELECT 1
+      FROM sessions
+      WHERE sessions.id = memory_items.session_id
+        AND sessions.project_id = ${projectId}
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM files
+      WHERE files.id = memory_items.source_file_id
+        AND files.project_id = ${projectId}
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM messages
+      WHERE messages.id = memory_items.source_message_id
+        AND messages.project_id = ${projectId}
+    )
+  )`;
+}
+
+async function hardDeleteProjectMemoryRows(
+  executor: ProjectDbExecutor,
+  projectId: string,
+): Promise<void> {
+  await executor
+    .deleteFrom('memory_events')
+    .where(memoryEventBelongsToProject(projectId))
+    .execute();
+  await executor
+    .deleteFrom('memory_candidates')
+    .where(memoryCandidateBelongsToProject(projectId))
+    .execute();
+  await executor
+    .deleteFrom('memory_items')
+    .where(memoryItemBelongsToProject(projectId))
+    .execute();
+}
+
+function uniqueStrings(values: readonly string[]): string[] {
+  return [...new Set(values)].sort();
+}
 
 export function createProjectsRepository(db: Kysely<InfinityDatabase>): ProjectsRepository {
   return {
@@ -201,14 +395,32 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
         .executeTakeFirstOrThrow();
     },
 
-    async deleteProject(id) {
-      const deleted = await db
-        .deleteFrom('projects')
-        .where('id', '=', id)
-        .returningAll()
-        .executeTakeFirst();
+    deleteProjectWithExternalCleanup(input) {
+      return db.transaction().execute(async (trx) => {
+        const project = await trx
+          .selectFrom('projects')
+          .selectAll()
+          .where('id', '=', input.id)
+          .forUpdate()
+          .executeTakeFirst();
 
-      return deleted ?? null;
+        if (project === undefined) {
+          return null;
+        }
+
+        const targets = await collectProjectDeletionTargets(trx, input.id);
+
+        await hardDeleteProjectMemoryRows(trx, input.id);
+        await input.cleanup(targets);
+
+        const deleted = await trx
+          .deleteFrom('projects')
+          .where('id', '=', input.id)
+          .returningAll()
+          .executeTakeFirst();
+
+        return deleted ?? null;
+      });
     },
 
     async updateProjectConfiguration(input) {
@@ -227,6 +439,23 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
         .where('id', '=', input.id)
         .returningAll()
         .executeTakeFirstOrThrow();
+    },
+
+    withProjectIndexingLock(projectId, operation) {
+      return db.transaction().execute(async (trx) => {
+        const project = await trx
+          .selectFrom('projects')
+          .select('id')
+          .where('id', '=', projectId)
+          .forKeyShare()
+          .executeTakeFirst();
+
+        if (project === undefined) {
+          return null;
+        }
+
+        return operation();
+      });
     },
   };
 }

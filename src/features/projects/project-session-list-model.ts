@@ -1,11 +1,11 @@
 import type { IpcResponse } from '@shared/ipc';
 
 export type ProjectSessionListItem = IpcResponse<'sessions:list'>[number];
-export type SessionStatusFilter = 'active' | 'archived';
+export type SessionStatusFilter = 'all' | 'active' | 'archived';
 export type SessionStatusTone = 'success' | 'info';
 
 export type SessionStatus = {
-  readonly labelKey: SessionStatusFilter;
+  readonly labelKey: Exclude<SessionStatusFilter, 'all'>;
   readonly tone: SessionStatusTone;
 };
 
@@ -27,6 +27,10 @@ export function filterProjectSessions(
   sessions: readonly ProjectSessionListItem[],
   statusFilter: SessionStatusFilter,
 ): ProjectSessionListItem[] {
+  if (statusFilter === 'all') {
+    return [...sessions];
+  }
+
   return sessions.filter((session) => session.status === statusFilter);
 }
 

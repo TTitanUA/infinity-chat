@@ -71,6 +71,8 @@ export type {
 export type {
   CreateChatProjectWithDefaultSessionInput,
   CreateProjectInput,
+  DeleteProjectWithExternalCleanupInput,
+  ProjectDeletionTargets,
   ProjectsRepository,
 } from './projects';
 export type {

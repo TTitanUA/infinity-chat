@@ -239,6 +239,62 @@ describe('file ingestion pipeline', () => {
     expect(JSON.stringify(candidate?.metadata)).not.toContain('qdrant');
   });
 
+  it('locks the project while writing vectors, chunks, and file memory candidates', async () => {
+    const fixture = createFixture();
+    const projects = {
+      withProjectIndexingLock: vi.fn(
+        async (_projectId: string, operation: () => Promise<void>) => {
+          fixture.calls.push('project-lock');
+
+          return operation();
+        },
+      ),
+    };
+    const memory = {
+      createMemoryCandidatesFromExtraction: vi.fn(async (inputs: readonly unknown[]) => {
+        fixture.calls.push('memory-candidates');
+
+        return {
+          candidates: [],
+          matchedCount: inputs.length,
+          createdCount: inputs.length,
+          reusedCount: 0,
+        };
+      }),
+    };
+
+    await runFileIngestionPipeline({
+      fileId: 'fixture-file',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      originalName: 'notes.md',
+      text: '# Notes\n\nProject delete should wait for file indexing writes.',
+      embeddingRuntime: createHashEmbeddingRuntimeFixture(2, [0.1, 0.9]),
+      repositories: {
+        ...fixture.repositories,
+        memory,
+        projects,
+      },
+      semanticIndex: fixture.semanticIndex,
+      collectionName: 'knowledge_chunks',
+    });
+
+    expect(projects.withProjectIndexingLock).toHaveBeenCalledWith(
+      'project-1',
+      expect.any(Function),
+    );
+    expect(fixture.calls).toEqual([
+      'status:parsing',
+      'status:chunking',
+      'status:embedding',
+      'project-lock',
+      'upsert-vectors',
+      'replace-chunks',
+      'memory-candidates',
+      'status:indexed',
+    ]);
+  });
+
   it('reads bytes from file-vault when text is not provided', async () => {
     const fixture = createFixture();
     const fileVault = {

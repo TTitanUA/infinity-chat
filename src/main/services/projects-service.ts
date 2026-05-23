@@ -1,9 +1,12 @@
-import type { Repositories } from '@main/db/repositories';
+import type { ProjectDeletionTargets, Repositories } from '@main/db/repositories';
 import type { ProviderModelRow } from '@main/db/schema';
+import type { FileVaultClient } from '@main/files/file-vault-client';
 import {
   buildProjectConfiguration,
   mergeProjectConfigurationSettings,
 } from '@main/projects/project-configuration';
+import { qdrantCollections } from '@main/rag/qdrant-collections';
+import type { SemanticIndex } from '@main/rag/semantic-index';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import { mapProject, mapSession } from './mappers';
@@ -27,7 +30,15 @@ export type ProjectsService = {
   ): Promise<IpcResponse<'projects:updateConfiguration'>>;
 };
 
-export function createProjectsService(repositories: Repositories): ProjectsService {
+export type ProjectsServiceDependencies = {
+  readonly fileVault?: Pick<FileVaultClient, 'delete'>;
+  readonly semanticIndex?: Pick<SemanticIndex, 'deleteByIds'>;
+};
+
+export function createProjectsService(
+  repositories: Repositories,
+  dependencies: ProjectsServiceDependencies = {},
+): ProjectsService {
   return {
     async list(input) {
       const parsed = ipcContracts['projects:list'].input.parse(input);
@@ -121,7 +132,10 @@ export function createProjectsService(repositories: Repositories): ProjectsServi
 
     async delete(input) {
       const parsed = ipcContracts['projects:delete'].input.parse(input);
-      const deleted = await repositories.projects.deleteProject(parsed.id);
+      const deleted = await repositories.projects.deleteProjectWithExternalCleanup({
+        id: parsed.id,
+        cleanup: (targets) => deleteExternalProjectResources(targets, dependencies),
+      });
 
       if (!deleted) {
         throw new RangeError('Проект недоступен.');
@@ -167,6 +181,35 @@ export function createProjectsService(repositories: Repositories): ProjectsServi
       return buildProjectConfiguration(updatedProject);
     },
   };
+}
+
+async function deleteExternalProjectResources(
+  resources: ProjectDeletionTargets,
+  dependencies: ProjectsServiceDependencies,
+): Promise<void> {
+  if (
+    (resources.fileVectorIds.length > 0 || resources.memoryVectorIds.length > 0) &&
+    dependencies.semanticIndex === undefined
+  ) {
+    throw new Error('Semantic index service is not configured.');
+  }
+
+  if (resources.fileStorageKeys.length > 0 && dependencies.fileVault === undefined) {
+    throw new Error('File storage service is not configured.');
+  }
+
+  await dependencies.semanticIndex?.deleteByIds(
+    qdrantCollections.knowledgeChunks,
+    resources.fileVectorIds,
+  );
+  await dependencies.semanticIndex?.deleteByIds(
+    qdrantCollections.memories,
+    resources.memoryVectorIds,
+  );
+
+  for (const storageKey of resources.fileStorageKeys) {
+    await dependencies.fileVault?.delete(storageKey);
+  }
 }
 
 function isDbTrue(value: unknown): boolean {

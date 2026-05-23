@@ -296,7 +296,10 @@ export function createBackendServices(
     }),
     messages: createMessagesService(repositories),
     models: createModelSelectionService(repositories),
-    projects: createProjectsService(repositories),
+    projects: createProjectsService(repositories, {
+      ...(fileVault === undefined ? {} : { fileVault }),
+      ...(semanticIndex === undefined ? {} : { semanticIndex }),
+    }),
     providers: createProvidersService(repositories, providerAdapters),
     sessions: createSessionsService(repositories),
     setup: createSetupService(paths, repositories, db, providerAdapters, {
