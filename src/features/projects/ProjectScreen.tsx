@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type JSX } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Archive,
@@ -76,6 +76,9 @@ function isSessionStatusFilter(value: string): value is SessionStatusFilter {
 export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const currentProjectIdRef = useRef(projectId);
+  const loadRequestIdRef = useRef(0);
+  const mountedRef = useRef(false);
   const [loadState, setLoadState] = useState<ProjectHubLoadState>({
     project: null,
     sessions: [],
@@ -86,62 +89,69 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
   const [renameDraft, setRenameDraft] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ProjectSessionListItem | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [modalMutationError, setModalMutationError] = useState<string | null>(null);
 
-  const loadProject = useCallback(async () => {
+  const loadProject = useCallback(async (targetProjectId: string): Promise<boolean> => {
+    const requestId = loadRequestIdRef.current + 1;
+    loadRequestIdRef.current = requestId;
     setLoadState({ project: null, sessions: [], status: 'loading' });
 
     try {
       const [project, sessions] = await Promise.all([
-        window.infinity.projects.get({ id: projectId }),
-        window.infinity.sessions.list({ projectId }),
+        window.infinity.projects.get({ id: targetProjectId }),
+        window.infinity.sessions.list({ projectId: targetProjectId }),
       ]);
+
+      if (
+        !mountedRef.current ||
+        loadRequestIdRef.current !== requestId ||
+        currentProjectIdRef.current !== targetProjectId
+      ) {
+        return false;
+      }
 
       if (!project) {
         setLoadState({ project: null, sessions: [], status: 'error' });
-        return;
+        return true;
       }
 
       setLoadState({ project, sessions, status: 'loaded' });
+      return true;
     } catch {
-      setLoadState({ project: null, sessions: [], status: 'error' });
+      if (
+        mountedRef.current &&
+        loadRequestIdRef.current === requestId &&
+        currentProjectIdRef.current === targetProjectId
+      ) {
+        setLoadState({ project: null, sessions: [], status: 'error' });
+      }
+
+      return false;
     }
-  }, [projectId]);
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function loadScopedProject(): Promise<void> {
-      setLoadState({ project: null, sessions: [], status: 'loading' });
-
-      try {
-        const [project, sessions] = await Promise.all([
-          window.infinity.projects.get({ id: projectId }),
-          window.infinity.sessions.list({ projectId }),
-        ]);
-
-        if (cancelled) {
-          return;
-        }
-
-        if (!project) {
-          setLoadState({ project: null, sessions: [], status: 'error' });
-          return;
-        }
-
-        setLoadState({ project, sessions, status: 'loaded' });
-      } catch {
-        if (!cancelled) {
-          setLoadState({ project: null, sessions: [], status: 'error' });
-        }
-      }
-    }
-
-    void loadScopedProject();
+    mountedRef.current = true;
 
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
+      loadRequestIdRef.current += 1;
     };
-  }, [projectId]);
+  }, []);
+
+  useEffect(() => {
+    currentProjectIdRef.current = projectId;
+    setDeleteTarget(null);
+    setMutationError(null);
+    setModalMutationError(null);
+    setRenameTarget(null);
+
+    void loadProject(projectId);
+
+    return () => {
+      loadRequestIdRef.current += 1;
+    };
+  }, [loadProject, projectId]);
 
   const sessionStatusSegments = useMemo(
     () =>
@@ -169,15 +179,25 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
         title: t('routes.project.defaultSessionTitle'),
       });
 
-      await loadProject();
-      await navigate({ to: projectSessionPath(projectId, session.id) });
+      if (currentProjectIdRef.current !== projectId) {
+        return;
+      }
+
+      const refreshed = await loadProject(projectId);
+
+      if (refreshed && currentProjectIdRef.current === projectId) {
+        await navigate({ to: projectSessionPath(projectId, session.id) });
+      }
     } catch {
-      setMutationError(t('routes.project.sessionMutationError'));
+      if (currentProjectIdRef.current === projectId) {
+        setMutationError(t('routes.project.sessionMutationError'));
+      }
     }
   }
 
   function openRenameDialog(session: ProjectSessionListItem): void {
     setMutationError(null);
+    setModalMutationError(null);
     setRenameDraft(session.title);
     setRenameTarget(session);
   }
@@ -202,10 +222,17 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
         id: renameTarget.id,
         title,
       });
+      if (currentProjectIdRef.current !== projectId) {
+        return;
+      }
+
       setRenameTarget(null);
-      await loadProject();
+      setModalMutationError(null);
+      await loadProject(projectId);
     } catch {
-      setMutationError(t('routes.project.sessionMutationError'));
+      if (currentProjectIdRef.current === projectId) {
+        setModalMutationError(t('routes.project.sessionMutationError'));
+      }
     }
   }
 
@@ -220,9 +247,13 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
         id: session.id,
         status,
       });
-      await loadProject();
+      if (currentProjectIdRef.current === projectId) {
+        await loadProject(projectId);
+      }
     } catch {
-      setMutationError(t('routes.project.sessionMutationError'));
+      if (currentProjectIdRef.current === projectId) {
+        setMutationError(t('routes.project.sessionMutationError'));
+      }
     }
   }
 
@@ -232,13 +263,21 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
     }
 
     setMutationError(null);
+    setModalMutationError(null);
 
     try {
       await window.infinity.sessions.delete({ id: deleteTarget.id });
+      if (currentProjectIdRef.current !== projectId) {
+        return;
+      }
+
       setDeleteTarget(null);
-      await loadProject();
+      setModalMutationError(null);
+      await loadProject(projectId);
     } catch {
-      setMutationError(t('routes.project.sessionMutationError'));
+      if (currentProjectIdRef.current === projectId) {
+        setModalMutationError(t('routes.project.sessionMutationError'));
+      }
     }
   }
 
@@ -302,13 +341,13 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
             <IconButton label={t('routes.project.createSession')} onClick={handleCreateSession}>
               <Plus size={17} aria-hidden="true" />
             </IconButton>
-            <IconButton label={t('routes.project.projectSettings')}>
+            <IconButton disabled label={t('routes.project.projectSettings')}>
               <SlidersHorizontal size={17} aria-hidden="true" />
             </IconButton>
-            <IconButton label={t('routes.project.projectMemory')}>
+            <IconButton disabled label={t('routes.project.projectMemory')}>
               <Brain size={17} aria-hidden="true" />
             </IconButton>
-            <IconButton label={t('routes.project.projectSearch')}>
+            <IconButton disabled label={t('routes.project.projectSearch')}>
               <Search size={17} aria-hidden="true" />
             </IconButton>
           </div>
@@ -384,29 +423,32 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
                 aria-label={t('routes.project.sessionActions', { name: session.title })}
               >
                 <IconButton
-                  label={t('routes.project.renameSession')}
+                  label={t('routes.project.renameSessionWithTitle', { name: session.title })}
                   onClick={() => openRenameDialog(session)}
                 >
                   <Pencil size={15} aria-hidden="true" />
                 </IconButton>
                 {session.status === 'archived' ? (
                   <IconButton
-                    label={t('routes.project.restoreSession')}
+                    label={t('routes.project.restoreSessionWithTitle', { name: session.title })}
                     onClick={() => void updateSessionStatus(session, 'active')}
                   >
                     <RotateCcw size={15} aria-hidden="true" />
                   </IconButton>
                 ) : (
                   <IconButton
-                    label={t('routes.project.archiveSession')}
+                    label={t('routes.project.archiveSessionWithTitle', { name: session.title })}
                     onClick={() => void updateSessionStatus(session, 'archived')}
                   >
                     <Archive size={15} aria-hidden="true" />
                   </IconButton>
                 )}
                 <IconButton
-                  label={t('routes.project.deleteSession')}
-                  onClick={() => setDeleteTarget(session)}
+                  label={t('routes.project.deleteSessionWithTitle', { name: session.title })}
+                  onClick={() => {
+                    setModalMutationError(null);
+                    setDeleteTarget(session);
+                  }}
                   tone="danger"
                 >
                   <Trash2 size={15} aria-hidden="true" />
@@ -420,7 +462,10 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
   }
 
   return (
-    <section className={styles.workspace} aria-labelledby="project-title">
+    <section
+      className={styles.workspace}
+      aria-labelledby={loadState.status === 'loaded' ? 'project-title' : undefined}
+    >
       {renderContent()}
       {renameTarget ? (
         <ModalBackdrop>
@@ -440,6 +485,16 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
                     value={renameDraft}
                   />
                 </Field>
+                {modalMutationError ? (
+                  <StatusChip
+                    className={styles.modalError}
+                    dotLabel={modalMutationError}
+                    role="alert"
+                    tone="warning"
+                  >
+                    {modalMutationError}
+                  </StatusChip>
+                ) : null}
               </ModalBody>
               <ModalFooter>
                 <FormActions>
@@ -470,6 +525,16 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
               <p className={styles.modalText}>
                 {t('routes.project.deleteSessionDescription', { name: deleteTarget.title })}
               </p>
+              {modalMutationError ? (
+                <StatusChip
+                  className={styles.modalError}
+                  dotLabel={modalMutationError}
+                  role="alert"
+                  tone="warning"
+                >
+                  {modalMutationError}
+                </StatusChip>
+              ) : null}
             </ModalBody>
             <ModalFooter>
               <FormActions>

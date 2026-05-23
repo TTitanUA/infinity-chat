@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { InfinityQueryProvider } from '@app/query';
@@ -10,6 +10,11 @@ import type { ElectronBridge } from '@shared/lib/electron-api';
 type Project = NonNullable<IpcResponse<'projects:get'>>;
 type Session = IpcResponse<'sessions:list'>[number];
 type MessagePage = IpcResponse<'messages:listPage'>;
+type Deferred<T> = {
+  readonly promise: Promise<T>;
+  readonly reject: (reason?: unknown) => void;
+  readonly resolve: (value: T) => void;
+};
 
 beforeAll(() => {
   Object.defineProperty(window, 'scrollTo', {
@@ -124,9 +129,25 @@ function emptyMessagePage(): MessagePage {
   };
 }
 
+function deferred<T>(): Deferred<T> {
+  let resolve: ((value: T) => void) | undefined;
+  let reject: ((reason?: unknown) => void) | undefined;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+
+  return {
+    promise,
+    reject: (reason?: unknown) => reject?.(reason),
+    resolve: (value: T) => resolve?.(value),
+  };
+}
+
 function renderProjectRoute({
   initialEntries = ['/projects/project-1'],
   projectValue = project(),
+  projectsGet,
   sessionsValue = [
     session(),
     session({
@@ -135,49 +156,77 @@ function renderProjectRoute({
       title: 'Архивная сессия',
     }),
   ],
+  sessionsCreate: sessionsCreateOverride,
+  sessionsDelete: sessionsDeleteOverride,
+  sessionsList: sessionsListOverride,
+  sessionsUpdate: sessionsUpdateOverride,
 }: {
   readonly initialEntries?: readonly string[];
   readonly projectValue?: Project | null;
+  readonly projectsGet?: (
+    input: IpcRequest<'projects:get'>,
+  ) => Promise<IpcResponse<'projects:get'>>;
   readonly sessionsValue?: readonly Session[];
+  readonly sessionsCreate?: (
+    input: IpcRequest<'sessions:create'>,
+  ) => Promise<IpcResponse<'sessions:create'>>;
+  readonly sessionsDelete?: (
+    input: IpcRequest<'sessions:delete'>,
+  ) => Promise<IpcResponse<'sessions:delete'>>;
+  readonly sessionsList?: (
+    input: IpcRequest<'sessions:list'>,
+  ) => Promise<IpcResponse<'sessions:list'>>;
+  readonly sessionsUpdate?: (
+    input: IpcRequest<'sessions:update'>,
+  ) => Promise<IpcResponse<'sessions:update'>>;
 } = {}) {
   let currentSessions = [...sessionsValue];
-  const sessionsList = vi.fn(async () => [...currentSessions]);
-  const sessionsCreate = vi.fn(async (input: IpcRequest<'sessions:create'>) => {
-    const created = session({
-      id: 'session-new',
-      lastMessageAt: null,
-      projectId: input.projectId,
-      title: input.title,
-    });
+  const sessionsList = vi.fn(sessionsListOverride ?? (async () => [...currentSessions]));
+  const sessionsCreate = vi.fn(
+    sessionsCreateOverride ??
+      (async (input: IpcRequest<'sessions:create'>) => {
+        const created = session({
+          id: 'session-new',
+          lastMessageAt: null,
+          projectId: input.projectId,
+          title: input.title,
+        });
 
-    currentSessions = [created, ...currentSessions];
+        currentSessions = [created, ...currentSessions];
 
-    return created;
-  });
-  const sessionsUpdate = vi.fn(async (input: IpcRequest<'sessions:update'>) => {
-    const current =
-      currentSessions.find((item) => item.id === input.id) ?? session({ id: input.id });
-    const updated = {
-      ...current,
-      ...('status' in input && input.status !== undefined ? { status: input.status } : {}),
-      ...('title' in input && input.title !== undefined ? { title: input.title } : {}),
-      updatedAt: '2026-05-18T08:00:00.000Z',
-    } satisfies Session;
+        return created;
+      }),
+  );
+  const sessionsUpdate = vi.fn(
+    sessionsUpdateOverride ??
+      (async (input: IpcRequest<'sessions:update'>) => {
+        const current =
+          currentSessions.find((item) => item.id === input.id) ?? session({ id: input.id });
+        const updated = {
+          ...current,
+          ...('status' in input && input.status !== undefined ? { status: input.status } : {}),
+          ...('title' in input && input.title !== undefined ? { title: input.title } : {}),
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies Session;
 
-    currentSessions = currentSessions.map((item) => (item.id === input.id ? updated : item));
+        currentSessions = currentSessions.map((item) => (item.id === input.id ? updated : item));
 
-    return updated;
-  });
-  const sessionsDelete = vi.fn(async (input: IpcRequest<'sessions:delete'>) => {
-    const removed = currentSessions.find((item) => item.id === input.id);
+        return updated;
+      }),
+  );
+  const sessionsDelete = vi.fn(
+    sessionsDeleteOverride ??
+      (async (input: IpcRequest<'sessions:delete'>) => {
+        const removed = currentSessions.find((item) => item.id === input.id);
 
-    currentSessions = currentSessions.filter((item) => item.id !== input.id);
+        currentSessions = currentSessions.filter((item) => item.id !== input.id);
 
-    return {
-      id: input.id,
-      projectId: removed?.projectId ?? 'project-1',
-    };
-  });
+        return {
+          id: input.id,
+          projectId: removed?.projectId ?? 'project-1',
+        };
+      }),
+  );
 
   Object.defineProperty(window, 'infinity', {
     configurable: true,
@@ -204,7 +253,7 @@ function renderProjectRoute({
         sendMessage: vi.fn(),
       },
       projects: {
-        get: vi.fn().mockResolvedValue(projectValue),
+        get: vi.fn(projectsGet ?? (async () => projectValue)),
         list: vi.fn().mockResolvedValue(projectValue ? [projectValue] : []),
       },
       sessions: {
@@ -232,7 +281,7 @@ function renderProjectRoute({
 
   const router = createAppRouter(createMemoryHistory({ initialEntries: [...initialEntries] }));
 
-  render(
+  const view = render(
     <InfinityQueryProvider>
       <RouterProvider router={router} />
     </InfinityQueryProvider>,
@@ -244,6 +293,7 @@ function renderProjectRoute({
     sessionsDelete,
     sessionsList,
     sessionsUpdate,
+    unmount: view.unmount,
   };
 }
 
@@ -264,11 +314,84 @@ describe('ProjectScreen', () => {
     expect(screen.getByText('ru')).toBeInTheDocument();
     expect(screen.getByText('Готов')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Создать сессию' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Настройки проекта' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Память проекта' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Поиск по проекту' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Настройки проекта' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Память проекта' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Поиск по проекту' })).toBeDisabled();
     expect(screen.getByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
     expect(screen.queryByText('Архивная сессия')).not.toBeInTheDocument();
+  });
+
+  it('does not expose unwired project toolbar placeholders as enabled actions', async () => {
+    renderProjectRoute();
+
+    expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
+
+    for (const label of ['Настройки проекта', 'Память проекта', 'Поиск по проекту']) {
+      const button = screen.getByRole('button', { name: label });
+
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('title', label);
+    }
+  });
+
+  it('does not let a stale session refresh overwrite a newer project route', async () => {
+    const staleProjectRefresh = deferred<Project | null>();
+    const staleSessionRefresh = deferred<IpcResponse<'sessions:list'>>();
+    const callsByProject = new Map<string, number>();
+    const { router } = renderProjectRoute({
+      projectsGet: async ({ id }) => {
+        const callCount = callsByProject.get(id) ?? 0;
+
+        callsByProject.set(id, callCount + 1);
+
+        if (id === 'project-1' && callCount === 1) {
+          return staleProjectRefresh.promise;
+        }
+
+        return project({
+          id,
+          title: id === 'project-2' ? 'Второй проект' : 'Личный ассистент',
+        });
+      },
+      sessionsList: async ({ projectId }) => {
+        const callCount = callsByProject.get(`sessions:${projectId}`) ?? 0;
+
+        callsByProject.set(`sessions:${projectId}`, callCount + 1);
+
+        if (projectId === 'project-1' && callCount === 1) {
+          return staleSessionRefresh.promise;
+        }
+
+        return [session({ id: `${projectId}-session`, projectId })];
+      },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Создать сессию' }));
+
+    await waitFor(() => {
+      expect(window.infinity.sessions.create).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        title: 'Новая сессия',
+      });
+    });
+
+    await act(async () => {
+      await router.navigate({ to: '/projects/project-2' });
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Второй проект' })).toBeInTheDocument();
+
+    await act(async () => {
+      staleProjectRefresh.resolve(project({ title: 'Старый проект' }));
+      staleSessionRefresh.resolve([session({ title: 'Старая сессия' })]);
+      await staleProjectRefresh.promise;
+      await staleSessionRefresh.promise;
+    });
+
+    expect(screen.getByRole('heading', { name: 'Второй проект' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Старый проект' })).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/projects/project-2');
   });
 
   it('navigates to a session route when a session row is opened', async () => {
@@ -323,7 +446,7 @@ describe('ProjectScreen', () => {
     const { sessionsUpdate } = renderProjectRoute();
 
     expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Переименовать сессию' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Переименовать сессию: Основная сессия' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Название сессии' }), {
       target: { value: 'Новая тема' },
     });
@@ -339,13 +462,33 @@ describe('ProjectScreen', () => {
     expect(screen.queryByText('Основная сессия')).not.toBeInTheDocument();
   });
 
+  it('keeps rename failures inside the active modal', async () => {
+    renderProjectRoute({
+      sessionsUpdate: async () => {
+        throw new Error('rename failed');
+      },
+    });
+
+    expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Переименовать сессию: Основная сессия' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название сессии' }), {
+      target: { value: 'Новая тема' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить сессию' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Переименовать сессию' });
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Не удалось обновить сессию.');
+    expect(screen.queryByText('Новая тема')).not.toBeInTheDocument();
+  });
+
   it('archives a session, hides it from active sessions, then restores it from archived sessions', async () => {
     const { sessionsUpdate } = renderProjectRoute({
       sessionsValue: [session()],
     });
 
     expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Архивировать сессию' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Архивировать сессию: Основная сессия' }));
 
     await waitFor(() => {
       expect(sessionsUpdate).toHaveBeenCalledWith({
@@ -362,7 +505,7 @@ describe('ProjectScreen', () => {
     const archivedRow = await screen.findByRole('link', { name: /Основная сессия/ });
     expect(within(archivedRow).getByText('Архив')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Восстановить сессию' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Восстановить сессию: Основная сессия' }));
 
     await waitFor(() => {
       expect(sessionsUpdate).toHaveBeenCalledWith({
@@ -376,7 +519,7 @@ describe('ProjectScreen', () => {
     const { router, sessionsDelete } = renderProjectRoute();
 
     expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить сессию' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить сессию: Основная сессия' }));
 
     expect(await screen.findByRole('dialog', { name: 'Удалить сессию?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
@@ -386,5 +529,44 @@ describe('ProjectScreen', () => {
     });
     expect(router.state.location.pathname).toBe('/projects/project-1');
     expect(screen.queryByRole('link', { name: /Основная сессия/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps delete failures inside the confirmation dialog', async () => {
+    renderProjectRoute({
+      sessionsDelete: async () => {
+        throw new Error('delete failed');
+      },
+    });
+
+    expect(await screen.findByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить сессию: Основная сессия' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Удалить' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить сессию?' });
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Не удалось обновить сессию.');
+    expect(screen.getByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
+  });
+
+  it('does not reference a missing project title from loading and error states', async () => {
+    const loadingProject = deferred<Project | null>();
+    const loadingSessions = deferred<IpcResponse<'sessions:list'>>();
+    const view = renderProjectRoute({
+      projectsGet: async () => loadingProject.promise,
+      sessionsList: async () => loadingSessions.promise,
+    });
+
+    const loadingSection = (await screen.findByText('Загружаем проект...')).closest('section');
+
+    expect(loadingSection).not.toHaveAttribute('aria-labelledby', 'project-title');
+    view.unmount();
+
+    renderProjectRoute({ projectValue: null });
+
+    await screen.findByText('Не удалось загрузить проект.');
+
+    const errorSection = screen.getByText('Не удалось загрузить проект.').closest('section');
+
+    expect(errorSection).not.toHaveAttribute('aria-labelledby', 'project-title');
   });
 });

@@ -177,6 +177,10 @@
   line-height: 1.55;
 }
 
+.modalError {
+  margin-top: 16px;
+}
+
 @media (max-width: 760px) {
   .workspace {
     width: min(var(--screen-width), calc(100vw - 32px));
