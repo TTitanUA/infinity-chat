@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { projectSessionPath } from '@app/routing/routePaths';
+import { projectSessionPath, routePaths } from '@app/routing/routePaths';
 import { MemoryReviewDrawer } from '@features/memory';
 import type { IpcResponse } from '@shared/ipc';
 import {
@@ -38,6 +38,7 @@ import {
   type SessionStatusFilter,
 } from './project-session-list-model';
 import { ProjectSearchOverlay } from './ProjectSearchOverlay';
+import { ProjectSettingsOverlay } from './ProjectSettingsOverlay';
 import styles from './ProjectWorkspace.module.css';
 
 type ProjectScreenProps = {
@@ -45,7 +46,7 @@ type ProjectScreenProps = {
 };
 
 type Project = NonNullable<IpcResponse<'projects:get'>>;
-type ProjectLocalOverlay = 'memory' | 'search';
+type ProjectLocalOverlay = 'memory' | 'projectSettings' | 'search';
 
 type ProjectHubLoadState =
   | {
@@ -356,7 +357,10 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
             <IconButton label={t('routes.project.createSession')} onClick={handleCreateSession}>
               <Plus size={17} aria-hidden="true" />
             </IconButton>
-            <IconButton disabled label={t('routes.project.projectSettings')}>
+            <IconButton
+              label={t('routes.project.projectSettings')}
+              onClick={() => setActiveProjectOverlay('projectSettings')}
+            >
               <SlidersHorizontal size={17} aria-hidden="true" />
             </IconButton>
             <IconButton
@@ -500,6 +504,21 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
           onClose={() => setActiveProjectOverlay(null)}
           projectId={projectId}
           sessionId={null}
+        />
+      ) : null}
+      {activeProjectOverlay === 'projectSettings' ? (
+        <ProjectSettingsOverlay
+          onClose={() => setActiveProjectOverlay(null)}
+          onDeleted={() => {
+            setActiveProjectOverlay(null);
+            void navigate({ to: routePaths.projects });
+          }}
+          onProjectChanged={() => {
+            if (currentProjectIdRef.current === projectId) {
+              void loadProject(projectId);
+            }
+          }}
+          projectId={projectId}
         />
       ) : null}
       {renameTarget ? (

@@ -221,8 +221,11 @@ function deferred<T>(): Deferred<T> {
 
 function renderProjectRoute({
   initialEntries = ['/projects/project-1'],
+  projectConfigurationValue = projectConfiguration(),
   projectValue = project(),
+  projectsDelete: projectsDeleteOverride,
   projectsGet,
+  projectsUpdateDetails: projectsUpdateDetailsOverride,
   sessionsValue = [
     session(),
     session({
@@ -238,10 +241,17 @@ function renderProjectRoute({
   searchResults = [],
 }: {
   readonly initialEntries?: readonly string[];
+  readonly projectConfigurationValue?: ProjectConfiguration;
   readonly projectValue?: Project | null;
+  readonly projectsDelete?: (
+    input: IpcRequest<'projects:delete'>,
+  ) => Promise<IpcResponse<'projects:delete'>>;
   readonly projectsGet?: (
     input: IpcRequest<'projects:get'>,
   ) => Promise<IpcResponse<'projects:get'>>;
+  readonly projectsUpdateDetails?: (
+    input: IpcRequest<'projects:updateDetails'>,
+  ) => Promise<IpcResponse<'projects:updateDetails'>>;
   readonly sessionsValue?: readonly Session[];
   readonly sessionsCreate?: (
     input: IpcRequest<'sessions:create'>,
@@ -257,7 +267,33 @@ function renderProjectRoute({
   ) => Promise<IpcResponse<'sessions:update'>>;
   readonly searchResults?: readonly SearchResult[];
 } = {}) {
+  let currentProject = projectValue;
   let currentSessions = [...sessionsValue];
+  const projectsGetMock = vi.fn(projectsGet ?? (async () => currentProject));
+  const projectsUpdateDetails = vi.fn(
+    projectsUpdateDetailsOverride ??
+      (async (input: IpcRequest<'projects:updateDetails'>) => {
+        const updated = {
+          ...(currentProject ?? project({ id: input.id })),
+          ...('title' in input && input.title !== undefined ? { title: input.title } : {}),
+          ...('nsfw' in input && input.nsfw !== undefined ? { nsfw: input.nsfw } : {}),
+          ...('status' in input && input.status !== undefined ? { status: input.status } : {}),
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies Project;
+
+        currentProject = updated;
+
+        return updated;
+      }),
+  );
+  const projectsDelete = vi.fn(
+    projectsDeleteOverride ??
+      (async (input: IpcRequest<'projects:delete'>) => {
+        currentProject = null;
+
+        return { id: input.id };
+      }),
+  );
   const sessionsList = vi.fn(sessionsListOverride ?? (async () => [...currentSessions]));
   const sessionsCreate = vi.fn(
     sessionsCreateOverride ??
@@ -333,12 +369,23 @@ function renderProjectRoute({
         sendMessage: vi.fn(),
       },
       projects: {
-        get: vi.fn(projectsGet ?? (async () => projectValue)),
-        getConfiguration: vi.fn(async () => projectConfiguration()),
-        list: vi.fn().mockResolvedValue(projectValue ? [projectValue] : []),
+        delete: projectsDelete,
+        get: projectsGetMock,
+        getConfiguration: vi.fn(async () => projectConfigurationValue),
+        list: vi.fn().mockResolvedValue(currentProject ? [currentProject] : []),
+        updateDetails: projectsUpdateDetails,
         updateConfiguration: vi.fn(
           async (input: IpcRequest<'projects:updateConfiguration'>) => input,
         ),
+      },
+      models: {
+        getProviderSelections: vi.fn(async (input: { readonly providerId: string }) => ({
+          defaultChatModelId: null,
+          defaultEmbeddingModelId: null,
+          defaultRerankerModelId: null,
+          providerId: input.providerId,
+          selectedModels: [],
+        })),
       },
       sessions: {
         create: sessionsCreate,
@@ -408,6 +455,8 @@ function renderProjectRoute({
     journalList,
     memoryListProjectMemory,
     messagesSearch,
+    projectsDelete,
+    projectsUpdateDetails,
     sessionsCreate,
     sessionsDelete,
     sessionsList,
@@ -433,22 +482,138 @@ describe('ProjectScreen', () => {
     expect(screen.getByText('ru')).toBeInTheDocument();
     expect(screen.getByText('Готов')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Создать сессию' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Настройки проекта' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Настройки проекта' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Память проекта' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Поиск по проекту' })).not.toBeDisabled();
     expect(screen.getByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
     expect(screen.queryByText('Архивная сессия')).not.toBeInTheDocument();
   });
 
-  it('keeps project settings disabled until the settings overlay is wired', async () => {
+  it('opens project settings on the general tab', async () => {
     renderProjectRoute();
 
     expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
 
     const button = screen.getByRole('button', { name: 'Настройки проекта' });
 
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute('title', 'Настройки проекта');
+    expect(button).not.toBeDisabled();
+
+    fireEvent.click(button);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
+
+    expect(within(dialog).getByRole('tab', { name: 'Общее' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(await within(dialog).findByRole('textbox', { name: 'Название проекта' })).toHaveValue(
+      'Личный ассистент',
+    );
+    expect(within(dialog).getByRole('checkbox', { name: 'NSFW' })).not.toBeChecked();
+  });
+
+  it('renames a project and updates the NSFW flag from the general tab', async () => {
+    const { projectsUpdateDetails } = renderProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
+    const titleInput = await within(dialog).findByRole('textbox', { name: 'Название проекта' });
+
+    fireEvent.change(titleInput, { target: { value: 'Переименованный проект' } });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'NSFW' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить настройки проекта' }));
+
+    await waitFor(() => {
+      expect(projectsUpdateDetails).toHaveBeenCalledWith({
+        id: 'project-1',
+        nsfw: true,
+        title: 'Переименованный проект',
+      });
+    });
+    expect(window.infinity.projects.updateConfiguration).not.toHaveBeenCalled();
+  });
+
+  it('archives an active project after confirmation and refreshes the hub', async () => {
+    const { projectsUpdateDetails } = renderProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Архивировать проект' }));
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Архивировать проект?' });
+
+    expect(
+      within(confirmDialog).getByText(
+        'Проект исчезнет из обычного списка и будет доступен через фильтр архивных.',
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Архивировать' }));
+
+    await waitFor(() => {
+      expect(projectsUpdateDetails).toHaveBeenCalledWith({
+        id: 'project-1',
+        status: 'archived',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Архивировать проект?' })).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText('Архив')).toBeInTheDocument();
+  });
+
+  it('restores an archived project after confirmation and refreshes the hub', async () => {
+    const { projectsUpdateDetails } = renderProjectRoute({
+      projectValue: project({ status: 'archived' }),
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Восстановить проект' }));
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Восстановить проект?' });
+
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Восстановить' }));
+
+    await waitFor(() => {
+      expect(projectsUpdateDetails).toHaveBeenCalledWith({
+        id: 'project-1',
+        status: 'active',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Восстановить проект?' })).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText('Готов')).toBeInTheDocument();
+  });
+
+  it('deletes a project after confirmation and navigates back to projects', async () => {
+    const { projectsDelete, router } = renderProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Настройки проекта' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Удалить проект' }));
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Удалить проект?' });
+
+    expect(
+      within(confirmDialog).getByText(
+        'Будут удалены сессии, сообщения, файлы, память и связанные данные проекта.',
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(projectsDelete).toHaveBeenCalledWith({ id: 'project-1' });
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects');
+    });
   });
 
   it('opens project search and navigates to the result session with a message search param', async () => {

@@ -492,10 +492,29 @@ export const resources = {
         promptEditorClose: 'Закрыть редактор системного промпта',
         applyPrompt: 'Применить',
         tabs: {
+          general: 'Общее',
           prompts: 'Промпты',
           provider: 'Провайдер',
           model: 'Модель',
           memory: 'Память',
+        },
+        general: {
+          titleLabel: 'Название проекта',
+          nsfw: 'NSFW',
+          archive: 'Архивировать проект',
+          restore: 'Восстановить проект',
+          delete: 'Удалить проект',
+          archiveTitle: 'Архивировать проект?',
+          restoreTitle: 'Восстановить проект?',
+          deleteTitle: 'Удалить проект?',
+          archiveDescription:
+            'Проект исчезнет из обычного списка и будет доступен через фильтр архивных.',
+          restoreDescription: 'Проект вернется в обычный список активных проектов.',
+          deleteDescription:
+            'Будут удалены сессии, сообщения, файлы, память и связанные данные проекта.',
+          archiveConfirm: 'Архивировать',
+          restoreConfirm: 'Восстановить',
+          deleteConfirm: 'Удалить',
         },
         prompts: {
           systemTitle: 'Системный промпт',

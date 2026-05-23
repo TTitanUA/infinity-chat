@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { Save } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Archive, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import {
@@ -15,6 +15,7 @@ import {
   ModalFooter,
   ModalHeader,
   StatusChip,
+  TextInput,
 } from '@shared/ui';
 import {
   isModelCandidateVisibleForType,
@@ -23,24 +24,30 @@ import {
 import { describeMemoryType } from '@features/memory/memory-review-model';
 import styles from './ProjectSettingsOverlay.module.css';
 
-type ProjectSettingsTab = 'prompts' | 'provider' | 'model' | 'memory';
+type ProjectSettingsTab = 'general' | 'provider' | 'model' | 'memory' | 'prompts';
+type ProjectActionConfirmation = 'archive' | 'delete' | 'restore';
 type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'providers:listModels'>[number];
 
+type ProjectDetails = NonNullable<IpcResponse<'projects:get'>>;
+type ProjectDetailsDraft = Pick<ProjectDetails, 'nsfw' | 'title'>;
 type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 type ProjectMemoryScope = ProjectConfiguration['memory']['scopes'][number];
 type ProjectMemoryType = ProjectConfiguration['memory']['types'][number];
 
 type ProjectSettingsOverlayProps = {
   readonly onClose: () => void;
+  readonly onDeleted?: () => void;
+  readonly onProjectChanged?: () => void;
   readonly projectId: string;
 };
 
 const projectSettingsTabs: readonly ProjectSettingsTab[] = [
-  'prompts',
+  'general',
   'provider',
   'model',
   'memory',
+  'prompts',
 ];
 
 const modelTabs: readonly ModelSettingsTab[] = ['chat', 'embedding', 'reranker'];
@@ -59,14 +66,72 @@ const projectMemoryTypes: readonly ProjectMemoryType[] = [
   'session-state',
 ];
 
+function toProjectDetailsDraft(project: ProjectDetails): ProjectDetailsDraft {
+  return {
+    nsfw: project.nsfw,
+    title: project.title,
+  };
+}
+
+function normalizeConfigurationForSave(
+  configuration: ProjectConfiguration,
+): IpcRequest<'projects:updateConfiguration'> {
+  return {
+    ...configuration,
+    memory: {
+      ...configuration.memory,
+      scopes: [...allProjectMemoryScopes],
+    },
+  };
+}
+
+function isSameConfiguration(left: ProjectConfiguration, right: ProjectConfiguration): boolean {
+  return (
+    JSON.stringify(normalizeConfigurationForSave(left)) ===
+    JSON.stringify(normalizeConfigurationForSave(right))
+  );
+}
+
+function getProjectDetailsUpdateInput({
+  draft,
+  project,
+  projectId,
+}: {
+  readonly draft: ProjectDetailsDraft;
+  readonly project: ProjectDetails;
+  readonly projectId: string;
+}): IpcRequest<'projects:updateDetails'> | null {
+  const update: IpcRequest<'projects:updateDetails'> = { id: projectId };
+  const title = draft.title.trim();
+
+  if (title !== project.title) {
+    update.title = title;
+  }
+
+  if (draft.nsfw !== project.nsfw) {
+    update.nsfw = draft.nsfw;
+  }
+
+  return update.title !== undefined || update.nsfw !== undefined ? update : null;
+}
+
 export function ProjectSettingsOverlay({
   onClose,
+  onDeleted,
+  onProjectChanged,
   projectId,
 }: ProjectSettingsOverlayProps): JSX.Element {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState<ProjectSettingsTab>('prompts');
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<ProjectSettingsTab>('general');
   const [draft, setDraft] = useState<ProjectConfiguration | null>(null);
   const [editorDraft, setEditorDraft] = useState<string | null>(null);
+  const [projectDraft, setProjectDraft] = useState<ProjectDetailsDraft | null>(null);
+  const [confirmation, setConfirmation] = useState<ProjectActionConfirmation | null>(null);
+  const detailsQuery = useQuery({
+    queryKey: ['project-settings', projectId, 'details'],
+    queryFn: () => window.infinity.projects.get({ id: projectId }),
+  });
   const configurationQuery = useQuery({
     queryKey: ['project-settings', projectId, 'configuration'],
     queryFn: () => window.infinity.projects.getConfiguration({ projectId }),
@@ -83,11 +148,26 @@ export function ProjectSettingsOverlay({
     queryFn: () =>
       window.infinity.models.getProviderSelections({ providerId: selectedProviderId ?? '' }),
   });
-  const updateMutation = useMutation({
+  const updateDetailsMutation = useMutation({
+    mutationFn: (input: IpcRequest<'projects:updateDetails'>) =>
+      window.infinity.projects.updateDetails(input),
+    onSuccess: (project) => {
+      queryClient.setQueryData(['project-settings', projectId, 'details'], project);
+      setProjectDraft(toProjectDetailsDraft(project));
+      onProjectChanged?.();
+    },
+  });
+  const updateConfigurationMutation = useMutation({
     mutationFn: (input: IpcRequest<'projects:updateConfiguration'>) =>
       window.infinity.projects.updateConfiguration(input),
     onSuccess: (configuration) => {
       setDraft(configuration);
+    },
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (input: IpcRequest<'projects:delete'>) => window.infinity.projects.delete(input),
+    onSuccess: () => {
+      onDeleted?.();
       onClose();
     },
   });
@@ -96,6 +176,11 @@ export function ProjectSettingsOverlay({
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.key === 'Escape') {
         event.preventDefault();
+
+        if (confirmation !== null) {
+          setConfirmation(null);
+          return;
+        }
 
         if (editorDraft !== null) {
           setEditorDraft(null);
@@ -109,16 +194,43 @@ export function ProjectSettingsOverlay({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editorDraft, onClose]);
+  }, [confirmation, editorDraft, onClose]);
+
+  useEffect(() => {
+    if (detailsQuery.data) {
+      setProjectDraft(toProjectDetailsDraft(detailsQuery.data));
+      return;
+    }
+
+    if (detailsQuery.data === null) {
+      setProjectDraft(null);
+    }
+  }, [detailsQuery.data]);
 
   const enabledProviders = useMemo(
     () => (providersQuery.data ?? []).filter((provider) => provider.enabled),
     [providersQuery.data],
   );
   const selectedModels = providerSelectionsQuery.data?.selectedModels ?? [];
+  const currentProject = detailsQuery.data ?? null;
+  const currentProjectDraft =
+    projectDraft ?? (currentProject ? toProjectDetailsDraft(currentProject) : null);
+  const isSaving = updateDetailsMutation.isPending || updateConfigurationMutation.isPending;
+  const isMutatingDestructive = updateDetailsMutation.isPending || deleteMutation.isPending;
 
   function updateDraft(next: ProjectConfiguration): void {
     setDraft(next);
+  }
+
+  function updateProjectDraft(next: Partial<ProjectDetailsDraft>): void {
+    if (!currentProjectDraft) {
+      return;
+    }
+
+    setProjectDraft({
+      ...currentProjectDraft,
+      ...next,
+    });
   }
 
   function handleProviderChange(providerId: string): void {
@@ -171,21 +283,66 @@ export function ProjectSettingsOverlay({
     });
   }
 
-  function handleSave(): void {
-    if (currentDraft) {
-      updateMutation.mutate({
-        ...currentDraft,
-        memory: {
-          ...currentDraft.memory,
-          scopes: [...allProjectMemoryScopes],
-        },
-      });
+  async function handleSave(): Promise<void> {
+    if (!currentDraft || !currentProject || !currentProjectDraft) {
+      return;
+    }
+
+    const detailsInput = getProjectDetailsUpdateInput({
+      draft: currentProjectDraft,
+      project: currentProject,
+      projectId,
+    });
+    const configurationInput = configurationQuery.data
+      ? isSameConfiguration(currentDraft, configurationQuery.data)
+        ? null
+        : normalizeConfigurationForSave(currentDraft)
+      : null;
+
+    try {
+      if (detailsInput) {
+        await updateDetailsMutation.mutateAsync(detailsInput);
+      }
+
+      if (configurationInput) {
+        await updateConfigurationMutation.mutateAsync(configurationInput);
+      }
+
+      onClose();
+    } catch {
+      // Mutation state renders the shared warning chip below.
     }
   }
 
+  async function handleProjectStatusChange(status: ProjectDetails['status']): Promise<void> {
+    try {
+      await updateDetailsMutation.mutateAsync({ id: projectId, status });
+      setConfirmation(null);
+    } catch {
+      // Mutation state renders the shared warning chip below.
+    }
+  }
+
+  async function handleDeleteProject(): Promise<void> {
+    try {
+      await deleteMutation.mutateAsync({ id: projectId });
+    } catch {
+      // Mutation state renders the shared warning chip below.
+    }
+  }
+
+  const isProjectMissing = !detailsQuery.isLoading && detailsQuery.data === null;
   const isLoading =
-    configurationQuery.isLoading || providersQuery.isLoading || currentDraft === null;
-  const isError = configurationQuery.isError || providersQuery.isError;
+    detailsQuery.isLoading ||
+    configurationQuery.isLoading ||
+    providersQuery.isLoading ||
+    currentDraft === null ||
+    (!isProjectMissing && currentProjectDraft === null);
+  const isError =
+    detailsQuery.isError ||
+    isProjectMissing ||
+    configurationQuery.isError ||
+    providersQuery.isError;
   const isPromptEditorOpen = editorDraft !== null && currentDraft !== null;
 
   return (
@@ -238,13 +395,17 @@ export function ProjectSettingsOverlay({
               {isError ? (
                 <QuietPanel text={t('projectSettings.loadError')} tone="warning" />
               ) : null}
-              {!isLoading && !isError && currentDraft ? (
+              {!isLoading && !isError && currentDraft && currentProject && currentProjectDraft ? (
                 <ProjectSettingsPanel
                   activeTab={activeTab}
                   draft={currentDraft}
                   enabledProviders={enabledProviders}
                   modelLoading={providerSelectionsQuery.isLoading}
                   onEditPrompt={() => setEditorDraft(currentDraft.prompts.systemPrompt)}
+                  onProjectArchive={() => setConfirmation('archive')}
+                  onProjectDelete={() => setConfirmation('delete')}
+                  onProjectDraftChange={updateProjectDraft}
+                  onProjectRestore={() => setConfirmation('restore')}
                   onMemoryEnabledChange={(enabled) =>
                     updateDraft({
                       ...currentDraft,
@@ -257,20 +418,29 @@ export function ProjectSettingsOverlay({
                   onMemoryTypeToggle={handleMemoryTypeToggle}
                   onModelChange={handleModelChange}
                   onProviderChange={handleProviderChange}
+                  project={currentProject}
+                  projectDraft={currentProjectDraft}
                   selectedModels={selectedModels}
                 />
               ) : null}
             </ModalBody>
             <ModalFooter>
-              {updateMutation.isError ? (
+              {updateDetailsMutation.isError ||
+              updateConfigurationMutation.isError ||
+              deleteMutation.isError ? (
                 <StatusChip dotLabel={t('projectSettings.saveError')} tone="warning">
                   {t('projectSettings.saveError')}
                 </StatusChip>
               ) : null}
               <Button onClick={onClose}>{t('common.cancel')}</Button>
               <Button
-                disabled={!currentDraft || updateMutation.isPending}
-                onClick={handleSave}
+                disabled={
+                  !currentDraft ||
+                  !currentProjectDraft ||
+                  currentProjectDraft.title.trim().length === 0 ||
+                  isSaving
+                }
+                onClick={() => void handleSave()}
                 variant="primary"
               >
                 <Save size={15} aria-hidden="true" />
@@ -280,6 +450,22 @@ export function ProjectSettingsOverlay({
           </>
         )}
       </ModalDialog>
+      {confirmation ? (
+        <ProjectActionConfirmationDialog
+          action={confirmation}
+          isError={updateDetailsMutation.isError || deleteMutation.isError}
+          isPending={isMutatingDestructive}
+          onClose={() => setConfirmation(null)}
+          onConfirm={() => {
+            if (confirmation === 'delete') {
+              void handleDeleteProject();
+              return;
+            }
+
+            void handleProjectStatusChange(confirmation === 'archive' ? 'archived' : 'active');
+          }}
+        />
+      ) : null}
     </ModalBackdrop>
   );
 }
@@ -290,10 +476,16 @@ function ProjectSettingsPanel({
   enabledProviders,
   modelLoading,
   onEditPrompt,
+  onProjectArchive,
+  onProjectDelete,
+  onProjectDraftChange,
+  onProjectRestore,
   onMemoryEnabledChange,
   onMemoryTypeToggle,
   onModelChange,
   onProviderChange,
+  project,
+  projectDraft,
   selectedModels,
 }: {
   readonly activeTab: ProjectSettingsTab;
@@ -301,13 +493,32 @@ function ProjectSettingsPanel({
   readonly enabledProviders: readonly Provider[];
   readonly modelLoading: boolean;
   readonly onEditPrompt: () => void;
+  readonly onProjectArchive: () => void;
+  readonly onProjectDelete: () => void;
+  readonly onProjectDraftChange: (next: Partial<ProjectDetailsDraft>) => void;
+  readonly onProjectRestore: () => void;
   readonly onMemoryEnabledChange: (enabled: boolean) => void;
   readonly onMemoryTypeToggle: (value: ProjectMemoryType, checked: boolean) => void;
   readonly onModelChange: (modelType: ModelSettingsTab, modelId: string) => void;
   readonly onProviderChange: (providerId: string) => void;
+  readonly project: ProjectDetails;
+  readonly projectDraft: ProjectDetailsDraft;
   readonly selectedModels: readonly ProviderModel[];
 }): JSX.Element {
   const { t } = useTranslation();
+
+  if (activeTab === 'general') {
+    return (
+      <GeneralPanel
+        onArchive={onProjectArchive}
+        onDelete={onProjectDelete}
+        onDraftChange={onProjectDraftChange}
+        onRestore={onProjectRestore}
+        project={project}
+        projectDraft={projectDraft}
+      />
+    );
+  }
 
   if (activeTab === 'provider') {
     return (
@@ -363,6 +574,62 @@ function ProjectSettingsPanel({
         meta={t('projectSettings.prompts.systemDescription')}
         title={t('projectSettings.prompts.systemTitle')}
       />
+    </div>
+  );
+}
+
+function GeneralPanel({
+  onArchive,
+  onDelete,
+  onDraftChange,
+  onRestore,
+  project,
+  projectDraft,
+}: {
+  readonly onArchive: () => void;
+  readonly onDelete: () => void;
+  readonly onDraftChange: (next: Partial<ProjectDetailsDraft>) => void;
+  readonly onRestore: () => void;
+  readonly project: ProjectDetails;
+  readonly projectDraft: ProjectDetailsDraft;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const archiveRestoreLabel =
+    project.status === 'archived'
+      ? t('projectSettings.general.restore')
+      : t('projectSettings.general.archive');
+
+  return (
+    <div className={styles.generalStack}>
+      <Field label={t('projectSettings.general.titleLabel')}>
+        <TextInput
+          aria-label={t('projectSettings.general.titleLabel')}
+          onChange={(event) => onDraftChange({ title: event.target.value })}
+          value={projectDraft.title}
+        />
+      </Field>
+      <label className={styles.checkboxLabel}>
+        <input
+          checked={projectDraft.nsfw}
+          onChange={(event) => onDraftChange({ nsfw: event.target.checked })}
+          type="checkbox"
+        />
+        <span>{t('projectSettings.general.nsfw')}</span>
+      </label>
+      <div className={styles.dangerActions}>
+        <Button onClick={project.status === 'archived' ? onRestore : onArchive}>
+          {project.status === 'archived' ? (
+            <RotateCcw size={15} aria-hidden="true" />
+          ) : (
+            <Archive size={15} aria-hidden="true" />
+          )}
+          {archiveRestoreLabel}
+        </Button>
+        <Button className={styles.dangerButton} onClick={onDelete}>
+          <Trash2 size={15} aria-hidden="true" />
+          {t('projectSettings.general.delete')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -528,6 +795,79 @@ function PromptEditorContent({
         </FormActions>
       </ModalFooter>
     </>
+  );
+}
+
+function ProjectActionConfirmationDialog({
+  action,
+  isError,
+  isPending,
+  onClose,
+  onConfirm,
+}: {
+  readonly action: ProjectActionConfirmation;
+  readonly isError: boolean;
+  readonly isPending: boolean;
+  readonly onClose: () => void;
+  readonly onConfirm: () => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const titleId = `project-${action}-confirmation-title`;
+  const descriptionKey =
+    action === 'delete'
+      ? 'projectSettings.general.deleteDescription'
+      : action === 'archive'
+        ? 'projectSettings.general.archiveDescription'
+        : 'projectSettings.general.restoreDescription';
+  const titleKey =
+    action === 'delete'
+      ? 'projectSettings.general.deleteTitle'
+      : action === 'archive'
+        ? 'projectSettings.general.archiveTitle'
+        : 'projectSettings.general.restoreTitle';
+  const confirmKey =
+    action === 'delete'
+      ? 'projectSettings.general.deleteConfirm'
+      : action === 'archive'
+        ? 'projectSettings.general.archiveConfirm'
+        : 'projectSettings.general.restoreConfirm';
+
+  return (
+    <ModalDialog className={styles.confirmationDialog} labelledBy={titleId}>
+      <ModalHeader
+        closeLabel={t('common.cancel')}
+        onClose={onClose}
+        title={t(titleKey)}
+        titleId={titleId}
+      />
+      <ModalBody>
+        <p className={styles.description}>{t(descriptionKey)}</p>
+        {isError ? (
+          <StatusChip
+            className={styles.confirmationError}
+            dotLabel={t('projectSettings.saveError')}
+            tone="warning"
+          >
+            {t('projectSettings.saveError')}
+          </StatusChip>
+        ) : null}
+      </ModalBody>
+      <ModalFooter>
+        <FormActions>
+          <Button disabled={isPending} onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            className={action === 'delete' ? styles.dangerButton : undefined}
+            disabled={isPending}
+            onClick={onConfirm}
+            variant="primary"
+          >
+            {t(confirmKey)}
+          </Button>
+        </FormActions>
+      </ModalFooter>
+    </ModalDialog>
   );
 }
 

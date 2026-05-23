@@ -24,6 +24,7 @@ type ChatSearchResult = IpcResponse<'messages:search'>[number];
 type SendResult = IpcResponse<'chatRuntime:sendMessage'>;
 type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'providers:listModels'>[number];
+type Project = NonNullable<IpcResponse<'projects:get'>>;
 
 type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 
@@ -128,6 +129,25 @@ function projectConfiguration(overrides: Partial<ProjectConfiguration> = {}): Pr
   };
 }
 
+function project(overrides: Partial<Project> = {}): Project {
+  return {
+    chatModelId: 'chat-model-1',
+    createdAt: '2026-05-18T07:20:00.000Z',
+    embeddingModelId: null,
+    id: 'project-1',
+    language: 'ru',
+    lastOpenedAt: '2026-05-18T07:22:00.000Z',
+    nsfw: false,
+    providerId: 'provider-1',
+    status: 'active',
+    tags: [],
+    title: 'Личный ассистент',
+    type: 'chat',
+    updatedAt: '2026-05-18T07:22:00.000Z',
+    ...overrides,
+  };
+}
+
 function renderChat(): ReturnType<typeof render> & {
   readonly queryClient: ReturnType<typeof createInfinityQueryClient>;
 } {
@@ -190,6 +210,7 @@ function installInfinityMock(options: {
   readonly aroundMessages?: readonly ChatMessage[];
   readonly configuration?: ProjectConfiguration;
   readonly messages?: readonly ChatMessage[];
+  readonly project?: Project;
   readonly projectMemory?: IpcResponse<'memory:listProjectMemory'>;
   readonly providers?: readonly Provider[];
   readonly providerModels?: readonly ProviderModel[];
@@ -259,7 +280,14 @@ function installInfinityMock(options: {
         })),
       },
       projects: {
+        delete: vi.fn(async (input: IpcRequest<'projects:delete'>) => ({ id: input.id })),
+        get: vi.fn(async () => options.project ?? project()),
         getConfiguration: vi.fn(async () => options.configuration ?? projectConfiguration()),
+        updateDetails: vi.fn(async (input: IpcRequest<'projects:updateDetails'>) => ({
+          ...(options.project ?? project()),
+          ...input,
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        })),
         updateConfiguration: vi.fn(
           async (input: IpcRequest<'projects:updateConfiguration'>) => input,
         ),
@@ -591,7 +619,14 @@ describe('ChatScreen', () => {
     expect(window.infinity.projects.getConfiguration).toHaveBeenCalledWith({
       projectId: 'project-1',
     });
-    expect(screen.getByRole('tab', { name: 'Промпты' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.infinity.projects.get).toHaveBeenCalledWith({ id: 'project-1' });
+    expect(screen.getByRole('tab', { name: 'Общее' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('textbox', { name: 'Название проекта' })).toHaveValue(
+      'Личный ассистент',
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Промпты' }));
+
     expect(await screen.findByText('Системный промпт')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Провайдер' }));
@@ -645,6 +680,7 @@ describe('ChatScreen', () => {
     renderChat();
 
     fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки проекта' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Промпты' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Редактировать системный промпт' }));
 
     expect(screen.queryByRole('dialog', { name: 'Настройки проекта' })).not.toBeInTheDocument();

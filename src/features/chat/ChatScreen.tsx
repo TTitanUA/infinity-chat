@@ -5,6 +5,7 @@ import { Brain, Search, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import { FileUploadOverlay } from '@features/files';
+import { ProjectSettingsOverlay } from '@features/projects/ProjectSettingsOverlay';
 import type { ChatStreamEvent, IpcResponse, UserFacingError } from '@shared/ipc';
 import { IconButton } from '@shared/ui';
 import {
@@ -18,7 +19,6 @@ import { chatQueryKeys } from './chat-query-keys';
 import { ChatComposer } from './ChatComposer';
 import { ChatMessageList } from './ChatMessageList';
 import { ChatSearchOverlay } from './ChatSearchOverlay';
-import { ProjectSettingsOverlay } from './ProjectSettingsOverlay';
 import type { ChatMessage } from './chat-message-model';
 import { mergeChatStreamEvent, mergeMessage } from './chat-message-model';
 import { useChatUiStore } from './state';
