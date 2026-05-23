@@ -25,17 +25,21 @@ type SearchMessages = (
 type SearchResult = IpcResponse<'messages:search'>[number];
 
 type ChatSearchOverlayProps = {
+  readonly defaultScope?: SearchScope;
+  readonly hideScopeSwitcher?: boolean;
   readonly onClose: () => void;
-  readonly onJumpToMessage: (messageId: string) => Promise<void> | void;
+  readonly onJumpToMessage: (messageId: string, result: SearchResult) => Promise<void> | void;
   readonly projectId: string;
   readonly searchMessages?: SearchMessages;
-  readonly sessionId: string;
+  readonly sessionId: string | null;
 };
 
 const searchScopes: readonly SearchScope[] = ['session', 'project'];
 const searchRoles: readonly SearchRole[] = ['all', 'user', 'assistant'];
 
 export function ChatSearchOverlay({
+  defaultScope = 'session',
+  hideScopeSwitcher = false,
   onClose,
   onJumpToMessage,
   projectId,
@@ -46,7 +50,7 @@ export function ChatSearchOverlay({
   const [jumpingMessageId, setJumpingMessageId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<SearchRole>('all');
-  const [scope, setScope] = useState<SearchScope>('session');
+  const [scope, setScope] = useState<SearchScope>(defaultScope);
   const trimmedQuery = query.trim();
   const selectedRole = role === 'all' ? null : role;
   const searchInput = useMemo(
@@ -91,11 +95,11 @@ export function ChatSearchOverlay({
     }
   }
 
-  async function handleJump(messageId: string): Promise<void> {
+  async function handleJump(messageId: string, result: SearchResult): Promise<void> {
     setJumpingMessageId(messageId);
 
     try {
-      await onJumpToMessage(messageId);
+      await onJumpToMessage(messageId, result);
     } finally {
       setJumpingMessageId(null);
     }
@@ -128,15 +132,17 @@ export function ChatSearchOverlay({
                 value={query}
               />
             </label>
-            <SegmentedControl
-              ariaLabel={t('chat.searchScopeLabel')}
-              onSelect={handleScopeSelect}
-              selectedId={scope}
-              segments={[
-                { id: 'session', label: t('chat.searchScopeSession') },
-                { id: 'project', label: t('chat.searchScopeProject') },
-              ]}
-            />
+            {hideScopeSwitcher ? null : (
+              <SegmentedControl
+                ariaLabel={t('chat.searchScopeLabel')}
+                onSelect={handleScopeSelect}
+                selectedId={scope}
+                segments={[
+                  { id: 'session', label: t('chat.searchScopeSession') },
+                  { id: 'project', label: t('chat.searchScopeProject') },
+                ]}
+              />
+            )}
             <SegmentedControl
               ariaLabel={t('chat.searchRoleLabel')}
               onSelect={handleRoleSelect}
@@ -153,8 +159,8 @@ export function ChatSearchOverlay({
             <SearchOverlayResults
               jumpingMessageId={jumpingMessageId}
               minQueryMet={trimmedQuery.length >= 2}
-              onJump={(messageId) => {
-                void handleJump(messageId);
+              onJump={(messageId, result) => {
+                void handleJump(messageId, result);
               }}
               results={results}
               searchError={searchQuery.error}
@@ -177,7 +183,7 @@ function SearchOverlayResults({
 }: {
   readonly jumpingMessageId: string | null;
   readonly minQueryMet: boolean;
-  readonly onJump: (messageId: string) => void;
+  readonly onJump: (messageId: string, result: SearchResult) => void;
   readonly results: readonly SearchResult[];
   readonly searchError: unknown;
   readonly searching: boolean;
@@ -232,7 +238,7 @@ function SearchResultRow({
   result,
 }: {
   readonly jumping: boolean;
-  readonly onJump: (messageId: string) => void;
+  readonly onJump: (messageId: string, result: SearchResult) => void;
   readonly result: SearchResult;
 }): JSX.Element {
   const { t } = useTranslation();
@@ -242,7 +248,7 @@ function SearchResultRow({
       <button
         className={styles.searchResultButton}
         disabled={jumping}
-        onClick={() => onJump(result.message.id)}
+        onClick={() => onJump(result.message.id, result)}
         type="button"
       >
         <span className={styles.searchResultMeta}>
@@ -277,10 +283,10 @@ function buildSearchInput({
   readonly query: string;
   readonly role: 'assistant' | 'user' | null;
   readonly scope: SearchScope;
-  readonly sessionId: string;
+  readonly sessionId: string | null;
 }): IpcRequest<'messages:search'> {
   return {
-    ...(scope === 'project' ? { projectId } : { sessionId }),
+    ...(scope === 'session' && sessionId !== null ? { sessionId } : { projectId }),
     ...(role === null ? {} : { role }),
     query,
     limit: 20,

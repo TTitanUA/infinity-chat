@@ -203,12 +203,26 @@ function installInfinityMock({
   });
 }
 
-function renderDrawer(onClose = vi.fn()): ReturnType<typeof render> {
+function renderDrawer(
+  input:
+    | (() => void)
+    | {
+        readonly onClose?: () => void;
+        readonly sessionId?: string | null;
+      } = {},
+): ReturnType<typeof render> {
   const queryClient = createInfinityQueryClient();
+  const onClose = typeof input === 'function' ? input : (input.onClose ?? vi.fn());
+  const sessionId =
+    typeof input === 'function'
+      ? 'session-1'
+      : input.sessionId === undefined
+        ? 'session-1'
+        : input.sessionId;
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryReviewDrawer onClose={onClose} projectId="project-1" sessionId="session-1" />
+      <MemoryReviewDrawer onClose={onClose} projectId="project-1" sessionId={sessionId} />
     </QueryClientProvider>,
   );
 }
@@ -357,6 +371,42 @@ describe('MemoryReviewDrawer', () => {
       });
     });
     expect(await screen.findByText('run-context-latest')).toBeInTheDocument();
+  });
+
+  it('renders project-level memory without session-only context debug or extraction', async () => {
+    renderDrawer({ sessionId: null });
+
+    expect(await screen.findByRole('complementary', { name: 'Память проекта' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(window.infinity.memory.listProjectMemory).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: null,
+      });
+    });
+    expect(window.infinity.journal.list).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Контекст' }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(window.infinity.journal.list).not.toHaveBeenCalled();
+
+    const extractButton = screen.getByRole('button', {
+      name: 'Кандидаты ищутся из конкретной сессии',
+    });
+
+    expect(extractButton).toBeDisabled();
+    expect(extractButton).toHaveAttribute('title', 'Кандидаты ищутся из конкретной сессии');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить запись памяти' }));
+
+    expect(
+      within(await screen.findByRole('dialog', { name: 'Новая запись памяти' })).getByRole('tab', {
+        name: 'Сессия',
+      }),
+    ).toBeDisabled();
   });
 
   it('polls context debug data only while the Context tab is active', async () => {

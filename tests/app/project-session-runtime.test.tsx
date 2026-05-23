@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
@@ -28,12 +28,20 @@ function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
   };
 }
 
-function renderSession(): ReturnType<typeof render> {
+function renderSession({
+  highlightedMessageId = null,
+}: {
+  readonly highlightedMessageId?: string | null;
+} = {}): ReturnType<typeof render> {
   const queryClient = createInfinityQueryClient();
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <ProjectSessionScreen projectId="project-1" sessionId="session-1" />
+      <ProjectSessionScreen
+        highlightedMessageId={highlightedMessageId}
+        projectId="project-1"
+        sessionId="session-1"
+      />
     </QueryClientProvider>,
   );
 }
@@ -59,6 +67,27 @@ describe('ProjectSessionScreen runtime proof', () => {
         hasMoreAfter: false,
       },
     };
+    const highlightedPage: ChatMessagePage = {
+      messages: [
+        message({
+          id: 'message-before',
+          content: 'Контекст перед найденным сообщением',
+          orderIndex: 40,
+        }),
+        message({
+          id: 'message-target',
+          role: 'assistant',
+          content: 'Найденное сообщение из маршрута',
+          orderIndex: 41,
+        }),
+      ],
+      pageInfo: {
+        oldestOrderIndex: 40,
+        newestOrderIndex: 41,
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      },
+    };
 
     Object.defineProperty(window, 'infinity', {
       configurable: true,
@@ -66,6 +95,7 @@ describe('ProjectSessionScreen runtime proof', () => {
         messages: {
           listRecent: vi.fn(async () => messages),
           listPage: vi.fn(async () => page),
+          getAround: vi.fn(async () => highlightedPage),
         },
         chatRuntime: {
           onStreamEvent: vi.fn(() => () => undefined),
@@ -84,5 +114,21 @@ describe('ProjectSessionScreen runtime proof', () => {
       sessionId: 'session-1',
       limit: 50,
     });
+  });
+
+  it('loads and highlights a routed target message window', async () => {
+    renderSession({ highlightedMessageId: 'message-target' });
+
+    await waitFor(() => {
+      expect(window.infinity.messages.getAround).toHaveBeenCalledWith({
+        messageId: 'message-target',
+        beforeLimit: 40,
+        afterLimit: 20,
+      });
+    });
+
+    const target = await screen.findByText('Найденное сообщение из маршрута');
+
+    expect(target.closest('article')?.className).toContain('messageHighlighted');
   });
 });

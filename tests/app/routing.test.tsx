@@ -7,6 +7,9 @@ import type { IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 import { createAppRouter } from '@app/routing/router';
 
+type ChatMessage = IpcResponse<'messages:listRecent'>[number];
+type ChatMessagePage = IpcResponse<'messages:listPage'>;
+
 beforeAll(() => {
   Object.defineProperty(window, 'scrollTo', {
     configurable: true,
@@ -110,6 +113,35 @@ function sessionsList(): IpcResponse<'sessions:list'> {
   ];
 }
 
+function chatMessage(overrides: Partial<ChatMessage> = {}): ChatMessage {
+  return {
+    id: 'message-1',
+    projectId: 'personal-assistant',
+    sessionId: 'default',
+    orderIndex: 1,
+    role: 'assistant',
+    status: 'complete',
+    content: 'Сообщение маршрута',
+    metadata: {},
+    tokenCount: null,
+    createdAt: '2026-05-18T07:30:00.000Z',
+    updatedAt: '2026-05-18T07:30:00.000Z',
+    ...overrides,
+  };
+}
+
+function messagePage(messages: readonly ChatMessage[] = []): ChatMessagePage {
+  return {
+    messages: [...messages],
+    pageInfo: {
+      oldestOrderIndex: messages[0]?.orderIndex ?? null,
+      newestOrderIndex: messages.at(-1)?.orderIndex ?? null,
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    },
+  };
+}
+
 function mockInfinity(): void {
   Object.defineProperty(window, 'infinity', {
     configurable: true,
@@ -126,6 +158,17 @@ function mockInfinity(): void {
       },
       messages: {
         listRecent: vi.fn().mockResolvedValue([]),
+        listPage: vi.fn().mockResolvedValue(messagePage()),
+        getAround: vi.fn().mockResolvedValue(
+          messagePage([
+            chatMessage({
+              id: 'message-target',
+              content: 'Сообщение из query-параметра',
+            }),
+          ]),
+        ),
+        search: vi.fn().mockResolvedValue([]),
+        append: vi.fn(),
       },
       chatRuntime: {
         onStreamEvent: vi.fn().mockReturnValue(vi.fn()),
@@ -242,6 +285,19 @@ describe('stage 1 routing', () => {
     expect(window.infinity.projects.get).toHaveBeenCalledWith({
       id: 'personal-assistant',
     });
+  });
+
+  it('passes session route messageId search to the chat screen highlighter', async () => {
+    renderRoute('/projects/personal-assistant/sessions/default?messageId=message-target');
+
+    await waitFor(() => {
+      expect(window.infinity.messages.getAround).toHaveBeenCalledWith({
+        messageId: 'message-target',
+        beforeLimit: 40,
+        afterLimit: 20,
+      });
+    });
+    expect(await screen.findByText('Сообщение из query-параметра')).toBeInTheDocument();
   });
 
   it('keeps project overview without a composer when no sessions exist', async () => {

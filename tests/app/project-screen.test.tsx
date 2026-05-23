@@ -10,6 +10,9 @@ import type { ElectronBridge } from '@shared/lib/electron-api';
 type Project = NonNullable<IpcResponse<'projects:get'>>;
 type Session = IpcResponse<'sessions:list'>[number];
 type MessagePage = IpcResponse<'messages:listPage'>;
+type SearchResult = IpcResponse<'messages:search'>[number];
+type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
+type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
 type Deferred<T> = {
   readonly promise: Promise<T>;
   readonly reject: (reason?: unknown) => void;
@@ -129,6 +132,78 @@ function emptyMessagePage(): MessagePage {
   };
 }
 
+function searchMessage(overrides: Partial<SearchResult['message']> = {}): SearchResult['message'] {
+  return {
+    id: 'message-search',
+    projectId: 'project-1',
+    sessionId: 'session-search',
+    orderIndex: 5,
+    role: 'assistant',
+    status: 'complete',
+    content: 'Ответ про луну',
+    metadata: {},
+    tokenCount: null,
+    createdAt: '2026-05-18T07:31:00.000Z',
+    updatedAt: '2026-05-18T07:31:00.000Z',
+    ...overrides,
+  };
+}
+
+function searchResult(overrides: Partial<SearchResult> = {}): SearchResult {
+  return {
+    message: searchMessage(),
+    rank: -1,
+    snippet: 'Нашли \u0002луна\u0003 в проекте',
+    contextBefore: [],
+    contextAfter: [],
+    ...overrides,
+  };
+}
+
+function memoryItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
+  return {
+    id: 'memory-1',
+    scopeType: 'project',
+    projectId: 'project-1',
+    sessionId: null,
+    type: 'fact',
+    status: 'active',
+    priority: 0,
+    content: 'Проектная память.',
+    sourceType: 'manual',
+    sourceMessageId: null,
+    sourceFileId: null,
+    pinned: false,
+    confidence: null,
+    metadata: {},
+    createdAt: '2026-05-18T07:40:00.000Z',
+    updatedAt: '2026-05-18T07:40:00.000Z',
+    ...overrides,
+  };
+}
+
+function projectConfiguration(
+  overrides: Partial<ProjectConfiguration> = {},
+): ProjectConfiguration {
+  return {
+    chatModelId: 'model-chat',
+    embeddingModelId: null,
+    memory: {
+      enabled: true,
+      scopes: ['user', 'project', 'session', 'file'],
+      selectedMemoryIds: [],
+      types: ['fact', 'preference', 'rule', 'note', 'project-state', 'session-state'],
+    },
+    projectId: 'project-1',
+    prompts: {
+      systemPrompt: '',
+    },
+    providerId: 'provider-local',
+    rerankerModelId: null,
+    ...overrides,
+  };
+}
+
 function deferred<T>(): Deferred<T> {
   let resolve: ((value: T) => void) | undefined;
   let reject: ((reason?: unknown) => void) | undefined;
@@ -160,6 +235,7 @@ function renderProjectRoute({
   sessionsDelete: sessionsDeleteOverride,
   sessionsList: sessionsListOverride,
   sessionsUpdate: sessionsUpdateOverride,
+  searchResults = [],
 }: {
   readonly initialEntries?: readonly string[];
   readonly projectValue?: Project | null;
@@ -179,6 +255,7 @@ function renderProjectRoute({
   readonly sessionsUpdate?: (
     input: IpcRequest<'sessions:update'>,
   ) => Promise<IpcResponse<'sessions:update'>>;
+  readonly searchResults?: readonly SearchResult[];
 } = {}) {
   let currentSessions = [...sessionsValue];
   const sessionsList = vi.fn(sessionsListOverride ?? (async () => [...currentSessions]));
@@ -227,6 +304,9 @@ function renderProjectRoute({
         };
       }),
   );
+  const messagesSearch = vi.fn(async () => [...searchResults]);
+  const memoryListProjectMemory = vi.fn(async () => [memoryItem()]);
+  const journalList = vi.fn(async () => ({ entries: [], nextCursor: null }));
 
   Object.defineProperty(window, 'infinity', {
     configurable: true,
@@ -246,7 +326,7 @@ function renderProjectRoute({
         getAround: vi.fn().mockResolvedValue(emptyMessagePage()),
         listPage: vi.fn().mockResolvedValue(emptyMessagePage()),
         listRecent: vi.fn().mockResolvedValue([]),
-        search: vi.fn().mockResolvedValue([]),
+        search: messagesSearch,
       },
       chatRuntime: {
         onStreamEvent: vi.fn().mockReturnValue(vi.fn()),
@@ -254,7 +334,11 @@ function renderProjectRoute({
       },
       projects: {
         get: vi.fn(projectsGet ?? (async () => projectValue)),
+        getConfiguration: vi.fn(async () => projectConfiguration()),
         list: vi.fn().mockResolvedValue(projectValue ? [projectValue] : []),
+        updateConfiguration: vi.fn(
+          async (input: IpcRequest<'projects:updateConfiguration'>) => input,
+        ),
       },
       sessions: {
         create: sessionsCreate,
@@ -269,6 +353,38 @@ function renderProjectRoute({
         probeOpenAiCompatible: vi.fn().mockResolvedValue({ chatModelCount: 1, modelCount: 1 }),
         saveOpenAiCompatible: vi.fn(),
         syncModels: vi.fn().mockResolvedValue([]),
+      },
+      memory: {
+        listProjectMemory: memoryListProjectMemory,
+        listCandidates: vi.fn(async () => []),
+        listEvents: vi.fn(async () => []),
+        createManual: vi.fn(async () => memoryItem({ id: 'memory-created' })),
+        update: vi.fn(async (input: IpcRequest<'memory:update'>) =>
+          memoryItem({ id: input.id, pinned: input.pinned ?? false }),
+        ),
+        delete: vi.fn(async (input: IpcRequest<'memory:delete'>) => memoryItem({ id: input.id })),
+        approveCandidate: vi.fn(async () => memoryItem({ id: 'memory-approved' })),
+        rejectCandidate: vi.fn(async () => ({
+          id: 'candidate-rejected',
+          scopeType: 'project',
+          projectId: 'project-1',
+          sessionId: null,
+          type: 'fact',
+          content: 'Отклонено.',
+          confidence: null,
+          sourceType: 'message',
+          sourceMessageId: null,
+          sourceFileId: null,
+          status: 'rejected',
+          metadata: {},
+          createdAt: '2026-05-18T07:41:00.000Z',
+          updatedAt: '2026-05-18T07:41:00.000Z',
+        })),
+        extractCandidates: vi.fn(),
+      },
+      journal: {
+        list: journalList,
+        clear: vi.fn(async () => ({ deletedCount: 0 })),
       },
       windowControls: {
         close: vi.fn().mockResolvedValue(undefined),
@@ -289,6 +405,9 @@ function renderProjectRoute({
 
   return {
     router,
+    journalList,
+    memoryListProjectMemory,
+    messagesSearch,
     sessionsCreate,
     sessionsDelete,
     sessionsList,
@@ -315,23 +434,76 @@ describe('ProjectScreen', () => {
     expect(screen.getByText('Готов')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Создать сессию' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Настройки проекта' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Память проекта' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Поиск по проекту' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Память проекта' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Поиск по проекту' })).not.toBeDisabled();
     expect(screen.getByRole('link', { name: /Основная сессия/ })).toBeInTheDocument();
     expect(screen.queryByText('Архивная сессия')).not.toBeInTheDocument();
   });
 
-  it('does not expose unwired project toolbar placeholders as enabled actions', async () => {
+  it('keeps project settings disabled until the settings overlay is wired', async () => {
     renderProjectRoute();
 
     expect(await screen.findByRole('heading', { name: 'Личный ассистент' })).toBeInTheDocument();
 
-    for (const label of ['Настройки проекта', 'Память проекта', 'Поиск по проекту']) {
-      const button = screen.getByRole('button', { name: label });
+    const button = screen.getByRole('button', { name: 'Настройки проекта' });
 
-      expect(button).toBeDisabled();
-      expect(button).toHaveAttribute('title', label);
-    }
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', 'Настройки проекта');
+  });
+
+  it('opens project search and navigates to the result session with a message search param', async () => {
+    const result = searchResult({
+      message: searchMessage({
+        id: 'message-found',
+        sessionId: 'session-found',
+      }),
+    });
+    const { messagesSearch, router } = renderProjectRoute({ searchResults: [result] });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Поиск по проекту' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Поиск по сообщениям' })).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: 'Область поиска' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Поисковый запрос'), {
+      target: { value: 'луна' },
+    });
+
+    await waitFor(() => {
+      expect(messagesSearch).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        query: 'луна',
+        limit: 20,
+        contextLimit: 2,
+      });
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Перейти к сообщению/i }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/sessions/session-found');
+      expect(router.state.location.search).toEqual({ messageId: 'message-found' });
+    });
+  });
+
+  it('opens project memory in project scope without session-only extraction', async () => {
+    const { journalList, memoryListProjectMemory } = renderProjectRoute();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Память проекта' }));
+
+    expect(
+      await screen.findByRole('complementary', { name: 'Память проекта' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(memoryListProjectMemory).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: null,
+      });
+    });
+    expect(journalList).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('button', { name: 'Кандидаты ищутся из конкретной сессии' }),
+    ).toBeDisabled();
   });
 
   it('does not let a stale session refresh overwrite a newer project route', async () => {

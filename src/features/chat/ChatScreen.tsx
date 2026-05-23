@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Brain, Search, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -25,19 +25,34 @@ import { useChatUiStore } from './state';
 import styles from './ChatScreen.module.css';
 
 type ChatScreenProps = {
+  readonly highlightedMessageId?: string | null;
   readonly projectId: string;
   readonly sessionId: string;
 };
 
-export function ChatScreen({ projectId, sessionId }: ChatScreenProps): JSX.Element {
+export function ChatScreen({
+  highlightedMessageId = null,
+  projectId,
+  sessionId,
+}: ChatScreenProps): JSX.Element {
   return (
-    <ChatScreenBody key={`${projectId}:${sessionId}`} projectId={projectId} sessionId={sessionId} />
+    <ChatScreenBody
+      highlightedMessageId={highlightedMessageId}
+      key={`${projectId}:${sessionId}`}
+      projectId={projectId}
+      sessionId={sessionId}
+    />
   );
 }
 
-function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element {
+function ChatScreenBody({
+  highlightedMessageId: routedHighlightedMessageId = null,
+  projectId,
+  sessionId,
+}: ChatScreenProps): JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const handledRoutedMessageIdRef = useRef<string | null>(null);
   const activeOverlay = useUiStore(selectActiveOverlay);
   const closeOverlay = useUiStore((state) => state.closeOverlay);
   const openOverlay = useUiStore((state) => state.openOverlay);
@@ -191,6 +206,7 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
   }, [fetchNextPage]);
   const handleJumpToMessage = useCallback(
     async (messageId: string): Promise<void> => {
+      await queryClient.cancelQueries({ queryKey });
       const page = await window.infinity.messages.getAround({
         messageId,
         beforeLimit: 40,
@@ -204,6 +220,18 @@ function ChatScreenBody({ projectId, sessionId }: ChatScreenProps): JSX.Element 
     },
     [closeOverlay, queryClient, queryKey],
   );
+
+  useEffect(() => {
+    if (
+      routedHighlightedMessageId === null ||
+      handledRoutedMessageIdRef.current === routedHighlightedMessageId
+    ) {
+      return;
+    }
+
+    handledRoutedMessageIdRef.current = routedHighlightedMessageId;
+    void handleJumpToMessage(routedHighlightedMessageId);
+  }, [handleJumpToMessage, routedHighlightedMessageId]);
 
   return (
     <section className={styles.screen} aria-labelledby="chat-screen-title">

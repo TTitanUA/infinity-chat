@@ -523,6 +523,7 @@ export const resources = {
       },
       memory: {
         open: 'Открыть память',
+        openProject: 'Открыть память проекта',
         title: 'Память проекта',
         description: 'Проверьте, что приложение помнит и какие записи ждут подтверждения.',
         close: 'Закрыть память',
@@ -535,6 +536,7 @@ export const resources = {
         add: 'Добавить',
         save: 'Сохранить',
         extract: 'Найти кандидаты',
+        extractRequiresSession: 'Кандидаты ищутся из конкретной сессии',
         approve: 'Подтвердить',
         reject: 'Отклонить',
         edit: 'Изменить',

@@ -184,7 +184,7 @@ export function MemoryReviewDrawer({
       }),
   });
   const contextDebugQuery = useQuery({
-    enabled: activeTab === 'context',
+    enabled: activeTab === 'context' && sessionId !== null,
     queryKey: memoryQueryKeys.contextDebug(projectId, sessionId),
     queryFn: () =>
       window.infinity.journal.list({
@@ -193,7 +193,7 @@ export function MemoryReviewDrawer({
         areas: ['chat'],
         limit: 30,
       }),
-    refetchInterval: activeTab === 'context' ? 3000 : false,
+    refetchInterval: activeTab === 'context' && sessionId !== null ? 3000 : false,
   });
   const activeJobsQuery = useQuery({
     queryKey: memoryQueryKeys.activeJobs(),
@@ -415,13 +415,17 @@ export function MemoryReviewDrawer({
   function patchDraft(patch: Partial<FormDraft>): void {
     setDraft((current) => {
       const nextDraft = { ...current, ...patch };
-      const availableTypes = getMemoryTypesForScope(nextDraft.scopeType);
+      const normalizedDraft =
+        sessionId === null && nextDraft.scopeType === 'session'
+          ? { ...nextDraft, scopeType: 'project' as const }
+          : nextDraft;
+      const availableTypes = getMemoryTypesForScope(normalizedDraft.scopeType);
 
-      if (!availableTypes.includes(nextDraft.type)) {
-        return { ...nextDraft, type: availableTypes[0] ?? 'fact' };
+      if (!availableTypes.includes(normalizedDraft.type)) {
+        return { ...normalizedDraft, type: availableTypes[0] ?? 'fact' };
       }
 
-      return nextDraft;
+      return normalizedDraft;
     });
   }
 
@@ -450,6 +454,10 @@ export function MemoryReviewDrawer({
     const priority = toPriority(draft.priority);
 
     if (content.length === 0) {
+      return;
+    }
+
+    if (draft.editingMemoryId === null && draft.scopeType === 'session' && sessionId === null) {
       return;
     }
 
@@ -538,7 +546,7 @@ export function MemoryReviewDrawer({
           </IconButton>
           <IconButton
             disabled={extractMutation.isPending || sessionId === null}
-            label={t('memory.extract')}
+            label={sessionId === null ? t('memory.extractRequiresSession') : t('memory.extract')}
             onClick={() => extractMutation.mutate()}
           >
             <RefreshCw size={16} aria-hidden="true" />
@@ -648,6 +656,7 @@ export function MemoryReviewDrawer({
             setDraft(defaultDraft);
           }}
           onChange={patchDraft}
+          sessionScopeDisabled={sessionId === null}
           onSubmit={handleSubmit}
         />
       ) : null}
@@ -1377,12 +1386,14 @@ function MemoryDraftDialog({
   isPending,
   onCancel,
   onChange,
+  sessionScopeDisabled,
   onSubmit,
 }: {
   readonly draft: FormDraft;
   readonly isPending: boolean;
   readonly onCancel: () => void;
   readonly onChange: (patch: Partial<FormDraft>) => void;
+  readonly sessionScopeDisabled: boolean;
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }): JSX.Element {
   const { t } = useTranslation();
@@ -1424,8 +1435,13 @@ function MemoryDraftDialog({
               onSelect={(scope) => onChange({ scopeType: scope as WritableMemoryScope })}
               selectedId={draft.scopeType}
               segments={manualScopes.map((scope) => ({
+                disabled: sessionScopeDisabled && scope === 'session',
                 id: scope,
                 label: describeMemoryScope(scope),
+                title:
+                  sessionScopeDisabled && scope === 'session'
+                    ? t('memory.extractRequiresSession')
+                    : describeMemoryScope(scope),
               }))}
             />
             <p className={styles.scopeDescription}>{describeMemoryScopeDetails(draft.scopeType)}</p>

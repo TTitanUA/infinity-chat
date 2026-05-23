@@ -62,6 +62,9 @@ const projectSessionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/sessions/$sessionId',
   component: ProjectSessionRouteScreen,
+  validateSearch: (search: Record<string, unknown>) => ({
+    messageId: typeof search.messageId === 'string' ? search.messageId : null,
+  }),
 });
 
 const settingsRoute = createRoute({
@@ -130,8 +133,15 @@ function ProjectRouteScreen(): JSX.Element {
 
 function ProjectSessionRouteScreen(): JSX.Element {
   const { projectId, sessionId } = projectSessionRoute.useParams();
+  const { messageId } = projectSessionRoute.useSearch();
 
-  return <ProjectSessionScreen projectId={projectId} sessionId={sessionId} />;
+  return (
+    <ProjectSessionScreen
+      highlightedMessageId={messageId}
+      projectId={projectId}
+      sessionId={sessionId}
+    />
+  );
 }
 
 export const routeTree = rootRoute.addChildren([

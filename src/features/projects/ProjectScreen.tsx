@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { projectSessionPath } from '@app/routing/routePaths';
+import { MemoryReviewDrawer } from '@features/memory';
 import type { IpcResponse } from '@shared/ipc';
 import {
   Badge,
@@ -36,6 +37,7 @@ import {
   type ProjectSessionListItem,
   type SessionStatusFilter,
 } from './project-session-list-model';
+import { ProjectSearchOverlay } from './ProjectSearchOverlay';
 import styles from './ProjectWorkspace.module.css';
 
 type ProjectScreenProps = {
@@ -43,6 +45,7 @@ type ProjectScreenProps = {
 };
 
 type Project = NonNullable<IpcResponse<'projects:get'>>;
+type ProjectLocalOverlay = 'memory' | 'search';
 
 type ProjectHubLoadState =
   | {
@@ -88,6 +91,9 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
   const [renameTarget, setRenameTarget] = useState<ProjectSessionListItem | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ProjectSessionListItem | null>(null);
+  const [activeProjectOverlay, setActiveProjectOverlay] = useState<ProjectLocalOverlay | null>(
+    null,
+  );
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [modalMutationError, setModalMutationError] = useState<string | null>(null);
 
@@ -145,6 +151,7 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
     setMutationError(null);
     setModalMutationError(null);
     setRenameTarget(null);
+    setActiveProjectOverlay(null);
 
     void loadProject(projectId);
 
@@ -193,6 +200,14 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
         setMutationError(t('routes.project.sessionMutationError'));
       }
     }
+  }
+
+  async function handleProjectSearchJump(messageId: string, sessionId: string): Promise<void> {
+    setActiveProjectOverlay(null);
+    await navigate({
+      to: projectSessionPath(projectId, sessionId),
+      search: { messageId },
+    });
   }
 
   function openRenameDialog(session: ProjectSessionListItem): void {
@@ -344,10 +359,16 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
             <IconButton disabled label={t('routes.project.projectSettings')}>
               <SlidersHorizontal size={17} aria-hidden="true" />
             </IconButton>
-            <IconButton disabled label={t('routes.project.projectMemory')}>
+            <IconButton
+              label={t('routes.project.projectMemory')}
+              onClick={() => setActiveProjectOverlay('memory')}
+            >
               <Brain size={17} aria-hidden="true" />
             </IconButton>
-            <IconButton disabled label={t('routes.project.projectSearch')}>
+            <IconButton
+              label={t('routes.project.projectSearch')}
+              onClick={() => setActiveProjectOverlay('search')}
+            >
               <Search size={17} aria-hidden="true" />
             </IconButton>
           </div>
@@ -467,6 +488,20 @@ export function ProjectScreen({ projectId }: ProjectScreenProps): JSX.Element {
       aria-labelledby={loadState.status === 'loaded' ? 'project-title' : undefined}
     >
       {renderContent()}
+      {activeProjectOverlay === 'search' ? (
+        <ProjectSearchOverlay
+          onClose={() => setActiveProjectOverlay(null)}
+          onJumpToMessage={handleProjectSearchJump}
+          projectId={projectId}
+        />
+      ) : null}
+      {activeProjectOverlay === 'memory' ? (
+        <MemoryReviewDrawer
+          onClose={() => setActiveProjectOverlay(null)}
+          projectId={projectId}
+          sessionId={null}
+        />
+      ) : null}
       {renameTarget ? (
         <ModalBackdrop>
           <ModalDialog labelledBy="rename-session-title">

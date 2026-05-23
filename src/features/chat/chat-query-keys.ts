@@ -7,7 +7,7 @@ export const chatQueryKeys = {
     readonly query: string;
     readonly role: string | null;
     readonly scope: 'project' | 'session';
-    readonly sessionId: string;
+    readonly sessionId: string | null;
   }) =>
     [
       'chat',

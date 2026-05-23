@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
 import { ChatSearchOverlay } from '@features/chat/ChatSearchOverlay';
+import { ProjectSearchOverlay } from '@features/projects/ProjectSearchOverlay';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { ElectronBridge } from '@shared/lib/electron-api';
 
 type SearchResult = IpcResponse<'messages:search'>[number];
 
@@ -40,12 +42,12 @@ function renderOverlay({
   onJumpToMessage = vi.fn(),
   searchMessages = vi.fn(async () => [searchResult()]),
 }: {
-  readonly onJumpToMessage?: (messageId: string) => void;
+  readonly onJumpToMessage?: (messageId: string, result: SearchResult) => void;
   readonly searchMessages?: (
     input: IpcRequest<'messages:search'>,
   ) => Promise<IpcResponse<'messages:search'>>;
 } = {}): ReturnType<typeof render> & {
-  readonly onJumpToMessage: (messageId: string) => void;
+  readonly onJumpToMessage: (messageId: string, result: SearchResult) => void;
   readonly searchMessages: (
     input: IpcRequest<'messages:search'>,
   ) => Promise<IpcResponse<'messages:search'>>;
@@ -67,6 +69,44 @@ function renderOverlay({
   };
 }
 
+function renderProjectOverlay({
+  onJumpToMessage = vi.fn(),
+  searchMessages,
+}: {
+  readonly onJumpToMessage?: (messageId: string, sessionId: string) => void;
+  readonly searchMessages: (
+    input: IpcRequest<'messages:search'>,
+  ) => Promise<IpcResponse<'messages:search'>>;
+}): ReturnType<typeof render> & {
+  readonly onJumpToMessage: (messageId: string, sessionId: string) => void;
+  readonly searchMessages: (
+    input: IpcRequest<'messages:search'>,
+  ) => Promise<IpcResponse<'messages:search'>>;
+} {
+  Object.defineProperty(window, 'infinity', {
+    configurable: true,
+    value: {
+      messages: {
+        search: searchMessages,
+      },
+    } satisfies Partial<ElectronBridge>,
+  });
+
+  return {
+    ...render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <ProjectSearchOverlay
+          onClose={vi.fn()}
+          onJumpToMessage={onJumpToMessage}
+          projectId="project-1"
+        />
+      </QueryClientProvider>,
+    ),
+    onJumpToMessage,
+    searchMessages,
+  };
+}
+
 describe('ChatSearchOverlay', () => {
   it('uses the title-only accessible dialog name', () => {
     renderOverlay({ searchMessages: vi.fn(async () => []) });
@@ -80,8 +120,9 @@ describe('ChatSearchOverlay', () => {
   });
 
   it('searches the current session and jumps to a result without rendering unsafe html', async () => {
+    const result = searchResult();
     const onJumpToMessage = vi.fn();
-    const searchMessages = vi.fn(async () => [searchResult()]);
+    const searchMessages = vi.fn(async () => [result]);
     const view = renderOverlay({ onJumpToMessage, searchMessages });
 
     fireEvent.change(screen.getByLabelText('Поисковый запрос'), {
@@ -102,7 +143,7 @@ describe('ChatSearchOverlay', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Перейти к сообщению/i }));
 
-    expect(onJumpToMessage).toHaveBeenCalledWith('message-1');
+    expect(onJumpToMessage).toHaveBeenCalledWith('message-1', result);
   });
 
   it('supports project-wide role-filtered searches', async () => {
@@ -136,5 +177,35 @@ describe('ChatSearchOverlay', () => {
 
     expect(searchMessages).not.toHaveBeenCalled();
     expect(screen.getByText('Введите минимум два символа.')).toBeInTheDocument();
+  });
+
+  it('searches the project without a scope switcher in the project-only overlay', async () => {
+    const result = searchResult({
+      message: message({
+        id: 'message-project',
+        sessionId: 'session-project',
+      }),
+    });
+    const searchMessages = vi.fn(async () => [result]);
+    const { onJumpToMessage } = renderProjectOverlay({ searchMessages });
+
+    expect(screen.queryByRole('tablist', { name: 'Область поиска' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Поисковый запрос'), {
+      target: { value: 'луна' },
+    });
+
+    await waitFor(() => {
+      expect(searchMessages).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        query: 'луна',
+        limit: 20,
+        contextLimit: 2,
+      });
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Перейти к сообщению/i }));
+
+    expect(onJumpToMessage).toHaveBeenCalledWith('message-project', 'session-project');
   });
 });
