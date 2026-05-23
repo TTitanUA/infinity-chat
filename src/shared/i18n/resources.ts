@@ -452,6 +452,7 @@ export const resources = {
         searchTitle: 'Поиск по сообщениям',
         searchInputLabel: 'Поисковый запрос',
         searchSubtitle: 'Найдите фрагмент в текущей сессии или во всем проекте.',
+        searchProjectSubtitle: 'Найдите фрагмент во всем проекте.',
         searchPlaceholder: 'Введите текст...',
         searchScopeLabel: 'Область поиска',
         searchScopeSession: 'Сессия',

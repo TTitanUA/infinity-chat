@@ -169,6 +169,23 @@ function renderChatWithClientAndScope({
   );
 }
 
+function renderChatWithSessionNavigation(
+  navigateToSessionMessage: (messageId: string, sessionId: string) => Promise<void> | void,
+): ReturnType<typeof render> {
+  const queryClient = createInfinityQueryClient();
+  const props = {
+    navigateToSessionMessage,
+    projectId: 'project-1',
+    sessionId: 'session-1',
+  };
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ChatScreen {...props} />
+    </QueryClientProvider>,
+  );
+}
+
 function installInfinityMock(options: {
   readonly aroundMessages?: readonly ChatMessage[];
   readonly configuration?: ProjectConfiguration;
@@ -921,6 +938,42 @@ describe('ChatScreen', () => {
 
     expect(await screen.findByText('Лунный ответ')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Поиск по сообщениям' })).not.toBeInTheDocument();
+  });
+
+  it('navigates to another session for project-scope search results outside the current session', async () => {
+    const navigateToSessionMessage = vi.fn();
+    const targetMessage = message({
+      id: 'message-other-session',
+      role: 'assistant',
+      sessionId: 'session-2',
+      content: 'Ответ из другой сессии',
+      orderIndex: 7,
+    });
+    installInfinityMock({
+      searchResults: [
+        {
+          message: targetMessage,
+          rank: -1,
+          snippet: 'Нашли \u0002ответ\u0003 в другой сессии',
+          contextBefore: [],
+          contextAfter: [],
+        },
+      ],
+    });
+
+    renderChatWithSessionNavigation(navigateToSessionMessage);
+
+    fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Проект' }));
+    fireEvent.change(screen.getByLabelText('Поисковый запрос'), {
+      target: { value: 'ответ' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Перейти к сообщению/i }));
+
+    await waitFor(() => {
+      expect(navigateToSessionMessage).toHaveBeenCalledWith('message-other-session', 'session-2');
+    });
+    expect(window.infinity.messages.getAround).not.toHaveBeenCalled();
   });
 
   it('uses a subtle transparent scrollbar for the chat history viewport', () => {

@@ -2,7 +2,7 @@
 import type { JSX } from 'react';
 import { Outlet, createRootRoute, createRoute, useNavigate, useRouter } from '@tanstack/react-router';
 import { StartupGate } from '@app/bootstrap/StartupGate';
-import { routePaths } from '@app/routing/routePaths';
+import { projectSessionPath, routePaths } from '@app/routing/routePaths';
 import { AppShell } from '@app/shell/AppShell';
 import { HealthScreen } from '@features/health/HealthScreen';
 import { NewProjectScreen } from '@features/projects/NewProjectScreen';
@@ -134,10 +134,22 @@ function ProjectRouteScreen(): JSX.Element {
 function ProjectSessionRouteScreen(): JSX.Element {
   const { projectId, sessionId } = projectSessionRoute.useParams();
   const { messageId } = projectSessionRoute.useSearch();
+  const navigate = useNavigate();
+
+  async function handleNavigateToSessionMessage(
+    targetMessageId: string,
+    targetSessionId: string,
+  ): Promise<void> {
+    await navigate({
+      to: projectSessionPath(projectId, targetSessionId),
+      search: { messageId: targetMessageId },
+    });
+  }
 
   return (
     <ProjectSessionScreen
       highlightedMessageId={messageId}
+      navigateToSessionMessage={handleNavigateToSessionMessage}
       projectId={projectId}
       sessionId={sessionId}
     />

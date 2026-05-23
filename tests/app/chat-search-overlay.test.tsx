@@ -190,6 +190,10 @@ describe('ChatSearchOverlay', () => {
     const { onJumpToMessage } = renderProjectOverlay({ searchMessages });
 
     expect(screen.queryByRole('tablist', { name: 'Область поиска' })).not.toBeInTheDocument();
+    expect(screen.getByText('Найдите фрагмент во всем проекте.')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Найдите фрагмент в текущей сессии или во всем проекте.'),
+    ).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Поисковый запрос'), {
       target: { value: 'луна' },
@@ -207,5 +211,37 @@ describe('ChatSearchOverlay', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Перейти к сообщению/i }));
 
     expect(onJumpToMessage).toHaveBeenCalledWith('message-project', 'session-project');
+  });
+
+  it('normalizes a null session search to project scope without a session tab', async () => {
+    const searchMessages = vi.fn(async () => [searchResult()]);
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <ChatSearchOverlay
+          onClose={vi.fn()}
+          onJumpToMessage={vi.fn()}
+          projectId="project-1"
+          searchMessages={searchMessages}
+          sessionId={null}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByRole('tablist', { name: 'Область поиска' })).not.toBeInTheDocument();
+    expect(screen.getByText('Найдите фрагмент во всем проекте.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Поисковый запрос'), {
+      target: { value: 'луна' },
+    });
+
+    await waitFor(() => {
+      expect(searchMessages).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        query: 'луна',
+        limit: 20,
+        contextLimit: 2,
+      });
+    });
   });
 });

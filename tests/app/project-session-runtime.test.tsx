@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
@@ -130,5 +130,50 @@ describe('ProjectSessionScreen runtime proof', () => {
     const target = await screen.findByText('Найденное сообщение из маршрута');
 
     expect(target.closest('article')?.className).toContain('messageHighlighted');
+  });
+
+  it('allows the same routed highlight id to jump again after the prop is cleared', async () => {
+    const queryClient = createInfinityQueryClient();
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <ProjectSessionScreen
+          highlightedMessageId="message-target"
+          projectId="project-1"
+          sessionId="session-1"
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.messages.getAround).toHaveBeenCalledTimes(1);
+    });
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <ProjectSessionScreen
+          highlightedMessageId={null}
+          projectId="project-1"
+          sessionId="session-1"
+        />
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <ProjectSessionScreen
+          highlightedMessageId="message-target"
+          projectId="project-1"
+          sessionId="session-1"
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.messages.getAround).toHaveBeenCalledTimes(2);
+    });
   });
 });

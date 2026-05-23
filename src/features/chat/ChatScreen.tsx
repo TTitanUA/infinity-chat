@@ -5,7 +5,7 @@ import { Brain, Search, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import { FileUploadOverlay } from '@features/files';
-import type { ChatStreamEvent, UserFacingError } from '@shared/ipc';
+import type { ChatStreamEvent, IpcResponse, UserFacingError } from '@shared/ipc';
 import { IconButton } from '@shared/ui';
 import {
   flattenMessagePages,
@@ -26,12 +26,16 @@ import styles from './ChatScreen.module.css';
 
 type ChatScreenProps = {
   readonly highlightedMessageId?: string | null;
+  readonly navigateToSessionMessage?:
+    | ((messageId: string, sessionId: string) => Promise<void> | void)
+    | undefined;
   readonly projectId: string;
   readonly sessionId: string;
 };
 
 export function ChatScreen({
   highlightedMessageId = null,
+  navigateToSessionMessage,
   projectId,
   sessionId,
 }: ChatScreenProps): JSX.Element {
@@ -39,6 +43,7 @@ export function ChatScreen({
     <ChatScreenBody
       highlightedMessageId={highlightedMessageId}
       key={`${projectId}:${sessionId}`}
+      navigateToSessionMessage={navigateToSessionMessage}
       projectId={projectId}
       sessionId={sessionId}
     />
@@ -47,6 +52,7 @@ export function ChatScreen({
 
 function ChatScreenBody({
   highlightedMessageId: routedHighlightedMessageId = null,
+  navigateToSessionMessage,
   projectId,
   sessionId,
 }: ChatScreenProps): JSX.Element {
@@ -220,12 +226,29 @@ function ChatScreenBody({
     },
     [closeOverlay, queryClient, queryKey],
   );
+  const handleSearchResultJump = useCallback(
+    async (
+      messageId: string,
+      result: IpcResponse<'messages:search'>[number],
+    ): Promise<void> => {
+      if (result.message.sessionId !== sessionId) {
+        closeOverlay();
+        await navigateToSessionMessage?.(messageId, result.message.sessionId);
+        return;
+      }
+
+      await handleJumpToMessage(messageId);
+    },
+    [closeOverlay, handleJumpToMessage, navigateToSessionMessage, sessionId],
+  );
 
   useEffect(() => {
-    if (
-      routedHighlightedMessageId === null ||
-      handledRoutedMessageIdRef.current === routedHighlightedMessageId
-    ) {
+    if (routedHighlightedMessageId === null) {
+      handledRoutedMessageIdRef.current = null;
+      return;
+    }
+
+    if (handledRoutedMessageIdRef.current === routedHighlightedMessageId) {
       return;
     }
 
@@ -284,7 +307,7 @@ function ChatScreenBody({
       {activeOverlay === 'search' ? (
         <ChatSearchOverlay
           onClose={closeOverlay}
-          onJumpToMessage={handleJumpToMessage}
+          onJumpToMessage={handleSearchResultJump}
           projectId={projectId}
           sessionId={sessionId}
         />

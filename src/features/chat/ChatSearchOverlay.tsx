@@ -50,7 +50,9 @@ export function ChatSearchOverlay({
   const [jumpingMessageId, setJumpingMessageId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<SearchRole>('all');
-  const [scope, setScope] = useState<SearchScope>(defaultScope);
+  const [scope, setScope] = useState<SearchScope>(sessionId === null ? 'project' : defaultScope);
+  const scopeSwitcherHidden = hideScopeSwitcher || sessionId === null;
+  const usesProjectOnlyCopy = scopeSwitcherHidden && (scope === 'project' || sessionId === null);
   const trimmedQuery = query.trim();
   const selectedRole = role === 'all' ? null : role;
   const searchInput = useMemo(
@@ -69,6 +71,12 @@ export function ChatSearchOverlay({
     enabled: trimmedQuery.length >= 2,
   });
   const results = searchQuery.data ?? [];
+
+  useEffect(() => {
+    if (sessionId === null && scope !== 'project') {
+      setScope('project');
+    }
+  }, [scope, sessionId]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
@@ -119,7 +127,9 @@ export function ChatSearchOverlay({
         />
 
         <ModalBody className={styles.searchOverlayBody}>
-          <p className={styles.searchOverlayDescription}>{t('chat.searchSubtitle')}</p>
+          <p className={styles.searchOverlayDescription}>
+            {t(usesProjectOnlyCopy ? 'chat.searchProjectSubtitle' : 'chat.searchSubtitle')}
+          </p>
 
           <div className={styles.searchControls}>
             <label className={styles.searchField}>
@@ -132,7 +142,7 @@ export function ChatSearchOverlay({
                 value={query}
               />
             </label>
-            {hideScopeSwitcher ? null : (
+            {scopeSwitcherHidden ? null : (
               <SegmentedControl
                 ariaLabel={t('chat.searchScopeLabel')}
                 onSelect={handleScopeSelect}
