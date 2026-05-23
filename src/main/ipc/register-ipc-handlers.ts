@@ -163,6 +163,38 @@ function createHandlers(
         ),
       );
     },
+    'chatRuntime:rollbackToMessage': async (payload, event) => {
+      const sender = event.sender;
+
+      if (!sender) {
+        throw new Error('Chat runtime stream sender is unavailable.');
+      }
+
+      return ok(
+        await services.chatRuntime.rollbackToMessage(
+          ipcContracts['chatRuntime:rollbackToMessage'].input.parse(payload),
+          (streamEvent) => {
+            sender.send('chatRuntime:streamEvent', chatStreamEventSchema.parse(streamEvent));
+          },
+        ),
+      );
+    },
+    'chatRuntime:regenerateAssistantMessage': async (payload, event) => {
+      const sender = event.sender;
+
+      if (!sender) {
+        throw new Error('Chat runtime stream sender is unavailable.');
+      }
+
+      return ok(
+        await services.chatRuntime.regenerateAssistantMessage(
+          ipcContracts['chatRuntime:regenerateAssistantMessage'].input.parse(payload),
+          (streamEvent) => {
+            sender.send('chatRuntime:streamEvent', chatStreamEventSchema.parse(streamEvent));
+          },
+        ),
+      );
+    },
     'providers:list': async (payload) => {
       ipcContracts['providers:list'].input.parse(payload);
       return ok(await services.providers.list());

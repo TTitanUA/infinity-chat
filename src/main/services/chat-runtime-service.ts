@@ -4,7 +4,7 @@ import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
-import type { ProjectRow, ProviderModelRow } from '@main/db/schema';
+import type { MessageRow, ProjectRow, ProviderModelRow, SessionRow } from '@main/db/schema';
 import type { JournalService, RecordJournalEntryInput } from '@main/observability/journal-service';
 import {
   getProjectMemoryFilters,
@@ -45,6 +45,14 @@ const MEMORY_DERIVED_CONTENT_REDACTION = '[redacted:memory-derived-content]';
 export type ChatRuntimeEventEmitter = (event: ChatStreamEvent) => void;
 
 export type ChatRuntimeService = {
+  regenerateAssistantMessage(
+    input: IpcRequest<'chatRuntime:regenerateAssistantMessage'>,
+    emit: ChatRuntimeEventEmitter,
+  ): Promise<IpcResponse<'chatRuntime:regenerateAssistantMessage'>>;
+  rollbackToMessage(
+    input: IpcRequest<'chatRuntime:rollbackToMessage'>,
+    emit: ChatRuntimeEventEmitter,
+  ): Promise<IpcResponse<'chatRuntime:rollbackToMessage'>>;
   sendMessage(
     input: IpcRequest<'chatRuntime:sendMessage'>,
     emit: ChatRuntimeEventEmitter,
@@ -76,6 +84,13 @@ export type ChatRuntimeContextDependencies = {
   readonly memoryExtractionPolicy?: MemoryExtractionPolicy;
 };
 
+type AssistantResponsePlan = {
+  readonly modelSelection: NonNullable<Awaited<ReturnType<typeof resolveRuntimeChatModel>>>;
+  readonly contextBudget: ChatContextBudget;
+  readonly memorySettings: ReturnType<typeof parseMemorySettings>;
+  readonly memoryRetrievalBudget: MemoryRetrievalBudget;
+};
+
 export function createChatRuntimeService(
   repositories: Repositories,
   adapterRegistry: ProviderAdapterRegistry,
@@ -83,6 +98,120 @@ export function createChatRuntimeService(
   contextDependencies: ChatRuntimeContextDependencies = {},
 ): ChatRuntimeService {
   return {
+    async regenerateAssistantMessage(input, emit) {
+      const parsed = ipcContracts['chatRuntime:regenerateAssistantMessage'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.projectId);
+      const session = await repositories.sessions.getSession(parsed.sessionId);
+
+      if (!project || !session || session.project_id !== project.id) {
+        throw new RangeError('Проект или сессия недоступны.');
+      }
+
+      const assistantMessage = await repositories.messages.getMessage(parsed.assistantMessageId);
+
+      if (
+        assistantMessage === null ||
+        assistantMessage.project_id !== project.id ||
+        assistantMessage.session_id !== session.id
+      ) {
+        throw new RangeError('Сообщение ассистента недоступно.');
+      }
+
+      if (assistantMessage.role !== 'assistant' || assistantMessage.status === 'streaming') {
+        throw new RangeError('Перегенерация доступна только для ответа ассистента.');
+      }
+
+      const userMessage = await repositories.messages.findNearestCompleteUserBefore({
+        sessionId: session.id,
+        orderIndex: assistantMessage.order_index,
+      });
+
+      if (userMessage === null) {
+        throw new RangeError('Для перегенерации не найдено сообщение пользователя.');
+      }
+
+      await repositories.messages.deleteMessagesAfter({
+        sessionId: session.id,
+        messageId: userMessage.id,
+      });
+
+      const referencedFileIds = await resolveReferencedFileIds(
+        repositories,
+        project.id,
+        parsed.referencedFileIds,
+      );
+
+      return createAssistantResponse({
+        repositories,
+        adapterRegistry,
+        ...(journal === undefined ? {} : { journal }),
+        contextDependencies,
+        project,
+        session,
+        userMessage,
+        referencedFileIds,
+        emit,
+        ...(parsed.instructions === undefined || parsed.instructions.length === 0
+          ? {}
+          : { transientInstruction: parsed.instructions }),
+      });
+    },
+    async rollbackToMessage(input, emit) {
+      const parsed = ipcContracts['chatRuntime:rollbackToMessage'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.projectId);
+      const session = await repositories.sessions.getSession(parsed.sessionId);
+
+      if (!project || !session || session.project_id !== project.id) {
+        throw new RangeError('Проект или сессия недоступны.');
+      }
+
+      const targetMessage = await repositories.messages.getMessage(parsed.targetUserMessageId);
+
+      if (
+        targetMessage === null ||
+        targetMessage.project_id !== project.id ||
+        targetMessage.session_id !== session.id
+      ) {
+        throw new RangeError('Сообщение отката недоступно.');
+      }
+
+      if (targetMessage.role !== 'user' || targetMessage.status !== 'complete') {
+        throw new RangeError('Откат возможен только к сообщению пользователя.');
+      }
+
+      const updatedUserMessage = await repositories.messages.updateMessageContent({
+        id: targetMessage.id,
+        sessionId: session.id,
+        content: parsed.content,
+      });
+
+      if (updatedUserMessage === null) {
+        throw new RangeError('Сообщение отката недоступно.');
+      }
+
+      await repositories.messages.deleteMessagesAfter({
+        sessionId: session.id,
+        messageId: updatedUserMessage.id,
+      });
+
+      const referencedFileIds = await resolveReferencedFileIds(
+        repositories,
+        project.id,
+        parsed.referencedFileIds,
+      );
+
+      return createAssistantResponse({
+        repositories,
+        adapterRegistry,
+        ...(journal === undefined ? {} : { journal }),
+        contextDependencies,
+        project,
+        session,
+        userMessage: updatedUserMessage,
+        referencedFileIds,
+        emit,
+      });
+    },
     async sendMessage(input, emit) {
       const parsed = ipcContracts['chatRuntime:sendMessage'].input.parse(input);
       const project = await repositories.projects.getProject(parsed.projectId);
@@ -97,26 +226,11 @@ export function createChatRuntimeService(
         project.id,
         parsed.referencedFileIds,
       );
-
-      const modelSelection = await resolveRuntimeChatModel({
+      const responsePlan = await resolveAssistantResponsePlan({
         repositories,
         project,
         session,
       });
-
-      if (!modelSelection) {
-        throw new RangeError('Для проекта не выбрана модель чата.');
-      }
-
-      const { provider, chatModel } = modelSelection;
-      const contextBudget = createChatContextBudget({ contextWindow: chatModel.context_window });
-      const memorySettings = parseMemorySettings(
-        await repositories.appSettings.get('memorySettings'),
-      );
-      const memoryRetrievalBudget = createRuntimeMemoryRetrievalBudget(
-        contextBudget,
-        memorySettings.retrievalBudgetLevel,
-      );
 
       const runId = createId();
       const userMessage = await repositories.messages.appendMessage({
@@ -127,320 +241,405 @@ export function createChatRuntimeService(
         status: 'complete',
         metadata: { runId },
       });
-      const assistantStreamingMessage = await repositories.messages.createStreamingAssistantMessage(
-        {
+
+      return createAssistantResponse({
+        repositories,
+        adapterRegistry,
+        ...(journal === undefined ? {} : { journal }),
+        contextDependencies,
+        project,
+        session,
+        userMessage,
+        referencedFileIds,
+        emit,
+        responsePlan,
+        runId,
+      });
+    },
+  };
+}
+
+async function createAssistantResponse(input: {
+  readonly repositories: Repositories;
+  readonly adapterRegistry: ProviderAdapterRegistry;
+  readonly journal?: Pick<JournalService, 'record'>;
+  readonly contextDependencies: ChatRuntimeContextDependencies;
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly userMessage: MessageRow;
+  readonly referencedFileIds: readonly string[];
+  readonly emit: ChatRuntimeEventEmitter;
+  readonly responsePlan?: AssistantResponsePlan;
+  readonly runId?: string;
+  readonly transientInstruction?: string;
+}): Promise<IpcResponse<'chatRuntime:sendMessage'>> {
+  const {
+    repositories,
+    adapterRegistry,
+    journal,
+    contextDependencies,
+    project,
+    session,
+    userMessage,
+    referencedFileIds,
+    emit,
+  } = input;
+  const responsePlan =
+    input.responsePlan ??
+    (await resolveAssistantResponsePlan({
+      repositories,
+      project,
+      session,
+    }));
+  const { contextBudget, memorySettings, memoryRetrievalBudget, modelSelection } = responsePlan;
+  const { provider, chatModel } = modelSelection;
+  const runId = input.runId ?? createId();
+  const assistantStreamingMessage = await repositories.messages.createStreamingAssistantMessage({
+    projectId: project.id,
+    sessionId: session.id,
+    metadata: {
+      runId,
+      providerId: provider.id,
+      providerKind: provider.kind,
+      modelId: chatModel.id,
+      modelName: chatModel.display_name,
+      providerModelId: chatModel.provider_model_id,
+    },
+  });
+  const assistantMessageId = assistantStreamingMessage.id;
+  let content = '';
+  let memoryContext: RetrievedMemoryContext =
+    createEmptyRuntimeMemoryContext(memoryRetrievalBudget);
+
+  emit({
+    type: 'started',
+    runId,
+    projectId: project.id,
+    sessionId: session.id,
+    userMessage: mapMessage(userMessage),
+    assistantMessage: mapMessage(assistantStreamingMessage),
+  });
+
+  try {
+    const adapter = adapterRegistry.get(provider.kind);
+    const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
+    let fileContext: RetrievedFileContext = { chunks: [], message: null };
+    let fileContextAttempted = false;
+    const memoryEnabled = isProjectMemoryEnabled(project.settings_json);
+    const memoryFilters = getProjectMemoryFilters(project.settings_json);
+    const rerankerSelection = await resolveProjectRerankerSelection(repositories, project);
+
+    if (contextDependencies.fileContextRetriever !== undefined) {
+      try {
+        fileContext = await contextDependencies.fileContextRetriever.retrieve({
           projectId: project.id,
           sessionId: session.id,
-          metadata: {
-            runId,
-            providerId: provider.id,
-            providerKind: provider.kind,
-            modelId: chatModel.id,
-            modelName: chatModel.display_name,
-            providerModelId: chatModel.provider_model_id,
-          },
-        },
-      );
-      const assistantMessageId = assistantStreamingMessage.id;
-      let content = '';
-      let memoryContext: RetrievedMemoryContext =
-        createEmptyRuntimeMemoryContext(memoryRetrievalBudget);
+          query: userMessage.content,
+          ...optionalReferencedFileIds(referencedFileIds),
+        });
+        fileContextAttempted = true;
+      } catch (error) {
+        await recordJournalSafely(journal, {
+          level: 'warn',
+          source: 'qdrant',
+          area: 'chat',
+          event: 'chat.file_context.failed',
+          message: 'File context retrieval failed; continuing without file context.',
+          projectId: project.id,
+          sessionId: session.id,
+          runId,
+          error: errorToJournalError(error),
+        });
+      }
+    }
 
-      emit({
-        type: 'started',
-        runId,
+    if (contextDependencies.memoryContextRetriever !== undefined) {
+      try {
+        memoryContext = await contextDependencies.memoryContextRetriever.retrieve({
+          projectId: project.id,
+          sessionId: session.id,
+          query: userMessage.content,
+          enabled: memoryEnabled,
+          selectedModelContextWindow: chatModel.context_window,
+          budget: memoryRetrievalBudget,
+          ...(rerankerSelection === undefined ? {} : { reranker: rerankerSelection }),
+          ...(memoryFilters === null ? {} : { filters: memoryFilters }),
+          ...optionalReferencedFileIds(referencedFileIds),
+        });
+        await recordJournalSafely(journal, {
+          level: 'debug',
+          source: 'qdrant',
+          area: 'chat',
+          event: 'chat.memory_context.retrieved',
+          message: memoryEnabled
+            ? 'Retrieved memory context for chat request.'
+            : 'Memory context retrieval skipped because memory is disabled.',
+          projectId: project.id,
+          sessionId: session.id,
+          runId,
+          details: {
+            enabled: memoryEnabled,
+            pinnedCount: memoryContext.pinnedItems.length,
+            relevantCount: memoryContext.relevantItems.length,
+            summaryId: memoryContext.summary?.id ?? null,
+            debugVersion: 1,
+            ...(memoryFilters === null ? {} : { filters: memoryFilters }),
+          },
+          payload: buildMemoryContextJournalPayload(memoryContext, contextBudget),
+        });
+      } catch (error) {
+        await recordJournalSafely(journal, {
+          level: 'warn',
+          source: 'qdrant',
+          area: 'chat',
+          event: 'chat.memory_context.failed',
+          message: 'Memory context retrieval failed; continuing without memory context.',
+          projectId: project.id,
+          sessionId: session.id,
+          runId,
+          error: errorToJournalError(error),
+        });
+      }
+    }
+
+    const messages = assembleChatContextV0({
+      project,
+      session,
+      pinnedMemoryContextMessage: memoryContext.pinnedMessage,
+      relevantMemoryContextMessage: memoryContext.relevantMessage,
+      summaryContextMessage: memoryContext.summaryMessage,
+      fileContextMessage: fileContext.message,
+      recentMessages,
+      selectedModelContextWindow: chatModel.context_window,
+    });
+
+    if (input.transientInstruction !== undefined) {
+      messages.push({
+        role: 'user',
+        content: `Инструкция для перегенерации ответа: ${input.transientInstruction}`,
+      });
+    }
+
+    const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+
+    if (fileContextAttempted) {
+      await recordJournalSafely(journal, {
+        level: 'debug',
+        source: 'qdrant',
+        area: 'chat',
+        event: 'chat.file_context.retrieved',
+        message: 'Retrieved indexed file chunks for chat context.',
         projectId: project.id,
         sessionId: session.id,
-        userMessage: mapMessage(userMessage),
-        assistantMessage: mapMessage(assistantStreamingMessage),
+        runId,
+        details: {
+          chunkCount: fileContext.chunks.length,
+          files: fileContext.chunks.map((chunk) => ({
+            fileId: chunk.fileId,
+            originalName: chunk.originalName,
+            chunkIndex: chunk.chunkIndex,
+            score: chunk.score,
+          })),
+        },
+        payload: fileContext.chunks,
       });
+    }
 
-      try {
-        const adapter = adapterRegistry.get(provider.kind);
-        const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
-        let fileContext: RetrievedFileContext = { chunks: [], message: null };
-        let fileContextAttempted = false;
-        const memoryEnabled = isProjectMemoryEnabled(project.settings_json);
-        const memoryFilters = getProjectMemoryFilters(project.settings_json);
-        const rerankerSelection = await resolveProjectRerankerSelection(repositories, project);
+    await recordJournalSafely(journal, {
+      level: 'debug',
+      source: 'provider',
+      area: 'chat',
+      event: 'provider.chat.request',
+      message: 'Sending chat completion request to provider.',
+      projectId: project.id,
+      sessionId: session.id,
+      providerId: provider.id,
+      runId,
+      details: {
+        providerId: provider.id,
+        providerKind: provider.kind,
+        modelId: chatModel.id,
+        modelName: chatModel.display_name,
+        providerModelId: chatModel.provider_model_id,
+        modelSource: modelSelection.source,
+        runId,
+      },
+      payload: {
+        providerId: provider.id,
+        providerKind: provider.kind,
+        modelId: chatModel.id,
+        modelName: chatModel.display_name,
+        providerModelId: chatModel.provider_model_id,
+        model: chatModel.provider_model_id,
+        runId,
+        messages: redactMemoryContextMessages(messages, memoryContext),
+        settings: providerSettings,
+      },
+    });
 
-        if (contextDependencies.fileContextRetriever !== undefined) {
-          try {
-            fileContext = await contextDependencies.fileContextRetriever.retrieve({
-              projectId: project.id,
-              sessionId: session.id,
-              query: parsed.content,
-              ...optionalReferencedFileIds(referencedFileIds),
-            });
-            fileContextAttempted = true;
-          } catch (error) {
-            await recordJournalSafely(journal, {
-              level: 'warn',
-              source: 'qdrant',
-              area: 'chat',
-              event: 'chat.file_context.failed',
-              message: 'File context retrieval failed; continuing without file context.',
-              projectId: project.id,
-              sessionId: session.id,
-              runId,
-              error: errorToJournalError(error),
-            });
-          }
-        }
-
-        if (contextDependencies.memoryContextRetriever !== undefined) {
-          try {
-            memoryContext = await contextDependencies.memoryContextRetriever.retrieve({
-              projectId: project.id,
-              sessionId: session.id,
-              query: parsed.content,
-              enabled: memoryEnabled,
-              selectedModelContextWindow: chatModel.context_window,
-              budget: memoryRetrievalBudget,
-              ...(rerankerSelection === undefined ? {} : { reranker: rerankerSelection }),
-              ...(memoryFilters === null ? {} : { filters: memoryFilters }),
-              ...optionalReferencedFileIds(referencedFileIds),
-            });
-            await recordJournalSafely(journal, {
-              level: 'debug',
-              source: 'qdrant',
-              area: 'chat',
-              event: 'chat.memory_context.retrieved',
-              message: memoryEnabled
-                ? 'Retrieved memory context for chat request.'
-                : 'Memory context retrieval skipped because memory is disabled.',
-              projectId: project.id,
-              sessionId: session.id,
-              runId,
-              details: {
-                enabled: memoryEnabled,
-                pinnedCount: memoryContext.pinnedItems.length,
-                relevantCount: memoryContext.relevantItems.length,
-                summaryId: memoryContext.summary?.id ?? null,
-                debugVersion: 1,
-                ...(memoryFilters === null ? {} : { filters: memoryFilters }),
-              },
-              payload: buildMemoryContextJournalPayload(memoryContext, contextBudget),
-            });
-          } catch (error) {
-            await recordJournalSafely(journal, {
-              level: 'warn',
-              source: 'qdrant',
-              area: 'chat',
-              event: 'chat.memory_context.failed',
-              message: 'Memory context retrieval failed; continuing without memory context.',
-              projectId: project.id,
-              sessionId: session.id,
-              runId,
-              error: errorToJournalError(error),
-            });
-          }
-        }
-
-        const messages = assembleChatContextV0({
-          project,
-          session,
-          pinnedMemoryContextMessage: memoryContext.pinnedMessage,
-          relevantMemoryContextMessage: memoryContext.relevantMessage,
-          summaryContextMessage: memoryContext.summaryMessage,
-          fileContextMessage: fileContext.message,
-          recentMessages,
-          selectedModelContextWindow: chatModel.context_window,
-        });
-        const providerSettings = decodeJson<JsonValue>(provider.settings_json);
-
-        if (fileContextAttempted) {
-          await recordJournalSafely(journal, {
-            level: 'debug',
-            source: 'qdrant',
-            area: 'chat',
-            event: 'chat.file_context.retrieved',
-            message: 'Retrieved indexed file chunks for chat context.',
-            projectId: project.id,
-            sessionId: session.id,
-            runId,
-            details: {
-              chunkCount: fileContext.chunks.length,
-              files: fileContext.chunks.map((chunk) => ({
-                fileId: chunk.fileId,
-                originalName: chunk.originalName,
-                chunkIndex: chunk.chunkIndex,
-                score: chunk.score,
-              })),
-            },
-            payload: fileContext.chunks,
-          });
-        }
-
-        await recordJournalSafely(journal, {
-          level: 'debug',
-          source: 'provider',
-          area: 'chat',
-          event: 'provider.chat.request',
-          message: 'Sending chat completion request to provider.',
-          projectId: project.id,
-          sessionId: session.id,
-          providerId: provider.id,
-          runId,
-          details: {
-            providerId: provider.id,
-            providerKind: provider.kind,
-            modelId: chatModel.id,
-            modelName: chatModel.display_name,
-            providerModelId: chatModel.provider_model_id,
-            modelSource: modelSelection.source,
-            runId,
-          },
-          payload: {
-            providerId: provider.id,
-            providerKind: provider.kind,
-            modelId: chatModel.id,
-            modelName: chatModel.display_name,
-            providerModelId: chatModel.provider_model_id,
-            model: chatModel.provider_model_id,
-            runId,
-            messages: redactMemoryContextMessages(messages, memoryContext),
-            settings: providerSettings,
-          },
-        });
-
-        for await (const event of adapter.streamChat({
-          providerId: provider.id,
-          model: chatModel.provider_model_id,
-          messages,
-          settings: providerSettings,
-          signal: new AbortController().signal,
-        })) {
-          if (event.type === 'delta') {
-            content += event.delta;
-            emit({
-              type: 'delta',
-              runId,
-              projectId: project.id,
-              sessionId: session.id,
-              assistantMessageId,
-              delta: event.delta,
-              content,
-            });
-          }
-        }
-
-        const assistantMessage = await repositories.messages.updateMessage({
-          id: assistantMessageId,
-          content,
-          status: 'complete',
-        });
-
+    for await (const event of adapter.streamChat({
+      providerId: provider.id,
+      model: chatModel.provider_model_id,
+      messages,
+      settings: providerSettings,
+      signal: new AbortController().signal,
+    })) {
+      if (event.type === 'delta') {
+        content += event.delta;
         emit({
-          type: 'completed',
-          runId,
-          projectId: project.id,
-          sessionId: session.id,
-          assistantMessage: mapMessage(assistantMessage),
-        });
-
-        await recordJournalSafely(journal, {
-          level: 'debug',
-          source: 'provider',
-          area: 'chat',
-          event: 'provider.chat.response',
-          message: 'Received streamed chat completion response from provider.',
-          projectId: project.id,
-          sessionId: session.id,
-          providerId: provider.id,
-          runId,
-          details: {
-            providerId: provider.id,
-            providerKind: provider.kind,
-            modelId: chatModel.id,
-            modelName: chatModel.display_name,
-            providerModelId: chatModel.provider_model_id,
-            modelSource: modelSelection.source,
-            runId,
-          },
-          payload: {
-            content: sanitizeMemoryDerivedProviderText(content, memoryContext),
-          },
-        });
-
-        void runMemoryExtractionPolicySafely(contextDependencies.memoryExtractionPolicy, journal, {
-          projectId: project.id,
-          sessionId: session.id,
-          runId,
-          userMessageId: userMessage.id,
-          assistantMessageId: assistantMessage.id,
-          memoryEnabled: memoryEnabled && memorySettings.automaticExtractionEnabled,
-        });
-
-        return {
-          runId,
-          userMessage: mapMessage(userMessage),
-          assistantMessage: mapMessage(assistantMessage),
-        };
-      } catch (error) {
-        const userFacing: UserFacingError =
-          error instanceof ProviderError
-            ? providerErrorToUserFacing(error)
-            : { code: 'unavailable', message: 'Не удалось получить ответ провайдера.' };
-        const streamError = {
-          code: userFacing.code,
-          message: userFacing.message,
-          ...(userFacing.fieldErrors
-            ? {
-                fieldErrors: userFacing.fieldErrors.map((fieldError) => ({
-                  path: fieldError.path,
-                  message: fieldError.message,
-                })),
-              }
-            : {}),
-        };
-
-        await repositories.messages.updateMessage({
-          id: assistantMessageId,
-          content,
-          status: 'error',
-          metadata: { runId, error: streamError },
-        });
-        emit({
-          type: 'failed',
+          type: 'delta',
           runId,
           projectId: project.id,
           sessionId: session.id,
           assistantMessageId,
-          error: streamError,
+          delta: event.delta,
+          content,
         });
-
-        await recordJournalSafely(journal, {
-          level: 'error',
-          source: 'provider',
-          area: 'chat',
-          event: 'provider.chat.failed',
-          message: 'Provider chat completion failed.',
-          projectId: project.id,
-          sessionId: session.id,
-          providerId: provider.id,
-          runId,
-          details: {
-            providerId: provider.id,
-            providerKind: provider.kind,
-            modelId: chatModel.id,
-            modelName: chatModel.display_name,
-            providerModelId: chatModel.provider_model_id,
-            modelSource: modelSelection.source,
-            runId,
-            ...(error instanceof ProviderError
-              ? { providerError: providerErrorToJournalDetails(error, memoryContext) }
-              : {}),
-          },
-          payload: {
-            partialContent: sanitizeMemoryDerivedProviderText(content, memoryContext),
-          },
-          error: errorToJournalError(error, memoryContext),
-        });
-
-        throw error;
       }
-    },
+    }
+
+    const assistantMessage = await repositories.messages.updateMessage({
+      id: assistantMessageId,
+      content,
+      status: 'complete',
+    });
+
+    emit({
+      type: 'completed',
+      runId,
+      projectId: project.id,
+      sessionId: session.id,
+      assistantMessage: mapMessage(assistantMessage),
+    });
+
+    await recordJournalSafely(journal, {
+      level: 'debug',
+      source: 'provider',
+      area: 'chat',
+      event: 'provider.chat.response',
+      message: 'Received streamed chat completion response from provider.',
+      projectId: project.id,
+      sessionId: session.id,
+      providerId: provider.id,
+      runId,
+      details: {
+        providerId: provider.id,
+        providerKind: provider.kind,
+        modelId: chatModel.id,
+        modelName: chatModel.display_name,
+        providerModelId: chatModel.provider_model_id,
+        modelSource: modelSelection.source,
+        runId,
+      },
+      payload: {
+        content: sanitizeMemoryDerivedProviderText(content, memoryContext),
+      },
+    });
+
+    void runMemoryExtractionPolicySafely(contextDependencies.memoryExtractionPolicy, journal, {
+      projectId: project.id,
+      sessionId: session.id,
+      runId,
+      userMessageId: userMessage.id,
+      assistantMessageId: assistantMessage.id,
+      memoryEnabled: memoryEnabled && memorySettings.automaticExtractionEnabled,
+    });
+
+    return {
+      runId,
+      userMessage: mapMessage(userMessage),
+      assistantMessage: mapMessage(assistantMessage),
+    };
+  } catch (error) {
+    const userFacing: UserFacingError =
+      error instanceof ProviderError
+        ? providerErrorToUserFacing(error)
+        : { code: 'unavailable', message: 'Не удалось получить ответ провайдера.' };
+    const streamError = {
+      code: userFacing.code,
+      message: userFacing.message,
+      ...(userFacing.fieldErrors
+        ? {
+            fieldErrors: userFacing.fieldErrors.map((fieldError) => ({
+              path: fieldError.path,
+              message: fieldError.message,
+            })),
+          }
+        : {}),
+    };
+
+    await repositories.messages.updateMessage({
+      id: assistantMessageId,
+      content,
+      status: 'error',
+      metadata: { runId, error: streamError },
+    });
+    emit({
+      type: 'failed',
+      runId,
+      projectId: project.id,
+      sessionId: session.id,
+      assistantMessageId,
+      error: streamError,
+    });
+
+    await recordJournalSafely(journal, {
+      level: 'error',
+      source: 'provider',
+      area: 'chat',
+      event: 'provider.chat.failed',
+      message: 'Provider chat completion failed.',
+      projectId: project.id,
+      sessionId: session.id,
+      providerId: provider.id,
+      runId,
+      details: {
+        providerId: provider.id,
+        providerKind: provider.kind,
+        modelId: chatModel.id,
+        modelName: chatModel.display_name,
+        providerModelId: chatModel.provider_model_id,
+        modelSource: modelSelection.source,
+        runId,
+        ...(error instanceof ProviderError
+          ? { providerError: providerErrorToJournalDetails(error, memoryContext) }
+          : {}),
+      },
+      payload: {
+        partialContent: sanitizeMemoryDerivedProviderText(content, memoryContext),
+      },
+      error: errorToJournalError(error, memoryContext),
+    });
+
+    throw error;
+  }
+}
+
+async function resolveAssistantResponsePlan(input: {
+  readonly repositories: Repositories;
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+}): Promise<AssistantResponsePlan> {
+  const modelSelection = await resolveRuntimeChatModel(input);
+
+  if (!modelSelection) {
+    throw new RangeError('Для проекта не выбрана модель чата.');
+  }
+
+  const contextBudget = createChatContextBudget({
+    contextWindow: modelSelection.chatModel.context_window,
+  });
+  const memorySettings = parseMemorySettings(await input.repositories.appSettings.get('memorySettings'));
+  const memoryRetrievalBudget = createRuntimeMemoryRetrievalBudget(
+    contextBudget,
+    memorySettings.retrievalBudgetLevel,
+  );
+
+  return {
+    modelSelection,
+    contextBudget,
+    memorySettings,
+    memoryRetrievalBudget,
   };
 }
 

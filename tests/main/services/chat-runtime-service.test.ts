@@ -2115,6 +2115,157 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('rolls back to a user message, deletes later messages, and streams a new answer', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Новый ' };
+        yield { type: 'delta', delta: 'ответ' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const user = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Старый вопрос',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Старый ответ',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Позже',
+      });
+      const runtime = createChatRuntimeService(fixture.backend.repositories, {
+        get: () => fakeAdapter,
+      });
+      const emit = vi.fn();
+
+      const result = await runtime.rollbackToMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          targetUserMessageId: user.id,
+          content: 'Новый вопрос',
+        },
+        emit,
+      );
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      expect(result.userMessage).toMatchObject({
+        id: user.id,
+        content: 'Новый вопрос',
+      });
+      expect(result.assistantMessage).toMatchObject({
+        role: 'assistant',
+        status: 'complete',
+        content: 'Новый ответ',
+      });
+      expect(messages.map((message) => message.content)).toEqual(['Новый вопрос', 'Новый ответ']);
+      expect(capturedMessages[0]).toEqual([
+        expect.objectContaining({ role: 'system' }),
+        expect.objectContaining({ role: 'system' }),
+        { role: 'user', content: 'Новый вопрос' },
+      ]);
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'started' }));
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'delta' }));
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'completed' }));
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('regenerates an assistant message with transient instructions without persisting them', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Мягкий ответ' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const user = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Вопрос',
+      });
+      const assistant = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Старый ответ',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Позже',
+      });
+      const runtime = createChatRuntimeService(fixture.backend.repositories, {
+        get: () => fakeAdapter,
+      });
+
+      const result = await runtime.regenerateAssistantMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: assistant.id,
+          instructions: 'Сделай мягче',
+        },
+        vi.fn(),
+      );
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      expect(result.userMessage).toMatchObject({ id: user.id, content: 'Вопрос' });
+      expect(result.assistantMessage).toMatchObject({
+        role: 'assistant',
+        status: 'complete',
+        content: 'Мягкий ответ',
+      });
+      expect(capturedMessages[0]).toEqual([
+        expect.objectContaining({ role: 'system' }),
+        expect.objectContaining({ role: 'system' }),
+        { role: 'user', content: 'Вопрос' },
+        {
+          role: 'user',
+          content: 'Инструкция для перегенерации ответа: Сделай мягче',
+        },
+      ]);
+      expect(messages.map((message) => message.content)).toEqual(['Вопрос', 'Мягкий ответ']);
+      expect(messages.map((message) => message.content)).not.toContain(
+        'Инструкция для перегенерации ответа: Сделай мягче',
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('emits failed event and persists assistant error when provider stream fails', async () => {
     const fixture = await createBackendFixture();
     const providerError = new ProviderError({
@@ -2300,6 +2451,13 @@ describe('chat runtime service', () => {
           vi.fn(),
         ),
       ).rejects.toThrow(new RangeError('Для проекта не выбрана модель чата.'));
+
+      await expect(
+        fixture.backend.services.messages.listRecent({
+          sessionId: project.defaultSession.id,
+          limit: 10,
+        }),
+      ).resolves.toEqual([]);
     } finally {
       await fixture.cleanup();
     }

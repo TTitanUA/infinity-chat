@@ -48,6 +48,9 @@ const bridge: ElectronBridge = {
     deleteAfter: (input) => invokeDomain('messages:deleteAfter', input),
   },
   chatRuntime: {
+    regenerateAssistantMessage: (input) =>
+      invokeDomain('chatRuntime:regenerateAssistantMessage', input),
+    rollbackToMessage: (input) => invokeDomain('chatRuntime:rollbackToMessage', input),
     sendMessage: (input) => invokeDomain('chatRuntime:sendMessage', input),
     onStreamEvent: (listener) => {
       const handler = (_event: unknown, payload: unknown): void => {

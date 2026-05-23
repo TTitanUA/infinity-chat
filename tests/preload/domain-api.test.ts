@@ -355,6 +355,18 @@ describe('preload domain API bridge', () => {
       sessionId: 'session-1',
       content: 'Привет',
     });
+    await bridge.chatRuntime.rollbackToMessage({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      targetUserMessageId: 'message-user-1',
+      content: 'Новый вопрос',
+    });
+    await bridge.chatRuntime.regenerateAssistantMessage({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-assistant-1',
+      instructions: 'Сделай мягче',
+    });
 
     expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'providers:saveOpenAiCompatible', {
       apiKey: 'secret-key',
@@ -427,6 +439,22 @@ describe('preload domain API bridge', () => {
       sessionId: 'session-1',
       content: 'Привет',
     });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(15, 'chatRuntime:rollbackToMessage', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      targetUserMessageId: 'message-user-1',
+      content: 'Новый вопрос',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(
+      16,
+      'chatRuntime:regenerateAssistantMessage',
+      {
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-assistant-1',
+        instructions: 'Сделай мягче',
+      },
+    );
   });
 
   it('wraps chat runtime stream subscriptions without exposing raw ipcRenderer', async () => {

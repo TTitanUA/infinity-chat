@@ -731,6 +731,26 @@ export const sendChatMessageInputSchema = z
   })
   .strict();
 
+export const rollbackChatMessageInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    targetUserMessageId: entityIdSchema,
+    content: nonEmptyTextSchema,
+    referencedFileIds: z.array(entityIdSchema).max(20).optional(),
+  })
+  .strict();
+
+export const regenerateAssistantMessageInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    assistantMessageId: entityIdSchema,
+    instructions: z.string().trim().max(4000).optional(),
+    referencedFileIds: z.array(entityIdSchema).max(20).optional(),
+  })
+  .strict();
+
 export const sendChatMessageResultSchema = z
   .object({
     runId: entityIdSchema,
@@ -1299,6 +1319,14 @@ export const ipcContracts = {
   },
   'chatRuntime:sendMessage': {
     input: sendChatMessageInputSchema,
+    output: sendChatMessageResultSchema,
+  },
+  'chatRuntime:rollbackToMessage': {
+    input: rollbackChatMessageInputSchema,
+    output: sendChatMessageResultSchema,
+  },
+  'chatRuntime:regenerateAssistantMessage': {
+    input: regenerateAssistantMessageInputSchema,
     output: sendChatMessageResultSchema,
   },
   'providers:list': {

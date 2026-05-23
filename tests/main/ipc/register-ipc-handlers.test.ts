@@ -80,6 +80,22 @@ type SendRuntimeMessageMock = ReturnType<
     ) => Promise<IpcResponse<'chatRuntime:sendMessage'>>
   >
 >;
+type RollbackRuntimeMessageMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'chatRuntime:rollbackToMessage'>,
+      emit: (event: unknown) => void,
+    ) => Promise<IpcResponse<'chatRuntime:rollbackToMessage'>>
+  >
+>;
+type RegenerateRuntimeMessageMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'chatRuntime:regenerateAssistantMessage'>,
+      emit: (event: unknown) => void,
+    ) => Promise<IpcResponse<'chatRuntime:regenerateAssistantMessage'>>
+  >
+>;
 type GetDefaultModelSelectionMock = ReturnType<
   typeof vi.fn<() => Promise<IpcResponse<'models:getDefaultSelection'>>>
 >;
@@ -182,6 +198,8 @@ type MemoryMock = BackendServices['memory'] & {
 };
 type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' | 'providers'> & {
   chatRuntime: {
+    regenerateAssistantMessage: RegenerateRuntimeMessageMock;
+    rollbackToMessage: RollbackRuntimeMessageMock;
     sendMessage: SendRuntimeMessageMock;
   };
   memory: MemoryMock;
@@ -322,6 +340,14 @@ describe('registerIpcHandlers', () => {
       'chatRuntime:sendMessage',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'chatRuntime:rollbackToMessage',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'chatRuntime:regenerateAssistantMessage',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:listPage', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
@@ -395,6 +421,10 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('sessions:update');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('sessions:delete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:rollbackToMessage');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
+      'chatRuntime:regenerateAssistantMessage',
+    );
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:search');
@@ -744,6 +774,95 @@ describe('registerIpcHandlers', () => {
     expect(services.chatRuntime.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ content: 'Привет' }),
       expect.any(Function),
+    );
+
+    const emit = services.chatRuntime.sendMessage.mock.calls[0]?.[1];
+    emit?.({
+      type: 'delta',
+      runId: 'run-1',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-2',
+      delta: 'При',
+      content: 'При',
+    });
+
+    expect(sender.send).toHaveBeenCalledWith(
+      'chatRuntime:streamEvent',
+      expect.objectContaining({ type: 'delta', delta: 'При' }),
+    );
+  });
+
+  it('routes rollback and regenerate runtime handlers with stream events', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const sender = { send: vi.fn() };
+
+    await mock.handlers.get('chatRuntime:rollbackToMessage')?.(
+      { sender },
+      {
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        targetUserMessageId: 'message-user-1',
+        content: 'Новый вопрос',
+      },
+    );
+    await mock.handlers.get('chatRuntime:regenerateAssistantMessage')?.(
+      { sender },
+      {
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-assistant-1',
+        instructions: 'Сделай мягче',
+      },
+    );
+
+    expect(services.chatRuntime.rollbackToMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetUserMessageId: 'message-user-1',
+        content: 'Новый вопрос',
+      }),
+      expect.any(Function),
+    );
+    expect(services.chatRuntime.regenerateAssistantMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assistantMessageId: 'message-assistant-1',
+        instructions: 'Сделай мягче',
+      }),
+      expect.any(Function),
+    );
+
+    const rollbackEmit = services.chatRuntime.rollbackToMessage.mock.calls[0]?.[1];
+    const regenerateEmit = services.chatRuntime.regenerateAssistantMessage.mock.calls[0]?.[1];
+
+    rollbackEmit?.({
+      type: 'delta',
+      runId: 'run-rollback',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-3',
+      delta: 'О',
+      content: 'О',
+    });
+    regenerateEmit?.({
+      type: 'delta',
+      runId: 'run-regenerate',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-4',
+      delta: 'Р',
+      content: 'Р',
+    });
+
+    expect(sender.send).toHaveBeenCalledWith(
+      'chatRuntime:streamEvent',
+      expect.objectContaining({ runId: 'run-rollback', delta: 'О' }),
+    );
+    expect(sender.send).toHaveBeenCalledWith(
+      'chatRuntime:streamEvent',
+      expect.objectContaining({ runId: 'run-regenerate', delta: 'Р' }),
     );
   });
 
@@ -1187,6 +1306,64 @@ function createServicesMock(): ServicesMock {
       set: vi.fn(),
     },
     chatRuntime: {
+      regenerateAssistantMessage: vi.fn().mockResolvedValue({
+        runId: 'run-regenerate',
+        userMessage: {
+          id: 'message-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          orderIndex: 0,
+          role: 'user',
+          status: 'complete',
+          content: 'Привет',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        assistantMessage: {
+          id: 'message-4',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          orderIndex: 1,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Mock ответ: Привет',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      }),
+      rollbackToMessage: vi.fn().mockResolvedValue({
+        runId: 'run-rollback',
+        userMessage: {
+          id: 'message-1',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          orderIndex: 0,
+          role: 'user',
+          status: 'complete',
+          content: 'Новый вопрос',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        assistantMessage: {
+          id: 'message-3',
+          projectId: 'project-1',
+          sessionId: 'session-1',
+          orderIndex: 1,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Mock ответ: Новый вопрос',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      }),
       sendMessage: vi.fn().mockResolvedValue({
         runId: 'run-1',
         userMessage: {

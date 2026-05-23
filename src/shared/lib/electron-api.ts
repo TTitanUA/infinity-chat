@@ -143,6 +143,12 @@ export type ModelsBridge = {
 };
 
 export type ChatRuntimeBridge = {
+  readonly regenerateAssistantMessage: (
+    input: IpcRequest<'chatRuntime:regenerateAssistantMessage'>,
+  ) => Promise<IpcResponse<'chatRuntime:regenerateAssistantMessage'>>;
+  readonly rollbackToMessage: (
+    input: IpcRequest<'chatRuntime:rollbackToMessage'>,
+  ) => Promise<IpcResponse<'chatRuntime:rollbackToMessage'>>;
   readonly sendMessage: (
     input: IpcRequest<'chatRuntime:sendMessage'>,
   ) => Promise<IpcResponse<'chatRuntime:sendMessage'>>;

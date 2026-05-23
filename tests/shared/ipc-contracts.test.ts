@@ -802,6 +802,8 @@ describe('shared IPC contracts', () => {
   it('validates chat runtime stream events and send results', () => {
     const timestamp = '2026-05-18T10:00:00.000Z';
 
+    expect(isIpcChannel('chatRuntime:rollbackToMessage')).toBe(true);
+    expect(isIpcChannel('chatRuntime:regenerateAssistantMessage')).toBe(true);
     expect(
       ipcContracts['chatRuntime:sendMessage'].input.parse({
         projectId: 'project-1',
@@ -823,6 +825,32 @@ describe('shared IPC contracts', () => {
         referencedFileIds: Array.from({ length: 21 }, (_, index) => `file-${index}`),
       }).success,
     ).toBe(false);
+    expect(
+      ipcContracts['chatRuntime:rollbackToMessage'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        targetUserMessageId: 'message-user-1',
+        content: 'Обновленный вопрос',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      targetUserMessageId: 'message-user-1',
+      content: 'Обновленный вопрос',
+    });
+    expect(
+      ipcContracts['chatRuntime:regenerateAssistantMessage'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-assistant-1',
+        instructions: '  Сделай мягче  ',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-assistant-1',
+      instructions: 'Сделай мягче',
+    });
 
     expect(
       chatStreamEventSchema.parse({
