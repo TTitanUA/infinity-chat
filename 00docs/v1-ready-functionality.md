@@ -2,9 +2,9 @@
 
 ## Статус
 
-Этот документ фиксирует готовый функциональный baseline v1 после cleanup планов. Исторические detailed implementation plans удалены из `00plans`; актуальный будущий roadmap начинается с `00plans/v1-1-rough-implementation-plan.md`.
+Этот документ фиксирует готовый функциональный baseline v1 после cleanup планов и отмечает уже завершенные v1.1 memory capabilities отдельно от исходного v1 baseline.
 
-Последняя локальная проверка: 2026-05-22.
+Последняя локальная проверка: 2026-05-23.
 
 ## Готово в v1
 
@@ -108,9 +108,13 @@
 
 - Memory items, events and candidates stored in Postgres.
 - Semantic memory indexing into Qdrant as rebuildable points.
-- Memory review overlay with manual create/update/delete, pin/unpin, candidate approve/reject and extraction trigger.
-- Candidate flow keeps proposed memory separate from canonical memory until approval.
-- Context assembler includes pinned memory, relevant memory and active summary.
+- v1 baseline: Memory review overlay supports manual create/update/delete, pin/unpin, candidate approve/reject and an explicit extraction trigger.
+- v1 baseline: Candidate flow keeps proposed memory separate from canonical memory until approval.
+- v1 baseline: Context assembler includes pinned memory, relevant memory and active summary.
+- v1.1 completed: Memory review overlay includes context/debug for the latest runtime memory retrieval, safe provenance for candidates, candidate content editing, pin-on-approve and reject reasons.
+- v1.1 completed: Runtime memory retrieval uses model-aware token budgets, prioritizes pinned memory, records selected/dropped memory ids with reasons, and supports an optional reranker hook without claiming a real local reranker is available.
+- v1.1 completed: Text-file ingestion can create pending file-scoped memory candidates; approved file memory is included in chat only when explicit project-owned file ids are referenced.
+- v1.1 completed: Memory context/debug and runtime journals expose safe ids, scopes, source types, previews and decisions rather than unsafe storage internals or raw provider payload memory content.
 
 ### Settings, Command Palette And Overlays
 
@@ -118,7 +122,7 @@
 - Basic/Advanced/Expert visibility mode is selected only on the General settings tab and stored in app-level Zustand state.
 - Provider management supports add/edit/probe/sync/enable/default-provider controls.
 - Model management supports per-provider selected chat, embedding and reranker models with default model selection and manual model add flow.
-- Memory settings currently use a quiet placeholder until memory-specific settings exist.
+- Settings -> Memory is implemented with app-wide memory controls: Basic mode exposes automatic extraction and summary-refresh defaults, Advanced mode exposes retrieval budget and candidate review strictness, and Expert mode exposes queued memory reindex.
 - Settings provider/model rows, toolbars and empty states use shared list primitives.
 - Settings provider form and model-add step 2 fields use shared form primitives.
 - Command palette through `Ctrl+K` for project/settings/memory/files/search flows.
@@ -131,6 +135,7 @@
 
 - Vitest unit and component coverage for main services, repositories, IPC, renderer models and UI flows.
 - Playwright Electron smoke coverage for first launch, setup, health, create Chat project, send message, upload file, search, settings and UX-fit checks.
+- Playwright Electron memory smoke coverage for the create/extract/review/runtime context loop with the mock provider.
 - Windows directory packaging through `npm run dist:win:dir`.
 - Packaged smoke for clean profile and relaunch persistence through `npm run test:e2e:packaged`.
 - Local v1 backup/export script for Postgres dump, file-vault volume archive, userData zip and manifest.
@@ -152,7 +157,9 @@ This work is the scope of `00plans/v1-1-rough-implementation-plan.md`.
 - Full `AI Interactive Story`.
 - Full `AI Roleplay`.
 - Graph memory.
+- Automatic canonical memory writes.
 - Full agentic memory manager.
+- Multi-user memory namespaces.
 - Multi-user/server deployment.
 - Several bundled locales.
 - Complex game mechanics.

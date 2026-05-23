@@ -63,7 +63,7 @@
 - Modify: `tests/e2e/support/postgres.ts`
 - Modify: `00plans/v1-1-stage-9-end-to-end-memory-smoke-plan.md`
 
-- [ ] **Step 1: Add a failing e2e smoke skeleton**
+- [x] **Step 1: Add a failing e2e smoke skeleton**
 
 Create `tests/e2e/chat-memory-smoke.spec.ts` with the existing e2e fixture:
 
@@ -98,7 +98,7 @@ npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts
 
 Expected: FAIL because helper functions and assertions are not implemented.
 
-- [ ] **Step 2: Factor or add local UI helper functions**
+- [x] **Step 2: Factor or add local UI helper functions**
 
 Prefer local helper functions in the spec unless more than one e2e spec needs them:
 
@@ -132,7 +132,7 @@ For memory:
 - check `Закрепить`;
 - submit `Добавить`.
 
-- [ ] **Step 3: Add support polling only if UI waiting is insufficient**
+- [x] **Step 3: Add support polling only if UI waiting is insufficient**
 
 If extraction/job timing needs direct DB stability, add narrow helpers to `E2ePostgresSchema`, for example:
 
@@ -148,7 +148,7 @@ readonly listMemoryContextJournalEntries: (input: {
 
 Keep polling bounded with a 10 second timeout and 150-250 ms interval. If UI assertions are stable without DB helpers, leave support files unchanged.
 
-- [ ] **Step 4: Run green baseline smoke segment**
+- [x] **Step 4: Run green baseline smoke segment**
 
 Run:
 
@@ -166,7 +166,7 @@ Expected: PASS through manual pinned memory creation and first mock chat respons
 - Modify: `tests/e2e/support/postgres.ts` only if direct journal polling is needed.
 - Modify: `00plans/v1-1-stage-9-end-to-end-memory-smoke-plan.md`
 
-- [ ] **Step 1: Add failing context-debug assertion for manual pinned memory**
+- [x] **Step 1: Add failing context-debug assertion for manual pinned memory**
 
 After the first chat response, open the memory drawer context tab and assert the last run shows pinned memory:
 
@@ -187,7 +187,7 @@ npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts
 
 Expected: FAIL until the spec waits at the correct UI state or support polling exists.
 
-- [ ] **Step 2: Make the context assertion stable**
+- [x] **Step 2: Make the context assertion stable**
 
 Use Playwright web-first assertions from the current docs:
 
@@ -200,7 +200,7 @@ await expect(page.getByText(/blue lantern/i)).toBeVisible();
 
 If multiple context runs exist, rely on the latest run shown by the drawer. Avoid fixed sleeps.
 
-- [ ] **Step 3: Verify provider request does not leak memory content if DB journal is used**
+- [x] **Step 3: Verify provider request does not leak memory content if DB journal is used**
 
 If DB journal helpers are added, assert:
 
@@ -211,7 +211,7 @@ expect(JSON.stringify(providerRequestPayload)).toContain('[redacted:memory-conte
 
 This mirrors the main-service safety tests and keeps Stage 9 smoke privacy-aware.
 
-- [ ] **Step 4: Run green manual memory context smoke**
+- [x] **Step 4: Run green manual memory context smoke**
 
 Run:
 
@@ -228,7 +228,7 @@ Expected: PASS through manual pinned memory and memory context visibility.
 - Modify: `tests/e2e/support/services.ts` or `tests/e2e/support/postgres.ts` only if bounded polling helpers are required.
 - Modify: `00plans/v1-1-stage-9-end-to-end-memory-smoke-plan.md`
 
-- [ ] **Step 1: Add failing extraction and candidate approval flow**
+- [x] **Step 1: Add failing extraction and candidate approval flow**
 
 Send a deterministic marker message:
 
@@ -258,7 +258,7 @@ npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts
 
 Expected: FAIL until the test waits correctly for the background extraction runner and candidate list invalidation.
 
-- [ ] **Step 2: Add bounded extraction wait**
+- [x] **Step 2: Add bounded extraction wait**
 
 Prefer UI-visible waiting:
 
@@ -270,7 +270,7 @@ await expect(page.getByText(extractedContent)).toBeVisible({ timeout: 15_000 });
 
 If UI polling is flaky, add `e2eDb.waitForMemoryCandidate({ content: extractedContent })` and then invalidate/refocus the drawer by switching tabs or reopening it.
 
-- [ ] **Step 3: Add second chat context assertion**
+- [x] **Step 3: Add second chat context assertion**
 
 After approving the candidate, send:
 
@@ -290,7 +290,7 @@ await expect(page.getByText(extractedContent)).toBeVisible();
 
 If semantic retrieval does not select the approved non-pinned memory deterministically, approve it through the review dialog with `Закрепить после подтверждения` instead of quick approve, or edit/pin the canonical record before the second send. Record the chosen path in Critical Analysis.
 
-- [ ] **Step 4: Run green full e2e smoke**
+- [x] **Step 4: Run green full e2e smoke**
 
 Run:
 
@@ -307,7 +307,7 @@ Expected: PASS.
 - Modify: `00docs/v1-ready-functionality.md`
 - Modify: `00plans/v1-1-stage-9-end-to-end-memory-smoke-plan.md`
 
-- [ ] **Step 1: Decide whether mock provider needs changes**
+- [x] **Step 1: Decide whether mock provider needs changes**
 
 Inspect the e2e evidence. If journal/context-debug assertions prove runtime memory inclusion, do not change `src/main/providers/mock-provider-adapter.ts`.
 
@@ -328,7 +328,7 @@ npm test -- tests/main/providers/mock-provider-adapter.test.ts
 
 Expected: FAIL only if such an option is intentionally added.
 
-- [ ] **Step 2: Keep or update provider tests**
+- [x] **Step 2: Keep or update provider tests**
 
 If no provider change is needed, run the existing provider test unchanged:
 
@@ -340,7 +340,7 @@ Expected: PASS.
 
 If provider behavior changes, implement the smallest deterministic option and keep default output `Mock ответ: <last user message>` unchanged.
 
-- [ ] **Step 3: Update v1 ready functionality docs**
+- [x] **Step 3: Update v1 ready functionality docs**
 
 Update `00docs/v1-ready-functionality.md` so it no longer says Settings -> Memory is a placeholder. Document:
 
@@ -349,14 +349,13 @@ Update `00docs/v1-ready-functionality.md` so it no longer says Settings -> Memor
 - e2e coverage now includes a memory create/extract/review/runtime context smoke;
 - out-of-scope items remain graph memory, automatic canonical writes, multi-user namespaces, and full agentic memory manager.
 
-- [ ] **Step 4: Run docs and provider targeted checks**
+- [x] **Step 4: Run requested docs and provider targeted checks**
 
 Run:
 
 ```powershell
 npm test -- tests/main/providers/mock-provider-adapter.test.ts
-npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts
-git diff --check
+git diff --check -- 00docs/v1-ready-functionality.md 00plans/v1-1-stage-9-end-to-end-memory-smoke-plan.md tests/main/providers/mock-provider-adapter.test.ts src/main/providers/mock-provider-adapter.ts
 ```
 
 Expected: PASS.
@@ -366,7 +365,7 @@ Expected: PASS.
 **Files:**
 - Modify: `00plans/v1-1-stage-9-end-to-end-memory-smoke-plan.md`
 
-- [ ] **Step 1: Run targeted Stage 9 verification**
+- [x] **Step 1: Run targeted Stage 9 verification**
 
 Run:
 
@@ -377,7 +376,7 @@ npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts
 
 Expected: PASS.
 
-- [ ] **Step 2: Run project-required verification**
+- [x] **Step 2: Run project-required verification**
 
 Run:
 
@@ -391,7 +390,7 @@ git diff --check
 
 Expected: all commands exit with code 0 and `git diff --check` prints nothing.
 
-- [ ] **Step 3: Inspect final diff**
+- [x] **Step 3: Inspect final diff**
 
 Run:
 
@@ -401,7 +400,7 @@ git diff -- tests/e2e/chat-memory-smoke.spec.ts tests/e2e/support/electron-test.
 
 Expected: diff is limited to Stage 9 e2e smoke/support, optional mock provider regression coverage, docs, and this plan.
 
-- [ ] **Step 4: Request final code review**
+- [x] **Step 4: Request final code review**
 
 Dispatch a reviewer subagent with:
 
@@ -412,7 +411,7 @@ Dispatch a reviewer subagent with:
 
 Fix Critical and Important findings before commit. Note any rejected reviewer comments in Verification Notes with evidence.
 
-- [ ] **Step 5: Commit Stage 9 implementation**
+- [x] **Step 5: Commit Stage 9 implementation**
 
 After verification and review pass:
 
@@ -426,17 +425,17 @@ Only stage files that actually changed.
 
 ## Acceptance Checklist
 
-- [ ] A Playwright Electron smoke creates or opens a chat project with the mock provider.
-- [ ] The smoke creates manual pinned memory through the UI.
-- [ ] A chat request through the mock provider includes the manual pinned memory in runtime context, verified through safe journal/context-debug evidence.
-- [ ] The smoke triggers memory extraction without external providers.
-- [ ] The smoke approves a pending candidate through the UI.
-- [ ] A later chat request includes the approved memory in runtime context.
-- [ ] The smoke does not depend on real external provider credentials or external network providers.
-- [ ] Mock provider default behavior remains deterministic.
-- [ ] Docs distinguish the v1 baseline from completed v1.1 memory capabilities and no longer claim Memory settings are a placeholder.
-- [ ] Stage 9 targeted verification passes.
-- [ ] Project-required `typecheck`, `lint`, `test`, `build`, and `git diff --check` pass.
+- [x] A Playwright Electron smoke creates or opens a chat project with the mock provider.
+- [x] The smoke creates manual pinned memory through the UI.
+- [x] A chat request through the mock provider includes the manual pinned memory in runtime context, verified through safe journal/context-debug evidence.
+- [x] The smoke triggers memory extraction without external providers.
+- [x] The smoke approves a pending candidate through the UI.
+- [x] A later chat request includes the approved memory in runtime context.
+- [x] The smoke does not depend on real external provider credentials or external network providers.
+- [x] Mock provider default behavior remains deterministic.
+- [x] Docs distinguish the v1 baseline from completed v1.1 memory capabilities and no longer claim Memory settings are a placeholder.
+- [x] Stage 9 targeted verification passes.
+- [x] Project-required `typecheck`, `lint`, `test`, `build`, and `git diff --check` pass.
 
 ## Not In This Stage
 
@@ -455,7 +454,36 @@ Only stage files that actually changed.
 - The e2e depends on local Postgres, Qdrant, and file-vault, as existing e2e already does. A service-unavailable failure should be reported as an environment blocker, not worked around by weakening the smoke.
 - The memory extraction runner polls every 2500 ms. The smoke must use web-first assertions or bounded polling instead of sleeps so it remains stable on slower CI machines.
 - The existing `first-launch-chat-smoke` duplicates setup/project creation steps. Stage 9 may keep local helpers in its spec for clarity; a shared helper refactor is only worth doing if it keeps both specs simpler without broad churn.
+- 2026-05-23 Tasks 1-3: command palette query `память` matched Settings before the memory command, so the smoke uses the actual command title `Открыть память` while still opening via `Control+K` and `Enter`.
+- 2026-05-23 Tasks 1-3: candidate extraction persisted the pending candidate, but the open drawer kept a cached empty candidates query. Added bounded Postgres polling in `tests/e2e/support/postgres.ts`, then triggered the existing extraction action again to invalidate/refetch the candidate list before UI approval. Repository idempotency keeps the duplicate extraction request harmless.
+- 2026-05-23 Tasks 1-3: approved the extracted candidate through the review dialog with `Закрепить после подтверждения` so the second runtime context assertion does not depend on semantic retrieval rank.
 
 ## Verification Notes
 
 - Context7 docs check: `/microsoft/playwright.dev` documents `_electron.launch`, `electronApplication.firstWindow()`, and web-first assertions like `toBeVisible()`.
+- 2026-05-23 Task 1 red: `npm run build` passed, then `npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts` failed as expected on `completeSetup helper is not implemented yet.`
+- 2026-05-23 Task 1-3 development runs:
+  - `npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts` first failed opening memory because `память` selected Settings; fixed by using `Открыть память`.
+  - Next run failed on an unscoped candidate text locator matching chat messages; fixed by scoping memory assertions to the drawer.
+  - Next run failed because UI waiting alone did not refetch candidates after the background worker; added bounded DB candidate polling and UI invalidation.
+  - Latest targeted run passed: `npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts` -> 1 passed.
+- 2026-05-23 final Task 1-3 verification:
+  - `npm run build` passed, including `tsc --noEmit -p tsconfig.node.json`, `tsconfig.web.json`, and `tsconfig.e2e.json`.
+  - `npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts` passed: 1 test passed.
+  - `git diff --check` passed with no output.
+- 2026-05-23 Task 4 mock provider decision: no provider behavior change was needed. Existing context/debug and journal evidence covers runtime memory inclusion without making the mock provider echo hidden memory content.
+- 2026-05-23 Task 4 provider regression: `npm test -- tests/main/providers/mock-provider-adapter.test.ts` passed with 1 file and 2 tests.
+- 2026-05-23 Task 4 docs update: `00docs/v1-ready-functionality.md` now distinguishes the v1 memory baseline from completed v1.1 memory context/debug, candidate review, file-scoped memory, retrieval budget/reranking, Settings -> Memory controls, and Playwright Electron memory smoke coverage.
+- 2026-05-23 Task 4 requested diff check: `git diff --check -- 00docs/v1-ready-functionality.md 00plans/v1-1-stage-9-end-to-end-memory-smoke-plan.md tests/main/providers/mock-provider-adapter.test.ts src/main/providers/mock-provider-adapter.ts` passed with no output.
+- 2026-05-23 Task 5 targeted verification:
+  - `npm test -- tests/main/providers/mock-provider-adapter.test.ts` passed with 1 file and 2 tests.
+  - `npm run test:e2e -- tests/e2e/chat-memory-smoke.spec.ts` passed with 1 test.
+  - `git diff --check` passed with no output.
+- 2026-05-23 Task 5 project-required verification:
+  - `npm run typecheck` passed.
+  - `npm run lint` passed with `--max-warnings=0`.
+  - `npm run test` passed with 100 files and 771 tests. Node emitted the existing experimental SQLite warning.
+  - `npm run build` passed, including internal typecheck and Electron/Vite main, preload, and renderer builds.
+  - `git diff --check` passed with no output.
+- 2026-05-23 Task 5 diff inspection: final changed paths are limited to `tests/e2e/chat-memory-smoke.spec.ts`, `tests/e2e/support/postgres.ts`, `00docs/v1-ready-functionality.md`, and this stage plan. No production runtime or mock provider behavior changed.
+- 2026-05-23 final code review: reviewer found no Critical, Important, or Minor issues. Recommendation only: consider adding an explicit journal-level privacy assertion in a future hardening pass if a safe provider-request journal helper exists.

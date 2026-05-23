@@ -21,6 +21,10 @@ export type E2ePostgresSchema = {
   readonly pool: pg.Pool;
   readonly schemaName: string;
   readonly seedMockProvider: () => Promise<SeededMockProvider>;
+  readonly waitForPendingMemoryCandidate: (input: {
+    readonly content: string;
+    readonly projectName: string;
+  }) => Promise<{ readonly id: string }>;
 };
 
 function getConfig(): PostgresConfig {
@@ -111,6 +115,47 @@ async function seedMockProvider(pool: pg.Pool): Promise<SeededMockProvider> {
   return { chatModelId, providerId };
 }
 
+async function waitForPendingMemoryCandidate(
+  pool: pg.Pool,
+  input: {
+    readonly content: string;
+    readonly projectName: string;
+  },
+): Promise<{ readonly id: string }> {
+  const timeoutMs = 10_000;
+  const intervalMs = 200;
+  const startedAt = Date.now();
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const result = await pool.query<{ id: string }>(
+      `
+        SELECT memory_candidates.id
+        FROM memory_candidates
+        INNER JOIN projects ON projects.id = memory_candidates.project_id
+        WHERE projects.title = $1
+          AND memory_candidates.content = $2
+          AND memory_candidates.status = 'pending'
+        ORDER BY memory_candidates.created_at DESC
+        LIMIT 1
+      `,
+      [input.projectName, input.content],
+    );
+    const row = result.rows[0];
+
+    if (row !== undefined) {
+      return row;
+    }
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, intervalMs);
+    });
+  }
+
+  throw new Error(
+    `Timed out waiting for pending memory candidate "${input.content}" in project "${input.projectName}".`,
+  );
+}
+
 export async function createE2ePostgresSchema(): Promise<E2ePostgresSchema> {
   const config = getConfig();
   const schemaName = createSchemaName();
@@ -136,6 +181,7 @@ export async function createE2ePostgresSchema(): Promise<E2ePostgresSchema> {
         await endPool(adminPool);
       },
       seedMockProvider: () => seedMockProvider(e2ePool),
+      waitForPendingMemoryCandidate: (input) => waitForPendingMemoryCandidate(e2ePool, input),
     };
   } catch (error) {
     if (pool !== null) {
