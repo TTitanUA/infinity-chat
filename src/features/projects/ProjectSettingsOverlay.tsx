@@ -126,6 +126,7 @@ export function ProjectSettingsOverlay({
   const [activeTab, setActiveTab] = useState<ProjectSettingsTab>('general');
   const [draft, setDraft] = useState<ProjectConfiguration | null>(null);
   const [editorDraft, setEditorDraft] = useState<string | null>(null);
+  const [isProjectDraftDirty, setIsProjectDraftDirty] = useState(false);
   const [projectDraft, setProjectDraft] = useState<ProjectDetailsDraft | null>(null);
   const [confirmation, setConfirmation] = useState<ProjectActionConfirmation | null>(null);
   const detailsQuery = useQuery({
@@ -153,7 +154,6 @@ export function ProjectSettingsOverlay({
       window.infinity.projects.updateDetails(input),
     onSuccess: (project) => {
       queryClient.setQueryData(['project-settings', projectId, 'details'], project);
-      setProjectDraft(toProjectDetailsDraft(project));
       onProjectChanged?.();
     },
   });
@@ -178,7 +178,7 @@ export function ProjectSettingsOverlay({
         event.preventDefault();
 
         if (confirmation !== null) {
-          setConfirmation(null);
+          closeConfirmation();
           return;
         }
 
@@ -197,15 +197,26 @@ export function ProjectSettingsOverlay({
   }, [confirmation, editorDraft, onClose]);
 
   useEffect(() => {
+    setConfirmation(null);
+    setDraft(null);
+    setEditorDraft(null);
+    setIsProjectDraftDirty(false);
+    setProjectDraft(null);
+  }, [projectId]);
+
+  useEffect(() => {
     if (detailsQuery.data) {
-      setProjectDraft(toProjectDetailsDraft(detailsQuery.data));
+      if (!isProjectDraftDirty) {
+        setProjectDraft(toProjectDetailsDraft(detailsQuery.data));
+      }
       return;
     }
 
     if (detailsQuery.data === null) {
+      setIsProjectDraftDirty(false);
       setProjectDraft(null);
     }
-  }, [detailsQuery.data]);
+  }, [detailsQuery.data, isProjectDraftDirty]);
 
   const enabledProviders = useMemo(
     () => (providersQuery.data ?? []).filter((provider) => provider.enabled),
@@ -227,10 +238,23 @@ export function ProjectSettingsOverlay({
       return;
     }
 
+    setIsProjectDraftDirty(true);
     setProjectDraft({
       ...currentProjectDraft,
       ...next,
     });
+  }
+
+  function openConfirmation(nextConfirmation: ProjectActionConfirmation): void {
+    deleteMutation.reset();
+    updateDetailsMutation.reset();
+    setConfirmation(nextConfirmation);
+  }
+
+  function closeConfirmation(): void {
+    deleteMutation.reset();
+    updateDetailsMutation.reset();
+    setConfirmation(null);
   }
 
   function handleProviderChange(providerId: string): void {
@@ -301,7 +325,9 @@ export function ProjectSettingsOverlay({
 
     try {
       if (detailsInput) {
-        await updateDetailsMutation.mutateAsync(detailsInput);
+        const updatedProject = await updateDetailsMutation.mutateAsync(detailsInput);
+        setIsProjectDraftDirty(false);
+        setProjectDraft(toProjectDetailsDraft(updatedProject));
       }
 
       if (configurationInput) {
@@ -347,115 +373,14 @@ export function ProjectSettingsOverlay({
 
   return (
     <ModalBackdrop className={styles.backdrop}>
-      <ModalDialog
-        className={isPromptEditorOpen ? styles.wideSurface : styles.surface}
-        labelledBy={isPromptEditorOpen ? 'project-system-prompt-title' : 'project-settings-title'}
-      >
-        {isPromptEditorOpen ? (
-          <PromptEditorContent
-            onApply={() => {
-              updateDraft({
-                ...currentDraft,
-                prompts: {
-                  ...currentDraft.prompts,
-                  systemPrompt: editorDraft,
-                },
-              });
-              setEditorDraft(null);
-            }}
-            onChange={setEditorDraft}
-            onClose={() => setEditorDraft(null)}
-            value={editorDraft}
-          />
-        ) : (
-          <>
-            <ModalHeader
-              closeLabel={t('projectSettings.close')}
-              onClose={onClose}
-              title={t('projectSettings.title')}
-              titleId="project-settings-title"
-            />
-            <ModalBody className={styles.body}>
-              <nav className={styles.tabs} aria-label={t('projectSettings.title')} role="tablist">
-                {projectSettingsTabs.map((tab) => (
-                  <button
-                    aria-selected={activeTab === tab}
-                    className={styles.tab}
-                    key={tab}
-                    onClick={() => setActiveTab(tab)}
-                    role="tab"
-                    tabIndex={activeTab === tab ? 0 : -1}
-                    type="button"
-                  >
-                    {t(`projectSettings.tabs.${tab}`)}
-                  </button>
-                ))}
-              </nav>
-              {isLoading ? <QuietPanel text={t('projectSettings.loading')} /> : null}
-              {isError ? (
-                <QuietPanel text={t('projectSettings.loadError')} tone="warning" />
-              ) : null}
-              {!isLoading && !isError && currentDraft && currentProject && currentProjectDraft ? (
-                <ProjectSettingsPanel
-                  activeTab={activeTab}
-                  draft={currentDraft}
-                  enabledProviders={enabledProviders}
-                  modelLoading={providerSelectionsQuery.isLoading}
-                  onEditPrompt={() => setEditorDraft(currentDraft.prompts.systemPrompt)}
-                  onProjectArchive={() => setConfirmation('archive')}
-                  onProjectDelete={() => setConfirmation('delete')}
-                  onProjectDraftChange={updateProjectDraft}
-                  onProjectRestore={() => setConfirmation('restore')}
-                  onMemoryEnabledChange={(enabled) =>
-                    updateDraft({
-                      ...currentDraft,
-                      memory: {
-                        ...currentDraft.memory,
-                        enabled,
-                      },
-                    })
-                  }
-                  onMemoryTypeToggle={handleMemoryTypeToggle}
-                  onModelChange={handleModelChange}
-                  onProviderChange={handleProviderChange}
-                  project={currentProject}
-                  projectDraft={currentProjectDraft}
-                  selectedModels={selectedModels}
-                />
-              ) : null}
-            </ModalBody>
-            <ModalFooter>
-              {updateDetailsMutation.isError ||
-              updateConfigurationMutation.isError ||
-              deleteMutation.isError ? (
-                <StatusChip dotLabel={t('projectSettings.saveError')} tone="warning">
-                  {t('projectSettings.saveError')}
-                </StatusChip>
-              ) : null}
-              <Button onClick={onClose}>{t('common.cancel')}</Button>
-              <Button
-                disabled={
-                  !currentDraft ||
-                  !currentProjectDraft ||
-                  currentProjectDraft.title.trim().length === 0 ||
-                  isSaving
-                }
-                onClick={() => void handleSave()}
-                variant="primary"
-              >
-                <Save size={15} aria-hidden="true" />
-                {t('projectSettings.save')}
-              </Button>
-            </ModalFooter>
-          </>
-        )}
-      </ModalDialog>
       {confirmation ? (
         <ProjectActionConfirmationDialog
           action={confirmation}
-          isError={updateDetailsMutation.isError || deleteMutation.isError}
+          isError={
+            confirmation === 'delete' ? deleteMutation.isError : updateDetailsMutation.isError
+          }
           isPending={isMutatingDestructive}
-          onClose={() => setConfirmation(null)}
+          onClose={closeConfirmation}
           onConfirm={() => {
             if (confirmation === 'delete') {
               void handleDeleteProject();
@@ -465,7 +390,117 @@ export function ProjectSettingsOverlay({
             void handleProjectStatusChange(confirmation === 'archive' ? 'archived' : 'active');
           }}
         />
-      ) : null}
+      ) : (
+        <ModalDialog
+          className={isPromptEditorOpen ? styles.wideSurface : styles.surface}
+          labelledBy={
+            isPromptEditorOpen ? 'project-system-prompt-title' : 'project-settings-title'
+          }
+        >
+          {isPromptEditorOpen ? (
+            <PromptEditorContent
+              onApply={() => {
+                updateDraft({
+                  ...currentDraft,
+                  prompts: {
+                    ...currentDraft.prompts,
+                    systemPrompt: editorDraft,
+                  },
+                });
+                setEditorDraft(null);
+              }}
+              onChange={setEditorDraft}
+              onClose={() => setEditorDraft(null)}
+              value={editorDraft}
+            />
+          ) : (
+            <>
+              <ModalHeader
+                closeLabel={t('projectSettings.close')}
+                onClose={onClose}
+                title={t('projectSettings.title')}
+                titleId="project-settings-title"
+              />
+              <ModalBody className={styles.body}>
+                <nav
+                  className={styles.tabs}
+                  aria-label={t('projectSettings.title')}
+                  role="tablist"
+                >
+                  {projectSettingsTabs.map((tab) => (
+                    <button
+                      aria-selected={activeTab === tab}
+                      className={styles.tab}
+                      key={tab}
+                      onClick={() => setActiveTab(tab)}
+                      role="tab"
+                      tabIndex={activeTab === tab ? 0 : -1}
+                      type="button"
+                    >
+                      {t(`projectSettings.tabs.${tab}`)}
+                    </button>
+                  ))}
+                </nav>
+                {isLoading ? <QuietPanel text={t('projectSettings.loading')} /> : null}
+                {isError ? (
+                  <QuietPanel text={t('projectSettings.loadError')} tone="warning" />
+                ) : null}
+                {!isLoading && !isError && currentDraft && currentProject && currentProjectDraft ? (
+                  <ProjectSettingsPanel
+                    activeTab={activeTab}
+                    draft={currentDraft}
+                    enabledProviders={enabledProviders}
+                    modelLoading={providerSelectionsQuery.isLoading}
+                    onEditPrompt={() => setEditorDraft(currentDraft.prompts.systemPrompt)}
+                    onProjectArchive={() => openConfirmation('archive')}
+                    onProjectDelete={() => openConfirmation('delete')}
+                    onProjectDraftChange={updateProjectDraft}
+                    onProjectRestore={() => openConfirmation('restore')}
+                    onMemoryEnabledChange={(enabled) =>
+                      updateDraft({
+                        ...currentDraft,
+                        memory: {
+                          ...currentDraft.memory,
+                          enabled,
+                        },
+                      })
+                    }
+                    onMemoryTypeToggle={handleMemoryTypeToggle}
+                    onModelChange={handleModelChange}
+                    onProviderChange={handleProviderChange}
+                    project={currentProject}
+                    projectDraft={currentProjectDraft}
+                    selectedModels={selectedModels}
+                  />
+                ) : null}
+              </ModalBody>
+              <ModalFooter>
+                {updateDetailsMutation.isError ||
+                updateConfigurationMutation.isError ||
+                deleteMutation.isError ? (
+                  <StatusChip dotLabel={t('projectSettings.saveError')} tone="warning">
+                    {t('projectSettings.saveError')}
+                  </StatusChip>
+                ) : null}
+                <Button onClick={onClose}>{t('common.cancel')}</Button>
+                <Button
+                  disabled={
+                    !currentDraft ||
+                    !currentProjectDraft ||
+                    currentProjectDraft.title.trim().length === 0 ||
+                    isSaving
+                  }
+                  onClick={() => void handleSave()}
+                  variant="primary"
+                >
+                  <Save size={15} aria-hidden="true" />
+                  {t('projectSettings.save')}
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalDialog>
+      )}
     </ModalBackdrop>
   );
 }

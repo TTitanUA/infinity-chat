@@ -189,6 +189,22 @@ function renderChatWithClientAndScope({
   );
 }
 
+function renderChatWithProjectDeleted(
+  onProjectDeleted: () => Promise<void> | void,
+): ReturnType<typeof render> {
+  const queryClient = createInfinityQueryClient();
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ChatScreen
+        onProjectDeleted={onProjectDeleted}
+        projectId="project-1"
+        sessionId="session-1"
+      />
+    </QueryClientProvider>,
+  );
+}
+
 function renderChatWithSessionNavigation(
   navigateToSessionMessage: (messageId: string, sessionId: string) => Promise<void> | void,
 ): ReturnType<typeof render> {
@@ -651,6 +667,31 @@ describe('ChatScreen', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Факт' })).toBeChecked();
     expect(screen.queryByText('Записи памяти')).not.toBeInTheDocument();
+  });
+
+  it('deletes the current project from chat settings through the route-level navigation callback', async () => {
+    const onProjectDeleted = vi.fn();
+
+    renderChatWithProjectDeleted(onProjectDeleted);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть настройки проекта' }));
+
+    const settingsDialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
+    fireEvent.click(await within(settingsDialog).findByRole('button', { name: 'Удалить проект' }));
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Удалить проект?' });
+
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.projects.delete).toHaveBeenCalledWith({ id: 'project-1' });
+    });
+    await waitFor(() => {
+      expect(onProjectDeleted).toHaveBeenCalledTimes(1);
+    });
+    expect(useUiStore.getState().activeOverlay).toBeNull();
   });
 
   it('saves project memory type filters without discarding selected memory records', async () => {

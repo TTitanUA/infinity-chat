@@ -146,10 +146,15 @@ function ProjectSessionRouteScreen(): JSX.Element {
     });
   }
 
+  async function handleProjectDeleted(): Promise<void> {
+    await navigate({ to: routePaths.projects });
+  }
+
   return (
     <ProjectSessionScreen
       highlightedMessageId={messageId}
       navigateToSessionMessage={handleNavigateToSessionMessage}
+      onProjectDeleted={handleProjectDeleted}
       projectId={projectId}
       sessionId={sessionId}
     />

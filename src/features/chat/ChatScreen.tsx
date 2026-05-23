@@ -29,6 +29,7 @@ type ChatScreenProps = {
   readonly navigateToSessionMessage?:
     | ((messageId: string, sessionId: string) => Promise<void> | void)
     | undefined;
+  readonly onProjectDeleted?: (() => Promise<void> | void) | undefined;
   readonly projectId: string;
   readonly sessionId: string;
 };
@@ -36,6 +37,7 @@ type ChatScreenProps = {
 export function ChatScreen({
   highlightedMessageId = null,
   navigateToSessionMessage,
+  onProjectDeleted,
   projectId,
   sessionId,
 }: ChatScreenProps): JSX.Element {
@@ -44,6 +46,7 @@ export function ChatScreen({
       highlightedMessageId={highlightedMessageId}
       key={`${projectId}:${sessionId}`}
       navigateToSessionMessage={navigateToSessionMessage}
+      onProjectDeleted={onProjectDeleted}
       projectId={projectId}
       sessionId={sessionId}
     />
@@ -53,6 +56,7 @@ export function ChatScreen({
 function ChatScreenBody({
   highlightedMessageId: routedHighlightedMessageId = null,
   navigateToSessionMessage,
+  onProjectDeleted,
   projectId,
   sessionId,
 }: ChatScreenProps): JSX.Element {
@@ -241,6 +245,10 @@ function ChatScreenBody({
     },
     [closeOverlay, handleJumpToMessage, navigateToSessionMessage, sessionId],
   );
+  const handleProjectDeleted = useCallback((): void => {
+    closeOverlay();
+    void onProjectDeleted?.();
+  }, [closeOverlay, onProjectDeleted]);
 
   useEffect(() => {
     if (routedHighlightedMessageId === null) {
@@ -316,7 +324,11 @@ function ChatScreenBody({
         <FileUploadOverlay onClose={closeOverlay} projectId={projectId} sessionId={sessionId} />
       ) : null}
       {activeOverlay === 'projectSettings' ? (
-        <ProjectSettingsOverlay onClose={closeOverlay} projectId={projectId} />
+        <ProjectSettingsOverlay
+          onClose={closeOverlay}
+          onDeleted={handleProjectDeleted}
+          projectId={projectId}
+        />
       ) : null}
     </section>
   );

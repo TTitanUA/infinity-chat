@@ -1,9 +1,11 @@
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
-import { InfinityQueryProvider } from '@app/query';
+import { InfinityQueryProvider, createInfinityQueryClient } from '@app/query';
 import { createAppRouter } from '@app/routing/router';
+import { ProjectSettingsOverlay } from '@features/projects/ProjectSettingsOverlay';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
@@ -465,6 +467,76 @@ function renderProjectRoute({
   };
 }
 
+function renderProjectSettingsOverlay({
+  projectRef = { current: project() },
+  projectsDelete: projectsDeleteOverride,
+  projectsUpdateDetails: projectsUpdateDetailsOverride,
+}: {
+  readonly projectRef?: { current: Project | null };
+  readonly projectsDelete?: (
+    input: IpcRequest<'projects:delete'>,
+  ) => Promise<IpcResponse<'projects:delete'>>;
+  readonly projectsUpdateDetails?: (
+    input: IpcRequest<'projects:updateDetails'>,
+  ) => Promise<IpcResponse<'projects:updateDetails'>>;
+} = {}) {
+  const queryClient = createInfinityQueryClient();
+  const projectsUpdateDetails = vi.fn(
+    projectsUpdateDetailsOverride ??
+      (async (input: IpcRequest<'projects:updateDetails'>) => ({
+        ...(projectRef.current ?? project({ id: input.id })),
+        ...input,
+        updatedAt: '2026-05-18T08:00:00.000Z',
+      })),
+  );
+  const projectsDelete = vi.fn(
+    projectsDeleteOverride ?? (async (input: IpcRequest<'projects:delete'>) => ({ id: input.id })),
+  );
+  const projectsGet = vi.fn(async () => projectRef.current);
+
+  Object.defineProperty(window, 'infinity', {
+    configurable: true,
+    value: {
+      projects: {
+        delete: projectsDelete,
+        get: projectsGet,
+        getConfiguration: vi.fn(async () => projectConfiguration()),
+        updateDetails: projectsUpdateDetails,
+        updateConfiguration: vi.fn(
+          async (input: IpcRequest<'projects:updateConfiguration'>) => input,
+        ),
+      },
+      models: {
+        getProviderSelections: vi.fn(async (input: { readonly providerId: string }) => ({
+          defaultChatModelId: null,
+          defaultEmbeddingModelId: null,
+          defaultRerankerModelId: null,
+          providerId: input.providerId,
+          selectedModels: [],
+        })),
+      },
+      providers: {
+        list: vi.fn().mockResolvedValue([]),
+      },
+    } satisfies Partial<ElectronBridge>,
+  });
+
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <ProjectSettingsOverlay onClose={vi.fn()} projectId="project-1" />
+    </QueryClientProvider>,
+  );
+
+  return {
+    ...view,
+    projectRef,
+    projectsDelete,
+    projectsGet,
+    projectsUpdateDetails,
+    queryClient,
+  };
+}
+
 describe('ProjectScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -544,6 +616,7 @@ describe('ProjectScreen', () => {
 
     const confirmDialog = await screen.findByRole('dialog', { name: 'Архивировать проект?' });
 
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(
       within(confirmDialog).getByText(
         'Проект исчезнет из обычного списка и будет доступен через фильтр архивных.',
@@ -600,6 +673,7 @@ describe('ProjectScreen', () => {
 
     const confirmDialog = await screen.findByRole('dialog', { name: 'Удалить проект?' });
 
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(
       within(confirmDialog).getByText(
         'Будут удалены сессии, сообщения, файлы, память и связанные данные проекта.',
@@ -614,6 +688,67 @@ describe('ProjectScreen', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/projects');
     });
+  });
+
+  it('keeps unsaved general draft edits when project details refetch', async () => {
+    const projectRef = { current: project() };
+    const { projectsGet, queryClient } = renderProjectSettingsOverlay({ projectRef });
+
+    const titleInput = await screen.findByRole('textbox', { name: 'Название проекта' });
+
+    fireEvent.change(titleInput, { target: { value: 'Черновое название' } });
+
+    projectRef.current = project({
+      title: 'Название с сервера',
+      updatedAt: '2026-05-18T08:10:00.000Z',
+    });
+
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: ['project-settings', 'project-1', 'details'],
+      });
+    });
+
+    await waitFor(() => {
+      expect(projectsGet).toHaveBeenCalledTimes(2);
+    });
+    expect(titleInput).toHaveValue('Черновое название');
+  });
+
+  it('does not carry a failed archive error into a new delete confirmation', async () => {
+    renderProjectSettingsOverlay({
+      projectsUpdateDetails: async () => {
+        throw new Error('archive failed');
+      },
+    });
+
+    const settingsDialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
+
+    fireEvent.click(await within(settingsDialog).findByRole('button', { name: 'Архивировать проект' }));
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Архивировать',
+      }),
+    );
+
+    const archiveDialog = await screen.findByRole('dialog', { name: 'Архивировать проект?' });
+
+    expect(
+      await within(archiveDialog).findByText('Не удалось сохранить настройки проекта.'),
+    ).toBeInTheDocument();
+
+    const cancelButtons = within(archiveDialog).getAllByRole('button', { name: 'Отмена' });
+    const cancelButton = cancelButtons.at(-1);
+
+    expect(cancelButton).toBeDefined();
+    fireEvent.click(cancelButton as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить проект' }));
+
+    const deleteDialog = await screen.findByRole('dialog', { name: 'Удалить проект?' });
+
+    expect(
+      within(deleteDialog).queryByText('Не удалось сохранить настройки проекта.'),
+    ).not.toBeInTheDocument();
   });
 
   it('opens project search and navigates to the result session with a message search param', async () => {
