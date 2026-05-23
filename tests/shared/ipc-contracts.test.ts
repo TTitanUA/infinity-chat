@@ -485,6 +485,46 @@ describe('shared IPC contracts', () => {
         },
       },
     });
+    expect(
+      ipcContracts['sessions:update'].input.parse({
+        id: 'session-1',
+        settings: {
+          model: {
+            chatModelId: 'chat-model-1',
+          },
+        },
+      }),
+    ).toEqual({
+      id: 'session-1',
+      settings: {
+        model: {
+          chatModelId: 'chat-model-1',
+        },
+      },
+    });
+    expect(
+      ipcContracts['sessions:update'].input.parse({
+        id: 'session-1',
+        settings: {
+          model: {
+            chatModelId: null,
+          },
+        },
+      }),
+    ).toEqual({
+      id: 'session-1',
+      settings: {
+        model: {
+          chatModelId: null,
+        },
+      },
+    });
+    expect(
+      ipcContracts['sessions:update'].input.safeParse({
+        id: 'session-1',
+        settings: {},
+      }).success,
+    ).toBe(false);
     expect(ipcContracts['sessions:delete'].output.parse({
       id: 'session-1',
       projectId: 'project-1',

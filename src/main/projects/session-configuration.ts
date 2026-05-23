@@ -8,6 +8,9 @@ type SessionSettings = {
   readonly prompts?: {
     readonly systemPrompt?: unknown;
   };
+  readonly model?: {
+    readonly chatModelId?: unknown;
+  };
 };
 
 export function mergeSessionSettings(
@@ -15,16 +18,27 @@ export function mergeSessionSettings(
   update: SessionSettingsUpdate,
 ): JsonValue {
   const currentSettings = decodeSettingsRecord(currentSettingsJson);
-  const currentPrompts = asRecord(currentSettings.prompts) ?? {};
-  const updatedPrompts = update.prompts ?? {};
+  const nextSettings: Record<string, JsonValue> = { ...currentSettings };
 
-  return {
-    ...currentSettings,
-    prompts: {
+  if (update.prompts !== undefined) {
+    const currentPrompts = asRecord(currentSettings.prompts) ?? {};
+
+    nextSettings.prompts = {
       ...currentPrompts,
-      systemPrompt: normalizeSystemPrompt(updatedPrompts.systemPrompt),
-    },
-  };
+      systemPrompt: normalizeSystemPrompt(update.prompts.systemPrompt),
+    };
+  }
+
+  if (update.model !== undefined) {
+    const currentModel = asRecord(currentSettings.model) ?? {};
+
+    nextSettings.model = {
+      ...currentModel,
+      chatModelId: update.model.chatModelId,
+    };
+  }
+
+  return nextSettings;
 }
 
 export function getSessionSystemPromptOverride(settingsJson: JsonValue): string | null {
@@ -32,6 +46,19 @@ export function getSessionSystemPromptOverride(settingsJson: JsonValue): string 
   const systemPrompt = normalizeSystemPrompt(settings.prompts?.systemPrompt);
 
   return systemPrompt.length === 0 ? null : systemPrompt;
+}
+
+export function getSessionChatModelId(settingsJson: JsonValue): string | null {
+  const settings = decodeSessionSettings(settingsJson);
+  const chatModelId = settings.model?.chatModelId;
+
+  if (typeof chatModelId !== 'string') {
+    return null;
+  }
+
+  const trimmedChatModelId = chatModelId.trim();
+
+  return trimmedChatModelId.length > 0 ? trimmedChatModelId : null;
 }
 
 function decodeSessionSettings(settingsJson: JsonValue): SessionSettings {

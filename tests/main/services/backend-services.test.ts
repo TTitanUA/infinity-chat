@@ -427,6 +427,38 @@ describe('backend services', () => {
           },
         }),
       );
+
+      const branchMergeSession = await fixture.backend.services.sessions.create({
+        projectId: sessionProject.id,
+        title: 'Session',
+        settings: {
+          prompts: { systemPrompt: 'Сохрани меня.' },
+        },
+      });
+
+      const modelUpdated = await fixture.backend.services.sessions.update({
+        id: branchMergeSession.id,
+        settings: {
+          model: { chatModelId: 'chat-model-1' },
+        },
+      });
+
+      expect(modelUpdated.settings).toMatchObject({
+        prompts: { systemPrompt: 'Сохрани меня.' },
+        model: { chatModelId: 'chat-model-1' },
+      });
+
+      const promptUpdated = await fixture.backend.services.sessions.update({
+        id: branchMergeSession.id,
+        settings: {
+          prompts: { systemPrompt: 'Новый промпт.' },
+        },
+      });
+
+      expect(promptUpdated.settings).toMatchObject({
+        prompts: { systemPrompt: 'Новый промпт.' },
+        model: { chatModelId: 'chat-model-1' },
+      });
     } finally {
       await fixture.cleanup();
     }

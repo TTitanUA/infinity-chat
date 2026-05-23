@@ -430,11 +430,29 @@ export const sessionPromptConfigurationSchema = z
   })
   .strict();
 
-export const sessionSettingsUpdateSchema = z
+export const sessionModelConfigurationSchema = z
   .object({
-    prompts: sessionPromptConfigurationSchema.default({ systemPrompt: '' }),
+    chatModelId: entityIdSchema.nullable(),
   })
   .strict();
+
+export const sessionSettingsUpdateSchema = z
+  .object({
+    prompts: sessionPromptConfigurationSchema.optional(),
+    model: sessionModelConfigurationSchema.optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.prompts !== undefined || input.model !== undefined) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At least one session settings branch must be updated.',
+      path: [],
+    });
+  });
 
 export const projectMemoryConfigurationSchema = z
   .object({
