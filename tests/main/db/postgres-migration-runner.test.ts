@@ -133,7 +133,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(9);
+    expect(postgresMigrations).toHaveLength(10);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -183,6 +183,11 @@ describe('Postgres migration runner', () => {
       name: 'project reranker model selection',
     });
     expect(postgresMigrations[8]?.sql).toContain('reranker_model_id');
+    expect(postgresMigrations[9]).toMatchObject({
+      id: '0010_project_status_lifecycle',
+      name: 'project status lifecycle',
+    });
+    expect(postgresMigrations[9]?.sql).toContain('ADD COLUMN status');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -215,9 +220,10 @@ describe('Postgres migration runner', () => {
         '0007_provider_model_identity',
         '0008_provider_model_reranker_type',
         '0009_project_reranker_model',
+        '0010_project_status_lifecycle',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(9);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(10);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -486,6 +492,7 @@ describe('Postgres migration runner', () => {
         '0007_provider_model_identity',
         '0008_provider_model_reranker_type',
         '0009_project_reranker_model',
+        '0010_project_status_lifecycle',
       ]);
 
       await seedFileChunkScopeFixture(fixture);
