@@ -30,7 +30,9 @@ export type AppSettingsBridge = {
 };
 
 export type ProjectsBridge = {
-  readonly list: () => Promise<IpcResponse<'projects:list'>>;
+  readonly list: (
+    input?: IpcRequest<'projects:list'>,
+  ) => Promise<IpcResponse<'projects:list'>>;
   readonly get: (input: IpcRequest<'projects:get'>) => Promise<IpcResponse<'projects:get'>>;
   readonly create: (
     input: IpcRequest<'projects:create'>,
@@ -38,6 +40,12 @@ export type ProjectsBridge = {
   readonly createChat: (
     input: IpcRequest<'projects:createChat'>,
   ) => Promise<IpcResponse<'projects:createChat'>>;
+  readonly updateDetails: (
+    input: IpcRequest<'projects:updateDetails'>,
+  ) => Promise<IpcResponse<'projects:updateDetails'>>;
+  readonly delete: (
+    input: IpcRequest<'projects:delete'>,
+  ) => Promise<IpcResponse<'projects:delete'>>;
   readonly getConfiguration: (
     input: IpcRequest<'projects:getConfiguration'>,
   ) => Promise<IpcResponse<'projects:getConfiguration'>>;
@@ -52,6 +60,12 @@ export type SessionsBridge = {
   readonly create: (
     input: IpcRequest<'sessions:create'>,
   ) => Promise<IpcResponse<'sessions:create'>>;
+  readonly update: (
+    input: IpcRequest<'sessions:update'>,
+  ) => Promise<IpcResponse<'sessions:update'>>;
+  readonly delete: (
+    input: IpcRequest<'sessions:delete'>,
+  ) => Promise<IpcResponse<'sessions:delete'>>;
 };
 
 export type MessagesBridge = {

@@ -27,6 +27,20 @@ type UpdateProjectConfigurationMock = ReturnType<
     ) => Promise<IpcResponse<'projects:updateConfiguration'>>
   >
 >;
+type UpdateProjectDetailsMock = ReturnType<
+  typeof vi.fn<
+    (input: IpcRequest<'projects:updateDetails'>) => Promise<IpcResponse<'projects:updateDetails'>>
+  >
+>;
+type DeleteProjectMock = ReturnType<
+  typeof vi.fn<(input: IpcRequest<'projects:delete'>) => Promise<IpcResponse<'projects:delete'>>>
+>;
+type UpdateSessionMock = ReturnType<
+  typeof vi.fn<(input: IpcRequest<'sessions:update'>) => Promise<IpcResponse<'sessions:update'>>>
+>;
+type DeleteSessionMock = ReturnType<
+  typeof vi.fn<(input: IpcRequest<'sessions:delete'>) => Promise<IpcResponse<'sessions:delete'>>>
+>;
 type SaveOpenAiCompatibleMock = ReturnType<
   typeof vi.fn<
     (
@@ -173,7 +187,9 @@ type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' 
   memory: MemoryMock;
   projects: BackendServices['projects'] & {
     createChat: CreateChatMock;
+    delete: DeleteProjectMock;
     getConfiguration: GetProjectConfigurationMock;
+    updateDetails: UpdateProjectDetailsMock;
     updateConfiguration: UpdateProjectConfigurationMock;
   };
   models: {
@@ -192,6 +208,10 @@ type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' 
     setEnabled: SetProviderEnabledMock;
     syncModels: SyncModelsMock;
     updateOpenAiCompatible: UpdateOpenAiCompatibleMock;
+  };
+  sessions: BackendServices['sessions'] & {
+    delete: DeleteSessionMock;
+    update: UpdateSessionMock;
   };
 };
 
@@ -292,6 +312,13 @@ describe('registerIpcHandlers', () => {
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'projects:updateDetails',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:delete', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('sessions:update', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('sessions:delete', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'chatRuntime:sendMessage',
       expect.any(Function),
     );
@@ -357,6 +384,10 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:getConfiguration');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateConfiguration');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateDetails');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:delete');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('sessions:update');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('sessions:delete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
@@ -510,6 +541,59 @@ describe('registerIpcHandlers', () => {
     });
     expect(services.projects.getConfiguration).toHaveBeenCalledWith({ projectId: 'project-1' });
     expect(services.projects.updateConfiguration).toHaveBeenCalledWith(updatePayload);
+  });
+
+  it('routes project and session lifecycle requests through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const projectUpdatePayload = {
+      id: 'project-1',
+      title: 'Renamed Project',
+      nsfw: true,
+      status: 'archived',
+    } satisfies IpcRequest<'projects:updateDetails'>;
+    const sessionUpdatePayload = {
+      id: 'session-1',
+      title: 'Renamed Session',
+      status: 'archived',
+    } satisfies IpcRequest<'sessions:update'>;
+
+    const projectUpdateEnvelope = await mock.handlers.get('projects:updateDetails')?.(
+      {},
+      projectUpdatePayload,
+    );
+    const projectDeleteEnvelope = await mock.handlers.get('projects:delete')?.(
+      {},
+      { id: 'project-1' },
+    );
+    const sessionUpdateEnvelope = await mock.handlers.get('sessions:update')?.(
+      {},
+      sessionUpdatePayload,
+    );
+    const sessionDeleteEnvelope = await mock.handlers.get('sessions:delete')?.(
+      {},
+      { id: 'session-1' },
+    );
+
+    expect(projectUpdateEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({ id: 'project-1', status: 'archived' }),
+    });
+    expect(projectDeleteEnvelope).toEqual({ ok: true, data: { id: 'project-1' } });
+    expect(sessionUpdateEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({ id: 'session-1', status: 'archived' }),
+    });
+    expect(sessionDeleteEnvelope).toEqual({
+      ok: true,
+      data: { id: 'session-1', projectId: 'project-1' },
+    });
+    expect(services.projects.updateDetails).toHaveBeenCalledWith(projectUpdatePayload);
+    expect(services.projects.delete).toHaveBeenCalledWith({ id: 'project-1' });
+    expect(services.sessions.update).toHaveBeenCalledWith(sessionUpdatePayload);
+    expect(services.sessions.delete).toHaveBeenCalledWith({ id: 'session-1' });
   });
 
   it('requires external provider notice before saving an OpenAI-compatible provider', async () => {
@@ -1364,6 +1448,7 @@ function createServicesMock(): ServicesMock {
           language: 'ru',
           nsfw: false,
           tags: ['работа'],
+          status: 'active',
           providerId: null,
           chatModelId: null,
           embeddingModelId: null,
@@ -1400,6 +1485,22 @@ function createServicesMock(): ServicesMock {
       }),
       get: vi.fn(),
       list: vi.fn(),
+      updateDetails: vi.fn().mockResolvedValue({
+        id: 'project-1',
+        type: 'chat',
+        title: 'Renamed Project',
+        language: 'ru',
+        nsfw: true,
+        tags: ['работа'],
+        status: 'archived',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-21T10:00:00.000Z',
+        lastOpenedAt: null,
+      }),
+      delete: vi.fn().mockResolvedValue({ id: 'project-1' }),
       updateConfiguration: vi.fn(async (input: IpcRequest<'projects:updateConfiguration'>) => input),
     },
     providers: {
@@ -1464,6 +1565,17 @@ function createServicesMock(): ServicesMock {
       create: vi.fn(),
       get: vi.fn(),
       list: vi.fn(),
+      update: vi.fn().mockResolvedValue({
+        id: 'session-1',
+        projectId: 'project-1',
+        title: 'Renamed Session',
+        status: 'archived',
+        settings: {},
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-21T10:00:00.000Z',
+        lastMessageAt: null,
+      }),
+      delete: vi.fn().mockResolvedValue({ id: 'session-1', projectId: 'project-1' }),
     },
   };
 }

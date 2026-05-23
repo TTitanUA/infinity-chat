@@ -21,10 +21,12 @@ const bridge: ElectronBridge = {
     set: (input) => invokeDomain('settings:set', input),
   },
   projects: {
-    list: () => invokeDomain('projects:list'),
+    list: (input) => invokeDomain('projects:list', input),
     get: (input) => invokeDomain('projects:get', input),
     create: (input) => invokeDomain('projects:create', input),
     createChat: (input) => invokeDomain('projects:createChat', input),
+    updateDetails: (input) => invokeDomain('projects:updateDetails', input),
+    delete: (input) => invokeDomain('projects:delete', input),
     getConfiguration: (input) => invokeDomain('projects:getConfiguration', input),
     updateConfiguration: (input) => invokeDomain('projects:updateConfiguration', input),
   },
@@ -32,6 +34,8 @@ const bridge: ElectronBridge = {
     list: (input) => invokeDomain('sessions:list', input),
     get: (input) => invokeDomain('sessions:get', input),
     create: (input) => invokeDomain('sessions:create', input),
+    update: (input) => invokeDomain('sessions:update', input),
+    delete: (input) => invokeDomain('sessions:delete', input),
   },
   messages: {
     listRecent: (input) => invokeDomain('messages:listRecent', input),

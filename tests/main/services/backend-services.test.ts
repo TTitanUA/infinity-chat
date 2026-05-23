@@ -270,6 +270,7 @@ describe('backend services', () => {
       });
 
       expect(project.tags).toEqual(['ipc']);
+      expect(project.status).toBe('active');
       expect(session.projectId).toBe(project.id);
       expect(message.orderIndex).toBe(0);
       await expect(
@@ -314,6 +315,76 @@ describe('backend services', () => {
           targetMessageId: message.id,
         },
       });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('updates, archives, and deletes projects and sessions through lifecycle services', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await fixture.backend.services.projects.create({
+        title: 'Lifecycle Project',
+        type: 'chat',
+        tags: [],
+      });
+
+      await expect(
+        fixture.backend.services.projects.updateDetails({
+          id: project.id,
+          title: 'Renamed Project',
+          nsfw: true,
+          status: 'archived',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          id: project.id,
+          title: 'Renamed Project',
+          nsfw: true,
+          status: 'archived',
+        }),
+      );
+      await expect(fixture.backend.services.projects.list()).resolves.not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: project.id })]),
+      );
+      await expect(
+        fixture.backend.services.projects.list({ includeArchived: true }),
+      ).resolves.toEqual(expect.arrayContaining([expect.objectContaining({ id: project.id })]));
+      await expect(fixture.backend.services.projects.delete({ id: project.id })).resolves.toEqual({
+        id: project.id,
+      });
+      await expect(fixture.backend.services.projects.get({ id: project.id })).resolves.toBeNull();
+
+      const sessionProject = await fixture.backend.services.projects.create({
+        title: 'Session Lifecycle Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await fixture.backend.services.sessions.create({
+        projectId: sessionProject.id,
+        title: 'Lifecycle Session',
+      });
+
+      await expect(
+        fixture.backend.services.sessions.update({
+          id: session.id,
+          title: 'Renamed Session',
+          status: 'archived',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          id: session.id,
+          projectId: sessionProject.id,
+          title: 'Renamed Session',
+          status: 'archived',
+        }),
+      );
+      await expect(fixture.backend.services.sessions.delete({ id: session.id })).resolves.toEqual({
+        id: session.id,
+        projectId: sessionProject.id,
+      });
+      await expect(fixture.backend.services.sessions.get({ id: session.id })).resolves.toBeNull();
     } finally {
       await fixture.cleanup();
     }

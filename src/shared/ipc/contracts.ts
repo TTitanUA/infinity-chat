@@ -9,6 +9,7 @@ const nullableIsoTimestampSchema = isoTimestampSchema.nullable();
 const emptyPayloadSchema = z.undefined().optional();
 
 export const projectTypeSchema = z.enum(['chat', 'interactive-story', 'roleplay']);
+export const projectStatusSchema = z.enum(['active', 'archived']);
 export const messageRoleSchema = z.enum(['system', 'user', 'assistant', 'tool']);
 export const messageStatusSchema = z.enum(['pending', 'streaming', 'complete', 'error']);
 export const providerKindSchema = z.enum(['mock', 'openai-compatible']);
@@ -326,6 +327,7 @@ export const projectDtoSchema = z
     language: nonEmptyTextSchema,
     nsfw: z.boolean(),
     tags: z.array(z.string()),
+    status: projectStatusSchema,
     providerId: entityIdSchema.nullable(),
     chatModelId: entityIdSchema.nullable(),
     embeddingModelId: entityIdSchema.nullable(),
@@ -334,6 +336,13 @@ export const projectDtoSchema = z
     lastOpenedAt: nullableIsoTimestampSchema,
   })
   .strict();
+
+export const listProjectsInputSchema = z
+  .object({
+    includeArchived: z.boolean().default(false),
+  })
+  .strict()
+  .default({ includeArchived: false });
 
 export const createProjectInputSchema = z
   .object({
@@ -369,12 +378,32 @@ export const createChatProjectInputSchema = z
   })
   .strict();
 
+export const updateProjectDetailsInputSchema = z
+  .object({
+    id: entityIdSchema,
+    title: nonEmptyTextSchema.optional(),
+    nsfw: z.boolean().optional(),
+    status: projectStatusSchema.optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.title !== undefined || input.nsfw !== undefined || input.status !== undefined) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At least one project field must be updated.',
+      path: [],
+    });
+  });
+
 export const sessionDtoSchema = z
   .object({
     id: entityIdSchema,
     projectId: entityIdSchema,
     title: nonEmptyTextSchema,
-    status: z.enum(['active', 'archived']),
+    status: projectStatusSchema,
     settings: jsonValueSchema,
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
@@ -463,6 +492,25 @@ export const createSessionInputSchema = z
     settings: jsonValueSchema.optional(),
   })
   .strict();
+
+export const updateSessionInputSchema = z
+  .object({
+    id: entityIdSchema,
+    title: nonEmptyTextSchema.optional(),
+    status: projectStatusSchema.optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.title !== undefined || input.status !== undefined) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At least one session field must be updated.',
+      path: [],
+    });
+  });
 
 export const messageDtoSchema = z
   .object({
@@ -1094,7 +1142,7 @@ export const ipcContracts = {
     output: appSettingDtoSchema,
   },
   'projects:list': {
-    input: emptyPayloadSchema,
+    input: listProjectsInputSchema,
     output: z.array(projectDtoSchema),
   },
   'projects:get': {
@@ -1108,6 +1156,14 @@ export const ipcContracts = {
   'projects:createChat': {
     input: createChatProjectInputSchema,
     output: createChatProjectResultSchema,
+  },
+  'projects:updateDetails': {
+    input: updateProjectDetailsInputSchema,
+    output: projectDtoSchema,
+  },
+  'projects:delete': {
+    input: z.object({ id: entityIdSchema }).strict(),
+    output: z.object({ id: entityIdSchema }).strict(),
   },
   'projects:getConfiguration': {
     input: z.object({ projectId: entityIdSchema }).strict(),
@@ -1128,6 +1184,19 @@ export const ipcContracts = {
   'sessions:create': {
     input: createSessionInputSchema,
     output: sessionDtoSchema,
+  },
+  'sessions:update': {
+    input: updateSessionInputSchema,
+    output: sessionDtoSchema,
+  },
+  'sessions:delete': {
+    input: z.object({ id: entityIdSchema }).strict(),
+    output: z
+      .object({
+        id: entityIdSchema,
+        projectId: entityIdSchema,
+      })
+      .strict(),
   },
   'messages:listRecent': {
     input: listRecentMessagesInputSchema,

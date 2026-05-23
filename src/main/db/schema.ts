@@ -91,6 +91,7 @@ export interface ProjectsTable {
   language: string;
   nsfw: BooleanColumn;
   tags_json: JsonColumn;
+  status: ColumnType<'active' | 'archived', 'active' | 'archived' | undefined, 'active' | 'archived'>;
   provider_id: string | null;
   chat_model_id: string | null;
   embedding_model_id: string | null;

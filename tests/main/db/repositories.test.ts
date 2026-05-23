@@ -96,8 +96,42 @@ describe('database repositories', () => {
         id: project.id,
         provider_id: provider.id,
         chat_model_id: model.id,
+        status: 'active',
       });
       expect(sessions).toEqual([session]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('lists active projects by default and can include archived projects', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const activeProject = await repos.projects.createProject({
+        title: 'Active Project',
+        type: 'chat',
+        tags: [],
+      });
+      const archivedProject = await repos.projects.createProject({
+        title: 'Archived Project',
+        type: 'chat',
+        tags: [],
+      });
+      const updatedArchivedProject = await repos.projects.updateProjectDetails({
+        id: archivedProject.id,
+        status: 'archived',
+      });
+
+      const activeProjects = await repos.projects.listProjects();
+      const allProjects = await repos.projects.listProjects({ includeArchived: true });
+
+      expect(activeProject.status).toBe('active');
+      expect(updatedArchivedProject.status).toBe('archived');
+      expect(activeProjects.map((project) => project.id)).toEqual([activeProject.id]);
+      expect(allProjects.map((project) => project.id)).toEqual(
+        expect.arrayContaining([activeProject.id, archivedProject.id]),
+      );
     } finally {
       await cleanup();
     }

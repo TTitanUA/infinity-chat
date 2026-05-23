@@ -126,6 +126,20 @@ describe('preload domain API bridge', () => {
     await bridge.journal.list({ levels: ['error'] });
     await bridge.journal.clear({});
     await bridge.jobs.listActive();
+    await bridge.projects.list({ includeArchived: true });
+    await bridge.projects.updateDetails({
+      id: 'project-1',
+      title: 'Renamed Project',
+      nsfw: true,
+      status: 'archived',
+    });
+    await bridge.projects.delete({ id: 'project-1' });
+    await bridge.sessions.update({
+      id: 'session-1',
+      title: 'Renamed Session',
+      status: 'archived',
+    });
+    await bridge.sessions.delete({ id: 'session-1' });
 
     expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'setup:getStatus', undefined);
     expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'setup:complete', {
@@ -228,6 +242,26 @@ describe('preload domain API bridge', () => {
     });
     expect(electronMock.invoke).toHaveBeenNthCalledWith(24, 'journal:clear', {});
     expect(electronMock.invoke).toHaveBeenNthCalledWith(25, 'jobs:listActive', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(26, 'projects:list', {
+      includeArchived: true,
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(27, 'projects:updateDetails', {
+      id: 'project-1',
+      title: 'Renamed Project',
+      nsfw: true,
+      status: 'archived',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(28, 'projects:delete', {
+      id: 'project-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(29, 'sessions:update', {
+      id: 'session-1',
+      title: 'Renamed Session',
+      status: 'archived',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(30, 'sessions:delete', {
+      id: 'session-1',
+    });
   });
 
   it('maps Stage 6 provider and chat runtime methods to fixed IPC channels', async () => {

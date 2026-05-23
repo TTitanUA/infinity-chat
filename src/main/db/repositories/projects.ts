@@ -1,7 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
-import type { InfinityDatabase, ProjectRow, SessionRow } from '../schema';
+import type { InfinityDatabase, ProjectRow, ProjectUpdate, SessionRow } from '../schema';
 
 export type CreateProjectInput = {
   readonly title: string;
@@ -21,14 +21,27 @@ export type CreateChatProjectWithDefaultSessionInput = CreateProjectInput & {
   readonly defaultSessionSettings?: unknown;
 };
 
+export type ListProjectsInput = {
+  readonly includeArchived?: boolean;
+};
+
+export type UpdateProjectDetailsInput = {
+  readonly id: string;
+  readonly title?: string;
+  readonly nsfw?: boolean;
+  readonly status?: ProjectRow['status'];
+};
+
 export type ProjectsRepository = {
   createProject(input: CreateProjectInput): Promise<ProjectRow>;
   createChatProjectWithDefaultSession(
     input: CreateChatProjectWithDefaultSessionInput,
   ): Promise<{ project: ProjectRow; defaultSession: SessionRow }>;
   getProject(id: string): Promise<ProjectRow | null>;
-  listProjects(): Promise<ProjectRow[]>;
+  listProjects(input?: ListProjectsInput): Promise<ProjectRow[]>;
   markOpened(id: string): Promise<void>;
+  updateProjectDetails(input: UpdateProjectDetailsInput): Promise<ProjectRow>;
+  deleteProject(id: string): Promise<ProjectRow | null>;
   updateProjectConfiguration(input: {
     readonly id: string;
     readonly providerId: string | null;
@@ -53,6 +66,7 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
           language: input.language ?? 'ru',
           nsfw: input.nsfw ?? false,
           tags_json: jsonb(input.tags),
+          status: 'active',
           provider_id: input.providerId ?? null,
           chat_model_id: input.chatModelId ?? null,
           embedding_model_id: input.embeddingModelId ?? null,
@@ -78,6 +92,7 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
             language: input.language ?? 'ru',
             nsfw: input.nsfw ?? false,
             tags_json: jsonb(input.tags),
+            status: 'active',
             provider_id: input.providerId ?? null,
             chat_model_id: input.chatModelId ?? null,
             embedding_model_id: input.embeddingModelId ?? null,
@@ -136,10 +151,11 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
       return project ?? null;
     },
 
-    listProjects() {
+    listProjects(input = {}) {
       return db
         .selectFrom('projects')
         .selectAll()
+        .$if(input.includeArchived !== true, (query) => query.where('status', '=', 'active'))
         .orderBy(sql`last_opened_at IS NULL`, 'asc')
         .orderBy('last_opened_at', 'desc')
         .orderBy('updated_at', 'desc')
@@ -157,6 +173,42 @@ export function createProjectsRepository(db: Kysely<InfinityDatabase>): Projects
         })
         .where('id', '=', id)
         .execute();
+    },
+
+    async updateProjectDetails(input) {
+      const timestamp = nowIso();
+      const update: ProjectUpdate = {
+        updated_at: timestamp,
+      };
+
+      if (input.title !== undefined) {
+        update.title = input.title;
+      }
+
+      if (input.nsfw !== undefined) {
+        update.nsfw = input.nsfw;
+      }
+
+      if (input.status !== undefined) {
+        update.status = input.status;
+      }
+
+      return db
+        .updateTable('projects')
+        .set(update)
+        .where('id', '=', input.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    },
+
+    async deleteProject(id) {
+      const deleted = await db
+        .deleteFrom('projects')
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirst();
+
+      return deleted ?? null;
     },
 
     async updateProjectConfiguration(input) {

@@ -11,10 +11,14 @@ import { mapProject, mapSession } from './mappers';
 const DEFAULT_CHAT_SESSION_TITLE = 'Основная сессия';
 
 export type ProjectsService = {
-  list(): Promise<IpcResponse<'projects:list'>>;
+  list(input?: IpcRequest<'projects:list'>): Promise<IpcResponse<'projects:list'>>;
   get(input: IpcRequest<'projects:get'>): Promise<IpcResponse<'projects:get'>>;
   create(input: IpcRequest<'projects:create'>): Promise<IpcResponse<'projects:create'>>;
   createChat(input: IpcRequest<'projects:createChat'>): Promise<IpcResponse<'projects:createChat'>>;
+  updateDetails(
+    input: IpcRequest<'projects:updateDetails'>,
+  ): Promise<IpcResponse<'projects:updateDetails'>>;
+  delete(input: IpcRequest<'projects:delete'>): Promise<IpcResponse<'projects:delete'>>;
   getConfiguration(
     input: IpcRequest<'projects:getConfiguration'>,
   ): Promise<IpcResponse<'projects:getConfiguration'>>;
@@ -25,8 +29,10 @@ export type ProjectsService = {
 
 export function createProjectsService(repositories: Repositories): ProjectsService {
   return {
-    async list() {
-      return (await repositories.projects.listProjects()).map(mapProject);
+    async list(input) {
+      const parsed = ipcContracts['projects:list'].input.parse(input);
+
+      return (await repositories.projects.listProjects(parsed)).map(mapProject);
     },
 
     async get(input) {
@@ -93,6 +99,35 @@ export function createProjectsService(repositories: Repositories): ProjectsServi
         project: mapProject(project),
         defaultSession: mapSession(defaultSession),
       };
+    },
+
+    async updateDetails(input) {
+      const parsed = ipcContracts['projects:updateDetails'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.id);
+
+      if (!project) {
+        throw new RangeError('Проект недоступен.');
+      }
+
+      return mapProject(
+        await repositories.projects.updateProjectDetails({
+          id: project.id,
+          ...(parsed.title !== undefined ? { title: parsed.title } : {}),
+          ...(parsed.nsfw !== undefined ? { nsfw: parsed.nsfw } : {}),
+          ...(parsed.status !== undefined ? { status: parsed.status } : {}),
+        }),
+      );
+    },
+
+    async delete(input) {
+      const parsed = ipcContracts['projects:delete'].input.parse(input);
+      const deleted = await repositories.projects.deleteProject(parsed.id);
+
+      if (!deleted) {
+        throw new RangeError('Проект недоступен.');
+      }
+
+      return { id: deleted.id };
     },
 
     async getConfiguration(input) {

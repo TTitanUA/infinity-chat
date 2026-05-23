@@ -404,6 +404,79 @@ describe('shared IPC contracts', () => {
     });
   });
 
+  it('validates project and session lifecycle contracts', () => {
+    const timestamp = '2026-05-21T10:00:00.000Z';
+
+    expect(isIpcChannel('projects:updateDetails')).toBe(true);
+    expect(isIpcChannel('projects:delete')).toBe(true);
+    expect(isIpcChannel('sessions:update')).toBe(true);
+    expect(isIpcChannel('sessions:delete')).toBe(true);
+
+    expect(ipcContracts['projects:list'].input.parse(undefined)).toEqual({
+      includeArchived: false,
+    });
+    expect(ipcContracts['projects:list'].input.parse({ includeArchived: true })).toEqual({
+      includeArchived: true,
+    });
+    expect(
+      ipcContracts['projects:updateDetails'].input.parse({
+        id: 'project-1',
+        title: 'Renamed Project',
+        nsfw: true,
+        status: 'archived',
+      }),
+    ).toEqual({
+      id: 'project-1',
+      title: 'Renamed Project',
+      nsfw: true,
+      status: 'archived',
+    });
+    expect(
+      ipcContracts['projects:updateDetails'].input.safeParse({ id: 'project-1' }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['projects:updateDetails'].output.parse({
+        id: 'project-1',
+        type: 'chat',
+        title: 'Renamed Project',
+        language: 'ru',
+        nsfw: true,
+        tags: [],
+        status: 'archived',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        lastOpenedAt: null,
+      }),
+    ).toMatchObject({
+      id: 'project-1',
+      status: 'archived',
+    });
+    expect(ipcContracts['projects:delete'].output.parse({ id: 'project-1' })).toEqual({
+      id: 'project-1',
+    });
+    expect(
+      ipcContracts['sessions:update'].input.parse({
+        id: 'session-1',
+        title: 'Renamed Session',
+        status: 'archived',
+      }),
+    ).toEqual({
+      id: 'session-1',
+      title: 'Renamed Session',
+      status: 'archived',
+    });
+    expect(ipcContracts['sessions:delete'].output.parse({
+      id: 'session-1',
+      projectId: 'project-1',
+    })).toEqual({
+      id: 'session-1',
+      projectId: 'project-1',
+    });
+  });
+
   it('defaults chat project creation payloads', () => {
     const payload = {
       title: 'Личный ассистент',
@@ -443,6 +516,7 @@ describe('shared IPC contracts', () => {
           language: 'ru',
           nsfw: false,
           tags: ['работа'],
+          status: 'active',
           providerId: null,
           chatModelId: null,
           embeddingModelId: null,

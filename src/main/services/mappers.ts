@@ -76,6 +76,7 @@ export function mapProject(row: ProjectRow): ProjectDto {
     language: row.language,
     nsfw: mapDbBoolean(row.nsfw),
     tags: decodeJson<string[]>(row.tags_json),
+    status: row.status,
     providerId: row.provider_id,
     chatModelId: row.chat_model_id,
     embeddingModelId: row.embedding_model_id,

@@ -8,6 +8,7 @@ import observabilityJournalSql from '../../../migrations/postgres/0006_observabi
 import providerModelIdentitySql from '../../../migrations/postgres/0007_provider_model_identity.sql?raw';
 import providerModelRerankerTypeSql from '../../../migrations/postgres/0008_provider_model_reranker_type.sql?raw';
 import projectRerankerModelSql from '../../../migrations/postgres/0009_project_reranker_model.sql?raw';
+import projectStatusLifecycleSql from '../../../migrations/postgres/0010_project_status_lifecycle.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -54,5 +55,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0009_project_reranker_model',
     name: 'project reranker model selection',
     sql: projectRerankerModelSql,
+  },
+  {
+    id: '0010_project_status_lifecycle',
+    name: 'project status lifecycle',
+    sql: projectStatusLifecycleSql,
   },
 ];

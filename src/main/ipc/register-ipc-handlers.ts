@@ -79,8 +79,7 @@ function createHandlers(
     'settings:set': async (payload) =>
       ok(await services.appSettings.set(ipcContracts['settings:set'].input.parse(payload))),
     'projects:list': async (payload) => {
-      ipcContracts['projects:list'].input.parse(payload);
-      return ok(await services.projects.list());
+      return ok(await services.projects.list(ipcContracts['projects:list'].input.parse(payload)));
     },
     'projects:get': async (payload) =>
       ok(await services.projects.get(ipcContracts['projects:get'].input.parse(payload))),
@@ -92,6 +91,14 @@ function createHandlers(
           ipcContracts['projects:createChat'].input.parse(payload),
         ),
       ),
+    'projects:updateDetails': async (payload) =>
+      ok(
+        await services.projects.updateDetails(
+          ipcContracts['projects:updateDetails'].input.parse(payload),
+        ),
+      ),
+    'projects:delete': async (payload) =>
+      ok(await services.projects.delete(ipcContracts['projects:delete'].input.parse(payload))),
     'projects:getConfiguration': async (payload) =>
       ok(
         await services.projects.getConfiguration(
@@ -110,6 +117,10 @@ function createHandlers(
       ok(await services.sessions.get(ipcContracts['sessions:get'].input.parse(payload))),
     'sessions:create': async (payload) =>
       ok(await services.sessions.create(ipcContracts['sessions:create'].input.parse(payload))),
+    'sessions:update': async (payload) =>
+      ok(await services.sessions.update(ipcContracts['sessions:update'].input.parse(payload))),
+    'sessions:delete': async (payload) =>
+      ok(await services.sessions.delete(ipcContracts['sessions:delete'].input.parse(payload))),
     'messages:listRecent': async (payload) =>
       ok(
         await services.messages.listRecent(

@@ -6,6 +6,8 @@ export type SessionsService = {
   list(input: IpcRequest<'sessions:list'>): Promise<IpcResponse<'sessions:list'>>;
   get(input: IpcRequest<'sessions:get'>): Promise<IpcResponse<'sessions:get'>>;
   create(input: IpcRequest<'sessions:create'>): Promise<IpcResponse<'sessions:create'>>;
+  update(input: IpcRequest<'sessions:update'>): Promise<IpcResponse<'sessions:update'>>;
+  delete(input: IpcRequest<'sessions:delete'>): Promise<IpcResponse<'sessions:delete'>>;
 };
 
 export function createSessionsService(repositories: Repositories): SessionsService {
@@ -33,6 +35,37 @@ export function createSessionsService(repositories: Repositories): SessionsServi
           settings: parsed.settings,
         }),
       );
+    },
+
+    async update(input) {
+      const parsed = ipcContracts['sessions:update'].input.parse(input);
+      const session = await repositories.sessions.getSession(parsed.id);
+
+      if (!session) {
+        throw new RangeError('Сессия недоступна.');
+      }
+
+      return mapSession(
+        await repositories.sessions.updateSession({
+          id: session.id,
+          ...(parsed.title !== undefined ? { title: parsed.title } : {}),
+          ...(parsed.status !== undefined ? { status: parsed.status } : {}),
+        }),
+      );
+    },
+
+    async delete(input) {
+      const parsed = ipcContracts['sessions:delete'].input.parse(input);
+      const deleted = await repositories.sessions.deleteSession(parsed.id);
+
+      if (!deleted) {
+        throw new RangeError('Сессия недоступна.');
+      }
+
+      return {
+        id: deleted.id,
+        projectId: deleted.project_id,
+      };
     },
   };
 }

@@ -1,7 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import { createId, nowIso } from '../ids';
 import { jsonb } from '../json';
-import type { InfinityDatabase, SessionRow } from '../schema';
+import type { InfinityDatabase, SessionRow, SessionUpdate } from '../schema';
 
 export type CreateSessionInput = {
   readonly projectId: string;
@@ -9,10 +9,18 @@ export type CreateSessionInput = {
   readonly settings?: unknown;
 };
 
+export type UpdateSessionInput = {
+  readonly id: string;
+  readonly title?: string;
+  readonly status?: SessionRow['status'];
+};
+
 export type SessionsRepository = {
   createSession(input: CreateSessionInput): Promise<SessionRow>;
   getSession(id: string): Promise<SessionRow | null>;
   listSessions(projectId: string): Promise<SessionRow[]>;
+  updateSession(input: UpdateSessionInput): Promise<SessionRow>;
+  deleteSession(id: string): Promise<SessionRow | null>;
 };
 
 export function createSessionsRepository(db: Kysely<InfinityDatabase>): SessionsRepository {
@@ -55,6 +63,38 @@ export function createSessionsRepository(db: Kysely<InfinityDatabase>): Sessions
         .orderBy('last_message_at', 'desc')
         .orderBy('created_at', 'asc')
         .execute();
+    },
+
+    async updateSession(input) {
+      const timestamp = nowIso();
+      const update: SessionUpdate = {
+        updated_at: timestamp,
+      };
+
+      if (input.title !== undefined) {
+        update.title = input.title;
+      }
+
+      if (input.status !== undefined) {
+        update.status = input.status;
+      }
+
+      return db
+        .updateTable('sessions')
+        .set(update)
+        .where('id', '=', input.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    },
+
+    async deleteSession(id) {
+      const deleted = await db
+        .deleteFrom('sessions')
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirst();
+
+      return deleted ?? null;
     },
   };
 }
