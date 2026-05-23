@@ -731,7 +731,7 @@ Expected: PASS.
 
 - Modify: `00plans/v1-1-stage-6-retrieval-budget-and-reranking-plan.md`
 
-- [ ] **Step 1: Run targeted Stage 6 verification**
+- [x] **Step 1: Run targeted Stage 6 verification**
 
 Run:
 
@@ -741,7 +741,7 @@ npm test -- tests/main/chat/memory-context-retriever.test.ts tests/main/chat/con
 
 Expected: all listed tests pass.
 
-- [ ] **Step 2: Run project-required verification**
+- [x] **Step 2: Run project-required verification**
 
 Run:
 
@@ -755,7 +755,7 @@ git diff --check
 
 Expected: all commands exit with code 0 and `git diff --check` prints nothing.
 
-- [ ] **Step 3: Inspect final diff**
+- [x] **Step 3: Inspect final diff**
 
 Run:
 
@@ -765,7 +765,7 @@ git diff -- src/main/chat/context-budget.ts src/main/chat/recent-window.ts src/m
 
 Expected: diff is limited to Stage 6 budget/reranking runtime code, focused tests, and this plan.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 After verification passes, stage and commit:
 
@@ -777,18 +777,18 @@ git commit -m "feat: add model-aware retrieval budget"
 
 ## Acceptance Checklist
 
-- [ ] Fixed character-only memory budget is replaced with deterministic token estimates.
-- [ ] Selected chat model `context_window` controls the provider input budget.
-- [ ] Unknown model context window falls back to a safe documented value.
-- [ ] Provider prompt reserves budget for system prompt, project settings, pinned memory, active summary, recent window, file context, and relevant memory.
-- [ ] Pinned memory is selected and trimmed before relevant memory can consume budget.
-- [ ] Relevant memory drops are recorded with safe reasons.
-- [ ] Optional reranker hook can reorder semantic memory candidates in tests.
-- [ ] Runtime journal records selected and dropped memory ids with reasons and no raw memory content.
-- [ ] Provider request journal keeps memory-derived content redacted.
-- [ ] Existing broad file RAG retrieval behavior does not regress.
-- [ ] Targeted Stage 6 tests pass.
-- [ ] Project-required `typecheck`, `lint`, `test`, `build`, and `git diff --check` pass.
+- [x] Fixed character-only memory budget is replaced with deterministic token estimates.
+- [x] Selected chat model `context_window` controls the provider input budget.
+- [x] Unknown model context window falls back to a safe documented value.
+- [x] Provider prompt reserves budget for system prompt, project settings, pinned memory, active summary, recent window, file context, and relevant memory.
+- [x] Pinned memory is selected and trimmed before relevant memory can consume budget.
+- [x] Relevant memory drops are recorded with safe reasons.
+- [x] Optional reranker hook can reorder semantic memory candidates in tests.
+- [x] Runtime journal records selected and dropped memory ids with reasons and no raw memory content.
+- [x] Provider request journal keeps memory-derived content redacted.
+- [x] Existing broad file RAG retrieval behavior does not regress.
+- [x] Targeted Stage 6 tests pass.
+- [x] Project-required `typecheck`, `lint`, `test`, `build`, and `git diff --check` pass.
 
 ## Not In This Stage
 
@@ -843,3 +843,10 @@ git commit -m "feat: add model-aware retrieval budget"
 - Task 4 final journal safety red: `npm test -- tests/main/services/chat-runtime-service.test.ts` exited 1 with the expected failure because a custom retriever reranker debug `content` field leaked into `payload.memoryContext.reranker`.
 - Task 4 final journal safety green: `npm test -- tests/main/services/chat-runtime-service.test.ts` exited 0 with 1 passed test file and 20 passed tests after allow-list sanitizing reranker debug fields.
 - Task 4 final journal safety verification: `npm run typecheck` exited 0; `npm run lint` exited 0; `git diff --check` exited 0 with no output.
+- Task 5 targeted verification: `npm test -- tests/main/chat/memory-context-retriever.test.ts tests/main/chat/context-assembler.test.ts tests/main/chat/recent-window.test.ts tests/main/services/chat-runtime-service.test.ts tests/main/chat/file-context-retriever.test.ts` exited 0 with 5 passed test files and 65 passed tests.
+- Task 5 project verification: `npm run typecheck` exited 0.
+- Task 5 project verification: `npm run lint` exited 0.
+- Task 5 project verification: `npm run test` exited 0 with 100 passed test files and 748 passed tests; Node emitted the existing SQLite experimental warning.
+- Task 5 project verification: `npm run build` exited 0.
+- Task 5 project verification: `git diff --check` exited 0 with no output.
+- Task 5 final code review: subagent review found no Critical, Important, or Minor issues; assessment was `Ready to merge? Yes`.
