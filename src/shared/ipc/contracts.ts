@@ -1519,7 +1519,7 @@ export const ipcContracts = {
         displayName: nonEmptyTextSchema,
         modelType: providerModelSelectionTypeSchema,
         tokenLimit: z.number().int().min(256).max(1000000).default(8096),
-        tokenizerProfile: tokenizerProfileSchema.default({ kind: 'estimated' }),
+        tokenizerProfile: tokenizerProfileSchema.optional(),
       })
       .strict(),
     output: providerModelDtoSchema,

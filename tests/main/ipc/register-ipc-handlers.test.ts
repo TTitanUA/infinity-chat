@@ -965,6 +965,16 @@ describe('registerIpcHandlers', () => {
         modelType: 'chat',
       },
     );
+    await mock.handlers.get('models:addProviderModel')?.(
+      {},
+      {
+        providerId: 'provider-1',
+        providerModelId: 'real-chat',
+        displayName: 'Real Chat',
+        modelType: 'chat',
+        tokenizerProfile: { kind: 'estimated' },
+      },
+    );
     await mock.handlers.get('models:updateProviderModel')?.(
       {},
       {
@@ -988,7 +998,14 @@ describe('registerIpcHandlers', () => {
     expect(services.models.getProviderSelections).toHaveBeenCalledWith({
       providerId: 'provider-1',
     });
-    expect(services.models.addProviderModel).toHaveBeenCalledWith({
+    expect(services.models.addProviderModel).toHaveBeenNthCalledWith(1, {
+      providerId: 'provider-1',
+      providerModelId: 'real-chat',
+      displayName: 'Real Chat',
+      modelType: 'chat',
+      tokenLimit: 8096,
+    });
+    expect(services.models.addProviderModel).toHaveBeenNthCalledWith(2, {
       providerId: 'provider-1',
       providerModelId: 'real-chat',
       displayName: 'Real Chat',

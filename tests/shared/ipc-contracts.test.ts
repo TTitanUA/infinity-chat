@@ -101,6 +101,23 @@ describe('shared IPC contracts', () => {
       displayName: 'Friendly Model',
       modelType: 'chat',
       tokenLimit: 8096,
+    });
+    expect(
+      ipcContracts['models:addProviderModel'].input.parse({
+        providerId: 'provider-1',
+        providerModelId: 'real-model-id',
+        displayName: 'Friendly Model',
+        modelType: 'chat',
+        tokenizerProfile: {
+          kind: 'estimated',
+        },
+      }),
+    ).toEqual({
+      providerId: 'provider-1',
+      providerModelId: 'real-model-id',
+      displayName: 'Friendly Model',
+      modelType: 'chat',
+      tokenLimit: 8096,
       tokenizerProfile: {
         kind: 'estimated',
       },
@@ -192,9 +209,6 @@ describe('shared IPC contracts', () => {
       displayName: 'Reranker Model',
       modelType: 'reranker',
       tokenLimit: 8096,
-      tokenizerProfile: {
-        kind: 'estimated',
-      },
     });
     expect(
       ipcContracts['models:addProviderModel'].input.safeParse({

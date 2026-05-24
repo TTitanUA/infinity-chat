@@ -168,7 +168,7 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
               displayName: parsed.displayName,
               modelType: parsed.modelType,
               contextWindow: parsed.tokenLimit,
-              tokenizerProfile: parsed.tokenizerProfile,
+              tokenizerProfile: parsed.tokenizerProfile ?? { kind: 'estimated' },
               supportsStreaming: parsed.modelType === 'chat',
               supportsVision: false,
               supportsEmbeddings: parsed.modelType === 'embedding',
