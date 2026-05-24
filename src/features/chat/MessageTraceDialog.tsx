@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { IpcResponse } from '@shared/ipc';
@@ -12,6 +12,7 @@ import {
   type StatusDotTone,
 } from '@shared/ui';
 import styles from './ChatScreen.module.css';
+import { isMessageTraceUiEnabled } from './message-trace-ui';
 
 type MessageTrace = NonNullable<IpcResponse<'messageTraces:get'>>;
 type MessageTraceNode = MessageTrace['graph']['nodes'][number];
@@ -22,10 +23,6 @@ type MessageTraceDialogProps = {
   readonly onClose: () => void;
   readonly sessionId: string;
 };
-
-export function isMessageTraceUiEnabled(): boolean {
-  return import.meta.env.DEV;
-}
 
 export function MessageTraceDialog({
   assistantMessageId,
@@ -58,19 +55,6 @@ function MessageTraceDialogContent({
   });
   const nodes = useMemo(() => traceQuery.data?.graph.nodes ?? [], [traceQuery.data?.graph.nodes]);
   const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? nodes[0] ?? null;
-
-  useEffect(() => {
-    if (nodes.length === 0) {
-      setSelectedNodeId(null);
-      return;
-    }
-
-    if (selectedNodeId !== null && nodes.some((node) => node.id === selectedNodeId)) {
-      return;
-    }
-
-    setSelectedNodeId(nodes[0]?.id ?? null);
-  }, [nodes, selectedNodeId]);
 
   return (
     <ModalBackdrop>

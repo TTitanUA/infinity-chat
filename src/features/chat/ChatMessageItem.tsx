@@ -3,7 +3,7 @@ import { Copy, Pencil, RefreshCcw, Route, Trash2, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@shared/ui';
 import { formatMessageTime, type ChatMessage } from './chat-message-model';
-import { isMessageTraceUiEnabled } from './MessageTraceDialog';
+import { isMessageTraceUiEnabled } from './message-trace-ui';
 import styles from './ChatScreen.module.css';
 
 export type MessageActions = {

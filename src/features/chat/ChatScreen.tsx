@@ -32,11 +32,12 @@ import { ChatComposer } from './ChatComposer';
 import { ChatMessageList } from './ChatMessageList';
 import { ChatSearchOverlay } from './ChatSearchOverlay';
 import { ContextUsageDialog } from './ContextUsageDialog';
-import { isMessageTraceUiEnabled, MessageTraceDialog } from './MessageTraceDialog';
+import { MessageTraceDialog } from './MessageTraceDialog';
 import { MessageEditorDialog } from './MessageEditorDialog';
 import { SessionModelDialog } from './SessionModelDialog';
 import type { ChatMessage } from './chat-message-model';
 import { mergeChatStreamEvent, mergeMessage } from './chat-message-model';
+import { isMessageTraceUiEnabled } from './message-trace-ui';
 import { selectRollbackTarget, useChatUiStore } from './state';
 import styles from './ChatScreen.module.css';
 
