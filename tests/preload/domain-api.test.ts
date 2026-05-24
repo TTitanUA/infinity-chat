@@ -433,14 +433,10 @@ describe('preload domain API bridge', () => {
       displayName: 'Updated Chat',
       tokenLimit: 16384,
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(
-      12,
-      'models:removeProviderModelSelection',
-      {
-        providerId: 'provider-1',
-        modelId: 'model-1',
-      },
-    );
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(12, 'models:removeProviderModelSelection', {
+      providerId: 'provider-1',
+      modelId: 'model-1',
+    });
     expect(electronMock.invoke).toHaveBeenNthCalledWith(13, 'models:setDefaultProviderModel', {
       providerId: 'provider-1',
       modelType: 'chat',
@@ -470,6 +466,43 @@ describe('preload domain API bridge', () => {
     expect(electronMock.invoke).toHaveBeenNthCalledWith(17, 'chatRuntime:getContextState', {
       projectId: 'project-1',
       sessionId: 'session-1',
+    });
+  });
+
+  it('maps story project creation to a fixed IPC channel', async () => {
+    electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
+
+    await import('../../src/preload/index');
+
+    const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
+
+    await (
+      bridge.projects as unknown as {
+        readonly createStory: (input: {
+          readonly settings: {
+            readonly premise: string;
+            readonly playerRole: string;
+            readonly tone: string;
+          };
+          readonly title: string;
+        }) => Promise<unknown>;
+      }
+    ).createStory({
+      title: 'Тихий город',
+      settings: {
+        premise: 'Обычная неделя постепенно меняет отношения соседей.',
+        playerRole: 'новый сосед',
+        tone: 'уютно и немного неловко',
+      },
+    });
+
+    expect(electronMock.invoke).toHaveBeenCalledWith('projects:createStory', {
+      title: 'Тихий город',
+      settings: {
+        premise: 'Обычная неделя постепенно меняет отношения соседей.',
+        playerRole: 'новый сосед',
+        tone: 'уютно и немного неловко',
+      },
     });
   });
 

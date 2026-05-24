@@ -10,6 +10,27 @@ import type { ElectronBridge } from '@shared/lib/electron-api';
 
 type ChatMessage = IpcResponse<'messages:listRecent'>[number];
 type ChatMessagePage = IpcResponse<'messages:listPage'>;
+type Project = NonNullable<IpcResponse<'projects:get'>>;
+type Session = NonNullable<IpcResponse<'sessions:get'>>;
+
+function project(overrides: Partial<Project> = {}): Project {
+  return {
+    chatModelId: 'model-chat',
+    createdAt: '2026-05-18T07:00:00.000Z',
+    embeddingModelId: null,
+    id: 'project-1',
+    language: 'ru',
+    lastOpenedAt: null,
+    nsfw: false,
+    providerId: 'provider-local',
+    status: 'active',
+    tags: [],
+    title: 'Тестовый проект',
+    type: 'chat',
+    updatedAt: '2026-05-18T07:00:00.000Z',
+    ...overrides,
+  };
+}
 
 function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
   return {
@@ -23,6 +44,20 @@ function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
     metadata: {},
     tokenCount: null,
     createdAt: '2026-05-18T07:00:00.000Z',
+    updatedAt: '2026-05-18T07:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function session(overrides: Partial<Session> = {}): Session {
+  return {
+    createdAt: '2026-05-18T07:00:00.000Z',
+    id: 'session-1',
+    lastMessageAt: null,
+    projectId: 'project-1',
+    settings: {},
+    status: 'active',
+    title: 'Сцена 1',
     updatedAt: '2026-05-18T07:00:00.000Z',
     ...overrides,
   };
@@ -101,6 +136,12 @@ describe('ProjectSessionScreen runtime proof', () => {
           onStreamEvent: vi.fn(() => () => undefined),
           sendMessage: vi.fn(),
         },
+        projects: {
+          get: vi.fn(async () => project()),
+        },
+        sessions: {
+          get: vi.fn(async () => session()),
+        },
       } satisfies Partial<ElectronBridge>,
     });
   });
@@ -175,5 +216,21 @@ describe('ProjectSessionScreen runtime proof', () => {
     await waitFor(() => {
       expect(window.infinity.messages.getAround).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('routes story sessions to a preparation placeholder instead of chat runtime', async () => {
+    vi.mocked(window.infinity.projects.get).mockResolvedValueOnce(
+      project({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+      }),
+    );
+
+    renderSession();
+
+    expect(await screen.findByRole('heading', { name: 'Подготовка сцены' })).toBeInTheDocument();
+    expect(screen.getByText('Тихий двор')).toBeInTheDocument();
+    expect(screen.getByText('Сцена 1')).toBeInTheDocument();
+    expect(window.infinity.messages.listPage).not.toHaveBeenCalled();
   });
 });

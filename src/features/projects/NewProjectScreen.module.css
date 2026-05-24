@@ -233,10 +233,22 @@
   color: var(--color-info);
 }
 
-.field input {
+.field input,
+.textarea {
   color: var(--color-text);
   font-size: 14px;
   font-weight: 400;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  background: color-mix(in srgb, var(--color-app-bg) 78%, transparent);
+  line-height: 1.5;
 }
 
 .fieldNotice {

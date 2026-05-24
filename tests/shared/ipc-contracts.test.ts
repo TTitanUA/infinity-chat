@@ -569,6 +569,63 @@ describe('shared IPC contracts', () => {
     });
   });
 
+  it('validates story project creation payloads with Slice of life defaults', () => {
+    const storyContract = ipcContracts['projects:createStory' as keyof typeof ipcContracts];
+    const payload = {
+      title: 'Тихий город',
+      tags: ['slice'],
+      settings: {
+        premise: 'Обычная неделя постепенно меняет отношения соседей.',
+        playerRole: 'новый сосед',
+        tone: 'уютно и немного неловко',
+      },
+    };
+
+    expect(isIpcChannel('projects:createStory')).toBe(true);
+    expect(storyContract.input.parse(payload)).toEqual({
+      language: 'ru',
+      nsfw: false,
+      settings: {
+        characterAgentsEnabled: false,
+        choicesPerTurn: 3,
+        filesEnabled: true,
+        genre: 'slice-of-life',
+        mechanics: {
+          profile: 'light',
+          stats: [
+            { id: 'physicalCondition', label: 'Physical condition', max: 3, min: -3, value: 0 },
+            { id: 'mentalCondition', label: 'Mental condition', max: 3, min: -3, value: 0 },
+            { id: 'mood', label: 'Mood', max: 3, min: -3, value: 0 },
+            { id: 'energy', label: 'Energy', max: 3, min: -3, value: 0 },
+            { id: 'stress', label: 'Stress', max: 3, min: -3, value: 0 },
+            { id: 'comfort', label: 'Comfort', max: 3, min: -3, value: 0 },
+            { id: 'connection', label: 'Connection', max: 3, min: -3, value: 0 },
+            { id: 'routineMomentum', label: 'Routine momentum', max: 3, min: -3, value: 0 },
+          ],
+          templateId: 'slice-of-life',
+        },
+        memoryEnabled: true,
+        narration: 'second-person',
+        playerRole: 'новый сосед',
+        premise: 'Обычная неделя постепенно меняет отношения соседей.',
+        responseMode: 'hybrid',
+        showChoicesByDefault: true,
+        tone: 'уютно и немного неловко',
+      },
+      tags: ['slice'],
+      title: 'Тихий город',
+    });
+    expect(
+      storyContract.input.safeParse({
+        title: 'Нет завязки',
+        settings: {
+          playerRole: 'герой',
+          tone: 'мягко',
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it('validates project and session lifecycle contracts', () => {
     const timestamp = '2026-05-21T10:00:00.000Z';
 

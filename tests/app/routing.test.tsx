@@ -202,6 +202,7 @@ function mockInfinity(): void {
             updatedAt: '2026-05-18T07:20:00.000Z',
           },
         }),
+        createStory: vi.fn(),
         get: vi.fn().mockResolvedValue(projectsList()[0] ?? null),
         list: vi.fn().mockResolvedValue(projectsList()),
       },

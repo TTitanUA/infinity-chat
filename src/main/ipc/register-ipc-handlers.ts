@@ -91,6 +91,12 @@ function createHandlers(
           ipcContracts['projects:createChat'].input.parse(payload),
         ),
       ),
+    'projects:createStory': async (payload) =>
+      ok(
+        await services.projects.createStory(
+          ipcContracts['projects:createStory'].input.parse(payload),
+        ),
+      ),
     'projects:updateDetails': async (payload) =>
       ok(
         await services.projects.updateDetails(
@@ -148,11 +154,7 @@ function createHandlers(
         ),
       ),
     'messageTraces:get': async (payload) =>
-      ok(
-        await services.messageTraces.get(
-          ipcContracts['messageTraces:get'].input.parse(payload),
-        ),
-      ),
+      ok(await services.messageTraces.get(ipcContracts['messageTraces:get'].input.parse(payload))),
     'chatRuntime:sendMessage': async (payload, event) => {
       const sender = event.sender;
 
@@ -355,17 +357,9 @@ function createHandlers(
         ),
       ),
     'memory:update': async (payload) =>
-      ok(
-        await services.memory.update(
-          ipcContracts['memory:update'].input.parse(payload),
-        ),
-      ),
+      ok(await services.memory.update(ipcContracts['memory:update'].input.parse(payload))),
     'memory:delete': async (payload) =>
-      ok(
-        await services.memory.delete(
-          ipcContracts['memory:delete'].input.parse(payload),
-        ),
-      ),
+      ok(await services.memory.delete(ipcContracts['memory:delete'].input.parse(payload))),
     'memory:listCandidates': async (payload) =>
       ok(
         await services.memory.listCandidates(
@@ -401,11 +395,7 @@ function createHandlers(
       return ok(await services.memory.reindex());
     },
     'memory:listEvents': async (payload) =>
-      ok(
-        await services.memory.listEvents(
-          ipcContracts['memory:listEvents'].input.parse(payload),
-        ),
-      ),
+      ok(await services.memory.listEvents(ipcContracts['memory:listEvents'].input.parse(payload))),
     'jobs:create': async (payload) =>
       ok(await services.jobs.create(ipcContracts['jobs:create'].input.parse(payload))),
     'jobs:update': async (payload) =>
@@ -499,9 +489,7 @@ function mapJournalEntryDto(entry: JournalEntry): IpcResponse<'journal:list'>['e
   };
 }
 
-function normalizeJournalListInput(
-  input: IpcRequest<'journal:list'>,
-): ListJournalEntriesInput {
+function normalizeJournalListInput(input: IpcRequest<'journal:list'>): ListJournalEntriesInput {
   return {
     ...(input.levels === undefined ? {} : { levels: input.levels }),
     ...(input.areas === undefined ? {} : { areas: input.areas }),
@@ -516,9 +504,7 @@ function normalizeJournalListInput(
   };
 }
 
-function normalizeJournalClearInput(
-  input: IpcRequest<'journal:clear'>,
-): ClearJournalEntriesInput {
+function normalizeJournalClearInput(input: IpcRequest<'journal:clear'>): ClearJournalEntriesInput {
   return {
     ...(input.levels === undefined ? {} : { levels: input.levels }),
     ...(input.olderThan === undefined ? {} : { olderThan: input.olderThan }),

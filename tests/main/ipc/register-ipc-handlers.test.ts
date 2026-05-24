@@ -120,7 +120,9 @@ type SetDefaultModelSelectionMock = ReturnType<
 >;
 type SetDefaultProviderMock = ReturnType<
   typeof vi.fn<
-    (input: IpcRequest<'models:setDefaultProvider'>) => Promise<IpcResponse<'models:setDefaultProvider'>>
+    (
+      input: IpcRequest<'models:setDefaultProvider'>,
+    ) => Promise<IpcResponse<'models:setDefaultProvider'>>
   >
 >;
 type GetProviderSelectionsMock = ReturnType<
@@ -132,7 +134,9 @@ type GetProviderSelectionsMock = ReturnType<
 >;
 type AddProviderModelMock = ReturnType<
   typeof vi.fn<
-    (input: IpcRequest<'models:addProviderModel'>) => Promise<IpcResponse<'models:addProviderModel'>>
+    (
+      input: IpcRequest<'models:addProviderModel'>,
+    ) => Promise<IpcResponse<'models:addProviderModel'>>
   >
 >;
 type UpdateProviderModelMock = ReturnType<
@@ -184,7 +188,9 @@ type MemoryMock = BackendServices['memory'] & {
   >;
   rejectCandidate: ReturnType<
     typeof vi.fn<
-      (input: IpcRequest<'memory:rejectCandidate'>) => Promise<IpcResponse<'memory:rejectCandidate'>>
+      (
+        input: IpcRequest<'memory:rejectCandidate'>,
+      ) => Promise<IpcResponse<'memory:rejectCandidate'>>
     >
   >;
   extractCandidates: ReturnType<
@@ -196,9 +202,7 @@ type MemoryMock = BackendServices['memory'] & {
   >;
   refreshSummary: ReturnType<
     typeof vi.fn<
-      (
-        input: IpcRequest<'memory:refreshSummary'>,
-      ) => Promise<IpcResponse<'memory:refreshSummary'>>
+      (input: IpcRequest<'memory:refreshSummary'>) => Promise<IpcResponse<'memory:refreshSummary'>>
     >
   >;
   reindex: ReturnType<typeof vi.fn<() => Promise<IpcResponse<'memory:reindex'>>>>;
@@ -337,6 +341,7 @@ describe('registerIpcHandlers', () => {
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createStory', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'projects:getConfiguration',
       expect.any(Function),
@@ -373,14 +378,14 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:update', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:delete', expect.any(Function));
-    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
-      'messages:deleteAfter',
-      expect.any(Function),
-    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:deleteAfter', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messageTraces:get', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('journal:list', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('journal:clear', expect.any(Function));
-    expect(mock.ipcMain.handle).toHaveBeenCalledWith('files:listProjectFiles', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'files:listProjectFiles',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'files:selectAndRegister',
       expect.any(Function),
@@ -406,10 +411,7 @@ describe('registerIpcHandlers', () => {
       'memory:extractCandidates',
       expect.any(Function),
     );
-    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
-      'memory:refreshSummary',
-      expect.any(Function),
-    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:refreshSummary', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:reindex', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('memory:listEvents', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('jobs:create', expect.any(Function));
@@ -430,11 +432,10 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:getProviderSelections');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:addProviderModel');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:updateProviderModel');
-    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
-      'models:removeProviderModelSelection',
-    );
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:removeProviderModelSelection');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:setDefaultProviderModel');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createStory');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:getConfiguration');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateConfiguration');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateDetails');
@@ -555,6 +556,86 @@ describe('registerIpcHandlers', () => {
         defaultSession: expect.objectContaining({
           id: 'session-1',
           projectId: 'project-1',
+        }),
+      },
+    });
+  });
+
+  it('returns created story project data in an ok envelope', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    const createStory = vi.fn().mockResolvedValue({
+      project: {
+        id: 'story-project-1',
+        type: 'interactive-story',
+        title: 'Тихий город',
+        language: 'ru',
+        nsfw: false,
+        tags: ['slice'],
+        status: 'active',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        lastOpenedAt: null,
+      },
+      defaultSession: {
+        id: 'scene-1',
+        projectId: 'story-project-1',
+        title: 'Сцена 1',
+        status: 'active',
+        settings: {
+          createdBy: 'stage-2-story-project-wizard',
+          default: true,
+          settingsVersion: 2,
+          story: {
+            phase: 'draft',
+            preparationRequired: true,
+            sessionKind: 'scene',
+          },
+        },
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        lastMessageAt: null,
+      },
+    });
+    (services.projects as unknown as { createStory: typeof createStory }).createStory = createStory;
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const handler = mock.handlers.get('projects:createStory');
+    const envelope = await handler?.(
+      {},
+      {
+        title: 'Тихий город',
+        tags: ['slice'],
+        settings: {
+          premise: 'Обычная неделя постепенно меняет отношения соседей.',
+          playerRole: 'новый сосед',
+          tone: 'уютно и немного неловко',
+        },
+      },
+    );
+
+    expect(createStory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Тихий город',
+        settings: expect.objectContaining({
+          genre: 'slice-of-life',
+          premise: 'Обычная неделя постепенно меняет отношения соседей.',
+        }),
+      }),
+    );
+    expect(envelope).toEqual({
+      ok: true,
+      data: {
+        project: expect.objectContaining({
+          id: 'story-project-1',
+          type: 'interactive-story',
+        }),
+        defaultSession: expect.objectContaining({
+          id: 'scene-1',
+          title: 'Сцена 1',
         }),
       },
     });
@@ -1897,6 +1978,42 @@ function createServicesMock(): ServicesMock {
           lastMessageAt: null,
         },
       }),
+      createStory: vi.fn().mockResolvedValue({
+        project: {
+          id: 'story-project-1',
+          type: 'interactive-story',
+          title: 'Тихий город',
+          language: 'ru',
+          nsfw: false,
+          tags: ['slice'],
+          status: 'active',
+          providerId: null,
+          chatModelId: null,
+          embeddingModelId: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+          lastOpenedAt: null,
+        },
+        defaultSession: {
+          id: 'scene-1',
+          projectId: 'story-project-1',
+          title: 'Сцена 1',
+          status: 'active',
+          settings: {
+            createdBy: 'stage-2-story-project-wizard',
+            default: true,
+            settingsVersion: 2,
+            story: {
+              phase: 'draft',
+              preparationRequired: true,
+              sessionKind: 'scene',
+            },
+          },
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+          lastMessageAt: null,
+        },
+      }),
       getConfiguration: vi.fn().mockResolvedValue({
         projectId: 'project-1',
         providerId: null,
@@ -1931,7 +2048,9 @@ function createServicesMock(): ServicesMock {
         lastOpenedAt: null,
       }),
       delete: vi.fn().mockResolvedValue({ id: 'project-1' }),
-      updateConfiguration: vi.fn(async (input: IpcRequest<'projects:updateConfiguration'>) => input),
+      updateConfiguration: vi.fn(
+        async (input: IpcRequest<'projects:updateConfiguration'>) => input,
+      ),
     },
     providers: {
       list: vi.fn(),

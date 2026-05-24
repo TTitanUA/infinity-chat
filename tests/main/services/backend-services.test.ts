@@ -463,7 +463,9 @@ describe('backend services', () => {
           },
         }),
       );
-      await expect(fixture.backend.services.sessions.get({ id: promptSession.id })).resolves.toEqual(
+      await expect(
+        fixture.backend.services.sessions.get({ id: promptSession.id }),
+      ).resolves.toEqual(
         expect.objectContaining({
           settings: {
             createdBy: 'test',
@@ -612,6 +614,93 @@ describe('backend services', () => {
           status: 'active',
         }),
       );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('creates story projects with Slice of life settings and a draft scene session', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const result = await (
+        fixture.backend.services.projects as unknown as {
+          readonly createStory: (input: {
+            readonly settings: {
+              readonly premise: string;
+              readonly playerRole: string;
+              readonly tone: string;
+            };
+            readonly tags?: readonly string[];
+            readonly title: string;
+          }) => Promise<{
+            readonly defaultSession: { readonly id: string; readonly settings: unknown };
+            readonly project: { readonly id: string; readonly type: string };
+          }>;
+        }
+      ).createStory({
+        title: 'Тихий город',
+        tags: ['slice'],
+        settings: {
+          premise: 'Обычная неделя постепенно меняет отношения соседей.',
+          playerRole: 'новый сосед',
+          tone: 'уютно и немного неловко',
+        },
+      });
+
+      expect(result.project).toEqual(
+        expect.objectContaining({
+          id: expect.any(String),
+          type: 'interactive-story',
+        }),
+      );
+      expect(result.defaultSession).toEqual(
+        expect.objectContaining({
+          id: expect.any(String),
+          projectId: result.project.id,
+          status: 'active',
+          title: 'Сцена 1',
+          settings: {
+            createdBy: 'stage-2-story-project-wizard',
+            default: true,
+            settingsVersion: 2,
+            story: {
+              phase: 'draft',
+              preparationRequired: true,
+              sessionKind: 'scene',
+            },
+          },
+        }),
+      );
+
+      const storedProject = await fixture.backend.repositories.projects.getProject(
+        result.project.id,
+      );
+
+      expect(storedProject?.settings_json).toMatchObject({
+        createdBy: 'stage-2-story-project-wizard',
+        settingsVersion: 2,
+        story: {
+          genre: 'slice-of-life',
+          premise: 'Обычная неделя постепенно меняет отношения соседей.',
+          playerRole: 'новый сосед',
+          tone: 'уютно и немного неловко',
+          mechanics: {
+            profile: 'light',
+            templateId: 'slice-of-life',
+            stats: [
+              expect.objectContaining({ id: 'physicalCondition' }),
+              expect.objectContaining({ id: 'mentalCondition' }),
+              expect.objectContaining({ id: 'mood' }),
+              expect.objectContaining({ id: 'energy' }),
+              expect.objectContaining({ id: 'stress' }),
+              expect.objectContaining({ id: 'comfort' }),
+              expect.objectContaining({ id: 'connection' }),
+              expect.objectContaining({ id: 'routineMomentum' }),
+            ],
+          },
+        },
+      });
     } finally {
       await fixture.cleanup();
     }

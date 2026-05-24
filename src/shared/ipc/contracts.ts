@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { memorySettingsSchema } from '../memory-settings';
+import { storyProjectSettingsSchema } from '../story-settings';
 import { jsonValueSchema } from './json';
 
 const entityIdSchema = z.string().trim().min(1).max(160);
@@ -371,6 +372,19 @@ export const createChatProjectInputSchema = z
   })
   .strict();
 
+export const createStoryProjectInputSchema = z
+  .object({
+    title: nonEmptyTextSchema,
+    language: z.literal('ru').default('ru'),
+    nsfw: z.boolean().default(false),
+    tags: z.array(z.string().trim().min(1)).default([]),
+    providerId: entityIdSchema.nullable().optional(),
+    chatModelId: entityIdSchema.nullable().optional(),
+    embeddingModelId: entityIdSchema.nullable().optional(),
+    settings: storyProjectSettingsSchema,
+  })
+  .strict();
+
 export const updateProjectDetailsInputSchema = z
   .object({
     id: entityIdSchema,
@@ -410,6 +424,8 @@ export const createChatProjectResultSchema = z
     defaultSession: sessionDtoSchema,
   })
   .strict();
+
+export const createStoryProjectResultSchema = createChatProjectResultSchema;
 
 export const projectPromptConfigurationSchema = z
   .object({
@@ -1492,6 +1508,10 @@ export const ipcContracts = {
   'projects:createChat': {
     input: createChatProjectInputSchema,
     output: createChatProjectResultSchema,
+  },
+  'projects:createStory': {
+    input: createStoryProjectInputSchema,
+    output: createStoryProjectResultSchema,
   },
   'projects:updateDetails': {
     input: updateProjectDetailsInputSchema,

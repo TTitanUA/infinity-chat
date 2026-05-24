@@ -30,9 +30,7 @@ export type AppSettingsBridge = {
 };
 
 export type ProjectsBridge = {
-  readonly list: (
-    input?: IpcRequest<'projects:list'>,
-  ) => Promise<IpcResponse<'projects:list'>>;
+  readonly list: (input?: IpcRequest<'projects:list'>) => Promise<IpcResponse<'projects:list'>>;
   readonly get: (input: IpcRequest<'projects:get'>) => Promise<IpcResponse<'projects:get'>>;
   readonly create: (
     input: IpcRequest<'projects:create'>,
@@ -40,6 +38,9 @@ export type ProjectsBridge = {
   readonly createChat: (
     input: IpcRequest<'projects:createChat'>,
   ) => Promise<IpcResponse<'projects:createChat'>>;
+  readonly createStory: (
+    input: IpcRequest<'projects:createStory'>,
+  ) => Promise<IpcResponse<'projects:createStory'>>;
   readonly updateDetails: (
     input: IpcRequest<'projects:updateDetails'>,
   ) => Promise<IpcResponse<'projects:updateDetails'>>;
@@ -169,12 +170,8 @@ export type HealthBridge = {
 };
 
 export type JournalBridge = {
-  readonly list: (
-    input?: IpcRequest<'journal:list'>,
-  ) => Promise<IpcResponse<'journal:list'>>;
-  readonly clear: (
-    input?: IpcRequest<'journal:clear'>,
-  ) => Promise<IpcResponse<'journal:clear'>>;
+  readonly list: (input?: IpcRequest<'journal:list'>) => Promise<IpcResponse<'journal:list'>>;
+  readonly clear: (input?: IpcRequest<'journal:clear'>) => Promise<IpcResponse<'journal:clear'>>;
 };
 
 export type FilesBridge = {
@@ -196,12 +193,8 @@ export type MemoryBridge = {
   readonly listProjectMemory: (
     input: IpcRequest<'memory:listProjectMemory'>,
   ) => Promise<IpcResponse<'memory:listProjectMemory'>>;
-  readonly update: (
-    input: IpcRequest<'memory:update'>,
-  ) => Promise<IpcResponse<'memory:update'>>;
-  readonly delete: (
-    input: IpcRequest<'memory:delete'>,
-  ) => Promise<IpcResponse<'memory:delete'>>;
+  readonly update: (input: IpcRequest<'memory:update'>) => Promise<IpcResponse<'memory:update'>>;
+  readonly delete: (input: IpcRequest<'memory:delete'>) => Promise<IpcResponse<'memory:delete'>>;
   readonly listCandidates: (
     input: IpcRequest<'memory:listCandidates'>,
   ) => Promise<IpcResponse<'memory:listCandidates'>>;

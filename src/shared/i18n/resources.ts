@@ -158,14 +158,14 @@ export const resources = {
         newProject: {
           title: 'Создание проекта',
           description:
-            'Мастер создает рабочий Chat-проект и сразу подхватывает настроенного провайдера.',
+            'Мастер создает рабочий проект и сразу подхватывает настроенного провайдера.',
           back: 'Назад',
           next: 'Продолжить',
           create: 'Создать проект',
           creating: 'Создаем проект...',
           createError: 'Не удалось создать проект.',
           typeTitle: 'Тип проекта',
-          typeDescription: 'Выберите рабочий формат. В v1 полноценно создается Chat-проект.',
+          typeDescription: 'Выберите рабочий формат проекта.',
           detailsTitle: 'Детали проекта',
           detailsDescription:
             'Название, теги, язык и NSFW-флаг сохраняются в метаданные проекта и помогают быстрее находить нужный чат.',
@@ -210,9 +210,22 @@ export const resources = {
             chatDescription: 'Обычный диалог с выбранным провайдером, памятью и файлами.',
             story: 'Story',
             storyDescription:
-              'Интерактивные истории появятся позже, когда будет готов сценарный runtime.',
+              'Choose-your-own-adventure история с рассказчиком, сценами и легкими механиками.',
             roleplay: 'Roleplay',
             roleplayDescription: 'Ролевые проекты появятся позже вместе с профилями персонажей.',
+          },
+          story: {
+            template: 'Шаблон',
+            templateDescription:
+              'Первый шаблон задает Slice of life механику: состояние, настроение, энергию, стресс, комфорт, связь и ритм рутины.',
+            premise: 'Завязка',
+            premiseNote:
+              'Коротко опишите базу истории. Подготовка конкретной сцены будет отдельным шагом.',
+            tone: 'Тон',
+            playerRole: 'Роль игрока',
+            validation: {
+              required: 'Заполните завязку, тон и роль игрока.',
+            },
           },
           fields: {
             title: 'Название проекта',
@@ -236,10 +249,12 @@ export const resources = {
             filesDescription: 'Разрешает прикреплять файлы и готовит проект к индексации вложений.',
           },
           summary: {
+            type: 'Тип',
             title: 'Название',
             tags: 'Теги',
             provider: 'Провайдер',
             settings: 'Настройки',
+            template: 'Шаблон',
           },
           validation: {
             titleRequired: 'Название обязательно',
@@ -386,11 +401,9 @@ export const resources = {
           modelWizardRerankerEndpointHelp:
             'Полный URL rerank-запроса, например http://127.0.0.1:8080/v1/rerank.',
           modelWizardRerankerApiKey: 'API key реранкера',
-          modelWizardRerankerApiKeyHelp:
-            'Оставьте пустым для локальных endpoint без авторизации.',
+          modelWizardRerankerApiKeyHelp: 'Оставьте пустым для локальных endpoint без авторизации.',
           modelWizardRerankerModel: 'Модель реранкера',
-          modelWizardRerankerModelHelp:
-            'ID модели, который будет отправлен в тело rerank-запроса.',
+          modelWizardRerankerModelHelp: 'ID модели, который будет отправлен в тело rerank-запроса.',
           modelWizardModelRequired: 'Введите ID модели.',
           modelWizardInvalidDetails: 'Проверьте название, лимит токенов и настройки подключения.',
           modelTokenizerEstimated: 'Токенайзер: оценка',
@@ -625,6 +638,18 @@ export const resources = {
         promptEditorLabel: 'Markdown системного промпта сессии',
         promptEditorClose: 'Закрыть редактор системного промпта сессии',
         applyPrompt: 'Применить',
+      },
+      storySession: {
+        title: 'Подготовка сцены',
+        description:
+          'Проект создан как AI Interactive Story. Экран подготовки сцены и запуск рассказчика будут подключены следующим этапом.',
+        loading: 'Загружаем сцену...',
+        loadError: 'Не удалось открыть сцену.',
+        defaultSceneTitle: 'Сцена 1',
+        project: 'Проект',
+        scene: 'Сцена',
+        phase: 'Фаза',
+        phaseDraft: 'Черновик',
       },
       files: {
         title: 'Файлы проекта',

@@ -49,6 +49,7 @@ describe('CommandPalette', () => {
           get: vi.fn(),
           create: vi.fn(),
           createChat: vi.fn(),
+          createStory: vi.fn(),
         },
       } satisfies Partial<ElectronBridge>,
     });

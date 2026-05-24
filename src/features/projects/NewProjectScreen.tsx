@@ -33,6 +33,7 @@ import styles from './NewProjectScreen.module.css';
 type WizardStep = 'type' | 'details' | 'provider' | 'model' | 'settings' | 'confirm';
 type StepDirection = 'forward' | 'backward';
 type ProviderLocation = 'local' | 'external';
+type CreatableProjectType = 'chat' | 'interactive-story';
 
 type ProviderLoadState =
   | { readonly status: 'idle' }
@@ -79,10 +80,15 @@ export function NewProjectScreen(): JSX.Element {
   const navigate = useNavigate();
   const [currentStep, setCurrentStep] = useState<WizardStep>('type');
   const [stepDirection, setStepDirection] = useState<StepDirection>('forward');
+  const [projectType, setProjectType] = useState<CreatableProjectType>('chat');
   const [title, setTitle] = useState('');
   const [tagsInput, setTagsInput] = useState('');
   const [nsfw, setNsfw] = useState(false);
   const [titleError, setTitleError] = useState<string | null>(null);
+  const [storyPremise, setStoryPremise] = useState('');
+  const [storyTone, setStoryTone] = useState('');
+  const [storyPlayerRole, setStoryPlayerRole] = useState('');
+  const [storySettingsError, setStorySettingsError] = useState<string | null>(null);
   const [providerLoadState, setProviderLoadState] = useState<ProviderLoadState>({
     status: 'idle',
   });
@@ -120,6 +126,7 @@ export function NewProjectScreen(): JSX.Element {
       : ([] as ProviderModelListItem[]);
   const chatModels = models.filter((model) => model.modelType === 'chat');
   const parsedTags = parseTagsInput(tagsInput);
+  const isStoryProject = projectType === 'interactive-story';
   const requiresExternalNotice =
     selectedProvider !== null && getProviderLocation(selectedProvider) === 'external';
   const canAdvanceFromProvider = !requiresExternalNotice || externalNoticeAccepted;
@@ -138,55 +145,51 @@ export function NewProjectScreen(): JSX.Element {
     };
   }, []);
 
-  const applyProviderSelection = useCallback(
-    (providerId: string | null): void => {
-      setCreateError(null);
-      setProviderStepError(null);
-      setExternalNoticeAccepted(false);
-      setSelectedProviderId(providerId);
-      selectedProviderIdRef.current = providerId;
-      setChatModelId(null);
-      modelRequestIdRef.current += 1;
+  const applyProviderSelection = useCallback((providerId: string | null): void => {
+    setCreateError(null);
+    setProviderStepError(null);
+    setExternalNoticeAccepted(false);
+    setSelectedProviderId(providerId);
+    selectedProviderIdRef.current = providerId;
+    setChatModelId(null);
+    modelRequestIdRef.current += 1;
 
-      if (providerId === null) {
-        setModelsLoadState({ status: 'idle' });
-        return;
-      }
+    if (providerId === null) {
+      setModelsLoadState({ status: 'idle' });
+      return;
+    }
 
-      const requestId = modelRequestIdRef.current;
+    const requestId = modelRequestIdRef.current;
 
-      setModelsLoadState({ providerId, status: 'loading' });
+    setModelsLoadState({ providerId, status: 'loading' });
 
-      window.infinity.models
-        .getProviderSelections({ providerId })
-        .then((selection) => {
-          const defaultChatModel =
-            selection.selectedModels.find(
-              (model) =>
-                model.id === selection.defaultChatModelId && model.modelType === 'chat',
-            ) ?? null;
+    window.infinity.models
+      .getProviderSelections({ providerId })
+      .then((selection) => {
+        const defaultChatModel =
+          selection.selectedModels.find(
+            (model) => model.id === selection.defaultChatModelId && model.modelType === 'chat',
+          ) ?? null;
 
-          if (
-            isMountedRef.current &&
-            selectedProviderIdRef.current === providerId &&
-            modelRequestIdRef.current === requestId
-          ) {
-            setModelsLoadState({ models: selection.selectedModels, providerId, status: 'ready' });
-            setChatModelId(defaultChatModel?.id ?? null);
-          }
-        })
-        .catch(() => {
-          if (
-            isMountedRef.current &&
-            selectedProviderIdRef.current === providerId &&
-            modelRequestIdRef.current === requestId
-          ) {
-            setModelsLoadState({ providerId, status: 'error' });
-          }
-        });
-    },
-    [],
-  );
+        if (
+          isMountedRef.current &&
+          selectedProviderIdRef.current === providerId &&
+          modelRequestIdRef.current === requestId
+        ) {
+          setModelsLoadState({ models: selection.selectedModels, providerId, status: 'ready' });
+          setChatModelId(defaultChatModel?.id ?? null);
+        }
+      })
+      .catch(() => {
+        if (
+          isMountedRef.current &&
+          selectedProviderIdRef.current === providerId &&
+          modelRequestIdRef.current === requestId
+        ) {
+          setModelsLoadState({ providerId, status: 'error' });
+        }
+      });
+  }, []);
 
   function applyDefaultProviderSelectionIfReady(
     providers: readonly ProviderListItem[] | null,
@@ -270,6 +273,7 @@ export function NewProjectScreen(): JSX.Element {
 
     setCreateError(null);
     setProviderStepError(null);
+    setStorySettingsError(null);
     setStepDirection(stepIndex > currentStepIndex ? 'forward' : 'backward');
 
     if (targetStep === 'provider') {
@@ -310,6 +314,11 @@ export function NewProjectScreen(): JSX.Element {
       }
     }
 
+    if (currentStep === 'settings' && isStoryProject && !hasCompleteStorySettings()) {
+      setStorySettingsError(t('routes.newProject.story.validation.required'));
+      return;
+    }
+
     moveToStep(Math.min(currentStepIndex + 1, wizardSteps.length - 1));
   }
 
@@ -334,19 +343,40 @@ export function NewProjectScreen(): JSX.Element {
     setCreateError(null);
 
     try {
-      const result: IpcResponse<'projects:createChat'> = await window.infinity.projects.createChat({
-        chatModelId,
-        embeddingModelId: null,
-        language: 'ru',
-        nsfw,
-        providerId: selectedProviderId,
-        settings: {
-          filesEnabled,
-          memoryEnabled,
-        },
-        tags: parsedTags,
-        title: title.trim(),
-      });
+      const result =
+        projectType === 'interactive-story'
+          ? await window.infinity.projects.createStory({
+              chatModelId,
+              embeddingModelId: null,
+              language: 'ru',
+              nsfw,
+              providerId: selectedProviderId,
+              settings: {
+                characterAgentsEnabled: false,
+                choicesPerTurn: 3,
+                filesEnabled,
+                memoryEnabled,
+                playerRole: storyPlayerRole.trim(),
+                premise: storyPremise.trim(),
+                showChoicesByDefault: true,
+                tone: storyTone.trim(),
+              },
+              tags: parsedTags,
+              title: title.trim(),
+            })
+          : await window.infinity.projects.createChat({
+              chatModelId,
+              embeddingModelId: null,
+              language: 'ru',
+              nsfw,
+              providerId: selectedProviderId,
+              settings: {
+                filesEnabled,
+                memoryEnabled,
+              },
+              tags: parsedTags,
+              title: title.trim(),
+            });
 
       const destination = projectSessionPath(result.project.id, result.defaultSession.id);
       await navigate({ to: destination });
@@ -437,8 +467,8 @@ export function NewProjectScreen(): JSX.Element {
                   type="radio"
                   name="project-type"
                   value="chat"
-                  checked
-                  readOnly
+                  checked={projectType === 'chat'}
+                  onChange={() => setProjectType('chat')}
                 />
                 <MessageSquare className={styles.choiceIcon} size={18} aria-hidden="true" />
                 <span className={styles.choiceText}>
@@ -446,13 +476,14 @@ export function NewProjectScreen(): JSX.Element {
                   <span>{t('routes.newProject.types.chatDescription')}</span>
                 </span>
               </label>
-              <label className={`${styles.choice} ${styles.choiceDisabled}`}>
+              <label className={styles.choice}>
                 <input
                   aria-label={t('routes.newProject.types.story')}
                   type="radio"
                   name="project-type"
-                  value="story"
-                  disabled
+                  value="interactive-story"
+                  checked={projectType === 'interactive-story'}
+                  onChange={() => setProjectType('interactive-story')}
                 />
                 <BookOpen className={styles.choiceIcon} size={18} aria-hidden="true" />
                 <span className={styles.choiceText}>
@@ -738,6 +769,70 @@ export function NewProjectScreen(): JSX.Element {
             description={t('routes.newProject.settingsDescription')}
           />
           <div className={styles.formGrid}>
+            {isStoryProject ? (
+              <>
+                <div className={styles.valueRow}>
+                  <span className={styles.valueLabel}>
+                    <BookOpen size={16} aria-hidden="true" />
+                    <span>{t('routes.newProject.story.template')}</span>
+                  </span>
+                  <strong>Slice of life</strong>
+                  <span className={styles.fieldNotice}>
+                    {t('routes.newProject.story.templateDescription')}
+                  </span>
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="new-project-story-premise">
+                    <FileText size={16} aria-hidden="true" />
+                    <span>{t('routes.newProject.story.premise')}</span>
+                  </label>
+                  <textarea
+                    className={styles.textarea}
+                    id="new-project-story-premise"
+                    onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
+                      setStoryPremise(event.target.value);
+                      setStorySettingsError(null);
+                    }}
+                    rows={4}
+                    value={storyPremise}
+                  />
+                  <span className={styles.fieldNotice}>
+                    {t('routes.newProject.story.premiseNote')}
+                  </span>
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="new-project-story-tone">
+                    <Settings2 size={16} aria-hidden="true" />
+                    <span>{t('routes.newProject.story.tone')}</span>
+                  </label>
+                  <TextInput
+                    id="new-project-story-tone"
+                    onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                      setStoryTone(event.target.value);
+                      setStorySettingsError(null);
+                    }}
+                    value={storyTone}
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="new-project-story-player-role">
+                    <Bot size={16} aria-hidden="true" />
+                    <span>{t('routes.newProject.story.playerRole')}</span>
+                  </label>
+                  <TextInput
+                    id="new-project-story-player-role"
+                    onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                      setStoryPlayerRole(event.target.value);
+                      setStorySettingsError(null);
+                    }}
+                    value={storyPlayerRole}
+                  />
+                </div>
+                {storySettingsError ? (
+                  <span className={styles.fieldError}>{storySettingsError}</span>
+                ) : null}
+              </>
+            ) : null}
             <label className={styles.checkRow}>
               <input
                 aria-label={t('routes.newProject.settings.memory')}
@@ -782,6 +877,15 @@ export function NewProjectScreen(): JSX.Element {
         />
         <div className={styles.summary} aria-label={t('routes.newProject.confirmTitle')}>
           <span>
+            <BookOpen size={16} aria-hidden="true" />
+            <span>
+              {t('routes.newProject.summary.type')}:{' '}
+              {projectType === 'interactive-story'
+                ? t('routes.newProject.types.story')
+                : t('routes.newProject.types.chat')}
+            </span>
+          </span>
+          <span>
             <FileText size={16} aria-hidden="true" />
             <span>
               {t('routes.newProject.summary.title')}: {title.trim()}
@@ -813,6 +917,12 @@ export function NewProjectScreen(): JSX.Element {
                 .join(', ')}
             </span>
           </span>
+          {isStoryProject ? (
+            <span>
+              <BookOpen size={16} aria-hidden="true" />
+              <span>{t('routes.newProject.summary.template')}: Slice of life</span>
+            </span>
+          ) : null}
         </div>
       </>
     );
@@ -828,6 +938,14 @@ export function NewProjectScreen(): JSX.Element {
       modelsLoadState.providerId === selectedProviderId &&
       chatModelId !== null &&
       chatModels.some((model) => model.id === chatModelId)
+    );
+  }
+
+  function hasCompleteStorySettings(): boolean {
+    return (
+      storyPremise.trim().length > 0 &&
+      storyTone.trim().length > 0 &&
+      storyPlayerRole.trim().length > 0
     );
   }
 }

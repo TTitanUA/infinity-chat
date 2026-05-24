@@ -11,7 +11,10 @@ import { createInfinityQueryClient } from '@app/query';
 import { createAppRouter } from '@app/routing/router';
 import { useUiStore } from '@app/state';
 
-const appShellCss = readFileSync(resolve(process.cwd(), 'src/app/shell/AppShell.module.css'), 'utf8');
+const appShellCss = readFileSync(
+  resolve(process.cwd(), 'src/app/shell/AppShell.module.css'),
+  'utf8',
+);
 
 beforeAll(() => {
   Object.defineProperty(window, 'scrollTo', {
@@ -94,6 +97,27 @@ function healthStatus({
   };
 }
 
+function project(
+  overrides: Partial<NonNullable<IpcResponse<'projects:get'>>> = {},
+): NonNullable<IpcResponse<'projects:get'>> {
+  return {
+    chatModelId: null,
+    createdAt: '2026-05-18T07:00:00.000Z',
+    embeddingModelId: null,
+    id: 'project-1',
+    language: 'ru',
+    lastOpenedAt: null,
+    nsfw: false,
+    providerId: null,
+    status: 'active',
+    tags: [],
+    title: 'Тестовый проект',
+    type: 'chat',
+    updatedAt: '2026-05-18T07:00:00.000Z',
+    ...overrides,
+  };
+}
+
 function renderShell() {
   const router = createAppRouter(createMemoryHistory({ initialEntries: ['/projects'] }));
 
@@ -138,7 +162,9 @@ describe('TitleBar', () => {
         },
         files: {
           listProjectFiles: vi.fn().mockResolvedValue([]),
-          selectAndRegister: vi.fn().mockResolvedValue({ cancelled: false, files: [], rejected: [] }),
+          selectAndRegister: vi
+            .fn()
+            .mockResolvedValue({ cancelled: false, files: [], rejected: [] }),
         },
         jobs: {
           listActive: vi.fn().mockResolvedValue([]),
@@ -180,7 +206,8 @@ describe('TitleBar', () => {
         projects: {
           create: vi.fn(),
           createChat: vi.fn(),
-          get: vi.fn(),
+          createStory: vi.fn(),
+          get: vi.fn().mockResolvedValue(project()),
           list: vi.fn().mockResolvedValue([]),
         },
         providers: {
@@ -314,7 +341,9 @@ describe('TitleBar', () => {
     });
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Команда' }), { key: 'Enter' });
 
-    expect(await screen.findByRole('complementary', { name: 'Память проекта' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('complementary', { name: 'Память проекта' }),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('app-shell')).toHaveAttribute('data-memory-drawer-open', 'true');
     expect(window.infinity.memory.listProjectMemory).toHaveBeenCalledWith({
       projectId: 'project-42',

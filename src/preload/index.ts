@@ -25,6 +25,7 @@ const bridge: ElectronBridge = {
     get: (input) => invokeDomain('projects:get', input),
     create: (input) => invokeDomain('projects:create', input),
     createChat: (input) => invokeDomain('projects:createChat', input),
+    createStory: (input) => invokeDomain('projects:createStory', input),
     updateDetails: (input) => invokeDomain('projects:updateDetails', input),
     delete: (input) => invokeDomain('projects:delete', input),
     getConfiguration: (input) => invokeDomain('projects:getConfiguration', input),

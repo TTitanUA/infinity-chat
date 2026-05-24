@@ -1,0 +1,138 @@
+.screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 24px;
+}
+
+.screenTitle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.statusText {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.topActions {
+  position: absolute;
+  top: 24px;
+  left: 28px;
+  z-index: 2;
+}
+
+.backButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.placeholder {
+  display: grid;
+  width: min(680px, 100%);
+  gap: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 28px;
+  background: color-mix(in srgb, var(--color-surface-muted) 72%, transparent);
+}
+
+.iconShell {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid color-mix(in srgb, var(--color-info) 45%, var(--color-border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-info) 12%, transparent);
+  color: var(--color-info);
+}
+
+.titleBlock {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.titleBlock h1,
+.titleBlock p {
+  margin: 0;
+}
+
+.titleBlock h1 {
+  color: var(--color-text);
+  font-size: 28px;
+  font-weight: 680;
+  letter-spacing: 0;
+}
+
+.titleBlock p {
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.metaGrid div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  background: color-mix(in srgb, var(--color-app-bg) 58%, transparent);
+}
+
+.metaGrid dt {
+  color: var(--color-text-subtle);
+  font-size: 12px;
+}
+
+.metaGrid dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-weight: 620;
+}
+
+.metaGrid dd span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 760px) {
+  .screen {
+    align-content: start;
+    padding: 80px 18px 18px;
+  }
+
+  .topActions {
+    top: 18px;
+    left: 18px;
+  }
+
+  .placeholder {
+    padding: 22px;
+  }
+
+  .metaGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

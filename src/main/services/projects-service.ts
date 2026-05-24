@@ -12,12 +12,16 @@ import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import { mapProject, mapSession } from './mappers';
 
 const DEFAULT_CHAT_SESSION_TITLE = 'Основная сессия';
+const DEFAULT_STORY_SESSION_TITLE = 'Сцена 1';
 
 export type ProjectsService = {
   list(input?: IpcRequest<'projects:list'>): Promise<IpcResponse<'projects:list'>>;
   get(input: IpcRequest<'projects:get'>): Promise<IpcResponse<'projects:get'>>;
   create(input: IpcRequest<'projects:create'>): Promise<IpcResponse<'projects:create'>>;
   createChat(input: IpcRequest<'projects:createChat'>): Promise<IpcResponse<'projects:createChat'>>;
+  createStory(
+    input: IpcRequest<'projects:createStory'>,
+  ): Promise<IpcResponse<'projects:createStory'>>;
   updateDetails(
     input: IpcRequest<'projects:updateDetails'>,
   ): Promise<IpcResponse<'projects:updateDetails'>>;
@@ -103,6 +107,47 @@ export function createProjectsService(
             createdBy: 'stage-5-create-project-wizard',
             default: true,
             settingsVersion: 1,
+          },
+        });
+
+      return {
+        project: mapProject(project),
+        defaultSession: mapSession(defaultSession),
+      };
+    },
+
+    async createStory(input) {
+      const parsed = ipcContracts['projects:createStory'].input.parse(input);
+      const modelSelection = await validateChatModelSelection(repositories, {
+        providerId: parsed.providerId ?? null,
+        chatModelId: parsed.chatModelId ?? null,
+        embeddingModelId: parsed.embeddingModelId ?? null,
+      });
+      const { project, defaultSession } =
+        await repositories.projects.createChatProjectWithDefaultSession({
+          title: parsed.title,
+          type: 'interactive-story',
+          language: parsed.language,
+          nsfw: parsed.nsfw,
+          tags: parsed.tags,
+          providerId: modelSelection.providerId,
+          chatModelId: modelSelection.chatModelId,
+          embeddingModelId: modelSelection.embeddingModelId,
+          settings: {
+            createdBy: 'stage-2-story-project-wizard',
+            settingsVersion: 2,
+            story: parsed.settings,
+          },
+          defaultSessionTitle: DEFAULT_STORY_SESSION_TITLE,
+          defaultSessionSettings: {
+            createdBy: 'stage-2-story-project-wizard',
+            default: true,
+            settingsVersion: 2,
+            story: {
+              phase: 'draft',
+              preparationRequired: true,
+              sessionKind: 'scene',
+            },
           },
         });
 

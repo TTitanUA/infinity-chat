@@ -191,11 +191,52 @@ function createdProject(): IpcResponse<'projects:createChat'> {
   };
 }
 
+function createdStoryProject() {
+  return {
+    defaultSession: {
+      createdAt: '2026-05-18T07:20:00.000Z',
+      id: 'scene-1',
+      lastMessageAt: null,
+      projectId: 'story-project-1',
+      settings: {
+        createdBy: 'stage-2-story-project-wizard',
+        default: true,
+        settingsVersion: 2,
+        story: {
+          phase: 'draft',
+          preparationRequired: true,
+          sessionKind: 'scene',
+        },
+      },
+      status: 'active',
+      title: 'Сцена 1',
+      updatedAt: '2026-05-18T07:20:00.000Z',
+    },
+    project: {
+      chatModelId: null,
+      createdAt: '2026-05-18T07:20:00.000Z',
+      embeddingModelId: null,
+      id: 'story-project-1',
+      language: 'ru',
+      lastOpenedAt: '2026-05-18T07:20:00.000Z',
+      nsfw: false,
+      providerId: null,
+      tags: ['slice'],
+      title: 'Тихий город',
+      type: 'interactive-story',
+      updatedAt: '2026-05-18T07:20:00.000Z',
+    },
+  };
+}
+
 function mockInfinity(
   options: {
     readonly createChat?: (
       input: IpcRequest<'projects:createChat'>,
     ) => Promise<IpcResponse<'projects:createChat'>>;
+    readonly createStory?: (
+      input: IpcRequest<'projects:createStory'>,
+    ) => Promise<IpcResponse<'projects:createStory'>>;
     readonly getProviderSelections?: (
       input: IpcRequest<'models:getProviderSelections'>,
     ) => Promise<IpcResponse<'models:getProviderSelections'>>;
@@ -207,6 +248,7 @@ function mockInfinity(
   } = {},
 ): void {
   const createChat = options.createChat ?? vi.fn().mockResolvedValue(createdProject());
+  const createStory = options.createStory ?? vi.fn().mockResolvedValue(createdStoryProject());
   const providersList =
     options.providersList ?? vi.fn().mockResolvedValue([enabledProvider, disabledProvider]);
   const listModels = options.listModels ?? vi.fn().mockResolvedValue([chatModel, embeddingModel]);
@@ -336,6 +378,7 @@ function mockInfinity(
       projects: {
         create: vi.fn().mockResolvedValue(createdProject().project),
         createChat,
+        createStory,
         get: vi.fn().mockResolvedValue(createdProject().project),
         list: vi.fn().mockResolvedValue([]),
       },
@@ -392,9 +435,7 @@ describe('NewProjectScreen', () => {
 
     expect(await screen.findByRole('heading', { name: 'Создание проекта' })).toBeInTheDocument();
     expect(screen.getByTestId('new-project-wizard')).toHaveAttribute('data-layout', 'setup-like');
-    expect(
-      screen.getByText('Выберите рабочий формат. В v1 полноценно создается Chat-проект.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Выберите рабочий формат проекта.')).toBeInTheDocument();
     expect(
       screen.getByText('Обычный диалог с выбранным провайдером, памятью и файлами.'),
     ).toBeInTheDocument();
@@ -402,7 +443,7 @@ describe('NewProjectScreen', () => {
     const typeGroup = screen.getByRole('radiogroup', { name: 'Тип проекта' });
 
     expect(within(typeGroup).getByRole('radio', { name: 'Chat' })).toBeChecked();
-    expect(within(typeGroup).getByRole('radio', { name: 'Story' })).toBeDisabled();
+    expect(within(typeGroup).getByRole('radio', { name: 'Story' })).toBeEnabled();
     expect(within(typeGroup).getByRole('radio', { name: 'Roleplay' })).toBeDisabled();
   });
 
@@ -419,13 +460,15 @@ describe('NewProjectScreen', () => {
   it('creates a chat project with provider and model selection, then opens the default session', async () => {
     const createChat = vi.fn().mockResolvedValue(createdProject());
     const providersList = vi.fn().mockResolvedValue([localOpenAiProvider, disabledProvider]);
-    const getProviderSelections = vi.fn(async (input: IpcRequest<'models:getProviderSelections'>) => ({
-      providerId: input.providerId,
-      selectedModels: [chatModel],
-      defaultChatModelId: 'chat-model-1',
-      defaultEmbeddingModelId: null,
-      defaultRerankerModelId: null,
-    }));
+    const getProviderSelections = vi.fn(
+      async (input: IpcRequest<'models:getProviderSelections'>) => ({
+        providerId: input.providerId,
+        selectedModels: [chatModel],
+        defaultChatModelId: 'chat-model-1',
+        defaultEmbeddingModelId: null,
+        defaultRerankerModelId: null,
+      }),
+    );
     mockInfinity({ createChat, getProviderSelections, providersList });
     const router = renderNewProjectRoute();
 
@@ -485,19 +528,88 @@ describe('NewProjectScreen', () => {
     });
   });
 
+  it('creates a story project with Slice of life setup and opens the draft scene', async () => {
+    const createStory = vi.fn().mockResolvedValue(createdStoryProject());
+    mockInfinity();
+    (
+      window.infinity.projects as unknown as {
+        createStory: typeof createStory;
+      }
+    ).createStory = createStory;
+    const router = renderNewProjectRoute();
+
+    const typeGroup = await screen.findByRole('radiogroup', { name: 'Тип проекта' });
+    const storyRadio = within(typeGroup).getByRole('radio', { name: 'Story' });
+
+    expect(storyRadio).not.toBeDisabled();
+    fireEvent.click(storyRadio);
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название проекта' }), {
+      target: { value: 'Тихий город' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Теги' }), {
+      target: { value: 'slice' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Завязка' }), {
+      target: { value: 'Обычная неделя постепенно меняет отношения соседей.' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Тон' }), {
+      target: { value: 'уютно и немного неловко' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Роль игрока' }), {
+      target: { value: 'новый сосед' },
+    });
+    expect(screen.getByText('Slice of life')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
+
+    expect(screen.getByText('Тип: Story')).toBeInTheDocument();
+    expect(screen.getByText('Шаблон: Slice of life')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
+
+    await waitFor(() => {
+      expect(createStory).toHaveBeenCalledTimes(1);
+    });
+    expect(createStory).toHaveBeenCalledWith({
+      chatModelId: null,
+      embeddingModelId: null,
+      language: 'ru',
+      nsfw: false,
+      providerId: null,
+      settings: {
+        characterAgentsEnabled: false,
+        choicesPerTurn: 3,
+        filesEnabled: true,
+        memoryEnabled: true,
+        playerRole: 'новый сосед',
+        premise: 'Обычная неделя постепенно меняет отношения соседей.',
+        showChoicesByDefault: true,
+        tone: 'уютно и немного неловко',
+      },
+      tags: ['slice'],
+      title: 'Тихий город',
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/story-project-1/sessions/scene-1');
+    });
+  });
+
   it('ignores stale model responses after switching providers', async () => {
-    let resolveFirstSelection!: (
-      selection: IpcResponse<'models:getProviderSelections'>,
-    ) => void;
-    let resolveSecondSelection!: (
-      selection: IpcResponse<'models:getProviderSelections'>,
-    ) => void;
-    const firstSelectionPromise = new Promise<IpcResponse<'models:getProviderSelections'>>((resolve) => {
-      resolveFirstSelection = resolve;
-    });
-    const secondSelectionPromise = new Promise<IpcResponse<'models:getProviderSelections'>>((resolve) => {
-      resolveSecondSelection = resolve;
-    });
+    let resolveFirstSelection!: (selection: IpcResponse<'models:getProviderSelections'>) => void;
+    let resolveSecondSelection!: (selection: IpcResponse<'models:getProviderSelections'>) => void;
+    const firstSelectionPromise = new Promise<IpcResponse<'models:getProviderSelections'>>(
+      (resolve) => {
+        resolveFirstSelection = resolve;
+      },
+    );
+    const secondSelectionPromise = new Promise<IpcResponse<'models:getProviderSelections'>>(
+      (resolve) => {
+        resolveSecondSelection = resolve;
+      },
+    );
     const createChat = vi.fn().mockResolvedValue(createdProject());
     const getProviderSelections = vi.fn((input: IpcRequest<'models:getProviderSelections'>) => {
       if (input.providerId === 'provider-1') {
@@ -567,13 +679,15 @@ describe('NewProjectScreen', () => {
 
   it('preselects provider and chat model from app defaults for chat projects', async () => {
     const createChat = vi.fn().mockResolvedValue(createdProject());
-    const getProviderSelections = vi.fn(async (input: IpcRequest<'models:getProviderSelections'>) => ({
-      providerId: input.providerId,
-      selectedModels: input.providerId === 'provider-2' ? [secondChatModel] : [chatModel],
-      defaultChatModelId: input.providerId === 'provider-2' ? 'chat-model-2' : 'chat-model-1',
-      defaultEmbeddingModelId: null,
-      defaultRerankerModelId: null,
-    }));
+    const getProviderSelections = vi.fn(
+      async (input: IpcRequest<'models:getProviderSelections'>) => ({
+        providerId: input.providerId,
+        selectedModels: input.providerId === 'provider-2' ? [secondChatModel] : [chatModel],
+        defaultChatModelId: input.providerId === 'provider-2' ? 'chat-model-2' : 'chat-model-1',
+        defaultEmbeddingModelId: null,
+        defaultRerankerModelId: null,
+      }),
+    );
     mockInfinity({
       createChat,
       defaultSelection: {
@@ -617,13 +731,15 @@ describe('NewProjectScreen', () => {
   });
 
   it('preselects the default provider and its curated default chat model', async () => {
-    const getProviderSelections = vi.fn(async (input: IpcRequest<'models:getProviderSelections'>) => ({
-      providerId: input.providerId,
-      selectedModels: input.providerId === 'provider-2' ? [secondChatModel] : [],
-      defaultChatModelId: input.providerId === 'provider-2' ? 'chat-model-2' : null,
-      defaultEmbeddingModelId: null,
-      defaultRerankerModelId: null,
-    }));
+    const getProviderSelections = vi.fn(
+      async (input: IpcRequest<'models:getProviderSelections'>) => ({
+        providerId: input.providerId,
+        selectedModels: input.providerId === 'provider-2' ? [secondChatModel] : [],
+        defaultChatModelId: input.providerId === 'provider-2' ? 'chat-model-2' : null,
+        defaultEmbeddingModelId: null,
+        defaultRerankerModelId: null,
+      }),
+    );
     const listModels = vi.fn(async (input: IpcRequest<'providers:listModels'>) =>
       input.providerId === 'provider-2'
         ? [secondChatModel, secondEmbeddingModel]
@@ -660,13 +776,15 @@ describe('NewProjectScreen', () => {
 
   it('does not auto-pick synced models that are not selected for the default provider', async () => {
     const createChat = vi.fn().mockResolvedValue(createdProject());
-    const getProviderSelections = vi.fn(async (input: IpcRequest<'models:getProviderSelections'>) => ({
-      providerId: input.providerId,
-      selectedModels: [],
-      defaultChatModelId: null,
-      defaultEmbeddingModelId: null,
-      defaultRerankerModelId: null,
-    }));
+    const getProviderSelections = vi.fn(
+      async (input: IpcRequest<'models:getProviderSelections'>) => ({
+        providerId: input.providerId,
+        selectedModels: [],
+        defaultChatModelId: null,
+        defaultEmbeddingModelId: null,
+        defaultRerankerModelId: null,
+      }),
+    );
     const listModels = vi.fn().mockResolvedValue([chatModel]);
     mockInfinity({
       createChat,
