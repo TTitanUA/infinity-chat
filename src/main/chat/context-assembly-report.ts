@@ -19,7 +19,7 @@ export type ChatContextSegmentReport = {
   readonly label: string;
   readonly tokenCountBefore: number;
   readonly tokenCountAfter: number;
-  readonly budget: number;
+  readonly budget: number | null;
   readonly source: TokenCountSource;
   readonly included: boolean;
 };
