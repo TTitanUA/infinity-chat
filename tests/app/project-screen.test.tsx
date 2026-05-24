@@ -184,9 +184,7 @@ function memoryItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
   };
 }
 
-function projectConfiguration(
-  overrides: Partial<ProjectConfiguration> = {},
-): ProjectConfiguration {
+function projectConfiguration(overrides: Partial<ProjectConfiguration> = {}): ProjectConfiguration {
   return {
     chatModelId: 'model-chat',
     embeddingModelId: null,
@@ -241,6 +239,7 @@ function renderProjectRoute({
   sessionsList: sessionsListOverride,
   sessionsUpdate: sessionsUpdateOverride,
   searchResults = [],
+  storyScenesCreate: storyScenesCreateOverride,
 }: {
   readonly initialEntries?: readonly string[];
   readonly projectConfigurationValue?: ProjectConfiguration;
@@ -268,6 +267,9 @@ function renderProjectRoute({
     input: IpcRequest<'sessions:update'>,
   ) => Promise<IpcResponse<'sessions:update'>>;
   readonly searchResults?: readonly SearchResult[];
+  readonly storyScenesCreate?: (
+    input: IpcRequest<'storyScenes:create'>,
+  ) => Promise<IpcResponse<'storyScenes:create'>>;
 } = {}) {
   let currentProject = projectValue;
   let currentSessions = [...sessionsValue];
@@ -302,6 +304,21 @@ function renderProjectRoute({
       (async (input: IpcRequest<'sessions:create'>) => {
         const created = session({
           id: 'session-new',
+          lastMessageAt: null,
+          projectId: input.projectId,
+          title: input.title,
+        });
+
+        currentSessions = [created, ...currentSessions];
+
+        return created;
+      }),
+  );
+  const storyScenesCreate = vi.fn(
+    storyScenesCreateOverride ??
+      (async (input: IpcRequest<'storyScenes:create'>) => {
+        const created = session({
+          id: 'scene-new',
           lastMessageAt: null,
           projectId: input.projectId,
           title: input.title,
@@ -392,9 +409,17 @@ function renderProjectRoute({
       sessions: {
         create: sessionsCreate,
         delete: sessionsDelete,
-        get: vi.fn(),
+        get: vi.fn(
+          async (input: IpcRequest<'sessions:get'>) =>
+            currentSessions.find((item) => item.id === input.id) ?? null,
+        ),
         list: sessionsList,
         update: sessionsUpdate,
+      },
+      storyScenes: {
+        create: storyScenesCreate,
+        updatePreparation: vi.fn(),
+        confirmPreparation: vi.fn(),
       },
       providers: {
         list: vi.fn().mockResolvedValue([]),
@@ -463,6 +488,7 @@ function renderProjectRoute({
     sessionsDelete,
     sessionsList,
     sessionsUpdate,
+    storyScenesCreate,
     unmount: view.unmount,
   };
 }
@@ -686,7 +712,9 @@ describe('ProjectScreen', () => {
       });
     });
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Архивировать проект?' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('dialog', { name: 'Архивировать проект?' }),
+      ).not.toBeInTheDocument();
     });
     expect(await screen.findByText('Архив')).toBeInTheDocument();
   });
@@ -712,7 +740,9 @@ describe('ProjectScreen', () => {
       });
     });
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Восстановить проект?' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('dialog', { name: 'Восстановить проект?' }),
+      ).not.toBeInTheDocument();
     });
     expect(await screen.findByText('Готов')).toBeInTheDocument();
   });
@@ -778,7 +808,9 @@ describe('ProjectScreen', () => {
 
     const settingsDialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
 
-    fireEvent.click(await within(settingsDialog).findByRole('button', { name: 'Архивировать проект' }));
+    fireEvent.click(
+      await within(settingsDialog).findByRole('button', { name: 'Архивировать проект' }),
+    );
     fireEvent.click(
       await screen.findByRole('button', {
         name: 'Архивировать',
@@ -976,8 +1008,8 @@ describe('ProjectScreen', () => {
     expect(await screen.findByText('Не удалось загрузить проект.')).toBeInTheDocument();
   });
 
-  it('creates a new session and navigates to its chat route', async () => {
-    const { router, sessionsCreate } = renderProjectRoute();
+  it('creates a chat project session and navigates to its chat route', async () => {
+    const { router, sessionsCreate, storyScenesCreate } = renderProjectRoute();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Создать сессию' }));
 
@@ -987,9 +1019,42 @@ describe('ProjectScreen', () => {
         title: 'Новая сессия',
       });
     });
+    expect(storyScenesCreate).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/projects/project-1/sessions/session-new');
     });
+  });
+
+  it('creates an interactive-story scene and navigates to its session route', async () => {
+    const { router, sessionsCreate, storyScenesCreate } = renderProjectRoute({
+      projectValue: project({ type: 'interactive-story' }),
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Создать сессию' }));
+
+    await waitFor(() => {
+      expect(storyScenesCreate).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        title: 'Новая сцена',
+      });
+    });
+    expect(sessionsCreate).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/sessions/scene-new');
+    });
+  });
+
+  it('does not create a generic session for a roleplay project', async () => {
+    const { router, sessionsCreate, storyScenesCreate } = renderProjectRoute({
+      projectValue: project({ type: 'roleplay' }),
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Создать сессию' }));
+
+    expect(await screen.findByText('Не удалось обновить сессию.')).toBeInTheDocument();
+    expect(sessionsCreate).not.toHaveBeenCalled();
+    expect(storyScenesCreate).not.toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe('/projects/project-1');
   });
 
   it('renames a session through the shared modal flow and refreshes the row', async () => {

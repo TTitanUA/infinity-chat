@@ -197,11 +197,27 @@ function ProjectScreenBody({ projectId }: ProjectScreenProps): JSX.Element {
   async function handleCreateSession(): Promise<void> {
     setMutationError(null);
 
+    if (loadState.status !== 'loaded') {
+      return;
+    }
+
     try {
-      const session = await window.infinity.sessions.create({
-        projectId,
-        title: t('routes.project.defaultSessionTitle'),
-      });
+      let session: IpcResponse<'sessions:create'>;
+
+      if (loadState.project.type === 'chat') {
+        session = await window.infinity.sessions.create({
+          projectId,
+          title: t('routes.project.defaultSessionTitle'),
+        });
+      } else if (loadState.project.type === 'interactive-story') {
+        session = await window.infinity.storyScenes.create({
+          projectId,
+          title: t('routes.project.defaultStorySceneTitle'),
+        });
+      } else {
+        setMutationError(t('routes.project.sessionMutationError'));
+        return;
+      }
 
       if (currentProjectIdRef.current !== projectId) {
         return;

@@ -275,6 +275,7 @@ export const resources = {
           metadata: 'Метаданные проекта',
           createSession: 'Создать сессию',
           defaultSessionTitle: 'Новая сессия',
+          defaultStorySceneTitle: 'Новая сцена',
           projectSettings: 'Настройки проекта',
           projectMemory: 'Память проекта',
           projectSearch: 'Поиск по проекту',
