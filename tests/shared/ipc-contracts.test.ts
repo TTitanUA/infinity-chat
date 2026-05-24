@@ -7,6 +7,7 @@ import {
   isIpcChannel,
   mapZodIssuesToFieldErrors,
   OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+  storyStreamEventSchema,
   type IpcRequest,
 } from '@shared/ipc';
 
@@ -1495,6 +1496,153 @@ describe('shared IPC contracts', () => {
       totalInputTokens: 96,
       source: 'exact',
     });
+  });
+
+  it('validates story runtime contracts as chat runtime equivalents', () => {
+    const timestamp = '2026-05-18T10:00:00.000Z';
+    const sendResult = {
+      runId: 'run-1',
+      userMessage: {
+        id: 'message-1',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        orderIndex: 0,
+        role: 'user',
+        status: 'complete',
+        content: 'Открыть дверь',
+        metadata: {},
+        tokenCount: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      assistantMessage: {
+        id: 'message-2',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        orderIndex: 1,
+        role: 'assistant',
+        status: 'complete',
+        content: 'Дверь скрипит.',
+        metadata: { providerKind: 'mock' },
+        tokenCount: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    };
+    const contextState = {
+      model: {
+        id: 'model-1',
+        displayName: 'Local Chat',
+        providerModelId: 'local-chat',
+        source: 'session',
+        contextWindow: 8192,
+      },
+      budget: {
+        contextWindow: 8192,
+        contextWindowSource: 'model',
+        inputBudget: 6963,
+        outputHeadroom: 1228,
+      },
+      usage: {
+        estimatedInputTokens: 128,
+        ratio: 0.018,
+      },
+      tokenizer: {
+        source: 'estimatedFallback',
+        profile: {
+          kind: 'estimated',
+        },
+        tokenizer: {
+          id: 'estimateMessageTokens',
+          family: 'rough-char-div-4-plus-role-overhead',
+          version: 1,
+        },
+      },
+      segments: [],
+      preview: {
+        totalInputTokens: 128,
+        source: 'estimatedFallback',
+        segments: [],
+        decisions: [],
+      },
+      lastRun: null,
+    };
+    const streamEvent = {
+      type: 'delta',
+      runId: 'run-1',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-2',
+      delta: 'Дверь',
+      content: 'Дверь',
+    };
+
+    expect(isIpcChannel('storyRuntime:sendTurn')).toBe(true);
+    expect(isIpcChannel('storyRuntime:rollbackToMessage')).toBe(true);
+    expect(isIpcChannel('storyRuntime:regenerateAssistantMessage')).toBe(true);
+    expect(isIpcChannel('storyRuntime:getContextState')).toBe(true);
+
+    expect(
+      ipcContracts['storyRuntime:sendTurn'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        content: 'Открыть дверь',
+        referencedFileIds: ['file-1'],
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      content: 'Открыть дверь',
+      referencedFileIds: ['file-1'],
+    });
+    expect(ipcContracts['storyRuntime:sendTurn'].output.parse(sendResult)).toEqual(sendResult);
+    expect(
+      ipcContracts['storyRuntime:rollbackToMessage'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        targetUserMessageId: 'message-user-1',
+        content: 'Постучать',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      targetUserMessageId: 'message-user-1',
+      content: 'Постучать',
+    });
+    expect(ipcContracts['storyRuntime:rollbackToMessage'].output.parse(sendResult)).toEqual(
+      sendResult,
+    );
+    expect(
+      ipcContracts['storyRuntime:regenerateAssistantMessage'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-assistant-1',
+        instructions: '  Больше напряжения  ',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-assistant-1',
+      instructions: 'Больше напряжения',
+    });
+    expect(
+      ipcContracts['storyRuntime:regenerateAssistantMessage'].output.parse(sendResult),
+    ).toEqual(sendResult);
+    expect(
+      ipcContracts['storyRuntime:getContextState'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
+    expect(ipcContracts['storyRuntime:getContextState'].output.parse(contextState)).toEqual(
+      contextState,
+    );
+    expect(storyStreamEventSchema.parse(streamEvent)).toEqual(
+      chatStreamEventSchema.parse(streamEvent),
+    );
   });
 
   it('validates chat message trace graph and get contract', () => {

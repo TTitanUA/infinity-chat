@@ -122,6 +122,37 @@ type GetRuntimeContextStateMock = ReturnType<
     ) => Promise<IpcResponse<'chatRuntime:getContextState'>>
   >
 >;
+type SendStoryRuntimeTurnMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:sendTurn'>,
+      emit: (event: unknown) => void,
+    ) => Promise<IpcResponse<'storyRuntime:sendTurn'>>
+  >
+>;
+type RollbackStoryRuntimeMessageMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:rollbackToMessage'>,
+      emit: (event: unknown) => void,
+    ) => Promise<IpcResponse<'storyRuntime:rollbackToMessage'>>
+  >
+>;
+type RegenerateStoryRuntimeMessageMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:regenerateAssistantMessage'>,
+      emit: (event: unknown) => void,
+    ) => Promise<IpcResponse<'storyRuntime:regenerateAssistantMessage'>>
+  >
+>;
+type GetStoryRuntimeContextStateMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:getContextState'>,
+    ) => Promise<IpcResponse<'storyRuntime:getContextState'>>
+  >
+>;
 type GetMessageTraceMock = ReturnType<
   typeof vi.fn<
     (input: IpcRequest<'messageTraces:get'>) => Promise<IpcResponse<'messageTraces:get'>>
@@ -231,7 +262,10 @@ type MemoryMock = BackendServices['memory'] & {
     >
   >;
 };
-type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' | 'providers'> & {
+type ServicesMock = Omit<
+  BackendServices,
+  'chatRuntime' | 'memory' | 'projects' | 'providers' | 'storyRuntime'
+> & {
   chatRuntime: {
     getContextState: GetRuntimeContextStateMock;
     regenerateAssistantMessage: RegenerateRuntimeMessageMock;
@@ -274,6 +308,12 @@ type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' 
     confirmPreparation: ConfirmStoryScenePreparationMock;
     create: CreateStorySceneMock;
     updatePreparation: UpdateStoryScenePreparationMock;
+  };
+  storyRuntime: {
+    getContextState: GetStoryRuntimeContextStateMock;
+    regenerateAssistantMessage: RegenerateStoryRuntimeMessageMock;
+    rollbackToMessage: RollbackStoryRuntimeMessageMock;
+    sendTurn: SendStoryRuntimeTurnMock;
   };
 };
 
@@ -406,6 +446,19 @@ describe('registerIpcHandlers', () => {
       'chatRuntime:getContextState',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyRuntime:sendTurn', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyRuntime:rollbackToMessage',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyRuntime:regenerateAssistantMessage',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyRuntime:getContextState',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:listPage', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
@@ -484,6 +537,12 @@ describe('registerIpcHandlers', () => {
       'chatRuntime:regenerateAssistantMessage',
     );
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:getContextState');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:sendTurn');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:rollbackToMessage');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
+      'storyRuntime:regenerateAssistantMessage',
+    );
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:getContextState');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:search');
@@ -1097,6 +1156,174 @@ describe('registerIpcHandlers', () => {
           expect.objectContaining({ id: 'recentMessages' }),
           expect.objectContaining({ id: 'reservedMemory' }),
         ]),
+      }),
+    });
+  });
+
+  it('passes a typed sender into story runtime sendTurn handlers', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const sender = { send: vi.fn() };
+    const handler = mock.handlers.get('storyRuntime:sendTurn');
+    const envelope = await handler?.(
+      { sender },
+      {
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        content: 'Открываю окно на кухне.',
+        referencedFileIds: ['file-1'],
+      },
+    );
+
+    expect(services.storyRuntime.sendTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: 'Открываю окно на кухне.',
+        referencedFileIds: ['file-1'],
+      }),
+      expect.any(Function),
+    );
+
+    const emit = services.storyRuntime.sendTurn.mock.calls[0]?.[1];
+    emit?.({
+      type: 'delta',
+      runId: 'story-run-1',
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      assistantMessageId: 'story-message-2',
+      delta: 'Ш',
+      content: 'Ш',
+    });
+
+    expect(sender.send).toHaveBeenCalledWith(
+      'storyRuntime:streamEvent',
+      expect.objectContaining({ type: 'delta', delta: 'Ш' }),
+    );
+    expect(envelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({ runId: 'story-run-1' }),
+    });
+  });
+
+  it('maps missing story runtime stream sender to the same error envelope style', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const envelope = await mock.handlers.get('storyRuntime:sendTurn')?.(
+      {},
+      {
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        content: 'Осматриваюсь.',
+      },
+    );
+
+    expect(services.storyRuntime.sendTurn).not.toHaveBeenCalled();
+    expect(envelope).toEqual({
+      ok: false,
+      error: {
+        code: 'internal',
+        message: 'Не удалось выполнить действие. Попробуйте еще раз.',
+      },
+    });
+  });
+
+  it('routes story rollback and regenerate handlers with story stream events', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const sender = { send: vi.fn() };
+
+    await mock.handlers.get('storyRuntime:rollbackToMessage')?.(
+      { sender },
+      {
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        targetUserMessageId: 'story-message-user-1',
+        content: 'Иду к двери.',
+      },
+    );
+    await mock.handlers.get('storyRuntime:regenerateAssistantMessage')?.(
+      { sender },
+      {
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        assistantMessageId: 'story-message-assistant-1',
+        instructions: 'Сделай сцену спокойнее',
+      },
+    );
+
+    expect(services.storyRuntime.rollbackToMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetUserMessageId: 'story-message-user-1',
+        content: 'Иду к двери.',
+      }),
+      expect.any(Function),
+    );
+    expect(services.storyRuntime.regenerateAssistantMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assistantMessageId: 'story-message-assistant-1',
+        instructions: 'Сделай сцену спокойнее',
+      }),
+      expect.any(Function),
+    );
+
+    const rollbackEmit = services.storyRuntime.rollbackToMessage.mock.calls[0]?.[1];
+    const regenerateEmit = services.storyRuntime.regenerateAssistantMessage.mock.calls[0]?.[1];
+
+    rollbackEmit?.({
+      type: 'delta',
+      runId: 'story-run-rollback',
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      assistantMessageId: 'story-message-3',
+      delta: 'Д',
+      content: 'Д',
+    });
+    regenerateEmit?.({
+      type: 'delta',
+      runId: 'story-run-regenerate',
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      assistantMessageId: 'story-message-4',
+      delta: 'С',
+      content: 'С',
+    });
+
+    expect(sender.send).toHaveBeenCalledWith(
+      'storyRuntime:streamEvent',
+      expect.objectContaining({ runId: 'story-run-rollback', delta: 'Д' }),
+    );
+    expect(sender.send).toHaveBeenCalledWith(
+      'storyRuntime:streamEvent',
+      expect.objectContaining({ runId: 'story-run-regenerate', delta: 'С' }),
+    );
+  });
+
+  it('routes story context state handler without stream events', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    const sender = { send: vi.fn() };
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const envelope = await mock.handlers.get('storyRuntime:getContextState')?.(
+      { sender },
+      { projectId: 'story-project-1', sessionId: 'scene-1' },
+    );
+
+    expect(services.storyRuntime.getContextState).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(envelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        model: expect.objectContaining({ displayName: 'Story Narrator' }),
+        segments: expect.arrayContaining([expect.objectContaining({ id: 'recentMessages' })]),
       }),
     });
   });
@@ -1755,6 +1982,156 @@ function createServicesMock(): ServicesMock {
           role: 'assistant',
           status: 'complete',
           content: 'Mock ответ: Привет',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      }),
+    },
+    storyRuntime: {
+      getContextState: vi.fn().mockResolvedValue({
+        model: {
+          id: 'story-model-1',
+          displayName: 'Story Narrator',
+          providerModelId: 'story-narrator',
+          source: 'project',
+          contextWindow: 8192,
+        },
+        budget: {
+          contextWindow: 8192,
+          contextWindowSource: 'model',
+          inputBudget: 6963,
+          outputHeadroom: 1228,
+        },
+        usage: {
+          estimatedInputTokens: 96,
+          ratio: 0.014,
+        },
+        tokenizer: {
+          source: 'estimatedFallback',
+          profile: { kind: 'estimated' },
+          tokenizer: {
+            id: 'estimateMessageTokens',
+            family: 'rough-char-div-4-plus-role-overhead',
+            version: 1,
+          },
+        },
+        segments: [
+          {
+            id: 'recentMessages',
+            label: 'Сообщения',
+            tokenEstimate: 48,
+            budget: 1950,
+            source: 'estimated',
+          },
+        ],
+        preview: {
+          totalInputTokens: 96,
+          source: 'estimatedFallback',
+          segments: [
+            {
+              id: 'recentMessages',
+              label: 'Сообщения',
+              tokenEstimate: 48,
+              tokenCountBefore: 48,
+              tokenCountAfter: 48,
+              budget: 1950,
+              source: 'estimatedFallback',
+              included: true,
+            },
+          ],
+          decisions: [
+            {
+              segmentId: 'recentMessages',
+              action: 'include',
+              reason: 'within budget',
+            },
+          ],
+        },
+        lastRun: null,
+      }),
+      regenerateAssistantMessage: vi.fn().mockResolvedValue({
+        runId: 'story-run-regenerate',
+        userMessage: {
+          id: 'story-message-1',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 0,
+          role: 'user',
+          status: 'complete',
+          content: 'Осматриваюсь.',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        assistantMessage: {
+          id: 'story-message-4',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 1,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Новая версия сцены.',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      }),
+      rollbackToMessage: vi.fn().mockResolvedValue({
+        runId: 'story-run-rollback',
+        userMessage: {
+          id: 'story-message-1',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 0,
+          role: 'user',
+          status: 'complete',
+          content: 'Иду к двери.',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        assistantMessage: {
+          id: 'story-message-3',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 1,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Дверь тихо открывается.',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      }),
+      sendTurn: vi.fn().mockResolvedValue({
+        runId: 'story-run-1',
+        userMessage: {
+          id: 'story-message-1',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 0,
+          role: 'user',
+          status: 'complete',
+          content: 'Открываю окно на кухне.',
+          metadata: {},
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        assistantMessage: {
+          id: 'story-message-2',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 1,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Шторы шевельнулись от прохладного воздуха.',
           metadata: {},
           tokenCount: null,
           createdAt: '2026-05-18T10:00:00.000Z',

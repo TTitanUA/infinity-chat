@@ -1,12 +1,7 @@
 export type { JsonValue } from './json';
 export { jsonValueSchema } from './json';
 export { InfinityApiError, mapZodIssuesToFieldErrors } from './errors';
-export type {
-  FieldError,
-  IpcEnvelope,
-  UserFacingError,
-  UserFacingErrorCode,
-} from './errors';
+export type { FieldError, IpcEnvelope, UserFacingError, UserFacingErrorCode } from './errors';
 export {
   chatMessageTraceGraphSchema,
   chatStreamEventSchema,
@@ -15,6 +10,13 @@ export {
   OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
   providerModelRerankerSettingsInputSchema,
   providerModelRerankerSettingsDtoSchema,
+  storyStreamEventSchema,
   tokenizerProfileSchema,
 } from './contracts';
-export type { ChatStreamEvent, IpcChannel, IpcRequest, IpcResponse } from './contracts';
+export type {
+  ChatStreamEvent,
+  IpcChannel,
+  IpcRequest,
+  IpcResponse,
+  StoryStreamEvent,
+} from './contracts';

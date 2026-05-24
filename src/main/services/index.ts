@@ -64,6 +64,7 @@ import { createStoryScenesService } from './story-scenes-service';
 import type { LocalDataPaths } from '@main/db/paths';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { createChatRuntimeService } from './chat-runtime-service';
+import { createStoryRuntimeService } from './story-runtime-service';
 
 export type BackendServicesOptions = {
   readonly providerAdapters?: ProviderAdapterRegistry;
@@ -87,6 +88,7 @@ export type BackendServices = {
   readonly sessions: ReturnType<typeof createSessionsService>;
   readonly setup: ReturnType<typeof createSetupService>;
   readonly storyScenes: ReturnType<typeof createStoryScenesService>;
+  readonly storyRuntime: ReturnType<typeof createStoryRuntimeService>;
   readonly fileIngestionRunner?: FileIngestionRunner;
   readonly memoryExtractionRunner?: MemoryExtractionRunner;
   readonly memoryReindexRunner?: MemoryReindexRunner;
@@ -327,6 +329,10 @@ export function createBackendServices(
         : {}),
     }),
     storyScenes: createStoryScenesService(repositories),
+    storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
+      tokenizerRuntime,
+      traceMode: process.env.NODE_ENV !== 'production' ? 'development' : 'production',
+    }),
     ...(fileIngestionRunner === undefined ? {} : { fileIngestionRunner }),
     memoryExtractionRunner,
     ...(memoryReindexRunner === undefined ? {} : { memoryReindexRunner }),

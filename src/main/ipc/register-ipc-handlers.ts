@@ -6,6 +6,7 @@ import {
   type IpcRequest,
   type IpcResponse,
   type JsonValue,
+  storyStreamEventSchema,
 } from '@shared/ipc';
 import { redactJournalValue } from '@main/observability/redact';
 import type {
@@ -223,6 +224,60 @@ function createHandlers(
       ok(
         await services.chatRuntime.getContextState(
           ipcContracts['chatRuntime:getContextState'].input.parse(payload),
+        ),
+      ),
+    'storyRuntime:sendTurn': async (payload, event) => {
+      const sender = event.sender;
+
+      if (!sender) {
+        throw new Error('Story runtime stream sender is unavailable.');
+      }
+
+      return ok(
+        await services.storyRuntime.sendTurn(
+          ipcContracts['storyRuntime:sendTurn'].input.parse(payload),
+          (streamEvent) => {
+            sender.send('storyRuntime:streamEvent', storyStreamEventSchema.parse(streamEvent));
+          },
+        ),
+      );
+    },
+    'storyRuntime:rollbackToMessage': async (payload, event) => {
+      const sender = event.sender;
+
+      if (!sender) {
+        throw new Error('Story runtime stream sender is unavailable.');
+      }
+
+      return ok(
+        await services.storyRuntime.rollbackToMessage(
+          ipcContracts['storyRuntime:rollbackToMessage'].input.parse(payload),
+          (streamEvent) => {
+            sender.send('storyRuntime:streamEvent', storyStreamEventSchema.parse(streamEvent));
+          },
+        ),
+      );
+    },
+    'storyRuntime:regenerateAssistantMessage': async (payload, event) => {
+      const sender = event.sender;
+
+      if (!sender) {
+        throw new Error('Story runtime stream sender is unavailable.');
+      }
+
+      return ok(
+        await services.storyRuntime.regenerateAssistantMessage(
+          ipcContracts['storyRuntime:regenerateAssistantMessage'].input.parse(payload),
+          (streamEvent) => {
+            sender.send('storyRuntime:streamEvent', storyStreamEventSchema.parse(streamEvent));
+          },
+        ),
+      );
+    },
+    'storyRuntime:getContextState': async (payload) =>
+      ok(
+        await services.storyRuntime.getContextState(
+          ipcContracts['storyRuntime:getContextState'].input.parse(payload),
         ),
       ),
     'providers:list': async (payload) => {

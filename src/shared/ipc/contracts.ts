@@ -631,6 +631,7 @@ export const chatStreamEventSchema = z.discriminatedUnion('type', [
     })
     .strict(),
 ]);
+export const storyStreamEventSchema = chatStreamEventSchema;
 
 export const appendMessageInputSchema = z
   .object({
@@ -1638,6 +1639,22 @@ export const ipcContracts = {
     input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
     output: chatContextStateSchema,
   },
+  'storyRuntime:sendTurn': {
+    input: sendChatMessageInputSchema,
+    output: sendChatMessageResultSchema,
+  },
+  'storyRuntime:rollbackToMessage': {
+    input: rollbackChatMessageInputSchema,
+    output: sendChatMessageResultSchema,
+  },
+  'storyRuntime:regenerateAssistantMessage': {
+    input: regenerateAssistantMessageInputSchema,
+    output: sendChatMessageResultSchema,
+  },
+  'storyRuntime:getContextState': {
+    input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
+    output: chatContextStateSchema,
+  },
   'messageTraces:get': {
     input: getChatMessageTraceInputSchema,
     output: chatMessageTraceDtoSchema.nullable(),
@@ -1799,6 +1816,7 @@ export type IpcChannel = keyof typeof ipcContracts;
 export type IpcRequest<C extends IpcChannel> = z.input<(typeof ipcContracts)[C]['input']>;
 export type IpcResponse<C extends IpcChannel> = z.output<(typeof ipcContracts)[C]['output']>;
 export type ChatStreamEvent = z.output<typeof chatStreamEventSchema>;
+export type StoryStreamEvent = ChatStreamEvent;
 
 export function isIpcChannel(channel: string): channel is IpcChannel {
   return Object.prototype.hasOwnProperty.call(ipcContracts, channel);

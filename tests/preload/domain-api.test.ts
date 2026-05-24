@@ -546,6 +546,64 @@ describe('preload domain API bridge', () => {
     });
   });
 
+  it('maps story runtime methods to fixed IPC channels', async () => {
+    electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
+
+    await import('../../src/preload/index');
+
+    const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
+
+    await bridge.storyRuntime.sendTurn({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      content: 'Открыть дверь',
+      referencedFileIds: ['file-1'],
+    });
+    await bridge.storyRuntime.rollbackToMessage({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      targetUserMessageId: 'message-user-1',
+      content: 'Постучать',
+    });
+    await bridge.storyRuntime.regenerateAssistantMessage({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-assistant-1',
+      instructions: 'Больше напряжения',
+    });
+    await bridge.storyRuntime.getContextState({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
+
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'storyRuntime:sendTurn', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      content: 'Открыть дверь',
+      referencedFileIds: ['file-1'],
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'storyRuntime:rollbackToMessage', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      targetUserMessageId: 'message-user-1',
+      content: 'Постучать',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(
+      3,
+      'storyRuntime:regenerateAssistantMessage',
+      {
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-assistant-1',
+        instructions: 'Больше напряжения',
+      },
+    );
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'storyRuntime:getContextState', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
+  });
+
   it('wraps chat runtime stream subscriptions without exposing raw ipcRenderer', async () => {
     electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
 
@@ -554,9 +612,9 @@ describe('preload domain API bridge', () => {
     const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
     const listener = vi.fn();
     const unsubscribe = bridge.chatRuntime.onStreamEvent(listener);
-    const registered = electronMock.on.mock.calls[0]?.[1] as
-      | ((event: unknown, payload: unknown) => void)
-      | undefined;
+    const registered = electronMock.on.mock.calls.find(
+      ([channel]) => channel === 'chatRuntime:streamEvent',
+    )?.[1] as ((event: unknown, payload: unknown) => void) | undefined;
 
     registered?.(
       {},
@@ -576,6 +634,43 @@ describe('preload domain API bridge', () => {
     expect(listener).toHaveBeenCalledWith(expect.objectContaining({ type: 'delta', delta: 'При' }));
     expect(electronMock.removeListener).toHaveBeenCalledWith(
       'chatRuntime:streamEvent',
+      expect.any(Function),
+    );
+  });
+
+  it('wraps story runtime stream subscriptions with story payload validation', async () => {
+    electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
+
+    await import('../../src/preload/index');
+
+    const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
+    const listener = vi.fn();
+    const unsubscribe = bridge.storyRuntime.onStreamEvent(listener);
+    const registered = electronMock.on.mock.calls.find(
+      ([channel]) => channel === 'storyRuntime:streamEvent',
+    )?.[1] as ((event: unknown, payload: unknown) => void) | undefined;
+
+    registered?.(
+      {},
+      {
+        type: 'delta',
+        runId: 'run-1',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-2',
+        delta: 'Дверь',
+        content: 'Дверь',
+      },
+    );
+    expect(() => registered?.({}, { type: 'delta', runId: 'run-1' })).toThrow();
+    unsubscribe();
+
+    expect(electronMock.on).toHaveBeenCalledWith('storyRuntime:streamEvent', expect.any(Function));
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'delta', delta: 'Дверь' }),
+    );
+    expect(electronMock.removeListener).toHaveBeenCalledWith(
+      'storyRuntime:streamEvent',
       expect.any(Function),
     );
   });

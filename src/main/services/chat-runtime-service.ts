@@ -39,6 +39,7 @@ import type { MemoryExtractionPolicy } from '@main/memory/memory-extraction-poli
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError, providerErrorToUserFacing } from '@main/providers/provider-errors';
 import type { ProviderChatMessage } from '@main/providers/types';
+import { runProviderConversation } from '@main/runtime/conversation-runner';
 import {
   ipcContracts,
   providerModelRerankerSettingsInputSchema,
@@ -406,9 +407,9 @@ async function createAssistantResponse(input: {
     runId,
     assistantMessageId,
   });
-  let content = '';
   let memoryContext: RetrievedMemoryContext =
     createEmptyRuntimeMemoryContext(memoryRetrievalBudget);
+  let providerRunnerInvoked = false;
 
   recordTraceEdges(traceRecorder);
   recordTraceUserInput(traceRecorder, userMessage);
@@ -668,75 +669,93 @@ async function createAssistantResponse(input: {
       },
     });
 
-    for await (const event of adapter.streamChat({
-      providerId: provider.id,
-      model: chatModel.provider_model_id,
-      messages,
-      settings: providerSettings,
-      signal: new AbortController().signal,
-    })) {
-      if (event.type === 'delta') {
-        content += event.delta;
-        emit({
-          type: 'delta',
-          runId,
+    providerRunnerInvoked = true;
+    const providerResult = await runProviderConversation({
+      repositories,
+      adapter,
+      runId,
+      userMessage,
+      assistantMessage: assistantStreamingMessage,
+      providerInput: {
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        messages,
+        settings: providerSettings,
+      },
+      tokenizerRuntime,
+      tokenizerProfile,
+      emit,
+      emitStarted: false,
+      onProviderResponse: async ({ content }) => {
+        await recordJournalSafely(journal, {
+          level: 'debug',
+          source: 'provider',
+          area: 'chat',
+          event: 'provider.chat.response',
+          message: 'Received streamed chat completion response from provider.',
           projectId: project.id,
           sessionId: session.id,
-          assistantMessageId,
-          delta: event.delta,
-          content,
+          providerId: provider.id,
+          runId,
+          details: {
+            providerId: provider.id,
+            providerKind: provider.kind,
+            modelId: chatModel.id,
+            modelName: chatModel.display_name,
+            providerModelId: chatModel.provider_model_id,
+            modelSource: modelSelection.source,
+            runId,
+          },
+          payload: {
+            content: sanitizeMemoryDerivedProviderText(content, memoryContext),
+          },
         });
-      }
-    }
 
-    const assistantTokenCount = await safeCountTextWithProfile(tokenizerRuntime, {
-      text: content,
-      profile: tokenizerProfile,
-    });
-    const assistantMessage = await repositories.messages.updateMessage({
-      id: assistantMessageId,
-      content,
-      status: 'complete',
-      tokenCount: assistantTokenCount?.tokens ?? null,
-    });
-
-    emit({
-      type: 'completed',
-      runId,
-      projectId: project.id,
-      sessionId: session.id,
-      assistantMessage: mapMessage(assistantMessage),
-    });
-
-    await recordJournalSafely(journal, {
-      level: 'debug',
-      source: 'provider',
-      area: 'chat',
-      event: 'provider.chat.response',
-      message: 'Received streamed chat completion response from provider.',
-      projectId: project.id,
-      sessionId: session.id,
-      providerId: provider.id,
-      runId,
-      details: {
-        providerId: provider.id,
-        providerKind: provider.kind,
-        modelId: chatModel.id,
-        modelName: chatModel.display_name,
-        providerModelId: chatModel.provider_model_id,
-        modelSource: modelSelection.source,
-        runId,
+        recordTraceProviderResponse(traceRecorder, {
+          content,
+          memoryContext,
+          modelSelection,
+          runId,
+        });
       },
-      payload: {
-        content: sanitizeMemoryDerivedProviderText(content, memoryContext),
-      },
-    });
+      onProviderError: async ({ partialContent, streamError }) => {
+        recordTraceProviderError(traceRecorder, {
+          error: streamError,
+          partialContent,
+          memoryContext,
+          modelSelection,
+          runId,
+        });
+        await persistTraceSafely(repositories, traceRecorder);
 
-    recordTraceProviderResponse(traceRecorder, {
-      content,
-      memoryContext,
-      modelSelection,
-      runId,
+        await recordJournalSafely(journal, {
+          level: 'error',
+          source: 'provider',
+          area: 'chat',
+          event: 'provider.chat.failed',
+          message: 'Provider chat completion failed.',
+          projectId: project.id,
+          sessionId: session.id,
+          providerId: provider.id,
+          runId,
+          details: {
+            providerId: provider.id,
+            providerKind: provider.kind,
+            modelId: chatModel.id,
+            modelName: chatModel.display_name,
+            providerModelId: chatModel.provider_model_id,
+            modelSource: modelSelection.source,
+            runId,
+            ...(streamError instanceof ProviderError
+              ? { providerError: providerErrorToJournalDetails(streamError, memoryContext) }
+              : {}),
+          },
+          payload: {
+            partialContent: sanitizeMemoryDerivedProviderText(partialContent, memoryContext),
+          },
+          error: errorToJournalError(streamError, memoryContext),
+        });
+      },
     });
 
     const memoryExtractionInput = {
@@ -744,7 +763,7 @@ async function createAssistantResponse(input: {
       sessionId: session.id,
       runId,
       userMessageId: userMessage.id,
-      assistantMessageId: assistantMessage.id,
+      assistantMessageId: providerResult.assistantMessage.id,
       memoryEnabled: memoryEnabled && memorySettings.automaticExtractionEnabled,
     };
 
@@ -762,12 +781,12 @@ async function createAssistantResponse(input: {
       { recorder: traceRecorder, repositories },
     );
 
-    return {
-      runId,
-      userMessage: mapMessage(userMessage),
-      assistantMessage: mapMessage(assistantMessage),
-    };
+    return providerResult;
   } catch (error) {
+    if (providerRunnerInvoked) {
+      throw error;
+    }
+
     const userFacing: UserFacingError =
       error instanceof ProviderError
         ? providerErrorToUserFacing(error)
@@ -787,14 +806,14 @@ async function createAssistantResponse(input: {
 
     await repositories.messages.updateMessage({
       id: assistantMessageId,
-      content,
+      content: '',
       status: 'error',
       metadata: { runId, error: streamError },
     });
 
     recordTraceProviderError(traceRecorder, {
       error,
-      partialContent: content,
+      partialContent: '',
       memoryContext,
       modelSelection,
       runId,
@@ -833,7 +852,7 @@ async function createAssistantResponse(input: {
           : {}),
       },
       payload: {
-        partialContent: sanitizeMemoryDerivedProviderText(content, memoryContext),
+        partialContent: '',
       },
       error: errorToJournalError(error, memoryContext),
     });
@@ -856,7 +875,9 @@ async function resolveAssistantResponsePlan(input: {
   const contextBudget = createChatContextBudget({
     contextWindow: modelSelection.chatModel.context_window,
   });
-  const memorySettings = parseMemorySettings(await input.repositories.appSettings.get('memorySettings'));
+  const memorySettings = parseMemorySettings(
+    await input.repositories.appSettings.get('memorySettings'),
+  );
   const memoryRetrievalBudget = createRuntimeMemoryRetrievalBudget(
     contextBudget,
     memorySettings.retrievalBudgetLevel,

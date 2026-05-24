@@ -1,4 +1,4 @@
-import type { ChatStreamEvent, IpcRequest, IpcResponse } from '@shared/ipc';
+import type { ChatStreamEvent, IpcRequest, IpcResponse, StoryStreamEvent } from '@shared/ipc';
 
 export type AppInfo = {
   readonly name: string;
@@ -177,6 +177,22 @@ export type ChatRuntimeBridge = {
   readonly onStreamEvent: (listener: (event: ChatStreamEvent) => void) => () => void;
 };
 
+export type StoryRuntimeBridge = {
+  readonly getContextState: (
+    input: IpcRequest<'storyRuntime:getContextState'>,
+  ) => Promise<IpcResponse<'storyRuntime:getContextState'>>;
+  readonly regenerateAssistantMessage: (
+    input: IpcRequest<'storyRuntime:regenerateAssistantMessage'>,
+  ) => Promise<IpcResponse<'storyRuntime:regenerateAssistantMessage'>>;
+  readonly rollbackToMessage: (
+    input: IpcRequest<'storyRuntime:rollbackToMessage'>,
+  ) => Promise<IpcResponse<'storyRuntime:rollbackToMessage'>>;
+  readonly sendTurn: (
+    input: IpcRequest<'storyRuntime:sendTurn'>,
+  ) => Promise<IpcResponse<'storyRuntime:sendTurn'>>;
+  readonly onStreamEvent: (listener: (event: StoryStreamEvent) => void) => () => void;
+};
+
 export type HealthBridge = {
   readonly get: () => Promise<IpcResponse<'health:get'>>;
 };
@@ -246,6 +262,7 @@ export type ElectronBridge = {
   readonly messages: MessagesBridge;
   readonly messageTraces: MessageTracesBridge;
   readonly chatRuntime: ChatRuntimeBridge;
+  readonly storyRuntime: StoryRuntimeBridge;
   readonly providers: ProvidersBridge;
   readonly models: ModelsBridge;
   readonly health: HealthBridge;

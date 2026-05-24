@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { ElectronBridge } from '@shared/lib/electron-api';
-import { chatStreamEventSchema } from '@shared/ipc';
+import { chatStreamEventSchema, storyStreamEventSchema } from '@shared/ipc';
 import { invokeDomain } from './invoke';
 
 const bridge: ElectronBridge = {
@@ -71,6 +71,24 @@ const bridge: ElectronBridge = {
 
       return () => {
         ipcRenderer.removeListener('chatRuntime:streamEvent', handler);
+      };
+    },
+  },
+  storyRuntime: {
+    getContextState: (input) => invokeDomain('storyRuntime:getContextState', input),
+    regenerateAssistantMessage: (input) =>
+      invokeDomain('storyRuntime:regenerateAssistantMessage', input),
+    rollbackToMessage: (input) => invokeDomain('storyRuntime:rollbackToMessage', input),
+    sendTurn: (input) => invokeDomain('storyRuntime:sendTurn', input),
+    onStreamEvent: (listener) => {
+      const handler = (_event: unknown, payload: unknown): void => {
+        listener(storyStreamEventSchema.parse(payload));
+      };
+
+      ipcRenderer.on('storyRuntime:streamEvent', handler);
+
+      return () => {
+        ipcRenderer.removeListener('storyRuntime:streamEvent', handler);
       };
     },
   },

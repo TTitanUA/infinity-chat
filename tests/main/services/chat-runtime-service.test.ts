@@ -206,28 +206,24 @@ function contextAssemblyReportFixture(
       family: 'fixture',
       version: 'v1',
     },
-    segments:
-      overrides.segments ??
-      [
-        {
-          id: 'recentMessages',
-          label: 'Recent messages',
-          tokenCountBefore: 42,
-          tokenCountAfter: 42,
-          budget: 80,
-          source: 'exact',
-          included: true,
-        },
-      ],
-    decisions:
-      overrides.decisions ??
-      [
-        {
-          segmentId: 'recentMessages',
-          action: 'include',
-          reason: 'within budget',
-        },
-      ],
+    segments: overrides.segments ?? [
+      {
+        id: 'recentMessages',
+        label: 'Recent messages',
+        tokenCountBefore: 42,
+        tokenCountAfter: 42,
+        budget: 80,
+        source: 'exact',
+        included: true,
+      },
+    ],
+    decisions: overrides.decisions ?? [
+      {
+        segmentId: 'recentMessages',
+        action: 'include',
+        reason: 'within budget',
+      },
+    ],
   } as const;
 }
 
@@ -1265,7 +1261,11 @@ describe('chat runtime service', () => {
       const project = await createMockChatProject(fixture.backend);
       const runtime = createChatRuntimeService(
         fixture.backend.repositories,
-        { get: () => { throw new Error('adapter not used by getContextState'); } },
+        {
+          get: () => {
+            throw new Error('adapter not used by getContextState');
+          },
+        },
         journal,
         { tokenizerRuntime },
       );
@@ -1383,7 +1383,11 @@ describe('chat runtime service', () => {
       const project = await createMockChatProject(fixture.backend);
       const runtime = createChatRuntimeService(
         fixture.backend.repositories,
-        { get: () => { throw new Error('adapter not used by getContextState'); } },
+        {
+          get: () => {
+            throw new Error('adapter not used by getContextState');
+          },
+        },
         journal,
       );
 
@@ -1461,7 +1465,11 @@ describe('chat runtime service', () => {
       const project = await createMockChatProject(fixture.backend);
       const runtime = createChatRuntimeService(
         fixture.backend.repositories,
-        { get: () => { throw new Error('adapter not used by getContextState'); } },
+        {
+          get: () => {
+            throw new Error('adapter not used by getContextState');
+          },
+        },
         journal,
       );
 
@@ -1517,7 +1525,11 @@ describe('chat runtime service', () => {
       const project = await createMockChatProject(fixture.backend);
       const runtime = createChatRuntimeService(
         fixture.backend.repositories,
-        { get: () => { throw new Error('adapter not used by getContextState'); } },
+        {
+          get: () => {
+            throw new Error('adapter not used by getContextState');
+          },
+        },
         journal,
       );
 
@@ -3763,8 +3775,77 @@ describe('chat runtime service', () => {
         limit: 10,
       });
 
-      expect(messages.map((message) => message.content)).toEqual(['Вопрос', 'Старый ответ', 'Позже']);
+      expect(messages.map((message) => message.content)).toEqual([
+        'Вопрос',
+        'Старый ответ',
+        'Позже',
+      ]);
       expect(emit).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('emits started before failed when provider setup fails after the assistant message exists', async () => {
+    const fixture = await createBackendFixture();
+    const providerSetupError = new Error('Adapter registry unavailable');
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const emit = vi.fn();
+      const runtime = createChatRuntimeService(fixture.backend.repositories, {
+        get: () => {
+          throw providerSetupError;
+        },
+      });
+
+      await expect(
+        runtime.sendMessage(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Привет',
+          },
+          emit,
+        ),
+      ).rejects.toBe(providerSetupError);
+
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const assistantMessage = messages.find((message) => message.role === 'assistant');
+
+      expect(assistantMessage).toMatchObject({
+        status: 'error',
+        content: '',
+        metadata: expect.objectContaining({
+          error: {
+            code: 'unavailable',
+            message: 'Не удалось получить ответ провайдера.',
+          },
+        }),
+      });
+      expect(emit.mock.calls.map(([event]) => event.type)).toEqual(['started', 'failed']);
+      expect(emit.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          type: 'started',
+          assistantMessage: expect.objectContaining({
+            id: assistantMessage?.id,
+            status: 'streaming',
+          }),
+        }),
+      );
+      expect(emit.mock.calls[1]?.[0]).toEqual(
+        expect.objectContaining({
+          type: 'failed',
+          assistantMessageId: assistantMessage?.id,
+          error: {
+            code: 'unavailable',
+            message: 'Не удалось получить ответ провайдера.',
+          },
+        }),
+      );
     } finally {
       await fixture.cleanup();
     }
