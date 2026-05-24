@@ -1,4 +1,12 @@
-import { assembleChatContextWithReport, type ChatContextAssemblyReport } from '@main/chat';
+import {
+  assembleChatContextWithReport,
+  createMessageTraceRecorder,
+  redactProviderSettingsForTrace,
+  traceGraphToJson,
+  type ChatContextAssemblyReport,
+  type ChatMessageTraceMode,
+  type MessageTraceRecorder,
+} from '@main/chat';
 import { buildChatContextState } from '@main/chat/chat-context-state';
 import { createChatContextBudget, type ChatContextBudget } from '@main/chat/context-budget';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
@@ -96,6 +104,7 @@ export type ChatRuntimeContextDependencies = {
   };
   readonly memoryExtractionPolicy?: MemoryExtractionPolicy;
   readonly tokenizerRuntime?: TokenizerRuntime;
+  readonly traceMode?: ChatMessageTraceMode;
 };
 
 type AssistantResponsePlan = {
@@ -389,9 +398,23 @@ async function createAssistantResponse(input: {
     },
   });
   const assistantMessageId = assistantStreamingMessage.id;
+  const traceRecorder = createMessageTraceRecorder({
+    mode: contextDependencies.traceMode ?? 'production',
+    projectId: project.id,
+    sessionId: session.id,
+    runId,
+    assistantMessageId,
+  });
   let content = '';
   let memoryContext: RetrievedMemoryContext =
     createEmptyRuntimeMemoryContext(memoryRetrievalBudget);
+
+  recordTraceEdges(traceRecorder);
+  recordTraceUserInput(traceRecorder, userMessage);
+  recordTraceModelSelection(traceRecorder, {
+    contextBudget,
+    modelSelection,
+  });
 
   emit({
     type: 'started',
@@ -420,7 +443,17 @@ async function createAssistantResponse(input: {
           ...optionalReferencedFileIds(referencedFileIds),
         });
         fileContextAttempted = true;
+        recordTraceFileRetrieval(traceRecorder, {
+          status: 'success',
+          fileContext,
+          referencedFileIds,
+        });
       } catch (error) {
+        recordTraceFileRetrieval(traceRecorder, {
+          status: 'error',
+          error,
+          referencedFileIds,
+        });
         await recordJournalSafely(journal, {
           level: 'warn',
           source: 'qdrant',
@@ -433,6 +466,12 @@ async function createAssistantResponse(input: {
           error: errorToJournalError(error),
         });
       }
+    } else {
+      recordTraceFileRetrieval(traceRecorder, {
+        status: 'skipped',
+        reason: 'retriever-absent',
+        referencedFileIds,
+      });
     }
 
     if (contextDependencies.memoryContextRetriever !== undefined) {
@@ -447,6 +486,13 @@ async function createAssistantResponse(input: {
           ...(rerankerSelection === undefined ? {} : { reranker: rerankerSelection }),
           ...(memoryFilters === null ? {} : { filters: memoryFilters }),
           ...optionalReferencedFileIds(referencedFileIds),
+        });
+        recordTraceMemoryRetrieval(traceRecorder, {
+          status: memoryEnabled ? 'success' : 'skipped',
+          memoryContext,
+          contextBudget,
+          enabled: memoryEnabled,
+          memoryFilters,
         });
         await recordJournalSafely(journal, {
           level: 'debug',
@@ -470,6 +516,12 @@ async function createAssistantResponse(input: {
           payload: buildMemoryContextJournalPayload(memoryContext, contextBudget),
         });
       } catch (error) {
+        recordTraceMemoryRetrieval(traceRecorder, {
+          status: 'error',
+          enabled: memoryEnabled,
+          memoryFilters,
+          error,
+        });
         await recordJournalSafely(journal, {
           level: 'warn',
           source: 'qdrant',
@@ -482,6 +534,13 @@ async function createAssistantResponse(input: {
           error: errorToJournalError(error),
         });
       }
+    } else {
+      recordTraceMemoryRetrieval(traceRecorder, {
+        status: 'skipped',
+        enabled: memoryEnabled,
+        memoryFilters,
+        reason: 'retriever-absent',
+      });
     }
 
     const tokenizerRuntime =
@@ -517,6 +576,11 @@ async function createAssistantResponse(input: {
         transientInstructionMessage,
       });
     }
+
+    recordTraceContextAssembly(traceRecorder, {
+      assemblyReport,
+      modelSelection,
+    });
 
     const providerSettings = decodeJson<JsonValue>(provider.settings_json);
 
@@ -561,6 +625,16 @@ async function createAssistantResponse(input: {
       payload: assemblyReport,
     });
 
+    const redactedProviderMessages = redactMemoryContextMessages(messages, memoryContext);
+    const traceProviderMessages = redactFileContextMessages(redactedProviderMessages, fileContext);
+
+    recordTraceProviderRequest(traceRecorder, {
+      messages: traceProviderMessages,
+      modelSelection,
+      providerSettings,
+      runId,
+    });
+
     await recordJournalSafely(journal, {
       level: 'debug',
       source: 'provider',
@@ -588,7 +662,7 @@ async function createAssistantResponse(input: {
         providerModelId: chatModel.provider_model_id,
         model: chatModel.provider_model_id,
         runId,
-        messages: redactMemoryContextMessages(messages, memoryContext),
+        messages: redactedProviderMessages,
         settings: providerSettings,
       },
     });
@@ -657,14 +731,35 @@ async function createAssistantResponse(input: {
       },
     });
 
-    void runMemoryExtractionPolicySafely(contextDependencies.memoryExtractionPolicy, journal, {
+    recordTraceProviderResponse(traceRecorder, {
+      content,
+      memoryContext,
+      modelSelection,
+      runId,
+    });
+
+    const memoryExtractionInput = {
       projectId: project.id,
       sessionId: session.id,
       runId,
       userMessageId: userMessage.id,
       assistantMessageId: assistantMessage.id,
       memoryEnabled: memoryEnabled && memorySettings.automaticExtractionEnabled,
-    });
+    };
+
+    recordTraceMemoryExtractionStart(
+      traceRecorder,
+      contextDependencies.memoryExtractionPolicy,
+      memoryExtractionInput,
+    );
+    await persistTraceSafely(repositories, traceRecorder);
+
+    void runMemoryExtractionPolicySafely(
+      contextDependencies.memoryExtractionPolicy,
+      journal,
+      memoryExtractionInput,
+      { recorder: traceRecorder, repositories },
+    );
 
     return {
       runId,
@@ -695,6 +790,16 @@ async function createAssistantResponse(input: {
       status: 'error',
       metadata: { runId, error: streamError },
     });
+
+    recordTraceProviderError(traceRecorder, {
+      error,
+      partialContent: content,
+      memoryContext,
+      modelSelection,
+      runId,
+    });
+    await persistTraceSafely(repositories, traceRecorder);
+
     emit({
       type: 'failed',
       runId,
@@ -901,14 +1006,34 @@ async function runMemoryExtractionPolicySafely(
   memoryExtractionPolicy: MemoryExtractionPolicy | undefined,
   journal: Pick<JournalService, 'record'> | undefined,
   input: Parameters<MemoryExtractionPolicy['afterAssistantCompletion']>[0],
+  trace?: {
+    readonly recorder: MessageTraceRecorder;
+    readonly repositories: Pick<Repositories, 'messageTraces'>;
+  },
 ): Promise<void> {
   if (memoryExtractionPolicy === undefined) {
     return;
   }
 
   try {
-    await memoryExtractionPolicy.afterAssistantCompletion(input);
+    const result = await memoryExtractionPolicy.afterAssistantCompletion(input);
+
+    if (trace !== undefined) {
+      recordTraceMemoryExtractionResult(trace.recorder, {
+        memoryEnabled: input.memoryEnabled,
+        result,
+      });
+      await persistTraceSafely(trace.repositories, trace.recorder);
+    }
   } catch (error) {
+    if (trace !== undefined) {
+      recordTraceMemoryExtractionError(trace.recorder, {
+        memoryEnabled: input.memoryEnabled,
+        error,
+      });
+      await persistTraceSafely(trace.repositories, trace.recorder);
+    }
+
     await recordJournalSafely(journal, {
       level: 'warn',
       source: 'job',
@@ -1039,6 +1164,435 @@ function modelSupportsRuntimeRerankerSelection(model: ProviderModelRow): boolean
   );
 }
 
+function recordTraceEdges(recorder: MessageTraceRecorder): void {
+  recorder.addEdge('userInput', 'modelSelection');
+  recorder.addEdge('modelSelection', 'fileRetrieval');
+  recorder.addEdge('fileRetrieval', 'memoryRetrieval');
+  recorder.addEdge('memoryRetrieval', 'contextAssembly');
+  recorder.addEdge('contextAssembly', 'providerRequest');
+}
+
+function recordTraceUserInput(recorder: MessageTraceRecorder, userMessage: MessageRow): void {
+  recorder.recordNode({
+    id: 'userInput',
+    kind: 'userInput',
+    title: 'User input',
+    status: 'success',
+    details: {
+      messageId: userMessage.id,
+      role: userMessage.role,
+      status: userMessage.status,
+      orderIndex: userMessage.order_index,
+      tokenCount: userMessage.token_count,
+      contentLength: userMessage.content.length,
+    },
+  });
+}
+
+function recordTraceModelSelection(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly contextBudget: ChatContextBudget;
+    readonly modelSelection: AssistantResponsePlan['modelSelection'];
+  },
+): void {
+  const { chatModel, provider, source } = input.modelSelection;
+
+  recorder.recordNode({
+    id: 'modelSelection',
+    kind: 'modelSelection',
+    title: 'Model selection',
+    status: 'success',
+    details: {
+      providerId: provider.id,
+      providerKind: provider.kind,
+      modelId: chatModel.id,
+      modelName: chatModel.display_name,
+      providerModelId: chatModel.provider_model_id,
+      modelSource: source,
+      contextWindow: chatModel.context_window,
+      contextWindowSource: input.contextBudget.contextWindowSource,
+    },
+  });
+}
+
+function recordTraceFileRetrieval(
+  recorder: MessageTraceRecorder,
+  input:
+    | {
+        readonly status: 'success';
+        readonly fileContext: RetrievedFileContext;
+        readonly referencedFileIds: readonly string[];
+      }
+    | {
+        readonly status: 'skipped';
+        readonly reason: string;
+        readonly referencedFileIds: readonly string[];
+      }
+    | {
+        readonly status: 'error';
+        readonly error: unknown;
+        readonly referencedFileIds: readonly string[];
+      },
+): void {
+  if (input.status === 'success') {
+    const chunks = input.fileContext.chunks.map(toTraceFileChunkRef);
+
+    recorder.recordNode({
+      id: 'fileRetrieval',
+      kind: 'fileRetrieval',
+      title: 'File retrieval',
+      status: 'success',
+      details: {
+        attempted: true,
+        chunkCount: chunks.length,
+        referencedFileIds: input.referencedFileIds,
+      },
+      payload: {
+        chunks,
+      },
+    });
+    return;
+  }
+
+  if (input.status === 'error') {
+    recorder.recordNode({
+      id: 'fileRetrieval',
+      kind: 'fileRetrieval',
+      title: 'File retrieval',
+      status: 'error',
+      details: {
+        attempted: true,
+        referencedFileIds: input.referencedFileIds,
+        error: errorToJournalError(input.error),
+      },
+    });
+    return;
+  }
+
+  recorder.recordNode({
+    id: 'fileRetrieval',
+    kind: 'fileRetrieval',
+    title: 'File retrieval',
+    status: 'skipped',
+    details: {
+      attempted: false,
+      reason: input.reason,
+      referencedFileIds: input.referencedFileIds,
+    },
+  });
+}
+
+function recordTraceMemoryRetrieval(
+  recorder: MessageTraceRecorder,
+  input:
+    | {
+        readonly status: 'success' | 'skipped';
+        readonly memoryContext: RetrievedMemoryContext;
+        readonly contextBudget: ChatContextBudget;
+        readonly enabled: boolean;
+        readonly memoryFilters: ProjectMemoryFilters | null;
+      }
+    | {
+        readonly status: 'skipped';
+        readonly enabled: boolean;
+        readonly memoryFilters: ProjectMemoryFilters | null;
+        readonly reason: string;
+      }
+    | {
+        readonly status: 'error';
+        readonly enabled: boolean;
+        readonly memoryFilters: ProjectMemoryFilters | null;
+        readonly error: unknown;
+      },
+): void {
+  if ('memoryContext' in input) {
+    recorder.recordNode({
+      id: 'memoryRetrieval',
+      kind: 'memoryRetrieval',
+      title: 'Memory retrieval',
+      status: input.status,
+      details: {
+        enabled: input.enabled,
+        pinnedCount: input.memoryContext.pinnedItems.length,
+        relevantCount: input.memoryContext.relevantItems.length,
+        summaryId: input.memoryContext.summary?.id ?? null,
+        selectedCount: input.memoryContext.debug.selected.length,
+        droppedCount: input.memoryContext.debug.dropped.length,
+        reranker: toSafeMemoryRerankerDebug(input.memoryContext.debug.reranker),
+        ...(input.memoryFilters === null ? {} : { filters: input.memoryFilters }),
+      },
+      payload: buildMemoryContextJournalPayload(input.memoryContext, input.contextBudget),
+    });
+    return;
+  }
+
+  if (input.status === 'error') {
+    recorder.recordNode({
+      id: 'memoryRetrieval',
+      kind: 'memoryRetrieval',
+      title: 'Memory retrieval',
+      status: 'error',
+      details: {
+        enabled: input.enabled,
+        ...(input.memoryFilters === null ? {} : { filters: input.memoryFilters }),
+        error: errorToJournalError(input.error),
+      },
+    });
+    return;
+  }
+
+  recorder.recordNode({
+    id: 'memoryRetrieval',
+    kind: 'memoryRetrieval',
+    title: 'Memory retrieval',
+    status: 'skipped',
+    details: {
+      enabled: input.enabled,
+      reason: input.reason,
+      ...(input.memoryFilters === null ? {} : { filters: input.memoryFilters }),
+    },
+  });
+}
+
+function recordTraceContextAssembly(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly assemblyReport: ChatContextAssemblyReport;
+    readonly modelSelection: AssistantResponsePlan['modelSelection'];
+  },
+): void {
+  recorder.recordNode({
+    id: 'contextAssembly',
+    kind: 'contextAssembly',
+    title: 'Context assembly',
+    status: 'success',
+    details: {
+      modelId: input.modelSelection.chatModel.id,
+      providerModelId: input.modelSelection.chatModel.provider_model_id,
+      totalInputTokens: input.assemblyReport.totalInputTokens,
+      inputBudget: input.assemblyReport.inputBudget,
+      tokenizerSource: input.assemblyReport.source,
+      segmentCount: input.assemblyReport.segments.length,
+      decisionCount: input.assemblyReport.decisions.length,
+    },
+    payload: input.assemblyReport,
+  });
+}
+
+function recordTraceProviderRequest(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly messages: readonly ProviderChatMessage[];
+    readonly modelSelection: AssistantResponsePlan['modelSelection'];
+    readonly providerSettings: JsonValue;
+    readonly runId: string;
+  },
+): void {
+  const { chatModel, provider, source } = input.modelSelection;
+
+  recorder.recordNode({
+    id: 'providerRequest',
+    kind: 'providerRequest',
+    title: 'Provider request',
+    status: 'success',
+    details: {
+      providerId: provider.id,
+      providerKind: provider.kind,
+      modelId: chatModel.id,
+      modelName: chatModel.display_name,
+      providerModelId: chatModel.provider_model_id,
+      modelSource: source,
+      messageCount: input.messages.length,
+      runId: input.runId,
+    },
+    payload: {
+      providerId: provider.id,
+      providerKind: provider.kind,
+      modelId: chatModel.id,
+      modelName: chatModel.display_name,
+      providerModelId: chatModel.provider_model_id,
+      model: chatModel.provider_model_id,
+      runId: input.runId,
+      messages: input.messages,
+      settings: redactProviderSettingsForTrace(input.providerSettings),
+    },
+  });
+}
+
+function recordTraceProviderResponse(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly content: string;
+    readonly memoryContext: RetrievedMemoryContext;
+    readonly modelSelection: AssistantResponsePlan['modelSelection'];
+    readonly runId: string;
+  },
+): void {
+  recorder.addEdge('providerRequest', 'providerResponse');
+  recorder.recordNode({
+    id: 'providerResponse',
+    kind: 'providerResponse',
+    title: 'Provider response',
+    status: 'success',
+    details: {
+      providerId: input.modelSelection.provider.id,
+      providerKind: input.modelSelection.provider.kind,
+      modelId: input.modelSelection.chatModel.id,
+      modelName: input.modelSelection.chatModel.display_name,
+      providerModelId: input.modelSelection.chatModel.provider_model_id,
+      modelSource: input.modelSelection.source,
+      contentLength: input.content.length,
+      runId: input.runId,
+    },
+    payload: {
+      content: sanitizeMemoryDerivedProviderText(input.content, input.memoryContext),
+    },
+  });
+}
+
+function recordTraceProviderError(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly error: unknown;
+    readonly partialContent: string;
+    readonly memoryContext: RetrievedMemoryContext;
+    readonly modelSelection: AssistantResponsePlan['modelSelection'];
+    readonly runId: string;
+  },
+): void {
+  recorder.addEdge('providerRequest', 'providerError');
+  recorder.recordNode({
+    id: 'providerError',
+    kind: 'providerError',
+    title: 'Provider error',
+    status: 'error',
+    details: {
+      ...errorToJournalError(input.error, input.memoryContext),
+      providerId: input.modelSelection.provider.id,
+      providerKind: input.modelSelection.provider.kind,
+      modelId: input.modelSelection.chatModel.id,
+      modelName: input.modelSelection.chatModel.display_name,
+      providerModelId: input.modelSelection.chatModel.provider_model_id,
+      modelSource: input.modelSelection.source,
+      runId: input.runId,
+    },
+    payload: {
+      partialContent: sanitizeMemoryDerivedProviderText(input.partialContent, input.memoryContext),
+    },
+  });
+}
+
+function recordTraceMemoryExtractionStart(
+  recorder: MessageTraceRecorder,
+  memoryExtractionPolicy: MemoryExtractionPolicy | undefined,
+  input: Parameters<MemoryExtractionPolicy['afterAssistantCompletion']>[0],
+): void {
+  recorder.addEdge('providerResponse', 'memoryExtraction');
+
+  if (memoryExtractionPolicy === undefined) {
+    recorder.recordNode({
+      id: 'memoryExtraction',
+      kind: 'memoryExtraction',
+      title: 'Memory extraction',
+      status: 'skipped',
+      details: {
+        policyConfigured: false,
+        memoryEnabled: input.memoryEnabled,
+        reason: 'policy-absent',
+      },
+    });
+    return;
+  }
+
+  recorder.recordNode({
+    id: 'memoryExtraction',
+    kind: 'memoryExtraction',
+    title: 'Memory extraction',
+    status: input.memoryEnabled ? 'pending' : 'skipped',
+    details: {
+      policyConfigured: true,
+      memoryEnabled: input.memoryEnabled,
+      reason: input.memoryEnabled ? 'policy-called' : 'memory-disabled',
+    },
+  });
+}
+
+function recordTraceMemoryExtractionResult(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly memoryEnabled: boolean;
+    readonly result: Awaited<ReturnType<MemoryExtractionPolicy['afterAssistantCompletion']>>;
+  },
+): void {
+  recorder.recordNode({
+    id: 'memoryExtraction',
+    kind: 'memoryExtraction',
+    title: 'Memory extraction',
+    status: input.result.status === 'enqueued' ? 'success' : 'skipped',
+    details: {
+      policyConfigured: true,
+      memoryEnabled: input.memoryEnabled,
+      resultStatus: input.result.status,
+      ...(input.result.status === 'enqueued'
+        ? { jobId: input.result.jobId }
+        : { reason: input.result.reason }),
+    },
+  });
+}
+
+function recordTraceMemoryExtractionError(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly memoryEnabled: boolean;
+    readonly error: unknown;
+  },
+): void {
+  recorder.recordNode({
+    id: 'memoryExtraction',
+    kind: 'memoryExtraction',
+    title: 'Memory extraction',
+    status: 'error',
+    details: {
+      policyConfigured: true,
+      memoryEnabled: input.memoryEnabled,
+      error: errorToJournalError(input.error),
+    },
+  });
+}
+
+async function persistTraceSafely(
+  repositories: Pick<Repositories, 'messageTraces'>,
+  recorder: MessageTraceRecorder,
+): Promise<void> {
+  const graph = recorder.graph();
+
+  if (graph === null) {
+    return;
+  }
+
+  try {
+    await repositories.messageTraces.upsertTrace({
+      projectId: graph.projectId,
+      sessionId: graph.sessionId,
+      assistantMessageId: graph.assistantMessageId,
+      runId: graph.runId,
+      graph: traceGraphToJson(graph),
+    });
+  } catch {
+    // Trace persistence is diagnostic-only and must never affect chat behavior.
+  }
+}
+
+function toTraceFileChunkRef(chunk: RetrievedFileContext['chunks'][number]) {
+  return {
+    fileId: chunk.fileId,
+    originalName: chunk.originalName,
+    chunkIndex: chunk.chunkIndex,
+    score: chunk.score,
+  };
+}
+
 async function recordJournalSafely(
   journal: Pick<JournalService, 'record'> | undefined,
   input: RecordJournalEntryInput,
@@ -1071,6 +1625,23 @@ function redactMemoryContextMessages(
   );
 }
 
+function redactFileContextMessages(
+  messages: readonly ProviderChatMessage[],
+  fileContext: RetrievedFileContext,
+): ProviderChatMessage[] {
+  const fileContextContent = fileContext.message?.content;
+
+  if (fileContextContent === undefined || fileContextContent.length === 0) {
+    return [...messages];
+  }
+
+  return messages.map((message) =>
+    isFileContextMessage(message, fileContextContent)
+      ? { ...message, content: '[redacted:file-context]' }
+      : message,
+  );
+}
+
 function isMemoryContextMessage(
   message: ProviderChatMessage,
   memoryMessageContents: readonly string[],
@@ -1082,6 +1653,14 @@ function isMemoryContextMessage(
   return memoryMessageContents.some(
     (content) => content === message.content || content.startsWith(message.content),
   );
+}
+
+function isFileContextMessage(message: ProviderChatMessage, fileContextContent: string): boolean {
+  if (message.role !== 'system') {
+    return false;
+  }
+
+  return fileContextContent === message.content || fileContextContent.startsWith(message.content);
 }
 
 function buildMemoryContextJournalPayload(

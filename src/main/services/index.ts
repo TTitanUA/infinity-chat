@@ -284,6 +284,7 @@ export function createBackendServices(
       ...(memoryContextRetriever === undefined ? {} : { memoryContextRetriever }),
       memoryExtractionPolicy,
       tokenizerRuntime,
+      traceMode: process.env.NODE_ENV !== 'production' ? 'development' : 'production',
     }),
     files: createFilesService(repositories, filesDependencies),
     health: createHealthService(

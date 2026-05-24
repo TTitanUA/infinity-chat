@@ -16,6 +16,19 @@ export type {
   RetrievedFileContext,
   RetrievedFileContextChunk,
 } from './file-context-retriever';
+export {
+  createMessageTraceRecorder,
+  redactProviderSettingsForTrace,
+  traceGraphToJson,
+} from './message-trace-recorder';
+export type {
+  ChatMessageTraceGraph,
+  ChatMessageTraceMode,
+  ChatMessageTraceNode,
+  ChatMessageTraceNodeKind,
+  ChatMessageTraceNodeStatus,
+  MessageTraceRecorder,
+} from './message-trace-recorder';
 export { createMemoryContextRetriever } from './memory-context-retriever';
 export type {
   MemoryContextRetriever,

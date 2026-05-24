@@ -12,6 +12,7 @@ import type {
   MemoryRetrievalDecision,
   MemoryRerankerDebug,
 } from '@main/chat/memory-context-retriever';
+import type { Repositories } from '@main/db/repositories';
 import type { MemoryItemRow } from '@main/db/schema';
 import { ProviderError } from '@main/providers/provider-errors';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
@@ -100,6 +101,31 @@ function rerankerDebugWithRawFields(
   },
 ): MemoryRerankerDebug {
   return entry;
+}
+
+function createTraceUpsertMock(): Repositories['messageTraces']['upsertTrace'] {
+  return vi.fn(async (input) => ({
+    id: 'trace-1',
+    project_id: input.projectId,
+    session_id: input.sessionId,
+    assistant_message_id: input.assistantMessageId,
+    run_id: input.runId,
+    graph_json: input.graph,
+    created_at: new Date(timestamp),
+  }));
+}
+
+function withTraceUpsert(
+  repositories: Repositories,
+  upsertTrace: Repositories['messageTraces']['upsertTrace'],
+): Repositories {
+  return {
+    ...repositories,
+    messageTraces: {
+      ...repositories.messageTraces,
+      upsertTrace,
+    },
+  };
 }
 
 async function createBackendFixture() {
@@ -224,6 +250,411 @@ function createThrowingTextTokenizerRuntime(): TokenizerRuntime {
 }
 
 describe('chat runtime service', () => {
+  it('persists a development trace graph for a successful assistant response', async () => {
+    const fixture = await createBackendFixture();
+    const upsertTrace = createTraceUpsertMock();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Ответ' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        withTraceUpsert(fixture.backend.repositories, upsertTrace),
+        { get: () => fakeAdapter },
+        undefined,
+        { traceMode: 'development' },
+      );
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Что отправили модели?',
+        },
+        vi.fn(),
+      );
+
+      expect(upsertTrace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: result.assistantMessage.id,
+          runId: result.runId,
+          graph: expect.objectContaining({
+            version: 1,
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            assistantMessageId: result.assistantMessage.id,
+            runId: result.runId,
+            nodes: expect.arrayContaining([
+              expect.objectContaining({
+                kind: 'userInput',
+                status: 'success',
+                details: expect.objectContaining({
+                  messageId: result.userMessage.id,
+                  role: 'user',
+                  status: 'complete',
+                  contentLength: 'Что отправили модели?'.length,
+                }),
+              }),
+              expect.objectContaining({ kind: 'modelSelection', status: 'success' }),
+              expect.objectContaining({ kind: 'fileRetrieval', status: 'skipped' }),
+              expect.objectContaining({ kind: 'memoryRetrieval', status: 'skipped' }),
+              expect.objectContaining({ kind: 'contextAssembly', status: 'success' }),
+              expect.objectContaining({ kind: 'providerRequest', status: 'success' }),
+              expect.objectContaining({
+                kind: 'providerResponse',
+                status: 'success',
+                payload: { content: 'Ответ' },
+              }),
+              expect.objectContaining({
+                kind: 'memoryExtraction',
+                status: 'skipped',
+                details: expect.objectContaining({ reason: 'policy-absent' }),
+              }),
+            ]),
+          }),
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('does not persist trace graphs in production mode', async () => {
+    const fixture = await createBackendFixture();
+    const upsertTrace = createTraceUpsertMock();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Ответ' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        withTraceUpsert(fixture.backend.repositories, upsertTrace),
+        { get: () => fakeAdapter },
+        undefined,
+        { traceMode: 'production' },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Без трейса',
+        },
+        vi.fn(),
+      );
+
+      expect(upsertTrace).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('persists a provider error trace when streaming fails after the assistant message exists', async () => {
+    const fixture = await createBackendFixture();
+    const upsertTrace = createTraceUpsertMock();
+    const providerError = new ProviderError({
+      code: 'provider_network',
+      message: 'Network down',
+      retryable: true,
+      details: { status: 503 },
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Частичный ответ' };
+        throw providerError;
+      },
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        withTraceUpsert(fixture.backend.repositories, upsertTrace),
+        { get: () => fakeAdapter },
+        undefined,
+        { traceMode: 'development' },
+      );
+
+      await expect(
+        runtime.sendMessage(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Привет',
+          },
+          vi.fn(),
+        ),
+      ).rejects.toMatchObject({ code: 'provider_network' });
+
+      expect(upsertTrace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          graph: expect.objectContaining({
+            nodes: expect.arrayContaining([
+              expect.objectContaining({
+                kind: 'providerError',
+                status: 'error',
+                details: expect.objectContaining({
+                  code: 'provider_network',
+                  retryable: true,
+                }),
+                payload: {
+                  partialContent: 'Частичный ответ',
+                },
+              }),
+            ]),
+          }),
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('redacts raw memory-derived provider content in persisted trace graphs', async () => {
+    const fixture = await createBackendFixture();
+    const upsertTrace = createTraceUpsertMock();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield {
+          type: 'delta',
+          delta:
+            'Ответ из памяти: DISTINCTIVE_PINNED_TRACE_SECRET DISTINCTIVE_RELEVANT_TRACE_SECRET DISTINCTIVE_SUMMARY_TRACE_SECRET',
+        };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const pinnedMemory = memoryRow({
+      id: 'memory-pinned-trace',
+      scope_type: 'user',
+      project_id: null,
+      type: 'preference',
+      pinned: true,
+      content: 'DISTINCTIVE_PINNED_TRACE_SECRET пользователь любит краткость.',
+    });
+    const relevantMemory = memoryRow({
+      id: 'memory-relevant-trace',
+      type: 'fact',
+      content: 'DISTINCTIVE_RELEVANT_TRACE_SECRET проект: Infinity Chat.',
+    });
+    const createMemoryContextRetriever = (projectId: string, sessionId: string) => ({
+      retrieve: vi.fn(async () => ({
+        pinnedItems: [pinnedMemory],
+        relevantItems: [{ ...relevantMemory, project_id: projectId }],
+        summary: {
+          id: 'summary-trace',
+          project_id: projectId,
+          session_id: sessionId,
+          kind: 'session' as const,
+          status: 'active' as const,
+          content: 'DISTINCTIVE_SUMMARY_TRACE_SECRET работа над трейсером.',
+          range_start_message_id: null,
+          range_end_message_id: null,
+          metadata_json: {},
+          created_at: timestamp,
+          updated_at: timestamp,
+        },
+        pinnedMessage: {
+          role: 'system' as const,
+          content:
+            'Закрепленная память Infinity Chat.\nDISTINCTIVE_PINNED_TRACE_SECRET пользователь любит краткость.',
+        },
+        relevantMessage: {
+          role: 'system' as const,
+          content:
+            'Релевантная память Infinity Chat.\nDISTINCTIVE_RELEVANT_TRACE_SECRET проект: Infinity Chat.',
+        },
+        summaryMessage: {
+          role: 'system' as const,
+          content:
+            'Активное summary текущей сессии.\n\nDISTINCTIVE_SUMMARY_TRACE_SECRET работа над трейсером.',
+        },
+        messages: [],
+        debug: emptyMemoryDebug(),
+      })),
+    });
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const memoryContextRetriever = createMemoryContextRetriever(
+        project.project.id,
+        project.defaultSession.id,
+      );
+      const runtime = createChatRuntimeService(
+        withTraceUpsert(fixture.backend.repositories, upsertTrace),
+        { get: () => fakeAdapter },
+        undefined,
+        { memoryContextRetriever, traceMode: 'development' },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Что ты помнишь?',
+        },
+        vi.fn(),
+      );
+
+      const traceJson = JSON.stringify(upsertTrace.mock.calls.at(-1)?.[0].graph);
+
+      expect(traceJson).toContain('[redacted:memory-context]');
+      expect(traceJson).toContain('[redacted:memory-derived-content]');
+      expect(traceJson).not.toContain('DISTINCTIVE_PINNED_TRACE_SECRET');
+      expect(traceJson).not.toContain('DISTINCTIVE_RELEVANT_TRACE_SECRET');
+      expect(traceJson).not.toContain('DISTINCTIVE_SUMMARY_TRACE_SECRET');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('redacts raw file context text from persisted provider request trace messages', async () => {
+    const fixture = await createBackendFixture();
+    const upsertTrace = createTraceUpsertMock();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Файл учтен' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fileContextRetriever = {
+      retrieve: vi.fn(async () => ({
+        chunks: [
+          {
+            fileId: 'file-trace-1',
+            originalName: 'trace-source.md',
+            chunkIndex: 0,
+            content: 'DISTINCTIVE_FILE_TRACE_SECRET raw file text must stay out of trace.',
+            score: 0.94,
+          },
+        ],
+        message: {
+          role: 'system' as const,
+          content:
+            'Контекст из индексированных файлов проекта.\nФайл: trace-source.md\nDISTINCTIVE_FILE_TRACE_SECRET raw file text must stay out of trace.',
+        },
+      })),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        withTraceUpsert(fixture.backend.repositories, upsertTrace),
+        { get: () => fakeAdapter },
+        undefined,
+        { fileContextRetriever, traceMode: 'development' },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Что в файле?',
+        },
+        vi.fn(),
+      );
+
+      const traceJson = JSON.stringify(upsertTrace.mock.calls.at(-1)?.[0].graph);
+
+      expect(traceJson).toContain('[redacted:file-context]');
+      expect(traceJson).toContain('file-trace-1');
+      expect(traceJson).toContain('trace-source.md');
+      expect(traceJson).not.toContain('DISTINCTIVE_FILE_TRACE_SECRET');
+      expect(traceJson).not.toContain('raw file text must stay out of trace');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('redacts credential-bearing provider setting strings in persisted trace graphs', async () => {
+    const fixture = await createBackendFixture();
+    const upsertTrace = createTraceUpsertMock();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Ответ' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Credential Provider',
+        settings: {
+          baseUrl: 'https://trace-user:DISTINCTIVE_URL_PASSWORD@example.test/v1',
+          callbackUrl: 'https://DISTINCTIVE_USERNAME_ONLY_TOKEN@callback.example.test/v1',
+          harmlessNote: 'Bearer DISTINCTIVE_BEARER_TOKEN',
+          nested: {
+            proxy: 'http://proxy-user:DISTINCTIVE_PROXY_PASSWORD@proxy.example.test',
+            headerPreview: 'Basic DISTINCTIVE_BASIC_TOKEN',
+          },
+        },
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'credential-chat',
+        providerId: provider.id,
+        supportsStreaming: true,
+      });
+      const project = await fixture.backend.services.projects.createChat({
+        title: 'Credential Trace Project',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const runtime = createChatRuntimeService(
+        withTraceUpsert(fixture.backend.repositories, upsertTrace),
+        { get: () => fakeAdapter },
+        undefined,
+        { traceMode: 'development' },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Проверь настройки',
+        },
+        vi.fn(),
+      );
+
+      const traceJson = JSON.stringify(upsertTrace.mock.calls.at(-1)?.[0].graph);
+
+      expect(traceJson).toContain('https://[redacted]@example.test/v1');
+      expect(traceJson).toContain('https://[redacted]@callback.example.test/v1');
+      expect(traceJson).toContain('http://[redacted]@proxy.example.test');
+      expect(traceJson).toContain('[redacted:credential]');
+      expect(traceJson).not.toContain('DISTINCTIVE_URL_PASSWORD');
+      expect(traceJson).not.toContain('DISTINCTIVE_USERNAME_ONLY_TOKEN');
+      expect(traceJson).not.toContain('DISTINCTIVE_PROXY_PASSWORD');
+      expect(traceJson).not.toContain('DISTINCTIVE_BEARER_TOKEN');
+      expect(traceJson).not.toContain('DISTINCTIVE_BASIC_TOKEN');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('sends system prompt and recent messages to the provider adapter', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];
