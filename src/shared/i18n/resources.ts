@@ -443,6 +443,12 @@ export const resources = {
         suggestionsPlaceholder: 'Подсказки появятся после настройки сценариев.',
         copyMessage: 'Скопировать сообщение',
         deleteAssistant: 'Удалить ответ',
+        deleteAssistantClose: 'Закрыть подтверждение удаления',
+        deleteAssistantConfirm: 'Удалить',
+        deleteAssistantDescription:
+          'Ответ будет удален из этой сессии. Это действие нельзя отменить.',
+        deleteAssistantError: 'Не удалось удалить ответ.',
+        deleteAssistantTitle: 'Удалить ответ?',
         editMessage: 'Редактировать сообщение',
         messageEditorClose: 'Закрыть редактор сообщения',
         messageEditorLabel: 'Текст сообщения',

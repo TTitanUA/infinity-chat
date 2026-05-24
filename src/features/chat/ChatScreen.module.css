@@ -527,25 +527,61 @@
 }
 
 .messageEditorDialog {
-  width: min(680px, calc(100vw - 48px));
+  width: min(1040px, calc(100vw - 96px));
+  height: min(760px, calc(100vh - var(--modal-top-offset) - 32px));
+}
+
+.confirmationDialog {
+  width: min(520px, calc(100vw - 48px));
+}
+
+.confirmationBody {
+  display: grid;
+  gap: 12px;
+}
+
+.confirmationText {
+  margin: 0;
+  color: var(--color-text);
+  line-height: 1.5;
+}
+
+.dangerButton {
+  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-border));
+  color: var(--color-danger);
+}
+
+.dangerButton:hover,
+.dangerButton:focus-visible {
+  border-color: color-mix(in srgb, var(--color-danger) 74%, var(--color-border));
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
 }
 
 .messageEditorBody {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   gap: 10px;
+  min-height: 0;
 }
 
 .messageEditorField {
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 8px;
+  min-height: 0;
   color: var(--color-text);
   font-weight: 620;
 }
 
 .messageEditorTextarea {
-  min-height: 220px;
+  height: 100%;
+  min-height: 0;
   width: 100%;
-  resize: vertical;
+  resize: none;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-color: color-mix(in srgb, var(--color-text-muted) 36%, transparent) transparent;
+  scrollbar-width: thin;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 12px;
@@ -554,6 +590,25 @@
   font: inherit;
   font-weight: 400;
   line-height: 1.55;
+}
+
+.messageEditorTextarea::-webkit-scrollbar {
+  width: 12px;
+}
+
+.messageEditorTextarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.messageEditorTextarea::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  background-color: color-mix(in srgb, var(--color-text-muted) 34%, transparent);
+}
+
+.messageEditorTextarea::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--color-text-muted) 54%, transparent);
 }
 
 .messageEditorTextarea:focus {

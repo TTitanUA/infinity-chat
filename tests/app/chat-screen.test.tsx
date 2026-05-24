@@ -1484,7 +1484,13 @@ describe('ChatScreen', () => {
 
     fireEvent.click(within(row).getByRole('button', { name: 'Редактировать сообщение' }));
     const dialog = await screen.findByRole('dialog', { name: 'Редактировать сообщение' });
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Текст сообщения' }), {
+    const editorTextbox = within(dialog).getByRole('textbox', { name: 'Текст сообщения' });
+    const editorField = editorTextbox.closest('label');
+
+    expect(editorField).not.toBeNull();
+    expect(editorField?.className).toContain('messageEditorField');
+
+    fireEvent.change(editorTextbox, {
       target: { value: 'Новый текст' },
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
@@ -1603,6 +1609,91 @@ describe('ChatScreen', () => {
     });
   });
 
+  it('removes the later branch from the chat as soon as rollback generation is submitted', async () => {
+    let backendMessages: readonly ChatMessage[] = [
+      message({ id: 'message-user-1', role: 'user', content: 'Старый вопрос', orderIndex: 1 }),
+      message({
+        id: 'message-assistant-1',
+        role: 'assistant',
+        content: 'Старый ответ',
+        orderIndex: 2,
+      }),
+      message({
+        id: 'message-user-stale',
+        role: 'user',
+        content: 'Удаленная ветка',
+        orderIndex: 3,
+      }),
+    ];
+    const page = (): ChatMessagePage => ({
+      messages: [...backendMessages],
+      pageInfo: {
+        oldestOrderIndex: backendMessages[0]?.orderIndex ?? null,
+        newestOrderIndex: backendMessages.at(-1)?.orderIndex ?? null,
+        hasMoreBefore: false,
+        hasMoreAfter: false,
+      },
+    });
+    let resolveRollback: (result: SendResult) => void = () => {};
+    installInfinityMock({ messages: [] });
+    vi.mocked(window.infinity.messages.listPage).mockImplementation(async () => page());
+    vi.mocked(window.infinity.chatRuntime.rollbackToMessage).mockImplementationOnce(
+      () =>
+        new Promise<SendResult>((resolve) => {
+          resolveRollback = resolve;
+        }),
+    );
+    renderChat();
+
+    const row = (await screen.findAllByRole('article'))[0] as HTMLElement;
+    expect(screen.getByText('Старый ответ')).toBeInTheDocument();
+    expect(screen.getByText('Удаленная ветка')).toBeInTheDocument();
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Откатиться к сообщению' }));
+    fireEvent.change(screen.getByLabelText('Напишите сообщение...'), {
+      target: { value: 'Новый вопрос' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.chatRuntime.rollbackToMessage).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        targetUserMessageId: 'message-user-1',
+        content: 'Новый вопрос',
+      });
+    });
+    expect(window.infinity.chatRuntime.sendMessage).not.toHaveBeenCalled();
+    await waitFor(() => {
+      const rows = screen.getAllByRole('article');
+
+      expect(rows).toHaveLength(1);
+      expect(within(rows[0] as HTMLElement).getByText('Новый вопрос')).toBeInTheDocument();
+      expect(screen.queryByText('Старый вопрос')).not.toBeInTheDocument();
+      expect(screen.queryByText('Старый ответ')).not.toBeInTheDocument();
+      expect(screen.queryByText('Удаленная ветка')).not.toBeInTheDocument();
+    });
+
+    backendMessages = [
+      message({ id: 'message-user-1', role: 'user', content: 'Новый вопрос', orderIndex: 1 }),
+      message({
+        id: 'message-assistant-new',
+        role: 'assistant',
+        content: 'Новый ответ',
+        orderIndex: 2,
+      }),
+    ];
+    resolveRollback({
+      runId: 'run-rollback',
+      userMessage: backendMessages[0] as ChatMessage,
+      assistantMessage: backendMessages[1] as ChatMessage,
+    });
+
+    expect(await screen.findByText('Новый ответ')).toBeInTheDocument();
+    expect(screen.queryByText('Старый ответ')).not.toBeInTheDocument();
+    expect(screen.queryByText('Удаленная ветка')).not.toBeInTheDocument();
+  });
+
   it('deletes, edits, and regenerates assistant messages', async () => {
     installInfinityMock({
       messages: [
@@ -1616,7 +1707,22 @@ describe('ChatScreen', () => {
     await screen.findByRole('button', { name: /Контекст сессии:/i });
     vi.mocked(window.infinity.chatRuntime.getContextState).mockClear();
 
+    expect(
+      within(assistantRow)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      'Скопировать сообщение',
+      'Перегенерировать ответ',
+      'Редактировать сообщение',
+      'Удалить ответ',
+    ]);
+
     fireEvent.click(within(assistantRow).getByRole('button', { name: 'Удалить ответ' }));
+
+    expect(window.infinity.messages.delete).not.toHaveBeenCalled();
+    const deleteDialog = await screen.findByRole('dialog', { name: 'Удалить ответ?' });
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Удалить' }));
 
     await waitFor(() => {
       expect(window.infinity.messages.delete).toHaveBeenCalledWith({

@@ -19,6 +19,7 @@ import {
   StatusChip,
 } from '@shared/ui';
 import {
+  applyRollbackToMessagePages,
   flattenMessagePages,
   seedMessageWindow,
   type MessagePage,
@@ -92,6 +93,9 @@ function ChatScreenBody({
   const setDraft = useChatUiStore((state) => state.setDraft);
   const setRollbackTarget = useChatUiStore((state) => state.setRollbackTarget);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [deletingAssistantMessage, setDeletingAssistantMessage] = useState<ChatMessage | null>(
+    null,
+  );
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
   const [isSessionModelDialogOpen, setIsSessionModelDialogOpen] = useState(false);
@@ -259,6 +263,7 @@ function ChatScreenBody({
       }),
     onSuccess: () => {
       invalidateMessagesAndContext();
+      setDeletingAssistantMessage(null);
     },
   });
   const rollbackMutation = useMutation({
@@ -320,7 +325,8 @@ function ChatScreenBody({
   const messageActions = useMemo(
     () => ({
       onDeleteAssistant: (message: ChatMessage) => {
-        deleteAssistantMutation.mutate(message);
+        deleteAssistantMutation.reset();
+        setDeletingAssistantMessage(message);
       },
       onEditMessage: (message: ChatMessage) => {
         updateMessageMutation.reset();
@@ -430,6 +436,12 @@ function ChatScreenBody({
     setRuntimeError(null);
     if (rollbackTarget !== null) {
       void queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        applyRollbackToMessagePages(current, {
+          targetUserMessageId: rollbackTarget.messageId,
+          content: trimmedContent,
+        }),
+      );
       rollbackMutation.mutate(trimmedContent);
       return;
     }
@@ -660,6 +672,22 @@ function ChatScreenBody({
           title={t('chat.editMessage')}
         />
       ) : null}
+      {deletingAssistantMessage ? (
+        <DeleteAssistantDialog
+          errorMessage={
+            deleteAssistantMutation.isError
+              ? toUserFacingError(deleteAssistantMutation.error, t('chat.deleteAssistantError'))
+                  .message
+              : null
+          }
+          isDeleting={deleteAssistantMutation.isPending}
+          onClose={() => {
+            deleteAssistantMutation.reset();
+            setDeletingAssistantMessage(null);
+          }}
+          onConfirm={() => deleteAssistantMutation.mutate(deletingAssistantMessage)}
+        />
+      ) : null}
       {regeneratingMessage ? (
         <RegenerateAssistantDialog
           isSaving={regenerateMutation.isPending}
@@ -673,6 +701,51 @@ function ChatScreenBody({
         />
       ) : null}
     </section>
+  );
+}
+
+function DeleteAssistantDialog({
+  errorMessage,
+  isDeleting,
+  onClose,
+  onConfirm,
+}: {
+  readonly errorMessage: string | null;
+  readonly isDeleting: boolean;
+  readonly onClose: () => void;
+  readonly onConfirm: () => void;
+}): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog className={styles.confirmationDialog} labelledBy="delete-assistant-title">
+        <ModalHeader
+          closeLabel={t('chat.deleteAssistantClose')}
+          onClose={onClose}
+          title={t('chat.deleteAssistantTitle')}
+          titleId="delete-assistant-title"
+        />
+        <ModalBody className={styles.confirmationBody}>
+          <p className={styles.confirmationText}>{t('chat.deleteAssistantDescription')}</p>
+          {errorMessage ? (
+            <StatusChip dotLabel={errorMessage} role="alert" tone="warning">
+              {errorMessage}
+            </StatusChip>
+          ) : null}
+        </ModalBody>
+        <ModalFooter>
+          <FormActions>
+            <Button disabled={isDeleting} onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+            <Button className={styles.dangerButton} disabled={isDeleting} onClick={onConfirm}>
+              {t('chat.deleteAssistantConfirm')}
+            </Button>
+          </FormActions>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

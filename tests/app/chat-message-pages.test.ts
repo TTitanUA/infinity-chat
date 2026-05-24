@@ -1,6 +1,7 @@
 import type { InfiniteData } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import {
+  applyRollbackToMessagePages,
   flattenMessagePages,
   seedMessageWindow,
   upsertMessageIntoPages,
@@ -91,5 +92,31 @@ describe('chat message pages', () => {
 
     expect(seeded.pages).toHaveLength(1);
     expect(seeded.pageParams).toEqual([undefined]);
+  });
+
+  it('applies rollback by updating the target user message and removing later messages', () => {
+    const data: InfiniteData<MessagePage, number | undefined> = {
+      pageParams: [undefined, 2],
+      pages: [
+        page([message('m3', 3), message('m4', 4)]),
+        page([message('m1', 1), message('m2', 2)]),
+      ],
+    };
+
+    const next = applyRollbackToMessagePages(data, {
+      targetUserMessageId: 'm2',
+      content: 'rewritten target',
+    });
+
+    expect(flattenMessagePages(next).map((row) => row.id)).toEqual(['m1', 'm2']);
+    expect(flattenMessagePages(next).find((row) => row.id === 'm2')).toEqual(
+      expect.objectContaining({ content: 'rewritten target' }),
+    );
+    expect(next?.pages[0]?.pageInfo).toEqual({
+      oldestOrderIndex: 1,
+      newestOrderIndex: 2,
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    });
   });
 });

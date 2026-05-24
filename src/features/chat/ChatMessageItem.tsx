@@ -68,14 +68,6 @@ export function ChatMessageItem({
           <>
             <IconButton
               disabled={streaming}
-              label={t('chat.deleteAssistant')}
-              onClick={() => actions.onDeleteAssistant(message)}
-              tone="danger"
-            >
-              <Trash2 size={16} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              disabled={streaming}
               label={t('chat.regenerateAssistant')}
               onClick={() => actions.onRegenerateAssistant(message)}
             >
@@ -87,6 +79,14 @@ export function ChatMessageItem({
               onClick={() => actions.onEditMessage(message)}
             >
               <Pencil size={16} aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              disabled={streaming}
+              label={t('chat.deleteAssistant')}
+              onClick={() => actions.onDeleteAssistant(message)}
+              tone="danger"
+            >
+              <Trash2 size={16} aria-hidden="true" />
             </IconButton>
           </>
         ) : (

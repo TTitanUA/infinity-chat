@@ -16,6 +16,41 @@ export function flattenMessagePages(data: MessagePagesData | undefined): ChatMes
   return sortMessagesForDisplay([...byId.values()]);
 }
 
+export function applyRollbackToMessagePages(
+  data: MessagePagesData | undefined,
+  input: {
+    readonly targetUserMessageId: string;
+    readonly content: string;
+  },
+): MessagePagesData | undefined {
+  if (!data) {
+    return data;
+  }
+
+  const messages = flattenMessagePages(data);
+  const targetMessage = messages.find((message) => message.id === input.targetUserMessageId);
+
+  if (!targetMessage) {
+    return data;
+  }
+
+  const rolledBackMessages = messages
+    .filter((message) => message.orderIndex <= targetMessage.orderIndex)
+    .map((message) =>
+      message.id === input.targetUserMessageId ? { ...message, content: input.content } : message,
+    );
+
+  return seedMessageWindow({
+    messages: rolledBackMessages,
+    pageInfo: {
+      oldestOrderIndex: rolledBackMessages[0]?.orderIndex ?? null,
+      newestOrderIndex: rolledBackMessages.at(-1)?.orderIndex ?? null,
+      hasMoreBefore: data.pages.some((page) => page.pageInfo.hasMoreBefore),
+      hasMoreAfter: false,
+    },
+  });
+}
+
 export function upsertMessageIntoPages(
   data: MessagePagesData | undefined,
   nextMessage: ChatMessage,

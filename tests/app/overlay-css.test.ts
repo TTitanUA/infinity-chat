@@ -297,4 +297,41 @@ describe('overlay CSS', () => {
     expect(composerModelButtonTextRule).toMatch(/(?:^|\n)\s*text-overflow:\s*ellipsis;/);
     expect(composerModelButtonTextRule).toMatch(/(?:^|\n)\s*white-space:\s*nowrap;/);
   });
+
+  it('uses a large scroll-styled modal for editing chat messages', () => {
+    const messageEditorDialogRule =
+      chatScreenCss.match(/\.messageEditorDialog\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const messageEditorBodyRule =
+      chatScreenCss.match(/\.messageEditorBody\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const messageEditorFieldRule =
+      chatScreenCss.match(/\.messageEditorField\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const messageEditorTextareaRule =
+      chatScreenCss.match(/\.messageEditorTextarea\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const textareaThumbRule =
+      chatScreenCss.match(/\.messageEditorTextarea::-webkit-scrollbar-thumb\s*{(?<body>[^}]*)}/s)
+        ?.groups?.body ?? '';
+
+    expect(messageEditorDialogRule).toMatch(/width:\s*min\(1040px,\s*calc\(100vw - 96px\)\);/);
+    expect(messageEditorDialogRule).toMatch(
+      /height:\s*min\(760px,\s*calc\(100vh - var\(--modal-top-offset\) - 32px\)\);/,
+    );
+    expect(messageEditorBodyRule).toMatch(/grid-template-rows:\s*minmax\(0,\s*1fr\);/);
+    expect(messageEditorBodyRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
+    expect(messageEditorFieldRule).toMatch(
+      /grid-template-rows:\s*auto minmax\(0,\s*1fr\);/,
+    );
+    expect(messageEditorTextareaRule).toMatch(/(?:^|\n)\s*height:\s*100%;/);
+    expect(messageEditorTextareaRule).toMatch(/(?:^|\n)\s*resize:\s*none;/);
+    expect(messageEditorTextareaRule).toMatch(/(?:^|\n)\s*scrollbar-width:\s*thin;/);
+    expect(messageEditorTextareaRule).toMatch(/(?:^|\n)\s*scrollbar-color:[^;]*transparent;/);
+    expect(chatScreenCss).toMatch(
+      /\.messageEditorTextarea::-webkit-scrollbar\s*{[^}]*width:\s*12px;/s,
+    );
+    expect(chatScreenCss).toMatch(
+      /\.messageEditorTextarea::-webkit-scrollbar-track\s*{[^}]*background:\s*transparent;/s,
+    );
+    expect(textareaThumbRule).toMatch(/(?:^|\n)\s*background-color:\s*color-mix\(/);
+    expect(textareaThumbRule).toMatch(/transparent\);/);
+    expect(textareaThumbRule).toMatch(/(?:^|\n)\s*background-clip:\s*content-box;/);
+  });
 });

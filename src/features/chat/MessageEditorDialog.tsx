@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
-  Field,
   FormActions,
   ModalBackdrop,
   ModalBody,
@@ -42,13 +41,14 @@ export function MessageEditorDialog({
           titleId="message-editor-title"
         />
         <ModalBody className={styles.messageEditorBody}>
-          <Field label={t('chat.messageEditorLabel')}>
+          <label className={styles.messageEditorField}>
+            <span>{t('chat.messageEditorLabel')}</span>
             <textarea
               className={styles.messageEditorTextarea}
               onChange={(event) => setDraft(event.target.value)}
               value={draft}
             />
-          </Field>
+          </label>
         </ModalBody>
         <ModalFooter>
           <FormActions>
