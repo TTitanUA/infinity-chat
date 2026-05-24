@@ -994,6 +994,7 @@ describe('registerIpcHandlers', () => {
       displayName: 'Real Chat',
       modelType: 'chat',
       tokenLimit: 8096,
+      tokenizerProfile: { kind: 'estimated' },
     });
     expect(services.models.updateProviderModel).toHaveBeenCalledWith({
       modelId: 'model-1',
@@ -1365,6 +1366,15 @@ function createServicesMock(): ServicesMock {
           estimatedInputTokens: 128,
           ratio: 0.018,
         },
+        tokenizer: {
+          source: 'estimatedFallback',
+          profile: { kind: 'estimated' },
+          tokenizer: {
+            id: 'estimateMessageTokens',
+            family: 'rough-char-div-4-plus-role-overhead',
+            version: 1,
+          },
+        },
         segments: [
           {
             id: 'recentMessages',
@@ -1381,6 +1391,30 @@ function createServicesMock(): ServicesMock {
             source: 'reserved',
           },
         ],
+        preview: {
+          totalInputTokens: 128,
+          source: 'estimatedFallback',
+          segments: [
+            {
+              id: 'recentMessages',
+              label: 'Сообщения',
+              tokenEstimate: 64,
+              tokenCountBefore: 64,
+              tokenCountAfter: 64,
+              budget: 1950,
+              source: 'estimatedFallback',
+              included: true,
+            },
+          ],
+          decisions: [
+            {
+              segmentId: 'recentMessages',
+              action: 'include',
+              reason: 'within budget',
+            },
+          ],
+        },
+        lastRun: null,
       }),
       regenerateAssistantMessage: vi.fn().mockResolvedValue({
         runId: 'run-regenerate',
