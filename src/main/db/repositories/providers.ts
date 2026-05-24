@@ -24,6 +24,7 @@ export type CreateProviderModelInput = {
   readonly modelType: 'chat' | 'embedding' | 'vision' | 'reranker';
   readonly contextWindow?: number | null;
   readonly tokenizerProfile?: TokenizerProfileInput;
+  readonly settings?: unknown;
   readonly supportsStreaming?: boolean;
   readonly supportsVision?: boolean;
   readonly supportsEmbeddings?: boolean;
@@ -61,6 +62,7 @@ export type ProvidersRepository = {
     readonly supportsVision?: boolean;
     readonly supportsEmbeddings?: boolean;
     readonly tokenizerProfile?: TokenizerProfileInput;
+    readonly settings?: unknown;
   }): Promise<ProviderModelRow>;
   replaceModels(input: ReplaceProviderModelsInput): Promise<ProviderModelRow[]>;
   listProviders(): Promise<ProviderRow[]>;
@@ -112,6 +114,7 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
           model_type: input.modelType,
           context_window: input.contextWindow ?? null,
           tokenizer_profile_json: jsonb(input.tokenizerProfile ?? defaultTokenizerProfile),
+          settings_json: jsonb(input.settings ?? {}),
           supports_streaming: input.supportsStreaming ?? false,
           supports_vision: input.supportsVision ?? false,
           supports_embeddings: input.supportsEmbeddings ?? false,
@@ -178,6 +181,7 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
           ...(input.tokenizerProfile !== undefined
             ? { tokenizer_profile_json: jsonb(input.tokenizerProfile) }
             : {}),
+          ...(input.settings !== undefined ? { settings_json: jsonb(input.settings) } : {}),
           ...(input.supportsStreaming !== undefined
             ? { supports_streaming: input.supportsStreaming }
             : {}),
@@ -217,6 +221,7 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
                   ...(model.tokenizerProfile !== undefined
                     ? { tokenizer_profile_json: jsonb(model.tokenizerProfile) }
                     : {}),
+                  ...(model.settings !== undefined ? { settings_json: jsonb(model.settings) } : {}),
                   supports_streaming: model.supportsStreaming ?? false,
                   supports_vision: model.supportsVision ?? false,
                   supports_embeddings: model.supportsEmbeddings ?? false,
@@ -241,6 +246,7 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
                 model_type: model.modelType,
                 context_window: model.contextWindow ?? null,
                 tokenizer_profile_json: jsonb(model.tokenizerProfile ?? defaultTokenizerProfile),
+                settings_json: jsonb(model.settings ?? {}),
                 supports_streaming: model.supportsStreaming ?? false,
                 supports_vision: model.supportsVision ?? false,
                 supports_embeddings: model.supportsEmbeddings ?? false,

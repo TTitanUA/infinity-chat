@@ -134,6 +134,99 @@ describe('memory extraction worker', () => {
     }
   });
 
+  it('persists candidates returned by an async LLM memory extractor', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const provider = await repositories.providers.createProvider({
+        name: 'LLM Extractor Provider',
+        kind: 'mock',
+      });
+      const chatModel = await repositories.providers.createModel({
+        providerId: provider.id,
+        name: 'mock-chat',
+        providerModelId: 'mock-chat',
+        modelType: 'chat',
+      });
+      const project = await repositories.projects.createProject({
+        title: 'LLM Extractor Project',
+        type: 'chat',
+        tags: [],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'LLM Extractor Session',
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content:
+          'Да вот тебя Вася настраиваю. Будем сейчас тестить RAG. А пока запомни что сегодня\n24.05.2026',
+      });
+      const llmExtractor = {
+        extract: vi.fn(async () => [
+          {
+            scopeType: 'project' as const,
+            projectId: project.id,
+            sessionId: session.id,
+            type: 'fact' as const,
+            content: 'сегодня 24.05.2026',
+            confidence: 0.91,
+            sourceType: 'message' as const,
+            sourceMessageId: userMessage.id,
+            metadata: {
+              extractor: 'llm-memory-v1',
+              sourceRole: 'user',
+            },
+          },
+        ]),
+      };
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({
+          repositories,
+          jobQueue,
+          llmExtractor,
+        }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
+
+      expect(llmExtractor.extract).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messages: expect.arrayContaining([expect.objectContaining({ id: userMessage.id })]),
+          scope: { projectId: project.id, sessionId: session.id },
+          provider: expect.objectContaining({ id: provider.id }),
+          chatModel: expect.objectContaining({ id: chatModel.id }),
+        }),
+      );
+      await expect(
+        repositories.memory.listCandidates({
+          projectId: project.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          status: 'pending',
+          type: 'fact',
+          content: 'сегодня 24.05.2026',
+          source_message_id: userMessage.id,
+          metadata_json: expect.objectContaining({ extractor: 'llm-memory-v1' }),
+        }),
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('does not duplicate candidates or candidate-created events across repeated extraction jobs', async () => {
     const { cleanup, jobQueue, repositories } = await createWorkerFixture();
 

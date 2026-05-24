@@ -298,6 +298,76 @@ describe('database repositories', () => {
     }
   });
 
+  it('persists provider model settings and preserves them when replacing synced models', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const provider = await repos.providers.createProvider({
+        name: 'Reranker Provider',
+        kind: 'mock',
+      });
+      const settings = {
+        reranker: {
+          endpoint: 'https://rerank.example.test/v1/rerank',
+          apiKey: 'secret-rerank-key',
+          model: 'bge-reranker-v2-m3',
+        },
+      };
+      const model = await repos.providers.createModel({
+        providerId: provider.id,
+        name: 'BGE Reranker',
+        providerModelId: 'bge-reranker',
+        modelType: 'reranker',
+        settings,
+      });
+
+      expect(model.settings_json).toEqual(settings);
+      await expect(repos.providers.getModel(model.id)).resolves.toMatchObject({
+        id: model.id,
+        settings_json: settings,
+      });
+      await expect(repos.providers.listModels(provider.id)).resolves.toEqual([
+        expect.objectContaining({ id: model.id, settings_json: settings }),
+      ]);
+
+      const updatedSettings = {
+        reranker: {
+          endpoint: 'https://new-rerank.example.test/v1/rerank',
+          apiKey: 'new-secret-rerank-key',
+          model: 'new-reranker',
+        },
+      };
+      await expect(
+        repos.providers.updateModel({
+          id: model.id,
+          settings: updatedSettings,
+        }),
+      ).resolves.toMatchObject({
+        id: model.id,
+        settings_json: updatedSettings,
+      });
+
+      const [replaced] = await repos.providers.replaceModels({
+        providerId: provider.id,
+        models: [
+          {
+            providerId: provider.id,
+            name: 'BGE Reranker',
+            providerModelId: 'bge-reranker',
+            modelType: 'reranker',
+          },
+        ],
+      });
+
+      expect(replaced).toMatchObject({
+        id: model.id,
+        settings_json: updatedSettings,
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('appends messages, returns recent messages ascending, and finds them through FTS', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

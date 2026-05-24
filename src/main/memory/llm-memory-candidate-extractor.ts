@@ -1,0 +1,183 @@
+import type { CreateMemoryCandidateInput } from '@main/db/repositories';
+import type { MessageRow, ProviderModelRow, ProviderRow } from '@main/db/schema';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import type { ProviderChatMessage } from '@main/providers/types';
+import { z } from 'zod';
+
+export type LlmMemoryCandidateExtractorInput = {
+  readonly messages: readonly MessageRow[];
+  readonly scope: {
+    readonly projectId: string;
+    readonly sessionId: string;
+  };
+  readonly provider: ProviderRow;
+  readonly chatModel: ProviderModelRow;
+};
+
+export type LlmMemoryCandidateExtractor = {
+  readonly extract: (
+    input: LlmMemoryCandidateExtractorInput,
+  ) => Promise<readonly CreateMemoryCandidateInput[]>;
+};
+
+export type LlmMemoryCandidateExtractorOptions = {
+  readonly adapterRegistry: ProviderAdapterRegistry;
+  readonly timeoutMs?: number;
+};
+
+const extractorName = 'llm-memory-v1';
+const candidateTypeSchema = z.enum([
+  'fact',
+  'preference',
+  'rule',
+  'note',
+  'project-state',
+  'session-state',
+]);
+const llmCandidateSchema = z
+  .object({
+    sourceMessageId: z.string().trim().min(1),
+    type: candidateTypeSchema.default('fact'),
+    content: z.string().trim().min(1),
+    confidence: z.number().min(0).max(1).default(0.72),
+  })
+  .strict();
+const llmExtractionResponseSchema = z
+  .object({
+    candidates: z.array(llmCandidateSchema).max(12).default([]),
+  })
+  .strict();
+
+export function createLlmMemoryCandidateExtractor(
+  options: LlmMemoryCandidateExtractorOptions,
+): LlmMemoryCandidateExtractor {
+  const timeoutMs = options.timeoutMs ?? 45000;
+
+  return {
+    async extract(input) {
+      const sourceMessages = input.messages.filter(isExtractableMessage);
+
+      if (sourceMessages.length === 0) {
+        return [];
+      }
+
+      const adapter = options.adapterRegistry.get(input.provider.kind);
+      const responseText = await collectProviderText(
+        adapter.streamChat({
+          providerId: input.provider.id,
+          settings: input.provider.settings_json,
+          model: input.chatModel.provider_model_id,
+          messages: buildExtractionMessages(sourceMessages),
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+      );
+      const parsed = parseExtractionResponse(responseText);
+      const messagesById = new Map(sourceMessages.map((message) => [message.id, message]));
+
+      return parsed.candidates.flatMap((candidate) => {
+        const sourceMessage = messagesById.get(candidate.sourceMessageId);
+
+        if (sourceMessage === undefined) {
+          return [];
+        }
+
+        return [
+          {
+            scopeType: 'project',
+            projectId: input.scope.projectId,
+            sessionId: input.scope.sessionId,
+            type: candidate.type,
+            content: candidate.content,
+            confidence: candidate.confidence,
+            sourceType: 'message',
+            sourceMessageId: sourceMessage.id,
+            metadata: {
+              extractor: extractorName,
+              sourceRole: sourceMessage.role,
+              providerId: input.provider.id,
+              modelId: input.chatModel.id,
+              providerModelId: input.chatModel.provider_model_id,
+            },
+          } satisfies CreateMemoryCandidateInput,
+        ];
+      });
+    },
+  };
+}
+
+function isExtractableMessage(message: MessageRow): boolean {
+  return (
+    message.status === 'complete' &&
+    (message.role === 'user' || message.role === 'assistant') &&
+    message.content.trim().length > 0
+  );
+}
+
+function buildExtractionMessages(messages: readonly MessageRow[]): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты извлекаешь кандидаты в долгосрочную память из диалога.',
+        'Верни только валидный JSON без markdown и комментариев.',
+        'Схема ответа: {"candidates":[{"sourceMessageId":"...","type":"fact|preference|rule|note|project-state|session-state","content":"...","confidence":0.0}]}',
+        'Извлекай только устойчивые факты, предпочтения, правила, заметки или состояние проекта/сессии.',
+        'Не сохраняй одноразовые small talk фразы и не выдумывай данные, которых нет в сообщениях.',
+        'content должен быть краткой самостоятельной записью на языке исходного сообщения.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: JSON.stringify({
+        task: 'Extract pending memory candidates from these messages.',
+        messages: messages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          content: message.content,
+        })),
+      }),
+    },
+  ];
+}
+
+async function collectProviderText(
+  events: AsyncIterable<{ readonly type: 'delta'; readonly delta: string } | { readonly type: 'completed' }>,
+): Promise<string> {
+  let content = '';
+
+  for await (const event of events) {
+    if (event.type === 'delta') {
+      content += event.delta;
+    }
+  }
+
+  return content;
+}
+
+function parseExtractionResponse(content: string): z.output<typeof llmExtractionResponseSchema> {
+  const jsonText = extractJsonObject(content);
+
+  if (jsonText === null) {
+    return { candidates: [] };
+  }
+
+  const parsed = llmExtractionResponseSchema.safeParse(JSON.parse(jsonText));
+
+  return parsed.success ? parsed.data : { candidates: [] };
+}
+
+function extractJsonObject(content: string): string | null {
+  const trimmed = content
+    .trim()
+    .replace(/^```(?:json)?\s*/iu, '')
+    .replace(/\s*```$/u, '')
+    .trim();
+  const start = trimmed.indexOf('{');
+  const end = trimmed.lastIndexOf('}');
+
+  if (start < 0 || end < start) {
+    return null;
+  }
+
+  return trimmed.slice(start, end + 1);
+}

@@ -2757,6 +2757,17 @@ describe('chat runtime service', () => {
         providerId: provider.id,
         providerModelId: 'real-reranker-id',
         contextWindow: 4096,
+        settings: {
+          reranker: {
+            endpoint: 'https://rerank.example.test/v1/rerank',
+            apiKey: 'secret-rerank-key',
+            model: 'bge-reranker-v2-m3',
+          },
+        },
+      } as Parameters<typeof fixture.backend.repositories.providers.createModel>[0] & {
+        settings: {
+          reranker: { endpoint: string; apiKey: string; model: string };
+        };
       });
       const project = await fixture.backend.services.projects.createChat({
         title: 'Runtime Reranker Project',
@@ -2802,6 +2813,9 @@ describe('chat runtime service', () => {
             modelId: rerankerModel.id,
             providerModelId: 'real-reranker-id',
             contextWindow: 4096,
+            endpoint: 'https://rerank.example.test/v1/rerank',
+            apiKey: 'secret-rerank-key',
+            model: 'bge-reranker-v2-m3',
           },
         }),
       );

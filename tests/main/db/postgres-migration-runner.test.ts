@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(12);
+    expect(postgresMigrations).toHaveLength(13);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -198,6 +198,11 @@ describe('Postgres migration runner', () => {
     });
     expect(postgresMigrations[11]?.sql).toContain('CREATE TABLE IF NOT EXISTS chat_message_traces');
     expect(postgresMigrations[11]?.sql).toContain('chat_message_traces_assistant_message_id_idx');
+    expect(postgresMigrations[12]).toMatchObject({
+      id: '0013_provider_model_settings',
+      name: 'provider model settings',
+    });
+    expect(postgresMigrations[12]?.sql).toContain('settings_json jsonb');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -233,9 +238,10 @@ describe('Postgres migration runner', () => {
         '0010_project_status_lifecycle',
         '0011_provider_model_tokenizer_profile',
         '0012_chat_message_traces',
+        '0013_provider_model_settings',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(12);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(13);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -326,7 +332,7 @@ describe('Postgres migration runner', () => {
           WHERE table_schema = $1
             AND (
               (table_name = 'providers' AND column_name IN ('enabled', 'settings_json', 'created_at'))
-              OR (table_name = 'provider_models' AND column_name = 'tokenizer_profile_json')
+              OR (table_name = 'provider_models' AND column_name IN ('tokenizer_profile_json', 'settings_json'))
               OR (table_name = 'projects' AND column_name IN ('nsfw', 'tags_json'))
               OR (table_name = 'messages' AND column_name = 'search_vector')
             )
@@ -356,6 +362,12 @@ describe('Postgres migration runner', () => {
             column_name: 'tokenizer_profile_json',
             data_type: 'jsonb',
             column_default: `'{"kind": "estimated"}'::jsonb`,
+          }),
+          expect.objectContaining({
+            table_name: 'provider_models',
+            column_name: 'settings_json',
+            data_type: 'jsonb',
+            column_default: "'{}'::jsonb",
           }),
           expect.objectContaining({
             table_name: 'projects',
@@ -515,6 +527,7 @@ describe('Postgres migration runner', () => {
         '0010_project_status_lifecycle',
         '0011_provider_model_tokenizer_profile',
         '0012_chat_message_traces',
+        '0013_provider_model_settings',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

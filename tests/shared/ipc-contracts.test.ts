@@ -170,6 +170,27 @@ describe('shared IPC contracts', () => {
       },
     });
     expect(
+      ipcContracts['models:updateProviderModel'].input.parse({
+        modelId: 'reranker-model-1',
+        displayName: 'Updated Reranker',
+        tokenLimit: 8192,
+        rerankerSettings: {
+          endpoint: '  https://rerank.example.test/v1/rerank  ',
+          apiKey: OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+          model: '  bge-reranker-v2-m3  ',
+        },
+      }),
+    ).toEqual({
+      modelId: 'reranker-model-1',
+      displayName: 'Updated Reranker',
+      tokenLimit: 8192,
+      rerankerSettings: {
+        endpoint: 'https://rerank.example.test/v1/rerank',
+        apiKey: OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+        model: 'bge-reranker-v2-m3',
+      },
+    });
+    expect(
       ipcContracts['models:removeProviderModelSelection'].input.parse({
         providerId: 'provider-1',
         modelId: 'model-1',
@@ -203,6 +224,11 @@ describe('shared IPC contracts', () => {
         providerModelId: 'rerank-model',
         displayName: 'Reranker Model',
         modelType: 'reranker',
+        rerankerSettings: {
+          endpoint: '  https://rerank.example.test/v1/rerank  ',
+          apiKey: '  secret-rerank-key  ',
+          model: '  bge-reranker-v2-m3  ',
+        },
       }),
     ).toEqual({
       providerId: 'provider-1',
@@ -210,7 +236,75 @@ describe('shared IPC contracts', () => {
       displayName: 'Reranker Model',
       modelType: 'reranker',
       tokenLimit: 8096,
+      rerankerSettings: {
+        endpoint: 'https://rerank.example.test/v1/rerank',
+        apiKey: 'secret-rerank-key',
+        model: 'bge-reranker-v2-m3',
+      },
     });
+    expect(
+      ipcContracts['models:addProviderModel'].input.safeParse({
+        providerId: 'provider-1',
+        providerModelId: 'rerank-model',
+        displayName: 'Reranker Model',
+        modelType: 'reranker',
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['providers:listModels'].output.parse([
+        {
+          id: 'reranker-model-1',
+          providerId: 'provider-1',
+          providerModelId: 'rerank-model',
+          displayName: 'Reranker Model',
+          name: 'Reranker Model',
+          modelType: 'reranker',
+          contextWindow: 8096,
+          supportsStreaming: false,
+          supportsVision: false,
+          supportsEmbeddings: false,
+          tokenizerProfile: { kind: 'estimated' },
+          rerankerSettings: {
+            endpoint: 'https://rerank.example.test/v1/rerank',
+            model: 'bge-reranker-v2-m3',
+            hasApiKey: true,
+          },
+          createdAt: '2026-05-20T10:00:00.000Z',
+          updatedAt: '2026-05-20T10:00:00.000Z',
+        },
+      ])[0],
+    ).toMatchObject({
+      rerankerSettings: {
+        endpoint: 'https://rerank.example.test/v1/rerank',
+        model: 'bge-reranker-v2-m3',
+        hasApiKey: true,
+      },
+    });
+    expect(
+      ipcContracts['providers:listModels'].output.safeParse([
+        {
+          id: 'reranker-model-1',
+          providerId: 'provider-1',
+          providerModelId: 'rerank-model',
+          displayName: 'Reranker Model',
+          name: 'Reranker Model',
+          modelType: 'reranker',
+          contextWindow: 8096,
+          supportsStreaming: false,
+          supportsVision: false,
+          supportsEmbeddings: false,
+          tokenizerProfile: { kind: 'estimated' },
+          rerankerSettings: {
+            endpoint: 'https://rerank.example.test/v1/rerank',
+            model: 'bge-reranker-v2-m3',
+            apiKey: 'secret-rerank-key',
+            hasApiKey: true,
+          },
+          createdAt: '2026-05-20T10:00:00.000Z',
+          updatedAt: '2026-05-20T10:00:00.000Z',
+        },
+      ]).success,
+    ).toBe(false);
     expect(
       ipcContracts['models:addProviderModel'].input.safeParse({
         providerId: 'provider-1',

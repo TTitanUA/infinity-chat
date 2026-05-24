@@ -31,6 +31,7 @@ function createModel(overrides: Partial<ProviderModelRow> = {}): ProviderModelRo
     name: 'mock-chat',
     provider_id: 'provider-1',
     provider_model_id: 'mock-chat',
+    settings_json: {},
     supports_embeddings: false,
     supports_streaming: false,
     supports_vision: false,
@@ -274,6 +275,13 @@ describe('model selection service', () => {
       displayName: '  Custom Reranker  ',
       modelType: 'reranker',
       tokenLimit: 4096,
+      rerankerSettings: {
+        endpoint: ' https://rerank.example.test/v1/rerank ',
+        apiKey: ' secret-rerank-key ',
+        model: ' bge-reranker-v2-m3 ',
+      },
+    } as Parameters<typeof service.addProviderModel>[0] & {
+      rerankerSettings: { endpoint: string; apiKey: string; model: string };
     });
 
     expect(added).toEqual(
@@ -285,6 +293,11 @@ describe('model selection service', () => {
         contextWindow: 4096,
         supportsStreaming: false,
         supportsEmbeddings: false,
+        rerankerSettings: {
+          endpoint: 'https://rerank.example.test/v1/rerank',
+          model: 'bge-reranker-v2-m3',
+          hasApiKey: true,
+        },
       }),
     );
     expect(repositories.providers.createModel).toHaveBeenCalledWith({
@@ -296,6 +309,13 @@ describe('model selection service', () => {
       contextWindow: 4096,
       tokenizerProfile: {
         kind: 'estimated',
+      },
+      settings: {
+        reranker: {
+          endpoint: 'https://rerank.example.test/v1/rerank',
+          apiKey: 'secret-rerank-key',
+          model: 'bge-reranker-v2-m3',
+        },
       },
       supportsStreaming: false,
       supportsVision: false,
@@ -580,6 +600,11 @@ describe('model selection service', () => {
       displayName: 'Friendly BGE Reranker',
       modelType: 'reranker',
       tokenLimit: 4096,
+      rerankerSettings: {
+        endpoint: 'https://rerank.example.test/v1/rerank',
+        apiKey: '',
+        model: 'bge-reranker-v2-m3',
+      },
     });
 
     expect(added).toEqual(
@@ -595,6 +620,13 @@ describe('model selection service', () => {
       id: existing.id,
       displayName: 'Friendly BGE Reranker',
       contextWindow: 4096,
+      settings: {
+        reranker: {
+          endpoint: 'https://rerank.example.test/v1/rerank',
+          apiKey: '',
+          model: 'bge-reranker-v2-m3',
+        },
+      },
     });
     expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
       'provider-1': {
@@ -692,6 +724,63 @@ describe('model selection service', () => {
       id: model.id,
       displayName: 'Updated Name',
       contextWindow: 32768,
+    });
+  });
+
+  it('updates reranker connection settings and preserves an existing API key sentinel', async () => {
+    const model = createModel({
+      id: 'reranker-model-1',
+      model_type: 'reranker',
+      provider_model_id: 'real-reranker-id',
+      settings_json: {
+        reranker: {
+          endpoint: 'https://old-rerank.example.test/v1/rerank',
+          apiKey: 'existing-rerank-key',
+          model: 'old-reranker',
+        },
+      },
+    });
+    const repositories = createRepositoriesMock({
+      providers: [createProvider()],
+      models: [model],
+    });
+    const service = createModelSelectionService(repositories);
+
+    const updated = await service.updateProviderModel({
+      modelId: model.id,
+      displayName: 'Updated Reranker',
+      tokenLimit: 8192,
+      rerankerSettings: {
+        endpoint: 'https://new-rerank.example.test/v1/rerank',
+        apiKey: '__keep_existing__',
+        model: 'new-reranker',
+      },
+    } as Parameters<typeof service.updateProviderModel>[0] & {
+      rerankerSettings: { endpoint: string; apiKey: string; model: string };
+    });
+
+    expect(updated).toEqual(
+      expect.objectContaining({
+        displayName: 'Updated Reranker',
+        contextWindow: 8192,
+        rerankerSettings: {
+          endpoint: 'https://new-rerank.example.test/v1/rerank',
+          model: 'new-reranker',
+          hasApiKey: true,
+        },
+      }),
+    );
+    expect(repositories.providers.updateModel).toHaveBeenCalledWith({
+      id: model.id,
+      displayName: 'Updated Reranker',
+      contextWindow: 8192,
+      settings: {
+        reranker: {
+          endpoint: 'https://new-rerank.example.test/v1/rerank',
+          apiKey: 'existing-rerank-key',
+          model: 'new-reranker',
+        },
+      },
     });
   });
 
@@ -885,11 +974,12 @@ function createRepositoriesMock(input: {
           name: modelInput.displayName ?? modelInput.name,
           model_type: modelInput.modelType,
           context_window: modelInput.contextWindow ?? null,
-          supports_streaming: modelInput.supportsStreaming ?? false,
-          supports_vision: modelInput.supportsVision ?? false,
-          supports_embeddings: modelInput.supportsEmbeddings ?? false,
-          tokenizer_profile_json: modelInput.tokenizerProfile ?? { kind: 'estimated' },
-        });
+        supports_streaming: modelInput.supportsStreaming ?? false,
+        supports_vision: modelInput.supportsVision ?? false,
+        supports_embeddings: modelInput.supportsEmbeddings ?? false,
+        settings_json: modelInput.settings ?? {},
+        tokenizer_profile_json: modelInput.tokenizerProfile ?? { kind: 'estimated' },
+      });
         models.push(row);
 
         return row;
@@ -918,6 +1008,7 @@ function createRepositoriesMock(input: {
           supportsStreaming,
           supportsVision,
           supportsEmbeddings,
+          settings,
           tokenizerProfile,
         }) => {
           const index = models.findIndex((model) => model.id === id);
@@ -941,6 +1032,7 @@ function createRepositoriesMock(input: {
             ...(supportsEmbeddings === undefined
               ? {}
               : { supports_embeddings: supportsEmbeddings }),
+            ...(settings === undefined ? {} : { settings_json: settings }),
             ...(tokenizerProfile === undefined
               ? {}
               : { tokenizer_profile_json: tokenizerProfile }),

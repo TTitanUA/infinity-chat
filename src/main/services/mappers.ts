@@ -12,7 +12,7 @@ import type {
   ProviderRow,
   SessionRow,
 } from '@main/db/schema';
-import { tokenizerProfileSchema } from '@shared/ipc';
+import { providerModelRerankerSettingsInputSchema, tokenizerProfileSchema } from '@shared/ipc';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 
 type ProjectDto = NonNullable<IpcResponse<'projects:get'>>;
@@ -43,6 +43,28 @@ function mapTokenizerProfile(
   const parsed = tokenizerProfileSchema.safeParse(decodeJson<unknown>(value));
 
   return parsed.success ? parsed.data : { kind: 'estimated' };
+}
+
+function mapRerankerSettings(
+  value: unknown,
+): IpcResponse<'providers:listModels'>[number]['rerankerSettings'] {
+  const decoded = decodeJsonValue(value);
+
+  if (!isJsonObject(decoded) || !('reranker' in decoded)) {
+    return null;
+  }
+
+  const parsed = providerModelRerankerSettingsInputSchema.safeParse(decoded.reranker);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  return {
+    endpoint: parsed.data.endpoint,
+    model: parsed.data.model,
+    hasApiKey: parsed.data.apiKey.length > 0,
+  };
 }
 
 function redactProviderSettings(row: ProviderRow): JsonValue {
@@ -152,6 +174,7 @@ export function mapProviderModel(
     supportsVision: mapDbBoolean(row.supports_vision),
     supportsEmbeddings: mapDbBoolean(row.supports_embeddings),
     tokenizerProfile: mapTokenizerProfile(row.tokenizer_profile_json),
+    rerankerSettings: mapRerankerSettings(row.settings_json),
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
   };

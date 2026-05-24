@@ -129,6 +129,37 @@ describe('model settings model', () => {
     });
   });
 
+  it('includes dedicated reranker connection settings in add-model input', () => {
+    expect(
+      createAddProviderModelInput({
+        providerId: 'provider-1',
+        providerModelId: ' text-embedding-bge-reranker-v2-m3 ',
+        displayName: ' BGE Reranker ',
+        modelType: 'reranker',
+        tokenLimit: 4096,
+        rerankerSettings: {
+          endpoint: ' https://rerank.example.test/v1/rerank ',
+          apiKey: ' secret-rerank-key ',
+          model: ' bge-reranker-v2-m3 ',
+        },
+      } as Parameters<typeof createAddProviderModelInput>[0] & {
+        rerankerSettings: { endpoint: string; apiKey: string; model: string };
+      }),
+    ).toEqual({
+      providerId: 'provider-1',
+      providerModelId: 'text-embedding-bge-reranker-v2-m3',
+      displayName: 'BGE Reranker',
+      modelType: 'reranker',
+      tokenLimit: 4096,
+      tokenizerProfile: { kind: 'estimated' },
+      rerankerSettings: {
+        endpoint: 'https://rerank.example.test/v1/rerank',
+        apiKey: 'secret-rerank-key',
+        model: 'bge-reranker-v2-m3',
+      },
+    });
+  });
+
   it('describes each model settings category', () => {
     expect(getModelTypeDescription('chat')).toContain('отвечают');
     expect(getModelTypeDescription('embedding')).toContain('индексации');
@@ -307,6 +338,28 @@ describe('SettingsSurface', () => {
             ],
           }),
           removeProviderModelSelection: vi.fn().mockResolvedValue({ providerId: 'provider-1' }),
+          updateProviderModel: vi.fn().mockImplementation(async (input) => ({
+            contextWindow: input.tokenLimit,
+            createdAt: '2026-05-20T10:00:00.000Z',
+            displayName: input.displayName,
+            id: input.modelId,
+            modelType: 'reranker',
+            name: input.displayName,
+            providerId: 'provider-1',
+            providerModelId: input.rerankerSettings?.model ?? 'local-reranker',
+            rerankerSettings: input.rerankerSettings
+              ? {
+                  endpoint: input.rerankerSettings.endpoint,
+                  hasApiKey: input.rerankerSettings.apiKey.length > 0,
+                  model: input.rerankerSettings.model,
+                }
+              : null,
+            supportsEmbeddings: false,
+            supportsStreaming: false,
+            supportsVision: false,
+            tokenizerProfile: { kind: 'estimated' },
+            updatedAt: '2026-05-20T10:00:00.000Z',
+          })),
           setDefaultProvider: vi.fn().mockImplementation(async (input) => ({
             providerId: input.providerId,
             chatModelId: input.providerId === 'provider-1' ? 'model-1' : null,
@@ -1167,6 +1220,18 @@ describe('SettingsSurface', () => {
 
     expect(within(dialog).getByRole('spinbutton', { name: 'Лимит входа' })).toHaveValue(8096);
     expect(within(dialog).getByText(/запрос\+фрагмент/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Endpoint реранкера' }), {
+      target: { value: 'https://rerank.example.test/v1/rerank' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('API key реранкера'), {
+      target: { value: 'secret-rerank-key' },
+    });
+    expect(within(dialog).getByRole('textbox', { name: 'Модель реранкера' })).toHaveValue(
+      'text-embedding-bge-reranker-v2-m3',
+    );
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Модель реранкера' }), {
+      target: { value: 'bge-reranker-v2-m3' },
+    });
     expect(
       within(dialog).queryByRole('textbox', { name: 'Hugging Face tokenizer id' }),
     ).not.toBeInTheDocument();
@@ -1180,6 +1245,11 @@ describe('SettingsSurface', () => {
         modelType: 'reranker',
         tokenLimit: 8096,
         tokenizerProfile: { kind: 'estimated' },
+        rerankerSettings: {
+          endpoint: 'https://rerank.example.test/v1/rerank',
+          apiKey: 'secret-rerank-key',
+          model: 'bge-reranker-v2-m3',
+        },
       });
     });
     expect(screen.queryByRole('dialog', { name: 'Добавить модель' })).not.toBeInTheDocument();
@@ -1190,6 +1260,136 @@ describe('SettingsSurface', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('По умолчанию')).toBeInTheDocument();
+  });
+
+  it('updates reranker endpoint credentials for a selected model', async () => {
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
+      defaultChatModelId: null,
+      defaultEmbeddingModelId: null,
+      defaultRerankerModelId: 'reranker-model-1',
+      providerId: 'provider-1',
+      selectedModels: [
+        {
+          contextWindow: 4096,
+          createdAt: '2026-05-20T10:00:00.000Z',
+          displayName: 'Local Reranker',
+          id: 'reranker-model-1',
+          modelType: 'reranker',
+          name: 'Local Reranker',
+          providerId: 'provider-1',
+          providerModelId: 'local-reranker',
+          rerankerSettings: {
+            endpoint: 'https://old-rerank.example.test/v1/rerank',
+            hasApiKey: true,
+            model: 'old-reranker',
+          },
+          supportsEmbeddings: false,
+          supportsStreaming: false,
+          supportsVision: false,
+          tokenizerProfile: { kind: 'estimated' },
+          updatedAt: '2026-05-20T10:00:00.000Z',
+        },
+      ],
+    });
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Rerankers' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Настроить Local Reranker' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Настроить реранкер' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Отображаемое название' }), {
+      target: { value: 'Updated Reranker' },
+    });
+    fireEvent.change(within(dialog).getByRole('spinbutton', { name: 'Лимит входа' }), {
+      target: { value: '8192' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Endpoint реранкера' }), {
+      target: { value: 'https://new-rerank.example.test/v1/rerank' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('API key реранкера'), {
+      target: { value: 'new-rerank-key' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Модель реранкера' }), {
+      target: { value: 'new-reranker' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.models.updateProviderModel).toHaveBeenCalledWith({
+        modelId: 'reranker-model-1',
+        displayName: 'Updated Reranker',
+        tokenLimit: 8192,
+        rerankerSettings: {
+          endpoint: 'https://new-rerank.example.test/v1/rerank',
+          apiKey: 'new-rerank-key',
+          model: 'new-reranker',
+        },
+      });
+    });
+  });
+
+  it('preserves an existing reranker API key when the edit field stays empty', async () => {
+    vi.mocked(window.infinity.models.getProviderSelections).mockResolvedValueOnce({
+      defaultChatModelId: null,
+      defaultEmbeddingModelId: null,
+      defaultRerankerModelId: 'reranker-model-1',
+      providerId: 'provider-1',
+      selectedModels: [
+        {
+          contextWindow: 4096,
+          createdAt: '2026-05-20T10:00:00.000Z',
+          displayName: 'Local Reranker',
+          id: 'reranker-model-1',
+          modelType: 'reranker',
+          name: 'Local Reranker',
+          providerId: 'provider-1',
+          providerModelId: 'local-reranker',
+          rerankerSettings: {
+            endpoint: 'https://rerank.example.test/v1/rerank',
+            hasApiKey: true,
+            model: 'local-reranker',
+          },
+          supportsEmbeddings: false,
+          supportsStreaming: false,
+          supportsVision: false,
+          tokenizerProfile: { kind: 'estimated' },
+          updatedAt: '2026-05-20T10:00:00.000Z',
+        },
+      ],
+    });
+
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Rerankers' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Настроить Local Reranker' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Настроить реранкер' });
+    expect(within(dialog).getByLabelText('API key реранкера')).toHaveValue('');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.models.updateProviderModel).toHaveBeenCalledWith({
+        modelId: 'reranker-model-1',
+        displayName: 'Local Reranker',
+        tokenLimit: 4096,
+        rerankerSettings: {
+          endpoint: 'https://rerank.example.test/v1/rerank',
+          apiKey: OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+          model: 'local-reranker',
+        },
+      });
+    });
   });
 
   it('shows only embedding-capable suggestions in the embedding add-model wizard', async () => {

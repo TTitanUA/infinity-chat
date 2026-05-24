@@ -1,6 +1,12 @@
 import type { Repositories } from '@main/db/repositories';
 import type { ProviderModelRow } from '@main/db/schema';
-import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import {
+  OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+  ipcContracts,
+  providerModelRerankerSettingsInputSchema,
+  type IpcRequest,
+  type IpcResponse,
+} from '@shared/ipc';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import { z } from 'zod';
 import { mapProviderModel } from './mappers';
@@ -10,6 +16,12 @@ const PROVIDER_MODEL_SELECTIONS_KEY = 'providerModelSelections';
 
 type DefaultModelSelection = IpcResponse<'models:getDefaultSelection'>;
 type ProviderModelSelectionType = IpcRequest<'models:addProviderModel'>['modelType'];
+type RerankerSettingsInput = NonNullable<
+  IpcRequest<'models:addProviderModel'>['rerankerSettings']
+>;
+type ProviderModelSettings = {
+  readonly reranker?: RerankerSettingsInput;
+};
 type ProviderModelSelections = Record<
   string,
   {
@@ -154,6 +166,7 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
       );
       const parsed = ipcContracts['models:addProviderModel'].input.parse(input);
       await validateEnabledProvider(repositories, parsed.providerId);
+      const settings = toProviderModelSettings(parsed.rerankerSettings);
 
       const existing = await repositories.providers.findModelByProviderModelId({
         providerId: parsed.providerId,
@@ -169,6 +182,7 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
               modelType: parsed.modelType,
               contextWindow: parsed.tokenLimit,
               tokenizerProfile: parsed.tokenizerProfile ?? { kind: 'estimated' },
+              ...(settings === undefined ? {} : { settings }),
               supportsStreaming: parsed.modelType === 'chat',
               supportsVision: false,
               supportsEmbeddings: parsed.modelType === 'embedding',
@@ -189,12 +203,21 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
 
     async updateProviderModel(input) {
       const parsed = ipcContracts['models:updateProviderModel'].input.parse(input);
+      const settings =
+        parsed.rerankerSettings === undefined
+          ? undefined
+          : await resolveUpdatedProviderModelSettings(
+              repositories,
+              parsed.modelId,
+              parsed.rerankerSettings,
+            );
 
       return mapProviderModel(
         await repositories.providers.updateModel({
           id: parsed.modelId,
           displayName: parsed.displayName,
           contextWindow: parsed.tokenLimit,
+          ...(settings === undefined ? {} : { settings }),
           ...(parsed.tokenizerProfile === undefined
             ? {}
             : { tokenizerProfile: parsed.tokenizerProfile }),
@@ -567,14 +590,85 @@ async function updateExistingProviderModelSelection(
     throw new RangeError('Эта модель уже существует с несовместимым типом.');
   }
 
+  const settings = toProviderModelSettings(input.rerankerSettings);
+
   return repositories.providers.updateModel({
     id: existing.id,
     displayName: input.displayName,
     ...(input.tokenLimit === undefined ? {} : { contextWindow: input.tokenLimit }),
+    ...(settings === undefined ? {} : { settings }),
     ...(input.tokenizerProfile === undefined
       ? {}
       : { tokenizerProfile: input.tokenizerProfile }),
   });
+}
+
+function toProviderModelSettings(
+  input: RerankerSettingsInput | undefined,
+): ProviderModelSettings | undefined {
+  if (input === undefined) {
+    return undefined;
+  }
+
+  return {
+    reranker: {
+      endpoint: input.endpoint,
+      apiKey: input.apiKey,
+      model: input.model,
+    },
+  };
+}
+
+async function resolveUpdatedProviderModelSettings(
+  repositories: Repositories,
+  modelId: string,
+  input: RerankerSettingsInput,
+): Promise<ProviderModelSettings> {
+  const apiKey =
+    input.apiKey === OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL
+      ? await getExistingRerankerApiKey(repositories, modelId)
+      : input.apiKey;
+
+  return {
+    reranker: {
+      endpoint: input.endpoint,
+      apiKey,
+      model: input.model,
+    },
+  };
+}
+
+async function getExistingRerankerApiKey(
+  repositories: Repositories,
+  modelId: string,
+): Promise<string> {
+  const model = await repositories.providers.getModel(modelId);
+
+  if (model === null) {
+    return '';
+  }
+
+  const settings = parseProviderModelSettings(model.settings_json);
+
+  return settings?.reranker?.apiKey ?? '';
+}
+
+function parseProviderModelSettings(value: unknown): ProviderModelSettings | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || !('reranker' in value)) {
+    return null;
+  }
+
+  const parsed = providerModelRerankerSettingsInputSchema.safeParse(
+    (value as { readonly reranker?: unknown }).reranker,
+  );
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  return {
+    reranker: parsed.data,
+  };
 }
 
 function isDbTrue(value: unknown): boolean {

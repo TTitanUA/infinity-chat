@@ -52,6 +52,9 @@ export type MemoryRerankerSelection = {
   readonly modelId: string;
   readonly providerModelId: string;
   readonly contextWindow: number | null;
+  readonly endpoint?: string;
+  readonly apiKey?: string;
+  readonly model?: string;
 };
 
 export type MemoryRerankerCandidate = {

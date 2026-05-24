@@ -843,6 +843,22 @@ export const tokenizerMetadataDtoSchema = z
   })
   .strict();
 
+export const providerModelRerankerSettingsInputSchema = z
+  .object({
+    endpoint: z.string().trim().url(),
+    apiKey: z.string().trim().default(''),
+    model: nonEmptyTextSchema,
+  })
+  .strict();
+
+export const providerModelRerankerSettingsDtoSchema = z
+  .object({
+    endpoint: z.string().trim().url(),
+    model: nonEmptyTextSchema,
+    hasApiKey: z.boolean(),
+  })
+  .strict();
+
 const contextSegmentRowSchema = z
   .object({
     id: nonEmptyTextSchema,
@@ -972,6 +988,7 @@ export const providerModelDtoSchema = z
     supportsVision: z.boolean(),
     supportsEmbeddings: z.boolean(),
     tokenizerProfile: tokenizerProfileSchema.default({ kind: 'estimated' }),
+    rerankerSettings: providerModelRerankerSettingsDtoSchema.nullable().optional(),
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
   })
@@ -1028,6 +1045,50 @@ export const defaultModelSelectionSchema = z
   });
 
 const providerModelSelectionTypeSchema = z.enum(['chat', 'embedding', 'reranker']);
+
+const addProviderModelInputSchema = z
+  .object({
+    providerId: entityIdSchema,
+    providerModelId: nonEmptyTextSchema,
+    displayName: nonEmptyTextSchema,
+    modelType: providerModelSelectionTypeSchema,
+    tokenLimit: z.number().int().min(256).max(1000000).default(8096),
+    tokenizerProfile: tokenizerProfileSchema.optional(),
+    rerankerSettings: providerModelRerankerSettingsInputSchema.optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.modelType !== 'reranker') {
+      return;
+    }
+
+    if (input.rerankerSettings === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Reranker settings are required for reranker models.',
+        path: ['rerankerSettings'],
+      });
+      return;
+    }
+
+    if (input.rerankerSettings.apiKey === OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'API key preservation sentinel cannot be used when creating a reranker model.',
+        path: ['rerankerSettings', 'apiKey'],
+      });
+    }
+  });
+
+const updateProviderModelInputSchema = z
+  .object({
+    modelId: entityIdSchema,
+    displayName: nonEmptyTextSchema,
+    tokenLimit: z.number().int().min(256).max(1000000),
+    tokenizerProfile: tokenizerProfileSchema.optional(),
+    rerankerSettings: providerModelRerankerSettingsInputSchema.optional(),
+  })
+  .strict();
 
 export const providerSelectionsDtoSchema = z
   .object({
@@ -1570,27 +1631,11 @@ export const ipcContracts = {
     output: providerSelectionsDtoSchema,
   },
   'models:addProviderModel': {
-    input: z
-      .object({
-        providerId: entityIdSchema,
-        providerModelId: nonEmptyTextSchema,
-        displayName: nonEmptyTextSchema,
-        modelType: providerModelSelectionTypeSchema,
-        tokenLimit: z.number().int().min(256).max(1000000).default(8096),
-        tokenizerProfile: tokenizerProfileSchema.optional(),
-      })
-      .strict(),
+    input: addProviderModelInputSchema,
     output: providerModelDtoSchema,
   },
   'models:updateProviderModel': {
-    input: z
-      .object({
-        modelId: entityIdSchema,
-        displayName: nonEmptyTextSchema,
-        tokenLimit: z.number().int().min(256).max(1000000),
-        tokenizerProfile: tokenizerProfileSchema.optional(),
-      })
-      .strict(),
+    input: updateProviderModelInputSchema,
     output: providerModelDtoSchema,
   },
   'models:removeProviderModelSelection': {

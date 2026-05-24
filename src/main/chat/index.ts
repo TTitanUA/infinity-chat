@@ -29,6 +29,7 @@ export type {
   ChatMessageTraceNodeStatus,
   MessageTraceRecorder,
 } from './message-trace-recorder';
+export { createHttpMemoryReranker } from './http-memory-reranker';
 export { createMemoryContextRetriever } from './memory-context-retriever';
 export type {
   MemoryContextRetriever,

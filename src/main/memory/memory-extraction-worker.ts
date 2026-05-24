@@ -1,6 +1,7 @@
-import type { Repositories } from '@main/db/repositories';
-import type { JsonValue } from '@main/db/schema';
+import type { CreateMemoryCandidateInput, Repositories } from '@main/db/repositories';
+import type { JsonValue, MessageRow, ProviderModelRow, ProviderRow } from '@main/db/schema';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
+import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import {
   candidateReviewConfidenceThreshold,
   parseMemorySettings,
@@ -14,12 +15,29 @@ export type MemoryExtractionWorkerDependencies = {
   readonly repositories: Repositories;
   readonly jobQueue: PostgresJobQueue;
   readonly extractors?: readonly MemoryCandidateExtractor[];
+  readonly llmExtractor?: MemoryCandidateLlmExtractor;
 };
 
 export type MemoryExtractionWorkerResult = {
   readonly candidateCount: number;
   readonly createdCount: number;
   readonly reusedCount: number;
+};
+
+export type MemoryCandidateLlmExtractorInput = {
+  readonly messages: readonly MessageRow[];
+  readonly scope: {
+    readonly projectId: string;
+    readonly sessionId: string;
+  };
+  readonly provider: ProviderRow;
+  readonly chatModel: ProviderModelRow;
+};
+
+export type MemoryCandidateLlmExtractor = {
+  readonly extract: (
+    input: MemoryCandidateLlmExtractorInput,
+  ) => Promise<readonly CreateMemoryCandidateInput[]>;
 };
 
 const defaultRecentMessageLimit = 30;
@@ -72,12 +90,7 @@ export async function claimAndRunMemoryExtractionJob(
       projectId: job.project_id,
       sessionId: job.session_id,
     };
-    const candidates =
-      dependencies.extractors === undefined
-        ? extractMemoryCandidatesFromMessages(messages, scope)
-        : extractMemoryCandidatesFromMessages(messages, scope, {
-            extractors: dependencies.extractors,
-          });
+    const candidates = await extractCandidatesForJob(dependencies, messages, scope);
     const memorySettings = parseMemorySettings(
       await dependencies.repositories.appSettings.get('memorySettings'),
     );
@@ -116,4 +129,51 @@ export async function claimAndRunMemoryExtractionJob(
 
     return null;
   }
+}
+
+async function extractCandidatesForJob(
+  dependencies: MemoryExtractionWorkerDependencies,
+  messages: readonly MessageRow[],
+  scope: {
+    readonly projectId: string;
+    readonly sessionId: string;
+  },
+): Promise<readonly CreateMemoryCandidateInput[]> {
+  if (dependencies.llmExtractor !== undefined) {
+    try {
+      const project = await dependencies.repositories.projects.getProject(scope.projectId);
+      const session = await dependencies.repositories.sessions.getSession(scope.sessionId);
+
+      if (project === null || session === null || session.project_id !== project.id) {
+        throw new Error('Memory extraction project or session is unavailable.');
+      }
+
+      const modelSelection = await resolveRuntimeChatModel({
+        repositories: dependencies.repositories,
+        project,
+        session,
+      });
+
+      if (modelSelection !== null) {
+        const llmCandidates = await dependencies.llmExtractor.extract({
+          messages,
+          scope,
+          provider: modelSelection.provider,
+          chatModel: modelSelection.chatModel,
+        });
+
+        if (llmCandidates.length > 0) {
+          return llmCandidates;
+        }
+      }
+    } catch {
+      // Fall through to deterministic markers so extraction jobs remain best-effort.
+    }
+  }
+
+  return dependencies.extractors === undefined
+    ? extractMemoryCandidatesFromMessages(messages, scope)
+    : extractMemoryCandidatesFromMessages(messages, scope, {
+        extractors: dependencies.extractors,
+      });
 }

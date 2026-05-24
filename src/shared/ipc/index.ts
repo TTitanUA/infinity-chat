@@ -13,6 +13,8 @@ export {
   ipcContracts,
   isIpcChannel,
   OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
+  providerModelRerankerSettingsInputSchema,
+  providerModelRerankerSettingsDtoSchema,
   tokenizerProfileSchema,
 } from './contracts';
 export type { ChatStreamEvent, IpcChannel, IpcRequest, IpcResponse } from './contracts';

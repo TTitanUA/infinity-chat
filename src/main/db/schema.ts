@@ -79,6 +79,7 @@ export interface ProviderModelsTable {
   model_type: 'chat' | 'embedding' | 'vision' | 'reranker';
   context_window: number | null;
   tokenizer_profile_json: JsonColumn;
+  settings_json: JsonColumn;
   supports_streaming: BooleanColumn;
   supports_vision: BooleanColumn;
   supports_embeddings: BooleanColumn;

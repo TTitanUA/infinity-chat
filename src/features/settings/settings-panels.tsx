@@ -23,7 +23,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { appThemeQueryKey } from '@app/theme';
 import type { SettingsMode } from '@app/state';
-import type { IpcResponse } from '@shared/ipc';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import { applyTheme, isThemeId, themeIds, themeLabels, type ThemeId } from '@shared/theme/theme';
 import {
   parseMemorySettings,
@@ -37,6 +37,11 @@ import {
   Field,
   FormActions,
   ListRow,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
   SegmentedControl,
   StatusChip,
   TextInput,
@@ -61,6 +66,8 @@ import {
 import { ModelAddWizard } from './ModelAddWizard';
 import {
   getModelTypeDescription,
+  getTokenLimitHelp,
+  getTokenLimitLabel,
   isModelCandidateVisibleForType,
   modelTypeFromSettingsTab,
   type ModelSettingsTab,
@@ -85,6 +92,7 @@ export const settingsTabs: readonly SettingsTabDefinition[] = [
 
 type ProviderSelections = IpcResponse<'models:getProviderSelections'>;
 type ProviderSelectionModel = IpcResponse<'models:addProviderModel'>;
+type UpdateProviderModelInput = IpcRequest<'models:updateProviderModel'>;
 
 function upsertProviderSelectionModel(
   current: ProviderSelections | undefined,
@@ -723,6 +731,7 @@ function ModelsPanel(): JSX.Element {
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [activeModelTab, setActiveModelTab] = useState<ModelSettingsTab>('chat');
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [editingRerankerModel, setEditingRerankerModel] = useState<ProviderModel | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const providersQuery = useQuery({
     queryKey: ['settings', 'providers', 'models-panel'],
@@ -764,6 +773,28 @@ function ModelsPanel(): JSX.Element {
         queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'default-selection'] }),
         queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'provider-selections', input.providerId] }),
         queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'catalog', input.providerId] }),
+      ]);
+    },
+    onError: (error) => {
+      setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.modelsSaveError')));
+    },
+  });
+  const updateModelMutation = useMutation({
+    mutationFn: (input: UpdateProviderModelInput) => window.infinity.models.updateProviderModel(input),
+    onSuccess: async (model) => {
+      setMutationError(null);
+      setEditingRerankerModel(null);
+
+      if (resolvedProviderId !== null) {
+        queryClient.setQueryData<ProviderSelections>(
+          ['settings', 'models', 'provider-selections', resolvedProviderId],
+          (current) => upsertProviderSelectionModel(current, model, activeModelType, resolvedProviderId),
+        );
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'provider-selections'] }),
+        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'catalog'] }),
       ]);
     },
     onError: (error) => {
@@ -925,6 +956,16 @@ function ModelsPanel(): JSX.Element {
                       {t('routes.settings.modelDefaultMake')}
                     </Button>
                   ) : null}
+                  {activeModelType === 'reranker' ? (
+                    <Button
+                      aria-label={`${t('routes.settings.modelEditReranker')} ${model.displayName}`}
+                      disabled={updateModelMutation.isPending}
+                      onClick={() => setEditingRerankerModel(model)}
+                    >
+                      <Pencil size={15} aria-hidden="true" />
+                      {t('routes.settings.modelEditReranker')}
+                    </Button>
+                  ) : null}
                   <Button
                     aria-label={`${t('routes.settings.modelRemove')} ${model.displayName}`}
                     disabled={!resolvedProviderId || removeModelMutation.isPending}
@@ -971,7 +1012,174 @@ function ModelsPanel(): JSX.Element {
           providerId={resolvedProviderId}
         />
       ) : null}
+      {editingRerankerModel !== null ? (
+        <RerankerSettingsDialog
+          model={editingRerankerModel}
+          onClose={() => setEditingRerankerModel(null)}
+          onSubmit={(input) => updateModelMutation.mutate(input)}
+          pending={updateModelMutation.isPending}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function RerankerSettingsDialog({
+  model,
+  onClose,
+  onSubmit,
+  pending,
+}: {
+  readonly model: ProviderModel;
+  readonly onClose: () => void;
+  readonly onSubmit: (input: UpdateProviderModelInput) => void;
+  readonly pending: boolean;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const [displayName, setDisplayName] = useState(model.displayName);
+  const [tokenLimit, setTokenLimit] = useState(String(model.contextWindow ?? 8096));
+  const [endpoint, setEndpoint] = useState(model.rerankerSettings?.endpoint ?? '');
+  const [apiKey, setApiKey] = useState('');
+  const [rerankerModel, setRerankerModel] = useState(
+    model.rerankerSettings?.model ?? model.providerModelId,
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  function submitForm(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+
+    const trimmedDisplayName = displayName.trim();
+    const parsedTokenLimit = Number(tokenLimit);
+    const trimmedEndpoint = endpoint.trim();
+    const trimmedModel = rerankerModel.trim();
+
+    if (
+      trimmedDisplayName.length === 0 ||
+      !Number.isInteger(parsedTokenLimit) ||
+      parsedTokenLimit < 256 ||
+      parsedTokenLimit > 1000000 ||
+      trimmedEndpoint.length === 0 ||
+      trimmedModel.length === 0
+    ) {
+      setError(t('routes.settings.modelWizardInvalidDetails'));
+      return;
+    }
+
+    try {
+      new URL(trimmedEndpoint);
+    } catch {
+      setError(t('routes.settings.modelWizardInvalidDetails'));
+      return;
+    }
+
+    setError(null);
+    onSubmit({
+      modelId: model.id,
+      displayName: trimmedDisplayName,
+      tokenLimit: parsedTokenLimit,
+      rerankerSettings: {
+        endpoint: trimmedEndpoint,
+        apiKey:
+          apiKey.trim().length === 0 && model.rerankerSettings?.hasApiKey
+            ? OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL
+            : apiKey.trim(),
+        model: trimmedModel,
+      },
+    });
+  }
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog
+        className={styles.modelWizardDialog}
+        labelledBy="reranker-settings-dialog-title"
+      >
+        <ModalHeader
+          closeLabel={t('common.cancel')}
+          onClose={onClose}
+          title={t('routes.settings.modelEditRerankerTitle')}
+          titleId="reranker-settings-dialog-title"
+        />
+        <form className={styles.modelWizardForm} onSubmit={submitForm}>
+          <ModalBody className={styles.modelWizardBody}>
+            <Field
+              help={t('routes.settings.modelWizardDisplayNameHelp')}
+              label={t('routes.settings.modelWizardDisplayName')}
+            >
+              <TextInput
+                aria-label={t('routes.settings.modelWizardDisplayName')}
+                onChange={(event) => {
+                  setDisplayName(event.currentTarget.value);
+                  setError(null);
+                }}
+                value={displayName}
+              />
+            </Field>
+            <Field help={getTokenLimitHelp('reranker')} label={getTokenLimitLabel('reranker')}>
+              <TextInput
+                aria-label={getTokenLimitLabel('reranker')}
+                inputMode="numeric"
+                onChange={(event) => {
+                  setTokenLimit(event.currentTarget.value);
+                  setError(null);
+                }}
+                type="number"
+                value={tokenLimit}
+              />
+            </Field>
+            <Field
+              help={t('routes.settings.modelWizardRerankerEndpointHelp')}
+              label={t('routes.settings.modelWizardRerankerEndpoint')}
+            >
+              <TextInput
+                aria-label={t('routes.settings.modelWizardRerankerEndpoint')}
+                onChange={(event) => {
+                  setEndpoint(event.currentTarget.value);
+                  setError(null);
+                }}
+                value={endpoint}
+              />
+            </Field>
+            <Field
+              help={t('routes.settings.modelWizardRerankerApiKeyHelp')}
+              label={t('routes.settings.modelWizardRerankerApiKey')}
+            >
+              <TextInput
+                aria-label={t('routes.settings.modelWizardRerankerApiKey')}
+                onChange={(event) => {
+                  setApiKey(event.currentTarget.value);
+                  setError(null);
+                }}
+                placeholder={model.rerankerSettings?.hasApiKey ? '••••••••' : undefined}
+                type="password"
+                value={apiKey}
+              />
+            </Field>
+            <Field
+              help={t('routes.settings.modelWizardRerankerModelHelp')}
+              label={t('routes.settings.modelWizardRerankerModel')}
+            >
+              <TextInput
+                aria-label={t('routes.settings.modelWizardRerankerModel')}
+                onChange={(event) => {
+                  setRerankerModel(event.currentTarget.value);
+                  setError(null);
+                }}
+                value={rerankerModel}
+              />
+            </Field>
+            {error ? <strong className={styles.fieldError}>{error}</strong> : null}
+          </ModalBody>
+          <ModalFooter className={styles.modelWizardFooter}>
+            <Button onClick={onClose}>{t('common.cancel')}</Button>
+            <Button disabled={pending} type="submit" variant="primary">
+              <Save size={15} aria-hidden="true" />
+              {t('routes.settings.modelSaveSubmit')}
+            </Button>
+          </ModalFooter>
+        </form>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

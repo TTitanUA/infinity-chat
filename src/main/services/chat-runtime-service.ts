@@ -41,6 +41,7 @@ import { ProviderError, providerErrorToUserFacing } from '@main/providers/provid
 import type { ProviderChatMessage } from '@main/providers/types';
 import {
   ipcContracts,
+  providerModelRerankerSettingsInputSchema,
   tokenizerProfileSchema,
   type ChatStreamEvent,
   type IpcRequest,
@@ -1153,6 +1154,36 @@ async function resolveProjectRerankerSelection(
     modelId: model.id,
     providerModelId: model.provider_model_id,
     contextWindow: model.context_window,
+    ...resolveRerankerRuntimeSettings(model.settings_json),
+  };
+}
+
+function resolveRerankerRuntimeSettings(
+  value: ProviderModelRow['settings_json'],
+): Pick<MemoryRerankerSelection, 'endpoint' | 'apiKey' | 'model'> | Record<string, never> {
+  const decoded = decodeJson<unknown>(value);
+
+  if (
+    decoded === null ||
+    typeof decoded !== 'object' ||
+    Array.isArray(decoded) ||
+    !('reranker' in decoded)
+  ) {
+    return {};
+  }
+
+  const parsed = providerModelRerankerSettingsInputSchema.safeParse(
+    (decoded as { readonly reranker?: unknown }).reranker,
+  );
+
+  if (!parsed.success) {
+    return {};
+  }
+
+  return {
+    endpoint: parsed.data.endpoint,
+    apiKey: parsed.data.apiKey,
+    model: parsed.data.model,
   };
 }
 

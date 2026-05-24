@@ -363,6 +363,9 @@ export const resources = {
           modelTabReranker: 'Rerankers',
           modelAdd: 'Добавить модель',
           modelAddSubmit: 'Добавить',
+          modelEditReranker: 'Настроить',
+          modelEditRerankerTitle: 'Настроить реранкер',
+          modelSaveSubmit: 'Сохранить',
           modelRemove: 'Удалить',
           modelDefaultCurrent: 'По умолчанию',
           modelDefaultMake: 'Сделать по умолчанию',
@@ -379,8 +382,17 @@ export const resources = {
           modelWizardTokenizerEstimated: 'Оценка',
           modelWizardTokenizerHf: 'Hugging Face tokenizer',
           modelWizardTokenizerId: 'Hugging Face tokenizer id',
+          modelWizardRerankerEndpoint: 'Endpoint реранкера',
+          modelWizardRerankerEndpointHelp:
+            'Полный URL rerank-запроса, например http://127.0.0.1:8080/v1/rerank.',
+          modelWizardRerankerApiKey: 'API key реранкера',
+          modelWizardRerankerApiKeyHelp:
+            'Оставьте пустым для локальных endpoint без авторизации.',
+          modelWizardRerankerModel: 'Модель реранкера',
+          modelWizardRerankerModelHelp:
+            'ID модели, который будет отправлен в тело rerank-запроса.',
           modelWizardModelRequired: 'Введите ID модели.',
-          modelWizardInvalidDetails: 'Проверьте название и лимит токенов.',
+          modelWizardInvalidDetails: 'Проверьте название, лимит токенов и настройки подключения.',
           modelTokenizerEstimated: 'Токенайзер: оценка',
           modelTokenizerHf: 'Токенайзер: {{id}}',
           memoryPlaceholder: 'Настройки памяти пока не добавлены',

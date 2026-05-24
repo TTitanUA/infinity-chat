@@ -10,6 +10,11 @@ export type TokenizerProfileDraft = {
   readonly mode: 'estimated' | 'hf';
   readonly tokenizerId: string;
 };
+export type RerankerSettingsDraft = {
+  readonly endpoint: string;
+  readonly apiKey: string;
+  readonly model: string;
+};
 
 export type ModelCandidateDraft = {
   readonly providerModelId: string;
@@ -23,6 +28,7 @@ export type AddProviderModelFormInput = {
   readonly modelType: ModelSettingsTab;
   readonly tokenLimit: number;
   readonly tokenizerProfile?: TokenizerProfileDraft;
+  readonly rerankerSettings?: RerankerSettingsDraft;
 };
 
 export type AddProviderModelInput = IpcRequest<'models:addProviderModel'>;
@@ -141,6 +147,30 @@ export function toTokenizerProfileInput(draft?: TokenizerProfileDraft): Tokenize
   };
 }
 
+export function toRerankerSettingsInput(
+  draft?: RerankerSettingsDraft,
+): AddProviderModelInput['rerankerSettings'] | null {
+  const endpoint = draft?.endpoint.trim() ?? '';
+  const apiKey = draft?.apiKey.trim() ?? '';
+  const model = draft?.model.trim() ?? '';
+
+  if (endpoint.length === 0 || model.length === 0) {
+    return null;
+  }
+
+  try {
+    new URL(endpoint);
+  } catch {
+    return null;
+  }
+
+  return {
+    endpoint,
+    apiKey,
+    model,
+  };
+}
+
 export function createAddProviderModelInput(
   input: AddProviderModelFormInput,
 ): AddProviderModelInput | null {
@@ -155,6 +185,15 @@ export function createAddProviderModelInput(
     return null;
   }
 
+  const rerankerSettings =
+    input.modelType === 'reranker'
+      ? toRerankerSettingsInput(input.rerankerSettings)
+      : undefined;
+
+  if (input.modelType === 'reranker' && rerankerSettings === null) {
+    return null;
+  }
+
   return {
     displayName,
     modelType: input.modelType,
@@ -162,5 +201,6 @@ export function createAddProviderModelInput(
     providerModelId,
     tokenLimit: input.tokenLimit,
     tokenizerProfile: toTokenizerProfileInput(input.tokenizerProfile),
+    ...(rerankerSettings === undefined || rerankerSettings === null ? {} : { rerankerSettings }),
   };
 }

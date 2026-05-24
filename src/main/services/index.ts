@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
 import { createFileContextRetriever } from '@main/chat/file-context-retriever';
+import { createHttpMemoryReranker } from '@main/chat/http-memory-reranker';
 import { createMemoryContextRetriever } from '@main/chat/memory-context-retriever';
 import { createTokenizerRuntime } from '@main/chat/tokenizer-runtime';
 import type { Repositories } from '@main/db/repositories';
@@ -32,6 +33,7 @@ import {
   type MemoryExtractionRunner,
 } from '@main/memory/memory-extraction-runner';
 import { claimAndRunMemoryExtractionJob } from '@main/memory/memory-extraction-worker';
+import { createLlmMemoryCandidateExtractor } from '@main/memory/llm-memory-candidate-extractor';
 import {
   createMemoryReindexRunner,
   type MemoryReindexRunner,
@@ -198,9 +200,13 @@ export function createBackendServices(
       : createMemoryContextRetriever({
           repositories,
           embeddingRuntime,
+          reranker: createHttpMemoryReranker(),
           semanticIndex,
         });
   const memoryExtractionPolicy = createMemoryExtractionPolicy({ jobQueue, journal });
+  const llmMemoryCandidateExtractor = createLlmMemoryCandidateExtractor({
+    adapterRegistry: providerAdapters,
+  });
   const fileIngestionRunner =
     fileVault === undefined ||
     embeddingRuntime === undefined ||
@@ -239,6 +245,7 @@ export function createBackendServices(
       claimAndRunMemoryExtractionJob({
         repositories,
         jobQueue,
+        llmExtractor: llmMemoryCandidateExtractor,
       }),
     onError: (error) => {
       void journal

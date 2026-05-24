@@ -52,6 +52,9 @@ export function ModelAddWizard({
   const [providerModelId, setProviderModelId] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [tokenLimit, setTokenLimit] = useState(String(DEFAULT_MODEL_TOKEN_LIMIT));
+  const [rerankerEndpoint, setRerankerEndpoint] = useState('');
+  const [rerankerApiKey, setRerankerApiKey] = useState('');
+  const [rerankerModel, setRerankerModel] = useState('');
   const [tokenizerProfileDraft, setTokenizerProfileDraft] = useState<TokenizerProfileDraft>({
     mode: 'estimated',
     tokenizerId: '',
@@ -93,6 +96,9 @@ export function ModelAddWizard({
     setError(null);
     setProviderModelId(draft.providerModelId);
     setDisplayName(draft.displayName);
+    if (modelType === 'reranker') {
+      setRerankerModel(draft.providerModelId);
+    }
     setStep(2);
   }
 
@@ -146,6 +152,15 @@ export function ModelAddWizard({
       providerModelId,
       tokenLimit: Number(tokenLimit),
       ...(modelType === 'chat' ? { tokenizerProfile: tokenizerProfileDraft } : {}),
+      ...(modelType === 'reranker'
+        ? {
+            rerankerSettings: {
+              endpoint: rerankerEndpoint,
+              apiKey: rerankerApiKey,
+              model: rerankerModel,
+            },
+          }
+        : {}),
     });
 
     if (!input) {
@@ -304,6 +319,50 @@ export function ModelAddWizard({
                       />
                     </Field>
                   ) : null}
+                </>
+              ) : null}
+              {modelType === 'reranker' ? (
+                <>
+                  <Field
+                    help={t('routes.settings.modelWizardRerankerEndpointHelp')}
+                    label={t('routes.settings.modelWizardRerankerEndpoint')}
+                  >
+                    <TextInput
+                      aria-label={t('routes.settings.modelWizardRerankerEndpoint')}
+                      onChange={(event) => {
+                        setRerankerEndpoint(event.currentTarget.value);
+                        setError(null);
+                      }}
+                      value={rerankerEndpoint}
+                    />
+                  </Field>
+                  <Field
+                    help={t('routes.settings.modelWizardRerankerApiKeyHelp')}
+                    label={t('routes.settings.modelWizardRerankerApiKey')}
+                  >
+                    <TextInput
+                      aria-label={t('routes.settings.modelWizardRerankerApiKey')}
+                      onChange={(event) => {
+                        setRerankerApiKey(event.currentTarget.value);
+                        setError(null);
+                      }}
+                      type="password"
+                      value={rerankerApiKey}
+                    />
+                  </Field>
+                  <Field
+                    help={t('routes.settings.modelWizardRerankerModelHelp')}
+                    label={t('routes.settings.modelWizardRerankerModel')}
+                  >
+                    <TextInput
+                      aria-label={t('routes.settings.modelWizardRerankerModel')}
+                      onChange={(event) => {
+                        setRerankerModel(event.currentTarget.value);
+                        setError(null);
+                      }}
+                      value={rerankerModel}
+                    />
+                  </Field>
                 </>
               ) : null}
               {error ? <strong className={styles.fieldError}>{error}</strong> : null}

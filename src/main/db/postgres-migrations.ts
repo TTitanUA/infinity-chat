@@ -11,6 +11,7 @@ import projectRerankerModelSql from '../../../migrations/postgres/0009_project_r
 import projectStatusLifecycleSql from '../../../migrations/postgres/0010_project_status_lifecycle.sql?raw';
 import providerModelTokenizerProfileSql from '../../../migrations/postgres/0011_provider_model_tokenizer_profile.sql?raw';
 import chatMessageTracesSql from '../../../migrations/postgres/0012_chat_message_traces.sql?raw';
+import providerModelSettingsSql from '../../../migrations/postgres/0013_provider_model_settings.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -72,5 +73,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0012_chat_message_traces',
     name: 'chat message traces',
     sql: chatMessageTracesSql,
+  },
+  {
+    id: '0013_provider_model_settings',
+    name: 'provider model settings',
+    sql: providerModelSettingsSql,
   },
 ];
