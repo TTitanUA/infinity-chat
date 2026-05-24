@@ -222,7 +222,7 @@ describe('model selection service', () => {
     });
     const service = createModelSelectionService(repositories);
 
-    await service.addProviderModel({
+    const added = await service.addProviderModel({
       providerId: 'provider-1',
       providerModelId: 'qwen/qwen3',
       displayName: 'Qwen 3',
@@ -250,6 +250,13 @@ describe('model selection service', () => {
         },
       }),
     );
+    expect(added.tokenizerProfile).toEqual({
+      kind: 'hf',
+      tokenizerId: 'Qwen/Qwen3-8B',
+      localOnly: true,
+      trustRemoteCode: false,
+      chatTemplate: 'auto',
+    });
   });
 
   it('adds a free-form reranker model, selects it, and makes it the reranker default', async () => {

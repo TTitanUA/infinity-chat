@@ -10,6 +10,7 @@ import {
   ModalDialog,
   ModalFooter,
   ModalHeader,
+  SegmentedControl,
   TextInput,
 } from '@shared/ui';
 import {
@@ -20,8 +21,10 @@ import {
   getTokenLimitHelp,
   getTokenLimitLabel,
   isModelCandidateVisibleForType,
+  type AddProviderModelInput,
   type ModelSettingsTab,
   type ProviderModelCandidate,
+  type TokenizerProfileDraft,
 } from './model-settings-model';
 import styles from './SettingsScreen.module.css';
 
@@ -29,13 +32,7 @@ type ModelAddWizardProps = {
   readonly candidates: readonly ProviderModelCandidate[];
   readonly modelType: ModelSettingsTab;
   readonly onClose: () => void;
-  readonly onSubmit: (input: {
-    readonly providerId: string;
-    readonly providerModelId: string;
-    readonly displayName: string;
-    readonly modelType: ModelSettingsTab;
-    readonly tokenLimit: number;
-  }) => void;
+  readonly onSubmit: (input: AddProviderModelInput) => void;
   readonly pending: boolean;
   readonly providerId: string;
 };
@@ -55,6 +52,10 @@ export function ModelAddWizard({
   const [providerModelId, setProviderModelId] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [tokenLimit, setTokenLimit] = useState(String(DEFAULT_MODEL_TOKEN_LIMIT));
+  const [tokenizerProfileDraft, setTokenizerProfileDraft] = useState<TokenizerProfileDraft>({
+    mode: 'estimated',
+    tokenizerId: '',
+  });
   const [error, setError] = useState<string | null>(null);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
   const compatibleCandidates = useMemo(
@@ -144,6 +145,7 @@ export function ModelAddWizard({
       providerId,
       providerModelId,
       tokenLimit: Number(tokenLimit),
+      ...(modelType === 'chat' ? { tokenizerProfile: tokenizerProfileDraft } : {}),
     });
 
     if (!input) {
@@ -258,6 +260,52 @@ export function ModelAddWizard({
                   value={tokenLimit}
                 />
               </Field>
+              {modelType === 'chat' ? (
+                <>
+                  <div className={styles.fieldFull}>
+                    <span className={styles.fieldLabel}>
+                      {t('routes.settings.modelWizardTokenizerMode')}
+                    </span>
+                    <SegmentedControl
+                      ariaLabel={t('routes.settings.modelWizardTokenizerMode')}
+                      onSelect={(id) => {
+                        setTokenizerProfileDraft((current) => ({
+                          ...current,
+                          mode: id === 'hf' ? 'hf' : 'estimated',
+                        }));
+                        setError(null);
+                      }}
+                      selectedId={tokenizerProfileDraft.mode}
+                      segments={[
+                        {
+                          id: 'estimated',
+                          label: t('routes.settings.modelWizardTokenizerEstimated'),
+                        },
+                        {
+                          id: 'hf',
+                          label: t('routes.settings.modelWizardTokenizerHf'),
+                        },
+                      ]}
+                    />
+                  </div>
+                  {tokenizerProfileDraft.mode === 'hf' ? (
+                    <Field label={t('routes.settings.modelWizardTokenizerId')}>
+                      <TextInput
+                        aria-label={t('routes.settings.modelWizardTokenizerId')}
+                        onChange={(event) => {
+                          const tokenizerId = event.currentTarget.value;
+                          setTokenizerProfileDraft((current) => ({
+                            ...current,
+                            tokenizerId,
+                          }));
+                          setError(null);
+                        }}
+                        value={tokenizerProfileDraft.tokenizerId}
+                      />
+                    </Field>
+                  ) : null}
+                </>
+              ) : null}
               {error ? <strong className={styles.fieldError}>{error}</strong> : null}
             </ModalBody>
             <ModalFooter className={styles.modelWizardFooter}>

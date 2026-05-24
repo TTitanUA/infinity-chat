@@ -6,12 +6,14 @@ import { createInfinityQueryClient } from '@app/query';
 import { useUiStore } from '@app/state';
 import {
   DEFAULT_MODEL_TOKEN_LIMIT,
+  createAddProviderModelInput,
   createModelDraftFromInput,
   filterModelCandidates,
   getModelTypeDescription,
   getTokenLimitHelp,
   isModelCandidateVisibleForType,
   modelTypeFromSettingsTab,
+  toTokenizerProfileInput,
 } from '@features/settings/model-settings-model';
 import { SettingsSurface } from '@features/settings/SettingsSurface';
 import { isVisibleInSettingsMode } from '@features/settings/settings-visibility';
@@ -83,6 +85,48 @@ describe('model settings model', () => {
     expect(getTokenLimitHelp('chat')).toContain('500-1000');
     expect(getTokenLimitHelp('embedding')).toContain('500-1000');
     expect(getTokenLimitHelp('reranker')).toContain('запрос+фрагмент');
+  });
+
+  it('builds tokenizer profile input from model drafts', () => {
+    expect(toTokenizerProfileInput({ mode: 'estimated', tokenizerId: '' })).toEqual({
+      kind: 'estimated',
+    });
+    expect(toTokenizerProfileInput({ mode: 'hf', tokenizerId: '  Qwen/Qwen3-8B  ' })).toEqual({
+      kind: 'hf',
+      tokenizerId: 'Qwen/Qwen3-8B',
+      localOnly: true,
+      trustRemoteCode: false,
+      chatTemplate: 'auto',
+    });
+    expect(toTokenizerProfileInput({ mode: 'hf', tokenizerId: '   ' })).toEqual({
+      kind: 'estimated',
+    });
+  });
+
+  it('includes tokenizer profile in add-model input', () => {
+    expect(
+      createAddProviderModelInput({
+        providerId: 'provider-1',
+        providerModelId: ' qwen/qwen3 ',
+        displayName: ' Qwen 3 ',
+        modelType: 'chat',
+        tokenLimit: 32768,
+        tokenizerProfile: { mode: 'hf', tokenizerId: ' Qwen/Qwen3-8B ' },
+      }),
+    ).toEqual({
+      providerId: 'provider-1',
+      providerModelId: 'qwen/qwen3',
+      displayName: 'Qwen 3',
+      modelType: 'chat',
+      tokenLimit: 32768,
+      tokenizerProfile: {
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
+      },
+    });
   });
 
   it('describes each model settings category', () => {
@@ -231,6 +275,7 @@ describe('SettingsSurface', () => {
             supportsEmbeddings: input.modelType === 'embedding',
             supportsStreaming: input.modelType === 'chat',
             supportsVision: false,
+            tokenizerProfile: input.tokenizerProfile,
             updatedAt: '2026-05-20T10:00:00.000Z',
           })),
           getDefaultSelection: vi.fn().mockResolvedValue({
@@ -762,6 +807,13 @@ describe('SettingsSurface', () => {
           supportsEmbeddings: false,
           supportsStreaming: true,
           supportsVision: false,
+          tokenizerProfile: {
+            kind: 'hf',
+            tokenizerId: 'Qwen/Qwen3-8B',
+            localOnly: true,
+            trustRemoteCode: false,
+            chatTemplate: 'auto',
+          },
           updatedAt: '2026-05-20T10:00:00.000Z',
         },
       ],
@@ -908,6 +960,9 @@ describe('SettingsSurface', () => {
     expect(within(dialog).getByRole('spinbutton', { name: 'Контекстное окно' }))
       .toHaveAccessibleDescription(getTokenLimitHelp('chat'));
     expect(within(dialog).getByText(/500-1000/)).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('textbox', { name: 'Hugging Face tokenizer id' }),
+    ).not.toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Отображаемое название' }), {
       target: { value: 'Free Chat' },
@@ -921,6 +976,47 @@ describe('SettingsSurface', () => {
         displayName: 'Free Chat',
         modelType: 'chat',
         tokenLimit: 8096,
+        tokenizerProfile: { kind: 'estimated' },
+      });
+    });
+  });
+
+  it('adds a chat model with a Hugging Face tokenizer profile', async () => {
+    render(
+      <QueryClientProvider client={createInfinityQueryClient()}>
+        <SettingsSurface />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить модель' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'ID модели провайдера' }), {
+      target: { value: 'qwen/qwen3' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить' }));
+
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'Hugging Face tokenizer' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Hugging Face tokenizer id' }), {
+      target: { value: ' Qwen/Qwen3-8B ' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.models.addProviderModel).toHaveBeenCalledWith({
+        providerId: 'provider-1',
+        providerModelId: 'qwen/qwen3',
+        displayName: 'qwen/qwen3',
+        modelType: 'chat',
+        tokenLimit: 8096,
+        tokenizerProfile: {
+          kind: 'hf',
+          tokenizerId: 'Qwen/Qwen3-8B',
+          localOnly: true,
+          trustRemoteCode: false,
+          chatTemplate: 'auto',
+        },
       });
     });
   });
@@ -954,6 +1050,9 @@ describe('SettingsSurface', () => {
 
     expect(within(dialog).getByRole('spinbutton', { name: 'Лимит входа' })).toHaveValue(8096);
     expect(within(dialog).getByText(/500-1000/)).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('textbox', { name: 'Hugging Face tokenizer id' }),
+    ).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить' }));
 
     await waitFor(() => {
@@ -963,6 +1062,7 @@ describe('SettingsSurface', () => {
         displayName: 'text-embedding-custom',
         modelType: 'embedding',
         tokenLimit: 8096,
+        tokenizerProfile: { kind: 'estimated' },
       });
     });
   });
@@ -1067,6 +1167,9 @@ describe('SettingsSurface', () => {
 
     expect(within(dialog).getByRole('spinbutton', { name: 'Лимит входа' })).toHaveValue(8096);
     expect(within(dialog).getByText(/запрос\+фрагмент/)).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('textbox', { name: 'Hugging Face tokenizer id' }),
+    ).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить' }));
 
     await waitFor(() => {
@@ -1076,11 +1179,16 @@ describe('SettingsSurface', () => {
         displayName: 'BGE Reranker v2 m3',
         modelType: 'reranker',
         tokenLimit: 8096,
+        tokenizerProfile: { kind: 'estimated' },
       });
     });
     expect(screen.queryByRole('dialog', { name: 'Добавить модель' })).not.toBeInTheDocument();
     expect(await screen.findByText('BGE Reranker v2 m3')).toBeInTheDocument();
-    expect(screen.getByText('text-embedding-bge-reranker-v2-m3 · 8192 tokens')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'text-embedding-bge-reranker-v2-m3 · 8192 tokens · Токенайзер: оценка',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('По умолчанию')).toBeInTheDocument();
   });
 
@@ -1234,6 +1342,13 @@ describe('SettingsSurface', () => {
           supportsEmbeddings: false,
           supportsStreaming: true,
           supportsVision: false,
+          tokenizerProfile: {
+            kind: 'hf',
+            tokenizerId: 'Qwen/Qwen3-8B',
+            localOnly: true,
+            trustRemoteCode: false,
+            chatTemplate: 'auto',
+          },
           updatedAt: '2026-05-20T10:00:00.000Z',
         },
       ],
@@ -1249,7 +1364,9 @@ describe('SettingsSurface', () => {
     expect(
       await screen.findByRole('button', { name: 'Сделать по умолчанию local-chat' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('local-chat · 4096 tokens')).toBeInTheDocument();
+    expect(
+      screen.getByText('local-chat · 4096 tokens · Токенайзер: Qwen/Qwen3-8B'),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Сделать по умолчанию local-chat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Удалить local-chat' }));

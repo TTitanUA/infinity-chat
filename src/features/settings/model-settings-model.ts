@@ -1,10 +1,15 @@
-import type { IpcResponse } from '@shared/ipc';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 
 export const DEFAULT_MODEL_TOKEN_LIMIT = 8096;
 
 export type ModelSettingsTab = 'chat' | 'embedding' | 'reranker';
 export type ProviderModelCandidate = IpcResponse<'providers:listModels'>[number];
+export type TokenizerProfileInput = IpcRequest<'models:addProviderModel'>['tokenizerProfile'];
+export type TokenizerProfileDraft = {
+  readonly mode: 'estimated' | 'hf';
+  readonly tokenizerId: string;
+};
 
 export type ModelCandidateDraft = {
   readonly providerModelId: string;
@@ -17,7 +22,10 @@ export type AddProviderModelFormInput = {
   readonly displayName: string;
   readonly modelType: ModelSettingsTab;
   readonly tokenLimit: number;
+  readonly tokenizerProfile?: TokenizerProfileDraft;
 };
+
+export type AddProviderModelInput = IpcRequest<'models:addProviderModel'>;
 
 export function modelTypeFromSettingsTab(tab: ModelSettingsTab): ModelSettingsTab {
   return tab;
@@ -117,9 +125,25 @@ export function createModelDraftFromInput(
   };
 }
 
+export function toTokenizerProfileInput(draft?: TokenizerProfileDraft): TokenizerProfileInput {
+  const tokenizerId = draft?.tokenizerId.trim() ?? '';
+
+  if (draft?.mode !== 'hf' || tokenizerId.length === 0) {
+    return { kind: 'estimated' };
+  }
+
+  return {
+    kind: 'hf',
+    tokenizerId,
+    localOnly: true,
+    trustRemoteCode: false,
+    chatTemplate: 'auto',
+  };
+}
+
 export function createAddProviderModelInput(
   input: AddProviderModelFormInput,
-): AddProviderModelFormInput | null {
+): AddProviderModelInput | null {
   const providerModelId = input.providerModelId.trim();
   const displayName = input.displayName.trim();
 
@@ -137,5 +161,6 @@ export function createAddProviderModelInput(
     providerId: input.providerId,
     providerModelId,
     tokenLimit: input.tokenLimit,
+    tokenizerProfile: toTokenizerProfileInput(input.tokenizerProfile),
   };
 }

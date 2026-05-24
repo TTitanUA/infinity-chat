@@ -473,6 +473,18 @@ describe('provider settings service', () => {
         modelType: 'chat',
         tokenLimit: 32768,
       });
+      await fixture.backend.services.models.updateProviderModel({
+        modelId: originalRow.id,
+        displayName: 'Friendly Chat',
+        tokenLimit: 32768,
+        tokenizerProfile: {
+          kind: 'hf',
+          tokenizerId: 'Qwen/Qwen3-8B',
+          localOnly: true,
+          trustRemoteCode: false,
+          chatTemplate: 'auto',
+        },
+      });
 
       const secondSync = await fixture.backend.services.providers.syncModels({
         providerId: provider.id,
@@ -487,6 +499,13 @@ describe('provider settings service', () => {
           providerModelId: 'synced-chat',
           displayName: 'Friendly Chat',
           contextWindow: 32768,
+          tokenizerProfile: {
+            kind: 'hf',
+            tokenizerId: 'Qwen/Qwen3-8B',
+            localOnly: true,
+            trustRemoteCode: false,
+            chatTemplate: 'auto',
+          },
         }),
       ]);
       expect(selections.selectedModels).toEqual([
@@ -494,6 +513,13 @@ describe('provider settings service', () => {
           id: originalRow.id,
           displayName: 'Friendly Chat',
           contextWindow: 32768,
+          tokenizerProfile: {
+            kind: 'hf',
+            tokenizerId: 'Qwen/Qwen3-8B',
+            localOnly: true,
+            trustRemoteCode: false,
+            chatTemplate: 'auto',
+          },
         }),
       ]);
       await expect(

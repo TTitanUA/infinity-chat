@@ -952,7 +952,10 @@ function ModelsPanel(): JSX.Element {
                 ) : null
               }
               key={model.id}
-              meta={`${model.providerModelId} · ${formatModelTokenLimit(model)}`}
+              meta={`${model.providerModelId} · ${formatModelTokenLimit(model)} · ${formatModelTokenizerProfile(
+                model,
+                t,
+              )}`}
               title={model.displayName}
             />
           ))}
@@ -1224,6 +1227,17 @@ function formatModelTokenLimit(model: ProviderModel): string {
   }
 
   return `${model.contextWindow} tokens`;
+}
+
+function formatModelTokenizerProfile(
+  model: ProviderModel,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  if (model.tokenizerProfile?.kind === 'hf') {
+    return t('routes.settings.modelTokenizerHf', { id: model.tokenizerProfile.tokenizerId });
+  }
+
+  return t('routes.settings.modelTokenizerEstimated');
 }
 
 function toProviderMutationErrorMessage(error: unknown, fallback: string): string {
