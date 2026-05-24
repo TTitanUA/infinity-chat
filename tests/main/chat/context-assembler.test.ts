@@ -14,7 +14,11 @@ import {
   estimateTextTokens,
   trimTextToTokenBudget,
 } from '@main/chat/context-budget';
-import type { TokenizerProfile, TokenizerRuntime } from '@main/chat/tokenizer-runtime';
+import {
+  createEstimatedTokenizerRuntime,
+  type TokenizerProfile,
+  type TokenizerRuntime,
+} from '@main/chat/tokenizer-runtime';
 
 const now = '2026-05-18T09:00:00.000Z';
 
@@ -545,6 +549,7 @@ describe('assembleChatContextWithReport', () => {
     const input = {
       project: project(),
       session: session(),
+      tokenizerRuntime: createEstimatedTokenizerRuntime(),
       recentMessages: [
         message({ id: 'user-1', order_index: 1, role: 'user', content: 'Что уже готово?' }),
         message({
@@ -591,6 +596,7 @@ describe('assembleChatContextWithReport', () => {
         role: 'system',
         content: `Контекст из индексированных файлов проекта.\n${'f'.repeat(1200)}`,
       },
+      tokenizerRuntime: createEstimatedTokenizerRuntime(),
       recentMessages: [
         message({
           id: 'latest-long-user',
@@ -605,6 +611,113 @@ describe('assembleChatContextWithReport', () => {
     expect(
       result.report.segments.some((segment) => !segment.included && segment.tokenCountAfter === 0),
     ).toBe(true);
+  });
+
+  it('attributes prefix-related optional segments to their real final segment states', async () => {
+    const sharedPrefix = 'SHARED-PREFIX-SUMMARY-SURVIVES';
+    const result = await assembleChatContextWithReport({
+      project: project(),
+      session: session(),
+      selectedModelContextWindow: 240,
+      pinnedMemoryContextMessage: {
+        role: 'system',
+        content: `PINNED-FILLER ${'pinned-kept '.repeat(120)}`,
+      },
+      relevantMemoryContextMessage: {
+        role: 'system',
+        content: `${sharedPrefix} ${'relevant-dropped '.repeat(220)}`,
+      },
+      summaryContextMessage: {
+        role: 'system',
+        content: sharedPrefix,
+      },
+      fileContextMessage: {
+        role: 'system',
+        content: `FILE-FORCES-RELEVANT-DROP ${'file-dropped '.repeat(220)}`,
+      },
+      tokenizerRuntime: createEstimatedTokenizerRuntime(),
+      recentMessages: [
+        message({
+          id: 'latest-user',
+          order_index: 1,
+          role: 'user',
+          content: 'latest user prompt',
+        }),
+      ],
+    });
+    const relevantSegment = result.report.segments.find(
+      (segment) => segment.id === 'relevantMemory',
+    );
+    const summarySegment = result.report.segments.find((segment) => segment.id === 'summary');
+    const relevantDecision = result.report.decisions.find(
+      (decision) => decision.segmentId === 'relevantMemory',
+    );
+    const summaryDecision = result.report.decisions.find(
+      (decision) => decision.segmentId === 'summary',
+    );
+
+    expect(result.messages.map((providerMessage) => providerMessage.content)).toContain(
+      sharedPrefix,
+    );
+    expect(relevantSegment).toEqual(
+      expect.objectContaining({
+        id: 'relevantMemory',
+        included: false,
+        tokenCountAfter: 0,
+      }),
+    );
+    expect(summarySegment).toEqual(
+      expect.objectContaining({
+        id: 'summary',
+        included: true,
+      }),
+    );
+    expect(relevantDecision).toEqual(
+      expect.objectContaining({
+        segmentId: 'relevantMemory',
+        action: 'drop',
+      }),
+    );
+    expect(summaryDecision?.action).not.toBe('drop');
+  });
+
+  it('does not include raw segment content in the report payload', async () => {
+    const result = await assembleChatContextWithReport({
+      project: project(),
+      session: session(),
+      pinnedMemoryContextMessage: {
+        role: 'system',
+        content: 'RAW-PINNED-MEMORY-SECRET',
+      },
+      relevantMemoryContextMessage: {
+        role: 'system',
+        content: 'RAW-RELEVANT-MEMORY-SECRET',
+      },
+      summaryContextMessage: {
+        role: 'system',
+        content: 'RAW-SUMMARY-SECRET',
+      },
+      fileContextMessage: {
+        role: 'system',
+        content: 'RAW-FILE-CONTEXT-SECRET',
+      },
+      tokenizerRuntime: createEstimatedTokenizerRuntime(),
+      recentMessages: [
+        message({
+          id: 'recent-secret',
+          order_index: 1,
+          role: 'user',
+          content: 'RAW-RECENT-MESSAGE-SECRET',
+        }),
+      ],
+    });
+    const serializedReport = JSON.stringify(result.report);
+
+    expect(serializedReport).not.toContain('RAW-PINNED-MEMORY-SECRET');
+    expect(serializedReport).not.toContain('RAW-RELEVANT-MEMORY-SECRET');
+    expect(serializedReport).not.toContain('RAW-SUMMARY-SECRET');
+    expect(serializedReport).not.toContain('RAW-FILE-CONTEXT-SECRET');
+    expect(serializedReport).not.toContain('RAW-RECENT-MESSAGE-SECRET');
   });
 
   it('uses tokenizer runtime metadata for total and segment token counts', async () => {

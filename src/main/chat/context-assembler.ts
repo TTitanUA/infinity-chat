@@ -8,16 +8,12 @@ import type {
 } from './context-assembly-report';
 import {
   createChatContextBudget,
+  type ChatContextBudget,
   estimateMessageTokens,
   estimateTextTokens,
   trimTextToTokenBudget,
 } from './context-budget';
-import {
-  createEstimatedTokenizerRuntime,
-  createTokenizerRuntime,
-  type TokenizerProfile,
-  type TokenizerRuntime,
-} from './tokenizer-runtime';
+import { type TokenizerProfile, type TokenizerRuntime } from './tokenizer-runtime';
 import {
   buildRecentMessageWindow,
   compareMessageRowsForDisplay,
@@ -49,8 +45,8 @@ export type AssembleChatContextInput = {
 };
 
 export type AssembleChatContextWithReportInput = AssembleChatContextInput & {
+  readonly tokenizerRuntime: TokenizerRuntime;
   readonly tokenizerProfile?: TokenizerProfile;
-  readonly tokenizerRuntime?: TokenizerRuntime;
 };
 
 export type AssembleChatContextWithReportResult = {
@@ -58,7 +54,17 @@ export type AssembleChatContextWithReportResult = {
   readonly report: ChatContextAssemblyReport;
 };
 
-export function assembleChatContextV0({
+type InternalAssembleChatContextResult = {
+  readonly messages: ProviderChatMessage[];
+  readonly budget: ChatContextBudget;
+  readonly segmentDefinitions: readonly SegmentReportDefinition[];
+};
+
+export function assembleChatContextV0(input: AssembleChatContextInput): ProviderChatMessage[] {
+  return assembleChatContextInternal(input).messages;
+}
+
+function assembleChatContextInternal({
   project,
   session,
   pinnedMemoryContextMessage,
@@ -68,7 +74,7 @@ export function assembleChatContextV0({
   recentMessages,
   maxRecentMessages = DEFAULT_RECENT_WINDOW_SIZE,
   selectedModelContextWindow,
-}: AssembleChatContextInput): ProviderChatMessage[] {
+}: AssembleChatContextInput): InternalAssembleChatContextResult {
   const budget = createChatContextBudget(
     selectedModelContextWindow === undefined ? {} : { contextWindow: selectedModelContextWindow },
   );
@@ -101,10 +107,29 @@ export function assembleChatContextV0({
     recentWindow,
     protectedNewestUserMessage,
   );
+  const recentProviderMessagesBeforeBudgeting = toProviderChatMessages(
+    recentWindowWithProtectedUser,
+  );
   let recentProviderMessages = fitRecentMessagesToReservation(
-    toProviderChatMessages(recentWindowWithProtectedUser),
+    recentProviderMessagesBeforeBudgeting,
     budget.reservations.recentWindow,
   );
+  const buildResult = (messages: readonly ProviderChatMessage[]): InternalAssembleChatContextResult =>
+    buildInternalAssemblyResult({
+      messages,
+      budget,
+      systemMessage,
+      pinnedMemoryContextMessage,
+      pinnedMessage,
+      projectSettingsMessage,
+      relevantMemoryContextMessage,
+      relevantMessage,
+      summaryContextMessage,
+      summaryMessage,
+      fileContextMessage,
+      fileMessage,
+      recentProviderMessagesBeforeBudgeting,
+    });
 
   let assembledMessages = buildProviderMessages({
     systemMessage,
@@ -117,7 +142,7 @@ export function assembleChatContextV0({
   });
 
   if (estimateMessagesTokens(assembledMessages) <= budget.inputBudget) {
-    return assembledMessages;
+    return buildResult(assembledMessages);
   }
 
   relevantMessage = null;
@@ -132,7 +157,7 @@ export function assembleChatContextV0({
   });
 
   if (estimateMessagesTokens(assembledMessages) <= budget.inputBudget) {
-    return assembledMessages;
+    return buildResult(assembledMessages);
   }
 
   fileMessage = null;
@@ -147,7 +172,7 @@ export function assembleChatContextV0({
   });
 
   if (estimateMessagesTokens(assembledMessages) <= budget.inputBudget) {
-    return assembledMessages;
+    return buildResult(assembledMessages);
   }
 
   summaryMessage = null;
@@ -162,7 +187,7 @@ export function assembleChatContextV0({
   });
 
   if (estimateMessagesTokens(assembledMessages) <= budget.inputBudget) {
-    return assembledMessages;
+    return buildResult(assembledMessages);
   }
 
   if (pinnedMessage !== null) {
@@ -193,7 +218,7 @@ export function assembleChatContextV0({
   });
 
   if (estimateMessagesTokens(assembledMessages) <= budget.inputBudget) {
-    return assembledMessages;
+    return buildResult(assembledMessages);
   }
 
   recentProviderMessages = dropRecentMessagesToFit({
@@ -217,32 +242,31 @@ export function assembleChatContextV0({
     recentProviderMessages,
   });
 
-  return fitRequiredMessagesToBudget({
-    messages: assembledMessages,
-    systemMessage,
-    projectSettingsMessage,
-    inputBudget: budget.inputBudget,
-  });
+  return buildResult(
+    fitRequiredMessagesToBudget({
+      messages: assembledMessages,
+      systemMessage,
+      projectSettingsMessage,
+      inputBudget: budget.inputBudget,
+    }),
+  );
 }
 
 export async function assembleChatContextWithReport(
   input: AssembleChatContextWithReportInput,
 ): Promise<AssembleChatContextWithReportResult> {
-  const messages = assembleChatContextV0(input);
-  const budget = createChatContextBudget(
-    input.selectedModelContextWindow === undefined
-      ? {}
-      : { contextWindow: input.selectedModelContextWindow },
+  const assembly = assembleChatContextInternal(input);
+  const totalCount = await countSegmentMessages(
+    input.tokenizerRuntime,
+    assembly.messages,
+    input.tokenizerProfile,
   );
-  const tokenizerRuntime = selectTokenizerRuntime(input);
-  const totalCount = await countSegmentMessages(tokenizerRuntime, messages, input.tokenizerProfile);
-  const segmentDefinitions = buildSegmentReportDefinitions(input, budget.reservations, messages);
   const segments: ChatContextSegmentReport[] = [];
   const decisions: ChatContextAssemblyDecision[] = [];
 
-  for (const segment of segmentDefinitions) {
+  for (const segment of assembly.segmentDefinitions) {
     const beforeCount = await countSegmentMessages(
-      tokenizerRuntime,
+      input.tokenizerRuntime,
       segment.messagesBefore,
       input.tokenizerProfile,
     );
@@ -250,7 +274,11 @@ export async function assembleChatContextWithReport(
       segment.messagesAfter.length > 0 ||
       (segment.required && segment.messagesBefore.length === 0);
     const afterCount = included
-      ? await countSegmentMessages(tokenizerRuntime, segment.messagesAfter, input.tokenizerProfile)
+      ? await countSegmentMessages(
+          input.tokenizerRuntime,
+          segment.messagesAfter,
+          input.tokenizerProfile,
+        )
       : null;
     const tokenCountAfter = afterCount?.tokens ?? 0;
 
@@ -271,13 +299,13 @@ export async function assembleChatContextWithReport(
   }
 
   return {
-    messages,
+    messages: assembly.messages,
     report: {
       version: 1,
       totalInputTokens: totalCount.tokens,
-      inputBudget: budget.inputBudget,
-      outputHeadroom: budget.outputHeadroom,
-      contextWindow: budget.contextWindow,
+      inputBudget: assembly.budget.inputBudget,
+      outputHeadroom: assembly.budget.outputHeadroom,
+      contextWindow: assembly.budget.contextWindow,
       source: totalCount.source,
       tokenizerProfile: totalCount.profile,
       tokenizer: totalCount.tokenizer,
@@ -290,21 +318,11 @@ export async function assembleChatContextWithReport(
 type SegmentReportDefinition = {
   readonly id: ChatContextSegmentId;
   readonly label: string;
-  readonly budget: number;
+  readonly budget: number | null;
   readonly messagesBefore: readonly ProviderChatMessage[];
   readonly messagesAfter: readonly ProviderChatMessage[];
   readonly required: boolean;
 };
-
-function selectTokenizerRuntime(input: AssembleChatContextWithReportInput): TokenizerRuntime {
-  if (input.tokenizerRuntime !== undefined) {
-    return input.tokenizerRuntime;
-  }
-
-  return input.tokenizerProfile?.kind === 'hf'
-    ? createTokenizerRuntime()
-    : createEstimatedTokenizerRuntime();
-}
 
 async function countSegmentMessages(
   tokenizerRuntime: TokenizerRuntime,
@@ -316,30 +334,32 @@ async function countSegmentMessages(
     : tokenizerRuntime.countMessages({ messages, profile });
 }
 
-function buildSegmentReportDefinitions(
-  input: AssembleChatContextInput,
-  reservations: ReturnType<typeof createChatContextBudget>['reservations'],
-  finalMessages: readonly ProviderChatMessage[],
-): SegmentReportDefinition[] {
+function buildInternalAssemblyResult(input: {
+  readonly messages: readonly ProviderChatMessage[];
+  readonly budget: ChatContextBudget;
+  readonly systemMessage: ProviderChatMessage;
+  readonly pinnedMemoryContextMessage: ProviderChatMessage | null | undefined;
+  readonly pinnedMessage: ProviderChatMessage | null;
+  readonly projectSettingsMessage: ProviderChatMessage;
+  readonly relevantMemoryContextMessage: ProviderChatMessage | null | undefined;
+  readonly relevantMessage: ProviderChatMessage | null;
+  readonly summaryContextMessage: ProviderChatMessage | null | undefined;
+  readonly summaryMessage: ProviderChatMessage | null;
+  readonly fileContextMessage: ProviderChatMessage | null | undefined;
+  readonly fileMessage: ProviderChatMessage | null;
+  readonly recentProviderMessagesBeforeBudgeting: readonly ProviderChatMessage[];
+}): InternalAssembleChatContextResult {
   const cursor = { index: 0 };
-  const systemMessage: ProviderChatMessage = {
-    role: 'system',
-    content: buildProjectSystemPrompt(input.project, input.session),
-  };
-  const projectSettingsMessage: ProviderChatMessage = {
-    role: 'system',
-    content: buildProjectSettingsPrompt(input.project),
-  };
-  const recentMessagesBefore = buildRecentMessagesBeforeBudgeting(input);
   const definitions: SegmentReportDefinition[] = [];
 
   definitions.push(
-    singleSegmentDefinition({
+    segmentDefinition({
       id: 'systemPrompt',
       label: 'System prompt',
-      budget: reservations.systemPrompt,
-      message: systemMessage,
-      finalMessages,
+      budget: input.budget.reservations.systemPrompt,
+      messagesBefore: [input.systemMessage],
+      finalMessageCount: 1,
+      finalMessages: input.messages,
       cursor,
       required: true,
     }),
@@ -348,19 +368,21 @@ function buildSegmentReportDefinitions(
   pushOptionalSegmentDefinition(definitions, {
     id: 'pinnedMemory',
     label: 'Pinned memory',
-    budget: reservations.pinnedMemory,
-    message: input.pinnedMemoryContextMessage,
-    finalMessages,
+    budget: input.budget.reservations.pinnedMemory,
+    messageBefore: input.pinnedMemoryContextMessage,
+    messageAfter: input.pinnedMessage,
+    finalMessages: input.messages,
     cursor,
   });
 
   definitions.push(
-    singleSegmentDefinition({
+    segmentDefinition({
       id: 'projectSettings',
       label: 'Project settings',
-      budget: reservations.projectSettings,
-      message: projectSettingsMessage,
-      finalMessages,
+      budget: input.budget.reservations.projectSettings,
+      messagesBefore: [input.projectSettingsMessage],
+      finalMessageCount: 1,
+      finalMessages: input.messages,
       cursor,
       required: true,
     }),
@@ -369,45 +391,53 @@ function buildSegmentReportDefinitions(
   pushOptionalSegmentDefinition(definitions, {
     id: 'relevantMemory',
     label: 'Relevant memory',
-    budget: reservations.relevantMemory,
-    message: input.relevantMemoryContextMessage,
-    finalMessages,
+    budget: input.budget.reservations.relevantMemory,
+    messageBefore: input.relevantMemoryContextMessage,
+    messageAfter: input.relevantMessage,
+    finalMessages: input.messages,
     cursor,
   });
   pushOptionalSegmentDefinition(definitions, {
     id: 'summary',
     label: 'Session summary',
-    budget: reservations.activeSummary,
-    message: input.summaryContextMessage,
-    finalMessages,
+    budget: input.budget.reservations.activeSummary,
+    messageBefore: input.summaryContextMessage,
+    messageAfter: input.summaryMessage,
+    finalMessages: input.messages,
     cursor,
   });
   pushOptionalSegmentDefinition(definitions, {
     id: 'fileContext',
     label: 'File context',
-    budget: reservations.fileContext,
-    message: input.fileContextMessage,
-    finalMessages,
+    budget: input.budget.reservations.fileContext,
+    messageBefore: input.fileContextMessage,
+    messageAfter: input.fileMessage,
+    finalMessages: input.messages,
     cursor,
   });
 
   definitions.push({
     id: 'recentMessages',
     label: 'Recent messages',
-    budget: reservations.recentWindow,
-    messagesBefore: recentMessagesBefore,
-    messagesAfter: finalMessages.slice(cursor.index),
+    budget: input.budget.reservations.recentWindow,
+    messagesBefore: input.recentProviderMessagesBeforeBudgeting,
+    messagesAfter: input.messages.slice(cursor.index),
     required: true,
   });
 
-  return definitions;
+  return {
+    messages: [...input.messages],
+    budget: input.budget,
+    segmentDefinitions: definitions,
+  };
 }
 
-function singleSegmentDefinition(input: {
+function segmentDefinition(input: {
   readonly id: ChatContextSegmentId;
   readonly label: string;
-  readonly budget: number;
-  readonly message: ProviderChatMessage;
+  readonly budget: number | null;
+  readonly messagesBefore: readonly ProviderChatMessage[];
+  readonly finalMessageCount: number;
   readonly finalMessages: readonly ProviderChatMessage[];
   readonly cursor: { index: number };
   readonly required: boolean;
@@ -416,8 +446,8 @@ function singleSegmentDefinition(input: {
     id: input.id,
     label: input.label,
     budget: input.budget,
-    messagesBefore: [input.message],
-    messagesAfter: takeMatchingFinalMessage(input.finalMessages, input.cursor, input.message),
+    messagesBefore: input.messagesBefore,
+    messagesAfter: takeFinalMessages(input.finalMessages, input.cursor, input.finalMessageCount),
     required: input.required,
   };
 }
@@ -427,59 +457,39 @@ function pushOptionalSegmentDefinition(
   input: {
     readonly id: ChatContextSegmentId;
     readonly label: string;
-    readonly budget: number;
-    readonly message: ProviderChatMessage | null | undefined;
+    readonly budget: number | null;
+    readonly messageBefore: ProviderChatMessage | null | undefined;
+    readonly messageAfter: ProviderChatMessage | null;
     readonly finalMessages: readonly ProviderChatMessage[];
     readonly cursor: { index: number };
   },
 ): void {
-  if (input.message === undefined || input.message === null) {
+  if (input.messageBefore === undefined || input.messageBefore === null) {
     return;
   }
 
   definitions.push(
-    singleSegmentDefinition({
-      ...input,
-      message: input.message,
+    segmentDefinition({
+      id: input.id,
+      label: input.label,
+      budget: input.budget,
+      messagesBefore: [input.messageBefore],
+      finalMessageCount: input.messageAfter === null ? 0 : 1,
+      finalMessages: input.finalMessages,
+      cursor: input.cursor,
       required: false,
     }),
   );
 }
 
-function buildRecentMessagesBeforeBudgeting(
-  input: AssembleChatContextInput,
-): ProviderChatMessage[] {
-  const recentWindow = buildRecentMessageWindow(input.recentMessages, {
-    maxMessages: input.maxRecentMessages ?? DEFAULT_RECENT_WINDOW_SIZE,
-  });
-  const protectedNewestUserMessage = findNewestCompleteNonEmptyUserMessage(input.recentMessages);
-
-  return toProviderChatMessages(
-    includeProtectedNewestUserMessage(recentWindow, protectedNewestUserMessage),
-  );
-}
-
-function takeMatchingFinalMessage(
+function takeFinalMessages(
   finalMessages: readonly ProviderChatMessage[],
   cursor: { index: number },
-  messageBefore: ProviderChatMessage,
+  count: number,
 ): ProviderChatMessage[] {
-  const candidate = finalMessages[cursor.index];
-
-  if (
-    candidate !== undefined &&
-    candidate.role === messageBefore.role &&
-    isSameOrTrimmedContent(messageBefore.content, candidate.content)
-  ) {
-    cursor.index += 1;
-    return [candidate];
-  }
-
-  return [];
-}
-
-function isSameOrTrimmedContent(originalContent: string, finalContent: string): boolean {
-  return originalContent === finalContent || originalContent.startsWith(finalContent);
+  const messages = finalMessages.slice(cursor.index, cursor.index + count);
+  cursor.index += messages.length;
+  return messages;
 }
 
 function segmentDecisionAction(
