@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
 import { createFileContextRetriever } from '@main/chat/file-context-retriever';
 import { createMemoryContextRetriever } from '@main/chat/memory-context-retriever';
+import { createTokenizerRuntime } from '@main/chat/tokenizer-runtime';
 import type { Repositories } from '@main/db/repositories';
 import type {
   AppJournalEntryRow,
@@ -93,6 +94,7 @@ export function createBackendServices(
   options: BackendServicesOptions,
 ): BackendServices {
   const providerAdapters = options.providerAdapters ?? createProviderAdapterRegistry();
+  const tokenizerRuntime = createTokenizerRuntime();
   const jobQueue = createPostgresJobQueue(db, { workerId: 'electron-main' });
   const journal = createJournalService({
     repository: createJournalRepositoryAdapter(repositories),
@@ -279,6 +281,7 @@ export function createBackendServices(
       ...(fileContextRetriever === undefined ? {} : { fileContextRetriever }),
       ...(memoryContextRetriever === undefined ? {} : { memoryContextRetriever }),
       memoryExtractionPolicy,
+      tokenizerRuntime,
     }),
     files: createFilesService(repositories, filesDependencies),
     health: createHealthService(

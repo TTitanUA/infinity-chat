@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
 import { createChatContextBudget, estimateMessageTokens } from '@main/chat/context-budget';
+import type { TokenizerRuntime } from '@main/chat/tokenizer-runtime';
 import type {
   MemoryRetrievalBudget,
   MemoryRetrievalDecision,
@@ -281,6 +282,152 @@ describe('chat runtime service', () => {
           payload: {
             content: 'Ответ готов',
           },
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('records redacted context assembly report before the provider request', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Ответ' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        journal,
+      );
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Секретная фраза пользователя',
+        },
+        vi.fn(),
+      );
+      const calls = journal.record.mock.calls.map(([entry]) => entry);
+      const contextEntry = calls.find((entry) => entry.event === 'chat.context_assembled');
+      const contextIndex = calls.findIndex((entry) => entry.event === 'chat.context_assembled');
+      const providerRequestIndex = calls.findIndex(
+        (entry) => entry.event === 'provider.chat.request',
+      );
+
+      expect(contextEntry).toEqual(
+        expect.objectContaining({
+          level: 'debug',
+          source: 'main',
+          area: 'chat',
+          event: 'chat.context_assembled',
+          message: 'Assembled chat context for provider request.',
+          providerId: project.project.providerId,
+          projectId: project.project.id,
+          runId: result.runId,
+          sessionId: project.defaultSession.id,
+          details: expect.objectContaining({
+            modelId: project.project.chatModelId,
+            providerModelId: 'mock-chat',
+            tokenizerSource: expect.any(String),
+          }),
+          payload: expect.objectContaining({
+            totalInputTokens: expect.any(Number),
+            segments: expect.arrayContaining([
+              expect.objectContaining({ id: 'systemPrompt' }),
+              expect.objectContaining({ id: 'recentMessages' }),
+            ]),
+          }),
+        }),
+      );
+      expect(contextIndex).toBeGreaterThanOrEqual(0);
+      expect(providerRequestIndex).toBeGreaterThan(contextIndex);
+      expect(JSON.stringify(contextEntry?.payload)).not.toContain('Секретная фраза пользователя');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('passes hf tokenizer profile from the selected model to the tokenizer runtime', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Ответ' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const hfProfile = {
+      kind: 'hf' as const,
+      tokenizerId: 'org/test-tokenizer',
+      revision: 'main',
+      localOnly: true,
+      trustRemoteCode: false,
+      chatTemplate: 'auto' as const,
+    };
+    const countMessages = vi.fn<TokenizerRuntime['countMessages']>(async (input) => ({
+      tokens: input.messages.length,
+      source: 'exact',
+      profile: input.profile ?? { kind: 'estimated' },
+      tokenizer: {
+        id: input.profile?.kind === 'hf' ? input.profile.tokenizerId : 'estimated',
+        family: 'fake',
+        version: 1,
+      },
+    }));
+    const tokenizerRuntime: TokenizerRuntime = {
+      countText: vi.fn(),
+      countMessages,
+    };
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'HF Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'hf-chat',
+        providerId: provider.id,
+        supportsStreaming: true,
+        tokenizerProfile: hfProfile,
+      });
+      const project = await fixture.backend.services.projects.createChat({
+        title: 'HF Tokenizer Project',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { tokenizerRuntime },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Привет',
+        },
+        vi.fn(),
+      );
+
+      expect(countMessages).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: hfProfile,
         }),
       );
     } finally {
@@ -2352,6 +2499,22 @@ describe('chat runtime service', () => {
         yield { type: 'completed', finishReason: 'stop' };
       },
     };
+    const journal = {
+      record: vi.fn(async () => null),
+    };
+    const tokenizerRuntime: TokenizerRuntime = {
+      countText: vi.fn(),
+      countMessages: vi.fn(async (input) => ({
+        tokens: input.messages.length,
+        source: 'estimatedFallback',
+        profile: { kind: 'estimated' },
+        tokenizer: {
+          id: 'fake-message-count',
+          family: 'fake',
+          version: 1,
+        },
+      })),
+    };
 
     try {
       const project = await createMockChatProject(fixture.backend);
@@ -2373,9 +2536,14 @@ describe('chat runtime service', () => {
         role: 'user',
         content: 'Позже',
       });
-      const runtime = createChatRuntimeService(fixture.backend.repositories, {
-        get: () => fakeAdapter,
-      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        {
+          get: () => fakeAdapter,
+        },
+        journal,
+        { tokenizerRuntime },
+      );
 
       const result = await runtime.regenerateAssistantMessage(
         {
@@ -2410,6 +2578,23 @@ describe('chat runtime service', () => {
       expect(messages.map((message) => message.content)).not.toContain(
         'Инструкция для перегенерации ответа: Сделай мягче',
       );
+      const contextEntry = journal.record.mock.calls
+        .map(([entry]) => entry)
+        .find((entry) => entry.event === 'chat.context_assembled');
+
+      expect(contextEntry?.payload).toEqual(
+        expect.objectContaining({
+          totalInputTokens: capturedMessages[0]?.length,
+          segments: expect.arrayContaining([
+            expect.objectContaining({
+              id: 'transientInstruction',
+              tokenCountAfter: 1,
+              included: true,
+            }),
+          ]),
+        }),
+      );
+      expect(JSON.stringify(contextEntry?.payload)).not.toContain('Сделай мягче');
     } finally {
       await fixture.cleanup();
     }

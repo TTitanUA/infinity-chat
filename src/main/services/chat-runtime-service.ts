@@ -1,7 +1,13 @@
-import { assembleChatContextV0 } from '@main/chat';
+import { assembleChatContextWithReport, type ChatContextAssemblyReport } from '@main/chat';
 import { buildRoughChatContextState } from '@main/chat/chat-context-state';
 import { createChatContextBudget, type ChatContextBudget } from '@main/chat/context-budget';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
+import {
+  createEstimatedTokenizerRuntime,
+  type TokenCountResult,
+  type TokenizerProfile,
+  type TokenizerRuntime,
+} from '@main/chat/tokenizer-runtime';
 import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
@@ -26,6 +32,7 @@ import { ProviderError, providerErrorToUserFacing } from '@main/providers/provid
 import type { ProviderChatMessage } from '@main/providers/types';
 import {
   ipcContracts,
+  tokenizerProfileSchema,
   type ChatStreamEvent,
   type IpcRequest,
   type IpcResponse,
@@ -86,6 +93,7 @@ export type ChatRuntimeContextDependencies = {
     }) => Promise<RetrievedMemoryContext>;
   };
   readonly memoryExtractionPolicy?: MemoryExtractionPolicy;
+  readonly tokenizerRuntime?: TokenizerRuntime;
 };
 
 type AssistantResponsePlan = {
@@ -446,7 +454,10 @@ async function createAssistantResponse(input: {
       }
     }
 
-    const messages = assembleChatContextV0({
+    const tokenizerRuntime =
+      contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
+    const tokenizerProfile = resolveTokenizerProfile(chatModel);
+    const assembly = await assembleChatContextWithReport({
       project,
       session,
       pinnedMemoryContextMessage: memoryContext.pinnedMessage,
@@ -455,12 +466,25 @@ async function createAssistantResponse(input: {
       fileContextMessage: fileContext.message,
       recentMessages,
       selectedModelContextWindow: chatModel.context_window,
+      tokenizerRuntime,
+      tokenizerProfile,
     });
+    let messages = assembly.messages;
+    let assemblyReport = assembly.report;
 
     if (input.transientInstruction !== undefined) {
-      messages.push({
+      const transientInstructionMessage = {
         role: 'user',
         content: `Инструкция для перегенерации ответа: ${input.transientInstruction}`,
+      } as const satisfies ProviderChatMessage;
+
+      messages = [...messages, transientInstructionMessage];
+      assemblyReport = await appendTransientInstructionReport({
+        report: assemblyReport,
+        tokenizerRuntime,
+        tokenizerProfile,
+        messages,
+        transientInstructionMessage,
       });
     }
 
@@ -488,6 +512,24 @@ async function createAssistantResponse(input: {
         payload: fileContext.chunks,
       });
     }
+
+    await recordJournalSafely(journal, {
+      level: 'debug',
+      source: 'main',
+      area: 'chat',
+      event: 'chat.context_assembled',
+      message: 'Assembled chat context for provider request.',
+      projectId: project.id,
+      sessionId: session.id,
+      providerId: provider.id,
+      runId,
+      details: {
+        modelId: chatModel.id,
+        providerModelId: chatModel.provider_model_id,
+        tokenizerSource: assemblyReport.source,
+      },
+      payload: assemblyReport,
+    });
 
     await recordJournalSafely(journal, {
       level: 'debug',
@@ -685,6 +727,83 @@ async function resolveAssistantResponsePlan(input: {
     memorySettings,
     memoryRetrievalBudget,
   };
+}
+
+function resolveTokenizerProfile(chatModel: ProviderModelRow): TokenizerProfile {
+  const profile = tokenizerProfileSchema
+    .catch({ kind: 'estimated' })
+    .parse(chatModel.tokenizer_profile_json);
+
+  if (profile.kind === 'estimated') {
+    return profile;
+  }
+
+  return {
+    kind: 'hf',
+    tokenizerId: profile.tokenizerId,
+    ...(profile.revision === undefined ? {} : { revision: profile.revision }),
+    localOnly: profile.localOnly,
+    trustRemoteCode: profile.trustRemoteCode,
+    chatTemplate: profile.chatTemplate,
+  };
+}
+
+async function appendTransientInstructionReport(input: {
+  readonly report: ChatContextAssemblyReport;
+  readonly tokenizerRuntime: TokenizerRuntime;
+  readonly tokenizerProfile: TokenizerProfile;
+  readonly messages: readonly ProviderChatMessage[];
+  readonly transientInstructionMessage: ProviderChatMessage;
+}): Promise<ChatContextAssemblyReport> {
+  const transientCount = await countMessagesWithProfile(input.tokenizerRuntime, {
+    messages: [input.transientInstructionMessage],
+    profile: input.tokenizerProfile,
+  });
+  const totalCount = await countMessagesWithProfile(input.tokenizerRuntime, {
+    messages: input.messages,
+    profile: input.tokenizerProfile,
+  });
+
+  return {
+    ...input.report,
+    totalInputTokens: totalCount.tokens,
+    source: totalCount.source,
+    tokenizerProfile: totalCount.profile,
+    tokenizer: totalCount.tokenizer,
+    segments: [
+      ...input.report.segments,
+      {
+        id: 'transientInstruction',
+        label: 'Transient instruction',
+        tokenCountBefore: transientCount.tokens,
+        tokenCountAfter: transientCount.tokens,
+        budget: null,
+        source: transientCount.source,
+        included: true,
+      },
+    ],
+    decisions: [
+      ...input.report.decisions,
+      {
+        segmentId: 'transientInstruction',
+        action: 'include',
+        reason: 'included for this provider request',
+      },
+    ],
+  };
+}
+
+function countMessagesWithProfile(
+  tokenizerRuntime: TokenizerRuntime,
+  input: {
+    readonly messages: readonly ProviderChatMessage[];
+    readonly profile: TokenizerProfile;
+  },
+): Promise<TokenCountResult> {
+  return tokenizerRuntime.countMessages({
+    messages: input.messages,
+    profile: input.profile,
+  });
 }
 
 async function runMemoryExtractionPolicySafely(
