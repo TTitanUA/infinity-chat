@@ -217,6 +217,57 @@ describe('database repositories', () => {
     }
   });
 
+  it('preserves provider model tokenizer profiles when replacing synced models without profiles', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const provider = await repos.providers.createProvider({
+        name: 'Sync Provider',
+        kind: 'mock',
+      });
+      const model = await repos.providers.createModel({
+        providerId: provider.id,
+        name: 'Qwen 3',
+        providerModelId: 'qwen/qwen3',
+        modelType: 'chat',
+        contextWindow: 32768,
+        tokenizerProfile: {
+          kind: 'hf',
+          tokenizerId: 'Qwen/Qwen3-8B',
+          localOnly: true,
+          trustRemoteCode: false,
+          chatTemplate: 'auto',
+        },
+      });
+
+      const [replaced] = await repos.providers.replaceModels({
+        providerId: provider.id,
+        models: [
+          {
+            providerId: provider.id,
+            name: 'Qwen 3',
+            providerModelId: 'qwen/qwen3',
+            modelType: 'chat',
+            contextWindow: 32768,
+          },
+        ],
+      });
+
+      expect(replaced).toMatchObject({
+        id: model.id,
+        tokenizer_profile_json: {
+          kind: 'hf',
+          tokenizerId: 'Qwen/Qwen3-8B',
+          localOnly: true,
+          trustRemoteCode: false,
+          chatTemplate: 'auto',
+        },
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('appends messages, returns recent messages ascending, and finds them through FTS', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

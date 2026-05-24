@@ -34,6 +34,9 @@ function createModel(overrides: Partial<ProviderModelRow> = {}): ProviderModelRo
     supports_embeddings: false,
     supports_streaming: false,
     supports_vision: false,
+    tokenizer_profile_json: {
+      kind: 'estimated',
+    },
     updated_at: timestamp,
     ...overrides,
   };
@@ -190,6 +193,9 @@ describe('model selection service', () => {
       displayName: 'Custom Chat',
       modelType: 'chat',
       contextWindow: 8096,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
       supportsStreaming: true,
       supportsVision: false,
       supportsEmbeddings: false,
@@ -207,6 +213,43 @@ describe('model selection service', () => {
       embeddingModelId: null,
       rerankerModelId: null,
     });
+  });
+
+  it('forwards tokenizer profile when adding a free-form provider model', async () => {
+    const repositories = createRepositoriesMock({
+      providers: [createProvider()],
+      models: [],
+    });
+    const service = createModelSelectionService(repositories);
+
+    await service.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: 'qwen/qwen3',
+      displayName: 'Qwen 3',
+      modelType: 'chat',
+      tokenLimit: 32768,
+      tokenizerProfile: {
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
+      },
+    });
+
+    expect(repositories.providers.createModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: 'provider-1',
+        providerModelId: 'qwen/qwen3',
+        tokenizerProfile: {
+          kind: 'hf',
+          tokenizerId: 'Qwen/Qwen3-8B',
+          localOnly: true,
+          trustRemoteCode: false,
+          chatTemplate: 'auto',
+        },
+      }),
+    );
   });
 
   it('adds a free-form reranker model, selects it, and makes it the reranker default', async () => {
@@ -244,6 +287,9 @@ describe('model selection service', () => {
       displayName: 'Custom Reranker',
       modelType: 'reranker',
       contextWindow: 4096,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
       supportsStreaming: false,
       supportsVision: false,
       supportsEmbeddings: false,
@@ -303,6 +349,9 @@ describe('model selection service', () => {
       id: existing.id,
       displayName: 'Friendly Synced Chat',
       contextWindow: 12000,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
     });
   });
 
@@ -355,6 +404,9 @@ describe('model selection service', () => {
       id: existing.id,
       displayName: 'Friendly Embeddings',
       contextWindow: 16384,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
     });
     expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
       'provider-1': {
@@ -417,6 +469,9 @@ describe('model selection service', () => {
       id: existing.id,
       displayName: 'Friendly BGE Reranker',
       contextWindow: 4096,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
     });
     expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
       'provider-1': {
@@ -514,6 +569,44 @@ describe('model selection service', () => {
       id: model.id,
       displayName: 'Updated Name',
       contextWindow: 32768,
+    });
+  });
+
+  it('forwards tokenizer profile when updating a provider model', async () => {
+    const model = createModel({
+      id: 'model-1',
+      provider_model_id: 'qwen/qwen3',
+    });
+    const repositories = createRepositoriesMock({
+      providers: [createProvider()],
+      models: [model],
+    });
+    const service = createModelSelectionService(repositories);
+
+    await service.updateProviderModel({
+      modelId: model.id,
+      displayName: 'Qwen 3',
+      tokenLimit: 32768,
+      tokenizerProfile: {
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
+      },
+    });
+
+    expect(repositories.providers.updateModel).toHaveBeenCalledWith({
+      id: model.id,
+      displayName: 'Qwen 3',
+      contextWindow: 32768,
+      tokenizerProfile: {
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
+      },
     });
   });
 
@@ -672,6 +765,7 @@ function createRepositoriesMock(input: {
           supports_streaming: modelInput.supportsStreaming ?? false,
           supports_vision: modelInput.supportsVision ?? false,
           supports_embeddings: modelInput.supportsEmbeddings ?? false,
+          tokenizer_profile_json: modelInput.tokenizerProfile ?? { kind: 'estimated' },
         });
         models.push(row);
 
@@ -701,6 +795,7 @@ function createRepositoriesMock(input: {
           supportsStreaming,
           supportsVision,
           supportsEmbeddings,
+          tokenizerProfile,
         }) => {
           const index = models.findIndex((model) => model.id === id);
 
@@ -723,6 +818,9 @@ function createRepositoriesMock(input: {
             ...(supportsEmbeddings === undefined
               ? {}
               : { supports_embeddings: supportsEmbeddings }),
+            ...(tokenizerProfile === undefined
+              ? {}
+              : { tokenizer_profile_json: tokenizerProfile }),
           };
           models[index] = updated;
 

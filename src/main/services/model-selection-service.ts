@@ -164,6 +164,7 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
               displayName: parsed.displayName,
               modelType: parsed.modelType,
               contextWindow: parsed.tokenLimit,
+              tokenizerProfile: parsed.tokenizerProfile,
               supportsStreaming: parsed.modelType === 'chat',
               supportsVision: false,
               supportsEmbeddings: parsed.modelType === 'embedding',
@@ -184,6 +185,9 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
           id: parsed.modelId,
           displayName: parsed.displayName,
           contextWindow: parsed.tokenLimit,
+          ...(parsed.tokenizerProfile === undefined
+            ? {}
+            : { tokenizerProfile: parsed.tokenizerProfile }),
         }),
       );
     },
@@ -557,6 +561,7 @@ async function updateExistingProviderModelSelection(
     id: existing.id,
     displayName: input.displayName,
     ...(input.tokenLimit === undefined ? {} : { contextWindow: input.tokenLimit }),
+    ...(input.tokenizerProfile === undefined ? {} : { tokenizerProfile: input.tokenizerProfile }),
   });
 }
 

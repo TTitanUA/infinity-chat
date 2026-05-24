@@ -214,7 +214,9 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
                 .updateTable('provider_models')
                 .set({
                   model_type: model.modelType,
-                  tokenizer_profile_json: jsonb(model.tokenizerProfile ?? defaultTokenizerProfile),
+                  ...(model.tokenizerProfile !== undefined
+                    ? { tokenizer_profile_json: jsonb(model.tokenizerProfile) }
+                    : {}),
                   supports_streaming: model.supportsStreaming ?? false,
                   supports_vision: model.supportsVision ?? false,
                   supports_embeddings: model.supportsEmbeddings ?? false,
