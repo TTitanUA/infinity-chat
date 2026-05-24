@@ -148,10 +148,6 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
     },
 
     async addProviderModel(input) {
-      const hasExplicitTokenizerProfile = Object.prototype.hasOwnProperty.call(
-        input,
-        'tokenizerProfile',
-      );
       const parsed = ipcContracts['models:addProviderModel'].input.parse(input);
       await validateEnabledProvider(repositories, parsed.providerId);
 
@@ -173,12 +169,7 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
               supportsVision: false,
               supportsEmbeddings: parsed.modelType === 'embedding',
             })
-          : await updateExistingProviderModelSelection(
-              repositories,
-              existing,
-              parsed,
-              hasExplicitTokenizerProfile,
-            );
+          : await updateExistingProviderModelSelection(repositories, existing, parsed);
 
       await addModelSelection(repositories, parsed.providerId, row.id, parsed.modelType);
       await ensureDefaultForType(repositories, parsed.providerId, row.id, parsed.modelType);
@@ -561,7 +552,6 @@ async function updateExistingProviderModelSelection(
   repositories: Repositories,
   existing: ProviderModelRow,
   input: IpcRequest<'models:addProviderModel'>,
-  hasExplicitTokenizerProfile: boolean,
 ): Promise<ProviderModelRow> {
   if (!modelSupportsSelectionType(existing, input.modelType)) {
     throw new RangeError('Эта модель уже существует с несовместимым типом.');
@@ -571,7 +561,6 @@ async function updateExistingProviderModelSelection(
     id: existing.id,
     displayName: input.displayName,
     ...(input.tokenLimit === undefined ? {} : { contextWindow: input.tokenLimit }),
-    ...(hasExplicitTokenizerProfile ? { tokenizerProfile: input.tokenizerProfile } : {}),
   });
 }
 

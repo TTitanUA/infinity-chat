@@ -387,6 +387,44 @@ describe('model selection service', () => {
     });
   });
 
+  it('preserves tokenizer profile when IPC parsing adds the estimated default for an existing model', async () => {
+    const existing = createModel({
+      id: 'ipc-parsed-qwen',
+      display_name: 'Synced Qwen',
+      name: 'Synced Qwen',
+      provider_model_id: 'qwen/qwen3',
+      tokenizer_profile_json: {
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
+      },
+    });
+    const repositories = createRepositoriesMock({
+      providers: [createProvider()],
+      models: [existing],
+    });
+    const service = createModelSelectionService(repositories);
+
+    await service.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: 'qwen/qwen3',
+      displayName: 'Qwen 3',
+      modelType: 'chat',
+      tokenLimit: 32768,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
+    });
+
+    expect(repositories.providers.updateModel).toHaveBeenCalledWith({
+      id: existing.id,
+      displayName: 'Qwen 3',
+      contextWindow: 32768,
+    });
+  });
+
   it('reuses an existing embeddings-capable chat row for embeddings without changing chat defaults', async () => {
     const existing = createModel({
       id: 'chat-embeddings',
