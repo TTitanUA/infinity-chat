@@ -766,7 +766,7 @@ async function resolveAssistantResponsePlan(input: {
 function resolveTokenizerProfile(chatModel: ProviderModelRow): TokenizerProfile {
   const profile = tokenizerProfileSchema
     .catch({ kind: 'estimated' })
-    .parse(chatModel.tokenizer_profile_json);
+    .parse(decodeJson<unknown>(chatModel.tokenizer_profile_json));
 
   if (profile.kind === 'estimated') {
     return profile;

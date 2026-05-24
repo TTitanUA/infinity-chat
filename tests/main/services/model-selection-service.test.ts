@@ -436,7 +436,7 @@ describe('model selection service', () => {
     });
   });
 
-  it('preserves tokenizer profile when IPC parsing adds the estimated default for an existing model', async () => {
+  it('resets tokenizer profile to estimated when selecting an existing model with explicit estimated profile', async () => {
     const existing = createModel({
       id: 'ipc-parsed-qwen',
       display_name: 'Synced Qwen',
@@ -471,7 +471,17 @@ describe('model selection service', () => {
       id: existing.id,
       displayName: 'Qwen 3',
       contextWindow: 32768,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
     });
+    await expect(repositories.providers.getModel(existing.id)).resolves.toEqual(
+      expect.objectContaining({
+        tokenizer_profile_json: {
+          kind: 'estimated',
+        },
+      }),
+    );
   });
 
   it('reuses an existing embeddings-capable chat row for embeddings without changing chat defaults', async () => {
