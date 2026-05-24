@@ -349,9 +349,41 @@ describe('model selection service', () => {
       id: existing.id,
       displayName: 'Friendly Synced Chat',
       contextWindow: 12000,
-      tokenizerProfile: {
-        kind: 'estimated',
+    });
+  });
+
+  it('preserves tokenizer profile when re-selecting an existing model without an explicit profile', async () => {
+    const existing = createModel({
+      id: 'synced-qwen',
+      display_name: 'Synced Qwen',
+      name: 'Synced Qwen',
+      provider_model_id: 'qwen/qwen3',
+      tokenizer_profile_json: {
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
       },
+    });
+    const repositories = createRepositoriesMock({
+      providers: [createProvider()],
+      models: [existing],
+    });
+    const service = createModelSelectionService(repositories);
+
+    await service.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: 'qwen/qwen3',
+      displayName: 'Qwen 3',
+      modelType: 'chat',
+      tokenLimit: 32768,
+    });
+
+    expect(repositories.providers.updateModel).toHaveBeenCalledWith({
+      id: existing.id,
+      displayName: 'Qwen 3',
+      contextWindow: 32768,
     });
   });
 
@@ -404,9 +436,6 @@ describe('model selection service', () => {
       id: existing.id,
       displayName: 'Friendly Embeddings',
       contextWindow: 16384,
-      tokenizerProfile: {
-        kind: 'estimated',
-      },
     });
     expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
       'provider-1': {
@@ -469,9 +498,6 @@ describe('model selection service', () => {
       id: existing.id,
       displayName: 'Friendly BGE Reranker',
       contextWindow: 4096,
-      tokenizerProfile: {
-        kind: 'estimated',
-      },
     });
     expect(appSettings.set).toHaveBeenCalledWith('providerModelSelections', {
       'provider-1': {

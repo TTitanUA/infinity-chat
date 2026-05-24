@@ -204,6 +204,21 @@ describe('shared IPC contracts', () => {
         modelType: 'vision',
       }).success,
     ).toBe(false);
+    expect(
+      ipcContracts['models:addProviderModel'].input.safeParse({
+        providerId: 'provider-1',
+        providerModelId: 'qwen/qwen3',
+        displayName: 'Qwen 3',
+        modelType: 'chat',
+        tokenizerProfile: {
+          kind: 'hf',
+          tokenizerId: 'Qwen/Qwen3-8B',
+          localOnly: true,
+          trustRemoteCode: false,
+          chatTemplate: 'invalid-template',
+        },
+      }).success,
+    ).toBe(false);
   });
 
   it('validates journal list and clear contracts', () => {

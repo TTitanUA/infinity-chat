@@ -826,7 +826,7 @@ export const tokenizerProfileSchema = z.discriminatedUnion('kind', [
       revision: nonEmptyTextSchema.optional(),
       localOnly: z.boolean().default(true),
       trustRemoteCode: z.boolean().default(false),
-      chatTemplate: nonEmptyTextSchema.default('auto'),
+      chatTemplate: z.enum(['auto', 'contentOnlyFallback']).default('auto'),
     })
     .strict(),
 ]);
