@@ -394,6 +394,48 @@ describe('model selection service', () => {
     });
   });
 
+  it('forwards explicit Hugging Face tokenizer profile when selecting an existing model', async () => {
+    const existing = createModel({
+      id: 'synced-qwen',
+      display_name: 'Synced Qwen',
+      name: 'Synced Qwen',
+      provider_model_id: 'qwen/qwen3',
+    });
+    const repositories = createRepositoriesMock({
+      providers: [createProvider()],
+      models: [existing],
+    });
+    const service = createModelSelectionService(repositories);
+
+    await service.addProviderModel({
+      providerId: 'provider-1',
+      providerModelId: 'qwen/qwen3',
+      displayName: 'Qwen 3',
+      modelType: 'chat',
+      tokenLimit: 32768,
+      tokenizerProfile: {
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
+      },
+    });
+
+    expect(repositories.providers.updateModel).toHaveBeenCalledWith({
+      id: existing.id,
+      displayName: 'Qwen 3',
+      contextWindow: 32768,
+      tokenizerProfile: {
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
+      },
+    });
+  });
+
   it('preserves tokenizer profile when IPC parsing adds the estimated default for an existing model', async () => {
     const existing = createModel({
       id: 'ipc-parsed-qwen',

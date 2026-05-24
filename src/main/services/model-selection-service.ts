@@ -561,6 +561,9 @@ async function updateExistingProviderModelSelection(
     id: existing.id,
     displayName: input.displayName,
     ...(input.tokenLimit === undefined ? {} : { contextWindow: input.tokenLimit }),
+    ...(input.tokenizerProfile?.kind === 'hf'
+      ? { tokenizerProfile: input.tokenizerProfile }
+      : {}),
   });
 }
 
