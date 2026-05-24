@@ -278,6 +278,13 @@ describe('overlay CSS', () => {
     expect(chatScreenCss).not.toMatch(/letter-spacing:\s*-/);
   });
 
+  it('defines compact context debug sections for tokenizer accounting details', () => {
+    expect(chatScreenCss).toMatch(/\.contextDebugSection\s*{/);
+    expect(chatScreenCss).toMatch(/\.contextDebugHeader\s*{/);
+    expect(chatScreenCss).toMatch(/\.contextDebugRows\s*{/);
+    expect(chatScreenCss).toMatch(/\.contextDebugDecisionList\s*{/);
+  });
+
   it('lets the composer model control shrink inside narrow action rows', () => {
     const composerSurfaceRule =
       chatScreenCss.match(/\.composerSurface\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';

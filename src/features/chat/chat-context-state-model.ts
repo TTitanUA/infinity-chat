@@ -13,3 +13,17 @@ export function formatContextPercent(state: ChatContextState | undefined): numbe
 export function formatTokenCount(value: number): string {
   return new Intl.NumberFormat('ru-RU').format(value);
 }
+
+export function formatTokenSource(source: string): string {
+  switch (source) {
+    case 'exact':
+      return 'exact';
+    case 'estimated':
+    case 'estimatedFallback':
+      return 'estimate';
+    case 'reserved':
+      return 'reserved';
+    default:
+      return 'unavailable';
+  }
+}

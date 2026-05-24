@@ -150,6 +150,17 @@ function chatContextState(overrides: Partial<ChatContextState> = {}): ChatContex
       estimatedInputTokens: 2048,
       ratio: 0.0188,
     },
+    tokenizer: {
+      source: 'estimatedFallback',
+      profile: {
+        kind: 'estimated',
+      },
+      tokenizer: {
+        id: 'estimated',
+        family: 'heuristic',
+        version: 1,
+      },
+    },
     segments: [
       {
         id: 'recentMessages',
@@ -159,6 +170,23 @@ function chatContextState(overrides: Partial<ChatContextState> = {}): ChatContex
         source: 'estimated',
       },
     ],
+    preview: {
+      totalInputTokens: 1200,
+      source: 'estimatedFallback',
+      segments: [
+        {
+          id: 'recentMessages',
+          label: 'Сообщения',
+          tokenCountBefore: 1200,
+          tokenCountAfter: 1200,
+          budget: 54400,
+          source: 'estimatedFallback',
+          included: true,
+        },
+      ],
+      decisions: [],
+    },
+    lastRun: null,
     ...overrides,
   };
 }
@@ -807,7 +835,50 @@ describe('ChatScreen', () => {
     expect(window.infinity.projects.updateConfiguration).not.toHaveBeenCalled();
   });
 
-  it('opens rough context usage from the top-left context indicator', async () => {
+  it('opens context usage with tokenizer and preview debug details', async () => {
+    installInfinityMock({
+      contextState: chatContextState({
+        tokenizer: {
+          source: 'exact',
+          profile: {
+            kind: 'hf',
+            tokenizerId: 'Qwen/Qwen3-8B',
+            localOnly: true,
+            trustRemoteCode: false,
+            chatTemplate: 'auto',
+          },
+          tokenizer: {
+            id: 'Qwen/Qwen3-8B',
+            family: 'hf',
+            version: 'main',
+          },
+        },
+        preview: {
+          totalInputTokens: 250,
+          source: 'exact',
+          segments: [
+            {
+              id: 'recentMessages',
+              label: 'Сообщения',
+              tokenCountBefore: 300,
+              tokenCountAfter: 250,
+              budget: 54400,
+              source: 'exact',
+              included: true,
+            },
+          ],
+          decisions: [
+            {
+              segmentId: 'recentMessages',
+              action: 'trim',
+              reason: 'reservation budget',
+            },
+          ],
+        },
+        lastRun: null,
+      }),
+    });
+
     renderChat();
 
     fireEvent.click(await screen.findByRole('button', { name: /Контекст сессии:/i }));
@@ -815,8 +886,52 @@ describe('ChatScreen', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Контекст сессии' });
 
     expect(within(dialog).getByText('Local Chat')).toBeInTheDocument();
-    expect(within(dialog).getByText('Сообщения')).toBeInTheDocument();
-    expect(within(dialog).getByText(/приблизительные/i)).toBeInTheDocument();
+    expect(within(dialog).getByText('Токенайзер')).toBeInTheDocument();
+    expect(within(dialog).getByText('Qwen/Qwen3-8B')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('exact')).not.toHaveLength(0);
+    expect(within(dialog).getAllByText('Сообщения')).not.toHaveLength(0);
+    expect(within(dialog).getByText('До: 300')).toBeInTheDocument();
+    expect(within(dialog).getByText('После: 250')).toBeInTheDocument();
+    expect(within(dialog).getByText('reservation budget')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Последний run')).not.toBeInTheDocument();
+  });
+
+  it('shows the last context run section only when it is available', async () => {
+    installInfinityMock({
+      contextState: chatContextState({
+        lastRun: {
+          totalInputTokens: 400,
+          source: 'estimatedFallback',
+          segments: [
+            {
+              id: 'summary',
+              label: 'Summary',
+              tokenCountBefore: 420,
+              tokenCountAfter: 400,
+              budget: 1000,
+              source: 'estimatedFallback',
+              included: true,
+            },
+          ],
+          decisions: [
+            {
+              segmentId: 'summary',
+              action: 'include',
+              reason: 'last run replay',
+            },
+          ],
+        },
+      }),
+    });
+
+    renderChat();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Контекст сессии:/i }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Контекст сессии' });
+
+    expect(within(dialog).getByText('Последний run')).toBeInTheDocument();
+    expect(within(dialog).getByText('last run replay')).toBeInTheDocument();
   });
 
   it('renders composer affordances and opens the files overlay', async () => {
