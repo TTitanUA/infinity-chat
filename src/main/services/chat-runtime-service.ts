@@ -251,7 +251,7 @@ export function createChatRuntimeService(
       const tokenizerRuntime =
         contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
       const tokenizerProfile = resolveTokenizerProfile(responsePlan.modelSelection.chatModel);
-      const tokenCount = await countTextWithProfile(tokenizerRuntime, {
+      const tokenCount = await safeCountTextWithProfile(tokenizerRuntime, {
         text: parsed.content,
         profile: tokenizerProfile,
       });
@@ -260,7 +260,7 @@ export function createChatRuntimeService(
         id: targetMessage.id,
         sessionId: session.id,
         content: parsed.content,
-        tokenCount: tokenCount.tokens,
+        tokenCount: tokenCount?.tokens ?? null,
       });
 
       if (updatedUserMessage === null) {
@@ -307,7 +307,7 @@ export function createChatRuntimeService(
       const tokenizerRuntime =
         contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
       const tokenizerProfile = resolveTokenizerProfile(responsePlan.modelSelection.chatModel);
-      const tokenCount = await countTextWithProfile(tokenizerRuntime, {
+      const tokenCount = await safeCountTextWithProfile(tokenizerRuntime, {
         text: parsed.content,
         profile: tokenizerProfile,
       });
@@ -320,7 +320,7 @@ export function createChatRuntimeService(
         content: parsed.content,
         status: 'complete',
         metadata: { runId },
-        tokenCount: tokenCount.tokens,
+        tokenCount: tokenCount?.tokens ?? null,
       });
 
       return createAssistantResponse({
@@ -613,7 +613,7 @@ async function createAssistantResponse(input: {
       }
     }
 
-    const assistantTokenCount = await countTextWithProfile(tokenizerRuntime, {
+    const assistantTokenCount = await safeCountTextWithProfile(tokenizerRuntime, {
       text: content,
       profile: tokenizerProfile,
     });
@@ -621,7 +621,7 @@ async function createAssistantResponse(input: {
       id: assistantMessageId,
       content,
       status: 'complete',
-      tokenCount: assistantTokenCount.tokens,
+      tokenCount: assistantTokenCount?.tokens ?? null,
     });
 
     emit({
@@ -868,17 +868,28 @@ function countMessagesWithProfile(
   });
 }
 
-function countTextWithProfile(
+async function safeCountTextWithProfile(
   tokenizerRuntime: TokenizerRuntime,
   input: {
     readonly text: string;
     readonly profile: TokenizerProfile;
   },
-): Promise<TokenCountResult> {
-  return tokenizerRuntime.countText({
-    text: input.text,
-    profile: input.profile,
-  });
+): Promise<TokenCountResult | null> {
+  try {
+    return await tokenizerRuntime.countText({
+      text: input.text,
+      profile: input.profile,
+    });
+  } catch {
+    try {
+      return await createEstimatedTokenizerRuntime().countText({
+        text: input.text,
+        profile: input.profile,
+      });
+    } catch {
+      return null;
+    }
+  }
 }
 
 async function runMemoryExtractionPolicySafely(

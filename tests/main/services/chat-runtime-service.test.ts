@@ -205,6 +205,24 @@ function contextAssemblyReportFixture(
   } as const;
 }
 
+function createThrowingTextTokenizerRuntime(): TokenizerRuntime {
+  return {
+    countText: vi.fn(async () => {
+      throw new Error('text tokenizer unavailable');
+    }),
+    countMessages: vi.fn(async (input) => ({
+      tokens: input.messages.length,
+      source: 'estimatedFallback',
+      profile: input.profile ?? { kind: 'estimated' },
+      tokenizer: {
+        id: 'fake-message-count',
+        family: 'fake',
+        version: 1,
+      },
+    })),
+  };
+}
+
 describe('chat runtime service', () => {
   it('sends system prompt and recent messages to the provider adapter', async () => {
     const fixture = await createBackendFixture();
@@ -2802,6 +2820,62 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('falls back to estimated token counts when configured text counting fails', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'ok' };
+        yield { type: 'delta', delta: 'ay' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const tokenizerRuntime = createThrowingTextTokenizerRuntime();
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { tokenizerRuntime },
+      );
+      const emit = vi.fn();
+
+      const result = await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'abcd',
+        },
+        emit,
+      );
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      expect(result.userMessage).toMatchObject({
+        role: 'user',
+        status: 'complete',
+        content: 'abcd',
+        tokenCount: 1,
+      });
+      expect(result.assistantMessage).toMatchObject({
+        role: 'assistant',
+        status: 'complete',
+        content: 'okay',
+        tokenCount: 1,
+      });
+      expect(messages.map((message) => message.tokenCount)).toEqual([1, 1]);
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'completed' }));
+      expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'failed' }));
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('rolls back to a user message, deletes later messages, and streams a new answer', async () => {
     const fixture = await createBackendFixture();
     const capturedMessages: ProviderChatMessage[][] = [];
@@ -2876,6 +2950,81 @@ describe('chat runtime service', () => {
       expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'started' }));
       expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'delta' }));
       expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'completed' }));
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rolls back and streams a new answer when configured text counting fails', async () => {
+    const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'ok' };
+        yield { type: 'delta', delta: 'ay' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const tokenizerRuntime = createThrowingTextTokenizerRuntime();
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const user = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Старый вопрос',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Старый ответ',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Позже',
+      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { tokenizerRuntime },
+      );
+      const emit = vi.fn();
+
+      const result = await runtime.rollbackToMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          targetUserMessageId: user.id,
+          content: 'abcd',
+        },
+        emit,
+      );
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      expect(result.userMessage).toMatchObject({
+        id: user.id,
+        content: 'abcd',
+        tokenCount: 1,
+      });
+      expect(result.assistantMessage).toMatchObject({
+        role: 'assistant',
+        status: 'complete',
+        content: 'okay',
+        tokenCount: 1,
+      });
+      expect(messages.map((message) => message.content)).toEqual(['abcd', 'okay']);
+      expect(messages.map((message) => message.tokenCount)).toEqual([1, 1]);
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'completed' }));
+      expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'failed' }));
     } finally {
       await fixture.cleanup();
     }
