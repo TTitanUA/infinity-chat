@@ -70,6 +70,20 @@ describe('database repositories', () => {
         modelType: 'reranker',
         contextWindow: 4096,
       });
+      const modelWithTokenizer = await repos.providers.createModel({
+        providerId: provider.id,
+        name: 'Qwen 3',
+        providerModelId: 'qwen/qwen3',
+        modelType: 'chat',
+        contextWindow: 32768,
+        tokenizerProfile: {
+          kind: 'hf',
+          tokenizerId: 'Qwen/Qwen3-8B',
+          localOnly: true,
+          trustRemoteCode: false,
+          chatTemplate: 'auto',
+        },
+      });
       const project = await repos.projects.createProject({
         title: 'Chat Project',
         type: 'chat',
@@ -90,6 +104,13 @@ describe('database repositories', () => {
         provider_id: provider.id,
         model_type: 'reranker',
         context_window: 4096,
+      });
+      expect(modelWithTokenizer.tokenizer_profile_json).toEqual({
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
       });
       expect(projects).toHaveLength(1);
       expect(projects[0]).toMatchObject({

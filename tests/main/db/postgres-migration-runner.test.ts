@@ -133,7 +133,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(10);
+    expect(postgresMigrations).toHaveLength(11);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -188,6 +188,11 @@ describe('Postgres migration runner', () => {
       name: 'project status lifecycle',
     });
     expect(postgresMigrations[9]?.sql).toContain('ADD COLUMN status');
+    expect(postgresMigrations[10]).toMatchObject({
+      id: '0011_provider_model_tokenizer_profile',
+      name: 'provider_model_tokenizer_profile',
+    });
+    expect(postgresMigrations[10]?.sql).toContain('tokenizer_profile_json jsonb');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -221,9 +226,10 @@ describe('Postgres migration runner', () => {
         '0008_provider_model_reranker_type',
         '0009_project_reranker_model',
         '0010_project_status_lifecycle',
+        '0011_provider_model_tokenizer_profile',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(10);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(11);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -313,6 +319,7 @@ describe('Postgres migration runner', () => {
           WHERE table_schema = $1
             AND (
               (table_name = 'providers' AND column_name IN ('enabled', 'settings_json', 'created_at'))
+              OR (table_name = 'provider_models' AND column_name = 'tokenizer_profile_json')
               OR (table_name = 'projects' AND column_name IN ('nsfw', 'tags_json'))
               OR (table_name = 'messages' AND column_name = 'search_vector')
             )
@@ -336,6 +343,12 @@ describe('Postgres migration runner', () => {
             table_name: 'providers',
             column_name: 'created_at',
             data_type: 'timestamp with time zone',
+          }),
+          expect.objectContaining({
+            table_name: 'provider_models',
+            column_name: 'tokenizer_profile_json',
+            data_type: 'jsonb',
+            column_default: `'{"kind": "estimated"}'::jsonb`,
           }),
           expect.objectContaining({
             table_name: 'projects',
@@ -493,6 +506,7 @@ describe('Postgres migration runner', () => {
         '0008_provider_model_reranker_type',
         '0009_project_reranker_model',
         '0010_project_status_lifecycle',
+        '0011_provider_model_tokenizer_profile',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

@@ -813,6 +813,24 @@ export const providerDtoSchema = z
   })
   .strict();
 
+export const tokenizerProfileSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('estimated'),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('hf'),
+      tokenizerId: nonEmptyTextSchema,
+      revision: nonEmptyTextSchema.optional(),
+      localOnly: z.boolean().default(true),
+      trustRemoteCode: z.boolean().default(false),
+      chatTemplate: nonEmptyTextSchema.default('auto'),
+    })
+    .strict(),
+]);
+
 export const providerModelDtoSchema = z
   .object({
     id: entityIdSchema,
@@ -825,6 +843,7 @@ export const providerModelDtoSchema = z
     supportsStreaming: z.boolean(),
     supportsVision: z.boolean(),
     supportsEmbeddings: z.boolean(),
+    tokenizerProfile: tokenizerProfileSchema.default({ kind: 'estimated' }),
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
   })
@@ -1426,6 +1445,7 @@ export const ipcContracts = {
         displayName: nonEmptyTextSchema,
         modelType: providerModelSelectionTypeSchema,
         tokenLimit: z.number().int().min(256).max(1000000).default(8096),
+        tokenizerProfile: tokenizerProfileSchema.default({ kind: 'estimated' }),
       })
       .strict(),
     output: providerModelDtoSchema,
@@ -1436,6 +1456,7 @@ export const ipcContracts = {
         modelId: entityIdSchema,
         displayName: nonEmptyTextSchema,
         tokenLimit: z.number().int().min(256).max(1000000),
+        tokenizerProfile: tokenizerProfileSchema.optional(),
       })
       .strict(),
     output: providerModelDtoSchema,

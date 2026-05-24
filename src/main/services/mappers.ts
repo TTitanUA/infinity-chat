@@ -12,6 +12,7 @@ import type {
   ProviderRow,
   SessionRow,
 } from '@main/db/schema';
+import { tokenizerProfileSchema } from '@shared/ipc';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 
 type ProjectDto = NonNullable<IpcResponse<'projects:get'>>;
@@ -34,6 +35,14 @@ function mapNullableTimestamp(value: Date | string | null): string | null {
 
 function mapDbBoolean(value: unknown): boolean {
   return value === true || value === 1;
+}
+
+function mapTokenizerProfile(
+  value: unknown,
+): IpcResponse<'providers:listModels'>[number]['tokenizerProfile'] {
+  const parsed = tokenizerProfileSchema.safeParse(decodeJson<unknown>(value));
+
+  return parsed.success ? parsed.data : { kind: 'estimated' };
 }
 
 function redactProviderSettings(row: ProviderRow): JsonValue {
@@ -142,6 +151,7 @@ export function mapProviderModel(
     supportsStreaming: mapDbBoolean(row.supports_streaming),
     supportsVision: mapDbBoolean(row.supports_vision),
     supportsEmbeddings: mapDbBoolean(row.supports_embeddings),
+    tokenizerProfile: mapTokenizerProfile(row.tokenizer_profile_json),
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
   };

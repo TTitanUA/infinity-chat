@@ -101,17 +101,55 @@ describe('shared IPC contracts', () => {
       displayName: 'Friendly Model',
       modelType: 'chat',
       tokenLimit: 8096,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
+    });
+    expect(
+      ipcContracts['models:addProviderModel'].input.parse({
+        providerId: 'provider-1',
+        providerModelId: 'qwen/qwen3',
+        displayName: 'Qwen 3',
+        modelType: 'chat',
+        tokenLimit: 32768,
+        tokenizerProfile: {
+          kind: 'hf',
+          tokenizerId: 'Qwen/Qwen3-8B',
+          localOnly: true,
+          trustRemoteCode: false,
+          chatTemplate: 'auto',
+        },
+      }),
+    ).toEqual({
+      providerId: 'provider-1',
+      providerModelId: 'qwen/qwen3',
+      displayName: 'Qwen 3',
+      modelType: 'chat',
+      tokenLimit: 32768,
+      tokenizerProfile: {
+        kind: 'hf',
+        tokenizerId: 'Qwen/Qwen3-8B',
+        localOnly: true,
+        trustRemoteCode: false,
+        chatTemplate: 'auto',
+      },
     });
     expect(
       ipcContracts['models:updateProviderModel'].input.parse({
         modelId: 'model-1',
         displayName: 'Updated Model',
         tokenLimit: 16384,
+        tokenizerProfile: {
+          kind: 'estimated',
+        },
       }),
     ).toEqual({
       modelId: 'model-1',
       displayName: 'Updated Model',
       tokenLimit: 16384,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
     });
     expect(
       ipcContracts['models:removeProviderModelSelection'].input.parse({
@@ -154,6 +192,9 @@ describe('shared IPC contracts', () => {
       displayName: 'Reranker Model',
       modelType: 'reranker',
       tokenLimit: 8096,
+      tokenizerProfile: {
+        kind: 'estimated',
+      },
     });
     expect(
       ipcContracts['models:addProviderModel'].input.safeParse({
