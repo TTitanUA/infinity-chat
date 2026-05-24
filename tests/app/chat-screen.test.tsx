@@ -934,6 +934,62 @@ describe('ChatScreen', () => {
     expect(within(dialog).getByText('last run replay')).toBeInTheDocument();
   });
 
+  it('keeps repeated report segment ids stable and localizes missing token counts', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    installInfinityMock({
+      contextState: chatContextState({
+        preview: {
+          totalInputTokens: 250,
+          source: 'exact',
+          segments: [
+            {
+              id: 'recentMessages',
+              label: 'Сообщения до подсчета',
+              budget: 54400,
+              source: 'exact',
+              included: true,
+            },
+            {
+              id: 'recentMessages',
+              label: 'Сообщения после trim',
+              tokenCountBefore: 300,
+              tokenCountAfter: 250,
+              budget: 54400,
+              source: 'exact',
+              included: true,
+            },
+          ],
+          decisions: [
+            {
+              segmentId: 'recentMessages',
+              action: 'trim',
+              reason: 'duplicate segment ids are expected',
+            },
+          ],
+        },
+      }),
+    });
+
+    try {
+      renderChat();
+
+      fireEvent.click(await screen.findByRole('button', { name: /Контекст сессии:/i }));
+
+      const dialog = await screen.findByRole('dialog', { name: 'Контекст сессии' });
+
+      expect(within(dialog).getByText('До: Нет данных')).toBeInTheDocument();
+      expect(within(dialog).getByText('После: Нет данных')).toBeInTheDocument();
+      expect(within(dialog).queryByText(/n\/a/i)).not.toBeInTheDocument();
+      expect(
+        consoleError.mock.calls.some((call) =>
+          call.some((part) => String(part).includes('Encountered two children with the same key')),
+        ),
+      ).toBe(false);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it('renders composer affordances and opens the files overlay', async () => {
     renderChat();
 

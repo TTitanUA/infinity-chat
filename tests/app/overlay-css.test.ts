@@ -279,10 +279,32 @@ describe('overlay CSS', () => {
   });
 
   it('defines compact context debug sections for tokenizer accounting details', () => {
+    const debugRowsDdRule =
+      chatScreenCss.match(/\.contextDebugRows dd\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const debugHeaderTitleRule =
+      chatScreenCss.match(/\.contextDebugHeader h3\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
+    const debugFlexRowsRule =
+      chatScreenCss.match(
+        /\.contextDebugSegmentHeader,\s*\.contextDebugSegmentMeta,\s*\.contextDebugDecisionList li\s*{(?<body>[^}]*)}/s,
+      )?.groups?.body ?? '';
+    const debugMetaSpanRule =
+      chatScreenCss.match(
+        /\.contextDebugSegmentMeta span,\s*\.contextDebugDecisionList span\s*{(?<body>[^}]*)}/s,
+      )?.groups?.body ?? '';
+
     expect(chatScreenCss).toMatch(/\.contextDebugSection\s*{/);
     expect(chatScreenCss).toMatch(/\.contextDebugHeader\s*{/);
     expect(chatScreenCss).toMatch(/\.contextDebugRows\s*{/);
     expect(chatScreenCss).toMatch(/\.contextDebugDecisionList\s*{/);
+    expect(debugRowsDdRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
+    expect(debugRowsDdRule).toMatch(/(?:^|\n)\s*overflow-wrap:\s*anywhere;/);
+    expect(debugHeaderTitleRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
+    expect(debugHeaderTitleRule).toMatch(/(?:^|\n)\s*overflow-wrap:\s*anywhere;/);
+    expect(debugFlexRowsRule).toMatch(/(?:^|\n)\s*display:\s*flex;/);
+    expect(debugFlexRowsRule).toMatch(/(?:^|\n)\s*flex-wrap:\s*wrap;/);
+    expect(debugFlexRowsRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
+    expect(debugMetaSpanRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
+    expect(debugMetaSpanRule).toMatch(/(?:^|\n)\s*overflow-wrap:\s*anywhere;/);
   });
 
   it('lets the composer model control shrink inside narrow action rows', () => {

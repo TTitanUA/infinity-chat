@@ -490,6 +490,7 @@ export const resources = {
         contextIncluded: 'Включено',
         contextDropped: 'Исключено',
         contextBudget: 'Бюджет: {{value}}',
+        contextUnavailable: 'Нет данных',
         contextApproximateNote:
           'Источник подсчета показан в debug-секциях: exact значит точный подсчет, estimate значит оценка.',
         searchOpen: 'Открыть поиск',
