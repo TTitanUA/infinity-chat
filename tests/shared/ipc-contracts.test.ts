@@ -1199,6 +1199,18 @@ describe('shared IPC contracts', () => {
     });
   });
 
+  it('rejects renderer-provided token counts on public message append input', () => {
+    const result = ipcContracts['messages:append'].input.safeParse({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      role: 'user',
+      content: 'Привет',
+      tokenCount: 42,
+    });
+
+    expect(result.success).toBe(false);
+  });
+
   it('does not expose internal file paths in renderer file DTOs', () => {
     const timestamp = '2026-05-18T10:00:00.000Z';
 

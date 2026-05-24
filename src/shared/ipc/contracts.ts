@@ -610,7 +610,6 @@ export const appendMessageInputSchema = z
     content: nonEmptyTextSchema,
     status: messageStatusSchema.optional(),
     metadata: jsonValueSchema.optional(),
-    tokenCount: z.number().int().nonnegative().nullable().optional(),
   })
   .strict();
 

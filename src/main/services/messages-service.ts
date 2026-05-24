@@ -84,7 +84,6 @@ export function createMessagesService(repositories: Repositories): MessagesServi
           content: parsed.content,
           ...(parsed.status !== undefined ? { status: parsed.status } : {}),
           ...(parsed.metadata !== undefined ? { metadata: parsed.metadata } : {}),
-          ...(parsed.tokenCount !== undefined ? { tokenCount: parsed.tokenCount } : {}),
         }),
       );
     },

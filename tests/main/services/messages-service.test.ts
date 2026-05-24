@@ -25,6 +25,28 @@ function messageRow(overrides: Partial<MessageRow> = {}): MessageRow {
 }
 
 describe('messages service', () => {
+  it('rejects renderer-provided token counts before public append reaches the repository', async () => {
+    const appendMessage = vi.fn(async () => messageRow());
+    const repositories = {
+      messages: {
+        appendMessage,
+      },
+    } as unknown as Repositories;
+    const service = createMessagesService(repositories);
+
+    await expect(
+      service.append({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        role: 'user',
+        content: 'User supplied content',
+        tokenCount: 42,
+      } as Parameters<typeof service.append>[0]),
+    ).rejects.toThrow();
+
+    expect(appendMessage).not.toHaveBeenCalled();
+  });
+
   it('resets token count on manual content update because session model context is unavailable', async () => {
     const updateMessageContent = vi.fn(async () => messageRow());
     const repositories = {
