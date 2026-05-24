@@ -248,11 +248,19 @@ export function createChatRuntimeService(
         project,
         session,
       });
+      const tokenizerRuntime =
+        contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
+      const tokenizerProfile = resolveTokenizerProfile(responsePlan.modelSelection.chatModel);
+      const tokenCount = await countTextWithProfile(tokenizerRuntime, {
+        text: parsed.content,
+        profile: tokenizerProfile,
+      });
 
       const updatedUserMessage = await repositories.messages.updateMessageContent({
         id: targetMessage.id,
         sessionId: session.id,
         content: parsed.content,
+        tokenCount: tokenCount.tokens,
       });
 
       if (updatedUserMessage === null) {
@@ -296,6 +304,13 @@ export function createChatRuntimeService(
         project,
         session,
       });
+      const tokenizerRuntime =
+        contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
+      const tokenizerProfile = resolveTokenizerProfile(responsePlan.modelSelection.chatModel);
+      const tokenCount = await countTextWithProfile(tokenizerRuntime, {
+        text: parsed.content,
+        profile: tokenizerProfile,
+      });
 
       const runId = createId();
       const userMessage = await repositories.messages.appendMessage({
@@ -305,6 +320,7 @@ export function createChatRuntimeService(
         content: parsed.content,
         status: 'complete',
         metadata: { runId },
+        tokenCount: tokenCount.tokens,
       });
 
       return createAssistantResponse({
@@ -597,10 +613,15 @@ async function createAssistantResponse(input: {
       }
     }
 
+    const assistantTokenCount = await countTextWithProfile(tokenizerRuntime, {
+      text: content,
+      profile: tokenizerProfile,
+    });
     const assistantMessage = await repositories.messages.updateMessage({
       id: assistantMessageId,
       content,
       status: 'complete',
+      tokenCount: assistantTokenCount.tokens,
     });
 
     emit({
@@ -843,6 +864,19 @@ function countMessagesWithProfile(
 ): Promise<TokenCountResult> {
   return tokenizerRuntime.countMessages({
     messages: input.messages,
+    profile: input.profile,
+  });
+}
+
+function countTextWithProfile(
+  tokenizerRuntime: TokenizerRuntime,
+  input: {
+    readonly text: string;
+    readonly profile: TokenizerProfile;
+  },
+): Promise<TokenCountResult> {
+  return tokenizerRuntime.countText({
+    text: input.text,
     profile: input.profile,
   });
 }

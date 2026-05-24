@@ -32,6 +32,7 @@ export type UpdateMessageContentInput = {
   readonly id: string;
   readonly sessionId: string;
   readonly content: string;
+  readonly tokenCount?: number | null;
 };
 
 export type DeleteMessageInput = {
@@ -400,6 +401,7 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         .updateTable('messages')
         .set({
           content: input.content,
+          ...(input.tokenCount !== undefined ? { token_count: input.tokenCount } : {}),
           updated_at: timestamp,
         })
         .where('id', '=', input.id)

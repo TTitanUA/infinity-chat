@@ -448,8 +448,18 @@ describe('chat runtime service', () => {
         version: 1,
       },
     }));
+    const countText = vi.fn<TokenizerRuntime['countText']>(async (input) => ({
+      tokens: input.text.length,
+      source: 'exact',
+      profile: input.profile ?? { kind: 'estimated' },
+      tokenizer: {
+        id: input.profile?.kind === 'hf' ? input.profile.tokenizerId : 'estimated',
+        family: 'fake',
+        version: 1,
+      },
+    }));
     const tokenizerRuntime: TokenizerRuntime = {
-      countText: vi.fn(),
+      countText,
       countMessages,
     };
 
@@ -487,6 +497,11 @@ describe('chat runtime service', () => {
       );
 
       expect(countMessages).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: hfProfile,
+        }),
+      );
+      expect(countText).toHaveBeenCalledWith(
         expect.objectContaining({
           profile: hfProfile,
         }),
@@ -2721,18 +2736,30 @@ describe('chat runtime service', () => {
     }
   });
 
-  it('streams through mock provider and persists user and assistant messages', async () => {
+  it('streams through mock provider and persists token-aware user and assistant messages', async () => {
     const fixture = await createBackendFixture();
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'ok' };
+        yield { type: 'delta', delta: 'ay' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
 
     try {
       const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(fixture.backend.repositories, {
+        get: () => fakeAdapter,
+      });
       const emit = vi.fn();
 
-      const result = await fixture.backend.services.chatRuntime.sendMessage(
+      const result = await runtime.sendMessage(
         {
           projectId: project.project.id,
           sessionId: project.defaultSession.id,
-          content: 'Привет',
+          content: 'abcd',
         },
         emit,
       );
@@ -2744,14 +2771,17 @@ describe('chat runtime service', () => {
       expect(result.userMessage).toMatchObject({
         role: 'user',
         status: 'complete',
-        content: 'Привет',
+        content: 'abcd',
+        tokenCount: 1,
       });
       expect(result.assistantMessage).toMatchObject({
         role: 'assistant',
         status: 'complete',
-        content: 'Mock ответ: Привет',
+        content: 'okay',
+        tokenCount: 1,
       });
-      expect(messages.map((message) => message.content)).toEqual(['Привет', 'Mock ответ: Привет']);
+      expect(messages.map((message) => message.content)).toEqual(['abcd', 'okay']);
+      expect(messages.map((message) => message.tokenCount)).toEqual([1, 1]);
       expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'started' }));
       expect(emit).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2828,13 +2858,16 @@ describe('chat runtime service', () => {
       expect(result.userMessage).toMatchObject({
         id: user.id,
         content: 'Новый вопрос',
+        tokenCount: 3,
       });
       expect(result.assistantMessage).toMatchObject({
         role: 'assistant',
         status: 'complete',
         content: 'Новый ответ',
+        tokenCount: 3,
       });
       expect(messages.map((message) => message.content)).toEqual(['Новый вопрос', 'Новый ответ']);
+      expect(messages.map((message) => message.tokenCount)).toEqual([3, 3]);
       expect(capturedMessages[0]).toEqual([
         expect.objectContaining({ role: 'system' }),
         expect.objectContaining({ role: 'system' }),
@@ -2951,7 +2984,16 @@ describe('chat runtime service', () => {
       record: vi.fn(async () => null),
     };
     const tokenizerRuntime: TokenizerRuntime = {
-      countText: vi.fn(),
+      countText: vi.fn(async () => ({
+        tokens: 7,
+        source: 'estimatedFallback',
+        profile: { kind: 'estimated' },
+        tokenizer: {
+          id: 'fake-text-count',
+          family: 'fake',
+          version: 1,
+        },
+      })),
       countMessages: vi.fn(async (input) => ({
         tokens: input.messages.length,
         source: 'estimatedFallback',
@@ -3012,6 +3054,7 @@ describe('chat runtime service', () => {
         role: 'assistant',
         status: 'complete',
         content: 'Мягкий ответ',
+        tokenCount: 7,
       });
       expect(capturedMessages[0]).toEqual([
         expect.objectContaining({ role: 'system' }),
@@ -3023,6 +3066,7 @@ describe('chat runtime service', () => {
         },
       ]);
       expect(messages.map((message) => message.content)).toEqual(['Вопрос', 'Мягкий ответ']);
+      expect(messages.map((message) => message.tokenCount)).toEqual([null, 7]);
       expect(messages.map((message) => message.content)).not.toContain(
         'Инструкция для перегенерации ответа: Сделай мягче',
       );

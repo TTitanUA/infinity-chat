@@ -95,6 +95,7 @@ export function createMessagesService(repositories: Repositories): MessagesServi
         id: parsed.id,
         sessionId: parsed.sessionId,
         content: parsed.content,
+        tokenCount: null,
       });
 
       if (message === null) {
