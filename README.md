@@ -60,7 +60,7 @@ Create the local installer artifact:
 npm run dist
 ```
 
-See `00docs/release-checklist-v1.md` for the full v1 release checklist.
+See `00wiki/developer-operations.md` for release and packaged smoke commands.
 
 ## Local Backup
 
@@ -70,7 +70,7 @@ Create a local v1 backup:
 npm run backup:local:v1 -- --user-data "$env:APPDATA\Infinity Chat"
 ```
 
-See `00docs/local-v1-backup.md` for backup contents, manifest notes, and restore guidance.
+See `00wiki/developer-operations.md` for backup contents, manifest notes, and restore guidance.
 
 ## Validation
 
@@ -85,9 +85,7 @@ npm run build
 
 ## Project Documents
 
-- Product concept: `00docs/concept-v1.md`
-- Technical spec: `00docs/technical-spec-v1.md`
-- Ready v1 functionality: `00docs/v1-ready-functionality.md`
-- Design direction: `00docs/design-v1.md`
-- Active rough implementation plan: `00plans/v1-1-rough-implementation-plan.md`
+- User wiki: `00wiki/README.md`
+- v1 release inventory: `00docs/v1-release.md`
+- Next-version backlog: `00docs/backlog.md`
 - Development rules: `00docs/development-rules-v1.md`

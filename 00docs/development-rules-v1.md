@@ -2,8 +2,9 @@
 
 ## Repository Layout
 
-- Product and technical documentation lives in `00docs`.
-- Implementation plans live in `00plans`.
+- User-facing documentation for completed functionality lives in `00wiki`.
+- Future-facing product/technical documentation, release inventory, and development rules live in `00docs`.
+- Implementation plans for not-yet-completed work live in `00plans`; delete them after the work ships.
 - Electron main process code lives in `src/main`.
 - Preload bridge code lives in `src/preload`.
 - React renderer code starts in `src/app`.
@@ -30,7 +31,7 @@
 
 - Canonical domain persistence lives in Postgres through the main/backend service layer.
 - Renderer code never connects to Postgres, Qdrant, file-vault, Docker, or Node APIs directly.
-- Any service exposed to the host must bind to `127.0.0.1` and use approved ports from `00docs/docker-backend-stack-v1.md`.
+- Any service exposed to the host must bind to `127.0.0.1` and use approved local ports `17001-17006`; do not use `17000`, `17007`, `17010`, or `7000-7010`.
 - Background jobs are durable Postgres rows; Redis is not part of v1 unless architecture docs change.
 - Only dev/local generated tokens or hidden/encrypted local settings may be stored for local services. Production service secrets must come from environment/config, and renderer DTOs/logs must never expose secrets.
 
@@ -56,7 +57,7 @@
 - Use semantic CSS custom properties from `src/shared/theme`.
 - Do not hardcode repeated colors inside components when a token exists.
 - Prefer icon-only controls wherever a familiar icon communicates the action; expose labels with `aria-label` and show a system tooltip or app tooltip on hover.
-- Keep v1 UI aligned with `00docs/design-v1.md`: no permanent sidebars, no dashboard grid, no decorative hero page.
+- Keep v1 UI aligned with the current product style: no permanent sidebars, no dashboard grid, no decorative hero page, and quiet utility-first surfaces.
 
 ## Testing
 
@@ -67,5 +68,6 @@
 
 ## Documentation
 
-- Update `00docs` when an architecture or workflow rule changes.
-- Update the relevant file in `00plans` when execution reveals a missing task or changed acceptance criterion.
+- Update `00wiki` when completed user-facing behavior changes.
+- Update `00docs` when a future-facing architecture decision, release inventory, or workflow rule changes.
+- Update the relevant file in `00plans` when execution reveals a missing task or changed acceptance criterion, then remove the plan after implementation is complete.
