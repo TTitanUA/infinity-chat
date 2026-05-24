@@ -752,6 +752,100 @@ export const regenerateAssistantMessageInputSchema = z
   .strict();
 
 export const contextSegmentSourceSchema = z.enum(['estimated', 'reserved', 'lastRun']);
+export const tokenCountSourceSchema = z.enum(['exact', 'estimatedFallback', 'unavailable']);
+export const contextAssemblySegmentIdSchema = z.enum([
+  'systemPrompt',
+  'projectSettings',
+  'pinnedMemory',
+  'relevantMemory',
+  'summary',
+  'fileContext',
+  'recentMessages',
+  'transientInstruction',
+]);
+
+export const tokenizerProfileSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('estimated'),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('hf'),
+      tokenizerId: nonEmptyTextSchema,
+      revision: nonEmptyTextSchema.optional(),
+      localOnly: z.boolean().default(true),
+      trustRemoteCode: z.boolean().default(false),
+      chatTemplate: z.enum(['auto', 'contentOnlyFallback']).default('auto'),
+    })
+    .strict(),
+]);
+
+export const tokenizerMetadataDtoSchema = z
+  .object({
+    id: nonEmptyTextSchema,
+    family: nonEmptyTextSchema,
+    version: z.union([z.number(), nonEmptyTextSchema]),
+  })
+  .strict();
+
+const contextSegmentRowSchema = z
+  .object({
+    id: nonEmptyTextSchema,
+    label: nonEmptyTextSchema,
+    tokenEstimate: z.number().int().nonnegative(),
+    tokenCountBefore: z.number().int().nonnegative().optional(),
+    tokenCountAfter: z.number().int().nonnegative().optional(),
+    budget: z.number().int().nonnegative().nullable(),
+    source: z.union([contextSegmentSourceSchema, tokenCountSourceSchema]),
+    included: z.boolean().optional(),
+  })
+  .strict();
+
+export const contextAssemblyDecisionDtoSchema = z
+  .object({
+    segmentId: contextAssemblySegmentIdSchema,
+    action: z.enum(['include', 'trim', 'drop']),
+    reason: nonEmptyTextSchema,
+  })
+  .strict();
+
+export const contextAssemblySegmentDtoSchema = z
+  .object({
+    id: contextAssemblySegmentIdSchema,
+    label: nonEmptyTextSchema,
+    tokenCountBefore: z.number().int().nonnegative(),
+    tokenCountAfter: z.number().int().nonnegative(),
+    budget: z.number().int().nonnegative().nullable(),
+    source: tokenCountSourceSchema,
+    included: z.boolean(),
+  })
+  .strict();
+
+export const chatContextAssemblyReportDtoSchema = z
+  .object({
+    version: z.literal(1),
+    totalInputTokens: z.number().int().nonnegative(),
+    inputBudget: z.number().int().nonnegative(),
+    outputHeadroom: z.number().int().nonnegative(),
+    contextWindow: z.number().int().positive(),
+    source: tokenCountSourceSchema,
+    tokenizerProfile: tokenizerProfileSchema,
+    tokenizer: tokenizerMetadataDtoSchema,
+    segments: z.array(contextAssemblySegmentDtoSchema),
+    decisions: z.array(contextAssemblyDecisionDtoSchema),
+  })
+  .strict();
+
+export const contextAssemblySummaryDtoSchema = z
+  .object({
+    totalInputTokens: z.number().int().nonnegative(),
+    source: tokenCountSourceSchema,
+    segments: z.array(contextSegmentRowSchema),
+    decisions: z.array(contextAssemblyDecisionDtoSchema),
+  })
+  .strict();
 
 export const chatContextStateSchema = z
   .object({
@@ -778,17 +872,16 @@ export const chatContextStateSchema = z
         ratio: z.number().min(0),
       })
       .strict(),
-    segments: z.array(
-      z
-        .object({
-          id: nonEmptyTextSchema,
-          label: nonEmptyTextSchema,
-          tokenEstimate: z.number().int().nonnegative(),
-          budget: z.number().int().nonnegative().nullable(),
-          source: contextSegmentSourceSchema,
-        })
-        .strict(),
-    ),
+    tokenizer: z
+      .object({
+        source: tokenCountSourceSchema,
+        profile: tokenizerProfileSchema,
+        tokenizer: tokenizerMetadataDtoSchema,
+      })
+      .strict(),
+    segments: z.array(contextSegmentRowSchema),
+    preview: contextAssemblySummaryDtoSchema,
+    lastRun: contextAssemblySummaryDtoSchema.nullable(),
   })
   .strict();
 
@@ -812,24 +905,6 @@ export const providerDtoSchema = z
     updatedAt: isoTimestampSchema,
   })
   .strict();
-
-export const tokenizerProfileSchema = z.discriminatedUnion('kind', [
-  z
-    .object({
-      kind: z.literal('estimated'),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('hf'),
-      tokenizerId: nonEmptyTextSchema,
-      revision: nonEmptyTextSchema.optional(),
-      localOnly: z.boolean().default(true),
-      trustRemoteCode: z.boolean().default(false),
-      chatTemplate: z.enum(['auto', 'contentOnlyFallback']).default('auto'),
-    })
-    .strict(),
-]);
 
 export const providerModelDtoSchema = z
   .object({

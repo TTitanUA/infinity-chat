@@ -558,7 +558,7 @@ describe('chat runtime service', () => {
     }
   });
 
-  it('returns rough context usage for the effective session model', async () => {
+  it('returns tokenized context preview for the effective session model', async () => {
     const fixture = await createBackendFixture();
 
     try {
@@ -609,12 +609,237 @@ describe('chat runtime service', () => {
       expect(state.model.displayName.length).toBeGreaterThan(0);
       expect(state.budget.inputBudget).toBeGreaterThan(0);
       expect(state.usage.estimatedInputTokens).toBeGreaterThan(0);
+      expect(state.tokenizer).toMatchObject({
+        source: 'estimatedFallback',
+        profile: { kind: 'estimated' },
+        tokenizer: expect.objectContaining({
+          id: expect.any(String),
+          family: expect.any(String),
+          version: expect.anything(),
+        }),
+      });
+      expect(state.preview).toMatchObject({
+        totalInputTokens: state.usage.estimatedInputTokens,
+        source: 'estimatedFallback',
+      });
+      expect(state.usage.ratio).toBeCloseTo(
+        state.preview.totalInputTokens / state.budget.inputBudget,
+        6,
+      );
+      expect(state.preview.segments).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'systemPrompt',
+            tokenCountBefore: expect.any(Number),
+            tokenCountAfter: expect.any(Number),
+            included: true,
+          }),
+          expect.objectContaining({
+            id: 'recentMessages',
+            tokenCountBefore: expect.any(Number),
+            tokenCountAfter: expect.any(Number),
+            included: true,
+          }),
+        ]),
+      );
+      expect(state.preview.decisions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            segmentId: 'recentMessages',
+            action: expect.stringMatching(/include|trim|drop/),
+          }),
+        ]),
+      );
+      expect(JSON.stringify(state.preview)).not.toContain('Покажи примерный расход контекста.');
+      expect(state.lastRun).toBeNull();
       expect(state.segments).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: 'recentMessages' }),
           expect.objectContaining({ id: 'reservedMemory' }),
         ]),
       );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('returns latest journal context assembly payload as lastRun', async () => {
+    const fixture = await createBackendFixture();
+    const tokenizerRuntime: TokenizerRuntime = {
+      countText: vi.fn(),
+      countMessages: vi.fn(async (input) => ({
+        tokens: input.messages.length * 7,
+        source: 'exact',
+        profile: input.profile ?? { kind: 'estimated' },
+        tokenizer: {
+          id: 'preview-tokenizer',
+          family: 'fixture',
+          version: 1,
+        },
+      })),
+    };
+    const latestReport = {
+      version: 1,
+      totalInputTokens: 42,
+      inputBudget: 100,
+      outputHeadroom: 16,
+      contextWindow: 128,
+      source: 'exact',
+      tokenizerProfile: { kind: 'estimated' },
+      tokenizer: {
+        id: 'last-run-tokenizer',
+        family: 'fixture',
+        version: 'v1',
+      },
+      segments: [
+        {
+          id: 'recentMessages',
+          label: 'Recent messages',
+          tokenCountBefore: 42,
+          tokenCountAfter: 42,
+          budget: 80,
+          source: 'exact',
+          included: true,
+        },
+      ],
+      decisions: [
+        {
+          segmentId: 'recentMessages',
+          action: 'include',
+          reason: 'within budget',
+        },
+      ],
+    } as const;
+    const journal = {
+      record: vi.fn(async () => null),
+      list: vi.fn(async () => [
+        {
+          id: 'journal-1',
+          createdAt: timestamp,
+          level: 'debug' as const,
+          source: 'main' as const,
+          area: 'chat',
+          event: 'chat.context_assembled',
+          message: 'Assembled chat context for provider request.',
+          projectId: null,
+          sessionId: null,
+          fileId: null,
+          jobId: null,
+          providerId: null,
+          runId: 'run-1',
+          correlationId: null,
+          durationMs: null,
+          details: {},
+          payload: latestReport,
+          error: null,
+        },
+      ]),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => { throw new Error('adapter not used by getContextState'); } },
+        journal,
+        { tokenizerRuntime },
+      );
+
+      const state = await runtime.getContextState({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(journal.list).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        areas: ['chat'],
+        query: 'chat.context_assembled',
+        limit: 1,
+      });
+      expect(state.tokenizer).toMatchObject({
+        source: 'exact',
+        profile: { kind: 'estimated' },
+        tokenizer: {
+          id: 'preview-tokenizer',
+          family: 'fixture',
+          version: 1,
+        },
+      });
+      expect(state.preview).toMatchObject({
+        source: 'exact',
+        totalInputTokens: expect.any(Number),
+      });
+      expect(state.lastRun).toEqual({
+        totalInputTokens: 42,
+        source: 'exact',
+        segments: [
+          {
+            id: 'recentMessages',
+            label: 'Recent messages',
+            tokenEstimate: 42,
+            tokenCountBefore: 42,
+            tokenCountAfter: 42,
+            budget: 80,
+            source: 'exact',
+            included: true,
+          },
+        ],
+        decisions: [
+          {
+            segmentId: 'recentMessages',
+            action: 'include',
+            reason: 'within budget',
+          },
+        ],
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('returns null lastRun when latest journal context assembly payload is invalid', async () => {
+    const fixture = await createBackendFixture();
+    const journal = {
+      record: vi.fn(async () => null),
+      list: vi.fn(async () => [
+        {
+          id: 'journal-1',
+          createdAt: timestamp,
+          level: 'debug' as const,
+          source: 'main' as const,
+          area: 'chat',
+          event: 'chat.context_assembled',
+          message: 'Invalid payload.',
+          projectId: null,
+          sessionId: null,
+          fileId: null,
+          jobId: null,
+          providerId: null,
+          runId: 'run-1',
+          correlationId: null,
+          durationMs: null,
+          details: {},
+          payload: { totalInputTokens: 'not-a-number' },
+          error: null,
+        },
+      ]),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => { throw new Error('adapter not used by getContextState'); } },
+        journal,
+      );
+
+      const state = await runtime.getContextState({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(state.lastRun).toBeNull();
     } finally {
       await fixture.cleanup();
     }

@@ -1,4 +1,6 @@
+import { assembleChatContextWithReport, type ChatContextAssemblyReport } from '@main/chat';
 import { createChatContextBudget, estimateTextTokens } from '@main/chat/context-budget';
+import type { TokenizerProfile, TokenizerRuntime } from '@main/chat/tokenizer-runtime';
 import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import type { RuntimeChatModelSelection } from './runtime-model-selection';
 import {
@@ -11,6 +13,12 @@ export type RoughChatContextStateInput = {
   readonly project: ProjectRow;
   readonly session: SessionRow;
   readonly recentMessages: readonly MessageRow[];
+};
+
+export type ChatContextStateInput = RoughChatContextStateInput & {
+  readonly tokenizerRuntime: TokenizerRuntime;
+  readonly tokenizerProfile: TokenizerProfile;
+  readonly latestAssemblyReport?: ChatContextAssemblyReport | null;
 };
 
 export function buildRoughChatContextState(input: RoughChatContextStateInput) {
@@ -107,5 +115,58 @@ export function buildRoughChatContextState(input: RoughChatContextStateInput) {
       ratio: estimatedInputTokens / contextBudget.inputBudget,
     },
     segments,
+  };
+}
+
+export async function buildChatContextState(input: ChatContextStateInput) {
+  const roughState = buildRoughChatContextState(input);
+  const assembly = await assembleChatContextWithReport({
+    project: input.project,
+    session: input.session,
+    recentMessages: input.recentMessages,
+    selectedModelContextWindow: input.modelSelection.chatModel.context_window,
+    tokenizerRuntime: input.tokenizerRuntime,
+    tokenizerProfile: input.tokenizerProfile,
+  });
+  const preview = toContextAssemblySummary(assembly.report);
+
+  return {
+    ...roughState,
+    usage: {
+      estimatedInputTokens: preview.totalInputTokens,
+      ratio: preview.totalInputTokens / roughState.budget.inputBudget,
+    },
+    tokenizer: {
+      source: assembly.report.source,
+      profile: assembly.report.tokenizerProfile,
+      tokenizer: assembly.report.tokenizer,
+    },
+    preview,
+    lastRun:
+      input.latestAssemblyReport === undefined || input.latestAssemblyReport === null
+        ? null
+        : toContextAssemblySummary(input.latestAssemblyReport),
+  };
+}
+
+function toContextAssemblySummary(report: ChatContextAssemblyReport) {
+  return {
+    totalInputTokens: report.totalInputTokens,
+    source: report.source,
+    segments: report.segments.map((segment) => ({
+      id: segment.id,
+      label: segment.label,
+      tokenEstimate: segment.tokenCountAfter,
+      tokenCountBefore: segment.tokenCountBefore,
+      tokenCountAfter: segment.tokenCountAfter,
+      budget: segment.budget,
+      source: segment.source,
+      included: segment.included,
+    })),
+    decisions: report.decisions.map((decision) => ({
+      segmentId: decision.segmentId,
+      action: decision.action,
+      reason: decision.reason,
+    })),
   };
 }

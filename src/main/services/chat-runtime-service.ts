@@ -1,5 +1,5 @@
 import { assembleChatContextWithReport, type ChatContextAssemblyReport } from '@main/chat';
-import { buildRoughChatContextState } from '@main/chat/chat-context-state';
+import { buildChatContextState } from '@main/chat/chat-context-state';
 import { createChatContextBudget, type ChatContextBudget } from '@main/chat/context-budget';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import {
@@ -39,6 +39,7 @@ import {
   type JsonValue,
   type UserFacingError,
 } from '@shared/ipc';
+import { chatContextAssemblyReportDtoSchema } from '@shared/ipc/contracts';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import {
   memoryBudgetLevelMultiplier,
@@ -103,10 +104,12 @@ type AssistantResponsePlan = {
   readonly memoryRetrievalBudget: MemoryRetrievalBudget;
 };
 
+type ChatRuntimeJournal = Pick<JournalService, 'record'> & Partial<Pick<JournalService, 'list'>>;
+
 export function createChatRuntimeService(
   repositories: Repositories,
   adapterRegistry: ProviderAdapterRegistry,
-  journal?: Pick<JournalService, 'record'>,
+  journal?: ChatRuntimeJournal,
   contextDependencies: ChatRuntimeContextDependencies = {},
 ): ChatRuntimeService {
   return {
@@ -130,12 +133,22 @@ export function createChatRuntimeService(
       }
 
       const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
+      const tokenizerRuntime =
+        contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
+      const tokenizerProfile = resolveTokenizerProfile(modelSelection.chatModel);
+      const latestAssemblyReport = await loadLatestAssemblyReport(journal, {
+        projectId: project.id,
+        sessionId: session.id,
+      });
 
-      return buildRoughChatContextState({
+      return buildChatContextState({
         modelSelection,
         project,
         session,
         recentMessages,
+        tokenizerRuntime,
+        tokenizerProfile,
+        latestAssemblyReport,
       });
     },
     async regenerateAssistantMessage(input, emit) {
@@ -746,6 +759,34 @@ function resolveTokenizerProfile(chatModel: ProviderModelRow): TokenizerProfile 
     trustRemoteCode: profile.trustRemoteCode,
     chatTemplate: profile.chatTemplate,
   };
+}
+
+async function loadLatestAssemblyReport(
+  journal: ChatRuntimeJournal | undefined,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+  },
+): Promise<ChatContextAssemblyReport | null> {
+  if (journal?.list === undefined) {
+    return null;
+  }
+
+  try {
+    const entries = await journal.list({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      areas: ['chat'],
+      query: 'chat.context_assembled',
+      limit: 1,
+    });
+    const payload = entries[0]?.payload;
+    const parsed = chatContextAssemblyReportDtoSchema.safeParse(payload);
+
+    return parsed.success ? (parsed.data as ChatContextAssemblyReport) : null;
+  } catch {
+    return null;
+  }
 }
 
 async function appendTransientInstructionReport(input: {

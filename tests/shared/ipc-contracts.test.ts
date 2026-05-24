@@ -989,13 +989,27 @@ describe('shared IPC contracts', () => {
           estimatedInputTokens: 128,
           ratio: 0.018,
         },
+        tokenizer: {
+          source: 'estimatedFallback',
+          profile: {
+            kind: 'estimated',
+          },
+          tokenizer: {
+            id: 'estimateMessageTokens',
+            family: 'rough-char-div-4-plus-role-overhead',
+            version: 1,
+          },
+        },
         segments: [
           {
             id: 'recentMessages',
             label: 'Сообщения',
             tokenEstimate: 64,
+            tokenCountBefore: 80,
+            tokenCountAfter: 64,
             budget: 1950,
-            source: 'estimated',
+            source: 'estimatedFallback',
+            included: true,
           },
           {
             id: 'reservedMemory',
@@ -1005,16 +1019,129 @@ describe('shared IPC contracts', () => {
             source: 'reserved',
           },
         ],
+        preview: {
+          totalInputTokens: 128,
+          source: 'estimatedFallback',
+          segments: [
+            {
+              id: 'systemPrompt',
+              label: 'System prompt',
+              tokenEstimate: 64,
+              tokenCountBefore: 64,
+              tokenCountAfter: 64,
+              budget: 1392,
+              source: 'estimatedFallback',
+              included: true,
+            },
+            {
+              id: 'recentMessages',
+              label: 'Recent messages',
+              tokenEstimate: 64,
+              tokenCountBefore: 80,
+              tokenCountAfter: 64,
+              budget: 1950,
+              source: 'estimatedFallback',
+              included: true,
+            },
+          ],
+          decisions: [
+            {
+              segmentId: 'systemPrompt',
+              action: 'include',
+              reason: 'within budget',
+            },
+            {
+              segmentId: 'recentMessages',
+              action: 'trim',
+              reason: 'trimmed to fit reservation',
+            },
+          ],
+        },
+        lastRun: null,
       }),
     ).toMatchObject({
       model: {
         displayName: 'Local Chat',
         source: 'session',
       },
+      preview: {
+        totalInputTokens: 128,
+      },
+      lastRun: null,
       segments: expect.arrayContaining([
-        expect.objectContaining({ id: 'recentMessages', source: 'estimated' }),
+        expect.objectContaining({ id: 'recentMessages', source: 'estimatedFallback' }),
         expect.objectContaining({ id: 'reservedMemory', source: 'reserved' }),
       ]),
+    });
+
+    expect(
+      ipcContracts['chatRuntime:getContextState'].output.parse({
+        model: {
+          id: 'model-1',
+          displayName: 'Local Chat',
+          providerModelId: 'local-chat',
+          source: 'session',
+          contextWindow: 8192,
+        },
+        budget: {
+          contextWindow: 8192,
+          contextWindowSource: 'model',
+          inputBudget: 6963,
+          outputHeadroom: 1228,
+        },
+        usage: {
+          estimatedInputTokens: 128,
+          ratio: 0.018,
+        },
+        tokenizer: {
+          source: 'exact',
+          profile: {
+            kind: 'hf',
+            tokenizerId: 'Qwen/Qwen3-8B',
+            localOnly: true,
+            trustRemoteCode: false,
+            chatTemplate: 'auto',
+          },
+          tokenizer: {
+            id: 'Qwen/Qwen3-8B',
+            family: 'huggingface-chat-template',
+            version: '@huggingface/transformers',
+          },
+        },
+        segments: [],
+        preview: {
+          totalInputTokens: 128,
+          source: 'exact',
+          segments: [],
+          decisions: [],
+        },
+        lastRun: {
+          totalInputTokens: 96,
+          source: 'exact',
+          segments: [
+            {
+              id: 'recentMessages',
+              label: 'Recent messages',
+              tokenEstimate: 48,
+              tokenCountBefore: 48,
+              tokenCountAfter: 48,
+              budget: 1950,
+              source: 'exact',
+              included: true,
+            },
+          ],
+          decisions: [
+            {
+              segmentId: 'recentMessages',
+              action: 'include',
+              reason: 'within budget',
+            },
+          ],
+        },
+      }).lastRun,
+    ).toMatchObject({
+      totalInputTokens: 96,
+      source: 'exact',
     });
   });
 
