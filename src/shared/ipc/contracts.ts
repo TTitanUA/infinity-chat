@@ -53,12 +53,7 @@ export const memoryTypeSchema = z.enum([
   'session-state',
 ]);
 export const memoryItemStatusSchema = z.enum(['active', 'archived', 'deleted']);
-export const memoryCandidateStatusSchema = z.enum([
-  'pending',
-  'approved',
-  'rejected',
-  'edited',
-]);
+export const memoryCandidateStatusSchema = z.enum(['pending', 'approved', 'rejected', 'edited']);
 export const memorySourceTypeSchema = z.enum(['manual', 'message', 'file', 'summary']);
 export const memoryCandidateSourceTypeSchema = z.enum(['message', 'file', 'summary']);
 
@@ -153,8 +148,8 @@ const openAiCompatibleProviderFieldsSchema = z
   })
   .strict();
 
-export const saveOpenAiCompatibleProviderInputSchema = openAiCompatibleProviderFieldsSchema
-  .superRefine((input, ctx) => {
+export const saveOpenAiCompatibleProviderInputSchema =
+  openAiCompatibleProviderFieldsSchema.superRefine((input, ctx) => {
     if (input.apiKey === OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL) {
       ctx.addIssue({
         code: 'custom',
@@ -221,35 +216,34 @@ export const probeOpenAiCompatibleProviderInputSchema = openAiCompatibleProvider
     }
   });
 
-export const updateOpenAiCompatibleProviderInputSchema =
-  openAiCompatibleProviderFieldsSchema
-    .extend({
-      providerId: entityIdSchema,
-    })
-    .strict()
-    .superRefine((input, ctx) => {
-      if (input.providerLocation !== 'external') {
-        return;
-      }
+export const updateOpenAiCompatibleProviderInputSchema = openAiCompatibleProviderFieldsSchema
+  .extend({
+    providerId: entityIdSchema,
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.providerLocation !== 'external') {
+      return;
+    }
 
-      const preservesExistingKey = input.apiKey === OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL;
+    const preservesExistingKey = input.apiKey === OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL;
 
-      if (input.apiKey.length === 0 && !preservesExistingKey) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'External providers require an API key.',
-          path: ['apiKey'],
-        });
-      }
+    if (input.apiKey.length === 0 && !preservesExistingKey) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'External providers require an API key.',
+        path: ['apiKey'],
+      });
+    }
 
-      if (!input.externalDataNoticeAccepted) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'External provider notice must be accepted.',
-          path: ['externalDataNoticeAccepted'],
-        });
-      }
-    });
+    if (!input.externalDataNoticeAccepted) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'External provider notice must be accepted.',
+        path: ['externalDataNoticeAccepted'],
+      });
+    }
+  });
 
 export const setProviderEnabledInputSchema = z
   .object({
@@ -303,21 +297,20 @@ export const getAppSettingInputSchema = z
   })
   .strict();
 
-export const setAppSettingInputSchema = z
-  .discriminatedUnion('key', [
-    z
-      .object({
-        key: z.literal('memorySettings'),
-        value: memorySettingsSchema,
-      })
-      .strict(),
-    z
-      .object({
-        key: z.enum(['configured', 'locale', 'theme']),
-        value: jsonValueSchema,
-      })
-      .strict(),
-  ]);
+export const setAppSettingInputSchema = z.discriminatedUnion('key', [
+  z
+    .object({
+      key: z.literal('memorySettings'),
+      value: memorySettingsSchema,
+    })
+    .strict(),
+  z
+    .object({
+      key: z.enum(['configured', 'locale', 'theme']),
+      value: jsonValueSchema,
+    })
+    .strict(),
+]);
 
 export const projectDtoSchema = z
   .object({
@@ -457,10 +450,7 @@ export const sessionSettingsUpdateSchema = z
 export const projectMemoryConfigurationSchema = z
   .object({
     enabled: z.boolean().default(true),
-    scopes: z
-      .array(memoryScopeSchema)
-      .max(4)
-      .default(['user', 'project', 'session', 'file']),
+    scopes: z.array(memoryScopeSchema).max(4).default(['user', 'project', 'session', 'file']),
     types: z
       .array(memoryTypeSchema)
       .max(6)
@@ -718,6 +708,70 @@ export const messageSearchResultDtoSchema = z
     snippet: z.string(),
     contextBefore: z.array(messageDtoSchema),
     contextAfter: z.array(messageDtoSchema),
+  })
+  .strict();
+
+export const chatMessageTraceNodeKindSchema = z.enum([
+  'userInput',
+  'modelSelection',
+  'memoryRetrieval',
+  'fileRetrieval',
+  'contextAssembly',
+  'providerRequest',
+  'providerResponse',
+  'providerError',
+  'memoryExtraction',
+]);
+
+export const chatMessageTraceNodeStatusSchema = z.enum(['pending', 'success', 'skipped', 'error']);
+
+const chatMessageTraceNodeSchema = z
+  .object({
+    id: entityIdSchema,
+    kind: chatMessageTraceNodeKindSchema,
+    title: nonEmptyTextSchema,
+    status: chatMessageTraceNodeStatusSchema,
+    details: jsonValueSchema,
+    payload: jsonValueSchema.optional(),
+  })
+  .strict();
+
+const chatMessageTraceEdgeSchema = z
+  .object({
+    from: entityIdSchema,
+    to: entityIdSchema,
+  })
+  .strict();
+
+export const chatMessageTraceGraphSchema = z
+  .object({
+    version: z.literal(1),
+    runId: entityIdSchema,
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    assistantMessageId: entityIdSchema,
+    createdAt: isoTimestampSchema,
+    nodes: z.array(chatMessageTraceNodeSchema),
+    edges: z.array(chatMessageTraceEdgeSchema),
+  })
+  .strict();
+
+export const getChatMessageTraceInputSchema = z
+  .object({
+    assistantMessageId: entityIdSchema,
+    sessionId: entityIdSchema,
+  })
+  .strict();
+
+export const chatMessageTraceDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    assistantMessageId: entityIdSchema,
+    runId: entityIdSchema,
+    createdAt: isoTimestampSchema,
+    graph: chatMessageTraceGraphSchema,
   })
   .strict();
 
@@ -1466,6 +1520,10 @@ export const ipcContracts = {
   'chatRuntime:getContextState': {
     input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
     output: chatContextStateSchema,
+  },
+  'messageTraces:get': {
+    input: getChatMessageTraceInputSchema,
+    output: chatMessageTraceDtoSchema.nullable(),
   },
   'providers:list': {
     input: emptyPayloadSchema,

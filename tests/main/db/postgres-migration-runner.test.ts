@@ -2,10 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { postgresMigrations } from '@main/db/postgres-migrations';
-import {
-  runPostgresMigrations,
-  type PostgresMigration,
-} from '@main/db/postgres-migration-runner';
+import { runPostgresMigrations, type PostgresMigration } from '@main/db/postgres-migration-runner';
 import { createPostgresTestDb } from './postgres-test-db';
 
 const originalFilesAndChunksSql = `ALTER TABLE files
@@ -38,7 +35,9 @@ CREATE INDEX IF NOT EXISTS idx_file_chunks_project ON file_chunks(project_id, fi
 CREATE INDEX IF NOT EXISTS idx_file_chunks_search ON file_chunks USING gin(search_vector);
 `;
 
-async function seedFileChunkScopeFixture(fixture: Awaited<ReturnType<typeof createPostgresTestDb>>) {
+async function seedFileChunkScopeFixture(
+  fixture: Awaited<ReturnType<typeof createPostgresTestDb>>,
+) {
   await fixture.pool.query(`
     INSERT INTO projects (id, type, title)
     VALUES ('project-a', 'chat', 'Project A'), ('project-b', 'chat', 'Project B')
@@ -133,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(11);
+    expect(postgresMigrations).toHaveLength(12);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -193,6 +192,12 @@ describe('Postgres migration runner', () => {
       name: 'provider_model_tokenizer_profile',
     });
     expect(postgresMigrations[10]?.sql).toContain('tokenizer_profile_json jsonb');
+    expect(postgresMigrations[11]).toMatchObject({
+      id: '0012_chat_message_traces',
+      name: 'chat message traces',
+    });
+    expect(postgresMigrations[11]?.sql).toContain('CREATE TABLE IF NOT EXISTS chat_message_traces');
+    expect(postgresMigrations[11]?.sql).toContain('chat_message_traces_assistant_message_id_idx');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -227,9 +232,10 @@ describe('Postgres migration runner', () => {
         '0009_project_reranker_model',
         '0010_project_status_lifecycle',
         '0011_provider_model_tokenizer_profile',
+        '0012_chat_message_traces',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(11);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(12);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -251,6 +257,7 @@ describe('Postgres migration runner', () => {
           'story_events',
           'story_event_entities',
           'story_relations',
+          'chat_message_traces',
           'schema_migrations',
         ]),
       );
@@ -507,6 +514,7 @@ describe('Postgres migration runner', () => {
         '0009_project_reranker_model',
         '0010_project_status_lifecycle',
         '0011_provider_model_tokenizer_profile',
+        '0012_chat_message_traces',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

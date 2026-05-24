@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chatMessageTraceGraphSchema,
   chatStreamEventSchema,
   InfinityApiError,
   ipcContracts,
@@ -82,9 +83,9 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('models:removeProviderModelSelection')).toBe(true);
     expect(isIpcChannel('models:setDefaultProviderModel')).toBe(true);
 
-    expect(
-      ipcContracts['models:setDefaultProvider'].input.parse({ providerId: null }),
-    ).toEqual({ providerId: null });
+    expect(ipcContracts['models:setDefaultProvider'].input.parse({ providerId: null })).toEqual({
+      providerId: null,
+    });
     expect(
       ipcContracts['models:getProviderSelections'].input.parse({ providerId: 'provider-1' }),
     ).toEqual({ providerId: 'provider-1' });
@@ -595,10 +596,12 @@ describe('shared IPC contracts', () => {
         settings: {},
       }).success,
     ).toBe(false);
-    expect(ipcContracts['sessions:delete'].output.parse({
-      id: 'session-1',
-      projectId: 'project-1',
-    })).toEqual({
+    expect(
+      ipcContracts['sessions:delete'].output.parse({
+        id: 'session-1',
+        projectId: 'project-1',
+      }),
+    ).toEqual({
       id: 'session-1',
       projectId: 'project-1',
     });
@@ -692,7 +695,9 @@ describe('shared IPC contracts', () => {
       },
     } satisfies IpcRequest<'projects:updateConfiguration'>;
 
-    expect(ipcContracts['projects:getConfiguration'].input.parse({ projectId: 'project-1' })).toEqual({
+    expect(
+      ipcContracts['projects:getConfiguration'].input.parse({ projectId: 'project-1' }),
+    ).toEqual({
       projectId: 'project-1',
     });
     expect(ipcContracts['projects:updateConfiguration'].input.parse(payload)).toEqual(payload);
@@ -1159,6 +1164,103 @@ describe('shared IPC contracts', () => {
     });
   });
 
+  it('validates chat message trace graph and get contract', () => {
+    const timestamp = '2026-05-24T10:00:00.000Z';
+    const graph = {
+      version: 1,
+      runId: 'run-1',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-assistant-1',
+      createdAt: timestamp,
+      nodes: [
+        {
+          id: 'providerRequest',
+          kind: 'providerRequest',
+          title: 'Provider request',
+          status: 'success',
+          details: { model: 'local-chat', retries: 0, safe: true },
+          payload: { messages: [{ role: 'user', content: 'hello' }] },
+        },
+        {
+          id: 'providerResponse',
+          kind: 'providerResponse',
+          title: 'Provider response',
+          status: 'success',
+          details: { finishReason: 'stop' },
+        },
+      ],
+      edges: [{ from: 'providerRequest', to: 'providerResponse' }],
+    } as const;
+
+    expect(isIpcChannel('messageTraces:get')).toBe(true);
+    expect(chatMessageTraceGraphSchema.parse(graph)).toEqual(graph);
+    expect(
+      ipcContracts['messageTraces:get'].input.parse({
+        assistantMessageId: 'message-assistant-1',
+        sessionId: 'session-1',
+      }),
+    ).toEqual({
+      assistantMessageId: 'message-assistant-1',
+      sessionId: 'session-1',
+    });
+    expect(
+      ipcContracts['messageTraces:get'].output.parse({
+        id: 'trace-1',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-assistant-1',
+        runId: 'run-1',
+        createdAt: timestamp,
+        graph,
+      }),
+    ).toMatchObject({
+      assistantMessageId: 'message-assistant-1',
+      graph: { version: 1 },
+    });
+    expect(ipcContracts['messageTraces:get'].output.parse(null)).toBeNull();
+
+    expect(
+      chatMessageTraceGraphSchema.safeParse({
+        ...graph,
+        unexpected: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      chatMessageTraceGraphSchema.safeParse({
+        ...graph,
+        nodes: [
+          {
+            ...graph.nodes[0],
+            kind: 'unknownStep',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      chatMessageTraceGraphSchema.safeParse({
+        ...graph,
+        nodes: [
+          {
+            ...graph.nodes[0],
+            status: 'done',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      chatMessageTraceGraphSchema.safeParse({
+        ...graph,
+        nodes: [
+          {
+            ...graph.nodes[0],
+            details: { unsafe: Number.NaN },
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
   it('validates paged message and search contracts', () => {
     expect(isIpcChannel('messages:update')).toBe(true);
     expect(isIpcChannel('messages:delete')).toBe(true);
@@ -1316,9 +1418,9 @@ describe('shared IPC contracts', () => {
   });
 
   it('validates app-wide memory settings and reindex contracts', () => {
-    expect(
-      ipcContracts['settings:get'].input.parse({ key: 'memorySettings' }),
-    ).toEqual({ key: 'memorySettings' });
+    expect(ipcContracts['settings:get'].input.parse({ key: 'memorySettings' })).toEqual({
+      key: 'memorySettings',
+    });
 
     expect(
       ipcContracts['settings:set'].input.parse({

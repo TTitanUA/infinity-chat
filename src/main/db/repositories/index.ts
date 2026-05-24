@@ -4,6 +4,7 @@ import { createFilesRepository } from './files';
 import { createJournalRepository } from './journal';
 import { createJobsRepository } from './jobs';
 import { createMemoryRepository } from './memory';
+import { createMessageTracesRepository } from './message-traces';
 import { createMessagesRepository } from './messages';
 import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
@@ -18,6 +19,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     journal: createJournalRepository(db),
     jobs: createJobsRepository(db),
     memory: createMemoryRepository(db),
+    messageTraces: createMessageTracesRepository(db),
     messages: createMessagesRepository(db),
     projects: createProjectsRepository(db),
     providers: createProvidersRepository(db),
@@ -60,6 +62,11 @@ export type {
   UpdateMemoryItemInput,
   UpdateMemoryItemWithEventsResult,
 } from './memory';
+export type {
+  GetMessageTraceInput,
+  MessageTracesRepository,
+  UpsertMessageTraceInput,
+} from './message-traces';
 export type {
   AppendMessageInput,
   CreateStreamingAssistantMessageInput,

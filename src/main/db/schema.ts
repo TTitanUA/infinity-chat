@@ -30,6 +30,7 @@ export interface InfinityDatabase {
   projects: ProjectsTable;
   sessions: SessionsTable;
   messages: MessagesTable;
+  chat_message_traces: ChatMessageTracesTable;
   files: FilesTable;
   file_chunks: FileChunksTable;
   background_jobs: BackgroundJobsTable;
@@ -92,7 +93,11 @@ export interface ProjectsTable {
   language: string;
   nsfw: BooleanColumn;
   tags_json: JsonColumn;
-  status: ColumnType<'active' | 'archived', 'active' | 'archived' | undefined, 'active' | 'archived'>;
+  status: ColumnType<
+    'active' | 'archived',
+    'active' | 'archived' | undefined,
+    'active' | 'archived'
+  >;
   provider_id: string | null;
   chat_model_id: string | null;
   embedding_model_id: string | null;
@@ -126,6 +131,16 @@ export interface MessagesTable {
   token_count: number | null;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
+}
+
+export interface ChatMessageTracesTable {
+  id: string;
+  project_id: string;
+  session_id: string;
+  assistant_message_id: string;
+  run_id: string;
+  graph_json: JsonColumn;
+  created_at: TimestampColumn;
 }
 
 export interface FilesTable {
@@ -354,6 +369,8 @@ export type SessionUpdate = Updateable<SessionsTable>;
 export type MessageRow = Selectable<MessagesTable>;
 export type NewMessageRow = Insertable<MessagesTable>;
 export type MessageUpdate = Updateable<MessagesTable>;
+export type ChatMessageTraceRow = Selectable<ChatMessageTracesTable>;
+export type NewChatMessageTraceRow = Insertable<ChatMessageTracesTable>;
 export type FileRow = Selectable<FilesTable>;
 export type NewFileRow = Insertable<FilesTable>;
 export type FileChunkRow = Selectable<FileChunksTable>;

@@ -8,6 +8,7 @@ export type {
   UserFacingErrorCode,
 } from './errors';
 export {
+  chatMessageTraceGraphSchema,
   chatStreamEventSchema,
   ipcContracts,
   isIpcChannel,

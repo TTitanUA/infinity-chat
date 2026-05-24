@@ -27,6 +27,36 @@ function timestampValue(value: TimestampValue | null): string | null {
   return value instanceof Date ? value.toISOString() : value;
 }
 
+function traceGraphFixture(input: {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly assistantMessageId: string;
+  readonly runId: string;
+  readonly detailSuffix?: string;
+}) {
+  const createdAt = '2026-05-24T10:00:00.000Z';
+
+  return {
+    version: 1,
+    runId: input.runId,
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+    assistantMessageId: input.assistantMessageId,
+    createdAt,
+    nodes: [
+      {
+        id: 'providerRequest',
+        kind: 'providerRequest',
+        title: 'Provider request',
+        status: 'success',
+        details: { model: `mock-chat${input.detailSuffix ?? ''}` },
+        payload: { messages: [{ role: 'user', content: 'hello' }] },
+      },
+    ],
+    edges: [],
+  };
+}
+
 describe('database repositories', () => {
   it('persists app settings as JSON', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
@@ -560,6 +590,292 @@ describe('database repositories', () => {
     }
   });
 
+  it('upserts, reads, updates, and explicitly deletes chat message traces', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Trace Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Trace Session',
+      });
+      const assistant = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'answer',
+        metadata: { runId: 'run-1' },
+      });
+      const firstGraph = traceGraphFixture({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistant.id,
+        runId: 'run-1',
+      });
+      const secondGraph = traceGraphFixture({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistant.id,
+        runId: 'run-2',
+        detailSuffix: '-updated',
+      });
+
+      const inserted = await repos.messageTraces.upsertTrace({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistant.id,
+        runId: 'run-1',
+        graph: firstGraph,
+      });
+      const updated = await repos.messageTraces.upsertTrace({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistant.id,
+        runId: 'run-2',
+        graph: secondGraph,
+      });
+
+      expect(inserted.id).toBe(updated.id);
+      await expect(
+        repos.messageTraces.getByAssistantMessageId({
+          assistantMessageId: assistant.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toMatchObject({
+        id: inserted.id,
+        project_id: project.id,
+        session_id: session.id,
+        assistant_message_id: assistant.id,
+        run_id: 'run-2',
+        graph_json: secondGraph,
+      });
+      await expect(
+        repos.messageTraces.getByAssistantMessageId({
+          assistantMessageId: assistant.id,
+          sessionId: 'other-session',
+        }),
+      ).resolves.toBeNull();
+      await expect(repos.messageTraces.deleteByAssistantMessageId(assistant.id)).resolves.toBe(1);
+      await expect(
+        repos.messageTraces.getByAssistantMessageId({
+          assistantMessageId: assistant.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toBeNull();
+
+      await repos.messageTraces.upsertTrace({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistant.id,
+        runId: 'run-3',
+        graph: {
+          ...secondGraph,
+          runId: 'run-3',
+        },
+      });
+      await expect(repos.messageTraces.deleteBySessionId(session.id)).resolves.toBe(1);
+      await expect(
+        repos.messageTraces.getByAssistantMessageId({
+          assistantMessageId: assistant.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toBeNull();
+
+      await repos.messageTraces.upsertTrace({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistant.id,
+        runId: 'run-4',
+        graph: {
+          ...secondGraph,
+          runId: 'run-4',
+        },
+      });
+      await expect(repos.messageTraces.deleteByProjectId(project.id)).resolves.toBe(1);
+      await expect(
+        repos.messageTraces.getByAssistantMessageId({
+          assistantMessageId: assistant.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toBeNull();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('cascades chat message traces with messages, sessions, and projects', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const createTrace = async (title: string) => {
+        const project = await repos.projects.createProject({
+          title,
+          type: 'chat',
+          tags: [],
+        });
+        const session = await repos.sessions.createSession({
+          projectId: project.id,
+          title,
+        });
+        const assistant = await repos.messages.appendMessage({
+          projectId: project.id,
+          sessionId: session.id,
+          role: 'assistant',
+          content: 'answer',
+        });
+
+        await repos.messageTraces.upsertTrace({
+          projectId: project.id,
+          sessionId: session.id,
+          assistantMessageId: assistant.id,
+          runId: `${title}-run`,
+          graph: traceGraphFixture({
+            projectId: project.id,
+            sessionId: session.id,
+            assistantMessageId: assistant.id,
+            runId: `${title}-run`,
+          }),
+        });
+
+        return { assistant, project, session };
+      };
+
+      const messageTrace = await createTrace('Trace Message Cascade');
+      await repos.messages.deleteMessage({
+        id: messageTrace.assistant.id,
+        sessionId: messageTrace.session.id,
+      });
+      await expect(
+        repos.messageTraces.getByAssistantMessageId({
+          assistantMessageId: messageTrace.assistant.id,
+          sessionId: messageTrace.session.id,
+        }),
+      ).resolves.toBeNull();
+
+      const sessionTrace = await createTrace('Trace Session Cascade');
+      await repos.sessions.deleteSession(sessionTrace.session.id);
+      await expect(
+        repos.messageTraces.getByAssistantMessageId({
+          assistantMessageId: sessionTrace.assistant.id,
+          sessionId: sessionTrace.session.id,
+        }),
+      ).resolves.toBeNull();
+
+      const projectTrace = await createTrace('Trace Project Cascade');
+      await repos.projects.deleteProjectWithExternalCleanup({
+        id: projectTrace.project.id,
+        cleanup: async () => {},
+      });
+      await expect(
+        repos.messageTraces.getByAssistantMessageId({
+          assistantMessageId: projectTrace.assistant.id,
+          sessionId: projectTrace.session.id,
+        }),
+      ).resolves.toBeNull();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects chat message traces for missing, mismatched, or non-assistant messages', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Trace Scope Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Trace Scope Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const sessionA = await repos.sessions.createSession({
+        projectId: projectA.id,
+        title: 'Trace Scope Session A',
+      });
+      const sessionB = await repos.sessions.createSession({
+        projectId: projectB.id,
+        title: 'Trace Scope Session B',
+      });
+      const userMessage = await repos.messages.appendMessage({
+        projectId: projectA.id,
+        sessionId: sessionA.id,
+        role: 'user',
+        content: 'question',
+      });
+      const assistant = await repos.messages.appendMessage({
+        projectId: projectA.id,
+        sessionId: sessionA.id,
+        role: 'assistant',
+        content: 'answer',
+      });
+      const validGraph = traceGraphFixture({
+        projectId: projectA.id,
+        sessionId: sessionA.id,
+        assistantMessageId: assistant.id,
+        runId: 'run-1',
+      });
+
+      await expect(
+        repos.messageTraces.upsertTrace({
+          projectId: projectA.id,
+          sessionId: sessionA.id,
+          assistantMessageId: 'missing-message',
+          runId: 'run-1',
+          graph: {
+            ...validGraph,
+            assistantMessageId: 'missing-message',
+          },
+        }),
+      ).rejects.toThrow(RangeError);
+      await expect(
+        repos.messageTraces.upsertTrace({
+          projectId: projectB.id,
+          sessionId: sessionB.id,
+          assistantMessageId: assistant.id,
+          runId: 'run-1',
+          graph: {
+            ...validGraph,
+            projectId: projectB.id,
+            sessionId: sessionB.id,
+          },
+        }),
+      ).rejects.toThrow(RangeError);
+      await expect(
+        repos.messageTraces.upsertTrace({
+          projectId: projectA.id,
+          sessionId: sessionB.id,
+          assistantMessageId: assistant.id,
+          runId: 'run-1',
+          graph: {
+            ...validGraph,
+            sessionId: sessionB.id,
+          },
+        }),
+      ).rejects.toThrow(RangeError);
+      await expect(
+        repos.messageTraces.upsertTrace({
+          projectId: projectA.id,
+          sessionId: sessionA.id,
+          assistantMessageId: userMessage.id,
+          runId: 'run-1',
+          graph: {
+            ...validGraph,
+            assistantMessageId: userMessage.id,
+          },
+        }),
+      ).rejects.toThrow(RangeError);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('tracks background jobs and file records', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -1018,10 +1334,7 @@ describe('database repositories', () => {
         connection.db
           .selectFrom('memory_candidates')
           .select('id')
-          .where('id', 'in', [
-            'legacy-file-cleanup-candidate',
-            'legacy-message-cleanup-candidate',
-          ])
+          .where('id', 'in', ['legacy-file-cleanup-candidate', 'legacy-message-cleanup-candidate'])
           .execute(),
       ).resolves.toEqual([]);
       await expect(
