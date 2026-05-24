@@ -1242,6 +1242,9 @@ describe('ChatScreen', () => {
     expect(messageStackRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
     expect(messageStackRule).toMatch(/(?:^|\n)\s*width:\s*var\(--chat-surface-width\);/);
     expect(messageStackRule).toMatch(/(?:^|\n)\s*margin-top:\s*auto;/);
+    expect(chatScreenCss).toMatch(
+      /\.virtualMessageStack\s*>\s*\.virtualMessageRow:last-child\s*{[^}]*padding-bottom:\s*100px;/s,
+    );
     expect(composerFormRule).toMatch(/(?:^|\n)\s*align-self:\s*end;/);
   });
 

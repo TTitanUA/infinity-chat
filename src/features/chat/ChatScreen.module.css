@@ -145,6 +145,10 @@
   padding-bottom: 20px;
 }
 
+.virtualMessageStack > .virtualMessageRow:last-child {
+  padding-bottom: 100px;
+}
+
 .message {
   display: grid;
   gap: 9px;
