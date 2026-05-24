@@ -308,8 +308,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   grid-template-areas:
-    "input input"
-    "actions send";
+    'input input'
+    'actions send';
   width: 100%;
   align-items: center;
   gap: 8px 10px;
@@ -926,6 +926,173 @@
   line-height: 1.45;
 }
 
+.messageTraceDialog {
+  width: min(1120px, calc(100vw - 96px));
+  height: min(780px, calc(100vh - var(--modal-top-offset) - 32px));
+}
+
+.messageTraceBody {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 14px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.messageTraceState {
+  align-self: center;
+  justify-self: center;
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.messageTraceMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.messageTraceMeta span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.messageTraceLayout {
+  display: grid;
+  grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+  gap: 18px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.messageTraceNodeList {
+  display: grid;
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 2px 0 0;
+  list-style: none;
+  scrollbar-gutter: stable;
+  scrollbar-color: color-mix(in srgb, var(--color-text-muted) 36%, transparent) transparent;
+  scrollbar-width: thin;
+}
+
+.messageTraceNodeList::-webkit-scrollbar,
+.messageTraceJson::-webkit-scrollbar {
+  width: 12px;
+}
+
+.messageTraceNodeList::-webkit-scrollbar-track,
+.messageTraceJson::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.messageTraceNodeList::-webkit-scrollbar-thumb,
+.messageTraceJson::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  background-color: color-mix(in srgb, var(--color-text-muted) 34%, transparent);
+}
+
+.messageTraceNodeList::-webkit-scrollbar-thumb:hover,
+.messageTraceJson::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--color-text-muted) 54%, transparent);
+}
+
+.messageTraceNodeButton {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  min-height: 74px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 74%, transparent);
+  padding: 12px 10px 12px 0;
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.messageTraceNodeButton:hover,
+.messageTraceNodeButton:focus-visible,
+.messageTraceNodeButtonSelected {
+  outline: 0;
+  background: color-mix(in srgb, var(--color-accent-muted) 52%, transparent);
+}
+
+.messageTraceNodeIndex {
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 680;
+}
+
+.messageTraceNodeBody {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.messageTraceNodeTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.messageTraceNodeMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.messageTraceNodeMeta > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.messageTraceDetails {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+}
+
+.messageTraceDetails h3 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 680;
+}
+
+.messageTraceJson {
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  background: color-mix(in srgb, var(--color-app-bg) 82%, transparent);
+  color: var(--color-text);
+  font: 12px/1.55 var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  scrollbar-gutter: stable;
+  scrollbar-color: color-mix(in srgb, var(--color-text-muted) 36%, transparent) transparent;
+  scrollbar-width: thin;
+}
+
 @media (max-width: 760px) {
   .searchControls {
     grid-template-columns: minmax(0, 1fr);
@@ -943,5 +1110,15 @@
 
   .contextUsageStats {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .messageTraceDialog {
+    width: min(100%, calc(100vw - 48px));
+    height: min(760px, calc(100vh - var(--modal-top-offset) - 24px));
+  }
+
+  .messageTraceLayout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(180px, 0.8fr) minmax(260px, 1fr);
   }
 }

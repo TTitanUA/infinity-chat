@@ -1,13 +1,15 @@
 import type { JSX } from 'react';
-import { Copy, Pencil, RefreshCcw, Trash2, Undo2 } from 'lucide-react';
+import { Copy, Pencil, RefreshCcw, Route, Trash2, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@shared/ui';
 import { formatMessageTime, type ChatMessage } from './chat-message-model';
+import { isMessageTraceUiEnabled } from './MessageTraceDialog';
 import styles from './ChatScreen.module.css';
 
 export type MessageActions = {
   readonly onDeleteAssistant: (message: ChatMessage) => void;
   readonly onEditMessage: (message: ChatMessage) => void;
+  readonly onOpenTrace: (message: ChatMessage) => void;
   readonly onRegenerateAssistant: (message: ChatMessage) => void;
   readonly onRollbackToUser: (message: ChatMessage) => void;
 };
@@ -29,6 +31,7 @@ export function ChatMessageItem({
   const time = formatMessageTime(message.createdAt);
   const label = message.role === 'user' ? t('chat.userLabel') : t('chat.assistantLabel');
   const isAssistant = message.role === 'assistant';
+  const canShowTraceAction = isAssistant && isMessageTraceUiEnabled();
   const roleClassName = isAssistant ? styles.messageAssistant : styles.messageUser;
 
   function copyMessage(): void {
@@ -61,6 +64,15 @@ export function ChatMessageItem({
       </header>
       <div className={styles.messageContent}>{message.content}</div>
       <div className={styles.messageActions}>
+        {canShowTraceAction ? (
+          <IconButton
+            disabled={streaming}
+            label={t('chat.traceMessage')}
+            onClick={() => actions.onOpenTrace(message)}
+          >
+            <Route size={16} aria-hidden="true" />
+          </IconButton>
+        ) : null}
         <IconButton label={t('chat.copyMessage')} onClick={copyMessage}>
           <Copy size={16} aria-hidden="true" />
         </IconButton>

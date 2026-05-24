@@ -21,6 +21,7 @@ const chatScreenCss = readFileSync(
 type ChatMessage = IpcResponse<'messages:listRecent'>[number];
 type ChatMessagePage = IpcResponse<'messages:listPage'>;
 type ChatSearchResult = IpcResponse<'messages:search'>[number];
+type MessageTrace = NonNullable<IpcResponse<'messageTraces:get'>>;
 type SendResult = IpcResponse<'chatRuntime:sendMessage'>;
 type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'providers:listModels'>[number];
@@ -45,6 +46,53 @@ function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
     tokenCount: null,
     createdAt: '2026-05-18T07:00:00.000Z',
     updatedAt: '2026-05-18T07:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function messageTrace(overrides: Partial<MessageTrace> = {}): MessageTrace {
+  const assistantMessageId = overrides.assistantMessageId ?? 'message-assistant-1';
+  const runId = overrides.runId ?? 'run-trace-1';
+  const createdAt = overrides.createdAt ?? '2026-05-18T07:05:00.000Z';
+
+  return {
+    id: 'trace-1',
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    assistantMessageId,
+    runId,
+    createdAt,
+    graph: {
+      version: 1,
+      runId,
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId,
+      createdAt,
+      nodes: [
+        {
+          id: 'trace-node-input',
+          kind: 'userInput',
+          title: 'Запрос пользователя',
+          status: 'success',
+          details: {
+            tokens: 12,
+            source: 'message',
+          },
+        },
+        {
+          id: 'trace-node-provider',
+          kind: 'providerResponse',
+          title: 'Ответ провайдера',
+          status: 'success',
+          details: {
+            answerLength: 128,
+            finishReason: 'stop',
+          },
+        },
+      ],
+      edges: [{ from: 'trace-node-input', to: 'trace-node-provider' }],
+    },
     ...overrides,
   };
 }
@@ -272,11 +320,7 @@ function renderChatWithProjectDeleted(
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <ChatScreen
-        onProjectDeleted={onProjectDeleted}
-        projectId="project-1"
-        sessionId="session-1"
-      />
+      <ChatScreen onProjectDeleted={onProjectDeleted} projectId="project-1" sessionId="session-1" />
     </QueryClientProvider>,
   );
 }
@@ -288,11 +332,7 @@ function renderChatWithProjectBack(
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <ChatScreen
-        onBackToProject={onBackToProject}
-        projectId="project-1"
-        sessionId="session-1"
-      />
+      <ChatScreen onBackToProject={onBackToProject} projectId="project-1" sessionId="session-1" />
     </QueryClientProvider>,
   );
 }
@@ -318,6 +358,7 @@ function installInfinityMock(options: {
   readonly aroundMessages?: readonly ChatMessage[];
   readonly configuration?: ProjectConfiguration;
   readonly contextState?: ChatContextState;
+  readonly messageTrace?: MessageTrace | null;
   readonly messages?: readonly ChatMessage[];
   readonly project?: Project;
   readonly projectMemory?: IpcResponse<'memory:listProjectMemory'>;
@@ -358,6 +399,9 @@ function installInfinityMock(options: {
         })),
         delete: vi.fn(async (input: IpcRequest<'messages:delete'>) => input),
         deleteAfter: vi.fn(),
+      },
+      messageTraces: {
+        get: vi.fn(async () => options.messageTrace ?? null),
       },
       chatRuntime: {
         getContextState: vi.fn(async () => options.contextState ?? chatContextState()),
@@ -1210,7 +1254,9 @@ describe('ChatScreen', () => {
   });
 
   it('keeps composer input full-width above the action row', () => {
-    expect(chatScreenCss).toMatch(/grid-template-areas:\s*"input input"\s*"actions send";/);
+    expect(chatScreenCss).toMatch(
+      /grid-template-areas:\s*["']input input["']\s*["']actions send["'];/,
+    );
     expect(chatScreenCss).toMatch(/\.composerInput\s*{[^}]*grid-area:\s*input;/s);
     expect(chatScreenCss).toMatch(/\.composerLeadingActions\s*{[^}]*grid-area:\s*actions;/s);
     expect(chatScreenCss).toMatch(/\.composerTrailingActions\s*{[^}]*grid-area:\s*send;/s);
@@ -1598,6 +1644,108 @@ describe('ChatScreen', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('shows the dev trace action before copy for assistant messages', async () => {
+    installInfinityMock({
+      messages: [
+        message({ id: 'message-user-1', role: 'user', content: 'Вопрос', orderIndex: 1 }),
+        message({
+          id: 'message-assistant-1',
+          role: 'assistant',
+          content: 'Ответ',
+          orderIndex: 2,
+        }),
+      ],
+    });
+
+    renderChat();
+
+    const rows = await screen.findAllByRole('article');
+    const assistantButtons = within(rows[1] as HTMLElement)
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label'));
+
+    expect(assistantButtons.slice(0, 2)).toEqual(['Открыть трейс ответа', 'Скопировать сообщение']);
+  });
+
+  it('does not show the trace action for user messages', async () => {
+    installInfinityMock({
+      messages: [message({ id: 'message-user-1', role: 'user', content: 'Вопрос' })],
+    });
+
+    renderChat();
+
+    const userRow = (await screen.findAllByRole('article'))[0] as HTMLElement;
+
+    expect(
+      within(userRow).queryByRole('button', { name: 'Открыть трейс ответа' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens the trace modal and shows empty state when trace data is absent', async () => {
+    installInfinityMock({
+      messageTrace: null,
+      messages: [
+        message({
+          id: 'message-assistant-empty-trace',
+          role: 'assistant',
+          content: 'Ответ без трейса',
+        }),
+      ],
+    });
+
+    renderChat();
+
+    const row = (await screen.findAllByRole('article'))[0] as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Открыть трейс ответа' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Трейс ответа' });
+
+    expect(await within(dialog).findByText('Данных нет')).toBeInTheDocument();
+    expect(window.infinity.messageTraces.get).toHaveBeenCalledWith({
+      assistantMessageId: 'message-assistant-empty-trace',
+      sessionId: 'session-1',
+    });
+  });
+
+  it('renders populated trace nodes, details, and requests the selected assistant/session ids', async () => {
+    const trace = messageTrace({
+      assistantMessageId: 'message-assistant-with-trace',
+      runId: 'run-trace-42',
+    });
+    installInfinityMock({
+      messageTrace: trace,
+      messages: [
+        message({
+          id: 'message-assistant-with-trace',
+          role: 'assistant',
+          content: 'Ответ с трейсом',
+        }),
+      ],
+    });
+
+    renderChat();
+
+    const row = (await screen.findAllByRole('article'))[0] as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Открыть трейс ответа' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Трейс ответа' });
+
+    expect(await within(dialog).findByText('Запрос пользователя')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Ответ провайдера')).toHaveLength(2);
+    expect(within(dialog).getByText(/run-trace-42/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Узлов: 2/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Связей: 1/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Детали узла')).toHaveTextContent('"tokens": 12');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Ответ провайдера/ }));
+
+    expect(within(dialog).getByLabelText('Детали узла')).toHaveTextContent('"answerLength": 128');
+    expect(window.infinity.messageTraces.get).toHaveBeenCalledWith({
+      assistantMessageId: 'message-assistant-with-trace',
+      sessionId: 'session-1',
+    });
+  });
+
   it('disables destructive actions for backend streaming messages without local markers', async () => {
     installInfinityMock({
       messages: [
@@ -1624,19 +1772,16 @@ describe('ChatScreen', () => {
     const userRow = rows[0] as HTMLElement;
     const assistantRow = rows[1] as HTMLElement;
 
-    expect(
-      within(userRow).getByRole('button', { name: 'Скопировать сообщение' }),
-    ).toBeEnabled();
-    expect(
-      within(userRow).getByRole('button', { name: 'Редактировать сообщение' }),
-    ).toBeDisabled();
-    expect(
-      within(userRow).getByRole('button', { name: 'Откатиться к сообщению' }),
-    ).toBeDisabled();
+    expect(within(userRow).getByRole('button', { name: 'Скопировать сообщение' })).toBeEnabled();
+    expect(within(userRow).getByRole('button', { name: 'Редактировать сообщение' })).toBeDisabled();
+    expect(within(userRow).getByRole('button', { name: 'Откатиться к сообщению' })).toBeDisabled();
 
     expect(
       within(assistantRow).getByRole('button', { name: 'Скопировать сообщение' }),
     ).toBeEnabled();
+    expect(
+      within(assistantRow).getByRole('button', { name: 'Открыть трейс ответа' }),
+    ).toBeDisabled();
     expect(within(assistantRow).getByRole('button', { name: 'Удалить ответ' })).toBeDisabled();
     expect(
       within(assistantRow).getByRole('button', { name: 'Перегенерировать ответ' }),
@@ -1757,7 +1902,12 @@ describe('ChatScreen', () => {
     installInfinityMock({
       messages: [
         message({ id: 'message-user-1', role: 'user', content: 'Старый вопрос', orderIndex: 1 }),
-        message({ id: 'message-assistant-1', role: 'assistant', content: 'Старый ответ', orderIndex: 2 }),
+        message({
+          id: 'message-assistant-1',
+          role: 'assistant',
+          content: 'Старый ответ',
+          orderIndex: 2,
+        }),
       ],
     });
     renderChat();
@@ -1886,6 +2036,7 @@ describe('ChatScreen', () => {
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label')),
     ).toEqual([
+      'Открыть трейс ответа',
       'Скопировать сообщение',
       'Перегенерировать ответ',
       'Редактировать сообщение',

@@ -32,6 +32,7 @@ import { ChatComposer } from './ChatComposer';
 import { ChatMessageList } from './ChatMessageList';
 import { ChatSearchOverlay } from './ChatSearchOverlay';
 import { ContextUsageDialog } from './ContextUsageDialog';
+import { isMessageTraceUiEnabled, MessageTraceDialog } from './MessageTraceDialog';
 import { MessageEditorDialog } from './MessageEditorDialog';
 import { SessionModelDialog } from './SessionModelDialog';
 import type { ChatMessage } from './chat-message-model';
@@ -103,6 +104,7 @@ function ChatScreenBody({
   const [jumpToMessageId, setJumpToMessageId] = useState<string | null>(null);
   const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
+  const [traceMessage, setTraceMessage] = useState<ChatMessage | null>(null);
   const queryKey = useMemo(() => chatQueryKeys.sessionMessagePages(sessionId), [sessionId]);
   const contextQueryKey = useMemo(
     () => ['chat-context-state', projectId, sessionId] as const,
@@ -217,7 +219,7 @@ function ChatScreenBody({
             systemPrompt,
           },
         },
-    }),
+      }),
     onSuccess: (session) => {
       queryClient.setQueryData(sessionQueryKey, session);
       invalidateContextState();
@@ -331,6 +333,13 @@ function ChatScreenBody({
       onEditMessage: (message: ChatMessage) => {
         updateMessageMutation.reset();
         setEditingMessage(message);
+      },
+      onOpenTrace: (message: ChatMessage) => {
+        if (!isMessageTraceUiEnabled()) {
+          return;
+        }
+
+        setTraceMessage(message);
       },
       onRegenerateAssistant: (message: ChatMessage) => {
         regenerateMutation.reset();
@@ -496,10 +505,7 @@ function ChatScreenBody({
     [closeOverlay, projectId, queryClient, queryKey, sessionId],
   );
   const handleSearchResultJump = useCallback(
-    async (
-      messageId: string,
-      result: IpcResponse<'messages:search'>[number],
-    ): Promise<void> => {
+    async (messageId: string, result: IpcResponse<'messages:search'>[number]): Promise<void> => {
       if (result.message.sessionId !== sessionId) {
         closeOverlay();
         await navigateToSessionMessage?.(messageId, result.message.sessionId);
@@ -661,6 +667,13 @@ function ChatScreenBody({
         <ContextUsageDialog
           onClose={() => setIsContextDialogOpen(false)}
           state={contextQuery.data}
+        />
+      ) : null}
+      {traceMessage !== null && isMessageTraceUiEnabled() ? (
+        <MessageTraceDialog
+          assistantMessageId={traceMessage.id}
+          onClose={() => setTraceMessage(null)}
+          sessionId={sessionId}
         />
       ) : null}
       {editingMessage ? (
