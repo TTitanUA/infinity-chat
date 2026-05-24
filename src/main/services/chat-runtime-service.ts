@@ -778,9 +778,9 @@ async function loadLatestAssemblyReport(
       sessionId: input.sessionId,
       areas: ['chat'],
       query: 'chat.context_assembled',
-      limit: 1,
+      limit: 20,
     });
-    const payload = entries[0]?.payload;
+    const payload = entries.find((entry) => entry.event === 'chat.context_assembled')?.payload;
     const parsed = chatContextAssemblyReportDtoSchema.safeParse(payload);
 
     return parsed.success ? (parsed.data as ChatContextAssemblyReport) : null;

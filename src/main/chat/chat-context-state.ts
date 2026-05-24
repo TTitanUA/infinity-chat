@@ -145,17 +145,20 @@ export async function buildChatContextState(input: ChatContextStateInput) {
     lastRun:
       input.latestAssemblyReport === undefined || input.latestAssemblyReport === null
         ? null
-        : toContextAssemblySummary(input.latestAssemblyReport),
+        : toContextAssemblySummary(input.latestAssemblyReport, { trustedText: false }),
   };
 }
 
-function toContextAssemblySummary(report: ChatContextAssemblyReport) {
+function toContextAssemblySummary(
+  report: ChatContextAssemblyReport,
+  options: { readonly trustedText: boolean } = { trustedText: true },
+) {
   return {
     totalInputTokens: report.totalInputTokens,
     source: report.source,
     segments: report.segments.map((segment) => ({
       id: segment.id,
-      label: segment.label,
+      label: options.trustedText ? segment.label : safeSegmentLabel(segment.id),
       tokenEstimate: segment.tokenCountAfter,
       tokenCountBefore: segment.tokenCountBefore,
       tokenCountAfter: segment.tokenCountAfter,
@@ -166,7 +169,45 @@ function toContextAssemblySummary(report: ChatContextAssemblyReport) {
     decisions: report.decisions.map((decision) => ({
       segmentId: decision.segmentId,
       action: decision.action,
-      reason: decision.reason,
+      reason: options.trustedText ? decision.reason : safeDecisionReason(decision),
     })),
   };
+}
+
+function safeSegmentLabel(segmentId: ChatContextAssemblyReport['segments'][number]['id']): string {
+  switch (segmentId) {
+    case 'systemPrompt':
+      return 'System prompt';
+    case 'projectSettings':
+      return 'Project settings';
+    case 'pinnedMemory':
+      return 'Pinned memory';
+    case 'relevantMemory':
+      return 'Relevant memory';
+    case 'summary':
+      return 'Session summary';
+    case 'fileContext':
+      return 'File context';
+    case 'recentMessages':
+      return 'Recent messages';
+    case 'transientInstruction':
+      return 'Transient instruction';
+  }
+}
+
+function safeDecisionReason(
+  decision: ChatContextAssemblyReport['decisions'][number],
+): string {
+  if (decision.segmentId === 'transientInstruction' && decision.action === 'include') {
+    return 'included for this provider request';
+  }
+
+  switch (decision.action) {
+    case 'include':
+      return 'within budget';
+    case 'trim':
+      return 'trimmed to fit reservation';
+    case 'drop':
+      return 'dropped to fit input budget';
+  }
 }

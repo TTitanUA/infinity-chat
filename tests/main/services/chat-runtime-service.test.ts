@@ -144,6 +144,67 @@ async function createMockChatProject(
   });
 }
 
+function contextAssemblyReportFixture(
+  overrides: Partial<{
+    readonly totalInputTokens: number;
+    readonly segments: readonly [
+      {
+        readonly id: 'recentMessages';
+        readonly label: string;
+        readonly tokenCountBefore: number;
+        readonly tokenCountAfter: number;
+        readonly budget: number;
+        readonly source: 'exact';
+        readonly included: boolean;
+      },
+    ];
+    readonly decisions: readonly [
+      {
+        readonly segmentId: 'recentMessages';
+        readonly action: 'include';
+        readonly reason: string;
+      },
+    ];
+  }> = {},
+) {
+  return {
+    version: 1,
+    totalInputTokens: overrides.totalInputTokens ?? 42,
+    inputBudget: 100,
+    outputHeadroom: 16,
+    contextWindow: 128,
+    source: 'exact',
+    tokenizerProfile: { kind: 'estimated' },
+    tokenizer: {
+      id: 'last-run-tokenizer',
+      family: 'fixture',
+      version: 'v1',
+    },
+    segments:
+      overrides.segments ??
+      [
+        {
+          id: 'recentMessages',
+          label: 'Recent messages',
+          tokenCountBefore: 42,
+          tokenCountAfter: 42,
+          budget: 80,
+          source: 'exact',
+          included: true,
+        },
+      ],
+    decisions:
+      overrides.decisions ??
+      [
+        {
+          segmentId: 'recentMessages',
+          action: 'include',
+          reason: 'within budget',
+        },
+      ],
+  } as const;
+}
+
 describe('chat runtime service', () => {
   it('sends system prompt and recent messages to the provider adapter', async () => {
     const fixture = await createBackendFixture();
@@ -755,7 +816,7 @@ describe('chat runtime service', () => {
         sessionId: project.defaultSession.id,
         areas: ['chat'],
         query: 'chat.context_assembled',
-        limit: 1,
+        limit: 20,
       });
       expect(state.tokenizer).toMatchObject({
         source: 'exact',
@@ -792,6 +853,168 @@ describe('chat runtime service', () => {
             reason: 'within budget',
           },
         ],
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('skips newer non-context journal matches when reading lastRun', async () => {
+    const fixture = await createBackendFixture();
+    const realContextReport = contextAssemblyReportFixture({ totalInputTokens: 42 });
+    const journal = {
+      record: vi.fn(async () => null),
+      list: vi.fn(async () => [
+        {
+          id: 'journal-newer-provider-request',
+          createdAt: timestamp,
+          level: 'debug' as const,
+          source: 'provider' as const,
+          area: 'chat',
+          event: 'provider.chat.request',
+          message: 'A provider request mentioned chat.context_assembled.',
+          projectId: null,
+          sessionId: null,
+          fileId: null,
+          jobId: null,
+          providerId: null,
+          runId: 'run-2',
+          correlationId: null,
+          durationMs: null,
+          details: {},
+          payload: {
+            messages: [
+              {
+                role: 'user',
+                content: 'raw text containing chat.context_assembled',
+              },
+            ],
+          },
+          error: null,
+        },
+        {
+          id: 'journal-real-context',
+          createdAt: timestamp,
+          level: 'debug' as const,
+          source: 'main' as const,
+          area: 'chat',
+          event: 'chat.context_assembled',
+          message: 'Assembled chat context for provider request.',
+          projectId: null,
+          sessionId: null,
+          fileId: null,
+          jobId: null,
+          providerId: null,
+          runId: 'run-1',
+          correlationId: null,
+          durationMs: null,
+          details: {},
+          payload: realContextReport,
+          error: null,
+        },
+      ]),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => { throw new Error('adapter not used by getContextState'); } },
+        journal,
+      );
+
+      const state = await runtime.getContextState({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(journal.list).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        areas: ['chat'],
+        query: 'chat.context_assembled',
+        limit: expect.any(Number),
+      });
+      expect(state.lastRun).toMatchObject({
+        totalInputTokens: 42,
+        source: 'exact',
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('sanitizes persisted context assembly labels and reasons in lastRun', async () => {
+    const fixture = await createBackendFixture();
+    const secret = 'SECRET_RAW_USER_TEXT';
+    const maliciousReport = contextAssemblyReportFixture({
+      segments: [
+        {
+          id: 'recentMessages',
+          label: `Recent messages ${secret}`,
+          tokenCountBefore: 42,
+          tokenCountAfter: 42,
+          budget: 80,
+          source: 'exact',
+          included: true,
+        },
+      ],
+      decisions: [
+        {
+          segmentId: 'recentMessages',
+          action: 'include',
+          reason: `within budget ${secret}`,
+        },
+      ],
+    });
+    const journal = {
+      record: vi.fn(async () => null),
+      list: vi.fn(async () => [
+        {
+          id: 'journal-1',
+          createdAt: timestamp,
+          level: 'debug' as const,
+          source: 'main' as const,
+          area: 'chat',
+          event: 'chat.context_assembled',
+          message: 'Assembled chat context for provider request.',
+          projectId: null,
+          sessionId: null,
+          fileId: null,
+          jobId: null,
+          providerId: null,
+          runId: 'run-1',
+          correlationId: null,
+          durationMs: null,
+          details: {},
+          payload: maliciousReport,
+          error: null,
+        },
+      ]),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => { throw new Error('adapter not used by getContextState'); } },
+        journal,
+      );
+
+      const state = await runtime.getContextState({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(JSON.stringify(state.lastRun)).not.toContain(secret);
+      expect(state.lastRun?.segments[0]).toMatchObject({
+        id: 'recentMessages',
+        label: 'Recent messages',
+      });
+      expect(state.lastRun?.decisions[0]).toMatchObject({
+        segmentId: 'recentMessages',
+        action: 'include',
+        reason: 'within budget',
       });
     } finally {
       await fixture.cleanup();
