@@ -46,8 +46,14 @@ type HfTokenizer = {
   readonly encode: (text: string) => Promise<readonly unknown[]> | readonly unknown[];
   readonly apply_chat_template?: (
     messages: readonly ProviderChatMessage[],
-    options: { readonly tokenize: true },
-  ) => Promise<readonly unknown[] | string> | readonly unknown[] | string;
+    options: HfChatTemplateOptions,
+  ) => Promise<unknown> | unknown;
+};
+
+type HfChatTemplateOptions = {
+  readonly tokenize: true;
+  readonly return_tensor: false;
+  readonly return_dict: false;
 };
 
 type HfTokenizerLoader = (
@@ -71,6 +77,17 @@ const HUGGING_FACE_TOKENIZER_METADATA = {
   family: 'huggingface',
   version: '@huggingface/transformers',
 } as const;
+
+const HUGGING_FACE_CHAT_TEMPLATE_TOKENIZER_METADATA = {
+  family: 'huggingface-chat-template',
+  version: '@huggingface/transformers',
+} as const;
+
+const CHAT_TEMPLATE_OPTIONS = {
+  tokenize: true,
+  return_tensor: false,
+  return_dict: false,
+} as const satisfies HfChatTemplateOptions;
 
 export function createEstimatedTokenizerRuntime(): TokenizerRuntime {
   const profile = { kind: 'estimated' } as const;
@@ -111,12 +128,17 @@ export function createTokenizerRuntime(options: TokenizerRuntimeOptions = {}): T
   const getHfTokenizer = (
     profile: Extract<TokenizerProfile, { readonly kind: 'hf' }>,
   ): Promise<HfTokenizer> => {
-    const cacheKey = `${profile.tokenizerId}@${profile.revision ?? 'default'}`;
+    const cacheKey = hfTokenizerCacheKey(profile);
     let tokenizerPromise = tokenizerPromises.get(cacheKey);
 
     if (tokenizerPromise === undefined) {
       tokenizerPromise = loadTokenizer(profile);
       tokenizerPromises.set(cacheKey, tokenizerPromise);
+      tokenizerPromise.catch(() => {
+        if (tokenizerPromises.get(cacheKey) === tokenizerPromise) {
+          tokenizerPromises.delete(cacheKey);
+        }
+      });
     }
 
     return tokenizerPromise;
@@ -125,14 +147,15 @@ export function createTokenizerRuntime(options: TokenizerRuntimeOptions = {}): T
   const exactResult = (
     profile: Extract<TokenizerProfile, { readonly kind: 'hf' }>,
     tokens: number,
+    tokenizer: TokenizerMetadata = {
+      id: profile.tokenizerId,
+      ...HUGGING_FACE_TOKENIZER_METADATA,
+    },
   ): TokenCountResult => ({
     tokens,
     source: 'exact',
     profile,
-    tokenizer: {
-      id: profile.tokenizerId,
-      ...HUGGING_FACE_TOKENIZER_METADATA,
-    },
+    tokenizer,
   });
 
   return {
@@ -149,7 +172,7 @@ export function createTokenizerRuntime(options: TokenizerRuntimeOptions = {}): T
 
         return exactResult(profile, tokens.length);
       } catch {
-        return estimatedRuntime.countText({ text: input.text });
+        return countTextEstimatedFallback(estimatedRuntime, profile, input.text);
       }
     },
     async countMessages(input) {
@@ -163,21 +186,72 @@ export function createTokenizerRuntime(options: TokenizerRuntimeOptions = {}): T
         const tokenizer = await getHfTokenizer(profile);
 
         if (tokenizer.apply_chat_template === undefined) {
-          return estimatedRuntime.countMessages({ messages: input.messages });
+          return countMessagesEstimatedFallback(estimatedRuntime, profile, input.messages);
         }
 
-        const templateOutput = await tokenizer.apply_chat_template(input.messages, { tokenize: true });
-        const tokens =
-          typeof templateOutput === 'string'
-            ? await tokenizer.encode(templateOutput)
-            : templateOutput;
+        const templateOutput = await tokenizer.apply_chat_template(
+          input.messages,
+          CHAT_TEMPLATE_OPTIONS,
+        );
 
-        return exactResult(profile, tokens.length);
+        if (typeof templateOutput === 'string') {
+          const tokens = await tokenizer.encode(templateOutput);
+
+          return exactResult(profile, tokens.length, {
+            id: profile.tokenizerId,
+            ...HUGGING_FACE_CHAT_TEMPLATE_TOKENIZER_METADATA,
+          });
+        }
+
+        if (isTokenIdArray(templateOutput)) {
+          return exactResult(profile, templateOutput.length, {
+            id: profile.tokenizerId,
+            ...HUGGING_FACE_CHAT_TEMPLATE_TOKENIZER_METADATA,
+          });
+        }
+
+        return countMessagesEstimatedFallback(estimatedRuntime, profile, input.messages);
       } catch {
-        return estimatedRuntime.countMessages({ messages: input.messages });
+        return countMessagesEstimatedFallback(estimatedRuntime, profile, input.messages);
       }
     },
   };
+}
+
+function hfTokenizerCacheKey(profile: Extract<TokenizerProfile, { readonly kind: 'hf' }>): string {
+  return JSON.stringify([
+    profile.tokenizerId,
+    profile.revision ?? null,
+    profile.localOnly,
+    profile.trustRemoteCode,
+  ]);
+}
+
+async function countTextEstimatedFallback(
+  estimatedRuntime: TokenizerRuntime,
+  profile: Extract<TokenizerProfile, { readonly kind: 'hf' }>,
+  text: string,
+): Promise<TokenCountResult> {
+  const result = await estimatedRuntime.countText({ text });
+
+  return { ...result, profile };
+}
+
+async function countMessagesEstimatedFallback(
+  estimatedRuntime: TokenizerRuntime,
+  profile: Extract<TokenizerProfile, { readonly kind: 'hf' }>,
+  messages: readonly ProviderChatMessage[],
+): Promise<TokenCountResult> {
+  const result = await estimatedRuntime.countMessages({ messages });
+
+  return { ...result, profile };
+}
+
+function isTokenIdArray(value: unknown): value is readonly number[] {
+  return (
+    Array.isArray(value) &&
+    value.every((tokenId) => Number.isInteger(tokenId) && tokenId >= 0)
+  );
 }
 
 async function loadDefaultHfTokenizer(
