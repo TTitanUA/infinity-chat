@@ -150,6 +150,60 @@ The first version can use existing `estimateTextTokens` and context budget reser
 
 Exact accounting is important for debugging and optimizing the context assembler and prompt manager. The first feature should leave clear extension points for this follow-up.
 
+### Current State
+
+The implemented context indicator is intentionally rough:
+
+- `chatRuntime:getContextState` builds a preview from current project/session state;
+- segment sizes are estimated through `estimateTextTokens`;
+- memory, file context, and summary rows can be reservation-based when the exact next runtime selection is not yet known;
+- the modal labels these values as approximate and does not claim provider-token parity.
+
+This is useful for early visibility, but it is not enough for debugging prompt assembly decisions. Real accounting must measure the exact provider request shape that the runtime sends, including message framing and model-specific tokenizer behavior.
+
+### Required Outcome
+
+The real tokenizer stage is considered complete only when the app can show both:
+
+- a next-send preview for the current session; and
+- the latest actually assembled provider request from the last run.
+
+Both views must include:
+
+- total input tokens;
+- per-segment token counts before trimming;
+- per-segment token counts after trimming;
+- output headroom and effective input budget;
+- dropped or trimmed messages/items with reasons;
+- the tokenizer source (`exact`, `estimatedFallback`, or `unavailable`);
+- tokenizer package/profile/version metadata;
+- model id, provider model id, and tokenizer family/profile used for the count.
+
+The debug UI must make it obvious when a number is estimated. Approximate and exact values should never be mixed without a source label.
+
+### Debugging Requirements
+
+Real counts are required primarily to debug and tune the prompt manager. The report should answer these questions without reading logs manually:
+
+- why a message, memory item, file chunk, summary, or prompt segment was included;
+- why it was dropped or trimmed;
+- how many tokens each segment cost before and after trimming;
+- whether the protected newest user message was preserved;
+- whether project/session prompts are consuming too much budget;
+- whether memory/file/summary reservations are too large or too small;
+- whether the actual provider request differs from the preview.
+
+The report should be redacted before being journaled, but it must keep enough structure to diagnose allocator decisions.
+
+### Tokenizer Integration Rules
+
+- Token counting belongs in the main process, not the renderer.
+- The runtime should count the same `ProviderChatMessage[]` structure that is sent to the adapter.
+- Text-only sums are not enough for exact mode because chat templates, message wrappers, roles, tool payloads, and provider/model tokenizer families can change totals.
+- Each provider model should resolve to a tokenizer profile. If no exact profile is available, the app falls back to rough estimates and marks the source explicitly.
+- Message `token_count` persistence may be used for speed, but assembled-request accounting must still count final provider messages after prompt injection, retrieval, trimming, and transient instructions.
+- Counts must be recalculated when message content changes, model/tokenizer profile changes, or context assembly rules change.
+
 ### Phase 1: Tokenizer Runtime Boundary
 
 - Add a main-process `TokenizerRuntime` interface:
