@@ -86,7 +86,7 @@ describe('tokenizer runtime', () => {
         ],
       }),
     ).resolves.toEqual({
-      tokens: 12,
+      tokens: 18,
       source: 'estimatedFallback',
       profile: { kind: 'estimated' },
       tokenizer: {

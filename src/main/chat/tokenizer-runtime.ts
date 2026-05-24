@@ -1,5 +1,5 @@
 import type { ProviderChatMessage } from '@main/providers/types';
-import { estimateTextTokens } from './context-budget';
+import { estimateMessageTokens, estimateTextTokens } from './context-budget';
 
 export type TokenizerProfile =
   | { readonly kind: 'estimated' }
@@ -60,10 +60,7 @@ export function createEstimatedTokenizerRuntime(): TokenizerRuntime {
     },
     async countMessages(input) {
       return {
-        tokens: input.messages.reduce(
-          (sum, message) => sum + estimateTextTokens(message.content) + 1,
-          0,
-        ),
+        tokens: input.messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0),
         source: 'estimatedFallback',
         profile,
         tokenizer: {
