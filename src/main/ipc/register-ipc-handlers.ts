@@ -147,6 +147,12 @@ function createHandlers(
           ipcContracts['messages:deleteAfter'].input.parse(payload),
         ),
       ),
+    'messageTraces:get': async (payload) =>
+      ok(
+        await services.messageTraces.get(
+          ipcContracts['messageTraces:get'].input.parse(payload),
+        ),
+      ),
     'chatRuntime:sendMessage': async (payload, event) => {
       const sender = event.sender;
 

@@ -95,6 +95,12 @@ export type MessagesBridge = {
   ) => Promise<IpcResponse<'messages:deleteAfter'>>;
 };
 
+export type MessageTracesBridge = {
+  readonly get: (
+    input: IpcRequest<'messageTraces:get'>,
+  ) => Promise<IpcResponse<'messageTraces:get'>>;
+};
+
 export type ProvidersBridge = {
   readonly list: () => Promise<IpcResponse<'providers:list'>>;
   readonly listModels: (
@@ -232,6 +238,7 @@ export type ElectronBridge = {
   readonly projects: ProjectsBridge;
   readonly sessions: SessionsBridge;
   readonly messages: MessagesBridge;
+  readonly messageTraces: MessageTracesBridge;
   readonly chatRuntime: ChatRuntimeBridge;
   readonly providers: ProvidersBridge;
   readonly models: ModelsBridge;

@@ -47,6 +47,9 @@ const bridge: ElectronBridge = {
     delete: (input) => invokeDomain('messages:delete', input),
     deleteAfter: (input) => invokeDomain('messages:deleteAfter', input),
   },
+  messageTraces: {
+    get: (input) => invokeDomain('messageTraces:get', input),
+  },
   chatRuntime: {
     getContextState: (input) => invokeDomain('chatRuntime:getContextState', input),
     regenerateAssistantMessage: (input) =>

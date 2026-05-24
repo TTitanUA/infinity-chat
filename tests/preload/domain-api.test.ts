@@ -87,6 +87,10 @@ describe('preload domain API bridge', () => {
       messageId: 'message-1',
       sessionId: 'session-1',
     });
+    await bridge.messageTraces.get({
+      assistantMessageId: 'message-2',
+      sessionId: 'session-1',
+    });
     await bridge.files.listProjectFiles({ projectId: 'project-1' });
     await bridge.files.selectAndRegister({
       projectId: 'project-1',
@@ -209,6 +213,10 @@ describe('preload domain API bridge', () => {
       messageId: 'message-1',
       sessionId: 'session-1',
     });
+    expect(electronMock.invoke).toHaveBeenCalledWith('messageTraces:get', {
+      assistantMessageId: 'message-2',
+      sessionId: 'session-1',
+    });
     expect(electronMock.invoke).toHaveBeenCalledWith('files:listProjectFiles', {
       projectId: 'project-1',
     });
@@ -262,30 +270,30 @@ describe('preload domain API bridge', () => {
       projectId: 'project-1',
       limit: 20,
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(25, 'health:get', undefined);
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(26, 'journal:list', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(26, 'health:get', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(27, 'journal:list', {
       levels: ['error'],
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(27, 'journal:clear', {});
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(28, 'jobs:listActive', undefined);
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(29, 'projects:list', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(28, 'journal:clear', {});
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(29, 'jobs:listActive', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(30, 'projects:list', {
       includeArchived: true,
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(30, 'projects:updateDetails', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(31, 'projects:updateDetails', {
       id: 'project-1',
       title: 'Renamed Project',
       nsfw: true,
       status: 'archived',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(31, 'projects:delete', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(32, 'projects:delete', {
       id: 'project-1',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(32, 'sessions:update', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(33, 'sessions:update', {
       id: 'session-1',
       title: 'Renamed Session',
       status: 'archived',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(33, 'sessions:delete', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(34, 'sessions:delete', {
       id: 'session-1',
     });
   });

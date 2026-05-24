@@ -103,6 +103,11 @@ type GetRuntimeContextStateMock = ReturnType<
     ) => Promise<IpcResponse<'chatRuntime:getContextState'>>
   >
 >;
+type GetMessageTraceMock = ReturnType<
+  typeof vi.fn<
+    (input: IpcRequest<'messageTraces:get'>) => Promise<IpcResponse<'messageTraces:get'>>
+  >
+>;
 type GetDefaultModelSelectionMock = ReturnType<
   typeof vi.fn<() => Promise<IpcResponse<'models:getDefaultSelection'>>>
 >;
@@ -209,6 +214,9 @@ type ServicesMock = Omit<BackendServices, 'chatRuntime' | 'memory' | 'projects' 
     regenerateAssistantMessage: RegenerateRuntimeMessageMock;
     rollbackToMessage: RollbackRuntimeMessageMock;
     sendMessage: SendRuntimeMessageMock;
+  };
+  messageTraces: {
+    get: GetMessageTraceMock;
   };
   memory: MemoryMock;
   projects: BackendServices['projects'] & {
@@ -369,6 +377,7 @@ describe('registerIpcHandlers', () => {
       'messages:deleteAfter',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('messageTraces:get', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('journal:list', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('journal:clear', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('files:listProjectFiles', expect.any(Function));
@@ -444,6 +453,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:update');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:delete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:deleteAfter');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messageTraces:get');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('journal:list');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('journal:clear');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('files:listProjectFiles');
@@ -1134,6 +1144,26 @@ describe('registerIpcHandlers', () => {
     });
   });
 
+  it('routes message trace requests through the typed service', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const envelope = await mock.handlers.get('messageTraces:get')?.(
+      {},
+      { assistantMessageId: 'message-2', sessionId: 'session-1' },
+    );
+
+    expect(services.messageTraces.get).toHaveBeenCalledWith({
+      assistantMessageId: 'message-2',
+      sessionId: 'session-1',
+    });
+    expect(envelope).toEqual({
+      ok: true,
+      data: messageTraceDto,
+    });
+  });
+
   it('routes files and memory requests through typed services', async () => {
     const mock = createIpcMainMock();
     const services = createServicesMock();
@@ -1357,6 +1387,33 @@ const messageDto = {
   createdAt: '2026-05-18T10:00:00.000Z',
   updatedAt: '2026-05-18T10:00:00.000Z',
 } satisfies IpcResponse<'messages:listRecent'>[number];
+
+const messageTraceDto = {
+  id: 'trace-1',
+  projectId: 'project-1',
+  sessionId: 'session-1',
+  assistantMessageId: 'message-2',
+  runId: 'run-1',
+  createdAt: '2026-05-18T10:00:00.000Z',
+  graph: {
+    version: 1,
+    runId: 'run-1',
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    assistantMessageId: 'message-2',
+    createdAt: '2026-05-18T10:00:00.000Z',
+    nodes: [
+      {
+        id: 'node-1',
+        kind: 'providerResponse',
+        title: 'Provider response',
+        status: 'success',
+        details: {},
+      },
+    ],
+    edges: [],
+  },
+} satisfies NonNullable<IpcResponse<'messageTraces:get'>>;
 
 function createServicesMock(): ServicesMock {
   return {
@@ -1749,6 +1806,9 @@ function createServicesMock(): ServicesMock {
         sessionId: 'session-1',
         deletedCount: 2,
       }),
+    },
+    messageTraces: {
+      get: vi.fn().mockResolvedValue(messageTraceDto),
     },
     models: {
       addProviderModel: vi.fn().mockResolvedValue({
