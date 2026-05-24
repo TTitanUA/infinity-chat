@@ -626,6 +626,188 @@ describe('shared IPC contracts', () => {
     ).toBe(false);
   });
 
+  it('validates story scene creation and preparation contracts', () => {
+    expect(isIpcChannel('storyScenes:create')).toBe(true);
+    expect(isIpcChannel('storyScenes:updatePreparation')).toBe(true);
+    expect(isIpcChannel('storyScenes:confirmPreparation')).toBe(true);
+
+    expect(
+      ipcContracts['storyScenes:create'].input.parse({
+        projectId: 'story-project-1',
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      title: 'Сцена',
+    });
+
+    expect(
+      ipcContracts['storyScenes:updatePreparation'].input.parse({
+        sessionId: 'scene-1',
+        preparation: {
+          location: '  Кухня общежития  ',
+          participants: ['  hero  ', '', 'npc-1', 'hero'],
+          npcAgents: [
+            {
+              entityId: ' npc-1 ',
+              enabled: true,
+              agentMode: 'manual',
+            },
+          ],
+          openingSituation: '  Завтрак идет не по плану.  ',
+          possibleDevelopments: ['  спор  ', '', 'новость'],
+          softLengthTarget: {
+            unit: 'words',
+            value: 900,
+            note: '  короткая сцена  ',
+          },
+          references: {
+            fileIds: [' file-1 ', 'file-1', ''],
+            memoryItemIds: ['memory-1', ' memory-1 '],
+            storyEntityIds: ['hero', 'npc-1', 'hero'],
+            storyEventIds: ['event-1', ''],
+          },
+        },
+      }),
+    ).toEqual({
+      sessionId: 'scene-1',
+      preparation: {
+        confirmed: false,
+        confirmedAt: null,
+        location: 'Кухня общежития',
+        participants: ['hero', 'npc-1'],
+        npcAgents: [
+          {
+            entityId: 'npc-1',
+            enabled: true,
+            agentMode: 'manual',
+          },
+        ],
+        openingSituation: 'Завтрак идет не по плану.',
+        possibleDevelopments: ['спор', 'новость'],
+        softLengthTarget: {
+          unit: 'words',
+          value: 900,
+          note: 'короткая сцена',
+        },
+        references: {
+          fileIds: ['file-1'],
+          memoryItemIds: ['memory-1'],
+          storyEntityIds: ['hero', 'npc-1'],
+          storyEventIds: ['event-1'],
+        },
+      },
+    });
+
+    expect(
+      ipcContracts['storyScenes:confirmPreparation'].input.parse({
+        sessionId: 'scene-1',
+      }),
+    ).toEqual({
+      sessionId: 'scene-1',
+    });
+  });
+
+  it('rejects confirmed story scene preparation with blank required fields', () => {
+    const result = ipcContracts['storyScenes:updatePreparation'].input.safeParse({
+      sessionId: 'scene-1',
+      preparation: {
+        confirmed: true,
+        location: '   ',
+        participants: ['   '],
+        openingSituation: '',
+      },
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects renderer-controlled story scene confirmation lifecycle fields', () => {
+    expect(
+      ipcContracts['storyScenes:create'].input.safeParse({
+        projectId: 'story-project-1',
+        preparation: {
+          confirmed: true,
+          confirmedAt: '2026-05-24T10:00:00.000Z',
+          location: 'Кухня',
+          participants: ['hero'],
+          openingSituation: 'Чайник свистит.',
+        },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ipcContracts['storyScenes:updatePreparation'].input.safeParse({
+        sessionId: 'scene-1',
+        preparation: {
+          confirmed: true,
+          location: 'Кухня',
+          participants: ['hero'],
+          openingSituation: 'Чайник свистит.',
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects over-limit story scene preparation text and arrays', () => {
+    expect(
+      ipcContracts['storyScenes:updatePreparation'].input.safeParse({
+        sessionId: 'scene-1',
+        preparation: {
+          location: 'x'.repeat(501),
+          participants: ['hero'],
+          openingSituation: 'Чайник свистит.',
+        },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ipcContracts['storyScenes:updatePreparation'].input.safeParse({
+        sessionId: 'scene-1',
+        preparation: {
+          location: 'Кухня',
+          participants: Array.from({ length: 51 }, (_, index) => `participant-${index}`),
+          openingSituation: 'Чайник свистит.',
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects negative or fractional story scene soft length targets', () => {
+    const basePreparation = {
+      location: 'Кухня',
+      participants: ['hero'],
+      openingSituation: 'Чайник свистит.',
+    };
+
+    expect(
+      ipcContracts['storyScenes:updatePreparation'].input.safeParse({
+        sessionId: 'scene-1',
+        preparation: {
+          ...basePreparation,
+          softLengthTarget: {
+            unit: 'turns',
+            value: -1,
+            note: '',
+          },
+        },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ipcContracts['storyScenes:updatePreparation'].input.safeParse({
+        sessionId: 'scene-1',
+        preparation: {
+          ...basePreparation,
+          softLengthTarget: {
+            unit: 'words',
+            value: 12.5,
+            note: '',
+          },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it('validates project and session lifecycle contracts', () => {
     const timestamp = '2026-05-21T10:00:00.000Z';
 

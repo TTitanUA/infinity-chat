@@ -60,6 +60,7 @@ import { createProjectsService } from './projects-service';
 import { createProvidersService } from './providers-service';
 import { createSessionsService } from './sessions-service';
 import { createSetupService } from './setup-service';
+import { createStoryScenesService } from './story-scenes-service';
 import type { LocalDataPaths } from '@main/db/paths';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { createChatRuntimeService } from './chat-runtime-service';
@@ -85,6 +86,7 @@ export type BackendServices = {
   readonly providers: ReturnType<typeof createProvidersService>;
   readonly sessions: ReturnType<typeof createSessionsService>;
   readonly setup: ReturnType<typeof createSetupService>;
+  readonly storyScenes: ReturnType<typeof createStoryScenesService>;
   readonly fileIngestionRunner?: FileIngestionRunner;
   readonly memoryExtractionRunner?: MemoryExtractionRunner;
   readonly memoryReindexRunner?: MemoryReindexRunner;
@@ -324,6 +326,7 @@ export function createBackendServices(
         ? { fileVaultToken: options.localServicesConfig.fileVault.token }
         : {}),
     }),
+    storyScenes: createStoryScenesService(repositories),
     ...(fileIngestionRunner === undefined ? {} : { fileIngestionRunner }),
     memoryExtractionRunner,
     ...(memoryReindexRunner === undefined ? {} : { memoryReindexRunner }),

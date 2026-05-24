@@ -1,6 +1,7 @@
 import { decodeJson } from '@main/db/json';
 import type { JsonValue } from '@main/db/schema';
 import type { IpcRequest } from '@shared/ipc';
+import type { StorySceneSessionSettings } from '@shared/story-settings';
 
 type JsonObject = { readonly [key: string]: JsonValue };
 type SessionSettingsUpdate = NonNullable<IpcRequest<'sessions:update'>['settings']>;
@@ -39,6 +40,18 @@ export function mergeSessionSettings(
   }
 
   return nextSettings;
+}
+
+export function mergeSessionStorySettings(
+  currentSettingsJson: JsonValue,
+  storySettings: StorySceneSessionSettings,
+): JsonValue {
+  const currentSettings = decodeSettingsRecord(currentSettingsJson);
+
+  return {
+    ...currentSettings,
+    story: storySettings as JsonValue,
+  };
 }
 
 export function getSessionSystemPromptOverride(settingsJson: JsonValue): string | null {

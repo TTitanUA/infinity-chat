@@ -57,3 +57,175 @@ export const storyProjectSettingsSchema = z
   .strict();
 
 export type StoryProjectSettings = z.output<typeof storyProjectSettingsSchema>;
+
+const trimmedStringSchema = z.string().trim();
+const storyIdSchema = trimmedStringSchema.min(1).max(160);
+const storyIdListSchema = (maxItems: number) =>
+  z
+    .array(trimmedStringSchema)
+    .max(maxItems)
+    .default([])
+    .transform((values) => uniqueNonEmpty(values))
+    .pipe(z.array(storyIdSchema).max(maxItems));
+
+export const storyScenePhaseSchema = z.enum(['draft', 'ready', 'playing', 'completed']);
+
+export const storySceneSoftLengthTargetSchema = z
+  .object({
+    unit: z.enum(['turns', 'words']).default('turns'),
+    value: z.number().int().nonnegative().nullable().default(null),
+    note: trimmedStringSchema.max(1000).default(''),
+  })
+  .strict()
+  .default({
+    unit: 'turns',
+    value: null,
+    note: '',
+  });
+
+export const storySceneReferencesSchema = z
+  .object({
+    fileIds: storyIdListSchema(200),
+    memoryItemIds: storyIdListSchema(200),
+    storyEntityIds: storyIdListSchema(200),
+    storyEventIds: storyIdListSchema(200),
+  })
+  .strict()
+  .default({
+    fileIds: [],
+    memoryItemIds: [],
+    storyEntityIds: [],
+    storyEventIds: [],
+  });
+
+export const storySceneNpcAgentSchema = z
+  .object({
+    entityId: storyIdSchema,
+    enabled: z.boolean().default(false),
+    agentMode: z.literal('manual').default('manual'),
+  })
+  .strict();
+
+const storyScenePreparationBaseSchema = z
+  .object({
+    confirmed: z.boolean().default(false),
+    confirmedAt: trimmedStringSchema.nullable().default(null),
+    location: trimmedStringSchema.max(500).default(''),
+    participants: storyIdListSchema(50),
+    npcAgents: z
+      .array(storySceneNpcAgentSchema)
+      .max(50)
+      .default([])
+      .transform((agents) => uniqueNpcAgents(agents)),
+    openingSituation: trimmedStringSchema.max(5000).default(''),
+    possibleDevelopments: z
+      .array(trimmedStringSchema.max(1000))
+      .max(20)
+      .default([])
+      .transform((values) => uniqueNonEmpty(values)),
+    softLengthTarget: storySceneSoftLengthTargetSchema,
+    references: storySceneReferencesSchema,
+  })
+  .strict();
+
+export const confirmedStoryScenePreparationSchema = storyScenePreparationBaseSchema.superRefine(
+  (input, ctx) => {
+    addConfirmedPreparationIssues(input, ctx);
+  },
+);
+
+export const storyScenePreparationSchema = storyScenePreparationBaseSchema.superRefine(
+  (input, ctx) => {
+    if (!input.confirmed) {
+      return;
+    }
+
+    addConfirmedPreparationIssues(input, ctx);
+  },
+);
+
+export const storySceneDraftPreparationInputSchema = storyScenePreparationBaseSchema
+  .omit({
+    confirmed: true,
+    confirmedAt: true,
+  })
+  .strict()
+  .transform((input) =>
+    storyScenePreparationSchema.parse({
+      ...input,
+      confirmed: false,
+      confirmedAt: null,
+    }),
+  );
+
+export const storySceneSessionSettingsSchema = z
+  .object({
+    sessionKind: z.literal('scene'),
+    phase: storyScenePhaseSchema.default('draft'),
+    preparationRequired: z.boolean().default(true),
+    sceneSetup: storyScenePreparationSchema.optional(),
+    readyAt: trimmedStringSchema.optional(),
+  })
+  .strict();
+
+export type StoryScenePreparation = z.output<typeof storyScenePreparationSchema>;
+export type StorySceneSessionSettings = z.output<typeof storySceneSessionSettingsSchema>;
+
+export function createDefaultStorySceneSettings(): StorySceneSessionSettings {
+  return {
+    sessionKind: 'scene',
+    phase: 'draft',
+    preparationRequired: true,
+  };
+}
+
+function uniqueNonEmpty(values: readonly string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+function uniqueNpcAgents(
+  agents: readonly z.output<typeof storySceneNpcAgentSchema>[],
+): z.output<typeof storySceneNpcAgentSchema>[] {
+  const seen = new Set<string>();
+  const uniqueAgents: z.output<typeof storySceneNpcAgentSchema>[] = [];
+
+  for (const agent of agents) {
+    if (seen.has(agent.entityId)) {
+      continue;
+    }
+
+    seen.add(agent.entityId);
+    uniqueAgents.push(agent);
+  }
+
+  return uniqueAgents;
+}
+
+function addConfirmedPreparationIssues(
+  input: z.output<typeof storyScenePreparationBaseSchema>,
+  ctx: z.RefinementCtx,
+): void {
+  if (input.location.length === 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Scene location is required before confirmation.',
+      path: ['location'],
+    });
+  }
+
+  if (input.participants.length === 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At least one participant is required before confirmation.',
+      path: ['participants'],
+    });
+  }
+
+  if (input.openingSituation.length === 0) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Opening situation is required before confirmation.',
+      path: ['openingSituation'],
+    });
+  }
+}

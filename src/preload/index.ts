@@ -38,6 +38,11 @@ const bridge: ElectronBridge = {
     update: (input) => invokeDomain('sessions:update', input),
     delete: (input) => invokeDomain('sessions:delete', input),
   },
+  storyScenes: {
+    create: (input) => invokeDomain('storyScenes:create', input),
+    updatePreparation: (input) => invokeDomain('storyScenes:updatePreparation', input),
+    confirmPreparation: (input) => invokeDomain('storyScenes:confirmPreparation', input),
+  },
   messages: {
     listRecent: (input) => invokeDomain('messages:listRecent', input),
     listPage: (input) => invokeDomain('messages:listPage', input),

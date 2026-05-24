@@ -506,6 +506,46 @@ describe('preload domain API bridge', () => {
     });
   });
 
+  it('maps story scene methods to fixed IPC channels', async () => {
+    electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
+
+    await import('../../src/preload/index');
+
+    const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
+
+    await bridge.storyScenes.create({
+      projectId: 'story-project-1',
+      title: 'Завтрак',
+    });
+    await bridge.storyScenes.updatePreparation({
+      sessionId: 'scene-1',
+      preparation: {
+        location: 'Кухня',
+        participants: ['hero'],
+        openingSituation: 'Чайник свистит.',
+      },
+    });
+    await bridge.storyScenes.confirmPreparation({
+      sessionId: 'scene-1',
+    });
+
+    expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:create', {
+      projectId: 'story-project-1',
+      title: 'Завтрак',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:updatePreparation', {
+      sessionId: 'scene-1',
+      preparation: {
+        location: 'Кухня',
+        participants: ['hero'],
+        openingSituation: 'Чайник свистит.',
+      },
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:confirmPreparation', {
+      sessionId: 'scene-1',
+    });
+  });
+
   it('wraps chat runtime stream subscriptions without exposing raw ipcRenderer', async () => {
     electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
 

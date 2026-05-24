@@ -69,6 +69,18 @@ export type SessionsBridge = {
   ) => Promise<IpcResponse<'sessions:delete'>>;
 };
 
+export type StoryScenesBridge = {
+  readonly create: (
+    input: IpcRequest<'storyScenes:create'>,
+  ) => Promise<IpcResponse<'storyScenes:create'>>;
+  readonly updatePreparation: (
+    input: IpcRequest<'storyScenes:updatePreparation'>,
+  ) => Promise<IpcResponse<'storyScenes:updatePreparation'>>;
+  readonly confirmPreparation: (
+    input: IpcRequest<'storyScenes:confirmPreparation'>,
+  ) => Promise<IpcResponse<'storyScenes:confirmPreparation'>>;
+};
+
 export type MessagesBridge = {
   readonly listRecent: (
     input: IpcRequest<'messages:listRecent'>,
@@ -230,6 +242,7 @@ export type ElectronBridge = {
   readonly appSettings: AppSettingsBridge;
   readonly projects: ProjectsBridge;
   readonly sessions: SessionsBridge;
+  readonly storyScenes: StoryScenesBridge;
   readonly messages: MessagesBridge;
   readonly messageTraces: MessageTracesBridge;
   readonly chatRuntime: ChatRuntimeBridge;

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { memorySettingsSchema } from '../memory-settings';
-import { storyProjectSettingsSchema } from '../story-settings';
+import {
+  storyProjectSettingsSchema,
+  storySceneDraftPreparationInputSchema,
+} from '../story-settings';
 import { jsonValueSchema } from './json';
 
 const entityIdSchema = z.string().trim().min(1).max(160);
@@ -526,6 +529,27 @@ export const createSessionInputSchema = z
     projectId: entityIdSchema,
     title: nonEmptyTextSchema,
     settings: jsonValueSchema.optional(),
+  })
+  .strict();
+
+export const createStorySceneInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    title: nonEmptyTextSchema.default('Сцена'),
+    preparation: storySceneDraftPreparationInputSchema.optional(),
+  })
+  .strict();
+
+export const updateStoryScenePreparationInputSchema = z
+  .object({
+    sessionId: entityIdSchema,
+    preparation: storySceneDraftPreparationInputSchema,
+  })
+  .strict();
+
+export const confirmStoryScenePreparationInputSchema = z
+  .object({
+    sessionId: entityIdSchema,
   })
   .strict();
 
@@ -1553,6 +1577,18 @@ export const ipcContracts = {
         projectId: entityIdSchema,
       })
       .strict(),
+  },
+  'storyScenes:create': {
+    input: createStorySceneInputSchema,
+    output: sessionDtoSchema,
+  },
+  'storyScenes:updatePreparation': {
+    input: updateStoryScenePreparationInputSchema,
+    output: sessionDtoSchema,
+  },
+  'storyScenes:confirmPreparation': {
+    input: confirmStoryScenePreparationInputSchema,
+    output: sessionDtoSchema,
   },
   'messages:listRecent': {
     input: listRecentMessagesInputSchema,

@@ -127,6 +127,22 @@ function createHandlers(
       ok(await services.sessions.update(ipcContracts['sessions:update'].input.parse(payload))),
     'sessions:delete': async (payload) =>
       ok(await services.sessions.delete(ipcContracts['sessions:delete'].input.parse(payload))),
+    'storyScenes:create': async (payload) =>
+      ok(
+        await services.storyScenes.create(ipcContracts['storyScenes:create'].input.parse(payload)),
+      ),
+    'storyScenes:updatePreparation': async (payload) =>
+      ok(
+        await services.storyScenes.updatePreparation(
+          ipcContracts['storyScenes:updatePreparation'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:confirmPreparation': async (payload) =>
+      ok(
+        await services.storyScenes.confirmPreparation(
+          ipcContracts['storyScenes:confirmPreparation'].input.parse(payload),
+        ),
+      ),
     'messages:listRecent': async (payload) =>
       ok(
         await services.messages.listRecent(
