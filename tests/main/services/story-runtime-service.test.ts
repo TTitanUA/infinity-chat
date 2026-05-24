@@ -42,33 +42,36 @@ async function createMockStoryProject(backend: Awaited<ReturnType<typeof createM
     providerId: provider.id,
     supportsStreaming: true,
   });
+  const storySettings = {
+    genre: 'slice-of-life',
+    premise: 'DISTINCTIVE_PREMISE двор хранит тайну старого фонтана.',
+    tone: 'DISTINCTIVE_TONE теплый реализм с легкой тревогой.',
+    playerRole: 'DISTINCTIVE_PLAYER_ROLE новый сосед и наблюдатель.',
+    narration: 'second-person',
+    responseMode: 'hybrid',
+    choicesPerTurn: 3,
+    showChoicesByDefault: true,
+    mechanics: {
+      profile: 'custom',
+      templateId: 'slice-of-life',
+      stats: [
+        { id: 'curiosity', label: 'DISTINCTIVE_STAT Curious', min: -3, max: 3, value: 1 },
+        { id: 'trust', label: 'DISTINCTIVE_STAT Trust', min: -3, max: 3, value: 0 },
+      ],
+    },
+    characterAgentsEnabled: true,
+    memoryEnabled: true,
+    filesEnabled: true,
+  } as const;
 
-  return backend.services.projects.createStory({
+  const created = await backend.services.projects.createStory({
     title: 'История с двориком',
     providerId: provider.id,
     chatModelId: chatModel.id,
-    settings: {
-      genre: 'slice-of-life',
-      premise: 'DISTINCTIVE_PREMISE двор хранит тайну старого фонтана.',
-      tone: 'DISTINCTIVE_TONE теплый реализм с легкой тревогой.',
-      playerRole: 'DISTINCTIVE_PLAYER_ROLE новый сосед и наблюдатель.',
-      narration: 'second-person',
-      responseMode: 'hybrid',
-      choicesPerTurn: 3,
-      showChoicesByDefault: true,
-      mechanics: {
-        profile: 'custom',
-        templateId: 'slice-of-life',
-        stats: [
-          { id: 'curiosity', label: 'DISTINCTIVE_STAT Curious', min: -3, max: 3, value: 1 },
-          { id: 'trust', label: 'DISTINCTIVE_STAT Trust', min: -3, max: 3, value: 0 },
-        ],
-      },
-      characterAgentsEnabled: true,
-      memoryEnabled: true,
-      filesEnabled: true,
-    },
+    settings: storySettings,
   });
+
+  return { ...created, storySettings };
 }
 
 function readySceneSettings(
@@ -118,6 +121,22 @@ async function setStorySettings(
       story,
     },
   });
+}
+
+function readStoryMechanicsMetadata(message: { metadata: unknown }) {
+  const metadata = message.metadata;
+
+  if (typeof metadata !== 'object' || metadata === null || !('story' in metadata)) {
+    return undefined;
+  }
+
+  const story = metadata.story;
+
+  if (typeof story !== 'object' || story === null || !('mechanics' in story)) {
+    return undefined;
+  }
+
+  return story.mechanics as Record<string, unknown> | undefined;
 }
 
 describe('story runtime service', () => {
@@ -236,6 +255,353 @@ describe('story runtime service', () => {
     }
   });
 
+  it('includes current session mechanics state in the narrator context', async () => {
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        if (capturedMessages.length === 1) {
+          yield { type: 'delta', delta: 'Анна замечает твой интерес.' };
+        } else {
+          yield {
+            type: 'delta',
+            delta:
+              '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No new change."}}',
+          };
+        }
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const initialSnapshot =
+        await fixture.backend.repositories.storyState.getOrCreateInitialSnapshot({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          projectSettings: project.storySettings,
+          sceneSetup: readySceneSettings().sceneSetup!,
+        });
+      const setupUser = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Подготовка механик',
+      });
+      const setupAssistant = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Механики подготовлены',
+      });
+      await fixture.backend.repositories.storyState.applyDelta({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        userMessageId: setupUser.id,
+        assistantMessageId: setupAssistant.id,
+        baseSnapshotId: initialSnapshot.id,
+        delta: {
+          version: 1,
+          stats: [{ id: 'trust', value: 2, reason: 'Initial trust setup.' }],
+          flags: [{ id: 'knowsFountainRumor', value: true }],
+          scene: {
+            location: 'DISTINCTIVE_STATE_LOCATION арка у фонтана',
+            timeBlock: 'late evening',
+            toneTags: ['watchful', 'warm'],
+            objective: 'DISTINCTIVE_STATE_OBJECTIVE понять слух о фонтане',
+          },
+          debug: { mechanicsUsed: ['trust'], rationale: 'Setup current state.' },
+        },
+      });
+
+      await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я осторожно спрашиваю о слухе.',
+        },
+        vi.fn(),
+      );
+
+      const narratorSystemText = capturedMessages[0]?.find(
+        (message) => message.role === 'system',
+      )?.content;
+
+      expect(narratorSystemText).toContain('Current session mechanics state');
+      expect(narratorSystemText).toContain('trust (DISTINCTIVE_STAT Trust)=2 range[-3,3]');
+      expect(narratorSystemText).toContain('knowsFountainRumor=true');
+      expect(narratorSystemText).toContain('DISTINCTIVE_STATE_LOCATION');
+      expect(narratorSystemText).toContain('late evening');
+      expect(narratorSystemText).toContain('watchful | warm');
+      expect(narratorSystemText).toContain('DISTINCTIVE_STATE_OBJECTIVE');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('applies a completed narrator turn mechanics delta and stores debug metadata without changing prose', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        const systemText =
+          input.messages.find((message) => message.role === 'system')?.content ?? '';
+        if (systemText.includes('mechanics extraction pass')) {
+          yield {
+            type: 'delta',
+            delta: '{"version":1,"stats":[{"id":"curiosity","delta":1,"reason":"Investigated"}],',
+          };
+          yield {
+            type: 'delta',
+            delta:
+              '"flags":[{"id":"askedAboutFountain","value":true}],"scene":{"objective":"Follow Anna to the fountain"},"debug":{"mechanicsUsed":["curiosity"],"rationale":"The player investigates the fountain."}}',
+          };
+        } else {
+          yield { type: 'delta', delta: 'Нарратор оставляет видимую прозу без JSON.' };
+        }
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const emit = vi.fn();
+
+      const result = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я изучаю узор на фонтане.',
+        },
+        emit,
+      );
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const deltas = await fixture.backend.repositories.storyState.listDeltasForSession(
+        project.defaultSession.id,
+      );
+      const currentSnapshot = await fixture.backend.repositories.storyState.getCurrentSnapshot({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(result.assistantMessage.content).toBe('Нарратор оставляет видимую прозу без JSON.');
+      expect(messages.at(-1)?.content).toBe('Нарратор оставляет видимую прозу без JSON.');
+      expect(deltas).toHaveLength(1);
+      expect(currentSnapshot?.revision).toBe(1);
+      expect(currentSnapshot?.state_json).toMatchObject({
+        stats: expect.arrayContaining([expect.objectContaining({ id: 'curiosity', value: 2 })]),
+        flags: { askedAboutFountain: true },
+        scene: { objective: 'Follow Anna to the fountain' },
+      });
+      expect(messages.at(-1)?.metadata).toMatchObject({
+        story: {
+          mechanics: {
+            stateBeforeSnapshotId: expect.any(String),
+            deltaId: deltas[0]?.id,
+            stateAfterSnapshotId: currentSnapshot?.id,
+            delta: expect.objectContaining({
+              stats: [expect.objectContaining({ id: 'curiosity', delta: 1 })],
+            }),
+            rejectedChanges: [],
+            extractionRawText: expect.stringContaining('"askedAboutFountain"'),
+          },
+        },
+      });
+      expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
+        'started',
+        'delta',
+        'completed',
+      ]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('creates sequential mechanics revisions for completed story turns', async () => {
+    let narratorCallCount = 0;
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        const systemText =
+          input.messages.find((message) => message.role === 'system')?.content ?? '';
+        if (systemText.includes('mechanics extraction pass')) {
+          const userText = input.messages.find((message) => message.role === 'user')?.content ?? '';
+          const delta = userText.includes('Ответ 2')
+            ? '{"version":1,"stats":[{"id":"trust","delta":1,"reason":"Trusted Anna"}],"flags":[],"debug":{"mechanicsUsed":["trust"],"rationale":"Second turn trust."}}'
+            : '{"version":1,"stats":[{"id":"curiosity","delta":1,"reason":"Investigated"}],"flags":[],"debug":{"mechanicsUsed":["curiosity"],"rationale":"First turn curiosity."}}';
+          yield { type: 'delta', delta };
+        } else {
+          narratorCallCount += 1;
+          yield { type: 'delta', delta: `Ответ ${narratorCallCount}` };
+        }
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const initialSnapshot =
+        await fixture.backend.repositories.storyState.getOrCreateInitialSnapshot({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          projectSettings: project.storySettings,
+          sceneSetup: readySceneSettings().sceneSetup!,
+        });
+
+      const firstTurn = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я изучаю фонтан.',
+        },
+        vi.fn(),
+      );
+      const snapshotAfterFirst = await fixture.backend.repositories.storyState.getCurrentSnapshot({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      const secondTurn = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я доверяю Анне.',
+        },
+        vi.fn(),
+      );
+      const snapshotAfterSecond = await fixture.backend.repositories.storyState.getCurrentSnapshot({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+      const deltas = await fixture.backend.repositories.storyState.listDeltasForSession(
+        project.defaultSession.id,
+      );
+
+      expect(initialSnapshot).toMatchObject({ revision: 0, source_message_id: null });
+      expect(snapshotAfterFirst).toMatchObject({
+        revision: 1,
+        source_message_id: firstTurn.assistantMessage.id,
+      });
+      expect(snapshotAfterSecond).toMatchObject({
+        revision: 2,
+        source_message_id: secondTurn.assistantMessage.id,
+        state_json: {
+          stats: expect.arrayContaining([
+            expect.objectContaining({ id: 'curiosity', value: 2 }),
+            expect.objectContaining({ id: 'trust', value: 1 }),
+          ]),
+        },
+      });
+      expect(deltas).toHaveLength(2);
+      expect(deltas[0]).toMatchObject({
+        user_message_id: firstTurn.userMessage.id,
+        assistant_message_id: firstTurn.assistantMessage.id,
+        base_snapshot_id: initialSnapshot.id,
+        resulting_snapshot_id: snapshotAfterFirst?.id,
+      });
+      expect(deltas[1]).toMatchObject({
+        user_message_id: secondTurn.userMessage.id,
+        assistant_message_id: secondTurn.assistantMessage.id,
+        base_snapshot_id: snapshotAfterFirst?.id,
+        resulting_snapshot_id: snapshotAfterSecond?.id,
+      });
+      expect(readStoryMechanicsMetadata(firstTurn.assistantMessage)).toMatchObject({
+        stateBeforeSnapshotId: initialSnapshot.id,
+        stateAfterSnapshotId: snapshotAfterFirst?.id,
+        deltaId: deltas[0]?.id,
+      });
+      expect(readStoryMechanicsMetadata(secondTurn.assistantMessage)).toMatchObject({
+        stateBeforeSnapshotId: snapshotAfterFirst?.id,
+        stateAfterSnapshotId: snapshotAfterSecond?.id,
+        deltaId: deltas[1]?.id,
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('keeps a completed narrator turn and leaves state unchanged when mechanics extraction fails', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        const systemText =
+          input.messages.find((message) => message.role === 'system')?.content ?? '';
+        if (systemText.includes('mechanics extraction pass')) {
+          yield { type: 'delta', delta: '{not json' };
+        } else {
+          yield { type: 'delta', delta: 'Видимая проза завершена.' };
+        }
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const initialSnapshot =
+        await fixture.backend.repositories.storyState.getOrCreateInitialSnapshot({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          projectSettings: project.storySettings,
+          sceneSetup: readySceneSettings().sceneSetup!,
+        });
+
+      await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я жду ответа.',
+        },
+        vi.fn(),
+      );
+
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const deltas = await fixture.backend.repositories.storyState.listDeltasForSession(
+        project.defaultSession.id,
+      );
+      const currentSnapshot = await fixture.backend.repositories.storyState.getCurrentSnapshot({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(messages.at(-1)).toMatchObject({
+        role: 'assistant',
+        status: 'complete',
+        content: 'Видимая проза завершена.',
+        metadata: expect.objectContaining({
+          story: expect.objectContaining({
+            mechanics: {
+              stateBeforeSnapshotId: currentSnapshot?.id,
+              error: expect.stringContaining('Invalid JSON'),
+              extractionRawText: '{not json',
+            },
+          }),
+        }),
+      });
+      expect(deltas).toEqual([]);
+      expect(currentSnapshot).toEqual(initialSnapshot);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('rejects draft, unconfirmed, and preparation-required scenes before writing or calling provider', async () => {
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
@@ -333,14 +699,40 @@ describe('story runtime service', () => {
     }
   });
 
-  it('rolls back and regenerates story turns while keeping transient instructions out of the DB', async () => {
+  it('rolls back and regenerates story turns while replacing branch-linked mechanics state', async () => {
     const capturedMessages: ProviderChatMessage[][] = [];
+    let narratorCallCount = 0;
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
       async *streamChat(input) {
         capturedMessages.push([...input.messages]);
-        yield { type: 'delta', delta: `Ответ ${capturedMessages.length}` };
+        const systemText =
+          input.messages.find((message) => message.role === 'system')?.content ?? '';
+        if (systemText.includes('mechanics extraction pass')) {
+          const userText = input.messages.find((message) => message.role === 'user')?.content ?? '';
+          const narratorProseMatch = userText.match(/Narrator prose:\n([\s\S]*)$/);
+          const narratorProse = narratorProseMatch?.[1] ?? '';
+          const deltaByProse: Record<string, string> = {
+            'Ответ 1':
+              '{"version":1,"stats":[{"id":"curiosity","delta":1,"reason":"First branch"}],"flags":[],"debug":{"mechanicsUsed":["curiosity"],"rationale":"First branch."}}',
+            'Ответ 2':
+              '{"version":1,"stats":[{"id":"trust","delta":1,"reason":"Second branch"}],"flags":[],"debug":{"mechanicsUsed":["trust"],"rationale":"Second branch."}}',
+            'Ответ 3':
+              '{"version":1,"stats":[{"id":"curiosity","delta":-1,"reason":"Rollback replacement"}],"flags":[],"debug":{"mechanicsUsed":["curiosity"],"rationale":"Rollback replacement."}}',
+            'Ответ 4':
+              '{"version":1,"stats":[{"id":"trust","delta":2,"reason":"Regenerate replacement"}],"flags":[],"debug":{"mechanicsUsed":["trust"],"rationale":"Regenerate replacement."}}',
+          };
+          yield {
+            type: 'delta',
+            delta:
+              deltaByProse[narratorProse] ??
+              '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
+          };
+        } else {
+          narratorCallCount += 1;
+          yield { type: 'delta', delta: `Ответ ${narratorCallCount}` };
+        }
         yield { type: 'completed', finishReason: 'stop' };
       },
     };
@@ -349,30 +741,42 @@ describe('story runtime service', () => {
     try {
       const project = await createMockStoryProject(fixture.backend);
       await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
-      const firstUser = await fixture.backend.repositories.messages.appendMessage({
-        projectId: project.project.id,
-        sessionId: project.defaultSession.id,
-        role: 'user',
-        content: 'Первое действие',
-      });
-      const firstAssistant = await fixture.backend.repositories.messages.appendMessage({
-        projectId: project.project.id,
-        sessionId: project.defaultSession.id,
-        role: 'assistant',
-        content: 'Старый ответ',
-      });
-      await fixture.backend.repositories.messages.appendMessage({
-        projectId: project.project.id,
-        sessionId: project.defaultSession.id,
-        role: 'user',
-        content: 'Позже будет удалено',
-      });
+      const initialSnapshot =
+        await fixture.backend.repositories.storyState.getOrCreateInitialSnapshot({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          projectSettings: project.storySettings,
+          sceneSetup: readySceneSettings().sceneSetup!,
+        });
+
+      const firstTurn = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Первое действие',
+        },
+        vi.fn(),
+      );
+      const secondTurn = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Второе действие',
+        },
+        vi.fn(),
+      );
+      const deltasBeforeRollback =
+        await fixture.backend.repositories.storyState.listDeltasForSession(
+          project.defaultSession.id,
+        );
+
+      expect(deltasBeforeRollback).toHaveLength(2);
 
       await fixture.backend.services.storyRuntime.rollbackToMessage(
         {
           projectId: project.project.id,
           sessionId: project.defaultSession.id,
-          targetUserMessageId: firstUser.id,
+          targetUserMessageId: firstTurn.userMessage.id,
           content: 'Первое действие изменено',
         },
         vi.fn(),
@@ -384,8 +788,42 @@ describe('story runtime service', () => {
 
       expect(afterRollback.map((message) => message.content)).toEqual([
         'Первое действие изменено',
-        'Ответ 1',
+        'Ответ 3',
       ]);
+      const rollbackDeltas = await fixture.backend.repositories.storyState.listDeltasForSession(
+        project.defaultSession.id,
+      );
+      const rollbackSnapshot = await fixture.backend.repositories.storyState.getCurrentSnapshot({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(rollbackDeltas).toHaveLength(1);
+      expect(rollbackDeltas[0]?.id).not.toBe(deltasBeforeRollback[0]?.id);
+      expect(rollbackDeltas[0]?.id).not.toBe(deltasBeforeRollback[1]?.id);
+      expect(rollbackDeltas[0]).toMatchObject({
+        user_message_id: firstTurn.userMessage.id,
+        assistant_message_id: afterRollback[1]?.id,
+        base_snapshot_id: initialSnapshot.id,
+        resulting_snapshot_id: rollbackSnapshot?.id,
+      });
+      expect(
+        rollbackDeltas.some(
+          (delta) => delta.assistant_message_id === secondTurn.assistantMessage.id,
+        ),
+      ).toBe(false);
+      expect(rollbackSnapshot).toMatchObject({
+        revision: 1,
+        source_message_id: afterRollback[1]?.id,
+        state_json: {
+          stats: expect.arrayContaining([expect.objectContaining({ id: 'curiosity', value: 0 })]),
+        },
+      });
+      expect(readStoryMechanicsMetadata(afterRollback[1]!)).toMatchObject({
+        stateBeforeSnapshotId: initialSnapshot.id,
+        stateAfterSnapshotId: rollbackSnapshot?.id,
+        deltaId: rollbackDeltas[0]?.id,
+      });
 
       await fixture.backend.services.storyRuntime.regenerateAssistantMessage(
         {
@@ -400,16 +838,50 @@ describe('story runtime service', () => {
         sessionId: project.defaultSession.id,
         limit: 10,
       });
+      const regenerateDeltas = await fixture.backend.repositories.storyState.listDeltasForSession(
+        project.defaultSession.id,
+      );
+      const regenerateSnapshot = await fixture.backend.repositories.storyState.getCurrentSnapshot({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
 
-      expect(firstAssistant.id).not.toBe(afterRollback[1]?.id);
+      expect(firstTurn.assistantMessage.id).not.toBe(afterRollback[1]?.id);
       expect(afterRegenerate.map((message) => message.content)).toEqual([
         'Первое действие изменено',
-        'Ответ 2',
+        'Ответ 4',
       ]);
-      expect(capturedMessages[1]).toContainEqual({
-        role: 'user',
-        content: 'Инструкция для перегенерации ответа: DISTINCTIVE_REGENERATE сделать тише',
+      expect(regenerateDeltas).toHaveLength(1);
+      expect(regenerateDeltas[0]?.id).not.toBe(rollbackDeltas[0]?.id);
+      expect(regenerateDeltas[0]).toMatchObject({
+        user_message_id: firstTurn.userMessage.id,
+        assistant_message_id: afterRegenerate[1]?.id,
+        base_snapshot_id: initialSnapshot.id,
+        resulting_snapshot_id: regenerateSnapshot?.id,
       });
+      expect(regenerateSnapshot).toMatchObject({
+        revision: 1,
+        source_message_id: afterRegenerate[1]?.id,
+        state_json: {
+          stats: expect.arrayContaining([
+            expect.objectContaining({ id: 'curiosity', value: 1 }),
+            expect.objectContaining({ id: 'trust', value: 2 }),
+          ]),
+        },
+      });
+      expect(readStoryMechanicsMetadata(afterRegenerate[1]!)).toMatchObject({
+        stateBeforeSnapshotId: initialSnapshot.id,
+        stateAfterSnapshotId: regenerateSnapshot?.id,
+        deltaId: regenerateDeltas[0]?.id,
+      });
+      expect(capturedMessages).toContainEqual(
+        expect.arrayContaining([
+          {
+            role: 'user',
+            content: 'Инструкция для перегенерации ответа: DISTINCTIVE_REGENERATE сделать тише',
+          },
+        ]),
+      );
       expect(JSON.stringify(afterRegenerate)).not.toContain('DISTINCTIVE_REGENERATE');
     } finally {
       await fixture.cleanup();
@@ -681,6 +1153,13 @@ describe('story runtime service', () => {
       const project = await createMockStoryProject(fixture.backend);
       await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
       const emit = vi.fn();
+      const initialSnapshot =
+        await fixture.backend.repositories.storyState.getOrCreateInitialSnapshot({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          projectSettings: project.storySettings,
+          sceneSetup: readySceneSettings().sceneSetup!,
+        });
 
       await expect(
         fixture.backend.services.storyRuntime.sendTurn(
@@ -698,6 +1177,13 @@ describe('story runtime service', () => {
         limit: 10,
       });
       const assistant = messages.find((message) => message.role === 'assistant');
+      const deltas = await fixture.backend.repositories.storyState.listDeltasForSession(
+        project.defaultSession.id,
+      );
+      const currentSnapshot = await fixture.backend.repositories.storyState.getCurrentSnapshot({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
 
       expect(assistant).toMatchObject({
         status: 'error',
@@ -729,6 +1215,10 @@ describe('story runtime service', () => {
           },
         }),
       );
+      expect(emit.mock.calls.map(([event]) => event.type)).toEqual(['started', 'delta', 'failed']);
+      expect(deltas).toEqual([]);
+      expect(currentSnapshot).toEqual(initialSnapshot);
+      expect(readStoryMechanicsMetadata(assistant!)).toBeUndefined();
     } finally {
       await fixture.cleanup();
     }

@@ -12,7 +12,7 @@ import type { Repositories } from '@main/db/repositories';
 import type { MessageRow, ProjectRow, ProviderModelRow, SessionRow } from '@main/db/schema';
 import type { JournalService } from '@main/observability/journal-service';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
-import type { ProviderChatMessage } from '@main/providers/types';
+import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import {
   conversationErrorToStreamError,
   runProviderConversation,
@@ -31,6 +31,8 @@ import {
   validatePreparedStoryScene,
   validateStorySceneContext,
 } from '@main/story/story-runtime-context';
+import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
+import { storyMechanicsStateSchema, type StoryMechanicsState } from '@shared/story-state';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
 
@@ -262,6 +264,17 @@ async function createNarratorResponse(input: {
     (await resolveStoryResponsePlan(input.repositories, input.project, input.session));
   const { provider, chatModel } = responsePlan.modelSelection;
   const runId = input.runId ?? createId();
+  const preparedSceneContext = validatePreparedStoryScene({
+    project: input.project,
+    session: input.session,
+  });
+  const stateBeforeSnapshot = await loadOrCreateCurrentStoryStateSnapshot({
+    repositories: input.repositories,
+    project: input.project,
+    session: input.session,
+    stateContext: preparedSceneContext,
+  });
+  const stateBefore = storyMechanicsStateSchema.parse(stateBeforeSnapshot.state_json);
   const assistantMetadata = {
     runId,
     providerId: provider.id,
@@ -287,8 +300,14 @@ async function createNarratorResponse(input: {
     assistantMessage: mapMessage(assistantStreamingMessage),
   });
 
+  let adapter: ProviderAdapter;
+  let providerMessages: ProviderChatMessage[];
+  let tokenizerRuntime: TokenizerRuntime;
+  let tokenizerProfile: TokenizerProfile;
+  let providerSettings: JsonValue;
+
   try {
-    const adapter = input.adapterRegistry.get(provider.kind);
+    adapter = input.adapterRegistry.get(provider.kind);
     const recentMessages = await input.repositories.messages.listRecentMessages(
       input.session.id,
       50,
@@ -297,42 +316,26 @@ async function createNarratorResponse(input: {
       project: input.project,
       session: input.session,
       recentMessages,
+      state: stateBefore,
     });
-    const providerMessages = appendTransientInstruction(
-      context.messages,
-      input.transientInstruction,
-    );
-    const tokenizerRuntime =
+    providerMessages = appendTransientInstruction(context.messages, input.transientInstruction);
+    tokenizerRuntime =
       input.contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
-    const tokenizerProfile = resolveTokenizerProfile(chatModel);
-    const providerSettings = decodeJson<JsonValue>(provider.settings_json);
-
-    return runProviderConversation({
-      repositories: input.repositories,
-      adapter,
-      runId,
-      userMessage: input.userMessage,
-      assistantMessage: assistantStreamingMessage,
-      providerInput: {
-        providerId: provider.id,
-        model: chatModel.provider_model_id,
-        messages: providerMessages,
-        settings: providerSettings,
-      },
-      tokenizerRuntime,
-      tokenizerProfile,
-      emit: input.emit,
-      emitStarted: false,
-    });
+    tokenizerProfile = resolveTokenizerProfile(chatModel);
+    providerSettings = decodeJson<JsonValue>(provider.settings_json);
   } catch (error) {
     const streamError = conversationErrorToStreamError(error);
+    const currentAssistantMessage =
+      (await input.repositories.messages.getMessage(assistantStreamingMessage.id)) ??
+      assistantStreamingMessage;
 
     await input.repositories.messages.updateMessage({
       id: assistantStreamingMessage.id,
-      content: '',
+      content: currentAssistantMessage.content,
       status: 'error',
       metadata: {
         ...assistantMetadata,
+        ...readMessageMetadata(currentAssistantMessage),
         runId,
         error: streamError,
       },
@@ -349,6 +352,156 @@ async function createNarratorResponse(input: {
 
     throw error;
   }
+
+  const result = await runProviderConversation({
+    repositories: input.repositories,
+    adapter,
+    runId,
+    userMessage: input.userMessage,
+    assistantMessage: assistantStreamingMessage,
+    providerInput: {
+      providerId: provider.id,
+      model: chatModel.provider_model_id,
+      messages: providerMessages,
+      settings: providerSettings,
+    },
+    tokenizerRuntime,
+    tokenizerProfile,
+    emit: input.emit,
+    emitStarted: false,
+  });
+  const completedAssistantMessage =
+    (await input.repositories.messages.getMessage(result.assistantMessage.id)) ??
+    assistantStreamingMessage;
+  const assistantMessage = await updateAssistantMechanicsMetadata({
+    repositories: input.repositories,
+    adapter,
+    project: input.project,
+    session: input.session,
+    userMessage: input.userMessage,
+    assistantMessage: completedAssistantMessage,
+    stateBefore,
+    stateBeforeSnapshotId: stateBeforeSnapshot.id,
+    providerId: provider.id,
+    model: chatModel.provider_model_id,
+    settings: providerSettings,
+  });
+
+  return {
+    ...result,
+    assistantMessage: mapMessage(assistantMessage),
+  };
+}
+
+async function loadOrCreateCurrentStoryStateSnapshot(input: {
+  readonly repositories: Repositories;
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly stateContext: {
+    readonly projectSettings: ReturnType<typeof validatePreparedStoryScene>['projectSettings'];
+    readonly sceneSetup: ReturnType<typeof validatePreparedStoryScene>['sceneSetup'];
+  };
+}) {
+  const currentSnapshot = await input.repositories.storyState.getCurrentSnapshot({
+    projectId: input.project.id,
+    sessionId: input.session.id,
+  });
+
+  if (currentSnapshot !== null) {
+    return currentSnapshot;
+  }
+
+  return input.repositories.storyState.getOrCreateInitialSnapshot({
+    projectId: input.project.id,
+    sessionId: input.session.id,
+    projectSettings: input.stateContext.projectSettings,
+    sceneSetup: input.stateContext.sceneSetup,
+  });
+}
+
+async function updateAssistantMechanicsMetadata(input: {
+  readonly repositories: Repositories;
+  readonly adapter: ProviderAdapter;
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly userMessage: MessageRow;
+  readonly assistantMessage: MessageRow;
+  readonly stateBefore: StoryMechanicsState;
+  readonly stateBeforeSnapshotId: string;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+}): Promise<MessageRow> {
+  const metadata = readMessageMetadata(input.assistantMessage);
+  const extraction = await extractStoryStateDelta({
+    adapter: input.adapter,
+    projectId: input.project.id,
+    sessionId: input.session.id,
+    providerId: input.providerId,
+    model: input.model,
+    settings: input.settings,
+    currentState: input.stateBefore,
+    userAction: input.userMessage.content,
+    narratorProse: input.assistantMessage.content,
+  });
+
+  if (!extraction.ok) {
+    return input.repositories.messages.updateMessage({
+      id: input.assistantMessage.id,
+      metadata: mergeStoryMechanicsMetadata(metadata, {
+        stateBeforeSnapshotId: input.stateBeforeSnapshotId,
+        error: extraction.error,
+        extractionRawText: extraction.rawText,
+      }),
+    });
+  }
+
+  try {
+    const applyResult = await input.repositories.storyState.applyDelta({
+      projectId: input.project.id,
+      sessionId: input.session.id,
+      userMessageId: input.userMessage.id,
+      assistantMessageId: input.assistantMessage.id,
+      baseSnapshotId: input.stateBeforeSnapshotId,
+      delta: extraction.delta,
+    });
+
+    return input.repositories.messages.updateMessage({
+      id: input.assistantMessage.id,
+      metadata: mergeStoryMechanicsMetadata(metadata, {
+        stateBeforeSnapshotId: input.stateBeforeSnapshotId,
+        deltaId: applyResult.delta.id,
+        stateAfterSnapshotId: applyResult.snapshot.id,
+        delta: applyResult.applyResult.appliedDelta,
+        rejectedChanges: applyResult.applyResult.rejectedChanges,
+        extractionRawText: extraction.rawText,
+      }),
+    });
+  } catch (error) {
+    return input.repositories.messages.updateMessage({
+      id: input.assistantMessage.id,
+      metadata: mergeStoryMechanicsMetadata(metadata, {
+        stateBeforeSnapshotId: input.stateBeforeSnapshotId,
+        error: `Mechanics delta application failed: ${formatErrorMessage(error)}`,
+        extractionRawText: extraction.rawText,
+      }),
+    });
+  }
+}
+
+function mergeStoryMechanicsMetadata(
+  metadata: Record<string, unknown>,
+  mechanics: Record<string, unknown>,
+): Record<string, unknown> {
+  const story = isRecord(metadata.story) ? metadata.story : {};
+
+  return {
+    ...metadata,
+    story: {
+      ...story,
+      mechanics,
+    },
+  };
 }
 
 async function loadStorySceneContext(
@@ -418,6 +571,28 @@ function appendTransientInstruction(
       content: `Инструкция для перегенерации ответа: ${instruction}`,
     },
   ];
+}
+
+function readMessageMetadata(message: MessageRow): Record<string, unknown> {
+  const metadata = decodeJson<unknown>(message.metadata_json);
+
+  if (!isRecord(metadata)) {
+    return {};
+  }
+
+  return metadata;
+}
+
+function formatErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message;
+  }
+
+  return String(error);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function resolveTokenizerProfile(chatModel: ProviderModelRow): TokenizerProfile {

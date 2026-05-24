@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(13);
+    expect(postgresMigrations).toHaveLength(14);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -203,6 +203,14 @@ describe('Postgres migration runner', () => {
       name: 'provider model settings',
     });
     expect(postgresMigrations[12]?.sql).toContain('settings_json jsonb');
+    expect(postgresMigrations[13]).toMatchObject({
+      id: '0014_story_state',
+      name: 'story mechanics state',
+    });
+    expect(postgresMigrations[13]?.sql).toContain(
+      'CREATE TABLE IF NOT EXISTS story_state_snapshots',
+    );
+    expect(postgresMigrations[13]?.sql).toContain('CREATE TABLE IF NOT EXISTS story_state_deltas');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -239,9 +247,10 @@ describe('Postgres migration runner', () => {
         '0011_provider_model_tokenizer_profile',
         '0012_chat_message_traces',
         '0013_provider_model_settings',
+        '0014_story_state',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(13);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(14);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -263,6 +272,8 @@ describe('Postgres migration runner', () => {
           'story_events',
           'story_event_entities',
           'story_relations',
+          'story_state_deltas',
+          'story_state_snapshots',
           'chat_message_traces',
           'schema_migrations',
         ]),
@@ -528,6 +539,7 @@ describe('Postgres migration runner', () => {
         '0011_provider_model_tokenizer_profile',
         '0012_chat_message_traces',
         '0013_provider_model_settings',
+        '0014_story_state',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

@@ -43,6 +43,8 @@ export interface InfinityDatabase {
   story_events: StoryEventsTable;
   story_event_entities: StoryEventEntitiesTable;
   story_relations: StoryRelationsTable;
+  story_state_snapshots: StoryStateSnapshotsTable;
+  story_state_deltas: StoryStateDeltasTable;
   app_journal_entries: AppJournalEntriesTable;
 }
 
@@ -323,6 +325,28 @@ export interface StoryRelationsTable {
   updated_at: TimestampColumn;
 }
 
+export interface StoryStateSnapshotsTable {
+  id: string;
+  project_id: string;
+  session_id: string;
+  source_message_id: string | null;
+  revision: number;
+  state_json: JsonColumn;
+  created_at: TimestampColumn;
+}
+
+export interface StoryStateDeltasTable {
+  id: string;
+  project_id: string;
+  session_id: string;
+  user_message_id: string;
+  assistant_message_id: string;
+  base_snapshot_id: string | null;
+  resulting_snapshot_id: string;
+  delta_json: JsonColumn;
+  created_at: TimestampColumn;
+}
+
 export interface AppJournalEntriesTable {
   id: string;
   created_at: TimestampColumn;
@@ -396,5 +420,9 @@ export type StoryEventEntityRow = Selectable<StoryEventEntitiesTable>;
 export type NewStoryEventEntityRow = Insertable<StoryEventEntitiesTable>;
 export type StoryRelationRow = Selectable<StoryRelationsTable>;
 export type NewStoryRelationRow = Insertable<StoryRelationsTable>;
+export type StoryStateSnapshotRow = Selectable<StoryStateSnapshotsTable>;
+export type NewStoryStateSnapshotRow = Insertable<StoryStateSnapshotsTable>;
+export type StoryStateDeltaRow = Selectable<StoryStateDeltasTable>;
+export type NewStoryStateDeltaRow = Insertable<StoryStateDeltasTable>;
 export type AppJournalEntryRow = Selectable<AppJournalEntriesTable>;
 export type NewAppJournalEntryRow = Insertable<AppJournalEntriesTable>;

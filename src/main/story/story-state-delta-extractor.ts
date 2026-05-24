@@ -1,0 +1,125 @@
+import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import type { JsonValue } from '@shared/ipc';
+import {
+  storyMechanicsStateDeltaSchema,
+  type StoryMechanicsState,
+  type StoryMechanicsStateDelta,
+} from '@shared/story-state';
+
+export type ExtractStoryStateDeltaInput = {
+  readonly adapter: ProviderAdapter;
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly currentState: StoryMechanicsState;
+  readonly userAction: string;
+  readonly narratorProse: string;
+};
+
+export type ExtractStoryStateDeltaResult =
+  | {
+      readonly ok: true;
+      readonly delta: StoryMechanicsStateDelta;
+      readonly rawText: string;
+    }
+  | {
+      readonly ok: false;
+      readonly error: string;
+      readonly rawText: string;
+    };
+
+export async function extractStoryStateDelta(
+  input: ExtractStoryStateDeltaInput,
+): Promise<ExtractStoryStateDeltaResult> {
+  let rawText = '';
+
+  try {
+    for await (const event of input.adapter.streamChat({
+      providerId: input.providerId,
+      model: input.model,
+      settings: input.settings,
+      messages: buildMechanicsPrompt(input),
+      signal: new AbortController().signal,
+    })) {
+      if (event.type === 'delta') {
+        rawText += event.delta;
+      }
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      error: `Provider extraction failed: ${formatErrorMessage(error)}`,
+      rawText,
+    };
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (error) {
+    return {
+      ok: false,
+      error: `Invalid JSON mechanics delta: ${formatErrorMessage(error)}`,
+      rawText,
+    };
+  }
+
+  const result = storyMechanicsStateDeltaSchema.safeParse(parsed);
+
+  if (!result.success) {
+    return {
+      ok: false,
+      error: `Invalid mechanics delta: ${result.error.message}`,
+      rawText,
+    };
+  }
+
+  return {
+    ok: true,
+    delta: result.data,
+    rawText,
+  };
+}
+
+function buildMechanicsPrompt(input: ExtractStoryStateDeltaInput): ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'You are a deterministic mechanics extraction pass for an interactive story runtime.',
+        'Return JSON only. Do not include prose, markdown, code fences, comments, or explanations.',
+        'The JSON must validate against storyMechanicsStateDeltaSchema.',
+        'Use this exact top-level shape: {"version":1,"stats":[],"flags":[],"scene":{},"debug":{"mechanicsUsed":[],"rationale":""}}.',
+        'Only include changes supported by the user action and narrator prose.',
+        'Use known stat ids from the current state. Unknown stat ids may be rejected by the runtime.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: [
+        `projectId: ${input.projectId}`,
+        `sessionId: ${input.sessionId}`,
+        '',
+        'Current state before turn JSON:',
+        JSON.stringify(input.currentState),
+        '',
+        'User action:',
+        input.userAction,
+        '',
+        'Narrator prose:',
+        input.narratorProse,
+      ].join('\n'),
+    },
+  ];
+}
+
+function formatErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message;
+  }
+
+  return String(error);
+}

@@ -2,6 +2,7 @@ import { buildRecentMessageWindow, toProviderChatMessages } from '@main/chat';
 import { decodeJson } from '@main/db/json';
 import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import type { ProviderChatMessage } from '@main/providers/types';
+import type { StoryMechanicsState } from '@shared/story-state';
 import {
   confirmedStoryScenePreparationSchema,
   storyProjectSettingsSchema,
@@ -15,6 +16,7 @@ export type StoryRuntimeContext = {
   readonly projectSettings: StoryProjectSettings;
   readonly sceneSettings: StorySceneSessionSettings;
   readonly sceneSetup: StoryScenePreparation;
+  readonly state?: StoryMechanicsState;
   readonly messages: readonly ProviderChatMessage[];
 };
 
@@ -28,6 +30,7 @@ export function buildStoryRuntimeContext(input: {
   readonly session: SessionRow;
   readonly recentMessages: readonly MessageRow[];
   readonly maxRecentMessages?: number;
+  readonly state?: StoryMechanicsState;
 }): StoryRuntimeContext {
   const { project, session } = input;
 
@@ -50,6 +53,7 @@ export function buildStoryRuntimeContext(input: {
     projectSettings,
     sceneSettings,
     sceneSetup,
+    ...(input.state === undefined ? {} : { state: input.state }),
     messages: [
       {
         role: 'system',
@@ -59,6 +63,7 @@ export function buildStoryRuntimeContext(input: {
           session,
           sceneSettings,
           sceneSetup,
+          ...(input.state === undefined ? {} : { state: input.state }),
         }),
       },
       ...toProviderChatMessages(recentWindow),
@@ -147,6 +152,7 @@ function buildStoryNarratorSystemPrompt(input: {
   readonly session: SessionRow;
   readonly sceneSettings: StorySceneSessionSettings;
   readonly sceneSetup: StoryScenePreparation;
+  readonly state?: StoryMechanicsState;
 }): string {
   const { projectSettings, sceneSetup, sceneSettings } = input;
 
@@ -181,6 +187,7 @@ function buildStoryNarratorSystemPrompt(input: {
     `possibleDevelopments: ${formatList(sceneSetup.possibleDevelopments)}`,
     `softLengthTarget: ${formatSoftLengthTarget(sceneSetup)}`,
     `referenceIds: ${formatReferences(sceneSetup)}`,
+    ...formatCurrentMechanicsState(input.state),
   ].join('\n');
 }
 
@@ -223,6 +230,44 @@ function formatReferences(sceneSetup: StoryScenePreparation): string {
     `storyEntityIds=[${references.storyEntityIds.join(', ')}]`,
     `storyEventIds=[${references.storyEventIds.join(', ')}]`,
   ].join('; ');
+}
+
+function formatCurrentMechanicsState(state: StoryMechanicsState | undefined): string[] {
+  if (state === undefined) {
+    return [];
+  }
+
+  return [
+    '',
+    'Current session mechanics state:',
+    `stats: ${formatCurrentStateStats(state)}`,
+    `flags: ${formatCurrentStateFlags(state)}`,
+    `scene.location: ${state.scene.location}`,
+    `scene.participants: ${formatList(state.scene.participants)}`,
+    `scene.timeBlock: ${state.scene.timeBlock ?? 'none'}`,
+    `scene.toneTags: ${formatList(state.scene.toneTags)}`,
+    `scene.objective: ${state.scene.objective ?? 'none'}`,
+  ];
+}
+
+function formatCurrentStateStats(state: StoryMechanicsState): string {
+  if (state.stats.length === 0) {
+    return 'none';
+  }
+
+  return state.stats
+    .map((stat) => `${stat.id} (${stat.label})=${stat.value} range[${stat.min},${stat.max}]`)
+    .join('; ');
+}
+
+function formatCurrentStateFlags(state: StoryMechanicsState): string {
+  const entries = Object.entries(state.flags);
+
+  if (entries.length === 0) {
+    return 'none';
+  }
+
+  return entries.map(([key, value]) => `${key}=${String(value)}`).join('; ');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -8,6 +8,7 @@ import { createMessageTracesRepository } from './message-traces';
 import { createMessagesRepository } from './messages';
 import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
+import { createStoryStateRepository } from './story-state';
 import { createSummariesRepository } from './summaries';
 import { createSessionsRepository } from './sessions';
 import type { InfinityDatabase } from '../schema';
@@ -23,6 +24,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     messages: createMessagesRepository(db),
     projects: createProjectsRepository(db),
     providers: createProvidersRepository(db),
+    storyState: createStoryStateRepository(db),
     summaries: createSummariesRepository(db),
     sessions: createSessionsRepository(db),
   };
@@ -89,6 +91,13 @@ export type {
   ReplaceProviderModelsInput,
   UpdateProviderInput,
 } from './providers';
+export type {
+  ApplyStoryMechanicsStateDeltaInput,
+  ApplyStoryMechanicsStateDeltaRepositoryResult,
+  GetCurrentSnapshotInput,
+  GetOrCreateInitialSnapshotInput,
+  StoryStateRepository,
+} from './story-state';
 export type { CreateSessionInput, SessionsRepository } from './sessions';
 export type {
   CreateSummaryInput,
