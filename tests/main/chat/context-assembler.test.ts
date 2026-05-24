@@ -720,7 +720,7 @@ describe('assembleChatContextWithReport', () => {
     expect(serializedReport).not.toContain('RAW-RECENT-MESSAGE-SECRET');
   });
 
-  it('uses tokenizer runtime metadata for total and segment token counts', async () => {
+  it('keeps exact full-request metadata while marking isolated segment counts as fallback estimates', async () => {
     const tokenizerProfile = {
       kind: 'hf',
       tokenizerId: 'fake/fine-tokenizer',
@@ -763,7 +763,10 @@ describe('assembleChatContextWithReport', () => {
       family: 'unit-test',
       version: 'v1',
     });
-    expect(result.report.segments.every((segment) => segment.source === 'exact')).toBe(true);
+    expect(result.report.segments.every((segment) => segment.source === 'estimatedFallback')).toBe(
+      true,
+    );
+    expect(result.report.segments.every((segment) => segment.source !== 'exact')).toBe(true);
     expect(result.report.totalInputTokens).toBe(
       result.messages.reduce((sum, providerMessage) => {
         return sum + providerMessage.content.split(/\s+/).filter(Boolean).length + 10;

@@ -13,7 +13,11 @@ import {
   estimateTextTokens,
   trimTextToTokenBudget,
 } from './context-budget';
-import { type TokenizerProfile, type TokenizerRuntime } from './tokenizer-runtime';
+import {
+  type TokenCountSource,
+  type TokenizerProfile,
+  type TokenizerRuntime,
+} from './tokenizer-runtime';
 import {
   buildRecentMessageWindow,
   compareMessageRowsForDisplay,
@@ -288,7 +292,7 @@ export async function assembleChatContextWithReport(
       tokenCountBefore: beforeCount.tokens,
       tokenCountAfter,
       budget: segment.budget,
-      source: afterCount?.source ?? beforeCount.source,
+      source: isolatedSegmentSource(afterCount?.source ?? beforeCount.source),
       included,
     });
     decisions.push({
@@ -332,6 +336,10 @@ async function countSegmentMessages(
   return profile === undefined
     ? tokenizerRuntime.countMessages({ messages })
     : tokenizerRuntime.countMessages({ messages, profile });
+}
+
+function isolatedSegmentSource(source: TokenCountSource): TokenCountSource {
+  return source === 'exact' ? 'estimatedFallback' : source;
 }
 
 function buildInternalAssemblyResult(input: {
