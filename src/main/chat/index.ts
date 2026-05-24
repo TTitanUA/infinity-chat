@@ -1,4 +1,15 @@
-export { assembleChatContextV0 } from './context-assembler';
+export { assembleChatContextV0, assembleChatContextWithReport } from './context-assembler';
+export type {
+  AssembleChatContextInput,
+  AssembleChatContextWithReportInput,
+  AssembleChatContextWithReportResult,
+} from './context-assembler';
+export type {
+  ChatContextAssemblyDecision,
+  ChatContextAssemblyReport,
+  ChatContextSegmentId,
+  ChatContextSegmentReport,
+} from './context-assembly-report';
 export { createFileContextRetriever } from './file-context-retriever';
 export type {
   FileContextRetriever,

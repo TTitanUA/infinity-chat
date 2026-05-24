@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import {
+  assembleChatContextWithReport,
   assembleChatContextV0,
   buildProjectSettingsPrompt,
   buildProjectSystemPrompt,
@@ -13,6 +14,7 @@ import {
   estimateTextTokens,
   trimTextToTokenBudget,
 } from '@main/chat/context-budget';
+import type { TokenizerProfile, TokenizerRuntime } from '@main/chat/tokenizer-runtime';
 
 const now = '2026-05-18T09:00:00.000Z';
 
@@ -535,5 +537,124 @@ describe('assembleChatContextV0', () => {
     expect(settingsMessage?.content.length).toBeGreaterThan(0);
     expect(latestUserMessage?.content.length).toBeGreaterThan(0);
     expect(totalTokens).toBeLessThanOrEqual(budget.inputBudget);
+  });
+});
+
+describe('assembleChatContextWithReport', () => {
+  it('returns provider messages and a report for required context segments', async () => {
+    const input = {
+      project: project(),
+      session: session(),
+      recentMessages: [
+        message({ id: 'user-1', order_index: 1, role: 'user', content: 'Что уже готово?' }),
+        message({
+          id: 'assistant-1',
+          order_index: 2,
+          role: 'assistant',
+          content: 'Готов backend runtime.',
+        }),
+      ],
+    };
+
+    const result = await assembleChatContextWithReport(input);
+
+    expect(result.messages).toEqual(assembleChatContextV0(input));
+    expect(result.report.version).toBe(1);
+    expect(result.report.totalInputTokens).toBeGreaterThan(0);
+    expect(result.report.source).toBe('estimatedFallback');
+    expect(result.report.segments.map((segment) => segment.id)).toEqual([
+      'systemPrompt',
+      'projectSettings',
+      'recentMessages',
+    ]);
+    expect(result.report.segments.every((segment) => segment.included)).toBe(true);
+  });
+
+  it('reports dropped optional segments when the input budget is tiny', async () => {
+    const result = await assembleChatContextWithReport({
+      project: project(),
+      session: session(),
+      selectedModelContextWindow: 320,
+      pinnedMemoryContextMessage: {
+        role: 'system',
+        content: `Закрепленная память Infinity Chat.\n${'p'.repeat(1200)}`,
+      },
+      relevantMemoryContextMessage: {
+        role: 'system',
+        content: `Релевантная память Infinity Chat.\n${'r'.repeat(1200)}`,
+      },
+      summaryContextMessage: {
+        role: 'system',
+        content: `Активное summary текущей сессии.\n${'s'.repeat(1200)}`,
+      },
+      fileContextMessage: {
+        role: 'system',
+        content: `Контекст из индексированных файлов проекта.\n${'f'.repeat(1200)}`,
+      },
+      recentMessages: [
+        message({
+          id: 'latest-long-user',
+          order_index: 1,
+          role: 'user',
+          content: `latest-user ${'u'.repeat(1200)}`,
+        }),
+      ],
+    });
+
+    expect(result.report.decisions.some((decision) => decision.action === 'drop')).toBe(true);
+    expect(
+      result.report.segments.some((segment) => !segment.included && segment.tokenCountAfter === 0),
+    ).toBe(true);
+  });
+
+  it('uses tokenizer runtime metadata for total and segment token counts', async () => {
+    const tokenizerProfile = {
+      kind: 'hf',
+      tokenizerId: 'fake/fine-tokenizer',
+      localOnly: true,
+      trustRemoteCode: false,
+      chatTemplate: 'auto',
+    } satisfies TokenizerProfile;
+    const tokenizerRuntime: TokenizerRuntime = {
+      async countText() {
+        throw new Error('assembleChatContextWithReport should count messages');
+      },
+      async countMessages(input) {
+        return {
+          tokens: input.messages.reduce((sum, providerMessage) => {
+            return sum + providerMessage.content.split(/\s+/).filter(Boolean).length + 10;
+          }, 0),
+          source: 'exact',
+          profile: input.profile ?? { kind: 'estimated' },
+          tokenizer: {
+            id: 'fake-tokenizer',
+            family: 'unit-test',
+            version: 'v1',
+          },
+        };
+      },
+    };
+
+    const result = await assembleChatContextWithReport({
+      project: project(),
+      session: session(),
+      recentMessages: [message({ id: 'user-1', order_index: 1, content: 'hello exact world' })],
+      tokenizerProfile,
+      tokenizerRuntime,
+    });
+
+    expect(result.report.source).toBe('exact');
+    expect(result.report.tokenizerProfile).toEqual(tokenizerProfile);
+    expect(result.report.tokenizer).toEqual({
+      id: 'fake-tokenizer',
+      family: 'unit-test',
+      version: 'v1',
+    });
+    expect(result.report.segments.every((segment) => segment.source === 'exact')).toBe(true);
+    expect(result.report.totalInputTokens).toBe(
+      result.messages.reduce((sum, providerMessage) => {
+        return sum + providerMessage.content.split(/\s+/).filter(Boolean).length + 10;
+      }, 0),
+    );
   });
 });
