@@ -7,7 +7,7 @@ Add session-level chat controls inside the chat window:
 - show and change the effective chat model near the send button;
 - show a context fill indicator near the session system prompt action;
 - edit, delete, roll back, and regenerate messages from the message action row;
-- keep the first implementation useful with rough token estimates while documenting the path to exact tokenizer-based accounting.
+- keep the first implementation useful with rough token estimates while documenting the path that later delivered tokenizer-aware accounting.
 
 ## Decisions
 
@@ -15,8 +15,8 @@ Add session-level chat controls inside the chat window:
 - The selected session model is stored in `session.settings.model.chatModelId`.
 - If the session has no selected model, the effective model falls back to the project chat model, then to the existing app default behavior if the runtime already supports it.
 - Changing the model from the session screen does not update project settings or global defaults.
-- Context usage starts as an estimate based on the existing `estimateTextTokens` logic and model `contextWindow`.
-- Exact tokenizer accounting is planned as a follow-up because it needs a reusable main-process tokenizer runtime and context assembly reports.
+- Context usage started as an estimate based on the existing `estimateTextTokens` logic and model `contextWindow`.
+- Exact tokenizer accounting was delivered later through a reusable main-process tokenizer runtime and context assembly reports.
 - Message deletes and rewrites are local history operations. Future OpenAI-compatible requests are built from the current local `messages` array, so deleted messages are simply omitted from future provider requests.
 
 ## UI
@@ -50,7 +50,7 @@ Initial modal sections:
 - memory estimate or reserved memory budget;
 - file context estimate or reserved file budget;
 - summary estimate or reserved summary budget;
-- notes explaining that values are approximate until tokenizer accounting lands.
+- labels explaining whether values are exact or estimated fallback counts.
 
 ### User Message Actions
 
@@ -139,27 +139,35 @@ It returns:
 
 - effective model id, display name, provider model id, and source (`session`, `project`, or `app`);
 - context window, input budget, output headroom, and budget source;
-- estimated total input tokens;
-- estimated usage ratio;
-- segment rows with label, estimate, budget/reservation, source, and confidence (`estimated`, `reserved`, `lastRun`);
+- total input tokens with source metadata;
+- usage ratio;
+- segment rows with label, token counts, budget/reservation, source, and inclusion metadata;
 - optional last-run memory/file context data from journal entries when available.
 
-The first version can use existing `estimateTextTokens` and context budget reservations. It should avoid pretending to be exact.
+The first version used existing `estimateTextTokens` and context budget reservations. Current tokenizer-aware accounting still avoids pretending fallback values are exact.
+
+## Real Tokenizer Accounting Implementation Status
+
+- Provider models can store a tokenizer profile.
+- The main process owns token counting through `TokenizerRuntime`.
+- Context assembly produces a redacted report for preview and last-run debugging.
+- Renderer context modal labels exact and estimated values separately.
+- Models without a configured tokenizer remain supported through explicit `estimatedFallback`.
 
 ## Real Tokenizer Accounting Follow-Up Plan
 
-Exact accounting is important for debugging and optimizing the context assembler and prompt manager. The first feature should leave clear extension points for this follow-up.
+Exact accounting is important for debugging and optimizing the context assembler and prompt manager. The first feature left clear extension points for this follow-up.
 
 ### Current State
 
-The implemented context indicator is intentionally rough:
+Before tokenizer-aware accounting, the implemented context indicator was intentionally rough:
 
 - `chatRuntime:getContextState` builds a preview from current project/session state;
 - segment sizes are estimated through `estimateTextTokens`;
 - memory, file context, and summary rows can be reservation-based when the exact next runtime selection is not yet known;
 - the modal labels these values as approximate and does not claim provider-token parity.
 
-This is useful for early visibility, but it is not enough for debugging prompt assembly decisions. Real accounting must measure the exact provider request shape that the runtime sends, including message framing and model-specific tokenizer behavior.
+That was useful for early visibility, but it was not enough for debugging prompt assembly decisions. Real accounting measures the provider request shape that the runtime sends when an exact tokenizer profile is available, including message framing and model-specific tokenizer behavior. Models without an exact tokenizer profile continue to use labeled fallback accounting.
 
 ### Required Outcome
 
@@ -277,7 +285,7 @@ Source checked through Context7 against the official OpenAI API reference for Ch
 
 ## Non-Goals
 
-- No exact tokenizer implementation in the first feature pass.
+- No exact tokenizer implementation in the first feature pass; it was delivered by the later real tokenizer accounting work.
 - No provider-side message deletion.
 - No branching conversation tree UI.
 - No multi-model per-message historical replay.
