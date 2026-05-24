@@ -5,6 +5,7 @@ import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import {
   createEstimatedTokenizerRuntime,
   type TokenCountResult,
+  type TokenCountSource,
   type TokenizerProfile,
   type TokenizerRuntime,
 } from '@main/chat/tokenizer-runtime';
@@ -840,7 +841,7 @@ async function appendTransientInstructionReport(input: {
         tokenCountBefore: transientCount.tokens,
         tokenCountAfter: transientCount.tokens,
         budget: null,
-        source: transientCount.source,
+        source: isolatedSegmentSource(transientCount.source),
         included: true,
       },
     ],
@@ -853,6 +854,10 @@ async function appendTransientInstructionReport(input: {
       },
     ],
   };
+}
+
+function isolatedSegmentSource(source: TokenCountSource): TokenCountSource {
+  return source === 'exact' ? 'estimatedFallback' : source;
 }
 
 function countMessagesWithProfile(

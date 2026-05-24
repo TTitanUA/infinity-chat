@@ -3135,7 +3135,7 @@ describe('chat runtime service', () => {
     const tokenizerRuntime: TokenizerRuntime = {
       countText: vi.fn(async () => ({
         tokens: 7,
-        source: 'estimatedFallback',
+        source: 'exact',
         profile: { kind: 'estimated' },
         tokenizer: {
           id: 'fake-text-count',
@@ -3145,7 +3145,7 @@ describe('chat runtime service', () => {
       })),
       countMessages: vi.fn(async (input) => ({
         tokens: input.messages.length,
-        source: 'estimatedFallback',
+        source: 'exact',
         profile: { kind: 'estimated' },
         tokenizer: {
           id: 'fake-message-count',
@@ -3226,10 +3226,12 @@ describe('chat runtime service', () => {
       expect(contextEntry?.payload).toEqual(
         expect.objectContaining({
           totalInputTokens: capturedMessages[0]?.length,
+          source: 'exact',
           segments: expect.arrayContaining([
             expect.objectContaining({
               id: 'transientInstruction',
               tokenCountAfter: 1,
+              source: 'estimatedFallback',
               included: true,
             }),
           ]),
