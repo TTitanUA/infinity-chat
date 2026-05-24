@@ -643,7 +643,7 @@ export const resources = {
       storySession: {
         title: 'Подготовка сцены',
         description:
-          'Проект создан как AI Interactive Story. Экран подготовки сцены и запуск рассказчика будут подключены следующим этапом.',
+          'Заполните основу сцены перед запуском. Рассказчик подключится на следующем этапе.',
         loading: 'Загружаем сцену...',
         loadError: 'Не удалось открыть сцену.',
         defaultSceneTitle: 'Сцена 1',
@@ -651,6 +651,46 @@ export const resources = {
         scene: 'Сцена',
         phase: 'Фаза',
         phaseDraft: 'Черновик',
+        startAction: 'Начать сцену',
+        fields: {
+          location: 'Локация',
+          participants: 'Участники',
+          npcAgents: 'NPC agents',
+          openingSituation: 'Стартовая ситуация',
+          possibleDevelopments: 'Возможные развития',
+          softLengthTarget: 'Мягкая длина сцены',
+          softLengthNote: 'Заметка к длине',
+        },
+        validation: {
+          location: 'Укажите локацию сцены.',
+          locationRequired: 'Укажите локацию сцены.',
+          participants: 'Добавьте хотя бы одного участника.',
+          participantsRequired: 'Добавьте хотя бы одного участника.',
+          openingSituation: 'Опишите стартовую ситуацию.',
+          openingSituationRequired: 'Опишите стартовую ситуацию.',
+        },
+        confirm: {
+          title: 'Начать сцену?',
+          description: 'Подготовка будет сохранена, а сцена перейдет в состояние готовности.',
+          action: 'Подтвердить',
+          close: 'Закрыть подтверждение запуска сцены',
+          error: 'Не удалось подготовить сцену.',
+        },
+        ready: {
+          title: 'Сцена готова',
+          description: 'Подготовка подтверждена. Игровой режим будет подключен следующим этапом.',
+        },
+        unsupported: {
+          title: 'Формат проекта пока не поддерживается',
+          description: 'Для этого типа проекта экран сессии появится в следующих этапах.',
+        },
+        fileReferences: {
+          title: 'Файлы сцены',
+          loading: 'Загружаем файлы...',
+          error: 'Не удалось загрузить файлы.',
+          empty: 'Файлы проекта пока не добавлены.',
+          fileLabel: 'Использовать файл {{name}}',
+        },
       },
       files: {
         title: 'Файлы проекта',

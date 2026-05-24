@@ -1,0 +1,462 @@
+import { useMemo, useState, type ChangeEvent, type JSX, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { IpcResponse } from '@shared/ipc';
+import {
+  Button,
+  Field,
+  FormActions,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
+  StatusChip,
+  TextInput,
+} from '@shared/ui';
+import {
+  buildStoryScenePreparationPayload,
+  deriveStoryScenePreparationDraft,
+  validateStoryScenePreparationDraft,
+  type StoryScenePreparationDraft,
+  type StoryScenePreparationValidationCode,
+  type StoryScenePreparationValidationErrors,
+} from './story-scene-preparation-model';
+import styles from './StoryScenePreparationScreen.module.css';
+
+type Session = NonNullable<IpcResponse<'sessions:get'>>;
+type FileDto = IpcResponse<'files:listProjectFiles'>[number];
+type ValidationField = keyof StoryScenePreparationValidationErrors;
+type ConfirmPreparationSnapshot = {
+  readonly preparation: ReturnType<typeof buildStoryScenePreparationPayload>;
+  readonly sessionId: string;
+};
+
+const validationTranslationKeys: Record<StoryScenePreparationValidationCode, string> = {
+  locationRequired: 'storySession.validation.locationRequired',
+  openingSituationRequired: 'storySession.validation.openingSituationRequired',
+  participantsRequired: 'storySession.validation.participantsRequired',
+};
+
+type StoryScenePreparationScreenProps = {
+  readonly onBackToProject?: (() => Promise<void> | void) | undefined;
+  readonly projectId: string;
+  readonly sessionId: string;
+};
+
+const sessionQueryKey = (sessionId: string): readonly [string, string] => [
+  'story-scene-preparation-session',
+  sessionId,
+];
+
+export function StoryScenePreparationScreen({
+  onBackToProject,
+  projectId,
+  sessionId,
+}: StoryScenePreparationScreenProps): JSX.Element {
+  return (
+    <StoryScenePreparationSession
+      key={sessionId}
+      onBackToProject={onBackToProject}
+      projectId={projectId}
+      sessionId={sessionId}
+    />
+  );
+}
+
+function StoryScenePreparationSession({
+  onBackToProject,
+  projectId,
+  sessionId,
+}: StoryScenePreparationScreenProps): JSX.Element {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [draftOverride, setDraftOverride] = useState<StoryScenePreparationDraft | null>(null);
+  const [errors, setErrors] = useState<StoryScenePreparationValidationErrors>({});
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSnapshot, setConfirmSnapshot] = useState<ConfirmPreparationSnapshot | null>(null);
+
+  const sessionQuery = useQuery({
+    queryFn: () => window.infinity.sessions.get({ id: sessionId }),
+    queryKey: sessionQueryKey(sessionId),
+  });
+  const isNonEditable = isNonEditableStoryScene(sessionQuery.data ?? null);
+  const filesQuery = useQuery({
+    enabled: sessionQuery.isSuccess && !isNonEditable,
+    queryFn: () => window.infinity.files.listProjectFiles({ projectId }),
+    queryKey: ['story-scene-preparation-files', projectId],
+  });
+  const confirmMutation = useMutation({
+    mutationFn: async (snapshot: ConfirmPreparationSnapshot) => {
+      await window.infinity.storyScenes.updatePreparation(snapshot);
+      return window.infinity.storyScenes.confirmPreparation({ sessionId: snapshot.sessionId });
+    },
+    onSuccess: (updatedSession, snapshot) => {
+      queryClient.setQueryData(sessionQueryKey(snapshot.sessionId), updatedSession);
+      setConfirmOpen(false);
+      setConfirmSnapshot(null);
+    },
+  });
+  const serverDraft = deriveStoryScenePreparationDraft(sessionQuery.data ?? null);
+  const draft = draftOverride ?? serverDraft;
+
+  const fileIds = useMemo(() => new Set(draft.referenceFileIds), [draft.referenceFileIds]);
+
+  if (sessionQuery.isPending) {
+    return (
+      <SceneShell onBackToProject={onBackToProject}>
+        <p className={styles.statusText}>{t('storySession.loading')}</p>
+      </SceneShell>
+    );
+  }
+
+  if (sessionQuery.isError || !sessionQuery.data) {
+    return (
+      <SceneShell onBackToProject={onBackToProject}>
+        <StatusChip dotLabel={t('storySession.loadError')} role="alert" tone="warning">
+          {t('storySession.loadError')}
+        </StatusChip>
+      </SceneShell>
+    );
+  }
+
+  if (isNonEditable) {
+    return (
+      <SceneShell onBackToProject={onBackToProject}>
+        <ReadyPlaceholder />
+      </SceneShell>
+    );
+  }
+
+  const updateDraft = (
+    patch: Partial<StoryScenePreparationDraft>,
+    changedValidationField?: ValidationField,
+  ): void => {
+    setDraftOverride((current) => ({ ...(current ?? serverDraft), ...patch }));
+
+    if (!changedValidationField) {
+      return;
+    }
+
+    setErrors((current) => {
+      if (!current[changedValidationField]) {
+        return current;
+      }
+
+      const nextErrors = { ...current };
+      delete nextErrors[changedValidationField];
+
+      return nextErrors;
+    });
+  };
+
+  const handleSubmit = (): void => {
+    const nextErrors = validateStoryScenePreparationDraft(draft);
+
+    setErrors(nextErrors);
+    confirmMutation.reset();
+
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    setConfirmSnapshot({
+      preparation: buildStoryScenePreparationPayload(draft),
+      sessionId,
+    });
+    setConfirmOpen(true);
+  };
+
+  const handleFileToggle = (fileId: string, checked: boolean): void => {
+    const nextFileIds = new Set(draft.referenceFileIds);
+
+    if (checked) {
+      nextFileIds.add(fileId);
+    } else {
+      nextFileIds.delete(fileId);
+    }
+
+    updateDraft({ referenceFileIds: [...nextFileIds] });
+  };
+
+  return (
+    <SceneShell onBackToProject={onBackToProject}>
+      <div className={styles.content}>
+        <header className={styles.header}>
+          <h1 id="story-scene-preparation-title">{t('storySession.title')}</h1>
+          <p>{t('storySession.description')}</p>
+        </header>
+        <form
+          className={styles.form}
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSubmit();
+          }}
+        >
+          <div className={styles.grid}>
+            <Field
+              error={translateValidationError(t, errors.location)}
+              label={t('storySession.fields.location')}
+            >
+              <TextInput
+                aria-label={t('storySession.fields.location')}
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  updateDraft({ location: event.target.value }, 'location')
+                }
+                value={draft.location}
+              />
+            </Field>
+            <Field
+              error={translateValidationError(t, errors.participantsText)}
+              label={t('storySession.fields.participants')}
+            >
+              <textarea
+                aria-label={t('storySession.fields.participants')}
+                className={styles.textarea}
+                onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+                  updateDraft({ participantsText: event.target.value }, 'participantsText')
+                }
+                value={draft.participantsText}
+              />
+            </Field>
+            <Field label={t('storySession.fields.npcAgents')}>
+              <textarea
+                aria-label={t('storySession.fields.npcAgents')}
+                className={styles.textarea}
+                onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+                  updateDraft({ npcAgentsText: event.target.value })
+                }
+                value={draft.npcAgentsText}
+              />
+            </Field>
+            <Field
+              className={styles.fullWidth}
+              error={translateValidationError(t, errors.openingSituation)}
+              label={t('storySession.fields.openingSituation')}
+            >
+              <textarea
+                aria-label={t('storySession.fields.openingSituation')}
+                className={styles.textarea}
+                onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+                  updateDraft({ openingSituation: event.target.value }, 'openingSituation')
+                }
+                value={draft.openingSituation}
+              />
+            </Field>
+            <Field
+              className={styles.fullWidth}
+              label={t('storySession.fields.possibleDevelopments')}
+            >
+              <textarea
+                aria-label={t('storySession.fields.possibleDevelopments')}
+                className={styles.textarea}
+                onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+                  updateDraft({ possibleDevelopmentsText: event.target.value })
+                }
+                value={draft.possibleDevelopmentsText}
+              />
+            </Field>
+            <Field label={t('storySession.fields.softLengthTarget')}>
+              <TextInput
+                aria-label={t('storySession.fields.softLengthTarget')}
+                min={0}
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  updateDraft({ softLengthValue: event.target.value })
+                }
+                type="number"
+                value={draft.softLengthValue}
+              />
+            </Field>
+            <Field label={t('storySession.fields.softLengthNote')}>
+              <TextInput
+                aria-label={t('storySession.fields.softLengthNote')}
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  updateDraft({ softLengthNote: event.target.value })
+                }
+                value={draft.softLengthNote}
+              />
+            </Field>
+          </div>
+          <FileReferenceSelector
+            files={filesQuery.data ?? []}
+            isError={filesQuery.isError}
+            isPending={filesQuery.isPending}
+            onToggle={handleFileToggle}
+            selectedFileIds={fileIds}
+          />
+          <FormActions className={styles.actions}>
+            <Button disabled={confirmMutation.isPending} type="submit" variant="primary">
+              {t('storySession.startAction')}
+            </Button>
+          </FormActions>
+        </form>
+      </div>
+      {confirmOpen ? (
+        <ConfirmationDialog
+          errorMessage={confirmMutation.isError ? t('storySession.confirm.error') : null}
+          isPending={confirmMutation.isPending}
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={() => {
+            if (confirmSnapshot) {
+              confirmMutation.mutate(confirmSnapshot);
+            }
+          }}
+        />
+      ) : null}
+    </SceneShell>
+  );
+}
+
+type SceneShellProps = {
+  readonly children: ReactNode;
+  readonly onBackToProject?: (() => Promise<void> | void) | undefined;
+};
+
+function SceneShell({ children, onBackToProject }: SceneShellProps): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <section className={styles.screen} aria-label={t('storySession.title')}>
+      {onBackToProject ? (
+        <div className={styles.topActions}>
+          <Button className={styles.backButton} onClick={onBackToProject}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            {t('routes.session.backToProject')}
+          </Button>
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+function ReadyPlaceholder(): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <div className={styles.readyPanel}>
+      <h1 id="story-scene-preparation-title">{t('storySession.ready.title')}</h1>
+      <p>{t('storySession.ready.description')}</p>
+    </div>
+  );
+}
+
+type FileReferenceSelectorProps = {
+  readonly files: readonly FileDto[];
+  readonly isError: boolean;
+  readonly isPending: boolean;
+  readonly onToggle: (fileId: string, checked: boolean) => void;
+  readonly selectedFileIds: ReadonlySet<string>;
+};
+
+function FileReferenceSelector({
+  files,
+  isError,
+  isPending,
+  onToggle,
+  selectedFileIds,
+}: FileReferenceSelectorProps): JSX.Element {
+  const { t } = useTranslation();
+
+  return (
+    <section className={styles.filePanel} aria-labelledby="story-file-references-title">
+      <h2 id="story-file-references-title">{t('storySession.fileReferences.title')}</h2>
+      {isPending ? (
+        <p className={styles.statusText}>{t('storySession.fileReferences.loading')}</p>
+      ) : null}
+      {isError ? (
+        <StatusChip dotLabel={t('storySession.fileReferences.error')} role="alert" tone="warning">
+          {t('storySession.fileReferences.error')}
+        </StatusChip>
+      ) : null}
+      {!isPending && !isError && files.length === 0 ? (
+        <p className={styles.statusText}>{t('storySession.fileReferences.empty')}</p>
+      ) : null}
+      {files.length > 0 ? (
+        <div className={styles.fileList}>
+          {files.map((file) => (
+            <label className={styles.fileOption} key={file.id}>
+              <input
+                aria-label={t('storySession.fileReferences.fileLabel', {
+                  name: file.originalName,
+                })}
+                checked={selectedFileIds.has(file.id)}
+                onChange={(event) => onToggle(file.id, event.target.checked)}
+                type="checkbox"
+              />
+              <span className={styles.fileName}>{file.originalName}</span>
+            </label>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+type ConfirmationDialogProps = {
+  readonly errorMessage: string | null;
+  readonly isPending: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+};
+
+function ConfirmationDialog({
+  errorMessage,
+  isPending,
+  onCancel,
+  onConfirm,
+}: ConfirmationDialogProps): JSX.Element {
+  const { t } = useTranslation();
+  const titleId = 'story-scene-confirm-title';
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy={titleId}>
+        <ModalHeader
+          closeLabel={t('storySession.confirm.close')}
+          onClose={onCancel}
+          title={t('storySession.confirm.title')}
+          titleId={titleId}
+        />
+        <ModalBody>
+          <p className={styles.modalText}>{t('storySession.confirm.description')}</p>
+          {errorMessage ? (
+            <StatusChip dotLabel={errorMessage} role="alert" tone="warning">
+              {errorMessage}
+            </StatusChip>
+          ) : null}
+        </ModalBody>
+        <ModalFooter>
+          <Button disabled={isPending} onClick={onCancel}>
+            {t('common.cancel')}
+          </Button>
+          <Button disabled={isPending} onClick={onConfirm} variant="primary">
+            {t('storySession.confirm.action')}
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
+function translateValidationError(
+  t: ReturnType<typeof useTranslation>['t'],
+  code: StoryScenePreparationValidationCode | undefined,
+): string | undefined {
+  return code ? t(validationTranslationKeys[code]) : undefined;
+}
+
+function isNonEditableStoryScene(session: Session | null): boolean {
+  const settings = session?.settings;
+
+  if (!isRecord(settings) || !isRecord(settings.story)) {
+    return false;
+  }
+
+  return typeof settings.story.phase === 'string' && settings.story.phase !== 'draft';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

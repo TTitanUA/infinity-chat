@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
@@ -65,8 +65,10 @@ function session(overrides: Partial<Session> = {}): Session {
 
 function renderSession({
   highlightedMessageId = null,
+  onBackToProject,
 }: {
   readonly highlightedMessageId?: string | null;
+  readonly onBackToProject?: (() => Promise<void> | void) | undefined;
 } = {}): ReturnType<typeof render> {
   const queryClient = createInfinityQueryClient();
 
@@ -74,6 +76,7 @@ function renderSession({
     <QueryClientProvider client={queryClient}>
       <ProjectSessionScreen
         highlightedMessageId={highlightedMessageId}
+        onBackToProject={onBackToProject}
         projectId="project-1"
         sessionId="session-1"
       />
@@ -136,11 +139,19 @@ describe('ProjectSessionScreen runtime proof', () => {
           onStreamEvent: vi.fn(() => () => undefined),
           sendMessage: vi.fn(),
         },
+        files: {
+          listProjectFiles: vi.fn(async () => []),
+        },
         projects: {
           get: vi.fn(async () => project()),
         },
         sessions: {
           get: vi.fn(async () => session()),
+        },
+        storyScenes: {
+          create: vi.fn(),
+          updatePreparation: vi.fn(),
+          confirmPreparation: vi.fn(),
         },
       } satisfies Partial<ElectronBridge>,
     });
@@ -218,7 +229,7 @@ describe('ProjectSessionScreen runtime proof', () => {
     });
   });
 
-  it('routes story sessions to a preparation placeholder instead of chat runtime', async () => {
+  it('routes story sessions to the preparation form without loading chat runtime data', async () => {
     vi.mocked(window.infinity.projects.get).mockResolvedValueOnce(
       project({
         title: 'Тихий двор',
@@ -229,8 +240,38 @@ describe('ProjectSessionScreen runtime proof', () => {
     renderSession();
 
     expect(await screen.findByRole('heading', { name: 'Подготовка сцены' })).toBeInTheDocument();
-    expect(screen.getByText('Тихий двор')).toBeInTheDocument();
-    expect(screen.getByText('Сцена 1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Локация')).toBeInTheDocument();
+    expect(screen.getByLabelText('Участники')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Начать сцену' })).toBeInTheDocument();
+    expect(window.infinity.files.listProjectFiles).toHaveBeenCalledWith({
+      projectId: 'project-1',
+    });
     expect(window.infinity.messages.listPage).not.toHaveBeenCalled();
+    expect(window.infinity.messages.listRecent).not.toHaveBeenCalled();
+    expect(window.infinity.messages.getAround).not.toHaveBeenCalled();
+    expect(window.infinity.chatRuntime.onStreamEvent).not.toHaveBeenCalled();
+    expect(window.infinity.chatRuntime.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('routes roleplay sessions to an unsupported placeholder instead of chat runtime', async () => {
+    const onBackToProject = vi.fn();
+
+    vi.mocked(window.infinity.projects.get).mockResolvedValueOnce(
+      project({
+        title: 'Ролевая зона',
+        type: 'roleplay',
+      }),
+    );
+
+    renderSession({ onBackToProject });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Формат проекта пока не поддерживается' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Roleplay')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Вернуться к проекту' }));
+    expect(onBackToProject).toHaveBeenCalledTimes(1);
+    expect(window.infinity.messages.listPage).not.toHaveBeenCalled();
+    expect(window.infinity.chatRuntime.onStreamEvent).not.toHaveBeenCalled();
   });
 });
