@@ -219,6 +219,25 @@ export function StoryCodexDrawer({
       void invalidateRelations();
     },
   });
+  const operationError = firstPresent([
+    charactersQuery.isError ? 'Не удалось загрузить персонажей.' : null,
+    agentsQuery.isError ? 'Не удалось загрузить агентов персонажей.' : null,
+    eventsQuery.isError ? 'Не удалось загрузить события.' : null,
+    relationsQuery.isError ? 'Не удалось загрузить связи.' : null,
+    createEntityMutation.isError || updateEntityMutation.isError
+      ? 'Не удалось сохранить персонажа.'
+      : null,
+    archiveEntityMutation.isError ? 'Не удалось архивировать персонажа.' : null,
+    updateAgentMutation.isError ? 'Не удалось обновить агента персонажа.' : null,
+    createEventMutation.isError || updateEventMutation.isError
+      ? 'Не удалось сохранить событие.'
+      : null,
+    archiveEventMutation.isError ? 'Не удалось архивировать событие.' : null,
+    createRelationMutation.isError || updateRelationMutation.isError
+      ? 'Не удалось сохранить связь.'
+      : null,
+    archiveRelationMutation.isError ? 'Не удалось архивировать связь.' : null,
+  ]);
 
   function openCreateCharacter(): void {
     setEntityDraft(emptyEntityDraft);
@@ -327,6 +346,13 @@ export function StoryCodexDrawer({
             <Plus aria-hidden="true" size={16} />
             Добавить связь
           </Button>
+        ) : null}
+        {operationError ? (
+          <div className={styles.errorBanner} role="alert">
+            <StatusChip dotLabel="Ошибка кодекса" tone="danger">
+              {operationError}
+            </StatusChip>
+          </div>
         ) : null}
       </div>
 
@@ -1077,6 +1103,10 @@ function toStrength(value: string): number {
   }
 
   return Math.max(-100, Math.min(100, parsed));
+}
+
+function firstPresent(messages: readonly (string | null)[]): string | null {
+  return messages.find((message): message is string => message !== null) ?? null;
 }
 
 function normalizeEventLinks(

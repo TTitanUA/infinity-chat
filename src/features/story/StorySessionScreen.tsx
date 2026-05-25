@@ -132,6 +132,13 @@ export function StorySessionScreen({
       .filter((message) => message.role === 'assistant' && message.status === 'complete')
       .at(-1)?.id ?? null;
   const contextPercent = formatContextPercent(contextQuery.data);
+  const isContextActionDisabled =
+    contextQuery.isPending || contextQuery.isError || contextQuery.data === undefined;
+  const contextActionLabel = contextQuery.isPending
+    ? 'Контекст сцены: загрузка'
+    : contextQuery.isError
+      ? 'Контекст сцены: ошибка'
+      : `Контекст сцены: ${contextPercent}%`;
   const invalidateContextState = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: contextQueryKey });
   }, [contextQueryKey, queryClient]);
@@ -301,8 +308,12 @@ export function StorySessionScreen({
           </p>
         </div>
         <div className={styles.headerActions}>
-          <Button onClick={() => setIsContextDialogOpen(true)} variant="secondary">
-            Контекст сцены: {contextPercent}%
+          <Button
+            disabled={isContextActionDisabled}
+            onClick={() => setIsContextDialogOpen(true)}
+            variant="secondary"
+          >
+            {contextActionLabel}
           </Button>
           <Button onClick={() => openOverlay('storyCodex')} variant="secondary">
             <BookOpen aria-hidden="true" size={16} />

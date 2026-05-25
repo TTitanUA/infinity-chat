@@ -54,6 +54,10 @@
   max-width: 100%;
 }
 
+.errorBanner {
+  flex-basis: 100%;
+}
+
 .list {
   display: grid;
   align-content: start;

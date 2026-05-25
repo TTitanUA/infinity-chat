@@ -5,6 +5,68 @@ type MockProviderAdapterOptions = {
 };
 
 function buildMockResponse(input: ProviderChatStreamInput): string {
+  const promptText = input.messages.map((message) => message.content).join('\n');
+
+  if (promptText.includes('mechanics extraction pass')) {
+    return JSON.stringify({
+      version: 1,
+      stats: [],
+      flags: [],
+      scene: {},
+      debug: {
+        mechanicsUsed: ['mock'],
+        rationale: 'Mock mechanics extraction leaves state unchanged.',
+      },
+    });
+  }
+
+  if (promptText.includes('story character agent intent request')) {
+    const displayName =
+      promptText.match(/^agent\.displayName:\s*(.+)$/imu)?.[1]?.trim() || 'Персонаж';
+
+    return JSON.stringify({
+      publicIntent: `${displayName} reacts to the player action in the mock scene.`,
+      speech: 'Я рядом.',
+      action: 'stays present in the scene',
+      visibleEmotion: 'calm',
+      publicConstraints: ['mock-intent'],
+    });
+  }
+
+  if (promptText.includes('Сгенерируй варианты следующего действия игрока')) {
+    return JSON.stringify({
+      choices: [
+        {
+          label: 'Осмотреться',
+          actionText: 'Я внимательно осматриваюсь и ищу тихую деталь, с которой можно начать.',
+          tags: ['observe'],
+          risk: null,
+          tone: 'calm',
+          mechanicHooks: {},
+          rationale: 'Mock choice for E2E story smoke.',
+        },
+        {
+          label: 'Поговорить',
+          actionText: 'Я мягко начинаю разговор и уточняю, что здесь происходит.',
+          tags: ['social'],
+          risk: null,
+          tone: 'warm',
+          mechanicHooks: {},
+          rationale: 'Mock choice for E2E story smoke.',
+        },
+        {
+          label: 'Действовать',
+          actionText: 'Я выбираю простое действие, которое двигает сцену вперед.',
+          tags: ['act'],
+          risk: null,
+          tone: 'direct',
+          mechanicHooks: {},
+          rationale: 'Mock choice for E2E story smoke.',
+        },
+      ],
+    });
+  }
+
   const lastUserMessage = [...input.messages].reverse().find((message) => message.role === 'user');
 
   return `Mock ответ: ${lastUserMessage?.content ?? 'пустой запрос'}`;

@@ -473,7 +473,7 @@ describe('StoryScenePreparationScreen', () => {
     fireEvent.change(screen.getByLabelText('Участники'), {
       target: { value: 'player, mila' },
     });
-    fireEvent.change(screen.getByLabelText('NPC agents'), { target: { value: 'mila' } });
+    fireEvent.change(screen.getByLabelText('Агенты персонажей'), { target: { value: 'mila' } });
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });

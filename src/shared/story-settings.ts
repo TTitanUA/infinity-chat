@@ -145,12 +145,24 @@ export const storyScenePreparationSchema = storyScenePreparationBaseSchema.super
   },
 );
 
-export const storySceneDraftPreparationInputSchema = storyScenePreparationBaseSchema
+const storySceneDraftPreparationPayloadSchema = storyScenePreparationBaseSchema
   .omit({
     confirmed: true,
     confirmedAt: true,
   })
-  .strict()
+  .strict();
+const normalizedStorySceneDraftPreparationPayloadSchema = storySceneDraftPreparationPayloadSchema
+  .extend({
+    confirmed: z.literal(false).default(false),
+    confirmedAt: z.null().default(null),
+  })
+  .strict();
+
+export const storySceneDraftPreparationInputSchema = z
+  .union([
+    storySceneDraftPreparationPayloadSchema,
+    normalizedStorySceneDraftPreparationPayloadSchema,
+  ])
   .transform((input) =>
     storyScenePreparationSchema.parse({
       ...input,

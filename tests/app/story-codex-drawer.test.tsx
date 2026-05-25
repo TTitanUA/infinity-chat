@@ -240,4 +240,20 @@ describe('StoryCodexDrawer', () => {
       });
     });
   });
+
+  it('shows a compact error banner when a codex mutation fails', async () => {
+    vi.mocked(window.infinity.storyCodex.createEntity).mockRejectedValueOnce(
+      new Error('database unavailable'),
+    );
+
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить персонажа' }));
+    fireEvent.change(screen.getByLabelText('Название'), {
+      target: { value: 'Мира' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось сохранить персонажа.');
+  });
 });

@@ -701,6 +701,18 @@ describe('shared IPC contracts', () => {
         },
       },
     });
+    const normalizedPreparationUpdate = ipcContracts['storyScenes:updatePreparation'].input.parse({
+      sessionId: 'scene-1',
+      preparation: {
+        location: 'Кухня',
+        participants: ['hero'],
+        openingSituation: 'Чайник свистит.',
+      },
+    });
+
+    expect(
+      ipcContracts['storyScenes:updatePreparation'].input.parse(normalizedPreparationUpdate),
+    ).toEqual(normalizedPreparationUpdate);
 
     expect(
       ipcContracts['storyScenes:confirmPreparation'].input.parse({

@@ -2,6 +2,26 @@
 
 import { describe, expect, it } from 'vitest';
 import { createMockProviderAdapter } from '@main/providers/mock-provider-adapter';
+import type { ProviderChatMessage } from '@main/providers/types';
+
+async function collectMockText(messages: readonly ProviderChatMessage[]): Promise<string> {
+  const adapter = createMockProviderAdapter({ chunkSize: 6 });
+  const chunks: string[] = [];
+
+  for await (const event of adapter.streamChat({
+    providerId: 'provider-1',
+    model: 'mock-chat',
+    messages,
+    settings: {},
+    signal: new AbortController().signal,
+  })) {
+    if (event.type === 'delta') {
+      chunks.push(event.delta);
+    }
+  }
+
+  return chunks.join('');
+}
 
 describe('mock provider adapter', () => {
   it('lists deterministic mock models', async () => {
@@ -44,21 +64,90 @@ describe('mock provider adapter', () => {
   });
 
   it('streams a deterministic response in content deltas', async () => {
-    const adapter = createMockProviderAdapter({ chunkSize: 6 });
-    const chunks: string[] = [];
+    await expect(collectMockText([{ role: 'user', content: 'Привет' }])).resolves.toBe(
+      'Mock ответ: Привет',
+    );
+  });
 
-    for await (const event of adapter.streamChat({
-      providerId: 'provider-1',
-      model: 'mock-chat',
-      messages: [{ role: 'user', content: 'Привет' }],
-      settings: {},
-      signal: new AbortController().signal,
-    })) {
-      if (event.type === 'delta') {
-        chunks.push(event.delta);
-      }
-    }
+  it('returns deterministic JSON for story mechanics extraction prompts', async () => {
+    const raw = await collectMockText([
+      {
+        role: 'system',
+        content:
+          'You are a deterministic mechanics extraction pass for an interactive story runtime.',
+      },
+      { role: 'user', content: 'Player action: открыть дверь' },
+    ]);
 
-    expect(chunks.join('')).toBe('Mock ответ: Привет');
+    expect(JSON.parse(raw)).toEqual({
+      version: 1,
+      stats: [],
+      flags: [],
+      scene: {},
+      debug: {
+        mechanicsUsed: ['mock'],
+        rationale: 'Mock mechanics extraction leaves state unchanged.',
+      },
+    });
+  });
+
+  it('returns deterministic JSON for story character agent intent prompts', async () => {
+    const raw = await collectMockText([
+      {
+        role: 'system',
+        content: 'story character agent intent request\nagent.displayName: Анна',
+      },
+      { role: 'user', content: 'Return JSON shape:' },
+    ]);
+
+    expect(JSON.parse(raw)).toEqual({
+      publicIntent: 'Анна reacts to the player action in the mock scene.',
+      speech: 'Я рядом.',
+      action: 'stays present in the scene',
+      visibleEmotion: 'calm',
+      publicConstraints: ['mock-intent'],
+    });
+  });
+
+  it('returns deterministic JSON for story choice generation prompts', async () => {
+    const raw = await collectMockText([
+      {
+        role: 'user',
+        content:
+          'Сгенерируй варианты следующего действия игрока для интерактивной истории.\nНужно 3 вариантов.',
+      },
+    ]);
+
+    expect(JSON.parse(raw)).toEqual({
+      choices: [
+        {
+          label: 'Осмотреться',
+          actionText: 'Я внимательно осматриваюсь и ищу тихую деталь, с которой можно начать.',
+          tags: ['observe'],
+          risk: null,
+          tone: 'calm',
+          mechanicHooks: {},
+          rationale: 'Mock choice for E2E story smoke.',
+        },
+        {
+          label: 'Поговорить',
+          actionText: 'Я мягко начинаю разговор и уточняю, что здесь происходит.',
+          tags: ['social'],
+          risk: null,
+          tone: 'warm',
+          mechanicHooks: {},
+          rationale: 'Mock choice for E2E story smoke.',
+        },
+        {
+          label: 'Действовать',
+          actionText: 'Я выбираю простое действие, которое двигает сцену вперед.',
+          tags: ['act'],
+          risk: null,
+          tone: 'direct',
+          mechanicHooks: {},
+          rationale: 'Mock choice for E2E story smoke.',
+        },
+      ],
+    });
   });
 });

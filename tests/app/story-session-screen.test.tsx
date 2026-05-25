@@ -679,4 +679,22 @@ describe('StorySessionScreen', () => {
       sessionId: 'scene-1',
     });
   });
+
+  it('keeps the story context action disabled while context state is loading', async () => {
+    vi.mocked(window.infinity.storyRuntime.getContextState).mockReturnValueOnce(
+      new Promise<StoryContextState>(() => undefined),
+    );
+
+    renderStory();
+
+    const contextButton = await screen.findByRole('button', {
+      name: 'Контекст сцены: загрузка',
+    });
+
+    expect(contextButton).toBeDisabled();
+
+    fireEvent.click(contextButton);
+
+    expect(screen.queryByRole('dialog', { name: 'Контекст сессии' })).not.toBeInTheDocument();
+  });
 });

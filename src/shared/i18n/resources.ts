@@ -655,7 +655,7 @@ export const resources = {
         fields: {
           location: 'Локация',
           participants: 'Участники',
-          npcAgents: 'NPC agents',
+          npcAgents: 'Агенты персонажей',
           openingSituation: 'Стартовая ситуация',
           possibleDevelopments: 'Возможные развития',
           softLengthTarget: 'Мягкая длина сцены',
