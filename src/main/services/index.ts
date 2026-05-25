@@ -336,6 +336,7 @@ export function createBackendServices(
     storyCodex: createStoryCodexService(repositories),
     storyScenes: createStoryScenesService(repositories),
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
+      memoryExtractionPolicy,
       tokenizerRuntime,
       traceMode: process.env.NODE_ENV !== 'production' ? 'development' : 'production',
     }),

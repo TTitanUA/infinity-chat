@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { Repositories } from '@main/db/repositories';
-import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
+import type { MemoryCandidateRow, MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
 
 const timestamp = '2026-05-24T10:00:00.000Z';
@@ -452,6 +452,94 @@ describe('story scenes service', () => {
     });
   });
 
+  it('completion review includes only current scene session-scoped memory candidates', async () => {
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      memoryCandidates: [
+        memoryCandidateRow({
+          id: 'candidate-session-1',
+          scope_type: 'session',
+          session_id: 'scene-1',
+          content: 'Анна спрятала синюю чашку у фонтана.',
+        }),
+        memoryCandidateRow({
+          id: 'candidate-project-1',
+          scope_type: 'project',
+          session_id: 'scene-1',
+          content: 'Project-scoped candidate should stay out of scene review.',
+        }),
+        memoryCandidateRow({
+          id: 'candidate-other-scene',
+          scope_type: 'session',
+          session_id: 'scene-2',
+          content: 'Other scene candidate should stay out of scene review.',
+        }),
+        memoryCandidateRow({
+          id: 'candidate-project-global',
+          scope_type: 'project',
+          session_id: null,
+          content: 'Global project candidate should stay out of scene review.',
+        }),
+      ],
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    const promotedCandidateIds = result.review.memoryPromotions.map(
+      (promotion) => promotion.sourceCandidateId,
+    );
+
+    expect(promotedCandidateIds).toContain('candidate-session-1');
+    expect(promotedCandidateIds).not.toContain('candidate-project-1');
+    expect(promotedCandidateIds).not.toContain('candidate-other-scene');
+    expect(promotedCandidateIds).not.toContain('candidate-project-global');
+  });
+
+  it('completion review excludes stale memory candidates whose source message is gone', async () => {
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      memoryCandidates: [
+        memoryCandidateRow({
+          id: 'candidate-current-source',
+          scope_type: 'session',
+          session_id: 'scene-1',
+          source_message_id: 'assistant-1',
+          content: 'Анна спрятала синюю чашку у фонтана.',
+        }),
+        memoryCandidateRow({
+          id: 'candidate-deleted-source',
+          scope_type: 'session',
+          session_id: 'scene-1',
+          source_message_id: null,
+          content: 'Rollback orphan should stay out of scene review.',
+        }),
+        memoryCandidateRow({
+          id: 'candidate-missing-source',
+          scope_type: 'session',
+          session_id: 'scene-1',
+          source_message_id: 'assistant-deleted',
+          content: 'Missing source should stay out of scene review.',
+        }),
+      ],
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    const promotedCandidateIds = result.review.memoryPromotions.map(
+      (promotion) => promotion.sourceCandidateId,
+    );
+
+    expect(promotedCandidateIds).toContain('candidate-current-source');
+    expect(promotedCandidateIds).not.toContain('candidate-deleted-source');
+    expect(promotedCandidateIds).not.toContain('candidate-missing-source');
+  });
+
   it('rejects scene completion while messages are pending or streaming', async () => {
     const { repositories, sessions } = createRepositoriesMock({
       hasActiveMessages: true,
@@ -721,6 +809,7 @@ function createRepositoriesMock(
     readonly fileProjectId?: string;
     readonly memoryProjectId?: string;
     readonly memoryStatus?: 'active' | 'archived' | 'deleted';
+    readonly memoryCandidates?: readonly MemoryCandidateRow[];
     readonly recentMessages?: MessageRow[];
   } = {},
 ) {
@@ -761,7 +850,7 @@ function createRepositoriesMock(
         updated_at: timestamp,
       },
     ]),
-    listCandidates: vi.fn(async () => []),
+    listCandidates: vi.fn(async () => input.memoryCandidates ?? []),
   };
   const messages = {
     withSessionMessageOrderLock: vi.fn(
@@ -769,6 +858,11 @@ function createRepositoriesMock(
     ),
     hasActiveMessagesForSession: vi.fn(async () => input.hasActiveMessages ?? false),
     listRecentMessages: vi.fn(async () => input.recentMessages ?? defaultRecentMessages()),
+    getMessage: vi.fn(async (id: string) => {
+      const messages = input.recentMessages ?? defaultRecentMessages();
+
+      return messages.find((message) => message.id === id) ?? null;
+    }),
   };
   const storyState = {
     getCurrentSnapshot: vi.fn(async () => ({
@@ -932,6 +1026,26 @@ function messageRow(overrides: Partial<MessageRow> = {}): MessageRow {
     content: 'Анна ставит чашку на стол.',
     metadata_json: {},
     token_count: null,
+    created_at: timestamp,
+    updated_at: timestamp,
+    ...overrides,
+  };
+}
+
+function memoryCandidateRow(overrides: Partial<MemoryCandidateRow> = {}): MemoryCandidateRow {
+  return {
+    id: 'candidate-1',
+    scope_type: 'session',
+    project_id: 'story-project-1',
+    session_id: 'scene-1',
+    type: 'session-state',
+    content: 'Анна спрятала синюю чашку у фонтана.',
+    confidence: 0.8,
+    source_type: 'message',
+    source_message_id: 'assistant-1',
+    source_file_id: null,
+    status: 'pending',
+    metadata_json: {},
     created_at: timestamp,
     updated_at: timestamp,
     ...overrides,

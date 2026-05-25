@@ -9,6 +9,7 @@ import { createChatContextBudget, estimateMessageTokens } from '@main/chat/conte
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError } from '@main/providers/provider-errors';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import { createStoryRuntimeService } from '@main/services/story-runtime-service';
 import { createStoryRepositories } from '@main/story/story-repositories';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
 import { createPostgresTestDb } from '../db/postgres-test-db';
@@ -33,7 +34,10 @@ async function createBackendFixture(providerAdapters?: ProviderAdapterRegistry) 
   };
 }
 
-async function createMockStoryProject(backend: Awaited<ReturnType<typeof createMainBackend>>) {
+async function createMockStoryProject(
+  backend: Awaited<ReturnType<typeof createMainBackend>>,
+  settingsOverrides: { readonly memoryEnabled?: boolean } = {},
+) {
   const provider = await backend.repositories.providers.createProvider({
     kind: 'mock',
     name: 'Story Mock Provider',
@@ -62,7 +66,7 @@ async function createMockStoryProject(backend: Awaited<ReturnType<typeof createM
       ],
     },
     characterAgentsEnabled: true,
-    memoryEnabled: true,
+    memoryEnabled: settingsOverrides.memoryEnabled ?? true,
     filesEnabled: true,
   } as const;
 
@@ -213,6 +217,209 @@ describe('story runtime service', () => {
         'delta',
         'completed',
       ]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('enqueues session-scoped memory extraction after a completed story narrator turn', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор отвечает.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'enqueued' as const,
+        jobId: 'job-story-1',
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      const result = await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я запоминаю синюю чашку Анны.',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledTimes(1);
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        runId: result.runId,
+        userMessageId: result.userMessage.id,
+        assistantMessageId: result.assistantMessage.id,
+        memoryEnabled: true,
+        source: 'story-narrator-turn',
+        candidateScopeType: 'session',
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('skips story memory extraction when story memory is disabled', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор отвечает.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'skipped' as const,
+        reason: 'memory-disabled' as const,
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend, { memoryEnabled: false });
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я смотрю на фонтан.',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memoryEnabled: false,
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('skips story memory extraction when automatic extraction is disabled', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор отвечает.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'skipped' as const,
+        reason: 'memory-disabled' as const,
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await fixture.backend.repositories.appSettings.set('memorySettings', {
+        automaticExtractionEnabled: false,
+        summaryRefreshEnabled: false,
+        retrievalBudgetLevel: 'balanced',
+        candidateReviewStrictness: 'balanced',
+      });
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я смотрю на записку.',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memoryEnabled: false,
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('does not call story memory extraction policy when provider stream fails', async () => {
+    const providerError = new ProviderError({
+      code: 'provider_network',
+      message: 'Story provider disconnected',
+      retryable: true,
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Частичный рассказ' };
+        throw providerError;
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'enqueued' as const,
+        jobId: 'job-story-1',
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      await expect(
+        runtime.sendTurn(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Я делаю шаг вперед.',
+          },
+          vi.fn(),
+        ),
+      ).rejects.toBe(providerError);
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).not.toHaveBeenCalled();
     } finally {
       await fixture.cleanup();
     }

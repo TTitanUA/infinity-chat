@@ -17,6 +17,7 @@ import { createId, nowIso } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { MessageRow, ProjectRow, ProviderModelRow, SessionRow } from '@main/db/schema';
+import type { MemoryExtractionPolicy } from '@main/memory/memory-extraction-policy';
 import type { JournalService } from '@main/observability/journal-service';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
@@ -42,6 +43,7 @@ import {
 import { buildStoryCanonContext, type StoryCanonContext } from '@main/story/story-canon-context';
 import { buildStoryContextState } from '@main/story/story-context-state';
 import { assembleStoryRuntimeContextWithReport } from '@main/story/story-runtime-assembly';
+import { parseMemorySettings } from '@shared/memory-settings';
 import {
   runStoryCharacterAgents,
   type StoryCharacterAgentRunDebug,
@@ -78,6 +80,7 @@ export type StoryRuntimeService = {
 };
 
 export type StoryRuntimeContextDependencies = {
+  readonly memoryExtractionPolicy?: MemoryExtractionPolicy;
   readonly tokenizerRuntime?: TokenizerRuntime;
   readonly traceMode?: 'production' | 'development';
 };
@@ -668,11 +671,66 @@ async function createNarratorResponse(input: {
     model: chatModel.provider_model_id,
     settings: providerSettings,
   });
+  const memorySettings = parseMemorySettings(
+    await input.repositories.appSettings.get('memorySettings'),
+  );
+  const memoryExtractionInput = {
+    projectId: input.project.id,
+    sessionId: input.session.id,
+    runId,
+    userMessageId: input.userMessage.id,
+    assistantMessageId: assistantMessage.id,
+    memoryEnabled:
+      preparedSceneContext.projectSettings.memoryEnabled &&
+      memorySettings.automaticExtractionEnabled,
+    source: 'story-narrator-turn',
+    candidateScopeType: 'session',
+  } as const;
+
+  void runStoryMemoryExtractionPolicySafely(
+    input.contextDependencies.memoryExtractionPolicy,
+    input.journal,
+    memoryExtractionInput,
+  );
 
   return {
     ...result,
     assistantMessage: mapMessage(assistantMessage),
   };
+}
+
+async function runStoryMemoryExtractionPolicySafely(
+  memoryExtractionPolicy: MemoryExtractionPolicy | undefined,
+  journal: StoryRuntimeJournal | undefined,
+  input: Parameters<MemoryExtractionPolicy['afterAssistantCompletion']>[0],
+): Promise<void> {
+  if (memoryExtractionPolicy === undefined) {
+    return;
+  }
+
+  try {
+    await memoryExtractionPolicy.afterAssistantCompletion(input);
+  } catch (error) {
+    await recordJournalSafely(journal, {
+      level: 'warn',
+      source: 'job',
+      area: 'story',
+      event: 'story.memory_extraction_policy.failed',
+      message: 'Memory extraction policy failed after story narrator turn.',
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      details: {
+        projectId: input.projectId,
+        sessionId: input.sessionId,
+        runId: input.runId,
+        userMessageId: input.userMessageId,
+        assistantMessageId: input.assistantMessageId,
+        memoryEnabled: input.memoryEnabled,
+      },
+      error: storyErrorToJournalError(error),
+    });
+  }
 }
 
 async function recordStoryContextAssemblyJournal(
@@ -1305,6 +1363,19 @@ function formatErrorMessage(error: unknown): string {
   }
 
   return String(error);
+}
+
+function storyErrorToJournalError(error: unknown): Record<string, unknown> {
+  if (error instanceof Error) {
+    return {
+      name: error.name,
+      message: error.message,
+    };
+  }
+
+  return {
+    message: String(error),
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

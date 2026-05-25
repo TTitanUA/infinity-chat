@@ -1230,6 +1230,101 @@ describe('backend services', () => {
     }
   });
 
+  it('wires story narrator turns to automatic session memory extraction jobs', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      await fixture.backend.services.memoryExtractionRunner?.stop();
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Story Mock Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'story-mock-chat',
+        providerId: provider.id,
+        supportsStreaming: true,
+      });
+      const project = await fixture.backend.services.projects.createStory({
+        title: 'Automatic Story Memory Project',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        settings: {
+          premise: 'Двор хранит тайну старого фонтана.',
+          tone: 'Теплый реализм.',
+          playerRole: 'новый сосед',
+          memoryEnabled: true,
+        },
+      });
+
+      await fixture.backend.repositories.sessions.updateSession({
+        id: project.defaultSession.id,
+        settings: {
+          createdBy: 'test',
+          settingsVersion: 2,
+          story: {
+            sessionKind: 'scene',
+            phase: 'ready',
+            preparationRequired: false,
+            readyAt: '2026-05-25T10:00:00.000Z',
+            sceneSetup: {
+              confirmed: true,
+              confirmedAt: '2026-05-25T10:00:00.000Z',
+              location: 'Коммунальный двор',
+              participants: ['player-neighbor'],
+              npcAgents: [],
+              openingSituation: 'Игрок замечает свет в пустой квартире.',
+              possibleDevelopments: [],
+              softLengthTarget: {
+                unit: 'turns',
+                value: null,
+                note: '',
+              },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
+          },
+        },
+      });
+
+      await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Запомни: Анна оставляет синюю чашку у фонтана.',
+        },
+        vi.fn(),
+      );
+
+      await vi.waitFor(async () => {
+        const jobs = await fixture.backend.services.jobs.listActive();
+
+        expect(jobs).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: 'memory.extract',
+              status: 'queued',
+              projectId: project.project.id,
+              sessionId: project.defaultSession.id,
+              details: expect.objectContaining({
+                trigger: 'automatic',
+                source: 'story-narrator-turn',
+                candidateScopeType: 'session',
+                runId: expect.any(String),
+              }),
+            }),
+          ]),
+        );
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('constructs and stops background runners during dispose', async () => {
     const fixture = await createBackendFixture();
     const fileRunner = fixture.backend.services.fileIngestionRunner;

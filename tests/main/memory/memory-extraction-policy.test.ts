@@ -257,6 +257,80 @@ describe('memory extraction policy', () => {
     );
   });
 
+  it('does not let an old queued story extraction block a regenerated assistant turn', async () => {
+    const { enqueue, policy } = createPolicyTestContext([
+      job({
+        id: 'job-old-story-turn',
+        project_id: 'project-1',
+        session_id: 'session-1',
+        details_json: {
+          source: 'story-narrator-turn',
+          assistantMessageId: 'assistant-old',
+        },
+      }),
+    ]);
+
+    const result = await policy.afterAssistantCompletion({
+      ...completionInput,
+      assistantMessageId: 'assistant-new',
+      candidateScopeType: 'session',
+      source: 'story-narrator-turn',
+    });
+
+    expect(result).toEqual({ status: 'enqueued', jobId: 'job-enqueued' });
+    expect(enqueue).toHaveBeenCalledWith({
+      type: 'memory.extract',
+      scopeType: 'session',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      userStatus: 'Ищем кандидаты памяти',
+      details: {
+        trigger: 'automatic',
+        source: 'story-narrator-turn',
+        runId: 'run-1',
+        userMessageId: 'user-1',
+        assistantMessageId: 'assistant-new',
+        limit: 30,
+        candidateScopeType: 'session',
+      },
+      priority: -10,
+      runAfter: new Date('2026-05-22T10:00:03.000Z'),
+    });
+  });
+
+  it('skips story extraction enqueue when the same assistant turn is already queued', async () => {
+    const { enqueue, policy, record } = createPolicyTestContext([
+      job({
+        id: 'job-same-story-turn',
+        project_id: 'project-1',
+        session_id: 'session-1',
+        details_json: {
+          source: 'story-narrator-turn',
+          assistantMessageId: 'assistant-1',
+        },
+      }),
+    ]);
+
+    const result = await policy.afterAssistantCompletion({
+      ...completionInput,
+      candidateScopeType: 'session',
+      source: 'story-narrator-turn',
+    });
+
+    expect(result).toEqual({ status: 'skipped', reason: 'already-queued' });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobId: 'job-same-story-turn',
+        details: expect.objectContaining({
+          status: 'skipped',
+          reason: 'already-queued',
+          jobId: 'job-same-story-turn',
+        }),
+      }),
+    );
+  });
+
   it('records only safe ids and decision fields in debug journal details', async () => {
     const { policy, record } = createPolicyTestContext();
 

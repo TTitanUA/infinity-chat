@@ -6,6 +6,9 @@ export type MemoryExtractionPolicyResult =
   | { readonly status: 'enqueued'; readonly jobId: string }
   | { readonly status: 'skipped'; readonly reason: 'memory-disabled' | 'already-queued' };
 
+export type MemoryExtractionSource = 'chat-completion' | 'story-narrator-turn';
+export type MemoryExtractionCandidateScopeType = 'project' | 'session';
+
 export type MemoryExtractionPolicyInput = {
   readonly projectId: string;
   readonly sessionId: string;
@@ -13,6 +16,8 @@ export type MemoryExtractionPolicyInput = {
   readonly userMessageId: string;
   readonly assistantMessageId: string;
   readonly memoryEnabled: boolean;
+  readonly source?: MemoryExtractionSource;
+  readonly candidateScopeType?: MemoryExtractionCandidateScopeType;
 };
 
 export type MemoryExtractionPolicy = {
@@ -39,7 +44,21 @@ const defaultDebounceMs = 3000;
 const automaticMemoryExtractionPriority = -10;
 
 function getPolicyKey(input: MemoryExtractionPolicyInput): string {
+  if (getExtractionSource(input) === 'story-narrator-turn') {
+    return `${input.projectId}\u0000${input.sessionId}\u0000${input.assistantMessageId}`;
+  }
+
   return `${input.projectId}\u0000${input.sessionId}`;
+}
+
+function getExtractionSource(input: MemoryExtractionPolicyInput): MemoryExtractionSource {
+  return input.source ?? 'chat-completion';
+}
+
+function getCandidateScopeType(
+  input: MemoryExtractionPolicyInput,
+): MemoryExtractionCandidateScopeType {
+  return input.candidateScopeType ?? 'project';
 }
 
 function resolveLimit(value: number | undefined): number {
@@ -62,12 +81,32 @@ function isQueuedMatchingExtractionJob(
   job: BackgroundJobRow,
   input: MemoryExtractionPolicyInput,
 ): boolean {
-  return (
+  const baseMatch =
     job.status === 'queued' &&
     job.type === 'memory.extract' &&
     job.project_id === input.projectId &&
-    job.session_id === input.sessionId
+    job.session_id === input.sessionId;
+
+  if (!baseMatch) {
+    return false;
+  }
+
+  if (getExtractionSource(input) !== 'story-narrator-turn') {
+    return true;
+  }
+
+  if (!isJsonObject(job.details_json)) {
+    return false;
+  }
+
+  return (
+    job.details_json.source === 'story-narrator-turn' &&
+    job.details_json.assistantMessageId === input.assistantMessageId
   );
+}
+
+function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 async function recordPolicyDecision(
@@ -134,6 +173,8 @@ export function createMemoryExtractionPolicy(
     }
 
     const runAfter = new Date(now().getTime() + debounceMs);
+    const source = getExtractionSource(input);
+    const candidateScopeType = getCandidateScopeType(input);
     const job = await dependencies.jobQueue.enqueue({
       type: 'memory.extract',
       scopeType: 'session',
@@ -142,11 +183,12 @@ export function createMemoryExtractionPolicy(
       userStatus: 'Ищем кандидаты памяти',
       details: {
         trigger: 'automatic',
-        source: 'chat-completion',
+        source,
         runId: input.runId,
         userMessageId: input.userMessageId,
         assistantMessageId: input.assistantMessageId,
         limit,
+        ...(candidateScopeType === 'project' ? {} : { candidateScopeType }),
       },
       priority: automaticMemoryExtractionPriority,
       runAfter,

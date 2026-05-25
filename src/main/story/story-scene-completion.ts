@@ -46,6 +46,11 @@ export async function buildStorySceneCompletionReview(
     (message) =>
       message.status === 'complete' && (message.role === 'user' || message.role === 'assistant'),
   );
+  const currentSceneCandidates = await filterCurrentSceneCandidates(repositories, {
+    candidates,
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+  });
   const lastMessage = completedMessages.at(-1) ?? null;
   const sceneSummary = buildSceneSummary({
     messages: completedMessages,
@@ -73,9 +78,7 @@ export async function buildStorySceneCompletionReview(
     },
     memoryPromotions: [
       ...sessionMemory.map(memoryItemToPromotion),
-      ...candidates
-        .filter((candidate) => candidate.session_id === input.sessionId)
-        .map(candidateToPromotion),
+      ...currentSceneCandidates.map(candidateToPromotion),
     ],
     canonEvents: sessionEvents.map(
       (event): StoryCompletionCanonEvent => ({
@@ -97,6 +100,42 @@ export async function buildStorySceneCompletionReview(
       storyEventIds: [],
     },
   };
+}
+
+async function filterCurrentSceneCandidates(
+  repositories: Repositories,
+  input: {
+    readonly candidates: readonly MemoryCandidateRow[];
+    readonly projectId: string;
+    readonly sessionId: string;
+  },
+): Promise<readonly MemoryCandidateRow[]> {
+  const sessionCandidates = input.candidates.filter(
+    (candidate) =>
+      candidate.scope_type === 'session' &&
+      candidate.project_id === input.projectId &&
+      candidate.session_id === input.sessionId &&
+      candidate.source_message_id !== null,
+  );
+  const sourceMessages = await Promise.all(
+    sessionCandidates.map((candidate) =>
+      repositories.messages.getMessage(candidate.source_message_id!),
+    ),
+  );
+
+  return sessionCandidates.filter((candidate, index) => {
+    const sourceMessage = sourceMessages[index];
+
+    return (
+      sourceMessage !== undefined &&
+      sourceMessage !== null &&
+      sourceMessage.project_id === input.projectId &&
+      sourceMessage.session_id === input.sessionId &&
+      sourceMessage.status === 'complete' &&
+      (sourceMessage.role === 'user' || sourceMessage.role === 'assistant') &&
+      sourceMessage.id === candidate.source_message_id
+    );
+  });
 }
 
 function buildSceneSummary(input: {

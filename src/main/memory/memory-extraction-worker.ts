@@ -1,11 +1,10 @@
 import type { CreateMemoryCandidateInput, Repositories } from '@main/db/repositories';
+import { decodeJson } from '@main/db/json';
 import type { JsonValue, MessageRow, ProviderModelRow, ProviderRow } from '@main/db/schema';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
-import {
-  candidateReviewConfidenceThreshold,
-  parseMemorySettings,
-} from '@shared/memory-settings';
+import { candidateReviewConfidenceThreshold, parseMemorySettings } from '@shared/memory-settings';
+import { storySceneSessionSettingsSchema } from '@shared/story-settings';
 import {
   extractMemoryCandidatesFromMessages,
   type MemoryCandidateExtractor,
@@ -22,6 +21,7 @@ export type MemoryExtractionWorkerResult = {
   readonly candidateCount: number;
   readonly createdCount: number;
   readonly reusedCount: number;
+  readonly skippedReason?: 'stale-story-turn';
 };
 
 export type MemoryCandidateLlmExtractorInput = {
@@ -42,6 +42,20 @@ export type MemoryCandidateLlmExtractor = {
 
 const defaultRecentMessageLimit = 30;
 const maxRecentMessageLimit = 80;
+const staleStoryTurnResult = {
+  candidateCount: 0,
+  createdCount: 0,
+  reusedCount: 0,
+  skippedReason: 'stale-story-turn',
+} as const satisfies MemoryExtractionWorkerResult;
+
+type StoryExtractionJobValidation =
+  | {
+      readonly status: 'fresh';
+      readonly sourceMessages?: readonly MessageRow[];
+      readonly fallbackSourceMessageId?: string;
+    }
+  | { readonly status: 'stale' };
 
 function isJsonObject(value: JsonValue): value is Readonly<Record<string, JsonValue>> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -63,6 +77,20 @@ function getRecentMessageLimit(details: JsonValue): number {
   return clampRecentMessageLimit(details.limit);
 }
 
+function isStoryNarratorTurnJob(details: JsonValue): boolean {
+  return isJsonObject(details) && details.source === 'story-narrator-turn';
+}
+
+function getStringDetail(details: JsonValue, key: string): string | null {
+  if (!isJsonObject(details)) {
+    return null;
+  }
+
+  const value = details[key];
+
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
 export async function claimAndRunMemoryExtractionJob(
   dependencies: MemoryExtractionWorkerDependencies,
 ): Promise<MemoryExtractionWorkerResult | null> {
@@ -82,15 +110,40 @@ export async function claimAndRunMemoryExtractionJob(
       userStatus: 'Читаем последние сообщения',
     });
 
-    const messages = await dependencies.repositories.messages.listRecentMessages(
+    const storyValidation = await validateStoryExtractionJob(
+      dependencies.repositories,
+      job.project_id,
       job.session_id,
-      getRecentMessageLimit(job.details_json),
+      job.details_json,
     );
+
+    if (storyValidation.status === 'stale') {
+      await dependencies.jobQueue.updateProgress(job.id, {
+        progress: 1,
+        userStatus: 'Ход истории больше не требует извлечения памяти',
+        detailsPatch: staleStoryTurnResult,
+      });
+      await dependencies.jobQueue.complete(job.id, staleStoryTurnResult);
+
+      return staleStoryTurnResult;
+    }
+
+    const messages =
+      storyValidation.sourceMessages ??
+      (await dependencies.repositories.messages.listRecentMessages(
+        job.session_id,
+        getRecentMessageLimit(job.details_json),
+      ));
     const scope = {
       projectId: job.project_id,
       sessionId: job.session_id,
     };
-    const candidates = await extractCandidatesForJob(dependencies, messages, scope);
+    const extractedCandidates = await extractCandidatesForJob(dependencies, messages, scope);
+    const candidates = isStoryNarratorTurnJob(job.details_json)
+      ? extractedCandidates.map((candidate) =>
+          normalizeStoryCandidate(candidate, scope, storyValidation.fallbackSourceMessageId),
+        )
+      : extractedCandidates;
     const memorySettings = parseMemorySettings(
       await dependencies.repositories.appSettings.get('memorySettings'),
     );
@@ -129,6 +182,117 @@ export async function claimAndRunMemoryExtractionJob(
 
     return null;
   }
+}
+
+async function validateStoryExtractionJob(
+  repositories: Repositories,
+  projectId: string,
+  sessionId: string,
+  details: JsonValue,
+): Promise<StoryExtractionJobValidation> {
+  if (!isStoryNarratorTurnJob(details)) {
+    return { status: 'fresh' };
+  }
+
+  const userMessageId = getStringDetail(details, 'userMessageId');
+  const assistantMessageId = getStringDetail(details, 'assistantMessageId');
+
+  if (userMessageId === null || assistantMessageId === null) {
+    return { status: 'stale' };
+  }
+
+  const [session, userMessage, assistantMessage] = await Promise.all([
+    repositories.sessions.getSession(sessionId),
+    repositories.messages.getMessage(userMessageId),
+    repositories.messages.getMessage(assistantMessageId),
+  ]);
+
+  if (session === null || session.project_id !== projectId) {
+    return { status: 'stale' };
+  }
+
+  if (!isStoryScenePlayableForExtraction(session.settings_json)) {
+    return { status: 'stale' };
+  }
+
+  if (
+    userMessage === null ||
+    assistantMessage === null ||
+    userMessage.project_id !== projectId ||
+    userMessage.session_id !== sessionId ||
+    assistantMessage.project_id !== projectId ||
+    assistantMessage.session_id !== sessionId ||
+    userMessage.role !== 'user' ||
+    assistantMessage.role !== 'assistant' ||
+    userMessage.status !== 'complete' ||
+    assistantMessage.status !== 'complete' ||
+    assistantMessage.order_index <= userMessage.order_index
+  ) {
+    return { status: 'stale' };
+  }
+
+  return {
+    status: 'fresh',
+    sourceMessages: [userMessage, assistantMessage],
+    fallbackSourceMessageId: assistantMessage.id,
+  };
+}
+
+function isStoryScenePlayableForExtraction(settingsJson: JsonValue): boolean {
+  const settings = decodeJson<unknown>(settingsJson);
+
+  if (!isUnknownRecord(settings)) {
+    return false;
+  }
+
+  const parsed = storySceneSessionSettingsSchema.safeParse(settings.story);
+
+  if (!parsed.success) {
+    return false;
+  }
+
+  return (
+    (parsed.data.phase === 'ready' || parsed.data.phase === 'playing') &&
+    !parsed.data.preparationRequired &&
+    parsed.data.sceneSetup?.confirmed === true
+  );
+}
+
+function normalizeStoryCandidate(
+  candidate: CreateMemoryCandidateInput,
+  scope: {
+    readonly projectId: string;
+    readonly sessionId: string;
+  },
+  fallbackSourceMessageId: string | undefined,
+): CreateMemoryCandidateInput {
+  return {
+    ...candidate,
+    scopeType: 'session',
+    projectId: scope.projectId,
+    sessionId: scope.sessionId,
+    ...(candidate.sourceMessageId !== undefined
+      ? { sourceMessageId: candidate.sourceMessageId }
+      : fallbackSourceMessageId === undefined
+        ? {}
+        : { sourceMessageId: fallbackSourceMessageId }),
+    metadata: withStoryExtractionMetadata(candidate.metadata),
+  };
+}
+
+function withStoryExtractionMetadata(metadata: unknown): unknown {
+  if (!isUnknownRecord(metadata)) {
+    return { storySource: 'story-narrator-turn' };
+  }
+
+  return {
+    ...metadata,
+    storySource: 'story-narrator-turn',
+  };
+}
+
+function isUnknownRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 async function extractCandidatesForJob(

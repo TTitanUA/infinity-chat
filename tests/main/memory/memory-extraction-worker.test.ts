@@ -126,9 +126,9 @@ describe('memory extraction worker', () => {
           source_type: 'message',
         }),
       ]);
-      expect(events.filter((event) => event.event_type === 'memory.candidate.created')).toHaveLength(
-        2,
-      );
+      expect(
+        events.filter((event) => event.event_type === 'memory.candidate.created'),
+      ).toHaveLength(2);
     } finally {
       await cleanup();
     }
@@ -262,12 +262,16 @@ describe('memory extraction worker', () => {
         userStatus: 'Ищем кандидаты памяти',
       });
 
-      await expect(
-        claimAndRunMemoryExtractionJob({ repositories, jobQueue }),
-      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
-      await expect(
-        claimAndRunMemoryExtractionJob({ repositories, jobQueue }),
-      ).resolves.toEqual({ candidateCount: 1, createdCount: 0, reusedCount: 1 });
+      await expect(claimAndRunMemoryExtractionJob({ repositories, jobQueue })).resolves.toEqual({
+        candidateCount: 1,
+        createdCount: 1,
+        reusedCount: 0,
+      });
+      await expect(claimAndRunMemoryExtractionJob({ repositories, jobQueue })).resolves.toEqual({
+        candidateCount: 1,
+        createdCount: 0,
+        reusedCount: 1,
+      });
 
       const candidates = await repositories.memory.listCandidates({
         projectId: project.id,
@@ -279,9 +283,9 @@ describe('memory extraction worker', () => {
       });
 
       expect(candidates).toHaveLength(1);
-      expect(events.filter((event) => event.event_type === 'memory.candidate.created')).toHaveLength(
-        1,
-      );
+      expect(
+        events.filter((event) => event.event_type === 'memory.candidate.created'),
+      ).toHaveLength(1);
     } finally {
       await cleanup();
     }
@@ -340,6 +344,247 @@ describe('memory extraction worker', () => {
     }
   });
 
+  it('stores story narrator extraction candidates as session-scoped only', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const project = await repositories.projects.createProject({
+        title: 'Story Memory Worker Project',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('ready') },
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Заметка: герой заметил синюю чашку Анны.',
+      });
+      const assistantMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Анна убирает чашку в шкаф.',
+      });
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: userMessage.id,
+          assistantMessageId: assistantMessage.id,
+        },
+      });
+
+      await expect(claimAndRunMemoryExtractionJob({ repositories, jobQueue })).resolves.toEqual({
+        candidateCount: 1,
+        createdCount: 1,
+        reusedCount: 0,
+      });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(candidates).toEqual([
+        expect.objectContaining({
+          scope_type: 'session',
+          project_id: project.id,
+          session_id: session.id,
+          content: 'герой заметил синюю чашку Анны.',
+          status: 'pending',
+        }),
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('extracts story narrator jobs only from the validated source turn', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const project = await repositories.projects.createProject({
+        title: 'Delayed Story Memory Worker Project',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('ready') },
+      });
+      const sourceUserMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Я смотрю на пустой стол.',
+      });
+      const sourceAssistantMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Анна молчит и закрывает окно.',
+      });
+      await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Заметка: поздний ход не принадлежит старой extraction job.',
+      });
+      await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Нарратор отвечает позже.',
+      });
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: sourceUserMessage.id,
+          assistantMessageId: sourceAssistantMessage.id,
+        },
+      });
+
+      await expect(claimAndRunMemoryExtractionJob({ repositories, jobQueue })).resolves.toEqual({
+        candidateCount: 0,
+        createdCount: 0,
+        reusedCount: 0,
+      });
+      await expect(
+        repositories.memory.listCandidates({ projectId: project.id, sessionId: session.id }),
+      ).resolves.toEqual([]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('completes stale story extraction jobs without creating candidates', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const project = await repositories.projects.createProject({
+        title: 'Stale Story Memory Worker Project',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('ready') },
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Заметка: это не должно попасть в память.',
+      });
+      const job = await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: userMessage.id,
+          assistantMessageId: 'assistant-missing',
+        },
+      });
+
+      await expect(claimAndRunMemoryExtractionJob({ repositories, jobQueue })).resolves.toEqual({
+        candidateCount: 0,
+        createdCount: 0,
+        reusedCount: 0,
+        skippedReason: 'stale-story-turn',
+      });
+      await expect(jobQueue.getJob(job.id)).resolves.toEqual(
+        expect.objectContaining({
+          status: 'succeeded',
+          result_json: expect.objectContaining({ skippedReason: 'stale-story-turn' }),
+        }),
+      );
+      await expect(
+        repositories.memory.listCandidates({ projectId: project.id, sessionId: session.id }),
+      ).resolves.toEqual([]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('skips story extraction after a scene is completed', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const project = await repositories.projects.createProject({
+        title: 'Completed Story Memory Worker Project',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('completed') },
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Заметка: поздняя запись не нужна.',
+      });
+      const assistantMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Сцена уже закрыта.',
+      });
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: userMessage.id,
+          assistantMessageId: assistantMessage.id,
+        },
+      });
+
+      await expect(claimAndRunMemoryExtractionJob({ repositories, jobQueue })).resolves.toEqual({
+        candidateCount: 0,
+        createdCount: 0,
+        reusedCount: 0,
+        skippedReason: 'stale-story-turn',
+      });
+      await expect(
+        repositories.memory.listCandidates({ projectId: project.id, sessionId: session.id }),
+      ).resolves.toEqual([]);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('filters low-confidence extracted candidates when app review strictness is strict', async () => {
     const { cleanup, jobQueue, repositories } = await createWorkerFixture();
 
@@ -373,9 +618,11 @@ describe('memory extraction worker', () => {
         userStatus: 'Ищем кандидаты памяти',
       });
 
-      await expect(
-        claimAndRunMemoryExtractionJob({ repositories, jobQueue }),
-      ).resolves.toEqual({ candidateCount: 0, createdCount: 0, reusedCount: 0 });
+      await expect(claimAndRunMemoryExtractionJob({ repositories, jobQueue })).resolves.toEqual({
+        candidateCount: 0,
+        createdCount: 0,
+        reusedCount: 0,
+      });
 
       const completed = await jobQueue.getJob(job.id);
       const candidates = await repositories.memory.listCandidates({
@@ -398,9 +645,7 @@ describe('memory extraction worker', () => {
     const { cleanup, jobQueue, repositories } = await createWorkerFixture();
 
     try {
-      await expect(
-        claimAndRunMemoryExtractionJob({ repositories, jobQueue }),
-      ).resolves.toBeNull();
+      await expect(claimAndRunMemoryExtractionJob({ repositories, jobQueue })).resolves.toBeNull();
     } finally {
       await cleanup();
     }
@@ -426,3 +671,33 @@ describe('memory extraction worker', () => {
     );
   });
 });
+
+function storySceneSettings(phase: 'completed' | 'ready') {
+  return {
+    sessionKind: 'scene',
+    phase,
+    preparationRequired: false,
+    readyAt: '2026-05-25T10:00:00.000Z',
+    ...(phase === 'completed' ? { completedAt: '2026-05-25T11:00:00.000Z' } : {}),
+    sceneSetup: {
+      confirmed: true,
+      confirmedAt: '2026-05-25T10:00:00.000Z',
+      location: 'Кухня',
+      participants: ['hero'],
+      npcAgents: [],
+      openingSituation: 'Анна ставит чашку на стол.',
+      possibleDevelopments: [],
+      softLengthTarget: {
+        unit: 'turns',
+        value: null,
+        note: '',
+      },
+      references: {
+        fileIds: [],
+        memoryItemIds: [],
+        storyEntityIds: [],
+        storyEventIds: [],
+      },
+    },
+  };
+}

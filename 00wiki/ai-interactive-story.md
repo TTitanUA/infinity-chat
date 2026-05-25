@@ -25,6 +25,12 @@ Story-проект открывается через проектный экра
 
 Stage 10 не переписывает исходные lore-файлы и не делает автоматический merge сущностей/отношений. Такие изменения сохраняются как reviewed canon/patch notes для последующей ручной обработки.
 
+## Память сцены
+
+После завершенного ответа нарратора story-runtime ставит automatic `memory.extract` job для текущей сцены. Такие кандидаты нормализуются в session scope и привязаны к конкретному narrator turn, чтобы rollback/regenerate не блокировались старой queued job.
+
+При завершении сцены pending session-scoped candidates текущей сцены попадают в review packet как предложения для promotion. Project-scoped и чужие session candidates не подмешиваются в completion review автоматически.
+
 ## Кодекс истории
 
 В playable-сцене кнопка `Открыть кодекс` открывает боковую панель кодекса. Сейчас это ручной read/write UI для:
