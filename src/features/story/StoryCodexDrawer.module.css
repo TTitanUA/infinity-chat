@@ -1,0 +1,232 @@
+.drawer {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  border-left: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.titleBlock {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.titleBlock h2,
+.titleBlock p {
+  margin: 0;
+}
+
+.titleBlock h2 {
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.titleBlock p {
+  color: var(--color-text-subtle);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tabs {
+  max-width: 100%;
+}
+
+.list {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  min-height: 0;
+  margin: 0;
+  overflow-y: auto;
+  padding: 0 18px 18px;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border);
+  padding: 15px 0;
+}
+
+.rowBody {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rowBody h3,
+.rowBody p {
+  margin: 0;
+}
+
+.rowBody h3 {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.rowBody p,
+.meta {
+  overflow-wrap: anywhere;
+  color: var(--color-text-subtle);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.rowTitleLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.empty {
+  align-self: start;
+  margin: 18px;
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+}
+
+.field,
+.fieldPair {
+  min-width: 0;
+}
+
+.field {
+  display: grid;
+  gap: 7px;
+}
+
+.field span {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.field textarea,
+.field select,
+.field input[type='number'] {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-app-bg) 78%, transparent);
+  color: var(--color-text);
+}
+
+.field textarea {
+  min-height: 110px;
+  resize: vertical;
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+
+.field select,
+.field input[type='number'] {
+  min-height: 38px;
+  padding: 0 12px;
+}
+
+.field textarea:focus,
+.field select:focus,
+.field input[type='number']:focus {
+  border-color: var(--color-accent);
+  outline: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 26%, transparent);
+}
+
+.fieldPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.linkPanel {
+  display: grid;
+  gap: 9px;
+  padding: 10px 0 0;
+}
+
+.linkRow {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.45fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.checkField {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.checkField span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.modalBackdrop {
+  z-index: 20;
+}
+
+.modalDialog {
+  width: min(560px, calc(100vw - 48px));
+}
+
+@media (max-width: 720px) {
+  .drawer {
+    border-left: 0;
+  }
+
+  .fieldPair {
+    grid-template-columns: 1fr;
+  }
+
+  .linkRow {
+    grid-template-columns: 1fr;
+  }
+}

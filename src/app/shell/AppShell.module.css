@@ -21,6 +21,10 @@
   grid-template-columns: minmax(0, 1fr) var(--memory-drawer-width);
 }
 
+.shell[data-side-drawer-open='true'] .body {
+  grid-template-columns: minmax(0, 1fr) var(--memory-drawer-width);
+}
+
 .canvas {
   min-height: 0;
   overflow: auto;
@@ -46,6 +50,13 @@
 }
 
 .shell[data-memory-drawer-open='true'] .overlayHost {
+  position: relative;
+  inset: auto;
+  grid-column: 2;
+  overflow: hidden;
+}
+
+.shell[data-side-drawer-open='true'] .overlayHost {
   position: relative;
   inset: auto;
   grid-column: 2;

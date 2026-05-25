@@ -12,7 +12,8 @@ export type UiOverlay =
   | 'journal'
   | 'memory'
   | 'projectSettings'
-  | 'search';
+  | 'search'
+  | 'storyCodex';
 
 export type UiStoreState = {
   readonly activeOverlay: UiOverlay | null;
@@ -46,12 +47,10 @@ export const useUiStore = create<UiStoreState>()((set) => ({
 
 export const selectActiveOverlay = (state: UiStoreState): UiOverlay | null => state.activeOverlay;
 
-export const selectCommandPaletteQuery = (state: UiStoreState): string =>
-  state.commandPaletteQuery;
+export const selectCommandPaletteQuery = (state: UiStoreState): string => state.commandPaletteQuery;
 
-export const selectSetCommandPaletteQuery = (
-  state: UiStoreState,
-): ((query: string) => void) => state.setCommandPaletteQuery;
+export const selectSetCommandPaletteQuery = (state: UiStoreState): ((query: string) => void) =>
+  state.setCommandPaletteQuery;
 
 export const selectSettingsMode = (state: UiStoreState): SettingsMode => state.settingsMode;
 

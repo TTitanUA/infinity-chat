@@ -224,6 +224,37 @@ describe('TitleBar', () => {
           complete: vi.fn().mockResolvedValue(setupStatus()),
           getStatus: vi.fn().mockResolvedValue(setupStatus()),
         },
+        storyCharacterAgents: {
+          list: vi.fn().mockResolvedValue([]),
+          update: vi.fn(),
+        },
+        storyCodex: {
+          archiveEntity: vi.fn(),
+          archiveEvent: vi.fn(),
+          archiveRelation: vi.fn(),
+          createEntity: vi.fn(),
+          createEvent: vi.fn(),
+          createRelation: vi.fn(),
+          listEntities: vi.fn().mockResolvedValue([]),
+          listEntityKinds: vi
+            .fn()
+            .mockResolvedValue([
+              { id: 'character', label: 'Character', createdAt: '2026-05-18T10:00:00.000Z' },
+            ]),
+          listEvents: vi.fn().mockResolvedValue([]),
+          listRelations: vi.fn().mockResolvedValue([]),
+          updateEntity: vi.fn(),
+          updateEvent: vi.fn(),
+          updateRelation: vi.fn(),
+        },
+        storyRuntime: {
+          generateChoices: vi.fn(),
+          getContextState: vi.fn(),
+          onStreamEvent: vi.fn(() => () => undefined),
+          regenerateAssistantMessage: vi.fn(),
+          rollbackToMessage: vi.fn(),
+          sendTurn: vi.fn(),
+        },
         windowControls,
       } satisfies Partial<ElectronBridge>,
     });
@@ -363,6 +394,33 @@ describe('TitleBar', () => {
     expect(window.infinity.memory.listProjectMemory).not.toHaveBeenCalled();
   });
 
+  it('opens story codex drawer on a session route using route scope', async () => {
+    renderRoute('/projects/project-42/sessions/session-99');
+
+    useUiStore.getState().openOverlay('storyCodex');
+
+    expect(
+      await screen.findByRole('complementary', { name: 'Кодекс истории' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('app-shell')).toHaveAttribute('data-side-drawer-open', 'true');
+    expect(window.infinity.storyCodex.listEntities).toHaveBeenCalledWith({
+      projectId: 'project-42',
+      kindId: 'character',
+    });
+  });
+
+  it('closes story codex overlay without rendering the drawer outside a session route', async () => {
+    useUiStore.getState().openOverlay('storyCodex');
+
+    renderRoute('/projects');
+
+    expect(screen.queryByRole('complementary', { name: 'Кодекс истории' })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(useUiStore.getState().activeOverlay).toBeNull();
+    });
+    expect(window.infinity.storyCodex.listEntities).not.toHaveBeenCalled();
+  });
+
   it('narrows the shell canvas when the memory drawer is open', () => {
     const overlayHostRule =
       appShellCss.match(/\.overlayHost\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
@@ -375,6 +433,9 @@ describe('TitleBar', () => {
     );
     expect(appShellCss).toMatch(
       /\.shell\[data-memory-drawer-open='true'\]\s+\.overlayHost\s*{[^}]*position:\s*relative;/s,
+    );
+    expect(appShellCss).toMatch(
+      /\.shell\[data-side-drawer-open='true'\]\s+\.body\s*{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--memory-drawer-width\);/s,
     );
   });
 

@@ -156,6 +156,82 @@ function createHandlers(
           ipcContracts['storyCharacterAgents:update'].input.parse(payload),
         ),
       ),
+    'storyCodex:listEntityKinds': async (payload) => {
+      ipcContracts['storyCodex:listEntityKinds'].input.parse(payload);
+      return ok(await services.storyCodex.listEntityKinds());
+    },
+    'storyCodex:listEntities': async (payload) =>
+      ok(
+        await services.storyCodex.listEntities(
+          ipcContracts['storyCodex:listEntities'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:createEntity': async (payload) =>
+      ok(
+        await services.storyCodex.createEntity(
+          ipcContracts['storyCodex:createEntity'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:updateEntity': async (payload) =>
+      ok(
+        await services.storyCodex.updateEntity(
+          ipcContracts['storyCodex:updateEntity'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:archiveEntity': async (payload) =>
+      ok(
+        await services.storyCodex.archiveEntity(
+          ipcContracts['storyCodex:archiveEntity'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:listEvents': async (payload) =>
+      ok(
+        await services.storyCodex.listEvents(
+          ipcContracts['storyCodex:listEvents'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:createEvent': async (payload) =>
+      ok(
+        await services.storyCodex.createEvent(
+          ipcContracts['storyCodex:createEvent'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:updateEvent': async (payload) =>
+      ok(
+        await services.storyCodex.updateEvent(
+          ipcContracts['storyCodex:updateEvent'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:archiveEvent': async (payload) =>
+      ok(
+        await services.storyCodex.archiveEvent(
+          ipcContracts['storyCodex:archiveEvent'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:listRelations': async (payload) =>
+      ok(
+        await services.storyCodex.listRelations(
+          ipcContracts['storyCodex:listRelations'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:createRelation': async (payload) =>
+      ok(
+        await services.storyCodex.createRelation(
+          ipcContracts['storyCodex:createRelation'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:updateRelation': async (payload) =>
+      ok(
+        await services.storyCodex.updateRelation(
+          ipcContracts['storyCodex:updateRelation'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:archiveRelation': async (payload) =>
+      ok(
+        await services.storyCodex.archiveRelation(
+          ipcContracts['storyCodex:archiveRelation'].input.parse(payload),
+        ),
+      ),
     'messages:listRecent': async (payload) =>
       ok(
         await services.messages.listRecent(

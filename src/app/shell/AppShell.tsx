@@ -11,11 +11,13 @@ type AppShellProps = {
 export function AppShell({ children }: AppShellProps): JSX.Element {
   const activeOverlay = useUiStore(selectActiveOverlay);
   const isMemoryDrawerOpen = activeOverlay === 'memory';
+  const isSideDrawerOpen = isMemoryDrawerOpen || activeOverlay === 'storyCodex';
 
   return (
     <div
       className={styles.shell}
       data-memory-drawer-open={isMemoryDrawerOpen ? 'true' : 'false'}
+      data-side-drawer-open={isSideDrawerOpen ? 'true' : 'false'}
       data-testid="app-shell"
     >
       <TitleBar />

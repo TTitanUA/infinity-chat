@@ -90,6 +90,46 @@ export type StoryCharacterAgentsBridge = {
   ) => Promise<IpcResponse<'storyCharacterAgents:update'>>;
 };
 
+export type StoryCodexBridge = {
+  readonly archiveEntity: (
+    input: IpcRequest<'storyCodex:archiveEntity'>,
+  ) => Promise<IpcResponse<'storyCodex:archiveEntity'>>;
+  readonly archiveEvent: (
+    input: IpcRequest<'storyCodex:archiveEvent'>,
+  ) => Promise<IpcResponse<'storyCodex:archiveEvent'>>;
+  readonly archiveRelation: (
+    input: IpcRequest<'storyCodex:archiveRelation'>,
+  ) => Promise<IpcResponse<'storyCodex:archiveRelation'>>;
+  readonly createEntity: (
+    input: IpcRequest<'storyCodex:createEntity'>,
+  ) => Promise<IpcResponse<'storyCodex:createEntity'>>;
+  readonly createEvent: (
+    input: IpcRequest<'storyCodex:createEvent'>,
+  ) => Promise<IpcResponse<'storyCodex:createEvent'>>;
+  readonly createRelation: (
+    input: IpcRequest<'storyCodex:createRelation'>,
+  ) => Promise<IpcResponse<'storyCodex:createRelation'>>;
+  readonly listEntities: (
+    input: IpcRequest<'storyCodex:listEntities'>,
+  ) => Promise<IpcResponse<'storyCodex:listEntities'>>;
+  readonly listEntityKinds: () => Promise<IpcResponse<'storyCodex:listEntityKinds'>>;
+  readonly listEvents: (
+    input: IpcRequest<'storyCodex:listEvents'>,
+  ) => Promise<IpcResponse<'storyCodex:listEvents'>>;
+  readonly listRelations: (
+    input: IpcRequest<'storyCodex:listRelations'>,
+  ) => Promise<IpcResponse<'storyCodex:listRelations'>>;
+  readonly updateEntity: (
+    input: IpcRequest<'storyCodex:updateEntity'>,
+  ) => Promise<IpcResponse<'storyCodex:updateEntity'>>;
+  readonly updateEvent: (
+    input: IpcRequest<'storyCodex:updateEvent'>,
+  ) => Promise<IpcResponse<'storyCodex:updateEvent'>>;
+  readonly updateRelation: (
+    input: IpcRequest<'storyCodex:updateRelation'>,
+  ) => Promise<IpcResponse<'storyCodex:updateRelation'>>;
+};
+
 export type MessagesBridge = {
   readonly listRecent: (
     input: IpcRequest<'messages:listRecent'>,
@@ -272,6 +312,7 @@ export type ElectronBridge = {
   readonly sessions: SessionsBridge;
   readonly storyScenes: StoryScenesBridge;
   readonly storyCharacterAgents: StoryCharacterAgentsBridge;
+  readonly storyCodex: StoryCodexBridge;
   readonly messages: MessagesBridge;
   readonly messageTraces: MessageTracesBridge;
   readonly chatRuntime: ChatRuntimeBridge;

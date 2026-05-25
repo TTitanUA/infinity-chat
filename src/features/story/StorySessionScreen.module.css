@@ -46,6 +46,15 @@
   font-size: 0.82rem;
 }
 
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: min(100%, 280px);
+}
+
 .lengthMetric {
   color: rgb(238 243 248 / 72%);
 }
@@ -197,6 +206,10 @@
   }
 
   .lengthBar {
+    justify-content: flex-start;
+  }
+
+  .headerActions {
     justify-content: flex-start;
   }
 

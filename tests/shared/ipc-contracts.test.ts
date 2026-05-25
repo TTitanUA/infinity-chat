@@ -1576,6 +1576,134 @@ describe('shared IPC contracts', () => {
     ).toBe(false);
   });
 
+  it('validates story codex read/write contracts', () => {
+    const timestamp = '2026-05-25T10:00:00.000Z';
+    const entity = {
+      id: 'entity-anna',
+      projectId: 'project-1',
+      kindId: 'character',
+      name: 'Анна',
+      summary: 'Соседка из квартиры напротив.',
+      visibility: 'assistant-visible',
+      status: 'active',
+      attributes: { voice: 'quiet' },
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const event = {
+      id: 'event-1',
+      projectId: 'project-1',
+      sessionId: 'scene-1',
+      sceneKey: 'kitchen',
+      storyTime: 'утро',
+      status: 'canon',
+      summary: 'Анна поставила чай на стол.',
+      sourceMessageId: null,
+      attributes: {},
+      entityLinks: [{ eventId: 'event-1', entityId: 'entity-anna', role: 'participant' }],
+      createdAt: timestamp,
+    };
+    const relation = {
+      id: 'relation-1',
+      projectId: 'project-1',
+      sourceEntityId: 'entity-anna',
+      targetEntityId: 'entity-player',
+      relationType: 'neighbor',
+      strength: 2,
+      status: 'active',
+      visibility: 'assistant-visible',
+      attributes: { tension: 'low' },
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    expect(isIpcChannel('storyCodex:listEntityKinds')).toBe(true);
+    expect(isIpcChannel('storyCodex:listEntities')).toBe(true);
+    expect(isIpcChannel('storyCodex:createEntity')).toBe(true);
+    expect(isIpcChannel('storyCodex:updateEntity')).toBe(true);
+    expect(isIpcChannel('storyCodex:archiveEntity')).toBe(true);
+    expect(isIpcChannel('storyCodex:listEvents')).toBe(true);
+    expect(isIpcChannel('storyCodex:createEvent')).toBe(true);
+    expect(isIpcChannel('storyCodex:updateEvent')).toBe(true);
+    expect(isIpcChannel('storyCodex:archiveEvent')).toBe(true);
+    expect(isIpcChannel('storyCodex:listRelations')).toBe(true);
+    expect(isIpcChannel('storyCodex:createRelation')).toBe(true);
+    expect(isIpcChannel('storyCodex:updateRelation')).toBe(true);
+    expect(isIpcChannel('storyCodex:archiveRelation')).toBe(true);
+
+    expect(
+      ipcContracts['storyCodex:listEntityKinds'].output.parse([
+        { id: 'character', label: 'Character', createdAt: timestamp },
+      ]),
+    ).toEqual([{ id: 'character', label: 'Character', createdAt: timestamp }]);
+    expect(ipcContracts['storyCodex:listEntities'].output.parse([entity])).toEqual([entity]);
+    expect(ipcContracts['storyCodex:listEvents'].output.parse([event])).toEqual([event]);
+    expect(ipcContracts['storyCodex:listRelations'].output.parse([relation])).toEqual([relation]);
+    expect(
+      ipcContracts['storyCodex:listEntities'].input.parse({
+        projectId: 'project-1',
+        kindId: 'character',
+      }),
+    ).toEqual({ projectId: 'project-1', kindId: 'character', includeArchived: false });
+    expect(
+      ipcContracts['storyCodex:createEntity'].input.parse({
+        projectId: 'project-1',
+        kindId: 'character',
+        name: '  Анна  ',
+        summary: '  Соседка  ',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      kindId: 'character',
+      name: 'Анна',
+      summary: 'Соседка',
+      visibility: 'assistant-visible',
+      attributes: {},
+    });
+    expect(
+      ipcContracts['storyCodex:updateEntity'].input.safeParse({
+        projectId: 'project-1',
+        id: 'entity-1',
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['storyCodex:createEvent'].input.parse({
+        projectId: 'project-1',
+        summary: '  Анна поставила чай.  ',
+        entityLinks: [{ entityId: 'entity-anna', role: ' participant ' }],
+      }),
+    ).toMatchObject({
+      projectId: 'project-1',
+      status: 'canon',
+      summary: 'Анна поставила чай.',
+      entityLinks: [{ entityId: 'entity-anna', role: 'participant' }],
+    });
+    expect(
+      ipcContracts['storyCodex:createRelation'].input.parse({
+        projectId: 'project-1',
+        sourceEntityId: 'entity-anna',
+        targetEntityId: 'entity-player',
+        relationType: '  neighbor  ',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sourceEntityId: 'entity-anna',
+      targetEntityId: 'entity-player',
+      relationType: 'neighbor',
+      strength: 0,
+      visibility: 'assistant-visible',
+      attributes: {},
+    });
+    expect(
+      ipcContracts['storyCodex:createRelation'].input.safeParse({
+        projectId: 'project-1',
+        sourceEntityId: 'entity-anna',
+        targetEntityId: 'entity-player',
+        relationType: '',
+      }).success,
+    ).toBe(false);
+  });
+
   it('validates story runtime turn and generated choice contracts', () => {
     const timestamp = '2026-05-18T10:00:00.000Z';
     const sendResult = {

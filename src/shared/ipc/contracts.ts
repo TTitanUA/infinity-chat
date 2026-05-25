@@ -9,6 +9,17 @@ import {
   storyCharacterAgentDtoSchema,
   storyCharacterAgentListItemSchema,
 } from '../story-character-agents';
+import {
+  storyCodexEntityDtoSchema,
+  storyCodexEntityKindDtoSchema,
+  storyCodexEventDtoSchema,
+  storyCodexRelationDtoSchema,
+  storyEntityKindIdSchema,
+  storyEntityVisibilitySchema,
+  storyWritableEntityStatusSchema,
+  storyWritableEventStatusSchema,
+  storyWritableRelationStatusSchema,
+} from '../story-codex';
 import { jsonValueSchema } from './json';
 
 const entityIdSchema = z.string().trim().min(1).max(160);
@@ -571,6 +582,173 @@ export const updateStoryCharacterAgentInputSchema = z
     config: storyCharacterAgentConfigSchema,
   })
   .strict();
+
+export const listStoryCodexEntitiesInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    kindId: storyEntityKindIdSchema.optional(),
+    includeArchived: z.boolean().default(false),
+  })
+  .strict();
+
+export const createStoryCodexEntityInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    kindId: storyEntityKindIdSchema,
+    name: nonEmptyTextSchema.max(300),
+    summary: z.string().trim().max(5000).default(''),
+    visibility: storyEntityVisibilitySchema.default('assistant-visible'),
+    attributes: jsonValueSchema.default({}),
+  })
+  .strict();
+
+export const updateStoryCodexEntityInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    id: entityIdSchema,
+    name: nonEmptyTextSchema.max(300).optional(),
+    summary: z.string().trim().max(5000).optional(),
+    visibility: storyEntityVisibilitySchema.optional(),
+    status: storyWritableEntityStatusSchema.optional(),
+    attributes: jsonValueSchema.optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (
+      input.name !== undefined ||
+      input.summary !== undefined ||
+      input.visibility !== undefined ||
+      input.status !== undefined ||
+      input.attributes !== undefined
+    ) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At least one story entity field must be updated.',
+      path: [],
+    });
+  });
+
+export const archiveStoryCodexRecordInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    id: entityIdSchema,
+  })
+  .strict();
+
+const storyCodexEventEntityLinkInputSchema = z
+  .object({
+    entityId: entityIdSchema,
+    role: nonEmptyTextSchema.max(120),
+  })
+  .strict();
+
+export const listStoryCodexEventsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema.nullable().optional(),
+    includeArchived: z.boolean().default(false),
+  })
+  .strict();
+
+export const createStoryCodexEventInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema.nullable().optional(),
+    sceneKey: z.string().trim().max(500).nullable().optional(),
+    storyTime: z.string().trim().max(500).nullable().optional(),
+    status: storyWritableEventStatusSchema.default('canon'),
+    summary: nonEmptyTextSchema.max(5000),
+    sourceMessageId: entityIdSchema.nullable().optional(),
+    attributes: jsonValueSchema.default({}),
+    entityLinks: z.array(storyCodexEventEntityLinkInputSchema).max(200).default([]),
+  })
+  .strict();
+
+export const updateStoryCodexEventInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    id: entityIdSchema,
+    sessionId: entityIdSchema.nullable().optional(),
+    sceneKey: z.string().trim().max(500).nullable().optional(),
+    storyTime: z.string().trim().max(500).nullable().optional(),
+    status: storyWritableEventStatusSchema.optional(),
+    summary: nonEmptyTextSchema.max(5000).optional(),
+    sourceMessageId: entityIdSchema.nullable().optional(),
+    attributes: jsonValueSchema.optional(),
+    entityLinks: z.array(storyCodexEventEntityLinkInputSchema).max(200).optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (
+      input.sessionId !== undefined ||
+      input.sceneKey !== undefined ||
+      input.storyTime !== undefined ||
+      input.status !== undefined ||
+      input.summary !== undefined ||
+      input.sourceMessageId !== undefined ||
+      input.attributes !== undefined ||
+      input.entityLinks !== undefined
+    ) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At least one story event field must be updated.',
+      path: [],
+    });
+  });
+
+export const listStoryCodexRelationsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    includeArchived: z.boolean().default(false),
+  })
+  .strict();
+
+export const createStoryCodexRelationInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sourceEntityId: entityIdSchema,
+    targetEntityId: entityIdSchema,
+    relationType: nonEmptyTextSchema.max(160),
+    strength: z.number().int().min(-100).max(100).default(0),
+    visibility: storyEntityVisibilitySchema.default('assistant-visible'),
+    attributes: jsonValueSchema.default({}),
+  })
+  .strict();
+
+export const updateStoryCodexRelationInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    id: entityIdSchema,
+    relationType: nonEmptyTextSchema.max(160).optional(),
+    strength: z.number().int().min(-100).max(100).optional(),
+    visibility: storyEntityVisibilitySchema.optional(),
+    status: storyWritableRelationStatusSchema.optional(),
+    attributes: jsonValueSchema.optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (
+      input.relationType !== undefined ||
+      input.strength !== undefined ||
+      input.visibility !== undefined ||
+      input.status !== undefined ||
+      input.attributes !== undefined
+    ) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At least one story relation field must be updated.',
+      path: [],
+    });
+  });
 
 export const updateSessionInputSchema = z
   .object({
@@ -1655,6 +1833,58 @@ export const ipcContracts = {
   'storyCharacterAgents:update': {
     input: updateStoryCharacterAgentInputSchema,
     output: storyCharacterAgentDtoSchema,
+  },
+  'storyCodex:listEntityKinds': {
+    input: emptyPayloadSchema,
+    output: z.array(storyCodexEntityKindDtoSchema),
+  },
+  'storyCodex:listEntities': {
+    input: listStoryCodexEntitiesInputSchema,
+    output: z.array(storyCodexEntityDtoSchema),
+  },
+  'storyCodex:createEntity': {
+    input: createStoryCodexEntityInputSchema,
+    output: storyCodexEntityDtoSchema,
+  },
+  'storyCodex:updateEntity': {
+    input: updateStoryCodexEntityInputSchema,
+    output: storyCodexEntityDtoSchema,
+  },
+  'storyCodex:archiveEntity': {
+    input: archiveStoryCodexRecordInputSchema,
+    output: storyCodexEntityDtoSchema,
+  },
+  'storyCodex:listEvents': {
+    input: listStoryCodexEventsInputSchema,
+    output: z.array(storyCodexEventDtoSchema),
+  },
+  'storyCodex:createEvent': {
+    input: createStoryCodexEventInputSchema,
+    output: storyCodexEventDtoSchema,
+  },
+  'storyCodex:updateEvent': {
+    input: updateStoryCodexEventInputSchema,
+    output: storyCodexEventDtoSchema,
+  },
+  'storyCodex:archiveEvent': {
+    input: archiveStoryCodexRecordInputSchema,
+    output: storyCodexEventDtoSchema,
+  },
+  'storyCodex:listRelations': {
+    input: listStoryCodexRelationsInputSchema,
+    output: z.array(storyCodexRelationDtoSchema),
+  },
+  'storyCodex:createRelation': {
+    input: createStoryCodexRelationInputSchema,
+    output: storyCodexRelationDtoSchema,
+  },
+  'storyCodex:updateRelation': {
+    input: updateStoryCodexRelationInputSchema,
+    output: storyCodexRelationDtoSchema,
+  },
+  'storyCodex:archiveRelation': {
+    input: archiveStoryCodexRecordInputSchema,
+    output: storyCodexRelationDtoSchema,
   },
   'messages:listRecent': {
     input: listRecentMessagesInputSchema,

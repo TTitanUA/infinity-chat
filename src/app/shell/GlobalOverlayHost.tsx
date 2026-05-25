@@ -7,6 +7,7 @@ import { HealthOverlay } from '@features/health/HealthOverlay';
 import { JournalOverlay } from '@features/journal';
 import { BackgroundJobsOverlay } from '@features/jobs';
 import { MemoryReviewDrawer } from '@features/memory';
+import { StoryCodexDrawer } from '@features/story/StoryCodexDrawer';
 
 export function GlobalOverlayHost(): JSX.Element | null {
   const activeOverlay = useUiStore(selectActiveOverlay);
@@ -18,7 +19,7 @@ export function GlobalOverlayHost(): JSX.Element | null {
   const hasChatScope = chatScope !== null;
 
   useEffect(() => {
-    if (activeOverlay === 'memory' && chatScope === null) {
+    if ((activeOverlay === 'memory' || activeOverlay === 'storyCodex') && chatScope === null) {
       closeOverlay();
     }
   }, [activeOverlay, chatScope, closeOverlay]);
@@ -51,6 +52,16 @@ export function GlobalOverlayHost(): JSX.Element | null {
   if (activeOverlay === 'memory' && chatScope !== null) {
     return (
       <MemoryReviewDrawer
+        onClose={closeOverlay}
+        projectId={chatScope.projectId}
+        sessionId={chatScope.sessionId}
+      />
+    );
+  }
+
+  if (activeOverlay === 'storyCodex' && chatScope !== null) {
+    return (
+      <StoryCodexDrawer
         onClose={closeOverlay}
         projectId={chatScope.projectId}
         sessionId={chatScope.sessionId}

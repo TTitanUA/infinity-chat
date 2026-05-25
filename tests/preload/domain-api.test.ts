@@ -584,6 +584,111 @@ describe('preload domain API bridge', () => {
     });
   });
 
+  it('maps story codex methods to fixed IPC channels', async () => {
+    electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
+
+    await import('../../src/preload/index');
+
+    const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
+
+    await bridge.storyCodex.listEntityKinds();
+    await bridge.storyCodex.listEntities({ projectId: 'story-project-1', kindId: 'character' });
+    await bridge.storyCodex.createEntity({
+      projectId: 'story-project-1',
+      kindId: 'character',
+      name: 'Анна',
+    });
+    await bridge.storyCodex.updateEntity({
+      projectId: 'story-project-1',
+      id: 'character-anna',
+      summary: 'Соседка, которая замечает детали.',
+    });
+    await bridge.storyCodex.archiveEntity({
+      projectId: 'story-project-1',
+      id: 'character-anna',
+    });
+    await bridge.storyCodex.listEvents({ projectId: 'story-project-1' });
+    await bridge.storyCodex.createEvent({
+      projectId: 'story-project-1',
+      summary: 'Анна поставила чай на стол.',
+      entityLinks: [{ entityId: 'character-anna', role: 'participant' }],
+    });
+    await bridge.storyCodex.updateEvent({
+      projectId: 'story-project-1',
+      id: 'event-1',
+      storyTime: 'утро',
+    });
+    await bridge.storyCodex.archiveEvent({ projectId: 'story-project-1', id: 'event-1' });
+    await bridge.storyCodex.listRelations({ projectId: 'story-project-1' });
+    await bridge.storyCodex.createRelation({
+      projectId: 'story-project-1',
+      sourceEntityId: 'character-anna',
+      targetEntityId: 'character-player',
+      relationType: 'neighbor',
+    });
+    await bridge.storyCodex.updateRelation({
+      projectId: 'story-project-1',
+      id: 'relation-1',
+      strength: 2,
+    });
+    await bridge.storyCodex.archiveRelation({ projectId: 'story-project-1', id: 'relation-1' });
+
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'storyCodex:listEntityKinds', undefined);
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'storyCodex:listEntities', {
+      projectId: 'story-project-1',
+      kindId: 'character',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'storyCodex:createEntity', {
+      projectId: 'story-project-1',
+      kindId: 'character',
+      name: 'Анна',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'storyCodex:updateEntity', {
+      projectId: 'story-project-1',
+      id: 'character-anna',
+      summary: 'Соседка, которая замечает детали.',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'storyCodex:archiveEntity', {
+      projectId: 'story-project-1',
+      id: 'character-anna',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(6, 'storyCodex:listEvents', {
+      projectId: 'story-project-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(7, 'storyCodex:createEvent', {
+      projectId: 'story-project-1',
+      summary: 'Анна поставила чай на стол.',
+      entityLinks: [{ entityId: 'character-anna', role: 'participant' }],
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'storyCodex:updateEvent', {
+      projectId: 'story-project-1',
+      id: 'event-1',
+      storyTime: 'утро',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(9, 'storyCodex:archiveEvent', {
+      projectId: 'story-project-1',
+      id: 'event-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(10, 'storyCodex:listRelations', {
+      projectId: 'story-project-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(11, 'storyCodex:createRelation', {
+      projectId: 'story-project-1',
+      sourceEntityId: 'character-anna',
+      targetEntityId: 'character-player',
+      relationType: 'neighbor',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(12, 'storyCodex:updateRelation', {
+      projectId: 'story-project-1',
+      id: 'relation-1',
+      strength: 2,
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(13, 'storyCodex:archiveRelation', {
+      projectId: 'story-project-1',
+      id: 'relation-1',
+    });
+  });
+
   it('maps story runtime methods to fixed IPC channels', async () => {
     electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
 

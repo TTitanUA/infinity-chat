@@ -1,0 +1,99 @@
+import { z } from 'zod';
+import { jsonValueSchema } from './ipc/json';
+
+const trimmedStringSchema = z.string().trim();
+const storyIdSchema = trimmedStringSchema.min(1).max(160);
+const isoTimestampSchema = trimmedStringSchema.min(1);
+const optionalNullableTextSchema = trimmedStringSchema.max(500).nullable().default(null);
+
+export const storyEntityKindIdSchema = z.enum([
+  'character',
+  'location',
+  'faction',
+  'item',
+  'quest',
+  'rule',
+  'species',
+  'magic-system',
+]);
+export const storyEntityVisibilitySchema = z.enum(['private', 'assistant-visible', 'user-visible']);
+export const storyEntityStatusSchema = z.enum(['active', 'archived', 'deleted']);
+export const storyWritableEntityStatusSchema = z.enum(['active', 'archived']);
+export const storyEventStatusSchema = z.enum(['draft', 'canon', 'alternate', 'archived']);
+export const storyWritableEventStatusSchema = storyEventStatusSchema;
+export const storyRelationStatusSchema = z.enum(['active', 'archived', 'deleted']);
+export const storyWritableRelationStatusSchema = z.enum(['active', 'archived']);
+
+export const storyCodexEntityKindDtoSchema = z
+  .object({
+    id: storyEntityKindIdSchema,
+    label: trimmedStringSchema.min(1).max(120),
+    createdAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const storyCodexEntityDtoSchema = z
+  .object({
+    id: storyIdSchema,
+    projectId: storyIdSchema,
+    kindId: storyEntityKindIdSchema,
+    name: trimmedStringSchema.min(1).max(300),
+    summary: trimmedStringSchema.max(5000),
+    visibility: storyEntityVisibilitySchema,
+    status: storyEntityStatusSchema,
+    attributes: jsonValueSchema,
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const storyCodexEventEntityLinkDtoSchema = z
+  .object({
+    eventId: storyIdSchema,
+    entityId: storyIdSchema,
+    role: trimmedStringSchema.min(1).max(120),
+  })
+  .strict();
+
+export const storyCodexEventDtoSchema = z
+  .object({
+    id: storyIdSchema,
+    projectId: storyIdSchema,
+    sessionId: storyIdSchema.nullable(),
+    sceneKey: optionalNullableTextSchema,
+    storyTime: optionalNullableTextSchema,
+    status: storyEventStatusSchema,
+    summary: trimmedStringSchema.min(1).max(5000),
+    sourceMessageId: storyIdSchema.nullable(),
+    attributes: jsonValueSchema,
+    entityLinks: z.array(storyCodexEventEntityLinkDtoSchema).max(200),
+    createdAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const storyCodexRelationDtoSchema = z
+  .object({
+    id: storyIdSchema,
+    projectId: storyIdSchema,
+    sourceEntityId: storyIdSchema,
+    targetEntityId: storyIdSchema,
+    relationType: trimmedStringSchema.min(1).max(160),
+    strength: z.number().int().min(-100).max(100),
+    status: storyRelationStatusSchema,
+    visibility: storyEntityVisibilitySchema,
+    attributes: jsonValueSchema,
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export type StoryEntityKindId = z.output<typeof storyEntityKindIdSchema>;
+export type StoryEntityVisibility = z.output<typeof storyEntityVisibilitySchema>;
+export type StoryEntityStatus = z.output<typeof storyEntityStatusSchema>;
+export type StoryEventStatus = z.output<typeof storyEventStatusSchema>;
+export type StoryRelationStatus = z.output<typeof storyRelationStatusSchema>;
+export type StoryCodexEntityKindDto = z.output<typeof storyCodexEntityKindDtoSchema>;
+export type StoryCodexEntityDto = z.output<typeof storyCodexEntityDtoSchema>;
+export type StoryCodexEventEntityLinkDto = z.output<typeof storyCodexEventEntityLinkDtoSchema>;
+export type StoryCodexEventDto = z.output<typeof storyCodexEventDtoSchema>;
+export type StoryCodexRelationDto = z.output<typeof storyCodexRelationDtoSchema>;

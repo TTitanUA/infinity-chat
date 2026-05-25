@@ -285,7 +285,13 @@ type MemoryMock = BackendServices['memory'] & {
 };
 type ServicesMock = Omit<
   BackendServices,
-  'chatRuntime' | 'memory' | 'projects' | 'providers' | 'storyCharacterAgents' | 'storyRuntime'
+  | 'chatRuntime'
+  | 'memory'
+  | 'projects'
+  | 'providers'
+  | 'storyCharacterAgents'
+  | 'storyCodex'
+  | 'storyRuntime'
 > & {
   chatRuntime: {
     getContextState: GetRuntimeContextStateMock;
@@ -334,6 +340,7 @@ type ServicesMock = Omit<
     listCharacterAgents: ListStoryCharacterAgentsMock;
     updateCharacterAgent: UpdateStoryCharacterAgentMock;
   };
+  storyCodex: BackendServices['storyCodex'];
   storyRuntime: {
     generateChoices: GenerateStoryRuntimeChoicesMock;
     getContextState: GetStoryRuntimeContextStateMock;
@@ -465,6 +472,55 @@ describe('registerIpcHandlers', () => {
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:listEntityKinds',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:listEntities',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:createEntity',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:updateEntity',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:archiveEntity',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyCodex:listEvents', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:createEvent',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:updateEvent',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:archiveEvent',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:listRelations',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:createRelation',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:updateRelation',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:archiveRelation',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'chatRuntime:sendMessage',
       expect.any(Function),
     );
@@ -571,6 +627,19 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:confirmPreparation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCharacterAgents:list');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCharacterAgents:update');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listEntityKinds');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listEntities');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createEntity');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateEntity');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:archiveEntity');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listEvents');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createEvent');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateEvent');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:archiveEvent');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listRelations');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createRelation');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateRelation');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:archiveRelation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:rollbackToMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
@@ -979,6 +1048,72 @@ describe('registerIpcHandlers', () => {
     });
     expect(services.storyCharacterAgents.listCharacterAgents).toHaveBeenCalledWith(listPayload);
     expect(services.storyCharacterAgents.updateCharacterAgent).toHaveBeenCalledWith(updatePayload);
+  });
+
+  it('routes story codex requests through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const entityPayload = {
+      projectId: 'story-project-1',
+      kindId: 'character',
+      name: 'Анна',
+      summary: 'Соседка из квартиры напротив.',
+    } satisfies IpcRequest<'storyCodex:createEntity'>;
+    const eventPayload = {
+      projectId: 'story-project-1',
+      summary: 'Анна поставила чай на стол.',
+      entityLinks: [{ entityId: 'character-anna', role: 'participant' }],
+    } satisfies IpcRequest<'storyCodex:createEvent'>;
+    const relationPayload = {
+      projectId: 'story-project-1',
+      sourceEntityId: 'character-anna',
+      targetEntityId: 'character-player',
+      relationType: 'neighbor',
+    } satisfies IpcRequest<'storyCodex:createRelation'>;
+
+    const kindsEnvelope = await mock.handlers.get('storyCodex:listEntityKinds')?.({}, undefined);
+    const entityEnvelope = await mock.handlers.get('storyCodex:createEntity')?.({}, entityPayload);
+    const eventEnvelope = await mock.handlers.get('storyCodex:createEvent')?.({}, eventPayload);
+    const relationEnvelope = await mock.handlers.get('storyCodex:createRelation')?.(
+      {},
+      relationPayload,
+    );
+
+    expect(kindsEnvelope).toMatchObject({
+      ok: true,
+      data: [expect.objectContaining({ id: 'character' })],
+    });
+    expect(entityEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({ id: 'character-anna', name: 'Анна' }),
+    });
+    expect(eventEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({ id: 'event-1' }),
+    });
+    expect(relationEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({ id: 'relation-1' }),
+    });
+    expect(services.storyCodex.listEntityKinds).toHaveBeenCalledWith();
+    expect(services.storyCodex.createEntity).toHaveBeenCalledWith({
+      ...entityPayload,
+      attributes: {},
+      visibility: 'assistant-visible',
+    });
+    expect(services.storyCodex.createEvent).toHaveBeenCalledWith({
+      ...eventPayload,
+      attributes: {},
+      status: 'canon',
+    });
+    expect(services.storyCodex.createRelation).toHaveBeenCalledWith({
+      ...relationPayload,
+      attributes: {},
+      strength: 0,
+      visibility: 'assistant-visible',
+    });
   });
 
   it('requires external provider notice before saving an OpenAI-compatible provider', async () => {
@@ -2866,6 +3001,130 @@ function createServicesMock(): ServicesMock {
         privateNotes: 'SECRET_IPC_NOTE',
         goals: ['понять игрока'],
         boundaries: ['не раскрывать секрет'],
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+    },
+    storyCodex: {
+      archiveEntity: vi.fn().mockResolvedValue({
+        id: 'character-anna',
+        projectId: 'story-project-1',
+        kindId: 'character',
+        name: 'Анна',
+        summary: 'Соседка из квартиры напротив.',
+        visibility: 'assistant-visible',
+        status: 'archived',
+        attributes: {},
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      archiveEvent: vi.fn().mockResolvedValue({
+        id: 'event-1',
+        projectId: 'story-project-1',
+        sessionId: null,
+        sceneKey: null,
+        storyTime: null,
+        status: 'archived',
+        summary: 'Анна поставила чай на стол.',
+        sourceMessageId: null,
+        attributes: {},
+        entityLinks: [],
+        createdAt: '2026-05-18T10:00:00.000Z',
+      }),
+      archiveRelation: vi.fn().mockResolvedValue({
+        id: 'relation-1',
+        projectId: 'story-project-1',
+        sourceEntityId: 'character-anna',
+        targetEntityId: 'character-player',
+        relationType: 'neighbor',
+        strength: 0,
+        status: 'archived',
+        visibility: 'assistant-visible',
+        attributes: {},
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      createEntity: vi.fn().mockResolvedValue({
+        id: 'character-anna',
+        projectId: 'story-project-1',
+        kindId: 'character',
+        name: 'Анна',
+        summary: 'Соседка из квартиры напротив.',
+        visibility: 'assistant-visible',
+        status: 'active',
+        attributes: {},
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      createEvent: vi.fn().mockResolvedValue({
+        id: 'event-1',
+        projectId: 'story-project-1',
+        sessionId: null,
+        sceneKey: null,
+        storyTime: null,
+        status: 'canon',
+        summary: 'Анна поставила чай на стол.',
+        sourceMessageId: null,
+        attributes: {},
+        entityLinks: [{ eventId: 'event-1', entityId: 'character-anna', role: 'participant' }],
+        createdAt: '2026-05-18T10:00:00.000Z',
+      }),
+      createRelation: vi.fn().mockResolvedValue({
+        id: 'relation-1',
+        projectId: 'story-project-1',
+        sourceEntityId: 'character-anna',
+        targetEntityId: 'character-player',
+        relationType: 'neighbor',
+        strength: 0,
+        status: 'active',
+        visibility: 'assistant-visible',
+        attributes: {},
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      listEntities: vi.fn().mockResolvedValue([]),
+      listEntityKinds: vi
+        .fn()
+        .mockResolvedValue([
+          { id: 'character', label: 'Character', createdAt: '2026-05-18T10:00:00.000Z' },
+        ]),
+      listEvents: vi.fn().mockResolvedValue([]),
+      listRelations: vi.fn().mockResolvedValue([]),
+      updateEntity: vi.fn().mockResolvedValue({
+        id: 'character-anna',
+        projectId: 'story-project-1',
+        kindId: 'character',
+        name: 'Анна',
+        summary: 'Соседка, которая замечает детали.',
+        visibility: 'assistant-visible',
+        status: 'active',
+        attributes: {},
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+      }),
+      updateEvent: vi.fn().mockResolvedValue({
+        id: 'event-1',
+        projectId: 'story-project-1',
+        sessionId: null,
+        sceneKey: null,
+        storyTime: 'утро',
+        status: 'canon',
+        summary: 'Анна поставила чай на стол.',
+        sourceMessageId: null,
+        attributes: {},
+        entityLinks: [],
+        createdAt: '2026-05-18T10:00:00.000Z',
+      }),
+      updateRelation: vi.fn().mockResolvedValue({
+        id: 'relation-1',
+        projectId: 'story-project-1',
+        sourceEntityId: 'character-anna',
+        targetEntityId: 'character-player',
+        relationType: 'neighbor',
+        strength: 2,
+        status: 'active',
+        visibility: 'assistant-visible',
+        attributes: {},
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
       }),

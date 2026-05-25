@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
+import { useUiStore } from '@app/state';
 import { StorySessionScreen } from '@features/story';
 import type { IpcResponse, StoryStreamEvent } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
@@ -111,6 +112,7 @@ function renderStory(currentSession = session()) {
 
 describe('StorySessionScreen', () => {
   beforeEach(() => {
+    useUiStore.getState().resetUiState();
     storyStreamListener = null;
     const messages = [
       message({ id: 'user-1', role: 'user', content: 'Я захожу на кухню.', orderIndex: 0 }),
@@ -337,5 +339,13 @@ describe('StorySessionScreen', () => {
     expect(
       screen.queryByRole('button', { name: 'Сгенерировать варианты' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('opens the story codex drawer from the header', async () => {
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Открыть кодекс' }));
+
+    expect(useUiStore.getState().activeOverlay).toBe('storyCodex');
   });
 });

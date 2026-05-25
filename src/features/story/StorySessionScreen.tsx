@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Bug, RefreshCw, Send, Sparkles, X } from 'lucide-react';
+import { BookOpen, Bug, RefreshCw, Send, Sparkles, X } from 'lucide-react';
 import type { JSX } from 'react';
 import { useEffect, useMemo, useState } from 'react';
+import { useUiStore } from '@app/state';
 import {
   flattenMessagePages,
   seedMessageWindow,
@@ -59,6 +60,7 @@ export function StorySessionScreen({
   sessionId,
 }: StorySessionScreenProps): JSX.Element {
   const queryClient = useQueryClient();
+  const openOverlay = useUiStore((state) => state.openOverlay);
   const [draft, setDraft] = useState('');
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
@@ -197,7 +199,13 @@ export function StorySessionScreen({
             {sessionState.phase === 'completed' ? 'Сцена завершена' : 'Сцена активна'}
           </p>
         </div>
-        <SceneLengthIndicator signals={lengthSignals} />
+        <div className={styles.headerActions}>
+          <Button onClick={() => openOverlay('storyCodex')} variant="secondary">
+            <BookOpen aria-hidden="true" size={16} />
+            Открыть кодекс
+          </Button>
+          <SceneLengthIndicator signals={lengthSignals} />
+        </div>
       </header>
 
       <div className={styles.body}>
