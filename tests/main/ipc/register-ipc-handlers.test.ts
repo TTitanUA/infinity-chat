@@ -60,6 +60,20 @@ type ConfirmStoryScenePreparationMock = ReturnType<
     ) => Promise<IpcResponse<'storyScenes:confirmPreparation'>>
   >
 >;
+type ListStoryCharacterAgentsMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyCharacterAgents:list'>,
+    ) => Promise<IpcResponse<'storyCharacterAgents:list'>>
+  >
+>;
+type UpdateStoryCharacterAgentMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyCharacterAgents:update'>,
+    ) => Promise<IpcResponse<'storyCharacterAgents:update'>>
+  >
+>;
 type SaveOpenAiCompatibleMock = ReturnType<
   typeof vi.fn<
     (
@@ -271,7 +285,7 @@ type MemoryMock = BackendServices['memory'] & {
 };
 type ServicesMock = Omit<
   BackendServices,
-  'chatRuntime' | 'memory' | 'projects' | 'providers' | 'storyRuntime'
+  'chatRuntime' | 'memory' | 'projects' | 'providers' | 'storyCharacterAgents' | 'storyRuntime'
 > & {
   chatRuntime: {
     getContextState: GetRuntimeContextStateMock;
@@ -315,6 +329,10 @@ type ServicesMock = Omit<
     confirmPreparation: ConfirmStoryScenePreparationMock;
     create: CreateStorySceneMock;
     updatePreparation: UpdateStoryScenePreparationMock;
+  };
+  storyCharacterAgents: {
+    listCharacterAgents: ListStoryCharacterAgentsMock;
+    updateCharacterAgent: UpdateStoryCharacterAgentMock;
   };
   storyRuntime: {
     generateChoices: GenerateStoryRuntimeChoicesMock;
@@ -439,6 +457,14 @@ describe('registerIpcHandlers', () => {
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCharacterAgents:list',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCharacterAgents:update',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'chatRuntime:sendMessage',
       expect.any(Function),
     );
@@ -543,6 +569,8 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:create');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:updatePreparation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:confirmPreparation');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCharacterAgents:list');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCharacterAgents:update');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:sendMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:rollbackToMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
@@ -912,6 +940,45 @@ describe('registerIpcHandlers', () => {
       },
     });
     expect(services.storyScenes.confirmPreparation).toHaveBeenCalledWith(confirmPayload);
+  });
+
+  it('routes story character agent requests through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const listPayload = {
+      projectId: 'story-project-1',
+    } satisfies IpcRequest<'storyCharacterAgents:list'>;
+    const updatePayload = {
+      projectId: 'story-project-1',
+      entityId: 'character-anna',
+      config: {
+        enabled: true,
+        displayName: 'Анна',
+        publicPersona: 'Внимательная соседка.',
+        privateNotes: 'SECRET_IPC_NOTE',
+        goals: ['понять игрока'],
+        boundaries: ['не раскрывать секрет'],
+      },
+    } satisfies IpcRequest<'storyCharacterAgents:update'>;
+
+    const listEnvelope = await mock.handlers.get('storyCharacterAgents:list')?.({}, listPayload);
+    const updateEnvelope = await mock.handlers.get('storyCharacterAgents:update')?.(
+      {},
+      updatePayload,
+    );
+
+    expect(listEnvelope).toMatchObject({
+      ok: true,
+      data: [expect.objectContaining({ entityId: 'character-anna' })],
+    });
+    expect(updateEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({ entityId: 'character-anna', enabled: true }),
+    });
+    expect(services.storyCharacterAgents.listCharacterAgents).toHaveBeenCalledWith(listPayload);
+    expect(services.storyCharacterAgents.updateCharacterAgent).toHaveBeenCalledWith(updatePayload);
   });
 
   it('requires external provider notice before saving an OpenAI-compatible provider', async () => {
@@ -2768,6 +2835,39 @@ function createServicesMock(): ServicesMock {
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
         lastMessageAt: null,
+      }),
+    },
+    storyCharacterAgents: {
+      listCharacterAgents: vi.fn().mockResolvedValue([
+        {
+          id: 'agent-anna',
+          projectId: 'story-project-1',
+          entityId: 'character-anna',
+          characterName: 'Анна',
+          characterSummary: 'Соседка из квартиры напротив.',
+          enabled: true,
+          displayName: 'Анна',
+          publicPersona: 'Внимательная соседка.',
+          goals: ['понять игрока'],
+          boundaries: ['не раскрывать секрет'],
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      ]),
+      updateCharacterAgent: vi.fn().mockResolvedValue({
+        id: 'agent-anna',
+        projectId: 'story-project-1',
+        entityId: 'character-anna',
+        characterName: 'Анна',
+        characterSummary: 'Соседка из квартиры напротив.',
+        enabled: true,
+        displayName: 'Анна',
+        publicPersona: 'Внимательная соседка.',
+        privateNotes: 'SECRET_IPC_NOTE',
+        goals: ['понять игрока'],
+        boundaries: ['не раскрывать секрет'],
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
       }),
     },
   };

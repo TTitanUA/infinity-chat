@@ -60,6 +60,7 @@ import { createProjectsService } from './projects-service';
 import { createProvidersService } from './providers-service';
 import { createSessionsService } from './sessions-service';
 import { createSetupService } from './setup-service';
+import { createStoryCharacterAgentsService } from './story-character-agents-service';
 import { createStoryScenesService } from './story-scenes-service';
 import type { LocalDataPaths } from '@main/db/paths';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
@@ -87,6 +88,7 @@ export type BackendServices = {
   readonly providers: ReturnType<typeof createProvidersService>;
   readonly sessions: ReturnType<typeof createSessionsService>;
   readonly setup: ReturnType<typeof createSetupService>;
+  readonly storyCharacterAgents: ReturnType<typeof createStoryCharacterAgentsService>;
   readonly storyScenes: ReturnType<typeof createStoryScenesService>;
   readonly storyRuntime: ReturnType<typeof createStoryRuntimeService>;
   readonly fileIngestionRunner?: FileIngestionRunner;
@@ -328,6 +330,7 @@ export function createBackendServices(
         ? { fileVaultToken: options.localServicesConfig.fileVault.token }
         : {}),
     }),
+    storyCharacterAgents: createStoryCharacterAgentsService(repositories),
     storyScenes: createStoryScenesService(repositories),
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
       tokenizerRuntime,

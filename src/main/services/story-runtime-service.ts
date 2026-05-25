@@ -32,6 +32,10 @@ import {
   validatePreparedStoryScene,
   validateStorySceneContext,
 } from '@main/story/story-runtime-context';
+import {
+  runStoryCharacterAgents,
+  type StoryCharacterAgentRunDebug,
+} from '@main/story/story-character-agent-runner';
 import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
 import { storyMechanicsStateSchema, type StoryMechanicsState } from '@shared/story-state';
 import { z } from 'zod';
@@ -423,6 +427,7 @@ async function createNarratorResponse(input: {
   let tokenizerRuntime: TokenizerRuntime;
   let tokenizerProfile: TokenizerProfile;
   let providerSettings: JsonValue;
+  let assistantMessageForRunner = assistantStreamingMessage;
 
   try {
     adapter = input.adapterRegistry.get(provider.kind);
@@ -430,17 +435,46 @@ async function createNarratorResponse(input: {
       input.session.id,
       50,
     );
+    providerSettings = decodeJson<JsonValue>(provider.settings_json);
+    const characterAgents = preparedSceneContext.projectSettings.characterAgentsEnabled
+      ? await runStoryCharacterAgents({
+          repositories: input.repositories,
+          adapter,
+          providerId: provider.id,
+          model: chatModel.provider_model_id,
+          settings: providerSettings,
+          project: input.project,
+          session: input.session,
+          userMessage: input.userMessage,
+          narratorAssistantMessageId: assistantStreamingMessage.id,
+          turnRunId: runId,
+          recentMessages: recentMessages.filter(
+            (message) => message.id !== assistantStreamingMessage.id,
+          ),
+          sceneSetup: preparedSceneContext.sceneSetup,
+          state: stateBefore,
+        })
+      : { intents: [], debugRuns: [] };
+    if (characterAgents.debugRuns.length > 0) {
+      assistantMessageForRunner = await input.repositories.messages.updateMessage({
+        id: assistantStreamingMessage.id,
+        metadata: mergeStoryCharacterAgentsMetadata(
+          readMessageMetadata(assistantStreamingMessage),
+          characterAgents.debugRuns,
+        ),
+      });
+    }
     const context = buildStoryRuntimeContext({
       project: input.project,
       session: input.session,
       recentMessages,
       state: stateBefore,
+      characterAgentIntents: characterAgents.intents,
     });
     providerMessages = appendTransientInstruction(context.messages, input.transientInstruction);
     tokenizerRuntime =
       input.contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
     tokenizerProfile = resolveTokenizerProfile(chatModel);
-    providerSettings = decodeJson<JsonValue>(provider.settings_json);
   } catch (error) {
     const streamError = conversationErrorToStreamError(error);
     const currentAssistantMessage =
@@ -476,7 +510,7 @@ async function createNarratorResponse(input: {
     adapter,
     runId,
     userMessage: input.userMessage,
-    assistantMessage: assistantStreamingMessage,
+    assistantMessage: assistantMessageForRunner,
     providerInput: {
       providerId: provider.id,
       model: chatModel.provider_model_id,
@@ -613,6 +647,21 @@ function mergeStoryChoicesMetadata(
     story: {
       ...story,
       choices,
+    },
+  };
+}
+
+function mergeStoryCharacterAgentsMetadata(
+  metadata: Record<string, unknown>,
+  runs: readonly StoryCharacterAgentRunDebug[],
+): Record<string, unknown> {
+  const story = isRecord(metadata.story) ? metadata.story : {};
+
+  return {
+    ...metadata,
+    story: {
+      ...story,
+      characterAgents: { runs },
     },
   };
 }

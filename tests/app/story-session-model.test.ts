@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
   getSceneLengthSignals,
+  getStoryCharacterAgentsDebug,
   getStoryChoiceGenerationDebug,
   getStoryChoicesFromMessage,
   getStoryMechanicsDebug,
@@ -175,6 +176,66 @@ describe('story session model', () => {
       rejectedChanges: [{ path: 'stats.energy', reason: 'out of range' }],
     });
     expect(getStoryMechanicsDebug(message({ metadata: { story: { mechanics: [] } } }))).toBeNull();
+  });
+
+  it('reads sanitized character agent debug and rejects private fields', () => {
+    const agentDebug = getStoryCharacterAgentsDebug(
+      message({
+        metadata: {
+          story: {
+            characterAgents: {
+              runs: [
+                {
+                  runId: 'agent-run-1',
+                  entityId: 'character-anna',
+                  displayName: 'Анна',
+                  status: 'ok',
+                  publicIntent: 'Offer tea without explaining why.',
+                  speech: 'Хочешь чаю?',
+                  action: 'подвигает чашку',
+                  visibleEmotion: 'осторожная забота',
+                  publicConstraints: ['не раскрывать письмо'],
+                },
+              ],
+            },
+          },
+        },
+      }),
+    );
+
+    expect(agentDebug).toEqual({
+      runs: [
+        expect.objectContaining({
+          runId: 'agent-run-1',
+          publicIntent: 'Offer tea without explaining why.',
+        }),
+      ],
+    });
+    expect(
+      getStoryCharacterAgentsDebug(
+        message({
+          metadata: {
+            story: {
+              characterAgents: {
+                runs: [
+                  {
+                    runId: 'agent-run-1',
+                    entityId: 'character-anna',
+                    displayName: 'Анна',
+                    status: 'ok',
+                    publicIntent: 'Offer tea',
+                    privateNotes: 'SECRET_MODEL_NOTE',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      getStoryCharacterAgentsDebug(message({ metadata: { story: { characterAgents: [] } } })),
+    ).toBeNull();
   });
 
   it('computes advisory length signals from messages and scene target', () => {

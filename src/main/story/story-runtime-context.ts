@@ -2,6 +2,7 @@ import { buildRecentMessageWindow, toProviderChatMessages } from '@main/chat';
 import { decodeJson } from '@main/db/json';
 import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import type { ProviderChatMessage } from '@main/providers/types';
+import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
 import type { StoryMechanicsState } from '@shared/story-state';
 import {
   confirmedStoryScenePreparationSchema,
@@ -31,6 +32,7 @@ export function buildStoryRuntimeContext(input: {
   readonly recentMessages: readonly MessageRow[];
   readonly maxRecentMessages?: number;
   readonly state?: StoryMechanicsState;
+  readonly characterAgentIntents?: readonly StoryCharacterAgentIntent[];
 }): StoryRuntimeContext {
   const { project, session } = input;
 
@@ -64,6 +66,9 @@ export function buildStoryRuntimeContext(input: {
           sceneSettings,
           sceneSetup,
           ...(input.state === undefined ? {} : { state: input.state }),
+          ...(input.characterAgentIntents === undefined
+            ? {}
+            : { characterAgentIntents: input.characterAgentIntents }),
         }),
       },
       ...toProviderChatMessages(recentWindow),
@@ -153,13 +158,14 @@ function buildStoryNarratorSystemPrompt(input: {
   readonly sceneSettings: StorySceneSessionSettings;
   readonly sceneSetup: StoryScenePreparation;
   readonly state?: StoryMechanicsState;
+  readonly characterAgentIntents?: readonly StoryCharacterAgentIntent[];
 }): string {
   const { projectSettings, sceneSetup, sceneSettings } = input;
 
   return [
     'Ты русский нарратор интерактивной slice-of-life истории.',
     'Пиши художественную прозу по-русски, продолжая сцену от лица нарратора и уважая действие игрока.',
-    'Stage 4: choices не генерируются inline в Stage 4; не печатай mechanics/debug metadata как story prose, используй это только как внутренние ограничения.',
+    'Choices генерируются отдельным служебным запросом; не печатай choices/mechanics/debug metadata как story prose, используй это только как внутренние ограничения.',
     '',
     'Story project setup:',
     `projectId: ${input.project.id}`,
@@ -171,7 +177,7 @@ function buildStoryNarratorSystemPrompt(input: {
     `responseMode: ${projectSettings.responseMode}`,
     `choicesPerTurn: ${projectSettings.choicesPerTurn}`,
     `showChoicesByDefault: ${projectSettings.showChoicesByDefault}`,
-    `choicesPolicy: choices/show choices policy follows responseMode=${projectSettings.responseMode}, choicesPerTurn=${projectSettings.choicesPerTurn}, showChoicesByDefault=${projectSettings.showChoicesByDefault}; do not render choices inline during Stage 4.`,
+    `choicesPolicy: choices/show choices policy follows responseMode=${projectSettings.responseMode}, choicesPerTurn=${projectSettings.choicesPerTurn}, showChoicesByDefault=${projectSettings.showChoicesByDefault}; do not render choices inline.`,
     `mechanicsProfile: ${projectSettings.mechanics.profile}`,
     `mechanicsStats: ${formatMechanicsStats(projectSettings)}`,
     '',
@@ -187,6 +193,7 @@ function buildStoryNarratorSystemPrompt(input: {
     `possibleDevelopments: ${formatList(sceneSetup.possibleDevelopments)}`,
     `softLengthTarget: ${formatSoftLengthTarget(sceneSetup)}`,
     `referenceIds: ${formatReferences(sceneSetup)}`,
+    ...formatCharacterAgentIntents(input.characterAgentIntents),
     ...formatCurrentMechanicsState(input.state),
   ].join('\n');
 }
@@ -230,6 +237,32 @@ function formatReferences(sceneSetup: StoryScenePreparation): string {
     `storyEntityIds=[${references.storyEntityIds.join(', ')}]`,
     `storyEventIds=[${references.storyEventIds.join(', ')}]`,
   ].join('; ');
+}
+
+function formatCharacterAgentIntents(
+  intents: readonly StoryCharacterAgentIntent[] | undefined,
+): string[] {
+  if (intents === undefined || intents.length === 0) {
+    return [];
+  }
+
+  return [
+    '',
+    'Sanitized character agent intents:',
+    ...intents.map((intent) =>
+      [
+        `${intent.displayName} (${intent.entityId}) status=${intent.status}`,
+        `publicIntent=${intent.publicIntent || 'none'}`,
+        `speech=${intent.speech ?? 'none'}`,
+        `action=${intent.action ?? 'none'}`,
+        `visibleEmotion=${intent.visibleEmotion ?? 'none'}`,
+        `publicConstraints=${formatList(intent.publicConstraints)}`,
+        intent.error ? `error=${intent.error}` : null,
+      ]
+        .filter(Boolean)
+        .join('; '),
+    ),
+  ];
 }
 
 function formatCurrentMechanicsState(state: StoryMechanicsState | undefined): string[] {

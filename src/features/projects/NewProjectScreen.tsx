@@ -352,7 +352,7 @@ export function NewProjectScreen(): JSX.Element {
               nsfw,
               providerId: selectedProviderId,
               settings: {
-                characterAgentsEnabled: false,
+                characterAgentsEnabled: true,
                 choicesPerTurn: 3,
                 filesEnabled,
                 memoryEnabled,

@@ -71,7 +71,8 @@
   resize: vertical;
 }
 
-.filePanel {
+.filePanel,
+.agentPanel {
   display: grid;
   gap: 10px;
   border: 1px solid var(--color-border);
@@ -80,7 +81,8 @@
   background: color-mix(in srgb, var(--color-surface-muted) 58%, transparent);
 }
 
-.filePanel h2 {
+.filePanel h2,
+.agentPanel h2 {
   margin: 0;
   color: var(--color-text);
   font-size: 14px;
@@ -88,12 +90,14 @@
   letter-spacing: 0;
 }
 
-.fileList {
+.fileList,
+.agentList {
   display: grid;
   gap: 8px;
 }
 
-.fileOption {
+.fileOption,
+.agentOption {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -102,13 +106,24 @@
   font-size: 14px;
 }
 
-.fileOption input {
+.fileOption input,
+.agentOption input {
   flex: 0 0 auto;
 }
 
-.fileName {
+.fileName,
+.agentName,
+.agentPersona {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.agentName {
+  font-weight: 620;
+}
+
+.agentPersona {
+  color: var(--color-text-muted);
 }
 
 .actions {

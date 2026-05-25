@@ -4,6 +4,10 @@ import {
   storySceneSessionSettingsSchema,
   type StorySceneSessionSettings,
 } from '@shared/story-settings';
+import {
+  storyCharacterAgentDebugSchema,
+  type StoryCharacterAgentDebug,
+} from '@shared/story-character-agents';
 
 export type StoryMessage = IpcResponse<'messages:listRecent'>[number];
 export type StorySession = NonNullable<IpcResponse<'sessions:get'>>;
@@ -19,6 +23,7 @@ export type StorySessionState = {
 
 export type StoryMechanicsDebug = Record<string, unknown>;
 export type StoryChoiceGenerationDebug = Record<string, unknown>;
+export type StoryCharacterAgentsDebug = StoryCharacterAgentDebug;
 
 export type SceneLengthSignals = {
   readonly assistantCharCount: number;
@@ -76,6 +81,21 @@ export function getStoryChoiceGenerationDebug(
     ...choicesEnvelope,
     choices: getStoryChoicesFromMessage(message),
   };
+}
+
+export function getStoryCharacterAgentsDebug(
+  message: StoryMessage,
+): StoryCharacterAgentsDebug | null {
+  const story = readRecord(readRecord(message.metadata).story);
+  const characterAgents = story.characterAgents;
+
+  if (!isRecord(characterAgents) || containsForbiddenPrivateFields(characterAgents)) {
+    return null;
+  }
+
+  const parsed = storyCharacterAgentDebugSchema.safeParse(characterAgents);
+
+  return parsed.success ? parsed.data : null;
 }
 
 export function getSceneLengthSignals(
@@ -151,6 +171,33 @@ function calculateDurationMinutes(messages: readonly StoryMessage[]): number {
 
 function readRecord(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
+}
+
+function containsForbiddenPrivateFields(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(containsForbiddenPrivateFields);
+  }
+
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  for (const [key, entry] of Object.entries(value)) {
+    if (
+      key === 'privateNotes' ||
+      key === 'privatePrompt' ||
+      key === 'privateReasoning' ||
+      key === 'rawText'
+    ) {
+      return true;
+    }
+
+    if (containsForbiddenPrivateFields(entry)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -580,7 +580,7 @@ describe('NewProjectScreen', () => {
       nsfw: false,
       providerId: null,
       settings: {
-        characterAgentsEnabled: false,
+        characterAgentsEnabled: true,
         choicesPerTurn: 3,
         filesEnabled: true,
         memoryEnabled: true,

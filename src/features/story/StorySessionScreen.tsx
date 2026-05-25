@@ -30,6 +30,7 @@ import {
 } from '@shared/ui';
 import {
   getSceneLengthSignals,
+  getStoryCharacterAgentsDebug,
   getStoryChoiceGenerationDebug,
   getStoryChoicesFromMessage,
   getStoryMechanicsDebug,
@@ -371,6 +372,7 @@ function StoryDebugDialog({
   readonly onClose: () => void;
 }): JSX.Element {
   const mechanics = getStoryMechanicsDebug(message);
+  const characterAgents = getStoryCharacterAgentsDebug(message);
   const choiceGeneration = getStoryChoiceGenerationDebug(message);
   const titleId = 'story-debug-title';
 
@@ -390,6 +392,7 @@ function StoryDebugDialog({
             {choiceGeneration ? (
               <DebugRow label="choiceGeneration" value={choiceGeneration} />
             ) : null}
+            {characterAgents ? <DebugRow label="characterAgents" value={characterAgents} /> : null}
           </div>
         </ModalBody>
         <ModalFooter>

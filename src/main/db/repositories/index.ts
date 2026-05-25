@@ -8,6 +8,7 @@ import { createMessageTracesRepository } from './message-traces';
 import { createMessagesRepository } from './messages';
 import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
+import { createStoryCharacterAgentsRepository } from './story-character-agents';
 import { createStoryStateRepository } from './story-state';
 import { createSummariesRepository } from './summaries';
 import { createSessionsRepository } from './sessions';
@@ -24,6 +25,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     messages: createMessagesRepository(db),
     projects: createProjectsRepository(db),
     providers: createProvidersRepository(db),
+    storyCharacterAgents: createStoryCharacterAgentsRepository(db),
     storyState: createStoryStateRepository(db),
     summaries: createSummariesRepository(db),
     sessions: createSessionsRepository(db),
@@ -91,6 +93,14 @@ export type {
   ReplaceProviderModelsInput,
   UpdateProviderInput,
 } from './providers';
+export type {
+  AttachNarratorAssistantMessageInput,
+  CreateStoryCharacterAgentRunInput,
+  ListEnabledStoryCharacterAgentsInput,
+  StoryCharacterAgentListRow,
+  StoryCharacterAgentsRepository,
+  UpsertStoryCharacterAgentConfigInput,
+} from './story-character-agents';
 export type {
   ApplyStoryMechanicsStateDeltaInput,
   ApplyStoryMechanicsStateDeltaRepositoryResult,

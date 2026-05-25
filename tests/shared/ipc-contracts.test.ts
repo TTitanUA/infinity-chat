@@ -1498,6 +1498,84 @@ describe('shared IPC contracts', () => {
     });
   });
 
+  it('validates story character agent contracts', () => {
+    const timestamp = '2026-05-25T10:00:00.000Z';
+    const agentDto = {
+      id: 'agent-1',
+      projectId: 'project-1',
+      entityId: 'character-anna',
+      characterName: 'Анна',
+      characterSummary: 'Соседка из квартиры напротив.',
+      enabled: true,
+      displayName: 'Анна',
+      publicPersona: 'Внимательная и мягкая.',
+      privateNotes: 'SECRET_CONTRACT_NOTE хранит письмо.',
+      goals: ['понять настроение игрока'],
+      boundaries: ['не раскрывать письмо'],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const agentListItem = {
+      id: 'agent-1',
+      projectId: 'project-1',
+      entityId: 'character-anna',
+      characterName: 'Анна',
+      characterSummary: 'Соседка из квартиры напротив.',
+      enabled: true,
+      displayName: 'Анна',
+      publicPersona: 'Внимательная и мягкая.',
+      goals: ['понять настроение игрока'],
+      boundaries: ['не раскрывать письмо'],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    expect(isIpcChannel('storyCharacterAgents:list')).toBe(true);
+    expect(isIpcChannel('storyCharacterAgents:update')).toBe(true);
+    expect(
+      ipcContracts['storyCharacterAgents:list'].input.parse({ projectId: 'project-1' }),
+    ).toEqual({
+      projectId: 'project-1',
+    });
+    expect(ipcContracts['storyCharacterAgents:list'].output.parse([agentListItem])).toEqual([
+      agentListItem,
+    ]);
+    expect(ipcContracts['storyCharacterAgents:list'].output.safeParse([agentDto]).success).toBe(
+      false,
+    );
+    expect(
+      ipcContracts['storyCharacterAgents:update'].input.parse({
+        projectId: 'project-1',
+        entityId: 'character-anna',
+        config: {
+          enabled: true,
+          displayName: '  Анна  ',
+          publicPersona: '  Внимательная.  ',
+          privateNotes: '  SECRET_CONTRACT_NOTE  ',
+          goals: ['  понять игрока  ', 'понять игрока'],
+          boundaries: ['  не раскрывать письмо  '],
+        },
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      entityId: 'character-anna',
+      config: {
+        enabled: true,
+        displayName: 'Анна',
+        publicPersona: 'Внимательная.',
+        privateNotes: 'SECRET_CONTRACT_NOTE',
+        goals: ['понять игрока'],
+        boundaries: ['не раскрывать письмо'],
+      },
+    });
+    expect(
+      ipcContracts['storyCharacterAgents:update'].output.safeParse({
+        ...agentDto,
+        extraPrivatePrompt: 'should not be part of the public DTO',
+      }).success,
+    ).toBe(false);
+  });
+
   it('validates story runtime turn and generated choice contracts', () => {
     const timestamp = '2026-05-18T10:00:00.000Z';
     const sendResult = {

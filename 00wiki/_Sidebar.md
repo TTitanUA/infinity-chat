@@ -3,6 +3,7 @@
 - [Главная](README.md)
 - [Быстрый старт](getting-started.md)
 - [Проекты и сессии](projects-and-sessions.md)
+- [AI Interactive Story](ai-interactive-story.md)
 - [Чат и история](chat.md)
 - [Провайдеры и модели](providers-and-models.md)
 - [Файлы и RAG](files-rag.md)

@@ -43,6 +43,10 @@ const bridge: ElectronBridge = {
     updatePreparation: (input) => invokeDomain('storyScenes:updatePreparation', input),
     confirmPreparation: (input) => invokeDomain('storyScenes:confirmPreparation', input),
   },
+  storyCharacterAgents: {
+    list: (input) => invokeDomain('storyCharacterAgents:list', input),
+    update: (input) => invokeDomain('storyCharacterAgents:update', input),
+  },
   messages: {
     listRecent: (input) => invokeDomain('messages:listRecent', input),
     listPage: (input) => invokeDomain('messages:listPage', input),

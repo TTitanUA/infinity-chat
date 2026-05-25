@@ -1,0 +1,85 @@
+import { z } from 'zod';
+
+const trimmedStringSchema = z.string().trim();
+const storyIdSchema = trimmedStringSchema.min(1).max(160);
+const isoTimestampSchema = trimmedStringSchema.min(1);
+
+const uniqueTrimmedListSchema = (maxItems: number, maxLength: number) =>
+  z
+    .array(trimmedStringSchema.max(maxLength))
+    .max(maxItems)
+    .default([])
+    .transform((values) => [...new Set(values.filter(Boolean))])
+    .pipe(z.array(trimmedStringSchema.min(1).max(maxLength)).max(maxItems));
+
+export const storyCharacterAgentConfigSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    displayName: trimmedStringSchema.max(120).default(''),
+    publicPersona: trimmedStringSchema.max(5000).default(''),
+    privateNotes: trimmedStringSchema.max(10000).default(''),
+    goals: uniqueTrimmedListSchema(20, 500),
+    boundaries: uniqueTrimmedListSchema(20, 500),
+  })
+  .strict();
+
+export const storyCharacterAgentPublicConfigSchema = storyCharacterAgentConfigSchema.omit({
+  privateNotes: true,
+});
+
+export const storyCharacterAgentListItemSchema = storyCharacterAgentPublicConfigSchema
+  .extend({
+    id: storyIdSchema.nullable(),
+    projectId: storyIdSchema,
+    entityId: storyIdSchema,
+    characterName: trimmedStringSchema.min(1).max(300),
+    characterSummary: trimmedStringSchema.max(5000),
+    createdAt: isoTimestampSchema.nullable(),
+    updatedAt: isoTimestampSchema.nullable(),
+  })
+  .strict();
+
+export const storyCharacterAgentDtoSchema = storyCharacterAgentConfigSchema
+  .extend({
+    id: storyIdSchema.nullable(),
+    projectId: storyIdSchema,
+    entityId: storyIdSchema,
+    characterName: trimmedStringSchema.min(1).max(300),
+    characterSummary: trimmedStringSchema.max(5000),
+    createdAt: isoTimestampSchema.nullable(),
+    updatedAt: isoTimestampSchema.nullable(),
+  })
+  .strict();
+
+export const storyCharacterAgentIntentSchema = z
+  .object({
+    entityId: storyIdSchema,
+    displayName: trimmedStringSchema.min(1).max(120),
+    status: z.enum(['ok', 'error', 'skipped']).default('ok'),
+    publicIntent: trimmedStringSchema.max(2000).default(''),
+    speech: trimmedStringSchema.max(1200).nullable().default(null),
+    action: trimmedStringSchema.max(1200).nullable().default(null),
+    visibleEmotion: trimmedStringSchema.max(500).nullable().default(null),
+    publicConstraints: uniqueTrimmedListSchema(20, 500),
+    error: trimmedStringSchema.max(1000).nullable().default(null),
+  })
+  .strict();
+
+export const storyCharacterAgentDebugSchema = z
+  .object({
+    runs: z.array(
+      storyCharacterAgentIntentSchema.extend({
+        runId: storyIdSchema,
+      }),
+    ),
+  })
+  .strict();
+
+export type StoryCharacterAgentConfig = z.output<typeof storyCharacterAgentConfigSchema>;
+export type StoryCharacterAgentPublicConfig = z.output<
+  typeof storyCharacterAgentPublicConfigSchema
+>;
+export type StoryCharacterAgentListItem = z.output<typeof storyCharacterAgentListItemSchema>;
+export type StoryCharacterAgentDto = z.output<typeof storyCharacterAgentDtoSchema>;
+export type StoryCharacterAgentIntent = z.output<typeof storyCharacterAgentIntentSchema>;
+export type StoryCharacterAgentDebug = z.output<typeof storyCharacterAgentDebugSchema>;

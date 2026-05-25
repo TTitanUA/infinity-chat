@@ -45,6 +45,8 @@ export interface InfinityDatabase {
   story_relations: StoryRelationsTable;
   story_state_snapshots: StoryStateSnapshotsTable;
   story_state_deltas: StoryStateDeltasTable;
+  story_character_agents: StoryCharacterAgentsTable;
+  story_character_agent_runs: StoryCharacterAgentRunsTable;
   app_journal_entries: AppJournalEntriesTable;
 }
 
@@ -347,6 +349,37 @@ export interface StoryStateDeltasTable {
   created_at: TimestampColumn;
 }
 
+export interface StoryCharacterAgentsTable {
+  id: string;
+  project_id: string;
+  entity_id: string;
+  enabled: BooleanColumn;
+  display_name: string;
+  public_persona: string;
+  private_notes: string;
+  goals_json: JsonColumn;
+  boundaries_json: JsonColumn;
+  settings_json: JsonColumn;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
+export interface StoryCharacterAgentRunsTable {
+  id: string;
+  turn_run_id: string;
+  project_id: string;
+  session_id: string;
+  agent_id: string;
+  entity_id: string;
+  user_message_id: string;
+  narrator_assistant_message_id: string | null;
+  status: 'ok' | 'error' | 'skipped';
+  sanitized_intent_json: JsonColumn;
+  trace_json: JsonColumn;
+  error_json: NullableJsonColumn;
+  created_at: TimestampColumn;
+}
+
 export interface AppJournalEntriesTable {
   id: string;
   created_at: TimestampColumn;
@@ -424,5 +457,10 @@ export type StoryStateSnapshotRow = Selectable<StoryStateSnapshotsTable>;
 export type NewStoryStateSnapshotRow = Insertable<StoryStateSnapshotsTable>;
 export type StoryStateDeltaRow = Selectable<StoryStateDeltasTable>;
 export type NewStoryStateDeltaRow = Insertable<StoryStateDeltasTable>;
+export type StoryCharacterAgentRow = Selectable<StoryCharacterAgentsTable>;
+export type NewStoryCharacterAgentRow = Insertable<StoryCharacterAgentsTable>;
+export type StoryCharacterAgentUpdate = Updateable<StoryCharacterAgentsTable>;
+export type StoryCharacterAgentRunRow = Selectable<StoryCharacterAgentRunsTable>;
+export type NewStoryCharacterAgentRunRow = Insertable<StoryCharacterAgentRunsTable>;
 export type AppJournalEntryRow = Selectable<AppJournalEntriesTable>;
 export type NewAppJournalEntryRow = Insertable<AppJournalEntriesTable>;

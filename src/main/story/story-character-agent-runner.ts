@@ -1,0 +1,367 @@
+import { z } from 'zod';
+import type { Repositories } from '@main/db/repositories';
+import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
+import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import type { StoryMechanicsState } from '@shared/story-state';
+import type { StoryScenePreparation } from '@shared/story-settings';
+import {
+  storyCharacterAgentIntentSchema,
+  type StoryCharacterAgentIntent,
+} from '@shared/story-character-agents';
+import type { JsonValue } from '@shared/ipc';
+
+export type StoryCharacterAgentRunDebug = StoryCharacterAgentIntent & {
+  readonly runId: string;
+};
+
+export type RunStoryCharacterAgentsResult = {
+  readonly intents: readonly StoryCharacterAgentIntent[];
+  readonly debugRuns: readonly StoryCharacterAgentRunDebug[];
+};
+
+export type RunStoryCharacterAgentsInput = {
+  readonly repositories: Repositories;
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly userMessage: MessageRow;
+  readonly narratorAssistantMessageId: string;
+  readonly turnRunId: string;
+  readonly recentMessages: readonly MessageRow[];
+  readonly sceneSetup: StoryScenePreparation;
+  readonly state: StoryMechanicsState;
+};
+
+const generatedIntentSchema = z.object({
+  publicIntent: z.string().trim().max(2000).default(''),
+  speech: z.string().trim().max(1200).nullable().default(null),
+  action: z.string().trim().max(1200).nullable().default(null),
+  visibleEmotion: z.string().trim().max(500).nullable().default(null),
+  publicConstraints: z.array(z.string().trim().max(500)).max(20).default([]),
+});
+
+const PRIVATE_REDACTION = '[redacted]';
+
+class SafeCharacterAgentError extends Error {}
+
+export async function runStoryCharacterAgents(
+  input: RunStoryCharacterAgentsInput,
+): Promise<RunStoryCharacterAgentsResult> {
+  const selectedAgentIds = input.sceneSetup.npcAgents
+    .filter((agent) => agent.enabled)
+    .map((agent) => agent.entityId);
+
+  if (selectedAgentIds.length === 0) {
+    return { intents: [], debugRuns: [] };
+  }
+
+  const agents = await input.repositories.storyCharacterAgents.listEnabledByEntityIds({
+    projectId: input.project.id,
+    entityIds: selectedAgentIds,
+  });
+  const order = new Map(selectedAgentIds.map((entityId, index) => [entityId, index]));
+  const orderedAgents = [...agents].sort(
+    (left, right) => (order.get(left.entity_id) ?? 0) - (order.get(right.entity_id) ?? 0),
+  );
+  const intents: StoryCharacterAgentIntent[] = [];
+  const debugRuns: StoryCharacterAgentRunDebug[] = [];
+
+  for (const agent of orderedAgents) {
+    const displayName = agent.display_name || agent.entity_id;
+
+    try {
+      const rawText = await collectProviderText({
+        adapter: input.adapter,
+        providerId: input.providerId,
+        model: input.model,
+        settings: input.settings,
+        messages: buildAgentMessages({
+          agent: {
+            displayName,
+            publicPersona: agent.public_persona,
+            privateNotes: agent.private_notes,
+            goals: stringifyJsonList(agent.goals_json),
+            boundaries: stringifyJsonList(agent.boundaries_json),
+          },
+          project: input.project,
+          session: input.session,
+          userMessage: input.userMessage,
+          recentMessages: input.recentMessages,
+          sceneSetup: input.sceneSetup,
+          state: input.state,
+        }),
+      });
+      const intent = parseAgentIntent(rawText, {
+        entityId: agent.entity_id,
+        displayName,
+        privateNotes: agent.private_notes,
+      });
+      const run = await input.repositories.storyCharacterAgents.createRun({
+        turnRunId: input.turnRunId,
+        projectId: input.project.id,
+        sessionId: input.session.id,
+        agentId: agent.id,
+        entityId: agent.entity_id,
+        userMessageId: input.userMessage.id,
+        narratorAssistantMessageId: input.narratorAssistantMessageId,
+        status: 'ok',
+        sanitizedIntent: intent,
+        trace: { redacted: true, responseLength: rawText.length },
+        error: null,
+      });
+
+      intents.push(intent);
+      debugRuns.push({ runId: run.id, ...intent });
+    } catch (error) {
+      const safeError = formatSafeErrorMessage(error);
+      const intent = storyCharacterAgentIntentSchema.parse({
+        entityId: agent.entity_id,
+        displayName,
+        status: 'error',
+        publicIntent: '',
+        error: safeError,
+      });
+      const run = await input.repositories.storyCharacterAgents.createRun({
+        turnRunId: input.turnRunId,
+        projectId: input.project.id,
+        sessionId: input.session.id,
+        agentId: agent.id,
+        entityId: agent.entity_id,
+        userMessageId: input.userMessage.id,
+        narratorAssistantMessageId: input.narratorAssistantMessageId,
+        status: 'error',
+        sanitizedIntent: intent,
+        trace: { redacted: true },
+        error: { message: safeError },
+      });
+
+      debugRuns.push({ runId: run.id, ...intent });
+    }
+  }
+
+  return { intents, debugRuns };
+}
+
+async function collectProviderText(input: {
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly messages: readonly ProviderChatMessage[];
+  readonly settings: JsonValue;
+}): Promise<string> {
+  let content = '';
+
+  for await (const event of input.adapter.streamChat({
+    providerId: input.providerId,
+    model: input.model,
+    messages: input.messages,
+    settings: input.settings,
+    signal: new AbortController().signal,
+  })) {
+    if (event.type === 'delta') {
+      content += event.delta;
+    }
+  }
+
+  return content;
+}
+
+function buildAgentMessages(input: {
+  readonly agent: {
+    readonly displayName: string;
+    readonly publicPersona: string;
+    readonly privateNotes: string;
+    readonly goals: readonly string[];
+    readonly boundaries: readonly string[];
+  };
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly userMessage: MessageRow;
+  readonly recentMessages: readonly MessageRow[];
+  readonly sceneSetup: StoryScenePreparation;
+  readonly state: StoryMechanicsState;
+}): ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'story character agent intent request',
+        'Ты приватный агент отдельного персонажа. Верни только намерение персонажа для следующего хода нарратора.',
+        'Не пиши прозу сцены. Не раскрывай private notes в ответе. Ответ строго JSON без markdown.',
+        `agent.displayName: ${input.agent.displayName}`,
+        `agent.publicPersona: ${input.agent.publicPersona || 'none'}`,
+        `agent.privateNotes: ${input.agent.privateNotes || 'none'}`,
+        `agent.goals: ${formatList(input.agent.goals)}`,
+        `agent.boundaries: ${formatList(input.agent.boundaries)}`,
+        '',
+        'Scene:',
+        `projectId: ${input.project.id}`,
+        `sessionId: ${input.session.id}`,
+        `location: ${input.sceneSetup.location}`,
+        `participants: ${input.sceneSetup.participants.join(', ')}`,
+        `openingSituation: ${input.sceneSetup.openingSituation}`,
+        `currentStats: ${input.state.stats.map((stat) => `${stat.id}=${stat.value}`).join('; ')}`,
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: [
+        `Player action: ${input.userMessage.content}`,
+        '',
+        'Recent public transcript:',
+        formatRecentMessages(input.recentMessages),
+        '',
+        'Return JSON shape:',
+        '{"publicIntent":"...","speech":null,"action":null,"visibleEmotion":null,"publicConstraints":[]}',
+      ].join('\n'),
+    },
+  ];
+}
+
+function parseAgentIntent(
+  rawText: string,
+  input: {
+    readonly entityId: string;
+    readonly displayName: string;
+    readonly privateNotes: string;
+  },
+): StoryCharacterAgentIntent {
+  const json = parseJsonObjectFromProviderText(rawText);
+  const generated = generatedIntentSchema.parse(json);
+
+  return redactIntentPrivateFragments(
+    storyCharacterAgentIntentSchema.parse({
+      entityId: input.entityId,
+      displayName: input.displayName,
+      status: 'ok',
+      ...generated,
+    }),
+    input.privateNotes,
+  );
+}
+
+function redactIntentPrivateFragments(
+  intent: StoryCharacterAgentIntent,
+  privateNotes: string,
+): StoryCharacterAgentIntent {
+  const fragments = collectPrivateFragments(privateNotes);
+
+  if (fragments.length === 0) {
+    return intent;
+  }
+
+  return storyCharacterAgentIntentSchema.parse({
+    ...intent,
+    publicIntent: redactText(intent.publicIntent, fragments),
+    speech: redactNullableText(intent.speech, fragments),
+    action: redactNullableText(intent.action, fragments),
+    visibleEmotion: redactNullableText(intent.visibleEmotion, fragments),
+    publicConstraints: intent.publicConstraints.map((constraint) =>
+      redactText(constraint, fragments),
+    ),
+  });
+}
+
+function collectPrivateFragments(privateNotes: string): string[] {
+  const trimmed = privateNotes.trim();
+
+  if (trimmed.length === 0) {
+    return [];
+  }
+
+  const fragments = new Set<string>();
+  const candidates = [
+    trimmed,
+    ...trimmed.split(/[\r\n]+/u),
+    ...trimmed.split(/[.!?;。！？；]+/u),
+    ...(trimmed.match(/[\p{L}\p{N}_-]{8,}/gu) ?? []),
+  ];
+
+  for (const candidate of candidates) {
+    const fragment = candidate.trim();
+
+    if (fragment.length >= 8) {
+      fragments.add(fragment);
+    }
+  }
+
+  return [...fragments].sort((left, right) => right.length - left.length);
+}
+
+function redactNullableText(value: string | null, fragments: readonly string[]): string | null {
+  return value === null ? null : redactText(value, fragments);
+}
+
+function redactText(value: string, fragments: readonly string[]): string {
+  return fragments.reduce(
+    (current, fragment) =>
+      current.replace(new RegExp(escapeRegExp(fragment), 'giu'), PRIVATE_REDACTION),
+    value,
+  );
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function parseJsonObjectFromProviderText(rawText: string): unknown {
+  const trimmed = rawText.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/iu)?.[1]?.trim();
+  const firstBraceIndex = trimmed.indexOf('{');
+  const lastBraceIndex = trimmed.lastIndexOf('}');
+  const braced =
+    firstBraceIndex >= 0 && lastBraceIndex > firstBraceIndex
+      ? trimmed.slice(firstBraceIndex, lastBraceIndex + 1)
+      : undefined;
+  const candidates = [fenced, trimmed, braced].filter(
+    (candidate): candidate is string => candidate !== undefined && candidate.length > 0,
+  );
+
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Try the next extraction strategy.
+    }
+  }
+
+  throw new SafeCharacterAgentError('Character agent did not return valid JSON.');
+}
+
+function stringifyJsonList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((entry): entry is string => typeof entry === 'string');
+  }
+
+  return [];
+}
+
+function formatRecentMessages(messages: readonly MessageRow[]): string {
+  if (messages.length === 0) {
+    return 'none';
+  }
+
+  return messages
+    .slice(-12)
+    .map((message) => `${message.role}: ${message.content}`)
+    .join('\n');
+}
+
+function formatList(values: readonly string[]): string {
+  return values.length === 0 ? 'none' : values.join(' | ');
+}
+
+function formatSafeErrorMessage(error: unknown): string {
+  if (error instanceof SafeCharacterAgentError) {
+    return error.message;
+  }
+
+  if (error instanceof z.ZodError) {
+    return 'Character agent returned an invalid sanitized intent.';
+  }
+
+  return 'Character agent failed before producing a sanitized intent.';
+}

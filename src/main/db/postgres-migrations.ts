@@ -13,6 +13,7 @@ import providerModelTokenizerProfileSql from '../../../migrations/postgres/0011_
 import chatMessageTracesSql from '../../../migrations/postgres/0012_chat_message_traces.sql?raw';
 import providerModelSettingsSql from '../../../migrations/postgres/0013_provider_model_settings.sql?raw';
 import storyStateSql from '../../../migrations/postgres/0014_story_state.sql?raw';
+import storyCharacterAgentsSql from '../../../migrations/postgres/0015_story_character_agents.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -84,5 +85,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0014_story_state',
     name: 'story mechanics state',
     sql: storyStateSql,
+  },
+  {
+    id: '0015_story_character_agents',
+    name: 'story character agents',
+    sql: storyCharacterAgentsSql,
   },
 ];

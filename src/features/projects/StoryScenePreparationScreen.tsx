@@ -19,6 +19,7 @@ import { storyScenePreparationSessionQueryKey } from './story-scene-query-keys';
 import {
   buildStoryScenePreparationPayload,
   deriveStoryScenePreparationDraft,
+  parseStorySceneTextList,
   validateStoryScenePreparationDraft,
   type StoryScenePreparationDraft,
   type StoryScenePreparationValidationCode,
@@ -28,6 +29,7 @@ import styles from './StoryScenePreparationScreen.module.css';
 
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
 type FileDto = IpcResponse<'files:listProjectFiles'>[number];
+type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 type ValidationField = keyof StoryScenePreparationValidationErrors;
 type ConfirmPreparationSnapshot = {
   readonly preparation: ReturnType<typeof buildStoryScenePreparationPayload>;
@@ -83,8 +85,18 @@ function StoryScenePreparationSession({
     queryFn: () => window.infinity.files.listProjectFiles({ projectId }),
     queryKey: ['story-scene-preparation-files', projectId],
   });
+  const characterAgentsQuery = useQuery({
+    enabled: sessionQuery.isSuccess && !isNonEditable,
+    queryFn: () => window.infinity.storyCharacterAgents.list({ projectId }),
+    queryKey: ['story-character-agents', projectId],
+  });
   const confirmMutation = useMutation({
     mutationFn: async (snapshot: ConfirmPreparationSnapshot) => {
+      await ensureSelectedCharacterAgentsEnabled({
+        agents: characterAgentsQuery.data ?? [],
+        projectId,
+        selectedEntityIds: (snapshot.preparation.npcAgents ?? []).map((agent) => agent.entityId),
+      });
       await window.infinity.storyScenes.updatePreparation(snapshot);
       return window.infinity.storyScenes.confirmPreparation({ sessionId: snapshot.sessionId });
     },
@@ -101,6 +113,10 @@ function StoryScenePreparationSession({
   const draft = draftOverride ?? serverDraft;
 
   const fileIds = useMemo(() => new Set(draft.referenceFileIds), [draft.referenceFileIds]);
+  const selectedAgentIds = useMemo(
+    () => new Set(parseStorySceneTextList(draft.npcAgentsText)),
+    [draft.npcAgentsText],
+  );
 
   if (sessionQuery.isPending) {
     return (
@@ -177,6 +193,18 @@ function StoryScenePreparationSession({
     }
 
     updateDraft({ referenceFileIds: [...nextFileIds] });
+  };
+
+  const handleCharacterAgentToggle = (entityId: string, checked: boolean): void => {
+    const nextAgentIds = new Set(parseStorySceneTextList(draft.npcAgentsText));
+
+    if (checked) {
+      nextAgentIds.add(entityId);
+    } else {
+      nextAgentIds.delete(entityId);
+    }
+
+    updateDraft({ npcAgentsText: [...nextAgentIds].join('\n') });
   };
 
   return (
@@ -277,6 +305,13 @@ function StoryScenePreparationSession({
               />
             </Field>
           </div>
+          <CharacterAgentSelector
+            agents={characterAgentsQuery.data ?? []}
+            isError={characterAgentsQuery.isError}
+            isPending={characterAgentsQuery.isPending}
+            onToggle={handleCharacterAgentToggle}
+            selectedAgentIds={selectedAgentIds}
+          />
           <FileReferenceSelector
             files={filesQuery.data ?? []}
             isError={filesQuery.isError}
@@ -348,6 +383,67 @@ type FileReferenceSelectorProps = {
   readonly onToggle: (fileId: string, checked: boolean) => void;
   readonly selectedFileIds: ReadonlySet<string>;
 };
+
+type CharacterAgentSelectorProps = {
+  readonly agents: readonly CharacterAgent[];
+  readonly isError: boolean;
+  readonly isPending: boolean;
+  readonly onToggle: (entityId: string, checked: boolean) => void;
+  readonly selectedAgentIds: ReadonlySet<string>;
+};
+
+function CharacterAgentSelector({
+  agents,
+  isError,
+  isPending,
+  onToggle,
+  selectedAgentIds,
+}: CharacterAgentSelectorProps): JSX.Element | null {
+  if (!isPending && !isError && agents.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className={styles.agentPanel} aria-labelledby="story-character-agents-title">
+      <h2 id="story-character-agents-title">Агенты персонажей</h2>
+      {isPending ? <p className={styles.statusText}>Загрузка агентов</p> : null}
+      {isError ? (
+        <StatusChip dotLabel="Не удалось загрузить агентов" role="alert" tone="warning">
+          Не удалось загрузить агентов
+        </StatusChip>
+      ) : null}
+      {agents.length > 0 ? (
+        <div className={styles.agentList}>
+          {agents.map((agent) => {
+            const label = agent.displayName || agent.characterName;
+            const canSelect = agent.enabled || agent.id === null;
+
+            return (
+              <label className={styles.agentOption} key={agent.entityId}>
+                <input
+                  aria-label={`Подключить агента ${label}`}
+                  checked={selectedAgentIds.has(agent.entityId)}
+                  disabled={!canSelect}
+                  onChange={(event) => onToggle(agent.entityId, event.target.checked)}
+                  type="checkbox"
+                />
+                <span className={styles.agentName}>{label}</span>
+                {agent.publicPersona ? (
+                  <span className={styles.agentPersona}>{agent.publicPersona}</span>
+                ) : null}
+                {!agent.enabled ? (
+                  <StatusChip dotLabel={canSelect ? 'Будет включен' : 'Отключен'} tone="info">
+                    {canSelect ? 'Будет включен' : 'Отключен'}
+                  </StatusChip>
+                ) : null}
+              </label>
+            );
+          })}
+        </div>
+      ) : null}
+    </section>
+  );
+}
 
 function FileReferenceSelector({
   files,
@@ -444,6 +540,34 @@ function translateValidationError(
   code: StoryScenePreparationValidationCode | undefined,
 ): string | undefined {
   return code ? t(validationTranslationKeys[code]) : undefined;
+}
+
+async function ensureSelectedCharacterAgentsEnabled(input: {
+  readonly agents: readonly CharacterAgent[];
+  readonly projectId: string;
+  readonly selectedEntityIds: readonly string[];
+}): Promise<void> {
+  const selectedEntityIds = new Set(input.selectedEntityIds);
+  const agentsToEnable = input.agents.filter(
+    (agent) => selectedEntityIds.has(agent.entityId) && !agent.enabled && agent.id === null,
+  );
+
+  await Promise.all(
+    agentsToEnable.map((agent) =>
+      window.infinity.storyCharacterAgents.update({
+        projectId: input.projectId,
+        entityId: agent.entityId,
+        config: {
+          enabled: true,
+          displayName: agent.displayName || agent.characterName,
+          publicPersona: agent.publicPersona || agent.characterSummary,
+          privateNotes: '',
+          goals: agent.goals,
+          boundaries: agent.boundaries,
+        },
+      }),
+    ),
+  );
 }
 
 function isNonEditableStoryScene(session: Session | null): boolean {

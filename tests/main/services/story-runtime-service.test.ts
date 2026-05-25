@@ -8,6 +8,7 @@ import { createMainBackend } from '@main/backend';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError } from '@main/providers/provider-errors';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import { createStoryRepositories } from '@main/story/story-repositories';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
 import { createPostgresTestDb } from '../db/postgres-test-db';
 
@@ -499,9 +500,163 @@ describe('story runtime service', () => {
       expect(systemText).toContain('memory-ref-1');
       expect(systemText).toContain('entity-ref-1');
       expect(systemText).toContain('event-ref-1');
-      expect(systemText).toContain('не печатай mechanics/debug metadata');
-      expect(systemText).toContain('choices не генерируются inline в Stage 4');
+      expect(systemText).toContain('не печатай choices/mechanics/debug metadata');
+      expect(systemText).toContain('Choices генерируются отдельным служебным запросом');
       expect(capturedMessages[0]).toContainEqual({ role: 'user', content: 'Я говорю с Анной.' });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('runs selected character agents before narrator and redacts private context from narrator metadata', async () => {
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        const text = JSON.stringify(input.messages);
+
+        if (text.includes('story character agent intent request')) {
+          if (text.includes('PRIVATE_ANNA_SECRET')) {
+            yield {
+              type: 'delta',
+              delta:
+                '{"publicIntent":"Offer tea without explaining why.","speech":"Хочешь чаю? PRIVATE_ANNA_SECRET","action":"подвигает чашку ближе","visibleEmotion":"осторожная забота","publicConstraints":["не раскрывать письмо","PRIVATE_ANNA_SECRET"],"privateReasoning":"PRIVATE_ANNA_SECRET should stay hidden"}',
+            };
+          } else {
+            yield {
+              type: 'delta',
+              delta:
+                '{"publicIntent":"Watch the player from the doorway.","speech":null,"action":"задерживается у двери","visibleEmotion":"настороженность","publicConstraints":["говорить мало"],"privateReasoning":"PRIVATE_BORIS_SECRET should stay hidden"}',
+            };
+          }
+        } else if (text.includes('mechanics extraction pass')) {
+          yield {
+            type: 'delta',
+            delta:
+              '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
+          };
+        } else {
+          yield {
+            type: 'delta',
+            delta: 'Анна придвигает чашку, а Борис задерживается в дверях.',
+          };
+        }
+
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const storyRepos = createStoryRepositories(fixture.backend.db);
+      const anna = await storyRepos.entities.create({
+        projectId: project.project.id,
+        kindId: 'character',
+        name: 'Анна',
+        summary: 'Соседка с теплой чашкой.',
+      });
+      const boris = await storyRepos.entities.create({
+        projectId: project.project.id,
+        kindId: 'character',
+        name: 'Борис',
+        summary: 'Сосед, который редко говорит.',
+      });
+
+      await fixture.backend.services.storyCharacterAgents.updateCharacterAgent({
+        projectId: project.project.id,
+        entityId: anna.id,
+        config: {
+          enabled: true,
+          displayName: 'Анна',
+          publicPersona: 'Теплая и наблюдательная.',
+          privateNotes: 'PRIVATE_ANNA_SECRET хранит старое письмо.',
+          goals: ['поддержать игрока'],
+          boundaries: ['не раскрывать письмо'],
+        },
+      });
+      await fixture.backend.services.storyCharacterAgents.updateCharacterAgent({
+        projectId: project.project.id,
+        entityId: boris.id,
+        config: {
+          enabled: true,
+          displayName: 'Борис',
+          publicPersona: 'Молчаливый и осторожный.',
+          privateNotes: 'PRIVATE_BORIS_SECRET видел ночной свет.',
+          goals: ['понять, опасен ли игрок'],
+          boundaries: ['не говорить первым'],
+        },
+      });
+
+      const sceneSetup = readySceneSettings().sceneSetup!;
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: ['player-neighbor', anna.id, boris.id],
+            npcAgents: [
+              { entityId: anna.id, enabled: true, agentMode: 'manual' },
+              { entityId: boris.id, enabled: true, agentMode: 'manual' },
+            ],
+          },
+        }),
+      );
+
+      const result = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я спрашиваю, почему все собрались на кухне.',
+        },
+        vi.fn(),
+      );
+      const serializedCalls = capturedMessages.map((messages) => JSON.stringify(messages));
+      const agentCalls = serializedCalls.filter((text) =>
+        text.includes('story character agent intent request'),
+      );
+      const narratorCall = serializedCalls.find((text) =>
+        text.includes('Sanitized character agent intents'),
+      );
+      const storedRuns =
+        await fixture.backend.repositories.storyCharacterAgents.listRunsForAssistantMessage(
+          result.assistantMessage.id,
+        );
+      const serializedMetadata = JSON.stringify(result.assistantMessage.metadata);
+
+      expect(agentCalls).toHaveLength(2);
+      expect(agentCalls[0]).toContain('PRIVATE_ANNA_SECRET');
+      expect(agentCalls[0]).not.toContain('PRIVATE_BORIS_SECRET');
+      expect(agentCalls[1]).toContain('PRIVATE_BORIS_SECRET');
+      expect(agentCalls[1]).not.toContain('PRIVATE_ANNA_SECRET');
+      expect(narratorCall).toContain('Offer tea without explaining why.');
+      expect(narratorCall).toContain('Watch the player from the doorway.');
+      expect(narratorCall).not.toContain('PRIVATE_ANNA_SECRET');
+      expect(narratorCall).not.toContain('PRIVATE_BORIS_SECRET');
+      expect(storedRuns).toHaveLength(2);
+      expect(storedRuns).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            status: 'ok',
+            sanitized_intent_json: expect.objectContaining({
+              publicIntent: 'Offer tea without explaining why.',
+            }),
+          }),
+          expect.objectContaining({
+            status: 'ok',
+            sanitized_intent_json: expect.objectContaining({
+              publicIntent: 'Watch the player from the doorway.',
+            }),
+          }),
+        ]),
+      );
+      expect(serializedMetadata).toContain('characterAgents');
+      expect(serializedMetadata).toContain('Offer tea without explaining why.');
+      expect(serializedMetadata).not.toContain('PRIVATE_ANNA_SECRET');
+      expect(serializedMetadata).not.toContain('PRIVATE_BORIS_SECRET');
     } finally {
       await fixture.cleanup();
     }

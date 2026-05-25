@@ -281,6 +281,21 @@ describe('StorySessionScreen', () => {
                 rawText: 'raw-choice-json',
                 choices: [choice()],
               },
+              characterAgents: {
+                runs: [
+                  {
+                    runId: 'agent-run-1',
+                    entityId: 'character-anna',
+                    displayName: 'Анна',
+                    status: 'ok',
+                    publicIntent: 'Offer tea without explaining why.',
+                    speech: 'Хочешь чаю?',
+                    action: 'подвигает чашку',
+                    visibleEmotion: 'осторожная забота',
+                    publicConstraints: ['не раскрывать письмо'],
+                  },
+                ],
+              },
             },
           },
         }),
@@ -299,6 +314,8 @@ describe('StorySessionScreen', () => {
     expect(screen.getByText(/snapshot-choice/u)).toBeInTheDocument();
     expect(screen.getByText(/raw-choice-json/u)).toBeInTheDocument();
     expect(screen.getByText(/careful/u)).toBeInTheDocument();
+    expect(screen.getByText(/Offer tea without explaining why/u)).toBeInTheDocument();
+    expect(screen.queryByText(/SECRET_AGENT_NOTE/u)).not.toBeInTheDocument();
   });
 
   it('renders completed scenes as read-only', async () => {

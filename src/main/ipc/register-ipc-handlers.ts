@@ -144,6 +144,18 @@ function createHandlers(
           ipcContracts['storyScenes:confirmPreparation'].input.parse(payload),
         ),
       ),
+    'storyCharacterAgents:list': async (payload) =>
+      ok(
+        await services.storyCharacterAgents.listCharacterAgents(
+          ipcContracts['storyCharacterAgents:list'].input.parse(payload),
+        ),
+      ),
+    'storyCharacterAgents:update': async (payload) =>
+      ok(
+        await services.storyCharacterAgents.updateCharacterAgent(
+          ipcContracts['storyCharacterAgents:update'].input.parse(payload),
+        ),
+      ),
     'messages:listRecent': async (payload) =>
       ok(
         await services.messages.listRecent(

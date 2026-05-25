@@ -15,6 +15,7 @@ import type { ElectronBridge } from '@shared/lib/electron-api';
 
 type FileDto = IpcResponse<'files:listProjectFiles'>[number];
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
+type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 
 function session(overrides: Partial<Session> = {}): Session {
   return {
@@ -54,6 +55,24 @@ function file(overrides: Partial<FileDto> = {}): FileDto {
   };
 }
 
+function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {
+  return {
+    id: 'agent-mila',
+    projectId: 'project-1',
+    entityId: 'mila',
+    characterName: 'Мила',
+    characterSummary: 'Соседка с утренним кофе.',
+    enabled: true,
+    displayName: 'Мила',
+    publicPersona: 'Теплая и немного неловкая.',
+    goals: ['поддержать разговор'],
+    boundaries: ['не давить на игрока'],
+    createdAt: '2026-05-18T07:00:00.000Z',
+    updatedAt: '2026-05-18T07:00:00.000Z',
+    ...overrides,
+  };
+}
+
 function renderPreparation(
   props: Partial<React.ComponentProps<typeof StoryScenePreparationScreen>> = {},
 ): ReturnType<typeof render> & { readonly queryClient: QueryClient } {
@@ -69,9 +88,11 @@ function renderPreparation(
 }
 
 function mockBridge({
+  characterAgents = [],
   files = [],
   loadedSession = session(),
 }: {
+  readonly characterAgents?: CharacterAgent[];
   readonly files?: FileDto[];
   readonly loadedSession?: Session;
 } = {}): void {
@@ -120,6 +141,10 @@ function mockBridge({
             },
           }),
         ),
+      },
+      storyCharacterAgents: {
+        list: vi.fn(async () => characterAgents),
+        update: vi.fn(),
       },
     } satisfies Partial<ElectronBridge>,
   });
@@ -480,6 +505,62 @@ describe('StoryScenePreparationScreen', () => {
     expect(await screen.findByText('Сцена готова')).toBeInTheDocument();
   });
 
+  it('renders configured character agents as manual scene agent selectors', async () => {
+    mockBridge({
+      characterAgents: [
+        characterAgent({ entityId: 'mila', characterName: 'Мила', displayName: 'Мила' }),
+        characterAgent({
+          id: null,
+          entityId: 'guest',
+          characterName: 'Гость',
+          displayName: 'Гость',
+          enabled: false,
+        }),
+      ],
+    });
+
+    renderPreparation();
+
+    fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
+    fireEvent.change(screen.getByLabelText('Участники'), {
+      target: { value: 'player, mila, guest' },
+    });
+    fireEvent.click(await screen.findByLabelText('Подключить агента Мила'));
+    fireEvent.click(screen.getByLabelText('Подключить агента Гость'));
+    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
+      target: { value: 'Чайник свистит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Начать сцену' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          npcAgents: [
+            { entityId: 'mila', enabled: true, agentMode: 'manual' },
+            { entityId: 'guest', enabled: true, agentMode: 'manual' },
+          ],
+        }),
+      });
+    });
+    expect(window.infinity.storyCharacterAgents.update).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      entityId: 'guest',
+      config: {
+        enabled: true,
+        displayName: 'Гость',
+        publicPersona: 'Теплая и немного неловкая.',
+        privateNotes: '',
+        goals: ['поддержать разговор'],
+        boundaries: ['не давить на игрока'],
+      },
+    });
+    expect(window.infinity.storyCharacterAgents.list).toHaveBeenCalledWith({
+      projectId: 'project-1',
+    });
+  });
+
   it('keeps dirty draft edits and file selections when the session query refetches old data', async () => {
     const oldServerSession = session({
       settings: {
@@ -579,6 +660,7 @@ describe('StoryScenePreparationScreen', () => {
     expect(await screen.findByText('Сцена готова')).toBeInTheDocument();
     expect(screen.queryByLabelText('Локация')).not.toBeInTheDocument();
     expect(window.infinity.messages.listPage).not.toHaveBeenCalled();
+    expect(window.infinity.storyCharacterAgents.list).not.toHaveBeenCalled();
   });
 
   it('renders non-editable placeholder for playing and completed scenes', async () => {

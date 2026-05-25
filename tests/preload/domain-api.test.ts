@@ -546,6 +546,44 @@ describe('preload domain API bridge', () => {
     });
   });
 
+  it('maps story character agent methods to fixed IPC channels', async () => {
+    electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
+
+    await import('../../src/preload/index');
+
+    const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
+
+    await bridge.storyCharacterAgents.list({ projectId: 'story-project-1' });
+    await bridge.storyCharacterAgents.update({
+      projectId: 'story-project-1',
+      entityId: 'character-anna',
+      config: {
+        enabled: true,
+        displayName: 'Анна',
+        publicPersona: 'Внимательная соседка.',
+        privateNotes: 'SECRET_PRELOAD_NOTE',
+        goals: ['понять игрока'],
+        boundaries: ['не раскрывать секрет'],
+      },
+    });
+
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(1, 'storyCharacterAgents:list', {
+      projectId: 'story-project-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'storyCharacterAgents:update', {
+      projectId: 'story-project-1',
+      entityId: 'character-anna',
+      config: {
+        enabled: true,
+        displayName: 'Анна',
+        publicPersona: 'Внимательная соседка.',
+        privateNotes: 'SECRET_PRELOAD_NOTE',
+        goals: ['понять игрока'],
+        boundaries: ['не раскрывать секрет'],
+      },
+    });
+  });
+
   it('maps story runtime methods to fixed IPC channels', async () => {
     electronMock.invoke.mockResolvedValue({ ok: true, data: [] });
 

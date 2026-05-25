@@ -81,6 +81,15 @@ export type StoryScenesBridge = {
   ) => Promise<IpcResponse<'storyScenes:confirmPreparation'>>;
 };
 
+export type StoryCharacterAgentsBridge = {
+  readonly list: (
+    input: IpcRequest<'storyCharacterAgents:list'>,
+  ) => Promise<IpcResponse<'storyCharacterAgents:list'>>;
+  readonly update: (
+    input: IpcRequest<'storyCharacterAgents:update'>,
+  ) => Promise<IpcResponse<'storyCharacterAgents:update'>>;
+};
+
 export type MessagesBridge = {
   readonly listRecent: (
     input: IpcRequest<'messages:listRecent'>,
@@ -262,6 +271,7 @@ export type ElectronBridge = {
   readonly projects: ProjectsBridge;
   readonly sessions: SessionsBridge;
   readonly storyScenes: StoryScenesBridge;
+  readonly storyCharacterAgents: StoryCharacterAgentsBridge;
   readonly messages: MessagesBridge;
   readonly messageTraces: MessageTracesBridge;
   readonly chatRuntime: ChatRuntimeBridge;

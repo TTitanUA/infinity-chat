@@ -4,6 +4,11 @@ import {
   storyProjectSettingsSchema,
   storySceneDraftPreparationInputSchema,
 } from '../story-settings';
+import {
+  storyCharacterAgentConfigSchema,
+  storyCharacterAgentDtoSchema,
+  storyCharacterAgentListItemSchema,
+} from '../story-character-agents';
 import { jsonValueSchema } from './json';
 
 const entityIdSchema = z.string().trim().min(1).max(160);
@@ -550,6 +555,20 @@ export const updateStoryScenePreparationInputSchema = z
 export const confirmStoryScenePreparationInputSchema = z
   .object({
     sessionId: entityIdSchema,
+  })
+  .strict();
+
+export const listStoryCharacterAgentsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+  })
+  .strict();
+
+export const updateStoryCharacterAgentInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    entityId: entityIdSchema,
+    config: storyCharacterAgentConfigSchema,
   })
   .strict();
 
@@ -1628,6 +1647,14 @@ export const ipcContracts = {
   'storyScenes:confirmPreparation': {
     input: confirmStoryScenePreparationInputSchema,
     output: sessionDtoSchema,
+  },
+  'storyCharacterAgents:list': {
+    input: listStoryCharacterAgentsInputSchema,
+    output: z.array(storyCharacterAgentListItemSchema),
+  },
+  'storyCharacterAgents:update': {
+    input: updateStoryCharacterAgentInputSchema,
+    output: storyCharacterAgentDtoSchema,
   },
   'messages:listRecent': {
     input: listRecentMessagesInputSchema,
