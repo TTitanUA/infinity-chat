@@ -1,0 +1,282 @@
+import type { JSX } from 'react';
+import { useMemo, useState } from 'react';
+import { CheckCircle2, X } from 'lucide-react';
+import type { IpcRequest, IpcResponse, UserFacingError } from '@shared/ipc';
+import {
+  Button,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
+} from '@shared/ui';
+import styles from './StorySceneCompletionReviewDialog.module.css';
+
+type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
+type ApplyPayload = Pick<
+  IpcRequest<'storyScenes:applyCompletionReview'>,
+  'canonEvents' | 'memoryPromotions' | 'patchNotes' | 'sceneSummary'
+>;
+type Decision = 'approved' | 'rejected';
+
+type StorySceneCompletionReviewDialogProps = {
+  readonly error: UserFacingError | null;
+  readonly isApplying: boolean;
+  readonly onApply: (payload: ApplyPayload) => void;
+  readonly onClose: () => void;
+  readonly review: CompletionReview;
+};
+
+export function StorySceneCompletionReviewDialog({
+  error,
+  isApplying,
+  onApply,
+  onClose,
+  review,
+}: StorySceneCompletionReviewDialogProps): JSX.Element {
+  const [sceneSummary, setSceneSummary] = useState({
+    text: review.sceneSummary.text,
+    decision: review.sceneSummary.decision,
+  });
+  const [memoryPromotions, setMemoryPromotions] = useState(() =>
+    review.memoryPromotions.map((item) => ({
+      id: item.id,
+      content: item.content,
+      decision: item.decision,
+      pinned: item.pinned,
+      priority: item.priority,
+      type: item.type,
+    })),
+  );
+  const [canonEvents, setCanonEvents] = useState(() =>
+    review.canonEvents.map((item) => ({
+      id: item.id,
+      decision: item.decision,
+      entityLinks: item.entityLinks,
+      sceneKey: item.sceneKey,
+      storyTime: item.storyTime,
+      summary: item.summary,
+    })),
+  );
+  const [patchNotes, setPatchNotes] = useState(() =>
+    review.patchNotes.map((item) => ({
+      id: item.id,
+      decision: item.decision,
+      summary: item.summary,
+    })),
+  );
+  const approvedCount = useMemo(
+    () =>
+      (sceneSummary.decision === 'approved' ? 1 : 0) +
+      memoryPromotions.filter((item) => item.decision === 'approved').length +
+      canonEvents.filter((item) => item.decision === 'approved').length +
+      patchNotes.filter((item) => item.decision === 'approved').length,
+    [canonEvents, memoryPromotions, patchNotes, sceneSummary.decision],
+  );
+
+  function submit(): void {
+    onApply({
+      sceneSummary,
+      memoryPromotions,
+      canonEvents,
+      patchNotes,
+    });
+  }
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy="story-completion-title">
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onClose}
+          title="Завершение сцены"
+          titleId="story-completion-title"
+        />
+        <ModalBody>
+          <div className={styles.content}>
+            {error ? <p className={styles.error}>{error.message}</p> : null}
+            <label className={styles.checkboxLabel}>
+              <input
+                checked={sceneSummary.decision === 'approved'}
+                disabled={isApplying}
+                onChange={(event) =>
+                  setSceneSummary((current) => ({
+                    ...current,
+                    decision: event.currentTarget.checked ? 'approved' : 'rejected',
+                  }))
+                }
+                type="checkbox"
+              />
+              <span>Утвердить итог сцены</span>
+            </label>
+            <label className={styles.field}>
+              <span>Итог сцены</span>
+              <textarea
+                aria-label="Итог сцены"
+                className={styles.textarea}
+                disabled={isApplying}
+                onChange={(event) =>
+                  setSceneSummary((current) => ({
+                    ...current,
+                    text: event.currentTarget.value,
+                  }))
+                }
+                value={sceneSummary.text}
+              />
+            </label>
+            <CompletionSection title="Память">
+              {memoryPromotions.length === 0 ? (
+                <p className={styles.quiet}>Нет предложений памяти.</p>
+              ) : (
+                memoryPromotions.map((item) => (
+                  <ReviewItem
+                    checked={item.decision === 'approved'}
+                    key={item.id}
+                    label={`Память: ${item.content}`}
+                    onCheckedChange={(decision) =>
+                      setMemoryPromotions((current) =>
+                        current.map((entry) =>
+                          entry.id === item.id ? { ...entry, decision } : entry,
+                        ),
+                      )
+                    }
+                    textAreaLabel={`Текст памяти: ${item.content}`}
+                    onTextChange={(content) =>
+                      setMemoryPromotions((current) =>
+                        current.map((entry) =>
+                          entry.id === item.id ? { ...entry, content } : entry,
+                        ),
+                      )
+                    }
+                    value={item.content}
+                  />
+                ))
+              )}
+            </CompletionSection>
+            <CompletionSection title="Канон">
+              {canonEvents.length === 0 ? (
+                <p className={styles.quiet}>Нет предложений канона.</p>
+              ) : (
+                canonEvents.map((item) => (
+                  <ReviewItem
+                    checked={item.decision === 'approved'}
+                    key={item.id}
+                    label={`Канон: ${item.summary}`}
+                    onCheckedChange={(decision) =>
+                      setCanonEvents((current) =>
+                        current.map((entry) =>
+                          entry.id === item.id ? { ...entry, decision } : entry,
+                        ),
+                      )
+                    }
+                    textAreaLabel={`Текст канона: ${item.summary}`}
+                    onTextChange={(summary) =>
+                      setCanonEvents((current) =>
+                        current.map((entry) =>
+                          entry.id === item.id ? { ...entry, summary } : entry,
+                        ),
+                      )
+                    }
+                    value={item.summary}
+                  />
+                ))
+              )}
+            </CompletionSection>
+            <CompletionSection title="Patch notes">
+              {patchNotes.length === 0 ? (
+                <p className={styles.quiet}>Нет patch notes.</p>
+              ) : (
+                patchNotes.map((item) => (
+                  <ReviewItem
+                    checked={item.decision === 'approved'}
+                    key={item.id}
+                    label={`Patch note: ${item.summary}`}
+                    onCheckedChange={(decision) =>
+                      setPatchNotes((current) =>
+                        current.map((entry) =>
+                          entry.id === item.id ? { ...entry, decision } : entry,
+                        ),
+                      )
+                    }
+                    textAreaLabel={`Patch note: ${item.summary}`}
+                    onTextChange={(summary) =>
+                      setPatchNotes((current) =>
+                        current.map((entry) =>
+                          entry.id === item.id ? { ...entry, summary } : entry,
+                        ),
+                      )
+                    }
+                    value={item.summary}
+                  />
+                ))
+              )}
+            </CompletionSection>
+          </div>
+        </ModalBody>
+        <ModalFooter>
+          <span className={styles.counter}>К применению: {approvedCount}</span>
+          <Button disabled={isApplying} onClick={onClose} variant="secondary">
+            <X aria-hidden="true" size={16} />
+            Отмена
+          </Button>
+          <Button disabled={isApplying} onClick={submit}>
+            <CheckCircle2 aria-hidden="true" size={16} />
+            Утвердить выбранное и завершить
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
+function CompletionSection({
+  children,
+  title,
+}: {
+  readonly children: JSX.Element | readonly JSX.Element[];
+  readonly title: string;
+}): JSX.Element {
+  return (
+    <section className={styles.section}>
+      <h3>{title}</h3>
+      <div className={styles.items}>{children}</div>
+    </section>
+  );
+}
+
+function ReviewItem({
+  checked,
+  label,
+  onCheckedChange,
+  onTextChange,
+  textAreaLabel,
+  value,
+}: {
+  readonly checked: boolean;
+  readonly label: string;
+  readonly onCheckedChange: (decision: Decision) => void;
+  readonly onTextChange: (value: string) => void;
+  readonly textAreaLabel: string;
+  readonly value: string;
+}): JSX.Element {
+  return (
+    <div className={styles.item}>
+      <label className={styles.checkboxLabel}>
+        <input
+          checked={checked}
+          onChange={(event) =>
+            onCheckedChange(event.currentTarget.checked ? 'approved' : 'rejected')
+          }
+          type="checkbox"
+        />
+        <span>{label}</span>
+      </label>
+      <textarea
+        aria-label={textAreaLabel}
+        className={styles.textarea}
+        onChange={(event) => onTextChange(event.currentTarget.value)}
+        value={value}
+      />
+    </div>
+  );
+}

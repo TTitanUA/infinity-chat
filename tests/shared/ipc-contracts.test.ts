@@ -631,6 +631,9 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('storyScenes:create')).toBe(true);
     expect(isIpcChannel('storyScenes:updatePreparation')).toBe(true);
     expect(isIpcChannel('storyScenes:confirmPreparation')).toBe(true);
+    expect(isIpcChannel('storyScenes:complete')).toBe(true);
+    expect(isIpcChannel('storyScenes:getCompletionReview')).toBe(true);
+    expect(isIpcChannel('storyScenes:applyCompletionReview')).toBe(true);
 
     expect(
       ipcContracts['storyScenes:create'].input.parse({
@@ -706,6 +709,169 @@ describe('shared IPC contracts', () => {
     ).toEqual({
       sessionId: 'scene-1',
     });
+
+    expect(
+      ipcContracts['storyScenes:complete'].input.parse({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(
+      ipcContracts['storyScenes:getCompletionReview'].input.parse({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+  });
+
+  it('validates story scene completion review packets and apply payloads', () => {
+    const sessionDto = {
+      id: 'scene-1',
+      projectId: 'story-project-1',
+      title: 'Утро на кухне',
+      status: 'active',
+      settings: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'completed',
+          preparationRequired: false,
+        },
+      },
+      createdAt: '2026-05-25T10:00:00.000Z',
+      updatedAt: '2026-05-25T10:00:00.000Z',
+      lastMessageAt: null,
+    };
+    const review = {
+      version: 1,
+      id: 'review-1',
+      status: 'pending',
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      createdAt: '2026-05-25T10:00:00.000Z',
+      updatedAt: '2026-05-25T10:00:00.000Z',
+      completedAt: '2026-05-25T10:00:00.000Z',
+      source: {
+        lastMessageId: 'assistant-1',
+        stateSnapshotId: 'snapshot-1',
+        summaryId: null,
+      },
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'approved',
+      },
+      memoryPromotions: [
+        {
+          id: 'memory-proposal-1',
+          source: 'session-memory',
+          sourceMemoryItemId: 'memory-session-1',
+          content: 'Анна доверяет герою чуть больше.',
+          type: 'project-state',
+          priority: 1,
+          pinned: false,
+          confidence: 0.8,
+          decision: 'approved',
+        },
+      ],
+      canonEvents: [
+        {
+          id: 'canon-proposal-1',
+          sourceEventId: 'event-session-1',
+          summary: 'Анна оставила герою записку.',
+          storyTime: 'утро',
+          sceneKey: 'Утро на кухне',
+          entityLinks: [{ entityId: 'character-anna', role: 'participant' }],
+          decision: 'approved',
+        },
+      ],
+      patchNotes: [
+        {
+          id: 'patch-note-1',
+          summary: 'Уточнить в лоре, что записка была написана заранее.',
+          decision: 'rejected',
+        },
+      ],
+      applied: {
+        memoryItemIds: [],
+        storyEventIds: [],
+      },
+    };
+
+    expect(
+      ipcContracts['storyScenes:complete'].output.parse({ session: sessionDto, review }),
+    ).toMatchObject({
+      review: {
+        id: 'review-1',
+        memoryPromotions: [expect.objectContaining({ type: 'project-state' })],
+      },
+    });
+    expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(review)).toEqual(review);
+    expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(null)).toBeNull();
+
+    expect(
+      ipcContracts['storyScenes:applyCompletionReview'].input.parse({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        sceneSummary: {
+          text: 'Анна и герой договорились поговорить позже.',
+          decision: 'approved',
+        },
+        memoryPromotions: [
+          {
+            id: 'memory-proposal-1',
+            decision: 'approved',
+            content: 'Анна доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: true,
+          },
+        ],
+        canonEvents: [
+          {
+            id: 'canon-proposal-1',
+            decision: 'approved',
+            summary: 'Анна оставила герою записку.',
+            storyTime: 'утро',
+            entityLinks: [{ entityId: 'character-anna', role: 'participant' }],
+          },
+        ],
+        patchNotes: [{ id: 'patch-note-1', decision: 'rejected' }],
+      }),
+    ).toMatchObject({
+      reviewId: 'review-1',
+      memoryPromotions: [expect.objectContaining({ pinned: true })],
+    });
+  });
+
+  it('rejects renderer-controlled story scene completion lifecycle fields', () => {
+    expect(
+      ipcContracts['storyScenes:applyCompletionReview'].input.safeParse({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        status: 'applied',
+        appliedAt: '2026-05-25T10:00:00.000Z',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ipcContracts['storyScenes:applyCompletionReview'].input.safeParse({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        memoryPromotions: [
+          { id: 'proposal-1', decision: 'approved', content: 'A', type: 'note' },
+          { id: 'proposal-1', decision: 'rejected' },
+        ],
+      }).success,
+    ).toBe(false);
   });
 
   it('rejects confirmed story scene preparation with blank required fields', () => {

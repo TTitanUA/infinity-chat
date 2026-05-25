@@ -1,0 +1,144 @@
+import { createId } from '@main/db/ids';
+import type { Repositories } from '@main/db/repositories';
+import type { MemoryCandidateRow, MemoryItemRow, MessageRow } from '@main/db/schema';
+import type {
+  StoryCompletionCanonEvent,
+  StoryCompletionMemoryPromotion,
+  StoryCompletionReviewPacket,
+} from '@shared/story-completion';
+import type { StorySceneSessionSettings } from '@shared/story-settings';
+
+export type BuildStorySceneCompletionReviewInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly sessionTitle: string;
+  readonly storySettings: StorySceneSessionSettings;
+  readonly completedAt: string;
+};
+
+export async function buildStorySceneCompletionReview(
+  repositories: Repositories,
+  input: BuildStorySceneCompletionReviewInput,
+): Promise<StoryCompletionReviewPacket> {
+  const [recentMessages, snapshot, sessionMemory, candidates, sessionEvents] = await Promise.all([
+    repositories.messages.listRecentMessages(input.sessionId, 30),
+    repositories.storyState.getCurrentSnapshot({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+    }),
+    repositories.memory.listActiveMemory({
+      scopeType: 'session',
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+    }),
+    repositories.memory.listCandidates({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      status: 'pending',
+    }),
+    repositories.storyCodex.listEvents({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      includeArchived: false,
+    }),
+  ]);
+  const completedMessages = recentMessages.filter(
+    (message) =>
+      message.status === 'complete' && (message.role === 'user' || message.role === 'assistant'),
+  );
+  const lastMessage = completedMessages.at(-1) ?? null;
+  const sceneSummary = buildSceneSummary({
+    messages: completedMessages,
+    sessionTitle: input.sessionTitle,
+    storySettings: input.storySettings,
+  });
+
+  return {
+    version: 1,
+    id: createId(),
+    status: 'pending',
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+    createdAt: input.completedAt,
+    updatedAt: input.completedAt,
+    completedAt: input.completedAt,
+    source: {
+      lastMessageId: lastMessage?.id ?? null,
+      stateSnapshotId: snapshot?.id ?? null,
+      summaryId: null,
+    },
+    sceneSummary: {
+      text: sceneSummary,
+      decision: 'approved',
+    },
+    memoryPromotions: [
+      ...sessionMemory.map(memoryItemToPromotion),
+      ...candidates
+        .filter((candidate) => candidate.session_id === input.sessionId)
+        .map(candidateToPromotion),
+    ],
+    canonEvents: sessionEvents.map(
+      (event): StoryCompletionCanonEvent => ({
+        id: createId(),
+        sourceEventId: event.id,
+        summary: event.summary,
+        storyTime: event.story_time,
+        sceneKey: event.scene_key ?? input.sessionTitle,
+        entityLinks: event.entity_links.map((link) => ({
+          entityId: link.entity_id,
+          role: link.role,
+        })),
+        decision: 'approved',
+      }),
+    ),
+    patchNotes: [],
+    applied: {
+      memoryItemIds: [],
+      storyEventIds: [],
+    },
+  };
+}
+
+function buildSceneSummary(input: {
+  readonly messages: readonly MessageRow[];
+  readonly sessionTitle: string;
+  readonly storySettings: StorySceneSessionSettings;
+}): string {
+  const setup = input.storySettings.sceneSetup;
+  const latest = input.messages
+    .slice(-4)
+    .map((message) => `${message.role === 'assistant' ? 'Нарратор' : 'Игрок'}: ${message.content}`)
+    .join('\n');
+  const heading = setup?.location ? `${input.sessionTitle}: ${setup.location}` : input.sessionTitle;
+  const opening = setup?.openingSituation ? `Старт: ${setup.openingSituation}` : '';
+
+  return [heading, opening, latest].filter(Boolean).join('\n').trim() || input.sessionTitle;
+}
+
+function memoryItemToPromotion(item: MemoryItemRow): StoryCompletionMemoryPromotion {
+  return {
+    id: createId(),
+    source: 'session-memory',
+    sourceMemoryItemId: item.id,
+    content: item.content,
+    type: item.type,
+    priority: item.priority,
+    pinned: item.pinned === true,
+    confidence: item.confidence,
+    decision: 'approved',
+  };
+}
+
+function candidateToPromotion(candidate: MemoryCandidateRow): StoryCompletionMemoryPromotion {
+  return {
+    id: createId(),
+    source: 'candidate',
+    sourceCandidateId: candidate.id,
+    content: candidate.content,
+    type: candidate.type,
+    priority: 0,
+    pinned: false,
+    confidence: candidate.confidence,
+    decision: 'approved',
+  };
+}

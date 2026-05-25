@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Bug, RefreshCw, Route, Send, Sparkles, X } from 'lucide-react';
+import { BookOpen, Bug, CheckCircle2, RefreshCw, Route, Send, Sparkles, X } from 'lucide-react';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUiStore } from '@app/state';
@@ -19,7 +19,9 @@ import {
 import { ContextUsageDialog } from '@features/chat/ContextUsageDialog';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
 import { MessageTraceDialog } from '@features/chat/MessageTraceDialog';
-import type { IpcRequest, StoryStreamEvent, UserFacingError } from '@shared/ipc';
+import { memoryQueryKeys } from '@features/memory/memory-query-keys';
+import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
+import type { IpcRequest, IpcResponse, StoryStreamEvent, UserFacingError } from '@shared/ipc';
 import {
   Badge,
   Button,
@@ -35,6 +37,7 @@ import {
 } from '@shared/ui';
 import {
   getSceneLengthSignals,
+  getStoryCompletionReviewFromSession,
   getStoryCharacterAgentsDebug,
   getStoryChoiceGenerationDebug,
   getStoryChoicesFromMessage,
@@ -44,6 +47,8 @@ import {
   type StoryChoice,
   type StorySession,
 } from './story-session-model';
+import { storyCodexQueryKeys } from './story-codex-query-keys';
+import { StorySceneCompletionReviewDialog } from './StorySceneCompletionReviewDialog';
 import { storyQueryKeys } from './story-query-keys';
 import styles from './StorySessionScreen.module.css';
 
@@ -57,6 +62,7 @@ type SendStoryActionInput = {
   readonly content: string;
   readonly selectedChoiceId?: string;
 };
+type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
 
 export function StorySessionScreen({
   projectId,
@@ -65,7 +71,11 @@ export function StorySessionScreen({
 }: StorySessionScreenProps): JSX.Element {
   const queryClient = useQueryClient();
   const openOverlay = useUiStore((state) => state.openOverlay);
+  const [sessionOverride, setSessionOverride] = useState<StorySession | null>(null);
   const [draft, setDraft] = useState('');
+  const [completionReview, setCompletionReview] = useState<CompletionReview | null>(null);
+  const [isCompletionDialogOpen, setIsCompletionDialogOpen] = useState(false);
+  const [completionError, setCompletionError] = useState<UserFacingError | null>(null);
   const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
@@ -75,7 +85,18 @@ export function StorySessionScreen({
     () => storyQueryKeys.contextState(projectId, sessionId),
     [projectId, sessionId],
   );
-  const sessionState = useMemo(() => getStorySessionState(session), [session]);
+  const currentSession = sessionOverride?.id === session.id ? sessionOverride : session;
+  const sessionState = useMemo(() => getStorySessionState(currentSession), [currentSession]);
+  const storedCompletionReview = useMemo(
+    () => getStoryCompletionReviewFromSession(currentSession),
+    [currentSession],
+  );
+  const pendingCompletionReview =
+    completionReview?.status === 'pending'
+      ? completionReview
+      : storedCompletionReview?.status === 'pending'
+        ? storedCompletionReview
+        : null;
   const isReadOnly = sessionState.isReadOnly;
   const messagesQuery = useInfiniteQuery<
     MessagePage,
@@ -103,8 +124,8 @@ export function StorySessionScreen({
   });
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
   const lengthSignals = useMemo(
-    () => getSceneLengthSignals(messages, session),
-    [messages, session],
+    () => getSceneLengthSignals(messages, currentSession),
+    [messages, currentSession],
   );
   const latestAssistantId =
     messages
@@ -114,6 +135,13 @@ export function StorySessionScreen({
   const invalidateContextState = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: contextQueryKey });
   }, [contextQueryKey, queryClient]);
+  const updateSessionCache = useCallback(
+    (nextSession: StorySession): void => {
+      setSessionOverride(nextSession);
+      queryClient.setQueryData(storyScenePreparationSessionQueryKey(sessionId), nextSession);
+    },
+    [queryClient, sessionId],
+  );
 
   const sendMutation = useMutation({
     mutationFn: (input: SendStoryActionInput) => {
@@ -159,6 +187,56 @@ export function StorySessionScreen({
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
         upsertMessageIntoPages(current, result.assistantMessage),
       );
+    },
+  });
+  const completeMutation = useMutation({
+    mutationFn: () => window.infinity.storyScenes.complete({ projectId, sessionId }),
+    onError: (error) => {
+      setRuntimeError(toUserFacingError(error, 'Не удалось завершить сцену.'));
+    },
+    onSuccess: (result) => {
+      setRuntimeError(null);
+      setCompletionError(null);
+      setCompletionReview(result.review);
+      setIsCompletionDialogOpen(true);
+      updateSessionCache(result.session);
+      invalidateContextState();
+    },
+  });
+  const applyCompletionMutation = useMutation({
+    mutationFn: (
+      input: Pick<
+        IpcRequest<'storyScenes:applyCompletionReview'>,
+        'canonEvents' | 'memoryPromotions' | 'patchNotes' | 'sceneSummary'
+      >,
+    ) => {
+      if (completionReview === null) {
+        throw new Error('Completion review is unavailable.');
+      }
+
+      return window.infinity.storyScenes.applyCompletionReview({
+        projectId,
+        sessionId,
+        reviewId: completionReview.id,
+        ...input,
+      });
+    },
+    onError: (error) => {
+      setCompletionError(toUserFacingError(error, 'Не удалось применить завершение сцены.'));
+    },
+    onSuccess: (result) => {
+      setCompletionError(null);
+      setCompletionReview(result.review);
+      setIsCompletionDialogOpen(false);
+      updateSessionCache(result.session);
+      invalidateContextState();
+      void queryClient.invalidateQueries({
+        queryKey: memoryQueryKeys.projectMemory(projectId, sessionId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: memoryQueryKeys.projectMemory(projectId, null),
+      });
+      void queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.events(projectId) });
     },
   });
 
@@ -230,6 +308,31 @@ export function StorySessionScreen({
             <BookOpen aria-hidden="true" size={16} />
             Открыть кодекс
           </Button>
+          {!isReadOnly && sessionState.isPlayable ? (
+            <Button
+              disabled={
+                sendMutation.isPending || choicesMutation.isPending || completeMutation.isPending
+              }
+              onClick={() => completeMutation.mutate()}
+              variant="secondary"
+            >
+              <CheckCircle2 aria-hidden="true" size={16} />
+              Завершить сцену
+            </Button>
+          ) : pendingCompletionReview !== null ? (
+            <Button
+              disabled={applyCompletionMutation.isPending}
+              onClick={() => {
+                setCompletionReview(pendingCompletionReview);
+                setCompletionError(null);
+                setIsCompletionDialogOpen(true);
+              }}
+              variant="secondary"
+            >
+              <CheckCircle2 aria-hidden="true" size={16} />
+              Открыть завершение
+            </Button>
+          ) : null}
           <SceneLengthIndicator signals={lengthSignals} />
         </div>
       </header>
@@ -302,6 +405,15 @@ export function StorySessionScreen({
           assistantMessageId={traceMessage.id}
           onClose={() => setTraceMessage(null)}
           sessionId={sessionId}
+        />
+      ) : null}
+      {isCompletionDialogOpen && completionReview !== null ? (
+        <StorySceneCompletionReviewDialog
+          error={completionError}
+          isApplying={applyCompletionMutation.isPending}
+          onApply={(payload) => applyCompletionMutation.mutate(payload)}
+          onClose={() => setIsCompletionDialogOpen(false)}
+          review={completionReview}
         />
       ) : null}
     </section>

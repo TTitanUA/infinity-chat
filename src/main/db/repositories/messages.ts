@@ -1,8 +1,9 @@
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { searchMessageRows } from '../postgres-search';
 import { createId, nowIso } from '../ids';
-import { jsonb } from '../json';
+import { decodeJson, jsonb } from '../json';
 import type { InfinityDatabase, MessageRow } from '../schema';
+import { storySceneSessionSettingsSchema } from '@shared/story-settings';
 
 export type AppendMessageInput = {
   readonly projectId: string;
@@ -12,12 +13,14 @@ export type AppendMessageInput = {
   readonly status?: MessageRow['status'];
   readonly metadata?: unknown;
   readonly tokenCount?: number | null;
+  readonly requireStoryScenePlayable?: boolean;
 };
 
 export type CreateStreamingAssistantMessageInput = {
   readonly projectId: string;
   readonly sessionId: string;
   readonly metadata?: unknown;
+  readonly requireStoryScenePlayable?: boolean;
 };
 
 export type UpdateMessageInput = {
@@ -99,8 +102,10 @@ export type MessageSearchResult = {
 export type MessagesRepository = {
   appendMessage(input: AppendMessageInput): Promise<MessageRow>;
   createStreamingAssistantMessage(input: CreateStreamingAssistantMessageInput): Promise<MessageRow>;
+  withSessionMessageOrderLock<T>(sessionId: string, operation: () => Promise<T>): Promise<T>;
   updateMessage(input: UpdateMessageInput): Promise<MessageRow>;
   getMessage(id: string): Promise<MessageRow | null>;
+  hasActiveMessagesForSession(sessionId: string): Promise<boolean>;
   updateMessageContent(input: UpdateMessageContentInput): Promise<MessageRow | null>;
   deleteMessage(input: DeleteMessageInput): Promise<MessageRow | null>;
   deleteMessagesAfter(input: DeleteMessagesAfterInput): Promise<number>;
@@ -288,6 +293,42 @@ async function lockSessionMessageOrder(
   await sql`SELECT pg_advisory_xact_lock(1947337041, hashtext(${sessionId}))`.execute(db);
 }
 
+async function requirePlayableStoryScene(
+  db: Transaction<InfinityDatabase>,
+  input: Pick<AppendMessageInput, 'projectId' | 'sessionId'>,
+): Promise<void> {
+  const session = await db
+    .selectFrom('sessions')
+    .select(['settings_json'])
+    .where('id', '=', input.sessionId)
+    .where('project_id', '=', input.projectId)
+    .forUpdate()
+    .executeTakeFirstOrThrow();
+  const settings = decodeJson<unknown>(session.settings_json);
+
+  if (!isRecord(settings) || !isRecord(settings.story)) {
+    throw new RangeError('Сессия не является сценой истории.');
+  }
+
+  const parsed = storySceneSessionSettingsSchema.safeParse(settings.story);
+
+  if (!parsed.success) {
+    throw new RangeError('Сессия не является сценой истории.');
+  }
+
+  if (parsed.data.phase === 'completed') {
+    throw new RangeError('Сцена уже завершена.');
+  }
+
+  if (
+    (parsed.data.phase !== 'ready' && parsed.data.phase !== 'playing') ||
+    parsed.data.preparationRequired ||
+    parsed.data.sceneSetup?.confirmed !== true
+  ) {
+    throw new RangeError('Сцена еще не готова.');
+  }
+}
+
 export function createMessagesRepository(db: Kysely<InfinityDatabase>): MessagesRepository {
   return {
     appendMessage(input) {
@@ -295,6 +336,9 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         const timestamp = nowIso();
 
         await lockSessionMessageOrder(trx, input.sessionId);
+        if (input.requireStoryScenePlayable === true) {
+          await requirePlayableStoryScene(trx, input);
+        }
 
         const message = await trx
           .insertInto('messages')
@@ -338,6 +382,9 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         const timestamp = nowIso();
 
         await lockSessionMessageOrder(trx, input.sessionId);
+        if (input.requireStoryScenePlayable === true) {
+          await requirePlayableStoryScene(trx, input);
+        }
 
         const message = await trx
           .insertInto('messages')
@@ -363,6 +410,14 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
           .executeTakeFirstOrThrow();
 
         return toMessageRow(message);
+      });
+    },
+
+    withSessionMessageOrderLock(sessionId, operation) {
+      return db.transaction().execute(async (trx) => {
+        await lockSessionMessageOrder(trx, sessionId);
+
+        return operation();
       });
     },
 
@@ -393,6 +448,18 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
         .executeTakeFirst();
 
       return message === undefined ? null : toMessageRow(message);
+    },
+
+    async hasActiveMessagesForSession(sessionId) {
+      const row = await db
+        .selectFrom('messages')
+        .select('id')
+        .where('session_id', '=', sessionId)
+        .where('status', 'in', ['pending', 'streaming'])
+        .limit(1)
+        .executeTakeFirst();
+
+      return row !== undefined;
     },
 
     async updateMessageContent(input) {
@@ -571,4 +638,8 @@ export function createMessagesRepository(db: Kysely<InfinityDatabase>): Messages
       );
     },
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

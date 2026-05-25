@@ -70,9 +70,18 @@ export type SessionsBridge = {
 };
 
 export type StoryScenesBridge = {
+  readonly applyCompletionReview: (
+    input: IpcRequest<'storyScenes:applyCompletionReview'>,
+  ) => Promise<IpcResponse<'storyScenes:applyCompletionReview'>>;
+  readonly complete: (
+    input: IpcRequest<'storyScenes:complete'>,
+  ) => Promise<IpcResponse<'storyScenes:complete'>>;
   readonly create: (
     input: IpcRequest<'storyScenes:create'>,
   ) => Promise<IpcResponse<'storyScenes:create'>>;
+  readonly getCompletionReview: (
+    input: IpcRequest<'storyScenes:getCompletionReview'>,
+  ) => Promise<IpcResponse<'storyScenes:getCompletionReview'>>;
   readonly updatePreparation: (
     input: IpcRequest<'storyScenes:updatePreparation'>,
   ) => Promise<IpcResponse<'storyScenes:updatePreparation'>>;

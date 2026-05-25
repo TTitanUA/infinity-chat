@@ -10,6 +10,7 @@ import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
 import { createStoryCharacterAgentsRepository } from './story-character-agents';
 import { createStoryCodexRepository } from './story-codex';
+import { createStoryCompletionRepository } from './story-completion';
 import { createStoryStateRepository } from './story-state';
 import { createSummariesRepository } from './summaries';
 import { createSessionsRepository } from './sessions';
@@ -28,6 +29,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     providers: createProvidersRepository(db),
     storyCharacterAgents: createStoryCharacterAgentsRepository(db),
     storyCodex: createStoryCodexRepository(db),
+    storyCompletion: createStoryCompletionRepository(db),
     storyState: createStoryStateRepository(db),
     summaries: createSummariesRepository(db),
     sessions: createSessionsRepository(db),
@@ -118,6 +120,13 @@ export type {
   UpdateStoryCodexEventInput,
   UpdateStoryCodexRelationInput,
 } from './story-codex';
+export type {
+  ApplyStoryCompletionReviewPersistenceInput,
+  ApplyStoryCompletionReviewPersistenceResult,
+  StoryCompletionEventInput,
+  StoryCompletionMemoryPromotionInput,
+  StoryCompletionRepository,
+} from './story-completion';
 export type {
   ApplyStoryMechanicsStateDeltaInput,
   ApplyStoryMechanicsStateDeltaRepositoryResult,

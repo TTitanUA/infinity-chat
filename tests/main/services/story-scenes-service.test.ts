@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { Repositories } from '@main/db/repositories';
-import type { ProjectRow, SessionRow } from '@main/db/schema';
+import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
 
 const timestamp = '2026-05-24T10:00:00.000Z';
@@ -396,6 +396,185 @@ describe('story scenes service', () => {
     });
   });
 
+  it('completes a ready scene with a pending review packet and preserved settings', async () => {
+    const { repositories, sessions, messages } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          prompts: { systemPrompt: 'Keep me' },
+          story: {
+            sessionKind: 'scene',
+            phase: 'ready',
+            preparationRequired: false,
+            readyAt: timestamp,
+            sceneSetup: preparedSceneSetup(),
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    const updateInput = sessions.updateSession.mock.calls.at(-1)?.[0];
+
+    expect(messages.hasActiveMessagesForSession).toHaveBeenCalledWith('scene-1');
+    expect(updateInput).toMatchObject({
+      id: 'scene-1',
+      settings: {
+        prompts: { systemPrompt: 'Keep me' },
+        story: {
+          sessionKind: 'scene',
+          phase: 'completed',
+          preparationRequired: false,
+          completedAt: expect.any(String),
+          completionReview: {
+            status: 'pending',
+            projectId: 'story-project-1',
+            sessionId: 'scene-1',
+            sceneSummary: {
+              text: expect.stringContaining('Анна ставит чашку на стол.'),
+              decision: 'approved',
+            },
+          },
+        },
+      },
+    });
+    expect(result.review).toMatchObject({
+      status: 'pending',
+      source: {
+        lastMessageId: 'assistant-1',
+        stateSnapshotId: 'snapshot-1',
+      },
+      memoryPromotions: [expect.objectContaining({ sourceMemoryItemId: 'memory-session-1' })],
+      canonEvents: [expect.objectContaining({ sourceEventId: 'event-session-1' })],
+    });
+  });
+
+  it('rejects scene completion while messages are pending or streaming', async () => {
+    const { repositories, sessions } = createRepositoriesMock({
+      hasActiveMessages: true,
+      session: readySceneSessionRow(),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.complete({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+      }),
+    ).rejects.toThrow(RangeError);
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects scene completion when the latest player action has no narrator answer', async () => {
+    const { repositories, sessions } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      recentMessages: [
+        messageRow({
+          id: 'user-1',
+          role: 'user',
+          content: 'Я задаю Анне вопрос.',
+          order_index: 0,
+        }),
+      ],
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.complete({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+      }),
+    ).rejects.toThrow('Дождитесь ответа нарратора');
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
+  it('applies approved completion review items to project memory and canon only', async () => {
+    const review = completionReviewPacket();
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.applyCompletionReview({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'approved',
+      },
+      memoryPromotions: [
+        {
+          id: 'memory-proposal-1',
+          decision: 'approved',
+          content: 'Анна доверяет герою чуть больше.',
+          type: 'project-state',
+          priority: 2,
+          pinned: true,
+        },
+      ],
+      canonEvents: [{ id: 'canon-proposal-1', decision: 'rejected' }],
+      patchNotes: [
+        {
+          id: 'patch-note-1',
+          decision: 'approved',
+          summary: 'Лор: записка была написана заранее.',
+        },
+      ],
+    });
+
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        memoryPromotions: [
+          expect.objectContaining({
+            content: 'Анна доверяет герою чуть больше.',
+            type: 'project-state',
+            pinned: true,
+          }),
+        ],
+        storyEvents: [
+          expect.objectContaining({
+            attributes: expect.objectContaining({ kind: 'scene-summary' }),
+          }),
+          expect.objectContaining({
+            attributes: expect.objectContaining({ kind: 'canon-patch-note' }),
+          }),
+        ],
+      }),
+    );
+    expect(result.review).toMatchObject({
+      status: 'applied',
+      applied: {
+        memoryItemIds: [expect.any(String)],
+        storyEventIds: [expect.any(String), expect.any(String)],
+      },
+    });
+    expect(result.promotedMemory).toEqual([
+      expect.objectContaining({
+        id: expect.any(String),
+        scopeType: 'project',
+        sessionId: null,
+      }),
+    ]);
+    expect(result.approvedCanonEvents).toHaveLength(2);
+  });
+
   it('rejects confirmation for interactive-story sessions that are not story scenes', async () => {
     const { repositories, sessions } = createRepositoriesMock({
       session: sessionRow({
@@ -536,11 +715,13 @@ describe('story scenes service', () => {
 
 function createRepositoriesMock(
   input: {
+    readonly hasActiveMessages?: boolean;
     readonly project?: ProjectRow | null;
     readonly session?: SessionRow | null;
     readonly fileProjectId?: string;
     readonly memoryProjectId?: string;
     readonly memoryStatus?: 'active' | 'archived' | 'deleted';
+    readonly recentMessages?: MessageRow[];
   } = {},
 ) {
   const project = input.project === undefined ? projectRow() : input.project;
@@ -560,6 +741,127 @@ function createRepositoriesMock(
       project_id: input.memoryProjectId ?? 'story-project-1',
       status: input.memoryStatus ?? 'active',
     })),
+    listActiveMemory: vi.fn(async () => [
+      {
+        id: 'memory-session-1',
+        scope_type: 'session',
+        project_id: 'story-project-1',
+        session_id: 'scene-1',
+        type: 'session-state',
+        status: 'active',
+        priority: 1,
+        content: 'Анна чуть больше доверяет герою.',
+        source_type: 'manual',
+        source_message_id: null,
+        source_file_id: null,
+        pinned: false,
+        confidence: 0.8,
+        metadata_json: {},
+        created_at: timestamp,
+        updated_at: timestamp,
+      },
+    ]),
+    listCandidates: vi.fn(async () => []),
+  };
+  const messages = {
+    withSessionMessageOrderLock: vi.fn(
+      async (_sessionId: string, operation: () => Promise<unknown>) => operation(),
+    ),
+    hasActiveMessagesForSession: vi.fn(async () => input.hasActiveMessages ?? false),
+    listRecentMessages: vi.fn(async () => input.recentMessages ?? defaultRecentMessages()),
+  };
+  const storyState = {
+    getCurrentSnapshot: vi.fn(async () => ({
+      id: 'snapshot-1',
+      project_id: 'story-project-1',
+      session_id: 'scene-1',
+      source_message_id: 'assistant-1',
+      revision: 1,
+      state_json: {},
+      created_at: timestamp,
+    })),
+  };
+  const storyCodex = {
+    listEvents: vi.fn(async () => [
+      {
+        id: 'event-session-1',
+        project_id: 'story-project-1',
+        session_id: 'scene-1',
+        scene_key: 'Утро на кухне',
+        story_time: 'утро',
+        status: 'draft',
+        summary: 'Анна оставила герою записку.',
+        source_message_id: 'assistant-1',
+        attributes_json: {},
+        created_at: timestamp,
+        entity_links: [],
+      },
+    ]),
+  };
+  const storyCompletion = {
+    applyCompletionReview: vi.fn(
+      async (applyInput: {
+        readonly projectId: string;
+        readonly sessionId: string;
+        readonly settings: unknown;
+        readonly memoryPromotions: readonly { readonly id?: string }[];
+        readonly storyEvents: readonly { readonly id?: string }[];
+      }) => ({
+        session: sessionRow({
+          id: applyInput.sessionId,
+          project_id: applyInput.projectId,
+          settings_json: applyInput.settings,
+        }),
+        memoryItems: [
+          {
+            id: applyInput.memoryPromotions[0]?.id ?? 'memory-created-1',
+            scope_type: 'project',
+            project_id: applyInput.projectId,
+            session_id: null,
+            type: 'project-state',
+            status: 'active',
+            priority: 2,
+            content: 'Анна доверяет герою чуть больше.',
+            source_type: 'summary',
+            source_message_id: null,
+            source_file_id: null,
+            pinned: true,
+            confidence: 0.8,
+            metadata_json: {},
+            created_at: timestamp,
+            updated_at: timestamp,
+          },
+        ],
+        storyEvents: [
+          {
+            id: applyInput.storyEvents[0]?.id ?? 'event-created-1',
+            project_id: applyInput.projectId,
+            session_id: null,
+            scene_key: null,
+            story_time: null,
+            status: 'canon',
+            summary: 'Анна и герой договорились поговорить позже.',
+            source_message_id: null,
+            attributes_json: { kind: 'scene-summary' },
+            created_at: timestamp,
+            entity_links: [],
+          },
+          {
+            id: applyInput.storyEvents[1]?.id ?? 'event-created-2',
+            project_id: applyInput.projectId,
+            session_id: null,
+            scene_key: null,
+            story_time: null,
+            status: 'canon',
+            summary: 'Лор: записка была написана заранее.',
+            source_message_id: null,
+            attributes_json: { kind: 'canon-patch-note' },
+            created_at: timestamp,
+            entity_links: [],
+          },
+        ],
+      }),
+    ),
   };
   const sessions = {
     createSession: vi.fn(async (createInput) =>
@@ -584,13 +886,55 @@ function createRepositoriesMock(
     projects,
     files,
     memory,
+    messages,
     sessions,
+    storyCodex,
+    storyCompletion,
+    storyState,
     repositories: {
       files,
       memory,
+      messages,
       projects,
       sessions,
+      storyCodex,
+      storyCompletion,
+      storyState,
     } as unknown as Repositories,
+  };
+}
+
+function defaultRecentMessages(): MessageRow[] {
+  return [
+    messageRow({
+      id: 'user-1',
+      role: 'user',
+      content: 'Я захожу на кухню.',
+      order_index: 0,
+    }),
+    messageRow({
+      id: 'assistant-1',
+      role: 'assistant',
+      content: 'Анна ставит чашку на стол.',
+      order_index: 1,
+    }),
+  ];
+}
+
+function messageRow(overrides: Partial<MessageRow> = {}): MessageRow {
+  return {
+    id: 'message-1',
+    project_id: 'story-project-1',
+    session_id: 'scene-1',
+    order_index: 0,
+    role: 'assistant',
+    status: 'complete',
+    content: 'Анна ставит чашку на стол.',
+    metadata_json: {},
+    token_count: null,
+    created_at: timestamp,
+    updated_at: timestamp,
+    ...overrides,
   };
 }
 
@@ -605,6 +949,101 @@ function sceneSessionRow(overrides: Partial<SessionRow> = {}): SessionRow {
     },
     ...overrides,
   });
+}
+
+function readySceneSessionRow(overrides: Partial<SessionRow> = {}): SessionRow {
+  return sessionRow({
+    settings_json: {
+      story: {
+        sessionKind: 'scene',
+        phase: 'ready',
+        preparationRequired: false,
+        readyAt: timestamp,
+        sceneSetup: preparedSceneSetup(),
+      },
+    },
+    ...overrides,
+  });
+}
+
+function preparedSceneSetup() {
+  return {
+    confirmed: true,
+    confirmedAt: timestamp,
+    location: 'Кухня',
+    participants: ['hero'],
+    npcAgents: [],
+    openingSituation: 'Чайник свистит.',
+    possibleDevelopments: [],
+    softLengthTarget: {
+      unit: 'turns',
+      value: null,
+      note: '',
+    },
+    references: {
+      fileIds: [],
+      memoryItemIds: [],
+      storyEntityIds: [],
+      storyEventIds: [],
+    },
+  };
+}
+
+function completionReviewPacket() {
+  return {
+    version: 1,
+    id: 'review-1',
+    status: 'pending',
+    projectId: 'story-project-1',
+    sessionId: 'scene-1',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    completedAt: timestamp,
+    source: {
+      lastMessageId: 'assistant-1',
+      stateSnapshotId: 'snapshot-1',
+      summaryId: null,
+    },
+    sceneSummary: {
+      text: 'Анна и герой договорились поговорить позже.',
+      decision: 'approved',
+    },
+    memoryPromotions: [
+      {
+        id: 'memory-proposal-1',
+        source: 'session-memory',
+        sourceMemoryItemId: 'memory-session-1',
+        content: 'Анна доверяет герою чуть больше.',
+        type: 'project-state',
+        priority: 1,
+        pinned: false,
+        confidence: 0.8,
+        decision: 'approved',
+      },
+    ],
+    canonEvents: [
+      {
+        id: 'canon-proposal-1',
+        sourceEventId: 'event-session-1',
+        summary: 'Анна оставила герою записку.',
+        storyTime: 'утро',
+        sceneKey: 'Утро на кухне',
+        entityLinks: [],
+        decision: 'approved',
+      },
+    ],
+    patchNotes: [
+      {
+        id: 'patch-note-1',
+        summary: 'Лор: записка была написана заранее.',
+        decision: 'rejected',
+      },
+    ],
+    applied: {
+      memoryItemIds: [],
+      storyEventIds: [],
+    },
+  };
 }
 
 function sceneWithPreparedSetup(

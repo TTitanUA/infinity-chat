@@ -5,6 +5,10 @@ import {
   storySceneDraftPreparationInputSchema,
 } from '../story-settings';
 import {
+  storyCompletionReviewApplyInputSchema,
+  storyCompletionReviewPacketSchema,
+} from '../story-completion';
+import {
   storyCharacterAgentConfigSchema,
   storyCharacterAgentDtoSchema,
   storyCharacterAgentListItemSchema,
@@ -566,6 +570,20 @@ export const updateStoryScenePreparationInputSchema = z
 export const confirmStoryScenePreparationInputSchema = z
   .object({
     sessionId: entityIdSchema,
+  })
+  .strict();
+
+export const storySceneCompletionScopeInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+  })
+  .strict();
+
+export const completeStorySceneResultSchema = z
+  .object({
+    session: sessionDtoSchema,
+    review: storyCompletionReviewPacketSchema,
   })
   .strict();
 
@@ -1546,6 +1564,15 @@ export const memoryEventDtoSchema = z
   })
   .strict();
 
+export const applyStorySceneCompletionReviewResultSchema = z
+  .object({
+    session: sessionDtoSchema,
+    review: storyCompletionReviewPacketSchema,
+    promotedMemory: z.array(memoryItemDtoSchema),
+    approvedCanonEvents: z.array(storyCodexEventDtoSchema),
+  })
+  .strict();
+
 export const listActiveMemoryInputSchema = z
   .object({
     scopeType: memoryScopeSchema,
@@ -1826,6 +1853,18 @@ export const ipcContracts = {
   'storyScenes:confirmPreparation': {
     input: confirmStoryScenePreparationInputSchema,
     output: sessionDtoSchema,
+  },
+  'storyScenes:complete': {
+    input: storySceneCompletionScopeInputSchema,
+    output: completeStorySceneResultSchema,
+  },
+  'storyScenes:getCompletionReview': {
+    input: storySceneCompletionScopeInputSchema,
+    output: storyCompletionReviewPacketSchema.nullable(),
+  },
+  'storyScenes:applyCompletionReview': {
+    input: storyCompletionReviewApplyInputSchema,
+    output: applyStorySceneCompletionReviewResultSchema,
   },
   'storyCharacterAgents:list': {
     input: listStoryCharacterAgentsInputSchema,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
   getSceneLengthSignals,
+  getStoryCompletionReviewFromSession,
   getStoryCharacterAgentsDebug,
   getStoryChoiceGenerationDebug,
   getStoryChoicesFromMessage,
@@ -95,6 +96,52 @@ describe('story session model', () => {
       phase: 'draft',
       preparationRequired: true,
       isPlayable: false,
+    });
+  });
+
+  it('reads stored completion review from completed story session settings', () => {
+    expect(
+      getStoryCompletionReviewFromSession(
+        session({
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completed',
+              preparationRequired: false,
+              completedAt: timestamp,
+              completionReview: {
+                version: 1,
+                id: 'review-1',
+                status: 'pending',
+                projectId: 'project-1',
+                sessionId: 'scene-1',
+                createdAt: timestamp,
+                updatedAt: timestamp,
+                completedAt: timestamp,
+                source: {
+                  lastMessageId: 'assistant-1',
+                  stateSnapshotId: null,
+                  summaryId: null,
+                },
+                sceneSummary: {
+                  text: 'Сцена завершилась тихим обещанием.',
+                  decision: 'approved',
+                },
+                memoryPromotions: [],
+                canonEvents: [],
+                patchNotes: [],
+                applied: {
+                  memoryItemIds: [],
+                  storyEventIds: [],
+                },
+              },
+            },
+          },
+        }),
+      ),
+    ).toMatchObject({
+      id: 'review-1',
+      status: 'pending',
     });
   });
 

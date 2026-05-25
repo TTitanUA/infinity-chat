@@ -14,6 +14,7 @@ type MessageTrace = NonNullable<IpcResponse<'messageTraces:get'>>;
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
 type Choice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
 type StoryContextState = IpcResponse<'storyRuntime:getContextState'>;
+type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
 
 const timestamp = '2026-05-25T10:00:00.000Z';
 let storyStreamListener: ((event: StoryStreamEvent) => void) | null = null;
@@ -169,6 +170,57 @@ function storyContextState(): StoryContextState {
   };
 }
 
+function completionReview(): CompletionReview {
+  return {
+    version: 1,
+    id: 'review-1',
+    status: 'pending',
+    projectId: 'project-1',
+    sessionId: 'scene-1',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    completedAt: timestamp,
+    source: {
+      lastMessageId: 'assistant-1',
+      stateSnapshotId: 'snapshot-1',
+      summaryId: null,
+    },
+    sceneSummary: {
+      text: 'Анна и герой договорились поговорить позже.',
+      decision: 'approved',
+    },
+    memoryPromotions: [
+      {
+        id: 'memory-proposal-1',
+        source: 'session-memory',
+        sourceMemoryItemId: 'memory-session-1',
+        content: 'Анна доверяет герою чуть больше.',
+        type: 'project-state',
+        priority: 1,
+        pinned: false,
+        confidence: 0.8,
+        decision: 'approved',
+      },
+    ],
+    canonEvents: [
+      {
+        id: 'canon-proposal-1',
+        sourceEventId: 'event-session-1',
+        summary: 'Анна оставила герою записку.',
+        storyTime: 'утро',
+        sceneKey: 'Утро на кухне',
+        entityLinks: [],
+        decision: 'approved',
+      },
+    ],
+    patchNotes: [],
+    applied: {
+      memoryItemIds: [],
+      storyEventIds: [],
+    },
+  };
+}
+
 function messageTrace(): MessageTrace {
   return {
     id: 'trace-1',
@@ -231,6 +283,53 @@ describe('StorySessionScreen', () => {
         },
         messageTraces: {
           get: vi.fn(async () => messageTrace()),
+        },
+        storyScenes: {
+          complete: vi.fn(async () => ({
+            session: session({
+              settings: {
+                story: {
+                  sessionKind: 'scene',
+                  phase: 'completed',
+                  preparationRequired: false,
+                  completionReview: completionReview(),
+                },
+              },
+            }),
+            review: completionReview(),
+          })),
+          getCompletionReview: vi.fn(async () => completionReview()),
+          applyCompletionReview: vi.fn(async () => ({
+            session: session({
+              settings: {
+                story: {
+                  sessionKind: 'scene',
+                  phase: 'completed',
+                  preparationRequired: false,
+                  completionReview: {
+                    ...completionReview(),
+                    status: 'applied',
+                    appliedAt: timestamp,
+                    applied: {
+                      memoryItemIds: ['memory-created-1'],
+                      storyEventIds: ['event-created-1'],
+                    },
+                  },
+                },
+              },
+            }),
+            review: {
+              ...completionReview(),
+              status: 'applied',
+              appliedAt: timestamp,
+              applied: {
+                memoryItemIds: ['memory-created-1'],
+                storyEventIds: ['event-created-1'],
+              },
+            },
+            promotedMemory: [],
+            approvedCanonEvents: [],
+          })),
         },
         storyRuntime: {
           generateChoices: vi.fn(async () => ({
@@ -448,6 +547,101 @@ describe('StorySessionScreen', () => {
     expect(
       screen.queryByRole('button', { name: 'Сгенерировать варианты' }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Завершить сцену' })).not.toBeInTheDocument();
+  });
+
+  it('reopens a pending completion review for completed read-only scenes', async () => {
+    renderStory(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completionReview: completionReview(),
+          },
+        },
+      }),
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Открыть завершение' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Завершение сцены' })).toBeInTheDocument();
+    expect(window.infinity.storyScenes.complete).not.toHaveBeenCalled();
+  });
+
+  it('opens a completion review dialog and applies edited approved proposals', async () => {
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Завершить сцену' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Завершение сцены' });
+    expect(window.infinity.storyScenes.complete).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'scene-1',
+    });
+
+    fireEvent.change(within(dialog).getByLabelText('Итог сцены'), {
+      target: { value: 'Анна решила доверить герою записку.' },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/Текст памяти: Анна доверяет герою/u), {
+      target: { value: 'Анна доверяет герою записку.' },
+    });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Канон: Анна оставила/u }));
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Утвердить выбранное и завершить' }),
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.applyCompletionReview).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        sceneSummary: {
+          text: 'Анна решила доверить герою записку.',
+          decision: 'approved',
+        },
+        memoryPromotions: [
+          expect.objectContaining({
+            id: 'memory-proposal-1',
+            content: 'Анна доверяет герою записку.',
+            decision: 'approved',
+          }),
+        ],
+        canonEvents: [
+          expect.objectContaining({
+            id: 'canon-proposal-1',
+            decision: 'rejected',
+          }),
+        ],
+        patchNotes: [],
+      });
+    });
+    expect(await screen.findByText('Сцена завершена')).toBeInTheDocument();
+    expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
+  });
+
+  it('allows rejecting the scene summary from completion review', async () => {
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Завершить сцену' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Завершение сцены' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Утвердить итог сцены' }));
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Утвердить выбранное и завершить' }),
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.applyCompletionReview).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sceneSummary: {
+            text: 'Анна и герой договорились поговорить позже.',
+            decision: 'rejected',
+          },
+        }),
+      );
+    });
   });
 
   it('opens the story codex drawer from the header', async () => {

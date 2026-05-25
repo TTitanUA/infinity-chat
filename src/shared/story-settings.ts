@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { storyCompletionReviewPacketSchema } from './story-completion';
 
 export const sliceOfLifeStatDefaults = [
   { id: 'physicalCondition', label: 'Physical condition', min: -3, max: 3, value: 0 },
@@ -165,6 +166,8 @@ export const storySceneSessionSettingsSchema = z
     preparationRequired: z.boolean().default(true),
     sceneSetup: storyScenePreparationSchema.optional(),
     readyAt: trimmedStringSchema.optional(),
+    completedAt: trimmedStringSchema.optional(),
+    completionReview: storyCompletionReviewPacketSchema.optional(),
   })
   .strict();
 

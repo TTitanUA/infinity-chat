@@ -144,6 +144,24 @@ function createHandlers(
           ipcContracts['storyScenes:confirmPreparation'].input.parse(payload),
         ),
       ),
+    'storyScenes:complete': async (payload) =>
+      ok(
+        await services.storyScenes.complete(
+          ipcContracts['storyScenes:complete'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:getCompletionReview': async (payload) =>
+      ok(
+        await services.storyScenes.getCompletionReview(
+          ipcContracts['storyScenes:getCompletionReview'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:applyCompletionReview': async (payload) =>
+      ok(
+        await services.storyScenes.applyCompletionReview(
+          ipcContracts['storyScenes:applyCompletionReview'].input.parse(payload),
+        ),
+      ),
     'storyCharacterAgents:list': async (payload) =>
       ok(
         await services.storyCharacterAgents.listCharacterAgents(

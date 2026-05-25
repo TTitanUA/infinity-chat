@@ -528,6 +528,31 @@ describe('preload domain API bridge', () => {
     await bridge.storyScenes.confirmPreparation({
       sessionId: 'scene-1',
     });
+    await bridge.storyScenes.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    await bridge.storyScenes.getCompletionReview({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    await bridge.storyScenes.applyCompletionReview({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'approved',
+      },
+      memoryPromotions: [
+        {
+          id: 'memory-proposal-1',
+          decision: 'approved',
+          content: 'Анна доверяет герою чуть больше.',
+          type: 'project-state',
+        },
+      ],
+    });
 
     expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:create', {
       projectId: 'story-project-1',
@@ -543,6 +568,31 @@ describe('preload domain API bridge', () => {
     });
     expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:confirmPreparation', {
       sessionId: 'scene-1',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:complete', {
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:getCompletionReview', {
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:applyCompletionReview', {
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'approved',
+      },
+      memoryPromotions: [
+        {
+          id: 'memory-proposal-1',
+          decision: 'approved',
+          content: 'Анна доверяет герою чуть больше.',
+          type: 'project-state',
+        },
+      ],
     });
   });
 

@@ -39,7 +39,10 @@ const bridge: ElectronBridge = {
     delete: (input) => invokeDomain('sessions:delete', input),
   },
   storyScenes: {
+    applyCompletionReview: (input) => invokeDomain('storyScenes:applyCompletionReview', input),
+    complete: (input) => invokeDomain('storyScenes:complete', input),
     create: (input) => invokeDomain('storyScenes:create', input),
+    getCompletionReview: (input) => invokeDomain('storyScenes:getCompletionReview', input),
     updatePreparation: (input) => invokeDomain('storyScenes:updatePreparation', input),
     confirmPreparation: (input) => invokeDomain('storyScenes:confirmPreparation', input),
   },

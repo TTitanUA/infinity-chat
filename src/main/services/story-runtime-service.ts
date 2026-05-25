@@ -294,6 +294,7 @@ export function createStoryRuntimeService(
           },
         },
         tokenCount: tokenCount?.tokens ?? null,
+        requireStoryScenePlayable: true,
       });
 
       return createNarratorResponse({
@@ -464,6 +465,7 @@ async function createNarratorResponse(input: {
       projectId: input.project.id,
       sessionId: input.session.id,
       metadata: assistantMetadata,
+      requireStoryScenePlayable: true,
     });
   const traceRecorder = createMessageTraceRecorder({
     mode: input.contextDependencies.traceMode ?? 'production',

@@ -4,6 +4,7 @@ import {
   storySceneSessionSettingsSchema,
   type StorySceneSessionSettings,
 } from '@shared/story-settings';
+import type { StoryCompletionReviewPacket } from '@shared/story-completion';
 import {
   storyCharacterAgentDebugSchema,
   type StoryCharacterAgentDebug,
@@ -50,6 +51,12 @@ export function getStorySessionState(session: StorySession): StorySessionState {
       !isReadOnly && preparationRequired === false && (phase === 'ready' || phase === 'playing'),
     isReadOnly,
   };
+}
+
+export function getStoryCompletionReviewFromSession(
+  session: StorySession,
+): StoryCompletionReviewPacket | null {
+  return parseStorySessionSettings(session.settings)?.completionReview ?? null;
 }
 
 export function getStoryChoicesFromMessage(message: StoryMessage): StoryChoice[] {

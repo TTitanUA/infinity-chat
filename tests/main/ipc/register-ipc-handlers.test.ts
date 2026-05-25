@@ -60,6 +60,25 @@ type ConfirmStoryScenePreparationMock = ReturnType<
     ) => Promise<IpcResponse<'storyScenes:confirmPreparation'>>
   >
 >;
+type CompleteStorySceneMock = ReturnType<
+  typeof vi.fn<
+    (input: IpcRequest<'storyScenes:complete'>) => Promise<IpcResponse<'storyScenes:complete'>>
+  >
+>;
+type GetStorySceneCompletionReviewMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyScenes:getCompletionReview'>,
+    ) => Promise<IpcResponse<'storyScenes:getCompletionReview'>>
+  >
+>;
+type ApplyStorySceneCompletionReviewMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyScenes:applyCompletionReview'>,
+    ) => Promise<IpcResponse<'storyScenes:applyCompletionReview'>>
+  >
+>;
 type ListStoryCharacterAgentsMock = ReturnType<
   typeof vi.fn<
     (
@@ -332,8 +351,11 @@ type ServicesMock = Omit<
     update: UpdateSessionMock;
   };
   storyScenes: {
+    applyCompletionReview: ApplyStorySceneCompletionReviewMock;
     confirmPreparation: ConfirmStoryScenePreparationMock;
+    complete: CompleteStorySceneMock;
     create: CreateStorySceneMock;
+    getCompletionReview: GetStorySceneCompletionReviewMock;
     updatePreparation: UpdateStoryScenePreparationMock;
   };
   storyCharacterAgents: {
@@ -461,6 +483,15 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyScenes:confirmPreparation',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyScenes:complete', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyScenes:getCompletionReview',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyScenes:applyCompletionReview',
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
@@ -625,6 +656,9 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:create');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:updatePreparation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:confirmPreparation');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:complete');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:getCompletionReview');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:applyCompletionReview');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCharacterAgents:list');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCharacterAgents:update');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listEntityKinds');
@@ -964,6 +998,27 @@ describe('registerIpcHandlers', () => {
     const confirmPayload = {
       sessionId: 'scene-1',
     } satisfies IpcRequest<'storyScenes:confirmPreparation'>;
+    const completePayload = {
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    } satisfies IpcRequest<'storyScenes:complete'>;
+    const applyPayload = {
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'approved',
+      },
+      memoryPromotions: [
+        {
+          id: 'memory-proposal-1',
+          decision: 'approved',
+          content: 'Анна доверяет герою чуть больше.',
+          type: 'project-state',
+        },
+      ],
+    } satisfies IpcRequest<'storyScenes:applyCompletionReview'>;
 
     const createEnvelope = await mock.handlers.get('storyScenes:create')?.({}, createPayload);
     const updateEnvelope = await mock.handlers.get('storyScenes:updatePreparation')?.(
@@ -974,6 +1029,15 @@ describe('registerIpcHandlers', () => {
       {},
       confirmPayload,
     );
+    const completeEnvelope = await mock.handlers.get('storyScenes:complete')?.({}, completePayload);
+    const getReviewEnvelope = await mock.handlers.get('storyScenes:getCompletionReview')?.(
+      {},
+      completePayload,
+    );
+    const applyEnvelope = await mock.handlers.get('storyScenes:applyCompletionReview')?.(
+      {},
+      applyPayload,
+    );
 
     expect(createEnvelope).toMatchObject({ ok: true, data: { id: 'scene-1' } });
     expect(updateEnvelope).toMatchObject({
@@ -983,6 +1047,18 @@ describe('registerIpcHandlers', () => {
     expect(confirmEnvelope).toMatchObject({
       ok: true,
       data: { settings: { story: { phase: 'ready' } } },
+    });
+    expect(completeEnvelope).toMatchObject({
+      ok: true,
+      data: { review: { id: 'review-1', status: 'pending' } },
+    });
+    expect(getReviewEnvelope).toMatchObject({
+      ok: true,
+      data: { id: 'review-1', status: 'pending' },
+    });
+    expect(applyEnvelope).toMatchObject({
+      ok: true,
+      data: { review: { id: 'review-1', status: 'applied' } },
     });
     expect(services.storyScenes.create).toHaveBeenCalledWith(createPayload);
     expect(services.storyScenes.updatePreparation).toHaveBeenCalledWith({
@@ -1009,6 +1085,13 @@ describe('registerIpcHandlers', () => {
       },
     });
     expect(services.storyScenes.confirmPreparation).toHaveBeenCalledWith(confirmPayload);
+    expect(services.storyScenes.complete).toHaveBeenCalledWith(completePayload);
+    expect(services.storyScenes.getCompletionReview).toHaveBeenCalledWith(completePayload);
+    expect(services.storyScenes.applyCompletionReview).toHaveBeenCalledWith({
+      ...applyPayload,
+      canonEvents: [],
+      patchNotes: [],
+    });
   });
 
   it('routes story character agent requests through typed services', async () => {
@@ -2902,6 +2985,83 @@ function createServicesMock(): ServicesMock {
       delete: vi.fn().mockResolvedValue({ id: 'session-1', projectId: 'project-1' }),
     },
     storyScenes: {
+      applyCompletionReview: vi.fn().mockResolvedValue({
+        session: {
+          id: 'scene-1',
+          projectId: 'story-project-1',
+          title: 'Завтрак',
+          status: 'active',
+          settings: {
+            story: {
+              phase: 'completed',
+              preparationRequired: false,
+              sessionKind: 'scene',
+            },
+          },
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+          lastMessageAt: null,
+        },
+        review: {
+          version: 1,
+          id: 'review-1',
+          status: 'applied',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+          completedAt: '2026-05-18T10:00:00.000Z',
+          appliedAt: '2026-05-18T10:00:00.000Z',
+          source: { lastMessageId: null, stateSnapshotId: null, summaryId: null },
+          sceneSummary: {
+            text: 'Анна и герой договорились поговорить позже.',
+            decision: 'approved',
+          },
+          memoryPromotions: [],
+          canonEvents: [],
+          patchNotes: [],
+          applied: { memoryItemIds: ['memory-created-1'], storyEventIds: ['event-created-1'] },
+        },
+        promotedMemory: [],
+        approvedCanonEvents: [],
+      }),
+      complete: vi.fn().mockResolvedValue({
+        session: {
+          id: 'scene-1',
+          projectId: 'story-project-1',
+          title: 'Завтрак',
+          status: 'active',
+          settings: {
+            story: {
+              phase: 'completed',
+              preparationRequired: false,
+              sessionKind: 'scene',
+            },
+          },
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+          lastMessageAt: null,
+        },
+        review: {
+          version: 1,
+          id: 'review-1',
+          status: 'pending',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+          completedAt: '2026-05-18T10:00:00.000Z',
+          source: { lastMessageId: null, stateSnapshotId: null, summaryId: null },
+          sceneSummary: {
+            text: 'Анна и герой договорились поговорить позже.',
+            decision: 'approved',
+          },
+          memoryPromotions: [],
+          canonEvents: [],
+          patchNotes: [],
+          applied: { memoryItemIds: [], storyEventIds: [] },
+        },
+      }),
       create: vi.fn().mockResolvedValue({
         id: 'scene-1',
         projectId: 'story-project-1',
@@ -2970,6 +3130,22 @@ function createServicesMock(): ServicesMock {
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
         lastMessageAt: null,
+      }),
+      getCompletionReview: vi.fn().mockResolvedValue({
+        version: 1,
+        id: 'review-1',
+        status: 'pending',
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        completedAt: '2026-05-18T10:00:00.000Z',
+        source: { lastMessageId: null, stateSnapshotId: null, summaryId: null },
+        sceneSummary: { text: 'Анна и герой договорились поговорить позже.', decision: 'approved' },
+        memoryPromotions: [],
+        canonEvents: [],
+        patchNotes: [],
+        applied: { memoryItemIds: [], storyEventIds: [] },
       }),
     },
     storyCharacterAgents: {
