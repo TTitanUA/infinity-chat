@@ -37,6 +37,7 @@ export type ProjectsService = {
 export type ProjectsServiceDependencies = {
   readonly fileVault?: Pick<FileVaultClient, 'delete'>;
   readonly semanticIndex?: Pick<SemanticIndex, 'deleteByIds'>;
+  readonly ensureSemanticCollections?: () => Promise<void>;
 };
 
 export function createProjectsService(
@@ -243,6 +244,16 @@ async function deleteExternalProjectResources(
     throw new Error('File storage service is not configured.');
   }
 
+  if (
+    dependencies.semanticIndex !== undefined &&
+    (resources.fileVectorIds.length > 0 ||
+      resources.memoryVectorIds.length > 0 ||
+      resources.storyEntityVectorIds.length > 0 ||
+      resources.storyEventVectorIds.length > 0)
+  ) {
+    await dependencies.ensureSemanticCollections?.();
+  }
+
   await dependencies.semanticIndex?.deleteByIds(
     qdrantCollections.knowledgeChunks,
     resources.fileVectorIds,
@@ -250,6 +261,14 @@ async function deleteExternalProjectResources(
   await dependencies.semanticIndex?.deleteByIds(
     qdrantCollections.memories,
     resources.memoryVectorIds,
+  );
+  await dependencies.semanticIndex?.deleteByIds(
+    qdrantCollections.narrativeEntities,
+    resources.storyEntityVectorIds,
+  );
+  await dependencies.semanticIndex?.deleteByIds(
+    qdrantCollections.narrativeEvents,
+    resources.storyEventVectorIds,
   );
 
   for (const storageKey of resources.fileStorageKeys) {

@@ -48,6 +48,9 @@ import { createConfiguredEmbeddingRuntime } from '@main/rag/embedding-runtime';
 import { createQdrantClient } from '@main/rag/qdrant-client';
 import { ensureInfinityCollections, qdrantCollections } from '@main/rag/qdrant-collections';
 import { createQdrantSemanticIndex } from '@main/rag/semantic-index';
+import { createStoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
+import { createStoryCanonSemanticReindexer } from '@main/story/story-canon-semantic-reindexer';
+import { createStoryCanonSemanticRetriever } from '@main/story/story-canon-semantic-retriever';
 import { createAppSettingsService } from './app-settings-service';
 import { createFilesService } from './files-service';
 import { createHealthService } from './health-service';
@@ -170,6 +173,35 @@ export function createBackendServices(
       : createMemorySemanticIndexer({
           embeddingRuntime,
           semanticIndex,
+        });
+  const storyCanonSemanticIndexer =
+    semanticIndex === undefined || embeddingRuntime === undefined
+      ? undefined
+      : createStoryCanonSemanticIndexer({
+          embeddingRuntime,
+          semanticIndex,
+          ...(ensureSemanticCollections === undefined
+            ? {}
+            : { ensureCollections: ensureSemanticCollections }),
+        });
+  const storyCanonSemanticReindexer =
+    storyCanonSemanticIndexer === undefined
+      ? undefined
+      : createStoryCanonSemanticReindexer({
+          repositories,
+          storyCanonSemanticIndexer,
+        });
+  const storyCanonSemanticRetriever =
+    semanticIndex === undefined || embeddingRuntime === undefined
+      ? undefined
+      : createStoryCanonSemanticRetriever({
+          repositories,
+          embeddingRuntime,
+          semanticIndex,
+          ...(ensureSemanticCollections === undefined
+            ? {}
+            : { ensureCollections: ensureSemanticCollections }),
+          ...(storyCanonSemanticReindexer === undefined ? {} : { storyCanonSemanticReindexer }),
         });
   const memoryReindexRunner =
     memorySemanticIndexer === undefined ||
@@ -323,6 +355,7 @@ export function createBackendServices(
     projects: createProjectsService(repositories, {
       ...(fileVault === undefined ? {} : { fileVault }),
       ...(semanticIndex === undefined ? {} : { semanticIndex }),
+      ...(ensureSemanticCollections === undefined ? {} : { ensureSemanticCollections }),
     }),
     providers: createProvidersService(repositories, providerAdapters),
     sessions: createSessionsService(repositories),
@@ -333,10 +366,15 @@ export function createBackendServices(
         : {}),
     }),
     storyCharacterAgents: createStoryCharacterAgentsService(repositories),
-    storyCodex: createStoryCodexService(repositories),
-    storyScenes: createStoryScenesService(repositories),
+    storyCodex: createStoryCodexService(repositories, {
+      ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
+    }),
+    storyScenes: createStoryScenesService(repositories, {
+      ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
+    }),
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
       memoryExtractionPolicy,
+      ...(storyCanonSemanticRetriever === undefined ? {} : { storyCanonSemanticRetriever }),
       tokenizerRuntime,
       traceMode: process.env.NODE_ENV !== 'production' ? 'development' : 'production',
     }),

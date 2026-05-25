@@ -581,7 +581,7 @@ describe('story scenes service', () => {
 
   it('applies approved completion review items to project memory and canon only', async () => {
     const review = completionReviewPacket();
-    const { repositories, storyCompletion } = createRepositoriesMock({
+    const { repositories, storyCompletion, projects } = createRepositoriesMock({
       session: readySceneSessionRow({
         settings_json: {
           story: {
@@ -594,7 +594,13 @@ describe('story scenes service', () => {
         },
       }),
     });
-    const service = createStoryScenesService(repositories);
+    const storyCanonSemanticIndexer = {
+      upsertEntity: vi.fn(async () => undefined),
+      upsertEvent: vi.fn(async () => undefined),
+      deleteEntity: vi.fn(async () => undefined),
+      deleteEvent: vi.fn(async () => undefined),
+    };
+    const service = createStoryScenesService(repositories, { storyCanonSemanticIndexer });
 
     const result = await service.applyCompletionReview({
       projectId: 'story-project-1',
@@ -661,6 +667,17 @@ describe('story scenes service', () => {
       }),
     ]);
     expect(result.approvedCanonEvents).toHaveLength(2);
+    expect(storyCanonSemanticIndexer.upsertEvent).toHaveBeenCalledTimes(2);
+    expect(storyCanonSemanticIndexer.upsertEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'canon',
+        summary: 'Анна и герой договорились поговорить позже.',
+      }),
+    );
+    expect(projects.withProjectIndexingLock).toHaveBeenCalledWith(
+      'story-project-1',
+      expect.any(Function),
+    );
   });
 
   it('rejects confirmation for interactive-story sessions that are not story scenes', async () => {
@@ -817,6 +834,9 @@ function createRepositoriesMock(
   const session = input.session === undefined ? sessionRow() : input.session;
   const projects = {
     getProject: vi.fn().mockResolvedValue(project),
+    withProjectIndexingLock: vi.fn(async (_projectId: string, operation: () => Promise<unknown>) =>
+      operation(),
+    ),
   };
   const files = {
     getFile: vi.fn(async (id: string) => ({

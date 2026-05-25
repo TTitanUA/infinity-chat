@@ -1154,12 +1154,12 @@ describe('database repositories', () => {
     try {
       const project = await repos.projects.createProject({
         title: 'Cleanup Target Project',
-        type: 'chat',
+        type: 'interactive-story',
         tags: [],
       });
       const otherProject = await repos.projects.createProject({
         title: 'Other Cleanup Target Project',
-        type: 'chat',
+        type: 'interactive-story',
         tags: [],
       });
       const session = await repos.sessions.createSession({
@@ -1274,6 +1274,24 @@ describe('database repositories', () => {
         type: 'note',
         content: 'Other project cleanup memory',
       });
+      const storyEntity = await repos.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        name: 'Cleanup story entity',
+      });
+      const storyEvent = await repos.storyCodex.createEvent({
+        projectId: project.id,
+        summary: 'Cleanup story event.',
+      });
+      await repos.storyCodex.createEntity({
+        projectId: otherProject.id,
+        kindId: 'character',
+        name: 'Other cleanup story entity',
+      });
+      await repos.storyCodex.createEvent({
+        projectId: otherProject.id,
+        summary: 'Other cleanup story event.',
+      });
       await connection.db
         .insertInto('memory_items')
         .values({
@@ -1383,6 +1401,8 @@ describe('database repositories', () => {
           'legacy-message-cleanup-memory',
           'legacy-session-cleanup-memory',
         ]),
+        storyEntityVectorIds: [storyEntity.id],
+        storyEventVectorIds: [storyEvent.id],
       });
       await expect(repos.projects.getProject(project.id)).resolves.toBeNull();
       await expect(repos.files.listProjectFiles(project.id)).resolves.toEqual([]);

@@ -2,6 +2,7 @@ import type { Repositories } from '@main/db/repositories';
 import type { ProjectRow, SessionRow, StoryEntityRow, StoryRelationRow } from '@main/db/schema';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories/story-codex';
 import type { ProviderChatMessage } from '@main/providers/types';
+import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
 
 export type StoryCanonContext = {
   readonly message: ProviderChatMessage | null;
@@ -18,6 +19,8 @@ export async function buildStoryCanonContext(input: {
   readonly repositories: Repositories;
   readonly project: ProjectRow;
   readonly session: SessionRow;
+  readonly semanticQuery?: string;
+  readonly semanticRetriever?: StoryCanonSemanticRetriever;
 }): Promise<StoryCanonContext> {
   const [entities, projectEvents, sessionEvents, relations] = await Promise.all([
     input.repositories.storyCodex.listEntities({ projectId: input.project.id }),
@@ -31,11 +34,16 @@ export async function buildStoryCanonContext(input: {
     }),
     input.repositories.storyCodex.listRelations({ projectId: input.project.id }),
   ]);
-  const visibleEntities = entities.filter(isProviderVisibleEntity).slice(0, MAX_CANON_ENTITIES);
+  const semantic = await retrieveSemanticCanon(input);
+  const visibleEntities = orderBySemanticIds(
+    entities.filter(isProviderVisibleEntity),
+    semantic?.entityIds,
+  ).slice(0, MAX_CANON_ENTITIES);
   const entityMap = new Map(visibleEntities.map((entity) => [entity.id, entity]));
-  const visibleEvents = [...sessionEvents, ...projectEvents]
-    .filter(isCanonEvent)
-    .slice(0, MAX_CANON_EVENTS);
+  const visibleEvents = orderBySemanticIds(
+    [...sessionEvents, ...projectEvents].filter(isCanonEvent),
+    semantic?.eventIds,
+  ).slice(0, MAX_CANON_EVENTS);
   const visibleRelations = relations
     .filter((relation) => isProviderVisibleRelation(relation, entityMap))
     .slice(0, MAX_CANON_RELATIONS);
@@ -53,6 +61,61 @@ export async function buildStoryCanonContext(input: {
     eventCount: visibleEvents.length,
     relationCount: visibleRelations.length,
   };
+}
+
+async function retrieveSemanticCanon(input: {
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly semanticQuery?: string;
+  readonly semanticRetriever?: StoryCanonSemanticRetriever;
+}) {
+  const query = input.semanticQuery?.trim();
+
+  if (input.semanticRetriever === undefined || query === undefined || query.length === 0) {
+    return null;
+  }
+
+  try {
+    return await input.semanticRetriever.retrieve({
+      projectId: input.project.id,
+      sessionId: input.session.id,
+      query,
+    });
+  } catch {
+    return null;
+  }
+}
+
+function orderBySemanticIds<T extends { readonly id: string }>(
+  rows: readonly T[],
+  ids: readonly string[] | undefined,
+): T[] {
+  if (ids === undefined || ids.length === 0) {
+    return [...rows];
+  }
+
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const usedIds = new Set<string>();
+  const ordered: T[] = [];
+
+  for (const id of ids) {
+    const row = rowById.get(id);
+
+    if (row === undefined || usedIds.has(id)) {
+      continue;
+    }
+
+    ordered.push(row);
+    usedIds.add(id);
+  }
+
+  for (const row of rows) {
+    if (!usedIds.has(row.id)) {
+      ordered.push(row);
+    }
+  }
+
+  return ordered;
 }
 
 function isProviderVisibleEntity(entity: StoryEntityRow): boolean {

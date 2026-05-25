@@ -3,8 +3,9 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
+import { createStoryCodexService } from '@main/services/story-codex-service';
 import { createPostgresTestDb } from '../db/postgres-test-db';
 
 async function createBackendFixture() {
@@ -27,6 +28,65 @@ async function createBackendFixture() {
 }
 
 describe('story codex service', () => {
+  it('indexes story entities and events through the optional semantic indexer', async () => {
+    const fixture = await createBackendFixture();
+    const storyCanonSemanticIndexer = {
+      upsertEntity: vi.fn(async () => undefined),
+      upsertEvent: vi.fn(async () => undefined),
+      deleteEntity: vi.fn(async () => undefined),
+      deleteEvent: vi.fn(async () => undefined),
+    };
+    const service = createStoryCodexService(fixture.backend.repositories, {
+      storyCanonSemanticIndexer,
+    });
+
+    try {
+      const indexingLockSpy = vi.spyOn(
+        fixture.backend.repositories.projects,
+        'withProjectIndexingLock',
+      );
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      const entity = await service.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        name: 'Анна',
+      });
+      const event = await service.createEvent({
+        projectId: project.id,
+        summary: 'Анна поставила чай на стол.',
+      });
+      await service.updateEntity({
+        projectId: project.id,
+        id: entity.id,
+        visibility: 'private',
+      });
+      await service.updateEvent({
+        projectId: project.id,
+        id: event.id,
+        status: 'draft',
+      });
+      await service.archiveEntity({ projectId: project.id, id: entity.id });
+      await service.archiveEvent({ projectId: project.id, id: event.id });
+
+      expect(storyCanonSemanticIndexer.upsertEntity).toHaveBeenCalledWith(
+        expect.objectContaining({ id: entity.id, name: 'Анна' }),
+      );
+      expect(storyCanonSemanticIndexer.upsertEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ id: event.id, summary: 'Анна поставила чай на стол.' }),
+      );
+      expect(storyCanonSemanticIndexer.deleteEntity).toHaveBeenCalledWith(entity.id);
+      expect(storyCanonSemanticIndexer.deleteEvent).toHaveBeenCalledWith(event.id);
+      expect(indexingLockSpy).toHaveBeenCalledWith(project.id, expect.any(Function));
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('manages entities, events, and relations for interactive story projects', async () => {
     const fixture = await createBackendFixture();
 

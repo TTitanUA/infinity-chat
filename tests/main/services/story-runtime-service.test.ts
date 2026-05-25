@@ -1107,6 +1107,98 @@ describe('story runtime service', () => {
     }
   });
 
+  it('prioritizes semantic story canon hits inside the existing story canon segment', async () => {
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        const text = JSON.stringify(input.messages);
+
+        if (text.includes('mechanics extraction pass')) {
+          yield {
+            type: 'delta',
+            delta:
+              '{"version":1,"stats":[],"flags":[],"scene":{},"debug":{"mechanicsUsed":[],"rationale":"No mechanics change."}}',
+          };
+        } else {
+          yield { type: 'delta', delta: 'Анна вспоминает важную деталь.' };
+        }
+
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const storyCanonSemanticRetriever = {
+      retrieve: vi.fn(async () => ({
+        entityIds: [] as string[],
+        eventIds: [] as string[],
+        scores: {},
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      for (let index = 0; index < 82; index += 1) {
+        await fixture.backend.repositories.storyCodex.createEntity({
+          projectId: project.project.id,
+          kindId: 'character',
+          name: `IRRELEVANT_${String(index).padStart(2, '0')}`,
+          summary: 'Фоновая запись кодекса.',
+          visibility: 'assistant-visible',
+        });
+      }
+      const relevant = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        name: 'ZZZ_SEMANTIC_RELEVANT_ENTITY',
+        summary: 'Эта запись должна попасть в story canon через semantic hit.',
+        visibility: 'assistant-visible',
+      });
+      storyCanonSemanticRetriever.retrieve.mockResolvedValue({
+        entityIds: [relevant.id],
+        eventIds: [],
+        scores: { [relevant.id]: 0.97 },
+      });
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { storyCanonSemanticRetriever },
+      );
+
+      await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я спрашиваю Анну о старом фонтане.',
+        },
+        vi.fn(),
+      );
+
+      const narratorRequest = capturedMessages.find((messages) => {
+        const text = JSON.stringify(messages);
+
+        return text.includes('Story project setup') && !text.includes('mechanics extraction pass');
+      });
+      const narratorText = JSON.stringify(narratorRequest);
+
+      expect(storyCanonSemanticRetriever.retrieve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          query: expect.stringContaining('Я спрашиваю Анну о старом фонтане.'),
+        }),
+      );
+      expect(narratorText).toContain('Story canon context');
+      expect(narratorText).toContain('ZZZ_SEMANTIC_RELEVANT_ENTITY');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('runs selected character agents before narrator and redacts private context from narrator metadata', async () => {
     const capturedMessages: ProviderChatMessage[][] = [];
     const fakeAdapter: ProviderAdapter = {

@@ -4,6 +4,7 @@ import type { ProjectRow, SessionRow, StoryEventEntityRow, TimestampValue } from
 import type { Repositories } from '@main/db/repositories';
 import { mergeSessionStorySettings } from '@main/projects/session-configuration';
 import { buildStorySceneCompletionReview } from '@main/story/story-scene-completion';
+import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
   storyCompletionReviewPacketSchema,
@@ -38,7 +39,14 @@ export type StoryScenesService = {
   ): Promise<IpcResponse<'storyScenes:applyCompletionReview'>>;
 };
 
-export function createStoryScenesService(repositories: Repositories): StoryScenesService {
+export type StoryScenesServiceDependencies = {
+  readonly storyCanonSemanticIndexer?: StoryCanonSemanticIndexer;
+};
+
+export function createStoryScenesService(
+  repositories: Repositories,
+  dependencies: StoryScenesServiceDependencies = {},
+): StoryScenesService {
   return {
     async create(input) {
       const parsed = ipcContracts['storyScenes:create'].input.parse(input);
@@ -296,6 +304,13 @@ export function createStoryScenesService(repositories: Repositories): StoryScene
         storyEvents,
       });
 
+      await upsertStoryEventsSafely(
+        repositories,
+        dependencies.storyCanonSemanticIndexer,
+        parsed.projectId,
+        persisted.storyEvents,
+      );
+
       return {
         session: mapSession(persisted.session),
         review: appliedReview,
@@ -546,6 +561,27 @@ function mapEventLink(
     entityId: row.entity_id,
     role: row.role,
   };
+}
+
+async function upsertStoryEventsSafely(
+  repositories: Repositories,
+  indexer: StoryCanonSemanticIndexer | undefined,
+  projectId: string,
+  events: readonly StoryCodexEventWithLinks[],
+): Promise<void> {
+  if (indexer === undefined || events.length === 0) {
+    return;
+  }
+
+  try {
+    await repositories.projects.withProjectIndexingLock(projectId, async () => {
+      for (const event of events) {
+        await indexer.upsertEvent(event);
+      }
+    });
+  } catch (error) {
+    console.warn('Story completion semantic event indexing failed.', error);
+  }
 }
 
 function timestampToIso(value: TimestampValue): string {

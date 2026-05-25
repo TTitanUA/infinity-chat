@@ -36,6 +36,8 @@ export type ProjectDeletionTargets = {
   readonly fileStorageKeys: readonly string[];
   readonly fileVectorIds: readonly string[];
   readonly memoryVectorIds: readonly string[];
+  readonly storyEntityVectorIds: readonly string[];
+  readonly storyEventVectorIds: readonly string[];
 };
 
 export type DeleteProjectWithExternalCleanupInput = {
@@ -63,10 +65,7 @@ export type ProjectsRepository = {
     readonly rerankerModelId: string | null;
     readonly settings: unknown;
   }): Promise<ProjectRow>;
-  withProjectIndexingLock<T>(
-    projectId: string,
-    operation: () => Promise<T>,
-  ): Promise<T | null>;
+  withProjectIndexingLock<T>(projectId: string, operation: () => Promise<T>): Promise<T | null>;
 };
 
 type ProjectDbExecutor = Kysely<InfinityDatabase> | Transaction<InfinityDatabase>;
@@ -75,7 +74,7 @@ async function collectProjectDeletionTargets(
   executor: ProjectDbExecutor,
   projectId: string,
 ): Promise<ProjectDeletionTargets> {
-  const [files, fileVectors, memoryItems] = await Promise.all([
+  const [files, fileVectors, memoryItems, storyEntities, storyEvents] = await Promise.all([
     executor
       .selectFrom('files')
       .select('storage_key')
@@ -89,6 +88,18 @@ async function collectProjectDeletionTargets(
       .where('vector_id', 'is not', null)
       .execute(),
     listProjectMemoryItemIdsForDeletion(executor, projectId),
+    executor
+      .selectFrom('story_entities')
+      .select('id')
+      .where('project_id', '=', projectId)
+      .orderBy('id', 'asc')
+      .execute(),
+    executor
+      .selectFrom('story_events')
+      .select('id')
+      .where('project_id', '=', projectId)
+      .orderBy('id', 'asc')
+      .execute(),
   ]);
 
   return {
@@ -99,6 +110,8 @@ async function collectProjectDeletionTargets(
       fileVectors.flatMap((chunk) => (chunk.vector_id === null ? [] : [chunk.vector_id])),
     ),
     memoryVectorIds: uniqueStrings(memoryItems),
+    storyEntityVectorIds: uniqueStrings(storyEntities.map((row) => row.id)),
+    storyEventVectorIds: uniqueStrings(storyEvents.map((row) => row.id)),
   };
 }
 
@@ -236,10 +249,7 @@ async function hardDeleteProjectMemoryRows(
     .deleteFrom('memory_candidates')
     .where(memoryCandidateBelongsToProject(projectId))
     .execute();
-  await executor
-    .deleteFrom('memory_items')
-    .where(memoryItemBelongsToProject(projectId))
-    .execute();
+  await executor.deleteFrom('memory_items').where(memoryItemBelongsToProject(projectId)).execute();
 }
 
 function uniqueStrings(values: readonly string[]): string[] {

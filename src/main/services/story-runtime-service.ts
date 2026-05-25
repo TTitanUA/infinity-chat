@@ -41,6 +41,7 @@ import {
   validateStorySceneContext,
 } from '@main/story/story-runtime-context';
 import { buildStoryCanonContext, type StoryCanonContext } from '@main/story/story-canon-context';
+import type { StoryCanonSemanticRetriever } from '@main/story/story-canon-semantic-retriever';
 import { buildStoryContextState } from '@main/story/story-context-state';
 import { assembleStoryRuntimeContextWithReport } from '@main/story/story-runtime-assembly';
 import { parseMemorySettings } from '@shared/memory-settings';
@@ -81,6 +82,7 @@ export type StoryRuntimeService = {
 
 export type StoryRuntimeContextDependencies = {
   readonly memoryExtractionPolicy?: MemoryExtractionPolicy;
+  readonly storyCanonSemanticRetriever?: StoryCanonSemanticRetriever;
   readonly tokenizerRuntime?: TokenizerRuntime;
   readonly traceMode?: 'production' | 'development';
 };
@@ -153,7 +155,15 @@ export function createStoryRuntimeService(
       const tokenizerRuntime =
         contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
       const tokenizerProfile = resolveTokenizerProfile(chatModel);
-      const storyCanonContext = await buildStoryCanonContext({ repositories, project, session });
+      const storyCanonContext = await buildStoryCanonContext({
+        repositories,
+        project,
+        session,
+        semanticQuery: buildChoiceStoryCanonSemanticQuery(recentMessages, assistantMessage),
+        ...(contextDependencies.storyCanonSemanticRetriever === undefined
+          ? {}
+          : { semanticRetriever: contextDependencies.storyCanonSemanticRetriever }),
+      });
       const choicePromptMessage = {
         role: 'user',
         content: buildStoryChoiceGenerationPrompt({
@@ -232,7 +242,11 @@ export function createStoryRuntimeService(
           session,
           stateContext: preparedSceneContext,
         });
-        const storyCanonContext = await buildStoryCanonContext({ repositories, project, session });
+        const storyCanonContext = await buildStoryCanonContext({
+          repositories,
+          project,
+          session,
+        });
         const latestAssemblyReport = await loadLatestStoryContextAssemblyReport(journal, {
           projectId: project.id,
           sessionId: session.id,
@@ -543,6 +557,10 @@ async function createNarratorResponse(input: {
       repositories: input.repositories,
       project: input.project,
       session: input.session,
+      semanticQuery: buildTurnStoryCanonSemanticQuery(input.userMessage),
+      ...(input.contextDependencies.storyCanonSemanticRetriever === undefined
+        ? {}
+        : { semanticRetriever: input.contextDependencies.storyCanonSemanticRetriever }),
     });
     const transientInstructionMessage =
       input.transientInstruction === undefined
@@ -1355,6 +1373,26 @@ function readMessageMetadata(message: MessageRow): Record<string, unknown> {
   }
 
   return metadata;
+}
+
+function buildTurnStoryCanonSemanticQuery(userMessage: MessageRow): string {
+  return userMessage.content;
+}
+
+function buildChoiceStoryCanonSemanticQuery(
+  recentMessages: readonly MessageRow[],
+  assistantMessage: MessageRow,
+): string {
+  const previousUserMessage = [...recentMessages]
+    .reverse()
+    .find(
+      (message) =>
+        message.role === 'user' &&
+        message.status === 'complete' &&
+        message.order_index < assistantMessage.order_index,
+    );
+
+  return [previousUserMessage?.content, assistantMessage.content].filter(Boolean).join('\n');
 }
 
 function formatErrorMessage(error: unknown): string {

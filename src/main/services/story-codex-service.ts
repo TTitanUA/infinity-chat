@@ -10,6 +10,7 @@ import type {
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import { storyEntityKindIdSchema } from '@shared/story-codex';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories';
+import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 
 export type StoryCodexService = {
   listEntityKinds(): Promise<IpcResponse<'storyCodex:listEntityKinds'>>;
@@ -51,7 +52,14 @@ export type StoryCodexService = {
   ): Promise<IpcResponse<'storyCodex:archiveRelation'>>;
 };
 
-export function createStoryCodexService(repositories: Repositories): StoryCodexService {
+export type StoryCodexServiceDependencies = {
+  readonly storyCanonSemanticIndexer?: StoryCanonSemanticIndexer;
+};
+
+export function createStoryCodexService(
+  repositories: Repositories,
+  dependencies: StoryCodexServiceDependencies = {},
+): StoryCodexService {
   return {
     async listEntityKinds() {
       ipcContracts['storyCodex:listEntityKinds'].input.parse(undefined);
@@ -76,40 +84,53 @@ export function createStoryCodexService(repositories: Repositories): StoryCodexS
       const parsed = ipcContracts['storyCodex:createEntity'].input.parse(input);
       await requireStoryProject(repositories, parsed.projectId);
 
-      return mapEntity(
-        await repositories.storyCodex.createEntity({
-          projectId: parsed.projectId,
-          kindId: parsed.kindId,
-          name: parsed.name,
-          summary: parsed.summary,
-          visibility: parsed.visibility,
-          attributes: parsed.attributes,
-        }),
-      );
+      const entity = await repositories.storyCodex.createEntity({
+        projectId: parsed.projectId,
+        kindId: parsed.kindId,
+        name: parsed.name,
+        summary: parsed.summary,
+        visibility: parsed.visibility,
+        attributes: parsed.attributes,
+      });
+
+      await upsertStoryEntitySafely(repositories, dependencies.storyCanonSemanticIndexer, entity);
+
+      return mapEntity(entity);
     },
 
     async updateEntity(input) {
       const parsed = ipcContracts['storyCodex:updateEntity'].input.parse(input);
       await requireStoryProject(repositories, parsed.projectId);
 
-      return mapEntity(
-        await repositories.storyCodex.updateEntity({
-          projectId: parsed.projectId,
-          id: parsed.id,
-          ...(parsed.name === undefined ? {} : { name: parsed.name }),
-          ...(parsed.summary === undefined ? {} : { summary: parsed.summary }),
-          ...(parsed.visibility === undefined ? {} : { visibility: parsed.visibility }),
-          ...(parsed.status === undefined ? {} : { status: parsed.status }),
-          ...(parsed.attributes === undefined ? {} : { attributes: parsed.attributes }),
-        }),
-      );
+      const entity = await repositories.storyCodex.updateEntity({
+        projectId: parsed.projectId,
+        id: parsed.id,
+        ...(parsed.name === undefined ? {} : { name: parsed.name }),
+        ...(parsed.summary === undefined ? {} : { summary: parsed.summary }),
+        ...(parsed.visibility === undefined ? {} : { visibility: parsed.visibility }),
+        ...(parsed.status === undefined ? {} : { status: parsed.status }),
+        ...(parsed.attributes === undefined ? {} : { attributes: parsed.attributes }),
+      });
+
+      await upsertStoryEntitySafely(repositories, dependencies.storyCanonSemanticIndexer, entity);
+
+      return mapEntity(entity);
     },
 
     async archiveEntity(input) {
       const parsed = ipcContracts['storyCodex:archiveEntity'].input.parse(input);
       await requireStoryProject(repositories, parsed.projectId);
 
-      return mapEntity(await repositories.storyCodex.archiveEntity(parsed));
+      const entity = await repositories.storyCodex.archiveEntity(parsed);
+
+      await deleteStoryEntitySafely(
+        repositories,
+        dependencies.storyCanonSemanticIndexer,
+        entity.project_id,
+        entity.id,
+      );
+
+      return mapEntity(entity);
     },
 
     async listEvents(input) {
@@ -148,21 +169,23 @@ export function createStoryCodexService(repositories: Repositories): StoryCodexS
         parsed.entityLinks.map((link) => link.entityId),
       );
 
-      return mapEvent(
-        await repositories.storyCodex.createEvent({
-          projectId: parsed.projectId,
-          ...(parsed.sessionId === undefined ? {} : { sessionId: parsed.sessionId }),
-          ...(parsed.sceneKey === undefined ? {} : { sceneKey: parsed.sceneKey }),
-          ...(parsed.storyTime === undefined ? {} : { storyTime: parsed.storyTime }),
-          status: parsed.status,
-          summary: parsed.summary,
-          ...(parsed.sourceMessageId === undefined
-            ? {}
-            : { sourceMessageId: parsed.sourceMessageId }),
-          attributes: parsed.attributes,
-          entityLinks: parsed.entityLinks,
-        }),
-      );
+      const event = await repositories.storyCodex.createEvent({
+        projectId: parsed.projectId,
+        ...(parsed.sessionId === undefined ? {} : { sessionId: parsed.sessionId }),
+        ...(parsed.sceneKey === undefined ? {} : { sceneKey: parsed.sceneKey }),
+        ...(parsed.storyTime === undefined ? {} : { storyTime: parsed.storyTime }),
+        status: parsed.status,
+        summary: parsed.summary,
+        ...(parsed.sourceMessageId === undefined
+          ? {}
+          : { sourceMessageId: parsed.sourceMessageId }),
+        attributes: parsed.attributes,
+        entityLinks: parsed.entityLinks,
+      });
+
+      await upsertStoryEventSafely(repositories, dependencies.storyCanonSemanticIndexer, event);
+
+      return mapEvent(event);
     },
 
     async updateEvent(input) {
@@ -187,29 +210,40 @@ export function createStoryCodexService(repositories: Repositories): StoryCodexS
         );
       }
 
-      return mapEvent(
-        await repositories.storyCodex.updateEvent({
-          projectId: parsed.projectId,
-          id: parsed.id,
-          ...(parsed.sessionId === undefined ? {} : { sessionId: parsed.sessionId }),
-          ...(parsed.sceneKey === undefined ? {} : { sceneKey: parsed.sceneKey }),
-          ...(parsed.storyTime === undefined ? {} : { storyTime: parsed.storyTime }),
-          ...(parsed.status === undefined ? {} : { status: parsed.status }),
-          ...(parsed.summary === undefined ? {} : { summary: parsed.summary }),
-          ...(parsed.sourceMessageId === undefined
-            ? {}
-            : { sourceMessageId: parsed.sourceMessageId }),
-          ...(parsed.attributes === undefined ? {} : { attributes: parsed.attributes }),
-          ...(parsed.entityLinks === undefined ? {} : { entityLinks: parsed.entityLinks }),
-        }),
-      );
+      const event = await repositories.storyCodex.updateEvent({
+        projectId: parsed.projectId,
+        id: parsed.id,
+        ...(parsed.sessionId === undefined ? {} : { sessionId: parsed.sessionId }),
+        ...(parsed.sceneKey === undefined ? {} : { sceneKey: parsed.sceneKey }),
+        ...(parsed.storyTime === undefined ? {} : { storyTime: parsed.storyTime }),
+        ...(parsed.status === undefined ? {} : { status: parsed.status }),
+        ...(parsed.summary === undefined ? {} : { summary: parsed.summary }),
+        ...(parsed.sourceMessageId === undefined
+          ? {}
+          : { sourceMessageId: parsed.sourceMessageId }),
+        ...(parsed.attributes === undefined ? {} : { attributes: parsed.attributes }),
+        ...(parsed.entityLinks === undefined ? {} : { entityLinks: parsed.entityLinks }),
+      });
+
+      await upsertStoryEventSafely(repositories, dependencies.storyCanonSemanticIndexer, event);
+
+      return mapEvent(event);
     },
 
     async archiveEvent(input) {
       const parsed = ipcContracts['storyCodex:archiveEvent'].input.parse(input);
       await requireStoryProject(repositories, parsed.projectId);
 
-      return mapEvent(await repositories.storyCodex.archiveEvent(parsed));
+      const event = await repositories.storyCodex.archiveEvent(parsed);
+
+      await deleteStoryEventSafely(
+        repositories,
+        dependencies.storyCanonSemanticIndexer,
+        event.project_id,
+        event.id,
+      );
+
+      return mapEvent(event);
     },
 
     async listRelations(input) {
@@ -280,6 +314,80 @@ async function requireStoryProject(repositories: Repositories, projectId: string
 
   if (project.type !== 'interactive-story') {
     throw new RangeError('Проект не является интерактивной историей.');
+  }
+}
+
+async function upsertStoryEntitySafely(
+  repositories: Repositories,
+  indexer: StoryCanonSemanticIndexer | undefined,
+  entity: StoryEntityRow,
+): Promise<void> {
+  if (indexer === undefined) {
+    return;
+  }
+
+  try {
+    await repositories.projects.withProjectIndexingLock(entity.project_id, () =>
+      indexer.upsertEntity(entity),
+    );
+  } catch (error) {
+    console.warn('Story entity semantic indexing failed.', error);
+  }
+}
+
+async function upsertStoryEventSafely(
+  repositories: Repositories,
+  indexer: StoryCanonSemanticIndexer | undefined,
+  event: StoryCodexEventWithLinks,
+): Promise<void> {
+  if (indexer === undefined) {
+    return;
+  }
+
+  try {
+    await repositories.projects.withProjectIndexingLock(event.project_id, () =>
+      indexer.upsertEvent(event),
+    );
+  } catch (error) {
+    console.warn('Story event semantic indexing failed.', error);
+  }
+}
+
+async function deleteStoryEntitySafely(
+  repositories: Repositories,
+  indexer: StoryCanonSemanticIndexer | undefined,
+  projectId: string,
+  entityId: string,
+): Promise<void> {
+  if (indexer === undefined) {
+    return;
+  }
+
+  try {
+    await repositories.projects.withProjectIndexingLock(projectId, () =>
+      indexer.deleteEntity(entityId),
+    );
+  } catch (error) {
+    console.warn('Story entity semantic deletion failed.', error);
+  }
+}
+
+async function deleteStoryEventSafely(
+  repositories: Repositories,
+  indexer: StoryCanonSemanticIndexer | undefined,
+  projectId: string,
+  eventId: string,
+): Promise<void> {
+  if (indexer === undefined) {
+    return;
+  }
+
+  try {
+    await repositories.projects.withProjectIndexingLock(projectId, () =>
+      indexer.deleteEvent(eventId),
+    );
+  } catch (error) {
+    console.warn('Story event semantic deletion failed.', error);
   }
 }
 
