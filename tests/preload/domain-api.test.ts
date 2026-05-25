@@ -557,7 +557,12 @@ describe('preload domain API bridge', () => {
       projectId: 'project-1',
       sessionId: 'session-1',
       content: 'Открыть дверь',
-      referencedFileIds: ['file-1'],
+      selectedChoiceId: 'choice-1',
+    });
+    await bridge.storyRuntime.generateChoices({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-assistant-1',
     });
     await bridge.storyRuntime.rollbackToMessage({
       projectId: 'project-1',
@@ -580,16 +585,21 @@ describe('preload domain API bridge', () => {
       projectId: 'project-1',
       sessionId: 'session-1',
       content: 'Открыть дверь',
-      referencedFileIds: ['file-1'],
+      selectedChoiceId: 'choice-1',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'storyRuntime:rollbackToMessage', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(2, 'storyRuntime:generateChoices', {
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-assistant-1',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'storyRuntime:rollbackToMessage', {
       projectId: 'project-1',
       sessionId: 'session-1',
       targetUserMessageId: 'message-user-1',
       content: 'Постучать',
     });
     expect(electronMock.invoke).toHaveBeenNthCalledWith(
-      3,
+      4,
       'storyRuntime:regenerateAssistantMessage',
       {
         projectId: 'project-1',
@@ -598,7 +608,7 @@ describe('preload domain API bridge', () => {
         instructions: 'Больше напряжения',
       },
     );
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'storyRuntime:getContextState', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(5, 'storyRuntime:getContextState', {
       projectId: 'project-1',
       sessionId: 'session-1',
     });

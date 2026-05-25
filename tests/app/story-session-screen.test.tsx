@@ -1,0 +1,324 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import { createInfinityQueryClient } from '@app/query';
+import { StorySessionScreen } from '@features/story';
+import type { IpcResponse, StoryStreamEvent } from '@shared/ipc';
+import type { ElectronBridge } from '@shared/lib/electron-api';
+
+type Message = IpcResponse<'messages:listRecent'>[number];
+type MessagePage = IpcResponse<'messages:listPage'>;
+type Session = NonNullable<IpcResponse<'sessions:get'>>;
+type Choice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
+
+const timestamp = '2026-05-25T10:00:00.000Z';
+let storyStreamListener: ((event: StoryStreamEvent) => void) | null = null;
+
+function session(overrides: Partial<Session> = {}): Session {
+  return {
+    id: 'scene-1',
+    projectId: 'project-1',
+    title: 'Утро на кухне',
+    status: 'active',
+    settings: {
+      story: {
+        sessionKind: 'scene',
+        phase: 'playing',
+        preparationRequired: false,
+        sceneSetup: {
+          confirmed: true,
+          confirmedAt: timestamp,
+          location: 'Кухня',
+          participants: ['hero', 'anna'],
+          npcAgents: [],
+          openingSituation: 'Чайник свистит.',
+          possibleDevelopments: [],
+          softLengthTarget: {
+            unit: 'turns',
+            value: 2,
+            note: '',
+          },
+          references: {
+            fileIds: [],
+            memoryItemIds: [],
+            storyEntityIds: [],
+            storyEventIds: [],
+          },
+        },
+      },
+    },
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    lastMessageAt: null,
+    ...overrides,
+  };
+}
+
+function message(overrides: Partial<Message> = {}): Message {
+  return {
+    id: 'message-1',
+    projectId: 'project-1',
+    sessionId: 'scene-1',
+    orderIndex: 0,
+    role: 'assistant',
+    status: 'complete',
+    content: 'Анна ставит чашку на стол.',
+    metadata: {},
+    tokenCount: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    ...overrides,
+  };
+}
+
+function choice(overrides: Partial<Choice> = {}): Choice {
+  return {
+    id: 'choice-1',
+    label: 'Постучать',
+    actionText: 'Я тихо стучу в дверь.',
+    tags: ['careful'],
+    risk: null,
+    tone: 'quiet',
+    mechanicHooks: {},
+    rationale: null,
+    createdAt: timestamp,
+    ...overrides,
+  };
+}
+
+function page(messages: Message[]): MessagePage {
+  return {
+    messages,
+    pageInfo: {
+      oldestOrderIndex: messages[0]?.orderIndex ?? null,
+      newestOrderIndex: messages.at(-1)?.orderIndex ?? null,
+      hasMoreBefore: false,
+      hasMoreAfter: false,
+    },
+  };
+}
+
+function renderStory(currentSession = session()) {
+  const queryClient = createInfinityQueryClient();
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <StorySessionScreen projectId="project-1" session={currentSession} sessionId="scene-1" />
+    </QueryClientProvider>,
+  );
+}
+
+describe('StorySessionScreen', () => {
+  beforeEach(() => {
+    storyStreamListener = null;
+    const messages = [
+      message({ id: 'user-1', role: 'user', content: 'Я захожу на кухню.', orderIndex: 0 }),
+      message({ id: 'assistant-1', orderIndex: 1 }),
+    ];
+
+    Object.defineProperty(window, 'infinity', {
+      configurable: true,
+      value: {
+        messages: {
+          listPage: vi.fn(async () => page(messages)),
+        },
+        storyRuntime: {
+          generateChoices: vi.fn(async () => ({
+            assistantMessage: message({
+              id: 'assistant-1',
+              orderIndex: 1,
+              metadata: {
+                story: {
+                  choices: {
+                    sourceAssistantMessageId: 'assistant-1',
+                    stateSnapshotId: 'snapshot-choice',
+                    generatedAt: timestamp,
+                    rawText: 'raw-choice-json',
+                    choices: [choice()],
+                  },
+                },
+              },
+            }),
+            choices: [choice()],
+          })),
+          onStreamEvent: vi.fn((listener: (event: StoryStreamEvent) => void) => {
+            storyStreamListener = listener;
+            return () => undefined;
+          }),
+          sendTurn: vi.fn(async (input: IpcResponse<'storyRuntime:sendTurn'>['userMessage']) => ({
+            runId: 'run-1',
+            userMessage: message({
+              id: 'user-2',
+              role: 'user',
+              content: input.content,
+              orderIndex: 2,
+            }),
+            assistantMessage: message({
+              id: 'assistant-2',
+              content: 'Нарратор продолжает сцену.',
+              orderIndex: 3,
+            }),
+          })),
+        },
+        chatRuntime: {
+          onStreamEvent: vi.fn(),
+          sendMessage: vi.fn(),
+        },
+      } satisfies Partial<ElectronBridge>,
+    });
+  });
+
+  it('loads persisted story messages without touching chat runtime', async () => {
+    renderStory();
+
+    expect(await screen.findByText('Я захожу на кухню.')).toBeInTheDocument();
+    expect(screen.getByText('Анна ставит чашку на стол.')).toBeInTheDocument();
+    expect(window.infinity.messages.listPage).toHaveBeenCalledWith({
+      sessionId: 'scene-1',
+      limit: 50,
+    });
+    expect(window.infinity.chatRuntime.onStreamEvent).not.toHaveBeenCalled();
+    expect(window.infinity.chatRuntime.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends a custom player action through story runtime', async () => {
+    renderStory();
+
+    fireEvent.change(await screen.findByLabelText('Действие игрока'), {
+      target: { value: 'Я спрашиваю, почему Анна не спит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить действие' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.sendTurn).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        content: 'Я спрашиваю, почему Анна не спит.',
+      });
+    });
+  });
+
+  it('merges story stream events into the transcript', async () => {
+    renderStory();
+
+    await screen.findByText('Анна ставит чашку на стол.');
+
+    act(() => {
+      storyStreamListener?.({
+        type: 'delta',
+        runId: 'run-1',
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        assistantMessageId: 'assistant-1',
+        delta: 'Новая',
+        content: 'Новая проза.',
+      });
+    });
+
+    expect(await screen.findByText('Новая проза.')).toBeInTheDocument();
+  });
+
+  it('generates choices separately and selects one as the next action', async () => {
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Сгенерировать варианты' }));
+    expect(await screen.findByRole('button', { name: 'Постучать' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Постучать' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.generateChoices).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        assistantMessageId: 'assistant-1',
+      });
+      expect(window.infinity.storyRuntime.sendTurn).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        content: 'Я тихо стучу в дверь.',
+        selectedChoiceId: 'choice-1',
+      });
+    });
+  });
+
+  it('only exposes choice generation on the latest completed narrator turn', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([
+        message({ id: 'assistant-old', orderIndex: 0, content: 'Старый ответ.' }),
+        message({
+          id: 'assistant-latest',
+          orderIndex: 1,
+          content: 'Последний ответ.',
+        }),
+      ]),
+    );
+
+    renderStory();
+
+    await screen.findByText('Последний ответ.');
+
+    expect(screen.getAllByRole('button', { name: 'Сгенерировать варианты' })).toHaveLength(1);
+  });
+
+  it('opens turn debug details from hidden mechanics and choices metadata', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([
+        message({
+          id: 'assistant-debug',
+          metadata: {
+            story: {
+              mechanics: {
+                stateBeforeSnapshotId: 'snapshot-before',
+                stateAfterSnapshotId: 'snapshot-after',
+                deltaId: 'delta-1',
+                rejectedChanges: [{ path: 'stats.energy', reason: 'out of range' }],
+                extractionRawText: '{"debug":true}',
+              },
+              choices: {
+                sourceAssistantMessageId: 'assistant-debug',
+                stateSnapshotId: 'snapshot-choice',
+                generatedAt: timestamp,
+                rawText: 'raw-choice-json',
+                choices: [choice()],
+              },
+            },
+          },
+        }),
+      ]),
+    );
+
+    renderStory();
+    fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
+
+    expect(screen.getByRole('dialog', { name: 'Детали хода' })).toBeInTheDocument();
+    expect(screen.getByText('snapshot-before')).toBeInTheDocument();
+    expect(screen.getByText('snapshot-after')).toBeInTheDocument();
+    expect(screen.getByText('delta-1')).toBeInTheDocument();
+    expect(screen.getByText(/out of range/u)).toBeInTheDocument();
+    expect(screen.getByText(/Я тихо стучу в дверь/u)).toBeInTheDocument();
+    expect(screen.getByText(/snapshot-choice/u)).toBeInTheDocument();
+    expect(screen.getByText(/raw-choice-json/u)).toBeInTheDocument();
+    expect(screen.getByText(/careful/u)).toBeInTheDocument();
+  });
+
+  it('renders completed scenes as read-only', async () => {
+    renderStory(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+          },
+        },
+      }),
+    );
+
+    expect(await screen.findByText('Сцена завершена')).toBeInTheDocument();
+    expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Отправить действие' })).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Сгенерировать варианты' }),
+    ).not.toBeInTheDocument();
+  });
+});

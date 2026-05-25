@@ -825,6 +825,44 @@ export const sendChatMessageInputSchema = z
   })
   .strict();
 
+export const sendStoryTurnInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    content: nonEmptyTextSchema,
+    selectedChoiceId: entityIdSchema.optional(),
+  })
+  .strict();
+
+export const storyChoiceDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    label: nonEmptyTextSchema,
+    actionText: nonEmptyTextSchema,
+    tags: z.array(z.string().trim().min(1).max(80)).max(12).default([]),
+    risk: z.string().trim().max(240).nullable().default(null),
+    tone: z.string().trim().max(160).nullable().default(null),
+    mechanicHooks: jsonValueSchema.default({}),
+    rationale: z.string().trim().max(1200).nullable().default(null),
+    createdAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const generateStoryChoicesInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    assistantMessageId: entityIdSchema,
+  })
+  .strict();
+
+export const generateStoryChoicesResultSchema = z
+  .object({
+    assistantMessage: messageDtoSchema,
+    choices: z.array(storyChoiceDtoSchema).min(1).max(6),
+  })
+  .strict();
+
 export const rollbackChatMessageInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -1640,8 +1678,12 @@ export const ipcContracts = {
     output: chatContextStateSchema,
   },
   'storyRuntime:sendTurn': {
-    input: sendChatMessageInputSchema,
+    input: sendStoryTurnInputSchema,
     output: sendChatMessageResultSchema,
+  },
+  'storyRuntime:generateChoices': {
+    input: generateStoryChoicesInputSchema,
+    output: generateStoryChoicesResultSchema,
   },
   'storyRuntime:rollbackToMessage': {
     input: rollbackChatMessageInputSchema,

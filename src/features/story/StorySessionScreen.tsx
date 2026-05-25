@@ -1,0 +1,446 @@
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Bug, RefreshCw, Send, Sparkles, X } from 'lucide-react';
+import type { JSX } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  flattenMessagePages,
+  seedMessageWindow,
+  upsertMessageIntoPages,
+  type MessagePage,
+  type MessagePagesData,
+} from '@features/chat/chat-message-pages';
+import {
+  formatMessageTime,
+  mergeChatStreamEvent,
+  type ChatMessage,
+} from '@features/chat/chat-message-model';
+import type { IpcRequest, StoryStreamEvent, UserFacingError } from '@shared/ipc';
+import {
+  Badge,
+  Button,
+  ComposerBase,
+  EmptyState,
+  IconButton,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
+  StatusChip,
+} from '@shared/ui';
+import {
+  getSceneLengthSignals,
+  getStoryChoiceGenerationDebug,
+  getStoryChoicesFromMessage,
+  getStoryMechanicsDebug,
+  getStorySessionState,
+  type SceneLengthSignals,
+  type StoryChoice,
+  type StorySession,
+} from './story-session-model';
+import { storyQueryKeys } from './story-query-keys';
+import styles from './StorySessionScreen.module.css';
+
+type StorySessionScreenProps = {
+  readonly projectId: string;
+  readonly session: StorySession;
+  readonly sessionId: string;
+};
+
+type SendStoryActionInput = {
+  readonly content: string;
+  readonly selectedChoiceId?: string;
+};
+
+export function StorySessionScreen({
+  projectId,
+  session,
+  sessionId,
+}: StorySessionScreenProps): JSX.Element {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState('');
+  const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
+  const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
+  const queryKey = useMemo(() => storyQueryKeys.sessionMessagePages(sessionId), [sessionId]);
+  const sessionState = useMemo(() => getStorySessionState(session), [session]);
+  const isReadOnly = sessionState.isReadOnly;
+  const messagesQuery = useInfiniteQuery<
+    MessagePage,
+    Error,
+    MessagePagesData,
+    typeof queryKey,
+    number | undefined
+  >({
+    queryKey,
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) =>
+      window.infinity.messages.listPage({
+        sessionId,
+        limit: 50,
+        ...(pageParam === undefined ? {} : { beforeOrderIndex: pageParam }),
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.pageInfo.hasMoreBefore && lastPage.pageInfo.oldestOrderIndex !== null
+        ? lastPage.pageInfo.oldestOrderIndex
+        : undefined,
+  });
+  const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
+  const lengthSignals = useMemo(
+    () => getSceneLengthSignals(messages, session),
+    [messages, session],
+  );
+  const latestAssistantId =
+    messages
+      .filter((message) => message.role === 'assistant' && message.status === 'complete')
+      .at(-1)?.id ?? null;
+
+  const sendMutation = useMutation({
+    mutationFn: (input: SendStoryActionInput) => {
+      const payload: IpcRequest<'storyRuntime:sendTurn'> = {
+        projectId,
+        sessionId,
+        content: input.content,
+        ...(input.selectedChoiceId === undefined
+          ? {}
+          : { selectedChoiceId: input.selectedChoiceId }),
+      };
+
+      return window.infinity.storyRuntime.sendTurn(payload);
+    },
+    onError: (error) => {
+      setRuntimeError(toUserFacingError(error, 'Не удалось отправить действие.'));
+    },
+    onSuccess: (result) => {
+      setRuntimeError(null);
+      setDraft('');
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        upsertMessageIntoPages(
+          upsertMessageIntoPages(current, result.userMessage),
+          result.assistantMessage,
+        ),
+      );
+    },
+  });
+  const choicesMutation = useMutation({
+    mutationFn: (message: ChatMessage) =>
+      window.infinity.storyRuntime.generateChoices({
+        projectId,
+        sessionId,
+        assistantMessageId: message.id,
+      }),
+    onError: (error) => {
+      setRuntimeError(toUserFacingError(error, 'Не удалось сгенерировать варианты.'));
+    },
+    onSuccess: (result) => {
+      setRuntimeError(null);
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        upsertMessageIntoPages(current, result.assistantMessage),
+      );
+    },
+  });
+
+  useEffect(() => {
+    return window.infinity.storyRuntime.onStreamEvent((event: StoryStreamEvent) => {
+      const current = queryClient.getQueryData<MessagePagesData>(queryKey);
+      const currentMessages = flattenMessagePages(current);
+      const result = mergeChatStreamEvent(currentMessages, event, { projectId, sessionId });
+
+      if (result.messages === currentMessages) {
+        return;
+      }
+
+      queryClient.setQueryData<MessagePagesData>(
+        queryKey,
+        seedMessageWindow({
+          messages: [...result.messages],
+          pageInfo: {
+            oldestOrderIndex: result.messages[0]?.orderIndex ?? null,
+            newestOrderIndex: result.messages.at(-1)?.orderIndex ?? null,
+            hasMoreBefore: current?.pages.some((page) => page.pageInfo.hasMoreBefore) ?? false,
+            hasMoreAfter: current?.pages.some((page) => page.pageInfo.hasMoreAfter) ?? false,
+          },
+        }),
+      );
+    });
+  }, [projectId, queryClient, queryKey, sessionId]);
+
+  function handleSubmit(): void {
+    const content = draft.trim();
+
+    if (!content || isReadOnly || sendMutation.isPending) {
+      return;
+    }
+
+    sendMutation.mutate({ content });
+  }
+
+  function handleChoiceSelect(choice: StoryChoice): void {
+    if (isReadOnly || sendMutation.isPending) {
+      return;
+    }
+
+    sendMutation.mutate({
+      content: choice.actionText,
+      selectedChoiceId: choice.id,
+    });
+  }
+
+  return (
+    <section className={styles.screen} aria-labelledby="story-session-title">
+      <header className={styles.header}>
+        <div className={styles.titleBlock}>
+          <h1 className={styles.title} id="story-session-title">
+            {session.title}
+          </h1>
+          <p className={styles.subtitle}>
+            {sessionState.phase === 'completed' ? 'Сцена завершена' : 'Сцена активна'}
+          </p>
+        </div>
+        <SceneLengthIndicator signals={lengthSignals} />
+      </header>
+
+      <div className={styles.body}>
+        <div className={styles.transcript} aria-live="polite">
+          {messagesQuery.isPending ? (
+            <EmptyState className={styles.empty} title="Загрузка сцены" />
+          ) : messages.length === 0 ? (
+            <EmptyState className={styles.empty} title="Сцена готова" />
+          ) : (
+            messages.map((message) => (
+              <StoryMessageItem
+                choicePendingForMessageId={
+                  choicesMutation.isPending ? choicesMutation.variables?.id : null
+                }
+                isReadOnly={isReadOnly}
+                key={message.id}
+                latestAssistantId={latestAssistantId}
+                message={message}
+                onGenerateChoices={(target) => choicesMutation.mutate(target)}
+                onOpenDebug={setDebugMessage}
+                onSelectChoice={handleChoiceSelect}
+              />
+            ))
+          )}
+        </div>
+
+        <div className={styles.composer}>
+          {runtimeError ? <p className={styles.runtimeError}>{runtimeError.message}</p> : null}
+          <ComposerBase
+            aria-label="Действие игрока"
+            className={styles.composerSurface}
+            disabled={isReadOnly || sendMutation.isPending}
+            onChange={(event) => setDraft(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                event.preventDefault();
+                handleSubmit();
+              }
+            }}
+            placeholder={isReadOnly ? 'Сцена завершена' : 'Что делает персонаж?'}
+            trailingActions={
+              <IconButton
+                className={styles.composerActions}
+                disabled={isReadOnly || sendMutation.isPending || draft.trim().length === 0}
+                label="Отправить действие"
+                onClick={handleSubmit}
+              >
+                <Send aria-hidden="true" size={18} />
+              </IconButton>
+            }
+            value={draft}
+          />
+        </div>
+      </div>
+
+      {debugMessage ? (
+        <StoryDebugDialog message={debugMessage} onClose={() => setDebugMessage(null)} />
+      ) : null}
+    </section>
+  );
+}
+
+function StoryMessageItem({
+  choicePendingForMessageId,
+  isReadOnly,
+  latestAssistantId,
+  message,
+  onGenerateChoices,
+  onOpenDebug,
+  onSelectChoice,
+}: {
+  readonly choicePendingForMessageId: string | null;
+  readonly isReadOnly: boolean;
+  readonly latestAssistantId: string | null;
+  readonly message: ChatMessage;
+  readonly onGenerateChoices: (message: ChatMessage) => void;
+  readonly onOpenDebug: (message: ChatMessage) => void;
+  readonly onSelectChoice: (choice: StoryChoice) => void;
+}): JSX.Element {
+  const isAssistant = message.role === 'assistant';
+  const choices = getStoryChoicesFromMessage(message);
+  const isChoicePending = choicePendingForMessageId === message.id;
+  const canGenerateChoices =
+    !isReadOnly && isAssistant && message.status === 'complete' && message.id === latestAssistantId;
+
+  return (
+    <article
+      className={[
+        styles.message,
+        isAssistant ? styles.messageAssistant : styles.messageUser,
+        message.status === 'error' ? styles.messageError : undefined,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <div className={styles.messageHeader}>
+        <span>{isAssistant ? 'Нарратор' : 'Игрок'}</span>
+        <span>{formatMessageTime(message.createdAt)}</span>
+      </div>
+      <div className={styles.messageContent}>{message.content}</div>
+
+      {isAssistant ? (
+        <div className={styles.messageActions}>
+          <IconButton label="Детали хода" onClick={() => onOpenDebug(message)}>
+            <Bug aria-hidden="true" size={16} />
+          </IconButton>
+          {canGenerateChoices ? (
+            <Button
+              disabled={isChoicePending}
+              onClick={() => onGenerateChoices(message)}
+              variant="secondary"
+            >
+              {choices.length > 0 ? (
+                <RefreshCw aria-hidden="true" size={16} />
+              ) : (
+                <Sparkles aria-hidden="true" size={16} />
+              )}
+              {choices.length > 0 ? 'Обновить варианты' : 'Сгенерировать варианты'}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {isAssistant && choices.length > 0 ? (
+        <div className={styles.choicePanel}>
+          <div className={styles.choiceList}>
+            {choices.map((choice) => (
+              <Button
+                className={styles.choiceButton}
+                disabled={isReadOnly}
+                key={choice.id}
+                onClick={() => onSelectChoice(choice)}
+                variant="ghost"
+              >
+                {choice.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function SceneLengthIndicator({ signals }: { readonly signals: SceneLengthSignals }): JSX.Element {
+  const tone =
+    signals.status === 'wrap' ? 'warning' : signals.status === 'watch' ? 'info' : 'success';
+  const label =
+    signals.status === 'wrap'
+      ? 'Пора подвязывать'
+      : signals.status === 'watch'
+        ? 'Близко к цели'
+        : 'В пределах сцены';
+
+  return (
+    <div className={styles.lengthBar} aria-label="Длина сцены">
+      <StatusChip dotLabel={label} tone={tone}>
+        {label}
+      </StatusChip>
+      <span className={styles.lengthMetric}>Ходов: {signals.userTurnCount}</span>
+      <span className={styles.lengthMetric}>Слов: {signals.assistantWordCount}</span>
+      <span className={styles.lengthMetric}>Дельт: {signals.stateDeltaCount}</span>
+    </div>
+  );
+}
+
+function StoryDebugDialog({
+  message,
+  onClose,
+}: {
+  readonly message: ChatMessage;
+  readonly onClose: () => void;
+}): JSX.Element {
+  const mechanics = getStoryMechanicsDebug(message);
+  const choiceGeneration = getStoryChoiceGenerationDebug(message);
+  const titleId = 'story-debug-title';
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy={titleId}>
+        <ModalHeader closeLabel="Закрыть" onClose={onClose} title="Детали хода" titleId={titleId} />
+        <ModalBody>
+          <div className={styles.debugList}>
+            {mechanics ? (
+              Object.entries(mechanics).map(([key, value]) => (
+                <DebugRow key={key} label={key} value={value} />
+              ))
+            ) : (
+              <Badge tone="info">Механики не записаны</Badge>
+            )}
+            {choiceGeneration ? (
+              <DebugRow label="choiceGeneration" value={choiceGeneration} />
+            ) : null}
+          </div>
+        </ModalBody>
+        <ModalFooter>
+          <Button onClick={onClose} variant="secondary">
+            <X aria-hidden="true" size={16} />
+            Закрыть
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
+function DebugRow({
+  label,
+  value,
+}: {
+  readonly label: string;
+  readonly value: unknown;
+}): JSX.Element {
+  return (
+    <div className={styles.debugRow}>
+      <span className={styles.debugKey}>{label}</span>
+      <pre className={styles.debugValue}>{formatDebugValue(value)}</pre>
+    </div>
+  );
+}
+
+function formatDebugValue(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  return JSON.stringify(value, null, 2);
+}
+
+function toUserFacingError(error: unknown, fallback: string): UserFacingError {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'userFacing' in error &&
+    typeof error.userFacing === 'object' &&
+    error.userFacing !== null &&
+    'message' in error.userFacing &&
+    typeof error.userFacing.message === 'string'
+  ) {
+    return error.userFacing as UserFacingError;
+  }
+
+  return {
+    code: 'internal',
+    message: fallback,
+  };
+}

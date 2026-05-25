@@ -139,6 +139,11 @@ describe('ProjectSessionScreen runtime proof', () => {
           onStreamEvent: vi.fn(() => () => undefined),
           sendMessage: vi.fn(),
         },
+        storyRuntime: {
+          generateChoices: vi.fn(),
+          onStreamEvent: vi.fn(() => () => undefined),
+          sendTurn: vi.fn(),
+        },
         files: {
           listProjectFiles: vi.fn(async () => []),
         },
@@ -229,7 +234,7 @@ describe('ProjectSessionScreen runtime proof', () => {
     });
   });
 
-  it('routes story sessions to the preparation form without loading chat runtime data', async () => {
+  it('routes draft story sessions to the preparation form without loading chat runtime data', async () => {
     vi.mocked(window.infinity.projects.get).mockResolvedValueOnce(
       project({
         title: 'Тихий двор',
@@ -251,6 +256,105 @@ describe('ProjectSessionScreen runtime proof', () => {
     expect(window.infinity.messages.getAround).not.toHaveBeenCalled();
     expect(window.infinity.chatRuntime.onStreamEvent).not.toHaveBeenCalled();
     expect(window.infinity.chatRuntime.sendMessage).not.toHaveBeenCalled();
+    expect(window.infinity.storyRuntime.onStreamEvent).not.toHaveBeenCalled();
+  });
+
+  it('routes ready story sessions to the story play surface without loading chat runtime data', async () => {
+    vi.mocked(window.infinity.projects.get).mockResolvedValueOnce(
+      project({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+      }),
+    );
+    vi.mocked(window.infinity.sessions.get).mockResolvedValueOnce(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'ready',
+            preparationRequired: false,
+            sceneSetup: {
+              confirmed: true,
+              confirmedAt: '2026-05-25T10:00:00.000Z',
+              location: 'Кухня',
+              participants: ['hero'],
+              npcAgents: [],
+              openingSituation: 'Чайник свистит.',
+              possibleDevelopments: [],
+              softLengthTarget: {
+                unit: 'turns',
+                value: 2,
+                note: '',
+              },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    renderSession();
+
+    expect(await screen.findByRole('heading', { name: 'Сцена 1' })).toBeInTheDocument();
+    expect(await screen.findByText('Сохраненный вопрос')).toBeInTheDocument();
+    expect(screen.getByText('Сохраненный ответ')).toBeInTheDocument();
+    expect(window.infinity.messages.listPage).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      limit: 50,
+    });
+    expect(window.infinity.chatRuntime.onStreamEvent).not.toHaveBeenCalled();
+    expect(window.infinity.chatRuntime.sendMessage).not.toHaveBeenCalled();
+    expect(window.infinity.storyRuntime.onStreamEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes a confirmed draft story scene into the story play surface', async () => {
+    vi.mocked(window.infinity.projects.get).mockResolvedValueOnce(
+      project({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+      }),
+    );
+    vi.mocked(window.infinity.storyScenes.updatePreparation).mockResolvedValueOnce(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    );
+    vi.mocked(window.infinity.storyScenes.confirmPreparation).mockResolvedValueOnce(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'ready',
+            preparationRequired: false,
+          },
+        },
+      }),
+    );
+
+    renderSession();
+
+    fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
+    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'player' } });
+    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
+      target: { value: 'Чайник свистит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Начать сцену' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить' }));
+
+    expect(await screen.findByRole('heading', { name: 'Сцена 1' })).toBeInTheDocument();
+    expect(screen.queryByText('Сцена готова')).not.toBeInTheDocument();
+    expect(window.infinity.storyRuntime.onStreamEvent).toHaveBeenCalledTimes(1);
   });
 
   it('routes roleplay sessions to an unsupported placeholder instead of chat runtime', async () => {

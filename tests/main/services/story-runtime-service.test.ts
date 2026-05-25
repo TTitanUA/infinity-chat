@@ -139,6 +139,22 @@ function readStoryMechanicsMetadata(message: { metadata: unknown }) {
   return story.mechanics as Record<string, unknown> | undefined;
 }
 
+function readStoryChoicesMetadata(message: { metadata: unknown }) {
+  const metadata = message.metadata;
+
+  if (typeof metadata !== 'object' || metadata === null || !('story' in metadata)) {
+    return undefined;
+  }
+
+  const story = metadata.story;
+
+  if (typeof story !== 'object' || story === null || !('choices' in story)) {
+    return undefined;
+  }
+
+  return story.choices as Record<string, unknown> | undefined;
+}
+
 describe('story runtime service', () => {
   it('streams a narrator response and persists story turn metadata', async () => {
     const fakeAdapter: ProviderAdapter = {
@@ -195,6 +211,242 @@ describe('story runtime service', () => {
         'delta',
         'completed',
       ]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('persists the selected generated choice id on the player turn metadata', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор отвечает на выбранный вариант.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+
+      await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я тихо стучу в дверь.',
+          selectedChoiceId: 'choice-knock',
+        },
+        vi.fn(),
+      );
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      expect(messages[0]?.metadata).toMatchObject({
+        story: {
+          mode: 'interactive-story',
+          selectedChoiceId: 'choice-knock',
+          turnKind: 'player-action',
+        },
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('generates action choices as separate assistant metadata without changing narrator prose', async () => {
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield {
+          type: 'delta',
+          delta:
+            '```json\n{"choices":[{"label":"Постучать","actionText":"Я тихо стучу в дверь.","tags":["careful"],"risk":null,"tone":"quiet","mechanicHooks":{"trust":1},"rationale":"Мягкий бытовой ход."},{"label":"Позвать Анну","actionText":"Я зову Анну из коридора.","tags":["social"]}]}\n```',
+        };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Я подхожу к двери.',
+      });
+      const assistant = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'За дверью слышно, как кто-то ставит чашку на стол.',
+        metadata: {
+          story: {
+            mechanics: {
+              stateAfterSnapshotId: 'snapshot-after-turn',
+            },
+          },
+        },
+      });
+
+      const result = await fixture.backend.services.storyRuntime.generateChoices({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        assistantMessageId: assistant.id,
+      });
+      const storedAssistant = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const updatedAssistant = storedAssistant.find((message) => message.id === assistant.id);
+
+      expect(result.assistantMessage.content).toBe(
+        'За дверью слышно, как кто-то ставит чашку на стол.',
+      );
+      expect(result.choices).toEqual([
+        expect.objectContaining({
+          label: 'Постучать',
+          actionText: 'Я тихо стучу в дверь.',
+          tags: ['careful'],
+          mechanicHooks: { trust: 1 },
+        }),
+        expect.objectContaining({
+          label: 'Позвать Анну',
+          actionText: 'Я зову Анну из коридора.',
+          tags: ['social'],
+        }),
+      ]);
+      expect(readStoryChoicesMetadata(updatedAssistant!)).toMatchObject({
+        sourceAssistantMessageId: assistant.id,
+        choices: expect.arrayContaining([
+          expect.objectContaining({
+            id: result.choices[0]?.id,
+            actionText: 'Я тихо стучу в дверь.',
+          }),
+        ]),
+        rawText: expect.stringContaining('"choices"'),
+      });
+      expect(capturedMessages[0]?.some((message) => message.content.includes('JSON'))).toBe(true);
+      expect(updatedAssistant?.content).not.toContain('```json');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects choice generation for non-latest narrator turns without mutating metadata', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: '{"choices":[]}' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Первое действие',
+      });
+      const oldAssistant = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Старый ответ',
+        metadata: { story: { mechanics: { stateAfterSnapshotId: 'old-snapshot' } } },
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Второе действие',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Последний ответ',
+      });
+
+      await expect(
+        fixture.backend.services.storyRuntime.generateChoices({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: oldAssistant.id,
+        }),
+      ).rejects.toThrow('последнего ответа нарратора');
+
+      const storedMessages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const storedOldAssistant = storedMessages.find((message) => message.id === oldAssistant.id);
+
+      expect(readStoryChoicesMetadata(storedOldAssistant!)).toBeUndefined();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('does not mutate assistant metadata when choice generation returns invalid JSON', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'не json' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'Я подхожу к двери.',
+      });
+      const assistant = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'За дверью тихо.',
+        metadata: { story: { mechanics: { stateAfterSnapshotId: 'snapshot-after' } } },
+      });
+
+      await expect(
+        fixture.backend.services.storyRuntime.generateChoices({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: assistant.id,
+        }),
+      ).rejects.toThrow('корректный JSON');
+
+      const storedAssistant = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const updatedAssistant = storedAssistant.find((message) => message.id === assistant.id);
+
+      expect(readStoryChoicesMetadata(updatedAssistant!)).toBeUndefined();
+      expect(updatedAssistant?.metadata).toMatchObject({
+        story: { mechanics: { stateAfterSnapshotId: 'snapshot-after' } },
+      });
     } finally {
       await fixture.cleanup();
     }

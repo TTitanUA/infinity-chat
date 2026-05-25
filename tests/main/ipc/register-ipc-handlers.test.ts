@@ -130,6 +130,13 @@ type SendStoryRuntimeTurnMock = ReturnType<
     ) => Promise<IpcResponse<'storyRuntime:sendTurn'>>
   >
 >;
+type GenerateStoryRuntimeChoicesMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:generateChoices'>,
+    ) => Promise<IpcResponse<'storyRuntime:generateChoices'>>
+  >
+>;
 type RollbackStoryRuntimeMessageMock = ReturnType<
   typeof vi.fn<
     (
@@ -310,6 +317,7 @@ type ServicesMock = Omit<
     updatePreparation: UpdateStoryScenePreparationMock;
   };
   storyRuntime: {
+    generateChoices: GenerateStoryRuntimeChoicesMock;
     getContextState: GetStoryRuntimeContextStateMock;
     regenerateAssistantMessage: RegenerateStoryRuntimeMessageMock;
     rollbackToMessage: RollbackStoryRuntimeMessageMock;
@@ -448,6 +456,10 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyRuntime:sendTurn', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyRuntime:generateChoices',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyRuntime:rollbackToMessage',
       expect.any(Function),
     );
@@ -538,6 +550,7 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('chatRuntime:getContextState');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:sendTurn');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:generateChoices');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:rollbackToMessage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
       'storyRuntime:regenerateAssistantMessage',
@@ -1173,14 +1186,14 @@ describe('registerIpcHandlers', () => {
         projectId: 'story-project-1',
         sessionId: 'scene-1',
         content: 'Открываю окно на кухне.',
-        referencedFileIds: ['file-1'],
+        selectedChoiceId: 'choice-1',
       },
     );
 
     expect(services.storyRuntime.sendTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Открываю окно на кухне.',
-        referencedFileIds: ['file-1'],
+        selectedChoiceId: 'choice-1',
       }),
       expect.any(Function),
     );
@@ -1203,6 +1216,36 @@ describe('registerIpcHandlers', () => {
     expect(envelope).toEqual({
       ok: true,
       data: expect.objectContaining({ runId: 'story-run-1' }),
+    });
+  });
+
+  it('routes story choice generation without stream events', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    const sender = { send: vi.fn() };
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const envelope = await mock.handlers.get('storyRuntime:generateChoices')?.(
+      { sender },
+      {
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        assistantMessageId: 'story-message-2',
+      },
+    );
+
+    expect(services.storyRuntime.generateChoices).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      assistantMessageId: 'story-message-2',
+    });
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(envelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        assistantMessage: expect.objectContaining({ id: 'story-message-2' }),
+        choices: [expect.objectContaining({ actionText: 'Я осторожно открываю окно.' })],
+      }),
     });
   });
 
@@ -1990,6 +2033,56 @@ function createServicesMock(): ServicesMock {
       }),
     },
     storyRuntime: {
+      generateChoices: vi.fn().mockResolvedValue({
+        assistantMessage: {
+          id: 'story-message-2',
+          projectId: 'story-project-1',
+          sessionId: 'scene-1',
+          orderIndex: 1,
+          role: 'assistant',
+          status: 'complete',
+          content: 'Шторы шевельнулись от прохладного воздуха.',
+          metadata: {
+            story: {
+              choices: {
+                sourceAssistantMessageId: 'story-message-2',
+                stateSnapshotId: null,
+                generatedAt: '2026-05-18T10:00:00.000Z',
+                rawText: '{"choices":[]}',
+                choices: [
+                  {
+                    id: 'choice-1',
+                    label: 'Открыть шире',
+                    actionText: 'Я осторожно открываю окно.',
+                    tags: ['quiet'],
+                    risk: null,
+                    tone: 'calm',
+                    mechanicHooks: {},
+                    rationale: null,
+                    createdAt: '2026-05-18T10:00:00.000Z',
+                  },
+                ],
+              },
+            },
+          },
+          tokenCount: null,
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+        choices: [
+          {
+            id: 'choice-1',
+            label: 'Открыть шире',
+            actionText: 'Я осторожно открываю окно.',
+            tags: ['quiet'],
+            risk: null,
+            tone: 'calm',
+            mechanicHooks: {},
+            rationale: null,
+            createdAt: '2026-05-18T10:00:00.000Z',
+          },
+        ],
+      }),
       getContextState: vi.fn().mockResolvedValue({
         model: {
           id: 'story-model-1',

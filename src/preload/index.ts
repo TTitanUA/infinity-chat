@@ -75,6 +75,7 @@ const bridge: ElectronBridge = {
     },
   },
   storyRuntime: {
+    generateChoices: (input) => invokeDomain('storyRuntime:generateChoices', input),
     getContextState: (input) => invokeDomain('storyRuntime:getContextState', input),
     regenerateAssistantMessage: (input) =>
       invokeDomain('storyRuntime:regenerateAssistantMessage', input),

@@ -3,9 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ChatScreen } from '@features/chat';
+import { StorySessionScreen } from '@features/story';
+import { getStorySessionState } from '@features/story/story-session-model';
 import { Badge, Button } from '@shared/ui';
 import styles from './ProjectSessionScreen.module.css';
 import { StoryScenePreparationScreen } from './StoryScenePreparationScreen';
+import { storyScenePreparationSessionQueryKey } from './story-scene-query-keys';
 
 type ProjectSessionScreenProps = {
   readonly highlightedMessageId?: string | null;
@@ -56,7 +59,7 @@ export function ProjectSessionScreen({
 
   if (projectQuery.data.type === 'interactive-story') {
     return (
-      <StoryScenePreparationScreen
+      <StoryProjectSessionGate
         onBackToProject={onBackToProject}
         projectId={projectId}
         sessionId={sessionId}
@@ -82,6 +85,62 @@ export function ProjectSessionScreen({
       projectId={projectId}
       sessionId={sessionId}
     />
+  );
+}
+
+type StoryProjectSessionGateProps = {
+  readonly onBackToProject?: (() => Promise<void> | void) | undefined;
+  readonly projectId: string;
+  readonly sessionId: string;
+};
+
+function StoryProjectSessionGate({
+  onBackToProject,
+  projectId,
+  sessionId,
+}: StoryProjectSessionGateProps): JSX.Element {
+  const { t } = useTranslation();
+  const sessionQuery = useQuery({
+    queryFn: () => window.infinity.sessions.get({ id: sessionId }),
+    queryKey: storyScenePreparationSessionQueryKey(sessionId),
+  });
+
+  if (sessionQuery.isPending) {
+    return (
+      <section className={styles.screen} aria-labelledby="story-session-loading-title">
+        <h1 className={styles.screenTitle} id="story-session-loading-title">
+          {t('storySession.loading')}
+        </h1>
+        <p className={styles.statusText}>{t('storySession.loading')}</p>
+      </section>
+    );
+  }
+
+  if (sessionQuery.isError || !sessionQuery.data) {
+    return (
+      <section className={styles.screen} aria-labelledby="story-session-error-title">
+        <h1 className={styles.screenTitle} id="story-session-error-title">
+          {t('storySession.loadError')}
+        </h1>
+        <p className={styles.statusText}>{t('storySession.loadError')}</p>
+      </section>
+    );
+  }
+
+  const sessionState = getStorySessionState(sessionQuery.data);
+
+  if (!sessionState.isPlayable && !sessionState.isReadOnly) {
+    return (
+      <StoryScenePreparationScreen
+        onBackToProject={onBackToProject}
+        projectId={projectId}
+        sessionId={sessionId}
+      />
+    );
+  }
+
+  return (
+    <StorySessionScreen projectId={projectId} session={sessionQuery.data} sessionId={sessionId} />
   );
 }
 

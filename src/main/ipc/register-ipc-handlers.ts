@@ -242,6 +242,12 @@ function createHandlers(
         ),
       );
     },
+    'storyRuntime:generateChoices': async (payload) =>
+      ok(
+        await services.storyRuntime.generateChoices(
+          ipcContracts['storyRuntime:generateChoices'].input.parse(payload),
+        ),
+      ),
     'storyRuntime:rollbackToMessage': async (payload, event) => {
       const sender = event.sender;
 

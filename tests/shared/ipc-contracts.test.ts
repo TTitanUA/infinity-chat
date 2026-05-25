@@ -1498,7 +1498,7 @@ describe('shared IPC contracts', () => {
     });
   });
 
-  it('validates story runtime contracts as chat runtime equivalents', () => {
+  it('validates story runtime turn and generated choice contracts', () => {
     const timestamp = '2026-05-18T10:00:00.000Z';
     const sendResult = {
       runId: 'run-1',
@@ -1528,6 +1528,56 @@ describe('shared IPC contracts', () => {
         createdAt: timestamp,
         updatedAt: timestamp,
       },
+    };
+    const choicesResult = {
+      assistantMessage: {
+        id: 'message-2',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        orderIndex: 1,
+        role: 'assistant',
+        status: 'complete',
+        content: 'Дверь скрипит.',
+        metadata: {
+          story: {
+            choices: {
+              choices: [
+                {
+                  id: 'choice-1',
+                  label: 'Постучать',
+                  actionText: 'Я тихо стучу в дверь.',
+                  tags: ['careful'],
+                  risk: null,
+                  tone: 'quiet',
+                  mechanicHooks: { trust: 1 },
+                  rationale: 'Мягкое действие для бытовой сцены.',
+                  createdAt: timestamp,
+                },
+              ],
+              generatedAt: timestamp,
+              rawText: '{"choices":[]}',
+              sourceAssistantMessageId: 'message-2',
+              stateSnapshotId: null,
+            },
+          },
+        },
+        tokenCount: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      choices: [
+        {
+          id: 'choice-1',
+          label: 'Постучать',
+          actionText: 'Я тихо стучу в дверь.',
+          tags: ['careful'],
+          risk: null,
+          tone: 'quiet',
+          mechanicHooks: { trust: 1 },
+          rationale: 'Мягкое действие для бытовой сцены.',
+          createdAt: timestamp,
+        },
+      ],
     };
     const contextState = {
       model: {
@@ -1578,6 +1628,7 @@ describe('shared IPC contracts', () => {
     };
 
     expect(isIpcChannel('storyRuntime:sendTurn')).toBe(true);
+    expect(isIpcChannel('storyRuntime:generateChoices')).toBe(true);
     expect(isIpcChannel('storyRuntime:rollbackToMessage')).toBe(true);
     expect(isIpcChannel('storyRuntime:regenerateAssistantMessage')).toBe(true);
     expect(isIpcChannel('storyRuntime:getContextState')).toBe(true);
@@ -1587,15 +1638,35 @@ describe('shared IPC contracts', () => {
         projectId: 'project-1',
         sessionId: 'session-1',
         content: 'Открыть дверь',
-        referencedFileIds: ['file-1'],
+        selectedChoiceId: 'choice-1',
       }),
     ).toEqual({
       projectId: 'project-1',
       sessionId: 'session-1',
       content: 'Открыть дверь',
-      referencedFileIds: ['file-1'],
+      selectedChoiceId: 'choice-1',
     });
     expect(ipcContracts['storyRuntime:sendTurn'].output.parse(sendResult)).toEqual(sendResult);
+    expect(
+      ipcContracts['storyRuntime:generateChoices'].input.parse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'message-2',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      assistantMessageId: 'message-2',
+    });
+    expect(ipcContracts['storyRuntime:generateChoices'].output.parse(choicesResult)).toEqual(
+      choicesResult,
+    );
+    expect(
+      ipcContracts['storyRuntime:generateChoices'].output.safeParse({
+        ...choicesResult,
+        choices: [{ label: 'Нет actionText' }],
+      }).success,
+    ).toBe(false);
     expect(
       ipcContracts['storyRuntime:rollbackToMessage'].input.parse({
         projectId: 'project-1',

@@ -15,6 +15,7 @@ import {
   StatusChip,
   TextInput,
 } from '@shared/ui';
+import { storyScenePreparationSessionQueryKey } from './story-scene-query-keys';
 import {
   buildStoryScenePreparationPayload,
   deriveStoryScenePreparationDraft,
@@ -45,11 +46,6 @@ type StoryScenePreparationScreenProps = {
   readonly sessionId: string;
 };
 
-const sessionQueryKey = (sessionId: string): readonly [string, string] => [
-  'story-scene-preparation-session',
-  sessionId,
-];
-
 export function StoryScenePreparationScreen({
   onBackToProject,
   projectId,
@@ -79,7 +75,7 @@ function StoryScenePreparationSession({
 
   const sessionQuery = useQuery({
     queryFn: () => window.infinity.sessions.get({ id: sessionId }),
-    queryKey: sessionQueryKey(sessionId),
+    queryKey: storyScenePreparationSessionQueryKey(sessionId),
   });
   const isNonEditable = isNonEditableStoryScene(sessionQuery.data ?? null);
   const filesQuery = useQuery({
@@ -93,7 +89,10 @@ function StoryScenePreparationSession({
       return window.infinity.storyScenes.confirmPreparation({ sessionId: snapshot.sessionId });
     },
     onSuccess: (updatedSession, snapshot) => {
-      queryClient.setQueryData(sessionQueryKey(snapshot.sessionId), updatedSession);
+      queryClient.setQueryData(
+        storyScenePreparationSessionQueryKey(snapshot.sessionId),
+        updatedSession,
+      );
       setConfirmOpen(false);
       setConfirmSnapshot(null);
     },

@@ -178,6 +178,9 @@ export type ChatRuntimeBridge = {
 };
 
 export type StoryRuntimeBridge = {
+  readonly generateChoices: (
+    input: IpcRequest<'storyRuntime:generateChoices'>,
+  ) => Promise<IpcResponse<'storyRuntime:generateChoices'>>;
   readonly getContextState: (
     input: IpcRequest<'storyRuntime:getContextState'>,
   ) => Promise<IpcResponse<'storyRuntime:getContextState'>>;

@@ -1,0 +1,158 @@
+import type { IpcResponse, JsonValue } from '@shared/ipc';
+import { storyChoiceDtoSchema } from '@shared/ipc';
+import {
+  storySceneSessionSettingsSchema,
+  type StorySceneSessionSettings,
+} from '@shared/story-settings';
+
+export type StoryMessage = IpcResponse<'messages:listRecent'>[number];
+export type StorySession = NonNullable<IpcResponse<'sessions:get'>>;
+export type StoryChoice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
+
+export type StorySessionState = {
+  readonly phase: StorySceneSessionSettings['phase'];
+  readonly preparationRequired: boolean;
+  readonly sceneSetup: StorySceneSessionSettings['sceneSetup'] | null;
+  readonly isPlayable: boolean;
+  readonly isReadOnly: boolean;
+};
+
+export type StoryMechanicsDebug = Record<string, unknown>;
+export type StoryChoiceGenerationDebug = Record<string, unknown>;
+
+export type SceneLengthSignals = {
+  readonly assistantCharCount: number;
+  readonly assistantWordCount: number;
+  readonly durationMinutes: number;
+  readonly stateDeltaCount: number;
+  readonly status: 'neutral' | 'watch' | 'wrap';
+  readonly targetUnit: 'turns' | 'words' | null;
+  readonly targetValue: number | null;
+  readonly userTurnCount: number;
+};
+
+export function getStorySessionState(session: StorySession): StorySessionState {
+  const storySettings = parseStorySessionSettings(session.settings);
+  const phase = storySettings?.phase ?? 'draft';
+  const preparationRequired = storySettings?.preparationRequired ?? true;
+  const isReadOnly = phase === 'completed';
+
+  return {
+    phase,
+    preparationRequired,
+    sceneSetup: storySettings?.sceneSetup ?? null,
+    isPlayable:
+      !isReadOnly && preparationRequired === false && (phase === 'ready' || phase === 'playing'),
+    isReadOnly,
+  };
+}
+
+export function getStoryChoicesFromMessage(message: StoryMessage): StoryChoice[] {
+  const story = readRecord(readRecord(message.metadata).story);
+  const choicesEnvelope = readRecord(story.choices);
+  const parsed = storyChoiceDtoSchema.array().safeParse(choicesEnvelope.choices);
+
+  return parsed.success ? parsed.data : [];
+}
+
+export function getStoryMechanicsDebug(message: StoryMessage): StoryMechanicsDebug | null {
+  const story = readRecord(readRecord(message.metadata).story);
+  const mechanics = story.mechanics;
+
+  return isRecord(mechanics) ? mechanics : null;
+}
+
+export function getStoryChoiceGenerationDebug(
+  message: StoryMessage,
+): StoryChoiceGenerationDebug | null {
+  const story = readRecord(readRecord(message.metadata).story);
+  const choicesEnvelope = story.choices;
+
+  if (!isRecord(choicesEnvelope)) {
+    return null;
+  }
+
+  return {
+    ...choicesEnvelope,
+    choices: getStoryChoicesFromMessage(message),
+  };
+}
+
+export function getSceneLengthSignals(
+  messages: readonly StoryMessage[],
+  session: StorySession,
+): SceneLengthSignals {
+  const state = getStorySessionState(session);
+  const target = state.sceneSetup?.softLengthTarget;
+  const userTurnCount = messages.filter((message) => message.role === 'user').length;
+  const assistantMessages = messages.filter((message) => message.role === 'assistant');
+  const assistantText = assistantMessages.map((message) => message.content).join('\n');
+  const assistantWordCount = countWords(assistantText);
+  const targetValue = target?.value ?? null;
+  const targetUnit = target?.unit ?? null;
+  const currentValue =
+    targetUnit === 'words' ? assistantWordCount : targetUnit === 'turns' ? userTurnCount : null;
+
+  return {
+    assistantCharCount: assistantText.length,
+    assistantWordCount,
+    durationMinutes: calculateDurationMinutes(messages),
+    stateDeltaCount: assistantMessages.filter((message) => getStoryMechanicsDebug(message)?.deltaId)
+      .length,
+    status: calculateLengthStatus({ currentValue, targetValue }),
+    targetUnit,
+    targetValue,
+    userTurnCount,
+  };
+}
+
+function parseStorySessionSettings(settings: JsonValue): StorySceneSessionSettings | null {
+  if (!isRecord(settings) || !('story' in settings)) {
+    return null;
+  }
+
+  const parsed = storySceneSessionSettingsSchema.safeParse(settings.story);
+
+  return parsed.success ? parsed.data : null;
+}
+
+function countWords(text: string): number {
+  return text.trim().split(/\s+/u).filter(Boolean).length;
+}
+
+function calculateLengthStatus(input: {
+  readonly currentValue: number | null;
+  readonly targetValue: number | null;
+}): SceneLengthSignals['status'] {
+  if (input.currentValue === null || input.targetValue === null || input.targetValue <= 0) {
+    return 'neutral';
+  }
+
+  const ratio = input.currentValue / input.targetValue;
+
+  if (ratio >= 1) {
+    return 'wrap';
+  }
+
+  return ratio >= 0.75 ? 'watch' : 'neutral';
+}
+
+function calculateDurationMinutes(messages: readonly StoryMessage[]): number {
+  const times = messages
+    .map((message) => new Date(message.createdAt).getTime())
+    .filter((time) => Number.isFinite(time));
+
+  if (times.length < 2) {
+    return 0;
+  }
+
+  return Math.max(0, Math.round((Math.max(...times) - Math.min(...times)) / 60000));
+}
+
+function readRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

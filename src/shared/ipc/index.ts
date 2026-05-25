@@ -10,6 +10,7 @@ export {
   OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL,
   providerModelRerankerSettingsInputSchema,
   providerModelRerankerSettingsDtoSchema,
+  storyChoiceDtoSchema,
   storyStreamEventSchema,
   tokenizerProfileSchema,
 } from './contracts';
