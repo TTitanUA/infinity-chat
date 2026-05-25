@@ -3,6 +3,7 @@ export { jsonValueSchema } from './json';
 export { InfinityApiError, mapZodIssuesToFieldErrors } from './errors';
 export type { FieldError, IpcEnvelope, UserFacingError, UserFacingErrorCode } from './errors';
 export {
+  chatContextAssemblyReportDtoSchema,
   chatMessageTraceGraphSchema,
   chatStreamEventSchema,
   ipcContracts,

@@ -1089,6 +1089,7 @@ export const contextAssemblySegmentIdSchema = z.enum([
   'relevantMemory',
   'summary',
   'fileContext',
+  'storyCanon',
   'recentMessages',
   'transientInstruction',
 ]);

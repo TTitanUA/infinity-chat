@@ -1818,8 +1818,25 @@ describe('shared IPC contracts', () => {
       preview: {
         totalInputTokens: 128,
         source: 'estimatedFallback',
-        segments: [],
-        decisions: [],
+        segments: [
+          {
+            id: 'storyCanon',
+            label: 'Story canon',
+            tokenEstimate: 32,
+            tokenCountBefore: 48,
+            tokenCountAfter: 32,
+            budget: 64,
+            source: 'estimatedFallback',
+            included: true,
+          },
+        ],
+        decisions: [
+          {
+            segmentId: 'storyCanon',
+            action: 'trim',
+            reason: 'trimmed to fit reservation',
+          },
+        ],
       },
       lastRun: null,
     };

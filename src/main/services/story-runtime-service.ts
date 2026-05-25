@@ -1,3 +1,10 @@
+import {
+  createMessageTraceRecorder,
+  redactProviderSettingsForTrace,
+  traceGraphToJson,
+  type ChatContextAssemblyReport,
+  type MessageTraceRecorder,
+} from '@main/chat';
 import { buildChatContextState } from '@main/chat/chat-context-state';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import {
@@ -21,6 +28,7 @@ import {
 import { mapMessage } from './mappers';
 import {
   ipcContracts,
+  chatContextAssemblyReportDtoSchema,
   jsonValueSchema,
   tokenizerProfileSchema,
   type IpcRequest,
@@ -28,16 +36,22 @@ import {
   type JsonValue,
 } from '@shared/ipc';
 import {
-  buildStoryRuntimeContext,
   validatePreparedStoryScene,
   validateStorySceneContext,
 } from '@main/story/story-runtime-context';
+import { buildStoryCanonContext, type StoryCanonContext } from '@main/story/story-canon-context';
+import { buildStoryContextState } from '@main/story/story-context-state';
+import { assembleStoryRuntimeContextWithReport } from '@main/story/story-runtime-assembly';
 import {
   runStoryCharacterAgents,
   type StoryCharacterAgentRunDebug,
 } from '@main/story/story-character-agent-runner';
 import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
-import { storyMechanicsStateSchema, type StoryMechanicsState } from '@shared/story-state';
+import {
+  createInitialStoryMechanicsState,
+  storyMechanicsStateSchema,
+  type StoryMechanicsState,
+} from '@shared/story-state';
 import { z } from 'zod';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
@@ -94,9 +108,6 @@ export function createStoryRuntimeService(
   journal?: StoryRuntimeJournal,
   contextDependencies: StoryRuntimeContextDependencies = {},
 ): StoryRuntimeService {
-  void journal;
-  void contextDependencies.traceMode;
-
   return {
     async generateChoices(input) {
       const parsed = ipcContracts['storyRuntime:generateChoices'].input.parse(input);
@@ -136,27 +147,34 @@ export function createStoryRuntimeService(
         stateContext: preparedSceneContext,
       });
       const state = storyMechanicsStateSchema.parse(stateSnapshot.state_json);
-      const context = buildStoryRuntimeContext({
+      const tokenizerRuntime =
+        contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
+      const tokenizerProfile = resolveTokenizerProfile(chatModel);
+      const storyCanonContext = await buildStoryCanonContext({ repositories, project, session });
+      const choicePromptMessage = {
+        role: 'user',
+        content: buildStoryChoiceGenerationPrompt({
+          assistantMessage,
+          choiceCount: preparedSceneContext.projectSettings.choicesPerTurn,
+        }),
+      } as const satisfies ProviderChatMessage;
+      const context = await assembleStoryRuntimeContextWithReport({
         project,
         session,
         recentMessages: recentMessages.slice(-50),
+        selectedModelContextWindow: chatModel.context_window,
+        tokenizerRuntime,
+        tokenizerProfile,
         state,
+        storyCanonContextMessage: storyCanonContext.message,
+        transientInstructionMessage: choicePromptMessage,
       });
       const rawText = await collectProviderText({
         adapter,
         providerId: provider.id,
         model: chatModel.provider_model_id,
         settings: providerSettings,
-        messages: [
-          ...context.messages,
-          {
-            role: 'user',
-            content: buildStoryChoiceGenerationPrompt({
-              assistantMessage,
-              choiceCount: preparedSceneContext.projectSettings.choicesPerTurn,
-            }),
-          },
-        ],
+        messages: context.messages,
       });
       const choices = parseGeneratedStoryChoices(rawText, {
         choiceCount: preparedSceneContext.projectSettings.choicesPerTurn,
@@ -203,14 +221,45 @@ export function createStoryRuntimeService(
         contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
       const tokenizerProfile = resolveTokenizerProfile(modelSelection.modelSelection.chatModel);
 
-      return buildChatContextState({
-        modelSelection: modelSelection.modelSelection,
-        project,
-        session,
-        recentMessages,
-        tokenizerRuntime,
-        tokenizerProfile,
-      });
+      try {
+        const preparedSceneContext = validatePreparedStoryScene({ project, session });
+        const state = await loadCurrentOrInitialStoryStatePreview({
+          repositories,
+          project,
+          session,
+          stateContext: preparedSceneContext,
+        });
+        const storyCanonContext = await buildStoryCanonContext({ repositories, project, session });
+        const latestAssemblyReport = await loadLatestStoryContextAssemblyReport(journal, {
+          projectId: project.id,
+          sessionId: session.id,
+        });
+
+        return buildStoryContextState({
+          modelSelection: modelSelection.modelSelection,
+          project,
+          session,
+          recentMessages,
+          tokenizerRuntime,
+          tokenizerProfile,
+          state,
+          storyCanonContextMessage: storyCanonContext.message,
+          latestAssemblyReport,
+        });
+      } catch (error) {
+        if (!(error instanceof RangeError)) {
+          throw error;
+        }
+
+        return buildChatContextState({
+          modelSelection: modelSelection.modelSelection,
+          project,
+          session,
+          recentMessages,
+          tokenizerRuntime,
+          tokenizerProfile,
+        });
+      }
     },
 
     async sendTurn(input, emit) {
@@ -257,6 +306,7 @@ export function createStoryRuntimeService(
         emit,
         responsePlan,
         runId,
+        ...(journal === undefined ? {} : { journal }),
       });
     },
 
@@ -313,6 +363,7 @@ export function createStoryRuntimeService(
         userMessage: updatedUserMessage,
         emit,
         responsePlan,
+        ...(journal === undefined ? {} : { journal }),
       });
     },
 
@@ -361,6 +412,7 @@ export function createStoryRuntimeService(
         userMessage,
         emit,
         responsePlan,
+        ...(journal === undefined ? {} : { journal }),
         ...(parsed.instructions === undefined || parsed.instructions.length === 0
           ? {}
           : { transientInstruction: parsed.instructions }),
@@ -379,6 +431,7 @@ async function createNarratorResponse(input: {
   readonly emit: StoryRuntimeEventEmitter;
   readonly responsePlan?: StoryResponsePlan;
   readonly runId?: string;
+  readonly journal?: StoryRuntimeJournal;
   readonly transientInstruction?: string;
 }): Promise<IpcResponse<'storyRuntime:sendTurn'>> {
   const responsePlan =
@@ -412,6 +465,20 @@ async function createNarratorResponse(input: {
       sessionId: input.session.id,
       metadata: assistantMetadata,
     });
+  const traceRecorder = createMessageTraceRecorder({
+    mode: input.contextDependencies.traceMode ?? 'production',
+    projectId: input.project.id,
+    sessionId: input.session.id,
+    runId,
+    assistantMessageId: assistantStreamingMessage.id,
+  });
+
+  recordStoryTraceEdges(traceRecorder);
+  recordStoryTraceUserInput(traceRecorder, input.userMessage);
+  recordStoryTraceModelSelection(traceRecorder, {
+    modelSelection: responsePlan.modelSelection,
+    runId,
+  });
 
   input.emit({
     type: 'started',
@@ -436,6 +503,9 @@ async function createNarratorResponse(input: {
       50,
     );
     providerSettings = decodeJson<JsonValue>(provider.settings_json);
+    tokenizerRuntime =
+      input.contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
+    tokenizerProfile = resolveTokenizerProfile(chatModel);
     const characterAgents = preparedSceneContext.projectSettings.characterAgentsEnabled
       ? await runStoryCharacterAgents({
           repositories: input.repositories,
@@ -464,17 +534,50 @@ async function createNarratorResponse(input: {
         ),
       });
     }
-    const context = buildStoryRuntimeContext({
+    const storyCanonContext = await buildStoryCanonContext({
+      repositories: input.repositories,
+      project: input.project,
+      session: input.session,
+    });
+    const transientInstructionMessage =
+      input.transientInstruction === undefined
+        ? null
+        : ({
+            role: 'user',
+            content: `Инструкция для перегенерации ответа: ${input.transientInstruction}`,
+          } as const satisfies ProviderChatMessage);
+    const context = await assembleStoryRuntimeContextWithReport({
       project: input.project,
       session: input.session,
       recentMessages,
+      selectedModelContextWindow: chatModel.context_window,
+      tokenizerRuntime,
+      tokenizerProfile,
       state: stateBefore,
       characterAgentIntents: characterAgents.intents,
+      storyCanonContextMessage: storyCanonContext.message,
+      ...(transientInstructionMessage === null ? {} : { transientInstructionMessage }),
     });
-    providerMessages = appendTransientInstruction(context.messages, input.transientInstruction);
-    tokenizerRuntime =
-      input.contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
-    tokenizerProfile = resolveTokenizerProfile(chatModel);
+    providerMessages = context.messages;
+    await recordStoryContextAssemblyJournal(input.journal, {
+      project: input.project,
+      session: input.session,
+      providerId: provider.id,
+      runId,
+      modelSelection: responsePlan.modelSelection,
+      report: context.report,
+      storyCanonContext,
+    });
+    recordStoryTraceContextAssembly(traceRecorder, {
+      modelSelection: responsePlan.modelSelection,
+      report: context.report,
+    });
+    recordStoryTraceProviderRequest(traceRecorder, {
+      messages: providerMessages,
+      modelSelection: responsePlan.modelSelection,
+      providerSettings,
+      runId,
+    });
   } catch (error) {
     const streamError = conversationErrorToStreamError(error);
     const currentAssistantMessage =
@@ -502,6 +605,14 @@ async function createNarratorResponse(input: {
       error: streamError,
     });
 
+    recordStoryTraceProviderError(traceRecorder, {
+      error,
+      partialContent: '',
+      modelSelection: responsePlan.modelSelection,
+      runId,
+    });
+    await persistTraceSafely(input.repositories, traceRecorder);
+
     throw error;
   }
 
@@ -521,6 +632,23 @@ async function createNarratorResponse(input: {
     tokenizerProfile,
     emit: input.emit,
     emitStarted: false,
+    onProviderResponse: async ({ content }) => {
+      recordStoryTraceProviderResponse(traceRecorder, {
+        content,
+        modelSelection: responsePlan.modelSelection,
+        runId,
+      });
+      await persistTraceSafely(input.repositories, traceRecorder);
+    },
+    onProviderError: async ({ partialContent, streamError }) => {
+      recordStoryTraceProviderError(traceRecorder, {
+        error: streamError,
+        partialContent,
+        modelSelection: responsePlan.modelSelection,
+        runId,
+      });
+      await persistTraceSafely(input.repositories, traceRecorder);
+    },
   });
   const completedAssistantMessage =
     (await input.repositories.messages.getMessage(result.assistantMessage.id)) ??
@@ -543,6 +671,273 @@ async function createNarratorResponse(input: {
     ...result,
     assistantMessage: mapMessage(assistantMessage),
   };
+}
+
+async function recordStoryContextAssemblyJournal(
+  journal: StoryRuntimeJournal | undefined,
+  input: {
+    readonly project: ProjectRow;
+    readonly session: SessionRow;
+    readonly providerId: string;
+    readonly runId: string;
+    readonly modelSelection: StoryResponsePlan['modelSelection'];
+    readonly report: ChatContextAssemblyReport;
+    readonly storyCanonContext: StoryCanonContext;
+  },
+): Promise<void> {
+  await recordJournalSafely(journal, {
+    level: 'info',
+    source: 'main',
+    area: 'story',
+    event: 'story.context_assembled',
+    message: 'Assembled story context for provider request.',
+    projectId: input.project.id,
+    sessionId: input.session.id,
+    providerId: input.providerId,
+    runId: input.runId,
+    details: {
+      modelId: input.modelSelection.chatModel.id,
+      providerModelId: input.modelSelection.chatModel.provider_model_id,
+      storyCanon: {
+        entityCount: input.storyCanonContext.entityCount,
+        eventCount: input.storyCanonContext.eventCount,
+        relationCount: input.storyCanonContext.relationCount,
+        included: input.storyCanonContext.message !== null,
+      },
+      totalInputTokens: input.report.totalInputTokens,
+      segmentCount: input.report.segments.length,
+      decisionCount: input.report.decisions.length,
+    },
+    payload: input.report,
+  });
+}
+
+function recordStoryTraceEdges(recorder: MessageTraceRecorder): void {
+  recorder.addEdge('userInput', 'modelSelection');
+  recorder.addEdge('modelSelection', 'contextAssembly');
+  recorder.addEdge('contextAssembly', 'providerRequest');
+}
+
+function recordStoryTraceUserInput(recorder: MessageTraceRecorder, userMessage: MessageRow): void {
+  recorder.recordNode({
+    id: 'userInput',
+    kind: 'userInput',
+    title: 'Story player action',
+    status: 'success',
+    details: {
+      messageId: userMessage.id,
+      contentLength: userMessage.content.length,
+      orderIndex: userMessage.order_index,
+    },
+    payload: {
+      content: userMessage.content,
+    },
+  });
+}
+
+function recordStoryTraceModelSelection(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly modelSelection: StoryResponsePlan['modelSelection'];
+    readonly runId: string;
+  },
+): void {
+  const { chatModel, provider, source } = input.modelSelection;
+
+  recorder.recordNode({
+    id: 'modelSelection',
+    kind: 'modelSelection',
+    title: 'Story model selection',
+    status: 'success',
+    details: {
+      providerId: provider.id,
+      providerKind: provider.kind,
+      modelId: chatModel.id,
+      modelName: chatModel.display_name,
+      providerModelId: chatModel.provider_model_id,
+      modelSource: source,
+      runId: input.runId,
+    },
+  });
+}
+
+function recordStoryTraceContextAssembly(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly modelSelection: StoryResponsePlan['modelSelection'];
+    readonly report: ChatContextAssemblyReport;
+  },
+): void {
+  recorder.recordNode({
+    id: 'contextAssembly',
+    kind: 'contextAssembly',
+    title: 'Story context assembly',
+    status: 'success',
+    details: {
+      modelId: input.modelSelection.chatModel.id,
+      providerModelId: input.modelSelection.chatModel.provider_model_id,
+      totalInputTokens: input.report.totalInputTokens,
+      inputBudget: input.report.inputBudget,
+      tokenizerSource: input.report.source,
+      segmentCount: input.report.segments.length,
+      decisionCount: input.report.decisions.length,
+      storyCanonIncluded: input.report.segments.some(
+        (segment) => segment.id === 'storyCanon' && segment.included,
+      ),
+    },
+    payload: input.report,
+  });
+}
+
+function recordStoryTraceProviderRequest(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly messages: readonly ProviderChatMessage[];
+    readonly modelSelection: StoryResponsePlan['modelSelection'];
+    readonly providerSettings: JsonValue;
+    readonly runId: string;
+  },
+): void {
+  const { chatModel, provider, source } = input.modelSelection;
+
+  recorder.recordNode({
+    id: 'providerRequest',
+    kind: 'providerRequest',
+    title: 'Story provider request',
+    status: 'success',
+    details: {
+      providerId: provider.id,
+      providerKind: provider.kind,
+      modelId: chatModel.id,
+      modelName: chatModel.display_name,
+      providerModelId: chatModel.provider_model_id,
+      modelSource: source,
+      messageCount: input.messages.length,
+      storyCanonRedacted: input.messages.some(isStoryCanonProviderMessage),
+      runId: input.runId,
+    },
+    payload: {
+      providerId: provider.id,
+      providerKind: provider.kind,
+      modelId: chatModel.id,
+      modelName: chatModel.display_name,
+      providerModelId: chatModel.provider_model_id,
+      model: chatModel.provider_model_id,
+      runId: input.runId,
+      messages: redactStoryCanonProviderMessagesForTrace(input.messages),
+      settings: redactProviderSettingsForTrace(input.providerSettings),
+    },
+  });
+}
+
+function recordStoryTraceProviderResponse(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly content: string;
+    readonly modelSelection: StoryResponsePlan['modelSelection'];
+    readonly runId: string;
+  },
+): void {
+  recorder.addEdge('providerRequest', 'providerResponse');
+  recorder.recordNode({
+    id: 'providerResponse',
+    kind: 'providerResponse',
+    title: 'Story provider response',
+    status: 'success',
+    details: {
+      providerId: input.modelSelection.provider.id,
+      providerKind: input.modelSelection.provider.kind,
+      modelId: input.modelSelection.chatModel.id,
+      modelName: input.modelSelection.chatModel.display_name,
+      providerModelId: input.modelSelection.chatModel.provider_model_id,
+      modelSource: input.modelSelection.source,
+      contentLength: input.content.length,
+      runId: input.runId,
+    },
+    payload: {
+      content: input.content,
+    },
+  });
+}
+
+function recordStoryTraceProviderError(
+  recorder: MessageTraceRecorder,
+  input: {
+    readonly error: unknown;
+    readonly partialContent: string;
+    readonly modelSelection: StoryResponsePlan['modelSelection'];
+    readonly runId: string;
+  },
+): void {
+  recorder.addEdge('providerRequest', 'providerError');
+  recorder.recordNode({
+    id: 'providerError',
+    kind: 'providerError',
+    title: 'Story provider error',
+    status: 'error',
+    details: {
+      message: formatErrorMessage(input.error),
+      providerId: input.modelSelection.provider.id,
+      providerKind: input.modelSelection.provider.kind,
+      modelId: input.modelSelection.chatModel.id,
+      modelName: input.modelSelection.chatModel.display_name,
+      providerModelId: input.modelSelection.chatModel.provider_model_id,
+      modelSource: input.modelSelection.source,
+      partialContentLength: input.partialContent.length,
+      runId: input.runId,
+    },
+    payload: {
+      partialContent: input.partialContent,
+    },
+  });
+}
+
+function redactStoryCanonProviderMessagesForTrace(
+  messages: readonly ProviderChatMessage[],
+): ProviderChatMessage[] {
+  return messages.map((message) =>
+    isStoryCanonProviderMessage(message)
+      ? { ...message, content: '[redacted:story-canon]' }
+      : message,
+  );
+}
+
+function isStoryCanonProviderMessage(message: ProviderChatMessage): boolean {
+  return message.role === 'system' && message.content.startsWith('Story canon context:');
+}
+
+async function persistTraceSafely(
+  repositories: Repositories,
+  recorder: MessageTraceRecorder,
+): Promise<void> {
+  const graph = recorder.graph();
+
+  if (graph === null) {
+    return;
+  }
+
+  try {
+    await repositories.messageTraces.upsertTrace({
+      projectId: graph.projectId,
+      sessionId: graph.sessionId,
+      assistantMessageId: graph.assistantMessageId,
+      runId: graph.runId,
+      graph: traceGraphToJson(graph),
+    });
+  } catch {
+    // Trace persistence is diagnostic-only and must never affect story runtime behavior.
+  }
+}
+
+async function recordJournalSafely(
+  journal: StoryRuntimeJournal | undefined,
+  input: Parameters<StoryRuntimeJournal['record']>[0],
+): Promise<void> {
+  try {
+    await journal?.record(input);
+  } catch {
+    // Journal writes are diagnostic-only.
+  }
 }
 
 async function collectProviderText(input: {
@@ -678,6 +1073,33 @@ function resolveChoiceStateSnapshotId(metadata: Record<string, unknown>): string
     : null;
 }
 
+async function loadLatestStoryContextAssemblyReport(
+  journal: StoryRuntimeJournal | undefined,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+  },
+): Promise<ChatContextAssemblyReport | null> {
+  if (journal?.list === undefined) {
+    return null;
+  }
+
+  try {
+    const entries = await journal.list({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      areas: ['story'],
+      limit: 20,
+    });
+    const payload = entries.find((entry) => entry.event === 'story.context_assembled')?.payload;
+    const parsed = chatContextAssemblyReportDtoSchema.safeParse(payload);
+
+    return parsed.success ? (parsed.data as ChatContextAssemblyReport) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function loadOrCreateCurrentStoryStateSnapshot(input: {
   readonly repositories: Repositories;
   readonly project: ProjectRow;
@@ -699,6 +1121,30 @@ async function loadOrCreateCurrentStoryStateSnapshot(input: {
   return input.repositories.storyState.getOrCreateInitialSnapshot({
     projectId: input.project.id,
     sessionId: input.session.id,
+    projectSettings: input.stateContext.projectSettings,
+    sceneSetup: input.stateContext.sceneSetup,
+  });
+}
+
+async function loadCurrentOrInitialStoryStatePreview(input: {
+  readonly repositories: Repositories;
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly stateContext: {
+    readonly projectSettings: ReturnType<typeof validatePreparedStoryScene>['projectSettings'];
+    readonly sceneSetup: ReturnType<typeof validatePreparedStoryScene>['sceneSetup'];
+  };
+}): Promise<StoryMechanicsState> {
+  const currentSnapshot = await input.repositories.storyState.getCurrentSnapshot({
+    projectId: input.project.id,
+    sessionId: input.session.id,
+  });
+
+  if (currentSnapshot !== null) {
+    return storyMechanicsStateSchema.parse(currentSnapshot.state_json);
+  }
+
+  return createInitialStoryMechanicsState({
     projectSettings: input.stateContext.projectSettings,
     sceneSetup: input.stateContext.sceneSetup,
   });
@@ -839,23 +1285,6 @@ async function resolveStoryResponsePlan(
   }
 
   return { modelSelection };
-}
-
-function appendTransientInstruction(
-  messages: readonly ProviderChatMessage[],
-  instruction: string | undefined,
-): ProviderChatMessage[] {
-  if (instruction === undefined || instruction.length === 0) {
-    return [...messages];
-  }
-
-  return [
-    ...messages,
-    {
-      role: 'user',
-      content: `Инструкция для перегенерации ответа: ${instruction}`,
-    },
-  ];
 }
 
 function readMessageMetadata(message: MessageRow): Record<string, unknown> {

@@ -1,8 +1,4 @@
-import type {
-  TokenCountSource,
-  TokenizerMetadata,
-  TokenizerProfile,
-} from './tokenizer-runtime';
+import type { TokenCountSource, TokenizerMetadata, TokenizerProfile } from './tokenizer-runtime';
 
 export type ChatContextSegmentId =
   | 'systemPrompt'
@@ -11,6 +7,7 @@ export type ChatContextSegmentId =
   | 'relevantMemory'
   | 'summary'
   | 'fileContext'
+  | 'storyCanon'
   | 'recentMessages'
   | 'transientInstruction';
 

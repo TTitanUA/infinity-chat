@@ -1,8 +1,9 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Bug, RefreshCw, Send, Sparkles, X } from 'lucide-react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BookOpen, Bug, RefreshCw, Route, Send, Sparkles, X } from 'lucide-react';
 import type { JSX } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUiStore } from '@app/state';
+import { formatContextPercent } from '@features/chat/chat-context-state-model';
 import {
   flattenMessagePages,
   seedMessageWindow,
@@ -15,6 +16,9 @@ import {
   mergeChatStreamEvent,
   type ChatMessage,
 } from '@features/chat/chat-message-model';
+import { ContextUsageDialog } from '@features/chat/ContextUsageDialog';
+import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
+import { MessageTraceDialog } from '@features/chat/MessageTraceDialog';
 import type { IpcRequest, StoryStreamEvent, UserFacingError } from '@shared/ipc';
 import {
   Badge,
@@ -62,9 +66,15 @@ export function StorySessionScreen({
   const queryClient = useQueryClient();
   const openOverlay = useUiStore((state) => state.openOverlay);
   const [draft, setDraft] = useState('');
+  const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
+  const [traceMessage, setTraceMessage] = useState<ChatMessage | null>(null);
   const queryKey = useMemo(() => storyQueryKeys.sessionMessagePages(sessionId), [sessionId]);
+  const contextQueryKey = useMemo(
+    () => storyQueryKeys.contextState(projectId, sessionId),
+    [projectId, sessionId],
+  );
   const sessionState = useMemo(() => getStorySessionState(session), [session]);
   const isReadOnly = sessionState.isReadOnly;
   const messagesQuery = useInfiniteQuery<
@@ -87,6 +97,10 @@ export function StorySessionScreen({
         ? lastPage.pageInfo.oldestOrderIndex
         : undefined,
   });
+  const contextQuery = useQuery({
+    queryKey: contextQueryKey,
+    queryFn: () => window.infinity.storyRuntime.getContextState({ projectId, sessionId }),
+  });
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
   const lengthSignals = useMemo(
     () => getSceneLengthSignals(messages, session),
@@ -96,6 +110,10 @@ export function StorySessionScreen({
     messages
       .filter((message) => message.role === 'assistant' && message.status === 'complete')
       .at(-1)?.id ?? null;
+  const contextPercent = formatContextPercent(contextQuery.data);
+  const invalidateContextState = useCallback((): void => {
+    void queryClient.invalidateQueries({ queryKey: contextQueryKey });
+  }, [contextQueryKey, queryClient]);
 
   const sendMutation = useMutation({
     mutationFn: (input: SendStoryActionInput) => {
@@ -116,6 +134,7 @@ export function StorySessionScreen({
     onSuccess: (result) => {
       setRuntimeError(null);
       setDraft('');
+      invalidateContextState();
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
         upsertMessageIntoPages(
           upsertMessageIntoPages(current, result.userMessage),
@@ -136,6 +155,7 @@ export function StorySessionScreen({
     },
     onSuccess: (result) => {
       setRuntimeError(null);
+      invalidateContextState();
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
         upsertMessageIntoPages(current, result.assistantMessage),
       );
@@ -164,8 +184,11 @@ export function StorySessionScreen({
           },
         }),
       );
+      if (event.type === 'completed' || event.type === 'failed') {
+        invalidateContextState();
+      }
     });
-  }, [projectId, queryClient, queryKey, sessionId]);
+  }, [invalidateContextState, projectId, queryClient, queryKey, sessionId]);
 
   function handleSubmit(): void {
     const content = draft.trim();
@@ -200,6 +223,9 @@ export function StorySessionScreen({
           </p>
         </div>
         <div className={styles.headerActions}>
+          <Button onClick={() => setIsContextDialogOpen(true)} variant="secondary">
+            Контекст сцены: {contextPercent}%
+          </Button>
           <Button onClick={() => openOverlay('storyCodex')} variant="secondary">
             <BookOpen aria-hidden="true" size={16} />
             Открыть кодекс
@@ -226,6 +252,7 @@ export function StorySessionScreen({
                 message={message}
                 onGenerateChoices={(target) => choicesMutation.mutate(target)}
                 onOpenDebug={setDebugMessage}
+                onOpenTrace={setTraceMessage}
                 onSelectChoice={handleChoiceSelect}
               />
             ))
@@ -264,6 +291,19 @@ export function StorySessionScreen({
       {debugMessage ? (
         <StoryDebugDialog message={debugMessage} onClose={() => setDebugMessage(null)} />
       ) : null}
+      {isContextDialogOpen && contextQuery.data !== undefined ? (
+        <ContextUsageDialog
+          onClose={() => setIsContextDialogOpen(false)}
+          state={contextQuery.data}
+        />
+      ) : null}
+      {traceMessage !== null && isMessageTraceUiEnabled() ? (
+        <MessageTraceDialog
+          assistantMessageId={traceMessage.id}
+          onClose={() => setTraceMessage(null)}
+          sessionId={sessionId}
+        />
+      ) : null}
     </section>
   );
 }
@@ -275,6 +315,7 @@ function StoryMessageItem({
   message,
   onGenerateChoices,
   onOpenDebug,
+  onOpenTrace,
   onSelectChoice,
 }: {
   readonly choicePendingForMessageId: string | null;
@@ -283,6 +324,7 @@ function StoryMessageItem({
   readonly message: ChatMessage;
   readonly onGenerateChoices: (message: ChatMessage) => void;
   readonly onOpenDebug: (message: ChatMessage) => void;
+  readonly onOpenTrace: (message: ChatMessage) => void;
   readonly onSelectChoice: (choice: StoryChoice) => void;
 }): JSX.Element {
   const isAssistant = message.role === 'assistant';
@@ -309,6 +351,11 @@ function StoryMessageItem({
 
       {isAssistant ? (
         <div className={styles.messageActions}>
+          {isMessageTraceUiEnabled() ? (
+            <IconButton label="Открыть трейс ответа" onClick={() => onOpenTrace(message)}>
+              <Route aria-hidden="true" size={16} />
+            </IconButton>
+          ) : null}
           <IconButton label="Детали хода" onClick={() => onOpenDebug(message)}>
             <Bug aria-hidden="true" size={16} />
           </IconButton>

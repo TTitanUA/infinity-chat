@@ -3,10 +3,7 @@ import { createChatContextBudget, estimateTextTokens } from '@main/chat/context-
 import type { TokenizerProfile, TokenizerRuntime } from '@main/chat/tokenizer-runtime';
 import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import type { RuntimeChatModelSelection } from './runtime-model-selection';
-import {
-  buildProjectSettingsPrompt,
-  buildSystemPromptSegments,
-} from './system-prompt';
+import { buildProjectSettingsPrompt, buildSystemPromptSegments } from './system-prompt';
 
 export type RoughChatContextStateInput = {
   readonly modelSelection: RuntimeChatModelSelection;
@@ -91,10 +88,7 @@ export function buildRoughChatContextState(input: RoughChatContextStateInput) {
       source: 'reserved' as const,
     },
   ];
-  const estimatedInputTokens = segments.reduce(
-    (sum, segment) => sum + segment.tokenEstimate,
-    0,
-  );
+  const estimatedInputTokens = segments.reduce((sum, segment) => sum + segment.tokenEstimate, 0);
 
   return {
     model: {
@@ -188,6 +182,8 @@ function safeSegmentLabel(segmentId: ChatContextAssemblyReport['segments'][numbe
       return 'Session summary';
     case 'fileContext':
       return 'File context';
+    case 'storyCanon':
+      return 'Story canon';
     case 'recentMessages':
       return 'Recent messages';
     case 'transientInstruction':
@@ -195,9 +191,7 @@ function safeSegmentLabel(segmentId: ChatContextAssemblyReport['segments'][numbe
   }
 }
 
-function safeDecisionReason(
-  decision: ChatContextAssemblyReport['decisions'][number],
-): string {
+function safeDecisionReason(decision: ChatContextAssemblyReport['decisions'][number]): string {
   if (decision.segmentId === 'transientInstruction' && decision.action === 'include') {
     return 'included for this provider request';
   }

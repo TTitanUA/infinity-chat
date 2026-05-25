@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
@@ -10,8 +10,10 @@ import type { ElectronBridge } from '@shared/lib/electron-api';
 
 type Message = IpcResponse<'messages:listRecent'>[number];
 type MessagePage = IpcResponse<'messages:listPage'>;
+type MessageTrace = NonNullable<IpcResponse<'messageTraces:get'>>;
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
 type Choice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
+type StoryContextState = IpcResponse<'storyRuntime:getContextState'>;
 
 const timestamp = '2026-05-25T10:00:00.000Z';
 let storyStreamListener: ((event: StoryStreamEvent) => void) | null = null;
@@ -100,6 +102,108 @@ function page(messages: Message[]): MessagePage {
   };
 }
 
+function storyContextState(): StoryContextState {
+  return {
+    model: {
+      id: 'model-1',
+      displayName: 'Story Model',
+      providerModelId: 'story-model',
+      source: 'project',
+      contextWindow: 8192,
+    },
+    budget: {
+      contextWindow: 8192,
+      contextWindowSource: 'model',
+      inputBudget: 6963,
+      outputHeadroom: 1228,
+    },
+    usage: {
+      estimatedInputTokens: 128,
+      ratio: 0.018,
+    },
+    tokenizer: {
+      source: 'estimatedFallback',
+      profile: { kind: 'estimated' },
+      tokenizer: {
+        id: 'estimateMessageTokens',
+        family: 'rough-char-div-4-plus-role-overhead',
+        version: 1,
+      },
+    },
+    segments: [
+      {
+        id: 'storyCanon',
+        label: 'Story canon',
+        tokenEstimate: 32,
+        tokenCountBefore: 48,
+        tokenCountAfter: 32,
+        budget: 64,
+        source: 'estimatedFallback',
+        included: true,
+      },
+    ],
+    preview: {
+      totalInputTokens: 128,
+      source: 'estimatedFallback',
+      segments: [
+        {
+          id: 'storyCanon',
+          label: 'Story canon',
+          tokenEstimate: 32,
+          tokenCountBefore: 48,
+          tokenCountAfter: 32,
+          budget: 64,
+          source: 'estimatedFallback',
+          included: true,
+        },
+      ],
+      decisions: [
+        {
+          segmentId: 'storyCanon',
+          action: 'trim',
+          reason: 'trimmed to fit reservation',
+        },
+      ],
+    },
+    lastRun: null,
+  };
+}
+
+function messageTrace(): MessageTrace {
+  return {
+    id: 'trace-1',
+    projectId: 'project-1',
+    sessionId: 'scene-1',
+    assistantMessageId: 'assistant-1',
+    runId: 'run-trace-1',
+    createdAt: timestamp,
+    graph: {
+      version: 1,
+      runId: 'run-trace-1',
+      projectId: 'project-1',
+      sessionId: 'scene-1',
+      assistantMessageId: 'assistant-1',
+      createdAt: timestamp,
+      nodes: [
+        {
+          id: 'contextAssembly',
+          kind: 'contextAssembly',
+          title: 'Story context assembly',
+          status: 'success',
+          details: {
+            segmentCount: 2,
+            storyCanon: true,
+          },
+          payload: {
+            segments: [{ id: 'storyCanon', label: 'Story canon' }],
+          },
+        },
+      ],
+      edges: [],
+    },
+  };
+}
+
 function renderStory(currentSession = session()) {
   const queryClient = createInfinityQueryClient();
 
@@ -125,6 +229,9 @@ describe('StorySessionScreen', () => {
         messages: {
           listPage: vi.fn(async () => page(messages)),
         },
+        messageTraces: {
+          get: vi.fn(async () => messageTrace()),
+        },
         storyRuntime: {
           generateChoices: vi.fn(async () => ({
             assistantMessage: message({
@@ -148,6 +255,7 @@ describe('StorySessionScreen', () => {
             storyStreamListener = listener;
             return () => undefined;
           }),
+          getContextState: vi.fn(async () => storyContextState()),
           sendTurn: vi.fn(async (input: IpcResponse<'storyRuntime:sendTurn'>['userMessage']) => ({
             runId: 'run-1',
             userMessage: message({
@@ -164,6 +272,7 @@ describe('StorySessionScreen', () => {
           })),
         },
         chatRuntime: {
+          getContextState: vi.fn(),
           onStreamEvent: vi.fn(),
           sendMessage: vi.fn(),
         },
@@ -347,5 +456,33 @@ describe('StorySessionScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Открыть кодекс' }));
 
     expect(useUiStore.getState().activeOverlay).toBe('storyCodex');
+  });
+
+  it('opens story context and trace diagnostics without touching chat context state', async () => {
+    renderStory();
+
+    const contextButton = await screen.findByRole('button', { name: /Контекст сцены: 2%/i });
+
+    expect(window.infinity.storyRuntime.getContextState).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'scene-1',
+    });
+    expect(window.infinity.chatRuntime.getContextState).not.toHaveBeenCalled();
+
+    fireEvent.click(contextButton);
+    const contextDialog = await screen.findByRole('dialog', { name: 'Контекст сессии' });
+
+    expect(within(contextDialog).getAllByText('Story canon').length).toBeGreaterThan(0);
+
+    const assistantRow = (await screen.findAllByRole('article'))[1] as HTMLElement;
+    fireEvent.click(within(assistantRow).getByRole('button', { name: 'Открыть трейс ответа' }));
+
+    const traceDialog = await screen.findByRole('dialog', { name: 'Трейс ответа' });
+
+    expect(await within(traceDialog).findByText('Story context assembly')).toBeInTheDocument();
+    expect(window.infinity.messageTraces.get).toHaveBeenCalledWith({
+      assistantMessageId: 'assistant-1',
+      sessionId: 'scene-1',
+    });
   });
 });
