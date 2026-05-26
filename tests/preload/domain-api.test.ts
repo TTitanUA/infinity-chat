@@ -476,33 +476,20 @@ describe('preload domain API bridge', () => {
 
     const bridge = electronMock.exposeInMainWorld.mock.calls[0]?.[1] as ElectronBridge;
 
-    await (
-      bridge.projects as unknown as {
-        readonly createStory: (input: {
-          readonly settings: {
-            readonly premise: string;
-            readonly playerRole: string;
-            readonly tone: string;
-          };
-          readonly title: string;
-        }) => Promise<unknown>;
-      }
-    ).createStory({
+    await bridge.projects.createStory({
       title: 'Тихий город',
-      settings: {
-        premise: 'Обычная неделя постепенно меняет отношения соседей.',
-        playerRole: 'новый сосед',
-        tone: 'уютно и немного неловко',
-      },
+    });
+    await bridge.projects.selectStoryTemplate({
+      projectId: 'story-project-1',
+      templateId: 'slice-of-life',
     });
 
     expect(electronMock.invoke).toHaveBeenCalledWith('projects:createStory', {
       title: 'Тихий город',
-      settings: {
-        premise: 'Обычная неделя постепенно меняет отношения соседей.',
-        playerRole: 'новый сосед',
-        tone: 'уютно и немного неловко',
-      },
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('projects:selectStoryTemplate', {
+      projectId: 'story-project-1',
+      templateId: 'slice-of-life',
     });
   });
 

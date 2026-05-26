@@ -13,6 +13,8 @@ export const sliceOfLifeStatDefaults = [
 ] as const;
 
 export const storyGenreSchema = z.literal('slice-of-life');
+export const storyTemplateIdSchema = z.literal('slice-of-life');
+export const storyProjectSetupPhaseSchema = z.enum(['template-pending', 'drafting', 'configured']);
 export const storyNarrationSchema = z.enum(['first-person', 'second-person', 'third-person']);
 export const storyResponseModeSchema = z.enum(['choices', 'freeform', 'hybrid']);
 export const storyMechanicsProfileSchema = z.enum(['off', 'light', 'custom']);
@@ -58,6 +60,27 @@ export const storyProjectSettingsSchema = z
   .strict();
 
 export type StoryProjectSettings = z.output<typeof storyProjectSettingsSchema>;
+
+export const storyProjectDraftSettingsSchema = z
+  .object({
+    setupPhase: storyProjectSetupPhaseSchema.default('template-pending'),
+    templateId: storyTemplateIdSchema.nullable().default(null),
+    draftMarkdown: z.string().max(200000).default(''),
+    memoryEnabled: z.boolean().default(true),
+    filesEnabled: z.boolean().default(false),
+  })
+  .strict();
+
+export const storyProjectSetupDtoSchema = storyProjectDraftSettingsSchema
+  .pick({
+    setupPhase: true,
+    templateId: true,
+    draftMarkdown: true,
+  })
+  .strict();
+
+export type StoryProjectDraftSettings = z.output<typeof storyProjectDraftSettingsSchema>;
+export type StoryProjectSetupDto = z.output<typeof storyProjectSetupDtoSchema>;
 
 const trimmedStringSchema = z.string().trim();
 const storyIdSchema = trimmedStringSchema.min(1).max(160);

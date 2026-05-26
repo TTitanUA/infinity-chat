@@ -13,6 +13,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { projectSessionPath, routePaths } from '@app/routing/routePaths';
 import { MemoryReviewDrawer } from '@features/memory';
+import { StoryProjectHub } from '@features/story';
 import type { IpcResponse } from '@shared/ipc';
 import {
   Badge,
@@ -339,6 +340,18 @@ function ProjectScreenBody({ projectId }: ProjectScreenProps): JSX.Element {
     }
 
     const { project } = loadState;
+
+    if (project.type === 'interactive-story') {
+      return (
+        <StoryProjectHub
+          onProjectChanged={async () => {
+            await loadProject(projectId);
+          }}
+          project={project}
+        />
+      );
+    }
+
     const projectStatus = getProjectStatus(project);
     const projectStatusLabel = t(`routes.projects.status.${projectStatus.labelKey}`);
 

@@ -41,6 +41,9 @@ export type ProjectsBridge = {
   readonly createStory: (
     input: IpcRequest<'projects:createStory'>,
   ) => Promise<IpcResponse<'projects:createStory'>>;
+  readonly selectStoryTemplate: (
+    input: IpcRequest<'projects:selectStoryTemplate'>,
+  ) => Promise<IpcResponse<'projects:selectStoryTemplate'>>;
   readonly updateDetails: (
     input: IpcRequest<'projects:updateDetails'>,
   ) => Promise<IpcResponse<'projects:updateDetails'>>;

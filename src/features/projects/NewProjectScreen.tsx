@@ -18,7 +18,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { projectSessionPath, routePaths } from '@app/routing/routePaths';
+import { projectPath, projectSessionPath, routePaths } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, StatusChip, TextInput } from '@shared/ui';
 import {
@@ -65,6 +65,7 @@ const wizardSteps: readonly WizardStep[] = [
   'settings',
   'confirm',
 ];
+const storyWizardSteps: readonly WizardStep[] = ['type', 'details', 'provider', 'model', 'confirm'];
 
 const stepIcons = {
   confirm: Check,
@@ -85,10 +86,6 @@ export function NewProjectScreen(): JSX.Element {
   const [tagsInput, setTagsInput] = useState('');
   const [nsfw, setNsfw] = useState(false);
   const [titleError, setTitleError] = useState<string | null>(null);
-  const [storyPremise, setStoryPremise] = useState('');
-  const [storyTone, setStoryTone] = useState('');
-  const [storyPlayerRole, setStoryPlayerRole] = useState('');
-  const [storySettingsError, setStorySettingsError] = useState<string | null>(null);
   const [providerLoadState, setProviderLoadState] = useState<ProviderLoadState>({
     status: 'idle',
   });
@@ -111,7 +108,9 @@ export function NewProjectScreen(): JSX.Element {
   const providersRef = useRef<readonly ProviderListItem[] | null>(null);
   const defaultSelectionRef = useRef<IpcResponse<'models:getDefaultSelection'> | null>(null);
 
-  const currentStepIndex = wizardSteps.indexOf(currentStep);
+  const isStoryProject = projectType === 'interactive-story';
+  const activeWizardSteps = isStoryProject ? storyWizardSteps : wizardSteps;
+  const currentStepIndex = activeWizardSteps.indexOf(currentStep);
   const canGoBack = currentStepIndex > 0 && !isCreating;
   const providers =
     providerLoadState.status === 'ready' ? providerLoadState.providers : ([] as ProviderListItem[]);
@@ -126,7 +125,6 @@ export function NewProjectScreen(): JSX.Element {
       : ([] as ProviderModelListItem[]);
   const chatModels = models.filter((model) => model.modelType === 'chat');
   const parsedTags = parseTagsInput(tagsInput);
-  const isStoryProject = projectType === 'interactive-story';
   const requiresExternalNotice =
     selectedProvider !== null && getProviderLocation(selectedProvider) === 'external';
   const canAdvanceFromProvider = !requiresExternalNotice || externalNoticeAccepted;
@@ -269,11 +267,10 @@ export function NewProjectScreen(): JSX.Element {
   }
 
   function moveToStep(stepIndex: number): void {
-    const targetStep = wizardSteps[stepIndex] ?? 'confirm';
+    const targetStep = activeWizardSteps[stepIndex] ?? 'confirm';
 
     setCreateError(null);
     setProviderStepError(null);
-    setStorySettingsError(null);
     setStepDirection(stepIndex > currentStepIndex ? 'forward' : 'backward');
 
     if (targetStep === 'provider') {
@@ -314,12 +311,7 @@ export function NewProjectScreen(): JSX.Element {
       }
     }
 
-    if (currentStep === 'settings' && isStoryProject && !hasCompleteStorySettings()) {
-      setStorySettingsError(t('routes.newProject.story.validation.required'));
-      return;
-    }
-
-    moveToStep(Math.min(currentStepIndex + 1, wizardSteps.length - 1));
+    moveToStep(Math.min(currentStepIndex + 1, activeWizardSteps.length - 1));
   }
 
   function handleProviderSelect(providerId: string | null): void {
@@ -343,43 +335,36 @@ export function NewProjectScreen(): JSX.Element {
     setCreateError(null);
 
     try {
-      const result =
-        projectType === 'interactive-story'
-          ? await window.infinity.projects.createStory({
-              chatModelId,
-              embeddingModelId: null,
-              language: 'ru',
-              nsfw,
-              providerId: selectedProviderId,
-              settings: {
-                characterAgentsEnabled: true,
-                choicesPerTurn: 3,
-                filesEnabled,
-                memoryEnabled,
-                playerRole: storyPlayerRole.trim(),
-                premise: storyPremise.trim(),
-                showChoicesByDefault: true,
-                tone: storyTone.trim(),
-              },
-              tags: parsedTags,
-              title: title.trim(),
-            })
-          : await window.infinity.projects.createChat({
-              chatModelId,
-              embeddingModelId: null,
-              language: 'ru',
-              nsfw,
-              providerId: selectedProviderId,
-              settings: {
-                filesEnabled,
-                memoryEnabled,
-              },
-              tags: parsedTags,
-              title: title.trim(),
-            });
+      if (projectType === 'interactive-story') {
+        const result = await window.infinity.projects.createStory({
+          chatModelId,
+          embeddingModelId: null,
+          language: 'ru',
+          nsfw,
+          providerId: selectedProviderId,
+          tags: parsedTags,
+          title: title.trim(),
+        });
 
-      const destination = projectSessionPath(result.project.id, result.defaultSession.id);
-      await navigate({ to: destination });
+        await navigate({ to: projectPath(result.project.id) });
+        return;
+      }
+
+      const result = await window.infinity.projects.createChat({
+        chatModelId,
+        embeddingModelId: null,
+        language: 'ru',
+        nsfw,
+        providerId: selectedProviderId,
+        settings: {
+          filesEnabled,
+          memoryEnabled,
+        },
+        tags: parsedTags,
+        title: title.trim(),
+      });
+
+      await navigate({ to: projectSessionPath(result.project.id, result.defaultSession.id) });
     } catch (error) {
       if (isMountedRef.current) {
         setCreateError(toErrorMessage(error, t('routes.newProject.createError')));
@@ -407,7 +392,7 @@ export function NewProjectScreen(): JSX.Element {
           <p>{t('routes.newProject.description')}</p>
         </header>
 
-        <Stepper currentStep={currentStep} />
+        <Stepper currentStep={currentStep} steps={activeWizardSteps} />
 
         <div className={styles.stepFrame}>
           <div
@@ -769,70 +754,6 @@ export function NewProjectScreen(): JSX.Element {
             description={t('routes.newProject.settingsDescription')}
           />
           <div className={styles.formGrid}>
-            {isStoryProject ? (
-              <>
-                <div className={styles.valueRow}>
-                  <span className={styles.valueLabel}>
-                    <BookOpen size={16} aria-hidden="true" />
-                    <span>{t('routes.newProject.story.template')}</span>
-                  </span>
-                  <strong>Slice of life</strong>
-                  <span className={styles.fieldNotice}>
-                    {t('routes.newProject.story.templateDescription')}
-                  </span>
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.fieldLabel} htmlFor="new-project-story-premise">
-                    <FileText size={16} aria-hidden="true" />
-                    <span>{t('routes.newProject.story.premise')}</span>
-                  </label>
-                  <textarea
-                    className={styles.textarea}
-                    id="new-project-story-premise"
-                    onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
-                      setStoryPremise(event.target.value);
-                      setStorySettingsError(null);
-                    }}
-                    rows={4}
-                    value={storyPremise}
-                  />
-                  <span className={styles.fieldNotice}>
-                    {t('routes.newProject.story.premiseNote')}
-                  </span>
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.fieldLabel} htmlFor="new-project-story-tone">
-                    <Settings2 size={16} aria-hidden="true" />
-                    <span>{t('routes.newProject.story.tone')}</span>
-                  </label>
-                  <TextInput
-                    id="new-project-story-tone"
-                    onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                      setStoryTone(event.target.value);
-                      setStorySettingsError(null);
-                    }}
-                    value={storyTone}
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.fieldLabel} htmlFor="new-project-story-player-role">
-                    <Bot size={16} aria-hidden="true" />
-                    <span>{t('routes.newProject.story.playerRole')}</span>
-                  </label>
-                  <TextInput
-                    id="new-project-story-player-role"
-                    onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                      setStoryPlayerRole(event.target.value);
-                      setStorySettingsError(null);
-                    }}
-                    value={storyPlayerRole}
-                  />
-                </div>
-                {storySettingsError ? (
-                  <span className={styles.fieldError}>{storySettingsError}</span>
-                ) : null}
-              </>
-            ) : null}
             <label className={styles.checkRow}>
               <input
                 aria-label={t('routes.newProject.settings.memory')}
@@ -905,22 +826,18 @@ export function NewProjectScreen(): JSX.Element {
               {selectedProvider?.name ?? t('routes.newProject.providerSkip')}
             </span>
           </span>
-          <span>
-            <Settings2 size={16} aria-hidden="true" />
+          {!isStoryProject ? (
             <span>
-              {t('routes.newProject.summary.settings')}:{' '}
-              {[
-                memoryEnabled ? t('routes.newProject.settings.memory') : null,
-                filesEnabled ? t('routes.newProject.settings.files') : null,
-              ]
-                .filter(Boolean)
-                .join(', ')}
-            </span>
-          </span>
-          {isStoryProject ? (
-            <span>
-              <BookOpen size={16} aria-hidden="true" />
-              <span>{t('routes.newProject.summary.template')}: Slice of life</span>
+              <Settings2 size={16} aria-hidden="true" />
+              <span>
+                {t('routes.newProject.summary.settings')}:{' '}
+                {[
+                  memoryEnabled ? t('routes.newProject.settings.memory') : null,
+                  filesEnabled ? t('routes.newProject.settings.files') : null,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              </span>
             </span>
           ) : null}
         </div>
@@ -940,22 +857,20 @@ export function NewProjectScreen(): JSX.Element {
       chatModels.some((model) => model.id === chatModelId)
     );
   }
-
-  function hasCompleteStorySettings(): boolean {
-    return (
-      storyPremise.trim().length > 0 &&
-      storyTone.trim().length > 0 &&
-      storyPlayerRole.trim().length > 0
-    );
-  }
 }
 
-function Stepper({ currentStep }: { readonly currentStep: WizardStep }): JSX.Element {
+function Stepper({
+  currentStep,
+  steps,
+}: {
+  readonly currentStep: WizardStep;
+  readonly steps: readonly WizardStep[];
+}): JSX.Element {
   const { t } = useTranslation();
 
   return (
     <ol className={styles.stepper} aria-label={t('routes.newProject.title')}>
-      {wizardSteps.map((step) => {
+      {steps.map((step) => {
         const Icon = stepIcons[step];
         const isActive = step === currentStep;
 

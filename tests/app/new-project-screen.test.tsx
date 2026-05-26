@@ -193,25 +193,6 @@ function createdProject(): IpcResponse<'projects:createChat'> {
 
 function createdStoryProject() {
   return {
-    defaultSession: {
-      createdAt: '2026-05-18T07:20:00.000Z',
-      id: 'scene-1',
-      lastMessageAt: null,
-      projectId: 'story-project-1',
-      settings: {
-        createdBy: 'stage-2-story-project-wizard',
-        default: true,
-        settingsVersion: 2,
-        story: {
-          phase: 'draft',
-          preparationRequired: true,
-          sessionKind: 'scene',
-        },
-      },
-      status: 'active',
-      title: 'Сцена 1',
-      updatedAt: '2026-05-18T07:20:00.000Z',
-    },
     project: {
       chatModelId: null,
       createdAt: '2026-05-18T07:20:00.000Z',
@@ -225,6 +206,11 @@ function createdStoryProject() {
       title: 'Тихий город',
       type: 'interactive-story',
       updatedAt: '2026-05-18T07:20:00.000Z',
+      storySetup: {
+        setupPhase: 'template-pending',
+        templateId: null,
+        draftMarkdown: '',
+      },
     },
   };
 }
@@ -528,7 +514,7 @@ describe('NewProjectScreen', () => {
     });
   });
 
-  it('creates a story project with Slice of life setup and opens the draft scene', async () => {
+  it('creates a story project without setup fields and opens the story hub', async () => {
     const createStory = vi.fn().mockResolvedValue(createdStoryProject());
     mockInfinity();
     (
@@ -554,20 +540,13 @@ describe('NewProjectScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Завязка' }), {
-      target: { value: 'Обычная неделя постепенно меняет отношения соседей.' },
-    });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Тон' }), {
-      target: { value: 'уютно и немного неловко' },
-    });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Роль игрока' }), {
-      target: { value: 'новый сосед' },
-    });
-    expect(screen.getByText('Slice of life')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }));
-
     expect(screen.getByText('Тип: Story')).toBeInTheDocument();
-    expect(screen.getByText('Шаблон: Slice of life')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Завязка' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Тон' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Роль игрока' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Шаблон: Slice of life')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Память включена' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Файлы включены' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
 
     await waitFor(() => {
@@ -579,21 +558,11 @@ describe('NewProjectScreen', () => {
       language: 'ru',
       nsfw: false,
       providerId: null,
-      settings: {
-        characterAgentsEnabled: true,
-        choicesPerTurn: 3,
-        filesEnabled: true,
-        memoryEnabled: true,
-        playerRole: 'новый сосед',
-        premise: 'Обычная неделя постепенно меняет отношения соседей.',
-        showChoicesByDefault: true,
-        tone: 'уютно и немного неловко',
-      },
       tags: ['slice'],
       title: 'Тихий город',
     });
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/projects/story-project-1/sessions/scene-1');
+      expect(router.state.location.pathname).toBe('/projects/story-project-1');
     });
   });
 

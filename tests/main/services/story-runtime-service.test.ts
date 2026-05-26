@@ -74,10 +74,26 @@ async function createMockStoryProject(
     title: 'История с двориком',
     providerId: provider.id,
     chatModelId: chatModel.id,
-    settings: storySettings,
+  });
+  await backend.repositories.projects.updateProjectConfiguration({
+    id: created.project.id,
+    providerId: provider.id,
+    chatModelId: chatModel.id,
+    embeddingModelId: null,
+    rerankerModelId: null,
+    settings: {
+      createdBy: 'test-story-runtime',
+      settingsVersion: 2,
+      story: storySettings,
+    },
+  });
+  const project = await backend.services.projects.get({ id: created.project.id });
+  const defaultSession = await backend.services.storyScenes.create({
+    projectId: created.project.id,
+    title: 'Сцена 1',
   });
 
-  return { ...created, storySettings };
+  return { defaultSession, project: project!, storySettings };
 }
 
 function readySceneSettings(

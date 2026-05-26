@@ -619,57 +619,37 @@ describe('backend services', () => {
     }
   });
 
-  it('creates story projects with Slice of life settings and a draft scene session', async () => {
+  it('creates story projects without an automatic scene', async () => {
     const fixture = await createBackendFixture();
 
     try {
       const result = await (
         fixture.backend.services.projects as unknown as {
           readonly createStory: (input: {
-            readonly settings: {
-              readonly premise: string;
-              readonly playerRole: string;
-              readonly tone: string;
-            };
             readonly tags?: readonly string[];
             readonly title: string;
           }) => Promise<{
-            readonly defaultSession: { readonly id: string; readonly settings: unknown };
-            readonly project: { readonly id: string; readonly type: string };
+            readonly project: {
+              readonly id: string;
+              readonly storySetup?: unknown;
+              readonly type: string;
+            };
           }>;
         }
       ).createStory({
         title: 'Тихий город',
         tags: ['slice'],
-        settings: {
-          premise: 'Обычная неделя постепенно меняет отношения соседей.',
-          playerRole: 'новый сосед',
-          tone: 'уютно и немного неловко',
-        },
       });
 
       expect(result.project).toEqual(
         expect.objectContaining({
           id: expect.any(String),
-          type: 'interactive-story',
-        }),
-      );
-      expect(result.defaultSession).toEqual(
-        expect.objectContaining({
-          id: expect.any(String),
-          projectId: result.project.id,
-          status: 'active',
-          title: 'Сцена 1',
-          settings: {
-            createdBy: 'stage-2-story-project-wizard',
-            default: true,
-            settingsVersion: 2,
-            story: {
-              phase: 'draft',
-              preparationRequired: true,
-              sessionKind: 'scene',
-            },
+          storySetup: {
+            draftMarkdown: '',
+            setupPhase: 'template-pending',
+            templateId: null,
           },
+          type: 'interactive-story',
         }),
       );
 
@@ -678,29 +658,66 @@ describe('backend services', () => {
       );
 
       expect(storedProject?.settings_json).toMatchObject({
-        createdBy: 'stage-2-story-project-wizard',
-        settingsVersion: 2,
+        createdBy: 'story-rework-project-wizard',
+        settingsVersion: 3,
         story: {
-          genre: 'slice-of-life',
-          premise: 'Обычная неделя постепенно меняет отношения соседей.',
-          playerRole: 'новый сосед',
-          tone: 'уютно и немного неловко',
-          mechanics: {
-            profile: 'light',
-            templateId: 'slice-of-life',
-            stats: [
-              expect.objectContaining({ id: 'physicalCondition' }),
-              expect.objectContaining({ id: 'mentalCondition' }),
-              expect.objectContaining({ id: 'mood' }),
-              expect.objectContaining({ id: 'energy' }),
-              expect.objectContaining({ id: 'stress' }),
-              expect.objectContaining({ id: 'comfort' }),
-              expect.objectContaining({ id: 'connection' }),
-              expect.objectContaining({ id: 'routineMomentum' }),
-            ],
-          },
+          draftMarkdown: '',
+          filesEnabled: false,
+          memoryEnabled: true,
+          setupPhase: 'template-pending',
+          templateId: null,
         },
       });
+
+      await expect(
+        fixture.backend.services.sessions.list({ projectId: result.project.id }),
+      ).resolves.toEqual([]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('selects the initial Story Hub template without creating a scene', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const created = await fixture.backend.services.projects.createStory({
+        title: 'Тихий город',
+      });
+      const updated = await fixture.backend.services.projects.selectStoryTemplate({
+        projectId: created.project.id,
+        templateId: 'slice-of-life',
+      });
+
+      expect(updated).toEqual(
+        expect.objectContaining({
+          id: created.project.id,
+          storySetup: {
+            draftMarkdown: '',
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+          },
+          type: 'interactive-story',
+        }),
+      );
+
+      const storedProject = await fixture.backend.repositories.projects.getProject(
+        created.project.id,
+      );
+      expect(storedProject?.settings_json).toMatchObject({
+        createdBy: 'story-rework-project-wizard',
+        settingsVersion: 3,
+        story: {
+          draftMarkdown: '',
+          filesEnabled: false,
+          memoryEnabled: true,
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+        },
+      });
+      await expect(
+        fixture.backend.services.sessions.list({ projectId: created.project.id }),
+      ).resolves.toEqual([]);
     } finally {
       await fixture.cleanup();
     }
@@ -1245,11 +1262,57 @@ describe('backend services', () => {
         providerId: provider.id,
         supportsStreaming: true,
       });
-      const project = await fixture.backend.services.projects.createStory({
+      const createdProject = await fixture.backend.services.projects.createStory({
         title: 'Automatic Story Memory Project',
         providerId: provider.id,
         chatModelId: chatModel.id,
+      });
+      await fixture.backend.repositories.projects.updateProjectConfiguration({
+        id: createdProject.project.id,
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        embeddingModelId: null,
+        rerankerModelId: null,
         settings: {
+          createdBy: 'test',
+          settingsVersion: 2,
+          story: {
+            premise: 'Двор хранит тайну старого фонтана.',
+            tone: 'Теплый реализм.',
+            playerRole: 'новый сосед',
+            memoryEnabled: true,
+          },
+        },
+      });
+      const project = {
+        defaultSession: await fixture.backend.services.storyScenes.create({
+          projectId: createdProject.project.id,
+          title: 'Сцена 1',
+        }),
+        project: (await fixture.backend.services.projects.get({
+          id: createdProject.project.id,
+        }))!,
+      };
+      expect(project.project).toEqual(
+        expect.objectContaining({
+          id: createdProject.project.id,
+          type: 'interactive-story',
+        }),
+      );
+      expect(project.defaultSession).toEqual(
+        expect.objectContaining({
+          projectId: createdProject.project.id,
+        }),
+      );
+      /*
+        Runtime story settings stay explicit in this test until Story Hub grows
+        the dedicated configuration workflow.
+      */
+      expect(
+        (await fixture.backend.repositories.projects.getProject(createdProject.project.id))
+          ?.settings_json,
+      ).toMatchObject({
+        story: {
           premise: 'Двор хранит тайну старого фонтана.',
           tone: 'Теплый реализм.',
           playerRole: 'новый сосед',

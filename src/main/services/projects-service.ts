@@ -1,4 +1,5 @@
 import type { ProjectDeletionTargets, Repositories } from '@main/db/repositories';
+import { decodeJson } from '@main/db/json';
 import type { ProviderModelRow } from '@main/db/schema';
 import type { FileVaultClient } from '@main/files/file-vault-client';
 import {
@@ -9,10 +10,14 @@ import { qdrantCollections } from '@main/rag/qdrant-collections';
 import type { SemanticIndex } from '@main/rag/semantic-index';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
+import {
+  storyProjectDraftSettingsSchema,
+  type StoryProjectDraftSettings,
+} from '@shared/story-settings';
 import { mapProject, mapSession } from './mappers';
 
 const DEFAULT_CHAT_SESSION_TITLE = 'Основная сессия';
-const DEFAULT_STORY_SESSION_TITLE = 'Сцена 1';
+const STORY_PROJECT_SETTINGS_VERSION = 3;
 
 export type ProjectsService = {
   list(input?: IpcRequest<'projects:list'>): Promise<IpcResponse<'projects:list'>>;
@@ -22,6 +27,9 @@ export type ProjectsService = {
   createStory(
     input: IpcRequest<'projects:createStory'>,
   ): Promise<IpcResponse<'projects:createStory'>>;
+  selectStoryTemplate(
+    input: IpcRequest<'projects:selectStoryTemplate'>,
+  ): Promise<IpcResponse<'projects:selectStoryTemplate'>>;
   updateDetails(
     input: IpcRequest<'projects:updateDetails'>,
   ): Promise<IpcResponse<'projects:updateDetails'>>;
@@ -124,38 +132,45 @@ export function createProjectsService(
         chatModelId: parsed.chatModelId ?? null,
         embeddingModelId: parsed.embeddingModelId ?? null,
       });
-      const { project, defaultSession } =
-        await repositories.projects.createChatProjectWithDefaultSession({
-          title: parsed.title,
-          type: 'interactive-story',
-          language: parsed.language,
-          nsfw: parsed.nsfw,
-          tags: parsed.tags,
-          providerId: modelSelection.providerId,
-          chatModelId: modelSelection.chatModelId,
-          embeddingModelId: modelSelection.embeddingModelId,
-          settings: {
-            createdBy: 'stage-2-story-project-wizard',
-            settingsVersion: 2,
-            story: parsed.settings,
-          },
-          defaultSessionTitle: DEFAULT_STORY_SESSION_TITLE,
-          defaultSessionSettings: {
-            createdBy: 'stage-2-story-project-wizard',
-            default: true,
-            settingsVersion: 2,
-            story: {
-              phase: 'draft',
-              preparationRequired: true,
-              sessionKind: 'scene',
-            },
-          },
-        });
+      const project = await repositories.projects.createProject({
+        title: parsed.title,
+        type: 'interactive-story',
+        language: parsed.language,
+        nsfw: parsed.nsfw,
+        tags: parsed.tags,
+        providerId: modelSelection.providerId,
+        chatModelId: modelSelection.chatModelId,
+        embeddingModelId: modelSelection.embeddingModelId,
+        settings: createDefaultStoryProjectSettings(),
+      });
 
       return {
         project: mapProject(project),
-        defaultSession: mapSession(defaultSession),
       };
+    },
+
+    async selectStoryTemplate(input) {
+      const parsed = ipcContracts['projects:selectStoryTemplate'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.projectId);
+
+      if (!project) {
+        throw new RangeError('Проект недоступен.');
+      }
+
+      if (project.type !== 'interactive-story') {
+        throw new RangeError('Шаблон можно выбрать только для Story-проекта.');
+      }
+
+      return mapProject(
+        await repositories.projects.updateProjectConfiguration({
+          id: project.id,
+          providerId: project.provider_id,
+          chatModelId: project.chat_model_id,
+          embeddingModelId: project.embedding_model_id,
+          rerankerModelId: project.reranker_model_id ?? null,
+          settings: selectStoryTemplateSettings(project.settings_json, parsed.templateId),
+        }),
+      );
     },
 
     async updateDetails(input) {
@@ -227,6 +242,46 @@ export function createProjectsService(
       return buildProjectConfiguration(updatedProject);
     },
   };
+}
+
+function createDefaultStoryProjectSettings(): Record<string, unknown> {
+  return {
+    createdBy: 'story-rework-project-wizard',
+    settingsVersion: STORY_PROJECT_SETTINGS_VERSION,
+    story: storyProjectDraftSettingsSchema.parse({}),
+  };
+}
+
+function selectStoryTemplateSettings(
+  value: unknown,
+  templateId: 'slice-of-life',
+): Record<string, unknown> {
+  const currentSettings = decodeJson<unknown>(value);
+  const settings = isRecord(currentSettings) ? currentSettings : {};
+
+  return {
+    ...settings,
+    createdBy: 'story-rework-project-wizard',
+    settingsVersion: STORY_PROJECT_SETTINGS_VERSION,
+    story: {
+      ...readStoryDraftSettings(settings),
+      setupPhase: 'drafting',
+      templateId,
+    },
+  };
+}
+
+function readStoryDraftSettings(settings: Record<string, unknown>): StoryProjectDraftSettings {
+  const storySettings = settings.story;
+  const parsed = storyProjectDraftSettingsSchema.safeParse(
+    isRecord(storySettings) ? storySettings : {},
+  );
+
+  return parsed.success ? parsed.data : storyProjectDraftSettingsSchema.parse({});
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 async function deleteExternalProjectResources(

@@ -35,6 +35,13 @@ type UpdateProjectDetailsMock = ReturnType<
 type DeleteProjectMock = ReturnType<
   typeof vi.fn<(input: IpcRequest<'projects:delete'>) => Promise<IpcResponse<'projects:delete'>>>
 >;
+type SelectStoryTemplateMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'projects:selectStoryTemplate'>,
+    ) => Promise<IpcResponse<'projects:selectStoryTemplate'>>
+  >
+>;
 type UpdateSessionMock = ReturnType<
   typeof vi.fn<(input: IpcRequest<'sessions:update'>) => Promise<IpcResponse<'sessions:update'>>>
 >;
@@ -326,6 +333,7 @@ type ServicesMock = Omit<
     createChat: CreateChatMock;
     delete: DeleteProjectMock;
     getConfiguration: GetProjectConfigurationMock;
+    selectStoryTemplate: SelectStoryTemplateMock;
     updateDetails: UpdateProjectDetailsMock;
     updateConfiguration: UpdateProjectConfigurationMock;
   };
@@ -461,6 +469,10 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createChat', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createStory', expect.any(Function));
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'projects:selectStoryTemplate',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'projects:getConfiguration',
       expect.any(Function),
@@ -647,6 +659,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('models:setDefaultProviderModel');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createStory');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:selectStoryTemplate');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:getConfiguration');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateConfiguration');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateDetails');
@@ -818,25 +831,11 @@ describe('registerIpcHandlers', () => {
         createdAt: '2026-05-18T10:00:00.000Z',
         updatedAt: '2026-05-18T10:00:00.000Z',
         lastOpenedAt: null,
-      },
-      defaultSession: {
-        id: 'scene-1',
-        projectId: 'story-project-1',
-        title: 'Сцена 1',
-        status: 'active',
-        settings: {
-          createdBy: 'stage-2-story-project-wizard',
-          default: true,
-          settingsVersion: 2,
-          story: {
-            phase: 'draft',
-            preparationRequired: true,
-            sessionKind: 'scene',
-          },
+        storySetup: {
+          draftMarkdown: '',
+          setupPhase: 'template-pending',
+          templateId: null,
         },
-        createdAt: '2026-05-18T10:00:00.000Z',
-        updatedAt: '2026-05-18T10:00:00.000Z',
-        lastMessageAt: null,
       },
     });
     (services.projects as unknown as { createStory: typeof createStory }).createStory = createStory;
@@ -848,21 +847,12 @@ describe('registerIpcHandlers', () => {
       {
         title: 'Тихий город',
         tags: ['slice'],
-        settings: {
-          premise: 'Обычная неделя постепенно меняет отношения соседей.',
-          playerRole: 'новый сосед',
-          tone: 'уютно и немного неловко',
-        },
       },
     );
 
     expect(createStory).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Тихий город',
-        settings: expect.objectContaining({
-          genre: 'slice-of-life',
-          premise: 'Обычная неделя постепенно меняет отношения соседей.',
-        }),
       }),
     );
     expect(envelope).toEqual({
@@ -870,13 +860,40 @@ describe('registerIpcHandlers', () => {
       data: {
         project: expect.objectContaining({
           id: 'story-project-1',
+          storySetup: {
+            draftMarkdown: '',
+            setupPhase: 'template-pending',
+            templateId: null,
+          },
           type: 'interactive-story',
         }),
-        defaultSession: expect.objectContaining({
-          id: 'scene-1',
-          title: 'Сцена 1',
-        }),
       },
+    });
+  });
+
+  it('routes Story Hub template selection through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const payload = {
+      projectId: 'story-project-1',
+      templateId: 'slice-of-life',
+    } satisfies IpcRequest<'projects:selectStoryTemplate'>;
+    const envelope = await mock.handlers.get('projects:selectStoryTemplate')?.({}, payload);
+
+    expect(services.projects.selectStoryTemplate).toHaveBeenCalledWith(payload);
+    expect(envelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        id: 'story-project-1',
+        storySetup: {
+          draftMarkdown: '',
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+        },
+        type: 'interactive-story',
+      }),
     });
   });
 
@@ -2851,25 +2868,31 @@ function createServicesMock(): ServicesMock {
           createdAt: '2026-05-18T10:00:00.000Z',
           updatedAt: '2026-05-18T10:00:00.000Z',
           lastOpenedAt: null,
-        },
-        defaultSession: {
-          id: 'scene-1',
-          projectId: 'story-project-1',
-          title: 'Сцена 1',
-          status: 'active',
-          settings: {
-            createdBy: 'stage-2-story-project-wizard',
-            default: true,
-            settingsVersion: 2,
-            story: {
-              phase: 'draft',
-              preparationRequired: true,
-              sessionKind: 'scene',
-            },
+          storySetup: {
+            draftMarkdown: '',
+            setupPhase: 'template-pending',
+            templateId: null,
           },
-          createdAt: '2026-05-18T10:00:00.000Z',
-          updatedAt: '2026-05-18T10:00:00.000Z',
-          lastMessageAt: null,
+        },
+      }),
+      selectStoryTemplate: vi.fn().mockResolvedValue({
+        id: 'story-project-1',
+        type: 'interactive-story',
+        title: 'Тихий город',
+        language: 'ru',
+        nsfw: false,
+        tags: ['slice'],
+        status: 'active',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        lastOpenedAt: null,
+        storySetup: {
+          draftMarkdown: '',
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
         },
       }),
       getConfiguration: vi.fn().mockResolvedValue({

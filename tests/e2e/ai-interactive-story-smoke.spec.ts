@@ -1,9 +1,13 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/electron-test';
+import type { E2ePostgresSchema } from './support/postgres';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
 type StoryBridgeWindow = Window & {
-  readonly infinity: Pick<ElectronBridge, 'journal' | 'storyCharacterAgents' | 'storyCodex'>;
+  readonly infinity: Pick<
+    ElectronBridge,
+    'journal' | 'projects' | 'storyCharacterAgents' | 'storyCodex' | 'storyScenes'
+  >;
 };
 
 test('interactive story preparation, runtime, codex, choices and completion flow works', async ({
@@ -13,12 +17,17 @@ test('interactive story preparation, runtime, codex, choices and completion flow
   const provider = await e2eDb.seedMockProvider();
 
   await completeSetup(page);
-  await createStoryProject(page, {
+  const projectId = await createStoryProject(page, {
     chatModelId: provider.chatModelId,
     name: 'E2E Story Smoke',
   });
+  await seedConfiguredStoryRuntimeProject(e2eDb, projectId);
 
-  const route = readStoryRoute(page);
+  const route = {
+    projectId,
+    sessionId: await createStoryScene(page, projectId),
+  };
+  await navigateToStorySession(page, route);
 
   await seedCharacterAgent(page, route.projectId);
   await page.reload();
@@ -149,7 +158,7 @@ async function completeSetup(page: Page): Promise<void> {
 async function createStoryProject(
   page: Page,
   input: { readonly chatModelId: string; readonly name: string },
-): Promise<void> {
+): Promise<string> {
   await page.getByRole('link', { name: /Новый проект/u }).click();
   await expect(page.getByRole('heading', { name: 'Создание проекта' })).toBeVisible();
 
@@ -161,16 +170,95 @@ async function createStoryProject(
   await page.getByRole('button', { name: 'Продолжить' }).click();
   await page.getByLabel('Модель чата').selectOption(input.chatModelId);
   await page.getByRole('button', { name: 'Продолжить' }).click();
-  await page.getByLabel('Завязка').fill('Тихое утро в доме, где все замечают слишком много.');
-  await page.getByLabel('Тон').fill('камерный, настороженно-теплый');
-  await page.getByLabel('Роль игрока').fill('сосед, который пытается понять, что случилось');
-  await page.getByRole('button', { name: 'Продолжить' }).click();
   await page.getByRole('button', { name: 'Создать проект' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Подготовка сцены' })).toBeVisible();
+  await expect(page.getByText('Story Hub')).toBeVisible();
+  await expect(page.getByRole('heading', { name: input.name })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Выберите шаблон истории' })).toBeVisible();
+  await page.getByRole('button', { name: 'Slice of life' }).click();
+  await expect(page.getByText('Черновик пока пустой.')).toBeVisible();
+
+  return readStoryHubRoute(page).projectId;
 }
 
-function readStoryRoute(page: Page): { readonly projectId: string; readonly sessionId: string } {
+async function seedConfiguredStoryRuntimeProject(
+  db: E2ePostgresSchema,
+  projectId: string,
+): Promise<void> {
+  const timestamp = new Date().toISOString();
+  const settings = {
+    createdBy: 'ai-interactive-story-smoke',
+    settingsVersion: 4,
+    story: {
+      characterAgentsEnabled: true,
+      filesEnabled: false,
+      memoryEnabled: true,
+      playerRole: 'сосед, который пытается понять, что случилось',
+      premise: 'Тихое утро в доме, где все замечают слишком много.',
+      tone: 'камерный, настороженно-теплый',
+    },
+  };
+  const result = await db.pool.query(
+    `
+      UPDATE projects
+      SET settings_json = $2::jsonb,
+          updated_at = $3
+      WHERE id = $1
+        AND type = 'interactive-story'
+    `,
+    [projectId, JSON.stringify(settings), timestamp],
+  );
+
+  if (result.rowCount !== 1) {
+    throw new Error(`Unable to seed runtime story settings for project ${projectId}.`);
+  }
+}
+
+async function createStoryScene(page: Page, projectId: string): Promise<string> {
+  return page.evaluate(async (inputProjectId) => {
+    const api = (window as unknown as StoryBridgeWindow).infinity;
+    const session = await api.storyScenes.create({
+      projectId: inputProjectId,
+      title: 'Сцена 1',
+    });
+
+    return session.id;
+  }, projectId);
+}
+
+async function navigateToStorySession(
+  page: Page,
+  route: { readonly projectId: string; readonly sessionId: string },
+): Promise<void> {
+  await page.evaluate((input) => {
+    window.location.hash = `#/projects/${encodeURIComponent(input.projectId)}/sessions/${encodeURIComponent(input.sessionId)}`;
+  }, route);
+
+  await expect(page.getByRole('heading', { name: 'Подготовка сцены' })).toBeVisible();
+
+  const currentRoute = readStorySessionRoute(page);
+
+  if (currentRoute.projectId !== route.projectId || currentRoute.sessionId !== route.sessionId) {
+    throw new Error(`Story session route mismatch after navigation: ${page.url()}`);
+  }
+}
+
+function readStoryHubRoute(page: Page): { readonly projectId: string } {
+  const match = page.url().match(/#\/projects\/([^/?#]+)$/u);
+
+  if (match?.[1] === undefined) {
+    throw new Error(`Unable to read story project id from URL: ${page.url()}`);
+  }
+
+  return {
+    projectId: decodeURIComponent(match[1]),
+  };
+}
+
+function readStorySessionRoute(page: Page): {
+  readonly projectId: string;
+  readonly sessionId: string;
+} {
   const match = page.url().match(/#\/projects\/([^/]+)\/sessions\/([^/?#]+)/u);
 
   if (match?.[1] === undefined || match[2] === undefined) {

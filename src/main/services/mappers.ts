@@ -14,6 +14,10 @@ import type {
 } from '@main/db/schema';
 import { providerModelRerankerSettingsInputSchema, tokenizerProfileSchema } from '@shared/ipc';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
+import {
+  storyProjectDraftSettingsSchema,
+  storyProjectSetupDtoSchema,
+} from '@shared/story-settings';
 
 type ProjectDto = NonNullable<IpcResponse<'projects:get'>>;
 type SessionDto = NonNullable<IpcResponse<'sessions:get'>>;
@@ -100,6 +104,8 @@ function isJsonObject(value: JsonValue): value is JsonObject {
 }
 
 export function mapProject(row: ProjectRow): ProjectDto {
+  const storySetup = mapStorySetup(row);
+
   return {
     id: row.id,
     type: row.type,
@@ -114,7 +120,28 @@ export function mapProject(row: ProjectRow): ProjectDto {
     createdAt: mapTimestamp(row.created_at),
     updatedAt: mapTimestamp(row.updated_at),
     lastOpenedAt: mapNullableTimestamp(row.last_opened_at),
+    ...(storySetup === undefined ? {} : { storySetup }),
   };
+}
+
+function mapStorySetup(row: ProjectRow): ProjectDto['storySetup'] | undefined {
+  if (row.type !== 'interactive-story') {
+    return undefined;
+  }
+
+  const settings = decodeJsonValue(row.settings_json);
+  const storySettings = isJsonObject(settings) ? (settings.story ?? null) : null;
+  const parsed = storyProjectDraftSettingsSchema.safeParse(
+    isJsonObject(storySettings) ? storySettings : {},
+  );
+
+  const setup = parsed.success ? parsed.data : storyProjectDraftSettingsSchema.parse({});
+
+  return storyProjectSetupDtoSchema.parse({
+    draftMarkdown: setup.draftMarkdown,
+    setupPhase: setup.setupPhase,
+    templateId: setup.templateId,
+  });
 }
 
 export function mapSession(row: SessionRow): SessionDto {

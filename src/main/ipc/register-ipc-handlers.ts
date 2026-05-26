@@ -98,6 +98,12 @@ function createHandlers(
           ipcContracts['projects:createStory'].input.parse(payload),
         ),
       ),
+    'projects:selectStoryTemplate': async (payload) =>
+      ok(
+        await services.projects.selectStoryTemplate(
+          ipcContracts['projects:selectStoryTemplate'].input.parse(payload),
+        ),
+      ),
     'projects:updateDetails': async (payload) =>
       ok(
         await services.projects.updateDetails(

@@ -225,6 +225,7 @@ function renderProjectRoute({
   projectValue = project(),
   projectsDelete: projectsDeleteOverride,
   projectsGet,
+  projectsSelectStoryTemplate: projectsSelectStoryTemplateOverride,
   projectsUpdateDetails: projectsUpdateDetailsOverride,
   sessionsValue = [
     session(),
@@ -250,6 +251,9 @@ function renderProjectRoute({
   readonly projectsGet?: (
     input: IpcRequest<'projects:get'>,
   ) => Promise<IpcResponse<'projects:get'>>;
+  readonly projectsSelectStoryTemplate?: (
+    input: IpcRequest<'projects:selectStoryTemplate'>,
+  ) => Promise<IpcResponse<'projects:selectStoryTemplate'>>;
   readonly projectsUpdateDetails?: (
     input: IpcRequest<'projects:updateDetails'>,
   ) => Promise<IpcResponse<'projects:updateDetails'>>;
@@ -296,6 +300,24 @@ function renderProjectRoute({
         currentProject = null;
 
         return { id: input.id };
+      }),
+  );
+  const projectsSelectStoryTemplate = vi.fn(
+    projectsSelectStoryTemplateOverride ??
+      (async (input: IpcRequest<'projects:selectStoryTemplate'>) => {
+        const updated = {
+          ...(currentProject ?? project({ id: input.projectId, type: 'interactive-story' })),
+          storySetup: {
+            draftMarkdown: currentProject?.storySetup?.draftMarkdown ?? '',
+            setupPhase: 'drafting',
+            templateId: input.templateId,
+          },
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies Project;
+
+        currentProject = updated;
+
+        return updated;
       }),
   );
   const sessionsList = vi.fn(sessionsListOverride ?? (async () => [...currentSessions]));
@@ -392,6 +414,7 @@ function renderProjectRoute({
         get: projectsGetMock,
         getConfiguration: vi.fn(async () => projectConfigurationValue),
         list: vi.fn().mockResolvedValue(currentProject ? [currentProject] : []),
+        selectStoryTemplate: projectsSelectStoryTemplate,
         updateDetails: projectsUpdateDetails,
         updateConfiguration: vi.fn(
           async (input: IpcRequest<'projects:updateConfiguration'>) => input,
@@ -483,6 +506,7 @@ function renderProjectRoute({
     memoryListProjectMemory,
     messagesSearch,
     projectsDelete,
+    projectsSelectStoryTemplate,
     projectsUpdateDetails,
     sessionsCreate,
     sessionsDelete,
@@ -1025,23 +1049,56 @@ describe('ProjectScreen', () => {
     });
   });
 
-  it('creates an interactive-story scene and navigates to its session route', async () => {
+  it('renders a Story Hub template gate for unconfigured interactive-story projects', async () => {
     const { router, sessionsCreate, storyScenesCreate } = renderProjectRoute({
-      projectValue: project({ type: 'interactive-story' }),
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'template-pending',
+          templateId: null,
+          draftMarkdown: '',
+        },
+      }),
+      sessionsValue: [],
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Создать сессию' }));
+    expect(await screen.findByRole('heading', { name: 'Тихий город' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Выберите шаблон истории' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Slice of life' })).toBeInTheDocument();
+    expect(screen.getByText('Черновик истории')).toBeInTheDocument();
+    expect(screen.getByText('Недоступно до выбора шаблона')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Создать сессию' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Основная сессия/ })).not.toBeInTheDocument();
+    expect(sessionsCreate).not.toHaveBeenCalled();
+    expect(storyScenesCreate).not.toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe('/projects/project-1');
+  });
+
+  it('selects a Story Hub template and unlocks the draft workspace', async () => {
+    const { projectsSelectStoryTemplate } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'template-pending',
+          templateId: null,
+          draftMarkdown: '',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Slice of life' }));
 
     await waitFor(() => {
-      expect(storyScenesCreate).toHaveBeenCalledWith({
+      expect(projectsSelectStoryTemplate).toHaveBeenCalledWith({
         projectId: 'project-1',
-        title: 'Новая сцена',
+        templateId: 'slice-of-life',
       });
     });
-    expect(sessionsCreate).not.toHaveBeenCalled();
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/projects/project-1/sessions/scene-new');
-    });
+    expect(await screen.findByText('Доступно')).toBeInTheDocument();
+    expect(screen.queryByText('Недоступно до выбора шаблона')).not.toBeInTheDocument();
   });
 
   it('does not create a generic session for a roleplay project', async () => {
