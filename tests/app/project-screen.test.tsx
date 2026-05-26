@@ -5,13 +5,18 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { InfinityQueryProvider, createInfinityQueryClient } from '@app/query';
 import { createAppRouter } from '@app/routing/router';
+import { useUiStore } from '@app/state';
 import { ProjectSettingsOverlay } from '@features/projects/ProjectSettingsOverlay';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
 type Project = NonNullable<IpcResponse<'projects:get'>>;
+type ProjectAiChatSettings = IpcResponse<'projectAiChats:getSettings'>;
 type Session = IpcResponse<'sessions:list'>[number];
+type Message = IpcResponse<'messages:listPage'>['messages'][number];
 type MessagePage = IpcResponse<'messages:listPage'>;
+type Provider = IpcResponse<'providers:list'>[number];
+type ProviderModel = IpcResponse<'models:getProviderSelections'>['selectedModels'][number];
 type SearchResult = IpcResponse<'messages:search'>[number];
 type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
@@ -134,6 +139,23 @@ function emptyMessagePage(): MessagePage {
   };
 }
 
+function message(overrides: Partial<Message> = {}): Message {
+  return {
+    content: 'Черновой ответ.',
+    createdAt: '2026-05-18T07:31:00.000Z',
+    id: 'message-1',
+    metadata: {},
+    orderIndex: 0,
+    projectId: 'project-1',
+    role: 'assistant',
+    sessionId: 'draft-assistant-session',
+    status: 'complete',
+    tokenCount: null,
+    updatedAt: '2026-05-18T07:31:00.000Z',
+    ...overrides,
+  };
+}
+
 function searchMessage(overrides: Partial<SearchResult['message']> = {}): SearchResult['message'] {
   return {
     id: 'message-search',
@@ -204,6 +226,59 @@ function projectConfiguration(overrides: Partial<ProjectConfiguration> = {}): Pr
   };
 }
 
+function provider(overrides: Partial<Provider> = {}): Provider {
+  return {
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    createdAt: '2026-05-18T07:20:00.000Z',
+    enabled: true,
+    id: 'provider-local',
+    kind: 'openai-compatible',
+    name: 'Local Provider',
+    settings: {},
+    updatedAt: '2026-05-18T07:20:00.000Z',
+    ...overrides,
+  };
+}
+
+function providerModel(overrides: Partial<ProviderModel> = {}): ProviderModel {
+  return {
+    contextWindow: 8192,
+    createdAt: '2026-05-18T07:20:00.000Z',
+    displayName: 'Local Chat',
+    id: 'model-chat',
+    modelType: 'chat',
+    name: 'Local Chat',
+    providerId: 'provider-local',
+    providerModelId: 'local-chat',
+    supportsEmbeddings: false,
+    supportsStreaming: true,
+    supportsVision: false,
+    tokenizerProfile: {
+      kind: 'estimated',
+    },
+    updatedAt: '2026-05-18T07:20:00.000Z',
+    ...overrides,
+  };
+}
+
+function projectAiChatSettings(
+  overrides: Partial<ProjectAiChatSettings> = {},
+): ProjectAiChatSettings {
+  return {
+    chatKey: 'story-draft',
+    chatModelId: 'model-chat',
+    createdAt: '2026-05-18T07:20:00.000Z',
+    id: 'project-ai-chat-settings-1',
+    projectId: 'project-1',
+    providerId: 'provider-local',
+    settings: {},
+    temperature: 0.7,
+    topP: 1,
+    updatedAt: '2026-05-18T07:20:00.000Z',
+    ...overrides,
+  };
+}
+
 function deferred<T>(): Deferred<T> {
   let resolve: ((value: T) => void) | undefined;
   let reject: ((reason?: unknown) => void) | undefined;
@@ -226,7 +301,14 @@ function renderProjectRoute({
   projectsDelete: projectsDeleteOverride,
   projectsGet,
   projectsSelectStoryTemplate: projectsSelectStoryTemplateOverride,
+  projectsUpdateStoryDraft: projectsUpdateStoryDraftOverride,
   projectsUpdateDetails: projectsUpdateDetailsOverride,
+  messagesListPage: messagesListPageOverride,
+  projectAiChatSettingsValue = projectAiChatSettings(),
+  projectAiChatsGetSettings: projectAiChatsGetSettingsOverride,
+  projectAiChatsUpdateSettings: projectAiChatsUpdateSettingsOverride,
+  providerModelsValue = [providerModel()],
+  providersValue = [provider()],
   sessionsValue = [
     session(),
     session({
@@ -239,6 +321,7 @@ function renderProjectRoute({
   sessionsDelete: sessionsDeleteOverride,
   sessionsList: sessionsListOverride,
   sessionsUpdate: sessionsUpdateOverride,
+  chatRuntimeSendMessage: chatRuntimeSendMessageOverride,
   searchResults = [],
   storyScenesCreate: storyScenesCreateOverride,
 }: {
@@ -254,9 +337,24 @@ function renderProjectRoute({
   readonly projectsSelectStoryTemplate?: (
     input: IpcRequest<'projects:selectStoryTemplate'>,
   ) => Promise<IpcResponse<'projects:selectStoryTemplate'>>;
+  readonly projectsUpdateStoryDraft?: (
+    input: IpcRequest<'projects:updateStoryDraft'>,
+  ) => Promise<IpcResponse<'projects:updateStoryDraft'>>;
   readonly projectsUpdateDetails?: (
     input: IpcRequest<'projects:updateDetails'>,
   ) => Promise<IpcResponse<'projects:updateDetails'>>;
+  readonly messagesListPage?: (
+    input: IpcRequest<'messages:listPage'>,
+  ) => Promise<IpcResponse<'messages:listPage'>>;
+  readonly projectAiChatSettingsValue?: ProjectAiChatSettings;
+  readonly projectAiChatsGetSettings?: (
+    input: IpcRequest<'projectAiChats:getSettings'>,
+  ) => Promise<IpcResponse<'projectAiChats:getSettings'>>;
+  readonly projectAiChatsUpdateSettings?: (
+    input: IpcRequest<'projectAiChats:updateSettings'>,
+  ) => Promise<IpcResponse<'projectAiChats:updateSettings'>>;
+  readonly providerModelsValue?: readonly ProviderModel[];
+  readonly providersValue?: readonly Provider[];
   readonly sessionsValue?: readonly Session[];
   readonly sessionsCreate?: (
     input: IpcRequest<'sessions:create'>,
@@ -270,12 +368,16 @@ function renderProjectRoute({
   readonly sessionsUpdate?: (
     input: IpcRequest<'sessions:update'>,
   ) => Promise<IpcResponse<'sessions:update'>>;
+  readonly chatRuntimeSendMessage?: (
+    input: IpcRequest<'chatRuntime:sendMessage'>,
+  ) => Promise<IpcResponse<'chatRuntime:sendMessage'>>;
   readonly searchResults?: readonly SearchResult[];
   readonly storyScenesCreate?: (
     input: IpcRequest<'storyScenes:create'>,
   ) => Promise<IpcResponse<'storyScenes:create'>>;
 } = {}) {
   let currentProject = projectValue;
+  let currentProjectAiChatSettings = projectAiChatSettingsValue;
   let currentSessions = [...sessionsValue];
   const projectsGetMock = vi.fn(projectsGet ?? (async () => currentProject));
   const projectsUpdateDetails = vi.fn(
@@ -320,6 +422,24 @@ function renderProjectRoute({
         return updated;
       }),
   );
+  const projectsUpdateStoryDraft = vi.fn(
+    projectsUpdateStoryDraftOverride ??
+      (async (input: IpcRequest<'projects:updateStoryDraft'>) => {
+        const updated = {
+          ...(currentProject ?? project({ id: input.projectId, type: 'interactive-story' })),
+          storySetup: {
+            draftMarkdown: input.draftMarkdown,
+            setupPhase: currentProject?.storySetup?.setupPhase ?? 'drafting',
+            templateId: currentProject?.storySetup?.templateId ?? 'slice-of-life',
+          },
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies Project;
+
+        currentProject = updated;
+
+        return updated;
+      }),
+  );
   const sessionsList = vi.fn(sessionsListOverride ?? (async () => [...currentSessions]));
   const sessionsCreate = vi.fn(
     sessionsCreateOverride ??
@@ -328,6 +448,7 @@ function renderProjectRoute({
           id: 'session-new',
           lastMessageAt: null,
           projectId: input.projectId,
+          settings: input.settings ?? {},
           title: input.title,
         });
 
@@ -335,6 +456,41 @@ function renderProjectRoute({
 
         return created;
       }),
+  );
+  const messagesListPage = vi.fn(messagesListPageOverride ?? (async () => emptyMessagePage()));
+  const projectAiChatsGetSettings = vi.fn(
+    projectAiChatsGetSettingsOverride ?? (async () => currentProjectAiChatSettings),
+  );
+  const projectAiChatsUpdateSettings = vi.fn(
+    projectAiChatsUpdateSettingsOverride ??
+      (async (input: IpcRequest<'projectAiChats:updateSettings'>) => {
+        currentProjectAiChatSettings = {
+          ...currentProjectAiChatSettings,
+          ...input,
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        };
+
+        return currentProjectAiChatSettings;
+      }),
+  );
+  const chatRuntimeSendMessage = vi.fn(
+    chatRuntimeSendMessageOverride ??
+      (async (input: IpcRequest<'chatRuntime:sendMessage'>) => ({
+        assistantMessage: message({
+          content: 'Ассистент предложил усилить завязку.',
+          id: 'assistant-message',
+          orderIndex: 1,
+          role: 'assistant',
+          sessionId: input.sessionId,
+        }),
+        runId: 'run-1',
+        userMessage: message({
+          content: input.content,
+          id: 'user-message',
+          role: 'user',
+          sessionId: input.sessionId,
+        }),
+      })),
   );
   const storyScenesCreate = vi.fn(
     storyScenesCreateOverride ??
@@ -401,13 +557,17 @@ function renderProjectRoute({
       messages: {
         append: vi.fn(),
         getAround: vi.fn().mockResolvedValue(emptyMessagePage()),
-        listPage: vi.fn().mockResolvedValue(emptyMessagePage()),
+        listPage: messagesListPage,
         listRecent: vi.fn().mockResolvedValue([]),
         search: messagesSearch,
       },
       chatRuntime: {
         onStreamEvent: vi.fn().mockReturnValue(vi.fn()),
-        sendMessage: vi.fn(),
+        sendMessage: chatRuntimeSendMessage,
+      },
+      projectAiChats: {
+        getSettings: projectAiChatsGetSettings,
+        updateSettings: projectAiChatsUpdateSettings,
       },
       projects: {
         delete: projectsDelete,
@@ -416,6 +576,7 @@ function renderProjectRoute({
         list: vi.fn().mockResolvedValue(currentProject ? [currentProject] : []),
         selectStoryTemplate: projectsSelectStoryTemplate,
         updateDetails: projectsUpdateDetails,
+        updateStoryDraft: projectsUpdateStoryDraft,
         updateConfiguration: vi.fn(
           async (input: IpcRequest<'projects:updateConfiguration'>) => input,
         ),
@@ -426,7 +587,9 @@ function renderProjectRoute({
           defaultEmbeddingModelId: null,
           defaultRerankerModelId: null,
           providerId: input.providerId,
-          selectedModels: [],
+          selectedModels: providerModelsValue.filter(
+            (model) => model.providerId === input.providerId,
+          ),
         })),
       },
       sessions: {
@@ -445,7 +608,7 @@ function renderProjectRoute({
         confirmPreparation: vi.fn(),
       },
       providers: {
-        list: vi.fn().mockResolvedValue([]),
+        list: vi.fn().mockResolvedValue([...providersValue]),
         listModels: vi.fn().mockResolvedValue([]),
         probeOpenAiCompatible: vi.fn().mockResolvedValue({ chatModelCount: 1, modelCount: 1 }),
         saveOpenAiCompatible: vi.fn(),
@@ -507,7 +670,12 @@ function renderProjectRoute({
     messagesSearch,
     projectsDelete,
     projectsSelectStoryTemplate,
+    projectAiChatsGetSettings,
+    projectAiChatsUpdateSettings,
     projectsUpdateDetails,
+    projectsUpdateStoryDraft,
+    messagesListPage,
+    chatRuntimeSendMessage,
     sessionsCreate,
     sessionsDelete,
     sessionsList,
@@ -590,6 +758,7 @@ function renderProjectSettingsOverlay({
 describe('ProjectScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useUiStore.getState().resetUiState();
   });
 
   it('renders the project hub, metadata, scoped sessions, and top action buttons', async () => {
@@ -1049,7 +1218,7 @@ describe('ProjectScreen', () => {
     });
   });
 
-  it('renders a Story Hub template gate for unconfigured interactive-story projects', async () => {
+  it('renders a full-screen template picker for unconfigured interactive-story projects', async () => {
     const { router, sessionsCreate, storyScenesCreate } = renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
@@ -1064,10 +1233,12 @@ describe('ProjectScreen', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Тихий город' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Выберите шаблон истории' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Выбор шаблона истории' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Шаблоны историй' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Slice of life' })).toBeInTheDocument();
-    expect(screen.getByText('Черновик истории')).toBeInTheDocument();
-    expect(screen.getByText('Недоступно до выбора шаблона')).toBeInTheDocument();
+    expect(screen.getByText('Повседневная история с мягкой драмой')).toBeInTheDocument();
+    expect(screen.queryByText('Story Hub')).not.toBeInTheDocument();
+    expect(screen.queryByText('Черновик истории')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Создать сессию' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Основная сессия/ })).not.toBeInTheDocument();
     expect(sessionsCreate).not.toHaveBeenCalled();
@@ -1075,7 +1246,7 @@ describe('ProjectScreen', () => {
     expect(router.state.location.pathname).toBe('/projects/project-1');
   });
 
-  it('selects a Story Hub template and unlocks the draft workspace', async () => {
+  it('selects a Story Hub template and unlocks the draft entry tile', async () => {
     const { projectsSelectStoryTemplate } = renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
@@ -1097,8 +1268,208 @@ describe('ProjectScreen', () => {
         templateId: 'slice-of-life',
       });
     });
-    expect(await screen.findByText('Доступно')).toBeInTheDocument();
-    expect(screen.queryByText('Недоступно до выбора шаблона')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Открыть черновик' })).toBeInTheDocument();
+    expect(screen.queryByText('Черновик пока пустой.')).not.toBeInTheDocument();
+  });
+
+  it('opens the story draft screen from the hub without showing draft text inline', async () => {
+    const { router } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Тайный черновик виден только в редакторе.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    expect(screen.queryByText('Тайный черновик виден только в редакторе.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть черновик' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/story/draft');
+    });
+    expect(screen.queryByRole('dialog', { name: 'Черновик истории' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Черновик истории' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Markdown' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Markdown черновика')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Markdown черновика' })).toHaveValue(
+      'Тайный черновик виден только в редакторе.',
+    );
+  });
+
+  it('saves the story draft from its own screen', async () => {
+    const { projectsUpdateStoryDraft } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/draft'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Старый черновик.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    const editor = await screen.findByRole('textbox', { name: 'Markdown черновика' });
+
+    fireEvent.change(editor, { target: { value: 'Новый черновик с первой сценой.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
+
+    await waitFor(() => {
+      expect(projectsUpdateStoryDraft).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        draftMarkdown: 'Новый черновик с первой сценой.',
+      });
+    });
+    expect(await screen.findByText('Черновик сохранен')).toBeInTheDocument();
+  });
+
+  it('creates a persistent draft assistant session and sends assistant messages', async () => {
+    const {
+      chatRuntimeSendMessage,
+      messagesListPage,
+      projectAiChatsGetSettings,
+      sessionsCreate,
+      sessionsUpdate,
+    } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/draft'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '# Тихий город\n\nАнна слышит шаги на лестнице.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Черновик истории' })).toBeInTheDocument();
+    expect(screen.getByTestId('app-shell')).toHaveAttribute('data-side-drawer-open', 'false');
+    expect(screen.queryByRole('complementary', { name: 'AI ассистент' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+
+    expect(await screen.findByRole('complementary', { name: 'AI ассистент' })).toBeInTheDocument();
+    expect(screen.getByTestId('app-shell')).toHaveAttribute('data-side-drawer-open', 'true');
+
+    await waitFor(() => {
+      expect(sessionsCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          title: 'Ассистент черновика',
+          settings: expect.objectContaining({
+            storyDraftAssistant: expect.objectContaining({
+              kind: 'draft-assistant',
+              version: 1,
+            }),
+          }),
+        }),
+      );
+    });
+    expect(projectAiChatsGetSettings).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      chatKey: 'story-draft',
+    });
+    await waitFor(() => {
+      expect(messagesListPage).toHaveBeenCalledWith({
+        sessionId: 'session-new',
+        limit: 50,
+      });
+    });
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Сообщение ассистенту' }), {
+      target: { value: 'Помоги усилить завязку' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => {
+      expect(sessionsUpdate).toHaveBeenCalledWith({
+        id: 'session-new',
+        settings: {
+          prompts: {
+            systemPrompt: expect.stringContaining('Анна слышит шаги на лестнице.'),
+          },
+        },
+      });
+    });
+    expect(chatRuntimeSendMessage).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-new',
+      content: 'Помоги усилить завязку',
+      runtimeSettings: {
+        providerId: 'provider-local',
+        chatModelId: 'model-chat',
+        temperature: 0.7,
+        topP: 1,
+      },
+    });
+    expect(await screen.findByText('Ассистент предложил усилить завязку.')).toBeInTheDocument();
+  });
+
+  it('persists draft assistant provider, model, and sampling settings per project chat', async () => {
+    const { projectAiChatsUpdateSettings } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/draft'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '# Тихий город',
+        },
+      }),
+      projectAiChatSettingsValue: projectAiChatSettings({
+        chatModelId: 'model-chat',
+        providerId: 'provider-local',
+        temperature: 0.7,
+        topP: 1,
+      }),
+      providerModelsValue: [
+        providerModel({ id: 'model-chat', displayName: 'Local Chat' }),
+        providerModel({ id: 'model-fast', displayName: 'Fast Draft' }),
+      ],
+      providersValue: [provider()],
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Черновик истории' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+
+    const drawer = await screen.findByRole('complementary', { name: 'AI ассистент' });
+
+    fireEvent.change(within(drawer).getByLabelText('Модель'), {
+      target: { value: 'model-fast' },
+    });
+    fireEvent.change(within(drawer).getByLabelText('Температура'), {
+      target: { value: '0.35' },
+    });
+    fireEvent.change(within(drawer).getByLabelText('Top P'), {
+      target: { value: '0.82' },
+    });
+
+    await waitFor(() => {
+      expect(projectAiChatsUpdateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          chatKey: 'story-draft',
+          providerId: 'provider-local',
+          chatModelId: 'model-fast',
+          temperature: 0.35,
+          topP: 0.82,
+        }),
+      );
+    });
   });
 
   it('does not create a generic session for a roleplay project', async () => {

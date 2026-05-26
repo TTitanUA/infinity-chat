@@ -28,6 +28,7 @@ export interface InfinityDatabase {
   providers: ProvidersTable;
   provider_models: ProviderModelsTable;
   projects: ProjectsTable;
+  project_ai_chat_settings: ProjectAiChatSettingsTable;
   sessions: SessionsTable;
   messages: MessagesTable;
   chat_message_traces: ChatMessageTracesTable;
@@ -111,6 +112,19 @@ export interface ProjectsTable {
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
   last_opened_at: NullableTimestampColumn;
+}
+
+export interface ProjectAiChatSettingsTable {
+  id: string;
+  project_id: string;
+  chat_key: string;
+  provider_id: string | null;
+  chat_model_id: string | null;
+  temperature: ColumnType<number, number | undefined, number>;
+  top_p: ColumnType<number, number | undefined, number>;
+  settings_json: JsonColumn;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
 }
 
 export interface SessionsTable {
@@ -421,6 +435,8 @@ export type NewProviderModelRow = Insertable<ProviderModelsTable>;
 export type ProjectRow = Selectable<ProjectsTable>;
 export type NewProjectRow = Insertable<ProjectsTable>;
 export type ProjectUpdate = Updateable<ProjectsTable>;
+export type ProjectAiChatSettingsRow = Selectable<ProjectAiChatSettingsTable>;
+export type NewProjectAiChatSettingsRow = Insertable<ProjectAiChatSettingsTable>;
 export type SessionRow = Selectable<SessionsTable>;
 export type NewSessionRow = Insertable<SessionsTable>;
 export type SessionUpdate = Updateable<SessionsTable>;

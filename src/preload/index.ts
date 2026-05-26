@@ -27,10 +27,15 @@ const bridge: ElectronBridge = {
     createChat: (input) => invokeDomain('projects:createChat', input),
     createStory: (input) => invokeDomain('projects:createStory', input),
     selectStoryTemplate: (input) => invokeDomain('projects:selectStoryTemplate', input),
+    updateStoryDraft: (input) => invokeDomain('projects:updateStoryDraft', input),
     updateDetails: (input) => invokeDomain('projects:updateDetails', input),
     delete: (input) => invokeDomain('projects:delete', input),
     getConfiguration: (input) => invokeDomain('projects:getConfiguration', input),
     updateConfiguration: (input) => invokeDomain('projects:updateConfiguration', input),
+  },
+  projectAiChats: {
+    getSettings: (input) => invokeDomain('projectAiChats:getSettings', input),
+    updateSettings: (input) => invokeDomain('projectAiChats:updateSettings', input),
   },
   sessions: {
     list: (input) => invokeDomain('sessions:list', input),

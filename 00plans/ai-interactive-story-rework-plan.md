@@ -124,7 +124,7 @@ Acceptance:
 - Story project creation no longer asks for premise, tone, player role, template, memory, or files in the generic wizard unless a later approved design explicitly reintroduces one of them.
 - Story project creation lands on the project/story configuration page, not on scene preparation.
 - New Story projects do not create an initial scene/session automatically unless a later explicit scene creation action asks for one.
-- Template selection is not part of the creation wizard, but the Story Hub can block on a hub-level template gate before exposing draft work.
+- Template selection is not part of the creation wizard, but the Story route can block on a full-screen template picker before exposing draft work.
 
 ## Stage B2 - Story Project Hub Rework
 
@@ -147,7 +147,7 @@ Focus:
 - Treat sessions as scenes, not as the primary project object.
 - Put story base configuration first: template, premise, tone, player role, world/setting, characters, locations, relationships, routines, commitments, events, canon notes, mechanics, references, and scene list.
 - On first open, block the hub with a required template selection gate if the project has no chosen template yet.
-- After template selection, unlock the hub but keep only the draft canvas/workspace active until the user creates enough rough story material.
+- After template selection, unlock the hub but show draft as a control-panel entry that opens its own workbench; do not render draft content inline on the hub.
 - Move each lore/configuration area into its own focused window/workbench instead of cramming fields onto the project page.
 - Design each workbench around structured fields plus AI assistance.
 - Provide an assistant chat/tool panel in each workbench so the user can ask for changes and the assistant can propose or apply edits to lore fields through typed tools.
@@ -158,8 +158,8 @@ Acceptance:
 
 - Story projects no longer use the generic Chat project hub as their main experience.
 - A new Story project can exist with zero scenes and still has a useful configuration surface.
-- A new Story project with no selected template shows a blocking template picker inside Story Hub.
-- After template selection, the draft canvas is the only available first workspace until a story draft exists.
+- A new Story project with no selected template shows a blocking full-screen template picker before Story Hub.
+- After template selection, the draft entry/workbench is the only available first workspace until a story draft exists.
 - The hub clearly separates "configure story base" from "create/play scenes".
 - Lore/entity configuration happens in dedicated windows/workbenches, not inline in the session list.
 - AI-assisted lore editing is designed as structured tool calls plus reviewable field changes, not freeform text dumped into the DB.
@@ -182,7 +182,7 @@ Likely files:
 
 Focus:
 
-- After Story project creation, land on a Story Hub where the first primary action is drafting the story concept, not creating a scene.
+- After Story project creation, land in the Story setup flow where the first primary action is template selection and then drafting the story concept, not creating a scene.
 - Before draft work starts, require a hub-level template selection. This is an intentional temporary constraint until dynamic template generation exists.
 - Provide an MD editor/canvas for the story rough draft.
 - Pair the canvas with a persistent AI assistant chat.
@@ -196,11 +196,11 @@ Focus:
 Acceptance:
 
 - A new Story project can start with a rough markdown draft and no scenes.
-- A new Story project cannot proceed past the Story Hub gate until a template is selected.
-- After template selection, only the draft workspace is active until a draft exists; scenes and deeper structured setup remain locked or clearly unavailable.
+- A new Story project cannot proceed past the full-screen template picker until a template is selected.
+- After template selection, only the draft entry/workbench is active until a draft exists; scenes and deeper structured setup remain locked or clearly unavailable.
 - The draft assistant can work over more than the latest message by using conversation history, summaries, and memory.
 - The assistant can operate on the draft canvas through explicit tools instead of producing unstructured advice only.
-- Draft-to-configuration flow is staged: template gate first, draft second, then genre/tone/pace/story settings.
+- Draft-to-configuration flow is staged: template picker first, draft workbench second, then genre/tone/pace/story settings.
 - Large drafts have a strategy: sectioning, summaries, retrieval, or splitting into story-base records instead of depending on one giant context blob.
 
 ## Stage C - Scene Preparation Rework
@@ -580,9 +580,9 @@ Area: story project hub, draft workflow, and AI-assisted story setup.
 
 Symptom: the proposed Story Hub cannot just be a list of configuration panels. At the very beginning, the user may not yet know the template, genre, tone, pace, player role, or codex structure. They need a place to develop the rough story idea first.
 
-Expected: after creating a Story project, the user lands on a hub with a markdown draft canvas and an AI assistant chat. The assistant can help shape the draft, edit or propose changes to the canvas, summarize long discussions, and store/retrieve working memory. Only after the draft becomes coherent should the app guide the user into choosing/deriving template, genre, tone, pace, and structured lore/codex setup.
+Expected: after creating a Story project and choosing a template, the user can open a dedicated markdown draft workbench with an AI assistant chat. The assistant can help shape the draft, edit or propose changes to the canvas, summarize long discussions, and store/retrieve working memory. Only after the draft becomes coherent should the app guide the user into choosing/deriving genre, tone, pace, and structured lore/codex setup.
 
-Revision: template selection is the exception. Until the app can generate templates dynamically, the Story Hub should present a blocking template gate first. After a template is selected, only the draft canvas should be active; deeper hub areas remain locked until a usable draft exists.
+Revision: template selection is the exception. Until the app can generate templates dynamically, the Story route should present a full-screen template picker first. After a template is selected, only the draft entry/workbench should be active; deeper hub areas remain locked until a usable draft exists.
 
 Key design direction: the assistant is not a one-shot field helper. It is a long-running assistant with tools for:
 
@@ -610,17 +610,17 @@ Likely files:
 
 Acceptance:
 
-- New Story projects open to a hub where a markdown draft canvas is available before scene creation.
-- Template selection is required in the Story Hub before the draft workspace becomes available.
+- New Story projects open to a setup flow where a markdown draft workbench is available before scene creation.
+- Template selection is required before the Story Hub and draft entry become available.
 - Genre/tone/pace/player-role setup is downstream from the draft, not required in the wizard.
-- Only the draft workspace is available immediately after template selection; scene creation and deeper configuration are blocked until the story has draft material.
+- Only the draft entry/workbench is available immediately after template selection; scene creation and deeper configuration are blocked until the story has draft material.
 - The draft assistant has a persistent conversation and context-management strategy.
 - The assistant can use typed canvas/memory/lore tools, with user review before durable changes.
 - The design handles large drafts by sectioning/summarizing/retrieving rather than assuming one story blob fits in context.
 
 Verification:
 
-- Component tests prove a new Story project with no scenes exposes the draft canvas entry point.
+- Component tests prove a new Story project with no scenes exposes the template picker first and the draft workbench entry after template selection.
 - Service/contract tests eventually prove draft assistant tools are typed and cannot silently write durable lore/canon without approval.
 - Manual smoke: create a Story project, write draft text, ask the assistant to revise part of it, review/apply the proposed canvas change, and proceed to a later configuration step.
 
@@ -630,7 +630,7 @@ Area: story project hub and template selection.
 
 Symptom: removing template selection from the creation wizard leaves the new Story Hub without a required starting template. That is too loose while the app has no dynamic template generation.
 
-Expected: after creating a Story project, the user lands on Story Hub. If no template is selected, the hub shows a blocking template picker. The initial available template can be `Slice of life`. Once selected, the hub unlocks only the draft canvas/workspace. Other areas stay blocked until the draft exists and can drive configuration.
+Expected: after creating a Story project, the user lands on a full-screen template picker. If no template is selected, the regular Story Hub is not visible. The initial available template can be `Slice of life`, shown in a template list with detailed description. Once selected, the hub unlocks only a draft entry that opens a separate draft workbench/window. Other areas stay blocked until the draft exists and can drive configuration.
 
 Severity: P1. Without this gate, downstream mechanics/configuration has no stable template assumptions; with template selection in the wizard, creation becomes cramped again. The gate keeps creation light while preserving template structure.
 
@@ -647,16 +647,107 @@ Likely files:
 Acceptance:
 
 - Story creation wizard does not ask for template.
-- Story Hub blocks interaction until a template is selected.
-- After selecting a template, the draft canvas becomes available.
+- Story setup shows a full-screen template picker until a template is selected.
+- After selecting a template, the Story Hub becomes visible and shows draft as a control entry, not inline content.
+- Opening the draft entry shows a dedicated draft workbench/window.
 - Scene creation and deeper configuration stay unavailable until a draft exists.
 - The selected template is persisted on the project and can seed mechanics/configuration defaults.
 
 Verification:
 
-- Component tests prove the Story Hub shows the template gate for an untemplated project.
-- Component/service tests prove selecting `Slice of life` persists the template and unlocks the draft workspace.
-- Manual smoke: create Story project, land on Story Hub, select template, then see draft-only workspace.
+- Component tests prove the Story route shows the full-screen template picker for an untemplated project.
+- Component/service tests prove selecting `Slice of life` persists the template and unlocks the draft entry/workbench.
+- Manual smoke: create Story project, select template, then see the Story Hub draft entry.
+
+### STORY-REWORK-006 - Template Picker And Draft Must Not Be Inline Hub Content
+
+Area: story setup flow and Story Hub.
+
+Symptom: the initial template gate was rendered as a small block inside the Story Hub, and the draft placeholder/content was rendered directly on the hub. This still made the hub feel like a cramped settings page instead of a project control panel.
+
+Expected: before template selection, the whole project area is a template picker with a left template list and right-side details. After template selection, Story Hub becomes a control panel. Draft is one of its entries and opens a dedicated draft screen/workbench route; draft content is not displayed inline on the hub or squeezed into a modal.
+
+Severity: P1. The core flow still teaches the wrong project-level mental model.
+
+Acceptance:
+
+- Unconfigured Story projects render only the template selection screen, not Story Hub.
+- Template selection screen has a list of templates and a detailed description area.
+- Configured Story Hub shows a draft entry/button, not the draft body.
+- Clicking the draft entry navigates to a dedicated draft screen/workbench route, not a modal.
+
+Verification:
+
+- Component tests cover the full-screen template picker, draft tile, and draft route/workbench.
+- E2E smoke enters through the full-screen template picker and continues after the draft tile appears.
+
+### STORY-REWORK-007 - Draft Workbench Needs Its Own Screen And Assistant
+
+Area: story draft workflow and AI assistant.
+
+Symptom: opening the draft from Story Hub in a modal cannot support the intended MD editor plus long-running AI assistant chat, and it keeps treating the draft like a small settings field.
+
+Expected: draft editing happens on a separate screen/route. The screen has a Markdown editor/canvas and an assistant chat panel backed by a persistent service session. The assistant conversation must have history and can refresh its system prompt with the current draft before sending. Canvas-editing tools remain a follow-up, but the first implementation must not be a throwaway one-message helper.
+
+Severity: P1. The first real Story workspace needs room for drafting and assistant collaboration.
+
+Acceptance:
+
+- Story Hub only shows a draft tile/button; no draft text is displayed there.
+- Clicking the draft tile opens `/projects/:projectId/story/draft`.
+- The draft screen loads and saves `storySetup.draftMarkdown` through typed IPC.
+- The draft screen creates or reuses a persistent `draft-assistant` session.
+- The assistant panel loads session history and sends via `chatRuntime:sendMessage`.
+- Before sending, the assistant session prompt is refreshed with the current draft, truncated safely for prompt limits.
+- The implementation does not silently write lore/canon/settings from assistant text.
+
+Verification:
+
+- Component tests cover route navigation, draft saving, assistant session creation, prompt refresh, and sending.
+- Contract/preload/IPC/service tests cover `projects:updateStoryDraft`.
+- Smoke keeps the project-creation/template path green.
+
+### STORY-REWORK-008 - Draft Assistant Must Be A Real Sidebar With Per-Chat Runtime Settings
+
+Area: story draft workflow, assistant UI, model runtime settings, and persistence.
+
+Symptom: the draft assistant was rendered as a second panel inside the editor workbench, which made the editor cramped and repeated visible Markdown labels. The assistant composer was also bare-bones and could not choose a provider/model or tune sampling for this specific story-assistant chat.
+
+Expected: the draft screen should keep the Markdown canvas as the main workbench. The assistant should open as a right sidebar using the same shell behavior as Chat drawers, so the main container shifts when the assistant is open. Assistant runtime settings must be stored separately per project/chat key because Story will need multiple assistant chats for different lore/configuration entities.
+
+Severity: P1. The draft workspace is the first serious Story editing surface, so cramped inline assistant UI and global/project-only model settings create the wrong interaction model.
+
+Likely files:
+
+- `src/features/story/StoryDraftScreen.tsx`
+- `src/features/story/StoryDraftAssistantDrawer.tsx`
+- `src/app/state/ui-store.ts`
+- `src/app/shell/AppShell.tsx`
+- `src/shared/ipc/contracts.ts`
+- `src/shared/lib/electron-api.ts`
+- `src/preload/index.ts`
+- `src/main/db/schema.ts`
+- `src/main/db/repositories/project-ai-chat-settings.ts`
+- `src/main/services/project-ai-chat-settings-service.ts`
+- `src/main/services/chat-runtime-service.ts`
+- `src/main/chat/runtime-model-selection.ts`
+- `src/main/providers/openai-compatible-adapter.ts`
+
+Acceptance:
+
+- The draft editor no longer shows visible duplicate `Markdown` / `Markdown черновика` text while keeping an accessible editor label.
+- The draft assistant is opened from the draft screen action bar and appears as a right sidebar, not an inline panel or modal.
+- Opening the assistant sets the shell side-drawer state and shifts the main canvas.
+- The assistant composer uses the shared composer surface and includes provider, model, temperature, and Top P controls.
+- Provider/model/sampling settings persist in a separate `project_ai_chat_settings` table keyed by `project_id` and `chat_key`.
+- `chatRuntime:sendMessage` can accept runtime model/sampling settings and use them for this assistant send without changing the whole project configuration.
+- OpenAI-compatible chat requests forward runtime `temperature` and `top_p`.
+
+Verification:
+
+- Component tests cover sidebar opening, canvas shifting, accessible editor label, assistant sending, and settings persistence.
+- Contract/preload/IPC/repository tests cover project AI chat settings.
+- Provider adapter tests cover sampling forwarding.
 
 ## Completed Repair Slices
 
@@ -669,9 +760,9 @@ Scope:
 - Story creation no longer creates a default scene/session.
 - Story creation now opens `/projects/:projectId`.
 - Added draft-first Story project setup state and `storySetup` DTO.
-- Added Story Hub template gate with persisted `Slice of life` selection.
-- After template selection, Story Hub unlocks only the draft workspace placeholder.
-- Updated the Story E2E smoke flow to enter through Story Hub/template selection, then seed a test-only configured project and explicit scene for the existing runtime smoke path.
+- Added an initial Story Hub template gate with persisted `Slice of life` selection.
+- After template selection, Story Hub initially unlocked only the draft workspace placeholder.
+- Updated the Story E2E smoke flow to enter through template selection, then seed a test-only configured project and explicit scene for the existing runtime smoke path.
 - Generic Chat project hub behavior remains unchanged.
 
 Verification:
@@ -685,6 +776,63 @@ Verification:
 
 Note: full `npm run format:check` is currently blocked by pre-existing formatting drift in files outside this slice.
 
+### 2026-05-26 - Stage B2/B3 Template Picker And Draft Entry Slice
+
+Scope:
+
+- Replaced the inline Story Hub template gate with a full-screen template picker.
+- Added left-side template list and right-side `Slice of life` details.
+- Removed inline draft placeholder/content from Story Hub.
+- Added a Story Hub control-panel tile for the draft.
+- Added a draft tile as the only visible Story Hub workspace entry after template selection.
+- Updated Story E2E smoke to enter through the full-screen template picker and continue after the draft tile appears.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx`
+- `npm run typecheck`
+- `npm run build`
+- `npx playwright test -c playwright.config.ts tests/e2e/ai-interactive-story-smoke.spec.ts --workers=1`
+
+### 2026-05-26 - Stage B3 Draft Screen And Assistant Slice
+
+Scope:
+
+- Replaced the rejected draft modal with a dedicated `/projects/:projectId/story/draft` route.
+- Added `StoryDraftScreen` with a Markdown editor and side AI assistant panel.
+- Added `projects:updateStoryDraft` contract, preload bridge, IPC handler, and project service method to persist `storySetup.draftMarkdown`.
+- Added persistent draft-assistant session creation/reuse on the draft screen.
+- Added assistant history loading from `messages:listPage`.
+- Wired assistant sends through `chatRuntime:sendMessage` and refreshes the session prompt with the current draft before sending.
+- Kept Story Hub as a control panel: it only navigates to the draft screen and does not render draft text inline.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/services/backend-services.test.ts`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run build`
+- `npm test`
+- `npx playwright test -c playwright.config.ts tests/e2e/ai-interactive-story-smoke.spec.ts --workers=1`
+
+### 2026-05-26 - Stage B3 Draft Assistant Sidebar And Settings Slice
+
+Scope:
+
+- Removed visible duplicate Markdown labels from the draft screen while keeping the editor accessible as `Markdown черновика`.
+- Moved the draft assistant out of the editor grid into a right sidebar that uses the shared shell side-drawer state.
+- Added a dedicated assistant drawer with persistent draft-assistant session history and the shared composer surface.
+- Added assistant provider/model controls plus temperature and Top P fields.
+- Added `project_ai_chat_settings` persistence keyed by project and chat key.
+- Added project AI chat settings IPC contracts, preload bridge, main IPC handlers, repository, and backend service.
+- Added runtime model/sampling overrides to `chatRuntime:sendMessage`.
+- Forwarded runtime `temperature` and `top_p` to OpenAI-compatible chat completions.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/db/postgres-migration-runner.test.ts tests/main/db/repositories.test.ts tests/main/providers/openai-compatible-adapter.test.ts`
+- `npm run typecheck`
+
 ## Next Action
 
-Implement the next narrow slice for `STORY-REWORK-004`: persist/edit the markdown draft in Story Hub, still without building the full AI assistant/canvas toolchain.
+Implement the next narrow slice for `STORY-REWORK-004`: add reviewable canvas patch tools for the draft assistant, then use draft presence to unlock the next Story setup/configuration entries.

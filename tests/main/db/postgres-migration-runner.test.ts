@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(15);
+    expect(postgresMigrations).toHaveLength(16);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -221,6 +221,13 @@ describe('Postgres migration runner', () => {
     expect(postgresMigrations[14]?.sql).toContain(
       'CREATE TABLE IF NOT EXISTS story_character_agent_runs',
     );
+    expect(postgresMigrations[15]).toMatchObject({
+      id: '0016_project_ai_chat_settings',
+      name: 'project AI chat settings',
+    });
+    expect(postgresMigrations[15]?.sql).toContain(
+      'CREATE TABLE IF NOT EXISTS project_ai_chat_settings',
+    );
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -259,9 +266,10 @@ describe('Postgres migration runner', () => {
         '0013_provider_model_settings',
         '0014_story_state',
         '0015_story_character_agents',
+        '0016_project_ai_chat_settings',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(15);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(16);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -287,6 +295,7 @@ describe('Postgres migration runner', () => {
           'story_state_snapshots',
           'story_character_agents',
           'story_character_agent_runs',
+          'project_ai_chat_settings',
           'chat_message_traces',
           'schema_migrations',
         ]),
@@ -554,6 +563,7 @@ describe('Postgres migration runner', () => {
         '0013_provider_model_settings',
         '0014_story_state',
         '0015_story_character_agents',
+        '0016_project_ai_chat_settings',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

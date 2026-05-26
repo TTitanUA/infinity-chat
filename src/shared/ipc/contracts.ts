@@ -32,6 +32,21 @@ const nonEmptyTextSchema = z.string().trim().min(1);
 const isoTimestampSchema = z.string().trim().min(1);
 const nullableIsoTimestampSchema = isoTimestampSchema.nullable();
 const emptyPayloadSchema = z.undefined().optional();
+const projectAiChatKeySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z][a-z0-9-]*$/u);
+
+const runtimeChatSettingsInputSchema = z
+  .object({
+    providerId: entityIdSchema,
+    chatModelId: entityIdSchema,
+    temperature: z.number().min(0).max(2).optional(),
+    topP: z.number().min(0.01).max(1).optional(),
+  })
+  .strict();
 
 export const projectTypeSchema = z.enum(['chat', 'interactive-story', 'roleplay']);
 export const projectStatusSchema = z.enum(['active', 'archived']);
@@ -415,6 +430,58 @@ export const selectStoryTemplateInputSchema = z
     templateId: storyTemplateIdSchema,
   })
   .strict();
+
+export const updateStoryDraftInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    draftMarkdown: z.string().max(200000),
+  })
+  .strict();
+
+export const projectAiChatSettingsDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    projectId: entityIdSchema,
+    chatKey: projectAiChatKeySchema,
+    providerId: entityIdSchema.nullable(),
+    chatModelId: entityIdSchema.nullable(),
+    temperature: z.number().min(0).max(2),
+    topP: z.number().min(0.01).max(1),
+    settings: jsonValueSchema,
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const getProjectAiChatSettingsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    chatKey: projectAiChatKeySchema,
+  })
+  .strict();
+
+export const updateProjectAiChatSettingsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    chatKey: projectAiChatKeySchema,
+    providerId: entityIdSchema.nullable(),
+    chatModelId: entityIdSchema.nullable(),
+    temperature: z.number().min(0).max(2),
+    topP: z.number().min(0.01).max(1),
+    settings: jsonValueSchema.default({}),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.providerId !== null || input.chatModelId === null) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Chat model must be empty when provider is empty.',
+      path: ['chatModelId'],
+    });
+  });
 
 export const updateProjectDetailsInputSchema = z
   .object({
@@ -1049,6 +1116,7 @@ export const sendChatMessageInputSchema = z
     sessionId: entityIdSchema,
     content: nonEmptyTextSchema,
     referencedFileIds: z.array(entityIdSchema).max(20).optional(),
+    runtimeSettings: runtimeChatSettingsInputSchema.optional(),
   })
   .strict();
 
@@ -1230,7 +1298,7 @@ export const chatContextStateSchema = z
         id: entityIdSchema,
         displayName: nonEmptyTextSchema,
         providerModelId: nonEmptyTextSchema,
-        source: z.enum(['session', 'project', 'app']),
+        source: z.enum(['session', 'project', 'app', 'runtime']),
         contextWindow: z.number().int().positive(),
       })
       .strict(),
@@ -1816,6 +1884,18 @@ export const ipcContracts = {
   'projects:selectStoryTemplate': {
     input: selectStoryTemplateInputSchema,
     output: projectDtoSchema,
+  },
+  'projects:updateStoryDraft': {
+    input: updateStoryDraftInputSchema,
+    output: projectDtoSchema,
+  },
+  'projectAiChats:getSettings': {
+    input: getProjectAiChatSettingsInputSchema,
+    output: projectAiChatSettingsDtoSchema,
+  },
+  'projectAiChats:updateSettings': {
+    input: updateProjectAiChatSettingsInputSchema,
+    output: projectAiChatSettingsDtoSchema,
   },
   'projects:updateDetails': {
     input: updateProjectDetailsInputSchema,

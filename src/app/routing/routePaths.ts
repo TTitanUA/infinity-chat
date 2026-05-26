@@ -12,6 +12,10 @@ export function projectPath(projectId: string): string {
   return `/projects/${projectId}`;
 }
 
+export function projectStoryDraftPath(projectId: string): string {
+  return `/projects/${projectId}/story/draft`;
+}
+
 export function projectSessionPath(projectId: string, sessionId: string): string {
   return `/projects/${projectId}/sessions/${sessionId}`;
 }

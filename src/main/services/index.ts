@@ -59,6 +59,7 @@ import { createMemoryService } from './memory-service';
 import { createMessagesService } from './messages-service';
 import { createMessageTracesService } from './message-traces-service';
 import { createModelSelectionService } from './model-selection-service';
+import { createProjectAiChatSettingsService } from './project-ai-chat-settings-service';
 import { createProjectsService } from './projects-service';
 import { createProvidersService } from './providers-service';
 import { createSessionsService } from './sessions-service';
@@ -88,6 +89,7 @@ export type BackendServices = {
   readonly messages: ReturnType<typeof createMessagesService>;
   readonly messageTraces: ReturnType<typeof createMessageTracesService>;
   readonly models: ReturnType<typeof createModelSelectionService>;
+  readonly projectAiChats: ReturnType<typeof createProjectAiChatSettingsService>;
   readonly projects: ReturnType<typeof createProjectsService>;
   readonly providers: ReturnType<typeof createProvidersService>;
   readonly sessions: ReturnType<typeof createSessionsService>;
@@ -352,6 +354,7 @@ export function createBackendServices(
       isDevelopment: process.env.NODE_ENV !== 'production',
     }),
     models: createModelSelectionService(repositories),
+    projectAiChats: createProjectAiChatSettingsService(repositories),
     projects: createProjectsService(repositories, {
       ...(fileVault === undefined ? {} : { fileVault }),
       ...(semanticIndex === undefined ? {} : { semanticIndex }),

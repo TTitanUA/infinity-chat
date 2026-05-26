@@ -5,7 +5,7 @@ import { ipcContracts } from '@shared/ipc';
 
 const DEFAULT_MODELS_KEY = 'defaultModels';
 
-export type RuntimeChatModelSelectionSource = 'session' | 'project' | 'app';
+export type RuntimeChatModelSelectionSource = 'session' | 'project' | 'app' | 'runtime';
 
 export type RuntimeChatModelSelection = {
   readonly provider: ProviderRow;
@@ -17,7 +17,20 @@ export async function resolveRuntimeChatModel(input: {
   readonly repositories: Repositories;
   readonly project: ProjectRow;
   readonly session: SessionRow;
+  readonly runtimeSettings?: {
+    readonly providerId: string;
+    readonly chatModelId: string;
+  };
 }): Promise<RuntimeChatModelSelection | null> {
+  if (input.runtimeSettings !== undefined) {
+    return getAvailableChatModelOrThrow(input.repositories, {
+      providerId: input.runtimeSettings.providerId,
+      chatModelId: input.runtimeSettings.chatModelId,
+      source: 'runtime',
+      unavailableMessage: 'Выбранная runtime-модель чата недоступна.',
+    });
+  }
+
   const sessionChatModelId = getSessionChatModelId(input.session.settings_json);
 
   if (sessionChatModelId !== null) {

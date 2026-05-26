@@ -104,6 +104,24 @@ function createHandlers(
           ipcContracts['projects:selectStoryTemplate'].input.parse(payload),
         ),
       ),
+    'projects:updateStoryDraft': async (payload) =>
+      ok(
+        await services.projects.updateStoryDraft(
+          ipcContracts['projects:updateStoryDraft'].input.parse(payload),
+        ),
+      ),
+    'projectAiChats:getSettings': async (payload) =>
+      ok(
+        await services.projectAiChats.getSettings(
+          ipcContracts['projectAiChats:getSettings'].input.parse(payload),
+        ),
+      ),
+    'projectAiChats:updateSettings': async (payload) =>
+      ok(
+        await services.projectAiChats.updateSettings(
+          ipcContracts['projectAiChats:updateSettings'].input.parse(payload),
+        ),
+      ),
     'projects:updateDetails': async (payload) =>
       ok(
         await services.projects.updateDetails(

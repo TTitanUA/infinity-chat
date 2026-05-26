@@ -7,6 +7,7 @@ import type {
   MemoryEventRow,
   MemoryItemRow,
   MessageRow,
+  ProjectAiChatSettingsRow,
   ProjectRow,
   ProviderModelRow,
   ProviderRow,
@@ -121,6 +122,23 @@ export function mapProject(row: ProjectRow): ProjectDto {
     updatedAt: mapTimestamp(row.updated_at),
     lastOpenedAt: mapNullableTimestamp(row.last_opened_at),
     ...(storySetup === undefined ? {} : { storySetup }),
+  };
+}
+
+export function mapProjectAiChatSettings(
+  row: ProjectAiChatSettingsRow,
+): IpcResponse<'projectAiChats:getSettings'> {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    chatKey: row.chat_key,
+    providerId: row.provider_id,
+    chatModelId: row.chat_model_id,
+    temperature: row.temperature,
+    topP: row.top_p,
+    settings: decodeJsonValue(row.settings_json),
+    createdAt: mapTimestamp(row.created_at),
+    updatedAt: mapTimestamp(row.updated_at),
   };
 }
 

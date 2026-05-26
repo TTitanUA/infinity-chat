@@ -331,6 +331,94 @@ describe('shared IPC contracts', () => {
     ).toBe(false);
   });
 
+  it('validates project AI chat settings contracts', () => {
+    const timestamp = '2026-05-26T10:00:00.000Z';
+
+    expect(isIpcChannel('projectAiChats:getSettings')).toBe(true);
+    expect(isIpcChannel('projectAiChats:updateSettings')).toBe(true);
+    expect(
+      ipcContracts['projectAiChats:getSettings'].input.parse({
+        projectId: ' project-1 ',
+        chatKey: ' story-draft ',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      chatKey: 'story-draft',
+    });
+    expect(
+      ipcContracts['projectAiChats:updateSettings'].input.parse({
+        projectId: 'project-1',
+        chatKey: 'story-draft',
+        providerId: 'provider-1',
+        chatModelId: 'model-1',
+        temperature: 0.35,
+        topP: 0.82,
+        settings: {
+          mode: 'draft',
+        },
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      chatKey: 'story-draft',
+      providerId: 'provider-1',
+      chatModelId: 'model-1',
+      temperature: 0.35,
+      topP: 0.82,
+      settings: {
+        mode: 'draft',
+      },
+    });
+    expect(
+      ipcContracts['projectAiChats:getSettings'].output.parse({
+        id: 'settings-1',
+        projectId: 'project-1',
+        chatKey: 'story-draft',
+        providerId: 'provider-1',
+        chatModelId: 'model-1',
+        temperature: 0.7,
+        topP: 1,
+        settings: {},
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      }),
+    ).toMatchObject({
+      chatKey: 'story-draft',
+      projectId: 'project-1',
+      temperature: 0.7,
+      topP: 1,
+    });
+    expect(
+      ipcContracts['projectAiChats:updateSettings'].input.safeParse({
+        projectId: 'project-1',
+        chatKey: 'story-draft',
+        providerId: null,
+        chatModelId: 'model-1',
+        temperature: 0.7,
+        topP: 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['projectAiChats:updateSettings'].input.safeParse({
+        projectId: 'project-1',
+        chatKey: 'story-draft',
+        providerId: 'provider-1',
+        chatModelId: 'model-1',
+        temperature: 2.1,
+        topP: 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['projectAiChats:updateSettings'].input.safeParse({
+        projectId: 'project-1',
+        chatKey: 'story-draft',
+        providerId: 'provider-1',
+        chatModelId: 'model-1',
+        temperature: 0.7,
+        topP: 0,
+      }).success,
+    ).toBe(false);
+  });
+
   it('validates journal list and clear contracts', () => {
     const timestamp = '2026-05-20T10:00:00.000Z';
 
@@ -665,6 +753,54 @@ describe('shared IPC contracts', () => {
         templateId: 'slice-of-life',
       },
     });
+  });
+
+  it('validates story draft update contracts', () => {
+    const timestamp = '2026-05-18T10:00:00.000Z';
+
+    expect(isIpcChannel('projects:updateStoryDraft')).toBe(true);
+    expect(
+      ipcContracts['projects:updateStoryDraft'].input.parse({
+        projectId: 'story-project-1',
+        draftMarkdown: '# Завязка',
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      draftMarkdown: '# Завязка',
+    });
+    expect(
+      ipcContracts['projects:updateStoryDraft'].output.parse({
+        id: 'story-project-1',
+        type: 'interactive-story',
+        title: 'Тихий город',
+        language: 'ru',
+        nsfw: false,
+        tags: ['slice'],
+        status: 'active',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        lastOpenedAt: null,
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '# Завязка',
+        },
+      }),
+    ).toMatchObject({
+      storySetup: {
+        draftMarkdown: '# Завязка',
+        setupPhase: 'drafting',
+      },
+    });
+    expect(
+      ipcContracts['projects:updateStoryDraft'].input.safeParse({
+        projectId: 'story-project-1',
+        draftMarkdown: 'x'.repeat(200001),
+      }).success,
+    ).toBe(false);
   });
 
   it('validates story scene creation and preparation contracts', () => {
@@ -1438,12 +1574,24 @@ describe('shared IPC contracts', () => {
         sessionId: 'session-1',
         content: 'Use this file',
         referencedFileIds: ['file-1', 'file-1', 'file-2'],
+        runtimeSettings: {
+          providerId: 'provider-1',
+          chatModelId: 'model-1',
+          temperature: 0.35,
+          topP: 0.82,
+        },
       }),
     ).toEqual({
       projectId: 'project-1',
       sessionId: 'session-1',
       content: 'Use this file',
       referencedFileIds: ['file-1', 'file-1', 'file-2'],
+      runtimeSettings: {
+        providerId: 'provider-1',
+        chatModelId: 'model-1',
+        temperature: 0.35,
+        topP: 0.82,
+      },
     });
     expect(
       ipcContracts['chatRuntime:sendMessage'].input.safeParse({

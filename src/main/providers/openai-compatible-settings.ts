@@ -23,6 +23,8 @@ export const openAiCompatibleSettingsSchema = z
       .transform((value) => value.replace(/\/+$/, '')),
     providerLocation: z.enum(['local', 'external']).default('local'),
     timeoutMs: z.number().int().min(1000).max(120000).default(30000),
+    temperature: z.number().min(0).max(2).optional(),
+    topP: z.number().min(0.01).max(1).optional(),
     externalDataNoticeAcceptedAt: z.string().trim().min(1).optional(),
     capabilityOverrides: z.record(z.string(), capabilityOverrideSchema).default({}),
   })
@@ -101,7 +103,8 @@ export function inferOpenAiCompatibleModelDescriptor(
 
   return {
     name: modelId,
-    modelType: override?.modelType ?? (isReranker ? 'reranker' : isEmbedding ? 'embedding' : 'chat'),
+    modelType:
+      override?.modelType ?? (isReranker ? 'reranker' : isEmbedding ? 'embedding' : 'chat'),
     contextWindow: override?.contextWindow ?? null,
     supportsStreaming: override?.supportsStreaming ?? (!isEmbedding && !isReranker),
     supportsVision: override?.supportsVision ?? supportsVision,

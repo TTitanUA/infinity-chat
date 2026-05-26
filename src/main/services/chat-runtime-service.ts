@@ -112,8 +112,14 @@ export type ChatRuntimeContextDependencies = {
 type AssistantResponsePlan = {
   readonly modelSelection: NonNullable<Awaited<ReturnType<typeof resolveRuntimeChatModel>>>;
   readonly contextBudget: ChatContextBudget;
+  readonly generationSettings: RuntimeGenerationSettings;
   readonly memorySettings: ReturnType<typeof parseMemorySettings>;
   readonly memoryRetrievalBudget: MemoryRetrievalBudget;
+};
+
+type RuntimeGenerationSettings = {
+  readonly temperature?: number;
+  readonly topP?: number;
 };
 
 type ChatRuntimeJournal = Pick<JournalService, 'record'> & Partial<Pick<JournalService, 'list'>>;
@@ -315,6 +321,7 @@ export function createChatRuntimeService(
         repositories,
         project,
         session,
+        runtimeSettings: parsed.runtimeSettings,
       });
       const tokenizerRuntime =
         contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
@@ -384,7 +391,13 @@ async function createAssistantResponse(input: {
       project,
       session,
     }));
-  const { contextBudget, memorySettings, memoryRetrievalBudget, modelSelection } = responsePlan;
+  const {
+    contextBudget,
+    generationSettings,
+    memorySettings,
+    memoryRetrievalBudget,
+    modelSelection,
+  } = responsePlan;
   const { provider, chatModel } = modelSelection;
   const runId = input.runId ?? createId();
   const assistantStreamingMessage = await repositories.messages.createStreamingAssistantMessage({
@@ -584,7 +597,10 @@ async function createAssistantResponse(input: {
       modelSelection,
     });
 
-    const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+    const providerSettings = mergeRuntimeGenerationSettings(
+      decodeJson<JsonValue>(provider.settings_json),
+      generationSettings,
+    );
 
     if (fileContextAttempted) {
       await recordJournalSafely(journal, {
@@ -865,8 +881,21 @@ async function resolveAssistantResponsePlan(input: {
   readonly repositories: Repositories;
   readonly project: ProjectRow;
   readonly session: SessionRow;
+  readonly runtimeSettings?: IpcRequest<'chatRuntime:sendMessage'>['runtimeSettings'];
 }): Promise<AssistantResponsePlan> {
-  const modelSelection = await resolveRuntimeChatModel(input);
+  const modelSelection = await resolveRuntimeChatModel({
+    repositories: input.repositories,
+    project: input.project,
+    session: input.session,
+    ...(input.runtimeSettings === undefined
+      ? {}
+      : {
+          runtimeSettings: {
+            providerId: input.runtimeSettings.providerId,
+            chatModelId: input.runtimeSettings.chatModelId,
+          },
+        }),
+  });
 
   if (!modelSelection) {
     throw new RangeError('Для проекта не выбрана модель чата.');
@@ -886,9 +915,42 @@ async function resolveAssistantResponsePlan(input: {
   return {
     modelSelection,
     contextBudget,
+    generationSettings: {
+      ...(input.runtimeSettings?.temperature === undefined
+        ? {}
+        : { temperature: input.runtimeSettings.temperature }),
+      ...(input.runtimeSettings?.topP === undefined ? {} : { topP: input.runtimeSettings.topP }),
+    },
     memorySettings,
     memoryRetrievalBudget,
   };
+}
+
+function mergeRuntimeGenerationSettings(
+  providerSettings: JsonValue,
+  generationSettings: RuntimeGenerationSettings,
+): JsonValue {
+  if (generationSettings.temperature === undefined && generationSettings.topP === undefined) {
+    return providerSettings;
+  }
+
+  const merged: Record<string, JsonValue> = isJsonObject(providerSettings)
+    ? { ...providerSettings }
+    : {};
+
+  if (generationSettings.temperature !== undefined) {
+    merged.temperature = generationSettings.temperature;
+  }
+
+  if (generationSettings.topP !== undefined) {
+    merged.topP = generationSettings.topP;
+  }
+
+  return merged;
+}
+
+function isJsonObject(value: JsonValue): value is Record<string, JsonValue> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function resolveTokenizerProfile(chatModel: ProviderModelRow): TokenizerProfile {

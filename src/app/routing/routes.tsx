@@ -1,6 +1,12 @@
 /* eslint-disable react-refresh/only-export-components -- Code-based TanStack routes colocate route objects and route components. */
 import type { JSX } from 'react';
-import { Outlet, createRootRoute, createRoute, useNavigate, useRouter } from '@tanstack/react-router';
+import {
+  Outlet,
+  createRootRoute,
+  createRoute,
+  useNavigate,
+  useRouter,
+} from '@tanstack/react-router';
 import { StartupGate } from '@app/bootstrap/StartupGate';
 import { projectPath, projectSessionPath, routePaths } from '@app/routing/routePaths';
 import { AppShell } from '@app/shell/AppShell';
@@ -11,6 +17,7 @@ import { ProjectSessionScreen } from '@features/projects/ProjectSessionScreen';
 import { ProjectsScreen } from '@features/projects/ProjectsScreen';
 import { SettingsScreen } from '@features/settings/SettingsScreen';
 import { SetupScreen } from '@features/setup/SetupScreen';
+import { StoryDraftScreen } from '@features/story';
 
 const rootRoute = createRootRoute({
   component: RootLayout,
@@ -56,6 +63,12 @@ const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId',
   component: ProjectRouteScreen,
+});
+
+const projectStoryDraftRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/draft',
+  component: ProjectStoryDraftRouteScreen,
 });
 
 const projectSessionRoute = createRoute({
@@ -131,6 +144,17 @@ function ProjectRouteScreen(): JSX.Element {
   return <ProjectScreen projectId={projectId} />;
 }
 
+function ProjectStoryDraftRouteScreen(): JSX.Element {
+  const { projectId } = projectStoryDraftRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  return <StoryDraftScreen onBackToProject={handleBackToProject} projectId={projectId} />;
+}
+
 function ProjectSessionRouteScreen(): JSX.Element {
   const { projectId, sessionId } = projectSessionRoute.useParams();
   const { messageId } = projectSessionRoute.useSearch();
@@ -174,6 +198,7 @@ export const routeTree = rootRoute.addChildren([
   projectsRoute,
   newProjectRoute,
   projectRoute,
+  projectStoryDraftRoute,
   projectSessionRoute,
   settingsRoute,
 ]);

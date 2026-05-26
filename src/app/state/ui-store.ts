@@ -13,7 +13,8 @@ export type UiOverlay =
   | 'memory'
   | 'projectSettings'
   | 'search'
-  | 'storyCodex';
+  | 'storyCodex'
+  | 'storyDraftAssistant';
 
 export type UiStoreState = {
   readonly activeOverlay: UiOverlay | null;

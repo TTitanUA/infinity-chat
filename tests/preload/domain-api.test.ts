@@ -483,6 +483,23 @@ describe('preload domain API bridge', () => {
       projectId: 'story-project-1',
       templateId: 'slice-of-life',
     });
+    await bridge.projects.updateStoryDraft({
+      projectId: 'story-project-1',
+      draftMarkdown: '# Завязка',
+    });
+    await bridge.projectAiChats.getSettings({
+      projectId: 'story-project-1',
+      chatKey: 'story-draft',
+    });
+    await bridge.projectAiChats.updateSettings({
+      projectId: 'story-project-1',
+      chatKey: 'story-draft',
+      providerId: 'provider-1',
+      chatModelId: 'model-1',
+      temperature: 0.35,
+      topP: 0.82,
+      settings: {},
+    });
 
     expect(electronMock.invoke).toHaveBeenCalledWith('projects:createStory', {
       title: 'Тихий город',
@@ -490,6 +507,23 @@ describe('preload domain API bridge', () => {
     expect(electronMock.invoke).toHaveBeenCalledWith('projects:selectStoryTemplate', {
       projectId: 'story-project-1',
       templateId: 'slice-of-life',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('projects:updateStoryDraft', {
+      projectId: 'story-project-1',
+      draftMarkdown: '# Завязка',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('projectAiChats:getSettings', {
+      projectId: 'story-project-1',
+      chatKey: 'story-draft',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('projectAiChats:updateSettings', {
+      projectId: 'story-project-1',
+      chatKey: 'story-draft',
+      providerId: 'provider-1',
+      chatModelId: 'model-1',
+      temperature: 0.35,
+      topP: 0.82,
+      settings: {},
     });
   });
 

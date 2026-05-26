@@ -368,6 +368,91 @@ describe('database repositories', () => {
     }
   });
 
+  it('persists project AI chat settings separately from project configuration', async () => {
+    const { cleanup, connection, repos } = await createMigratedRepositories();
+
+    try {
+      const provider = await repos.providers.createProvider({
+        name: 'Assistant Provider',
+        kind: 'mock',
+      });
+      const chatModel = await repos.providers.createModel({
+        providerId: provider.id,
+        name: 'Assistant Chat',
+        modelType: 'chat',
+      });
+      const project = await repos.projects.createProject({
+        title: 'Story Project',
+        type: 'interactive-story',
+        tags: [],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+
+      const created = await repos.projectAiChatSettings.upsertSettings({
+        projectId: project.id,
+        chatKey: 'story-draft',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        temperature: 0.45,
+        topP: 0.9,
+        settings: {
+          mode: 'draft',
+        },
+      });
+
+      expect(created).toMatchObject({
+        project_id: project.id,
+        chat_key: 'story-draft',
+        provider_id: provider.id,
+        chat_model_id: chatModel.id,
+        temperature: 0.45,
+        top_p: 0.9,
+        settings_json: {
+          mode: 'draft',
+        },
+      });
+      await expect(
+        repos.projectAiChatSettings.getSettings({
+          projectId: project.id,
+          chatKey: 'story-draft',
+        }),
+      ).resolves.toMatchObject({
+        id: created.id,
+        project_id: project.id,
+        chat_key: 'story-draft',
+      });
+
+      const updated = await repos.projectAiChatSettings.upsertSettings({
+        projectId: project.id,
+        chatKey: 'story-draft',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+        temperature: 0.2,
+        topP: 0.7,
+        settings: {
+          mode: 'rewrite',
+        },
+      });
+      const rows = await connection.db
+        .selectFrom('project_ai_chat_settings')
+        .selectAll()
+        .where('project_id', '=', project.id)
+        .where('chat_key', '=', 'story-draft')
+        .execute();
+
+      expect(updated.id).toBe(created.id);
+      expect(updated.temperature).toBe(0.2);
+      expect(updated.top_p).toBe(0.7);
+      expect(updated.settings_json).toEqual({
+        mode: 'rewrite',
+      });
+      expect(rows).toHaveLength(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('appends messages, returns recent messages ascending, and finds them through FTS', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

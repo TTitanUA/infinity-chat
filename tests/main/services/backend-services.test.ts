@@ -723,6 +723,53 @@ describe('backend services', () => {
     }
   });
 
+  it('updates story draft markdown in project settings', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const created = await fixture.backend.services.projects.createStory({
+        title: 'Тихий город',
+      });
+      await fixture.backend.services.projects.selectStoryTemplate({
+        projectId: created.project.id,
+        templateId: 'slice-of-life',
+      });
+
+      const updated = await fixture.backend.services.projects.updateStoryDraft({
+        projectId: created.project.id,
+        draftMarkdown: '# Завязка\n\nАнна слышит шаги на лестнице.',
+      });
+
+      expect(updated).toEqual(
+        expect.objectContaining({
+          id: created.project.id,
+          storySetup: {
+            draftMarkdown: '# Завязка\n\nАнна слышит шаги на лестнице.',
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+          },
+        }),
+      );
+      await expect(
+        fixture.backend.services.sessions.list({ projectId: created.project.id }),
+      ).resolves.toEqual([]);
+
+      const storedProject = await fixture.backend.repositories.projects.getProject(
+        created.project.id,
+      );
+
+      expect(storedProject?.settings_json).toMatchObject({
+        story: {
+          draftMarkdown: '# Завязка\n\nАнна слышит шаги на лестнице.',
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+        },
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('persists typed project configuration without exposing raw project settings', async () => {
     const fixture = await createBackendFixture();
 

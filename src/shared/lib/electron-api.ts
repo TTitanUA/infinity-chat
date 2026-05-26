@@ -44,6 +44,9 @@ export type ProjectsBridge = {
   readonly selectStoryTemplate: (
     input: IpcRequest<'projects:selectStoryTemplate'>,
   ) => Promise<IpcResponse<'projects:selectStoryTemplate'>>;
+  readonly updateStoryDraft: (
+    input: IpcRequest<'projects:updateStoryDraft'>,
+  ) => Promise<IpcResponse<'projects:updateStoryDraft'>>;
   readonly updateDetails: (
     input: IpcRequest<'projects:updateDetails'>,
   ) => Promise<IpcResponse<'projects:updateDetails'>>;
@@ -56,6 +59,15 @@ export type ProjectsBridge = {
   readonly updateConfiguration: (
     input: IpcRequest<'projects:updateConfiguration'>,
   ) => Promise<IpcResponse<'projects:updateConfiguration'>>;
+};
+
+export type ProjectAiChatsBridge = {
+  readonly getSettings: (
+    input: IpcRequest<'projectAiChats:getSettings'>,
+  ) => Promise<IpcResponse<'projectAiChats:getSettings'>>;
+  readonly updateSettings: (
+    input: IpcRequest<'projectAiChats:updateSettings'>,
+  ) => Promise<IpcResponse<'projectAiChats:updateSettings'>>;
 };
 
 export type SessionsBridge = {
@@ -321,6 +333,7 @@ export type ElectronBridge = {
   readonly setup: SetupBridge;
   readonly appSettings: AppSettingsBridge;
   readonly projects: ProjectsBridge;
+  readonly projectAiChats: ProjectAiChatsBridge;
   readonly sessions: SessionsBridge;
   readonly storyScenes: StoryScenesBridge;
   readonly storyCharacterAgents: StoryCharacterAgentsBridge;

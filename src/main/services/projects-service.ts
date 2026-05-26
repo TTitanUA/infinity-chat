@@ -30,6 +30,9 @@ export type ProjectsService = {
   selectStoryTemplate(
     input: IpcRequest<'projects:selectStoryTemplate'>,
   ): Promise<IpcResponse<'projects:selectStoryTemplate'>>;
+  updateStoryDraft(
+    input: IpcRequest<'projects:updateStoryDraft'>,
+  ): Promise<IpcResponse<'projects:updateStoryDraft'>>;
   updateDetails(
     input: IpcRequest<'projects:updateDetails'>,
   ): Promise<IpcResponse<'projects:updateDetails'>>;
@@ -173,6 +176,38 @@ export function createProjectsService(
       );
     },
 
+    async updateStoryDraft(input) {
+      const parsed = ipcContracts['projects:updateStoryDraft'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.projectId);
+
+      if (!project) {
+        throw new RangeError('Проект недоступен.');
+      }
+
+      if (project.type !== 'interactive-story') {
+        throw new RangeError('Черновик можно редактировать только в Story-проекте.');
+      }
+
+      const currentStorySettings = readStoryDraftSettings(
+        asSettingsRecord(decodeJson<unknown>(project.settings_json)),
+      );
+
+      if (currentStorySettings.templateId === null) {
+        throw new RangeError('Сначала выберите шаблон истории.');
+      }
+
+      return mapProject(
+        await repositories.projects.updateProjectConfiguration({
+          id: project.id,
+          providerId: project.provider_id,
+          chatModelId: project.chat_model_id,
+          embeddingModelId: project.embedding_model_id,
+          rerankerModelId: project.reranker_model_id ?? null,
+          settings: updateStoryDraftSettings(project.settings_json, parsed.draftMarkdown),
+        }),
+      );
+    },
+
     async updateDetails(input) {
       const parsed = ipcContracts['projects:updateDetails'].input.parse(input);
       const project = await repositories.projects.getProject(parsed.id);
@@ -271,6 +306,29 @@ function selectStoryTemplateSettings(
   };
 }
 
+function updateStoryDraftSettings(value: unknown, draftMarkdown: string): Record<string, unknown> {
+  const currentSettings = decodeJson<unknown>(value);
+  const settings = isRecord(currentSettings) ? currentSettings : {};
+  const currentStorySettings = readStoryDraftSettings(settings);
+  const nextSetupPhase =
+    currentStorySettings.templateId === null
+      ? 'template-pending'
+      : currentStorySettings.setupPhase === 'template-pending'
+        ? 'drafting'
+        : currentStorySettings.setupPhase;
+
+  return {
+    ...settings,
+    createdBy: 'story-rework-project-wizard',
+    settingsVersion: STORY_PROJECT_SETTINGS_VERSION,
+    story: {
+      ...currentStorySettings,
+      draftMarkdown,
+      setupPhase: nextSetupPhase,
+    },
+  };
+}
+
 function readStoryDraftSettings(settings: Record<string, unknown>): StoryProjectDraftSettings {
   const storySettings = settings.story;
   const parsed = storyProjectDraftSettingsSchema.safeParse(
@@ -278,6 +336,10 @@ function readStoryDraftSettings(settings: Record<string, unknown>): StoryProject
   );
 
   return parsed.success ? parsed.data : storyProjectDraftSettingsSchema.parse({});
+}
+
+function asSettingsRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

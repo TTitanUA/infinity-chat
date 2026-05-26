@@ -14,6 +14,7 @@ import chatMessageTracesSql from '../../../migrations/postgres/0012_chat_message
 import providerModelSettingsSql from '../../../migrations/postgres/0013_provider_model_settings.sql?raw';
 import storyStateSql from '../../../migrations/postgres/0014_story_state.sql?raw';
 import storyCharacterAgentsSql from '../../../migrations/postgres/0015_story_character_agents.sql?raw';
+import projectAiChatSettingsSql from '../../../migrations/postgres/0016_project_ai_chat_settings.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -90,5 +91,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0015_story_character_agents',
     name: 'story character agents',
     sql: storyCharacterAgentsSql,
+  },
+  {
+    id: '0016_project_ai_chat_settings',
+    name: 'project AI chat settings',
+    sql: projectAiChatSettingsSql,
   },
 ];

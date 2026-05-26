@@ -172,11 +172,11 @@ async function createStoryProject(
   await page.getByRole('button', { name: 'Продолжить' }).click();
   await page.getByRole('button', { name: 'Создать проект' }).click();
 
-  await expect(page.getByText('Story Hub')).toBeVisible();
   await expect(page.getByRole('heading', { name: input.name })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Выберите шаблон истории' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Выбор шаблона истории' })).toBeVisible();
   await page.getByRole('button', { name: 'Slice of life' }).click();
-  await expect(page.getByText('Черновик пока пустой.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Пульт истории' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Открыть черновик' })).toBeVisible();
 
   return readStoryHubRoute(page).projectId;
 }

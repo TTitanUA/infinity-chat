@@ -12,13 +12,15 @@ function createSseResponse(chunks: readonly string[]): Response {
 
 describe('openai-compatible adapter', () => {
   it('streams chat completion delta content from SSE chunks', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      createSseResponse([
-        'data: {"choices":[{"delta":{"content":"При"}}]}\n\n',
-        'data: {"choices":[{"delta":{"content":"вет"}}]}\n\n',
-        'data: [DONE]\n\n',
-      ]),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        createSseResponse([
+          'data: {"choices":[{"delta":{"content":"При"}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"вет"}}]}\n\n',
+          'data: [DONE]\n\n',
+        ]),
+      );
     const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
     const deltas: string[] = [];
 
@@ -55,6 +57,38 @@ describe('openai-compatible adapter', () => {
       }),
     );
     expect(deltas.join('')).toBe('Привет');
+  });
+
+  it('forwards runtime sampling settings to chat completions', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(createSseResponse(['data: [DONE]\n\n']));
+    const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
+
+    for await (const event of adapter.streamChat({
+      providerId: 'provider-1',
+      model: 'gpt-compatible',
+      messages: [{ role: 'user', content: 'Привет' }],
+      settings: {
+        apiKey: 'secret-key',
+        baseUrl: 'https://api.example.test/v1',
+        timeoutMs: 30000,
+        capabilityOverrides: {},
+        temperature: 0.35,
+        topP: 0.82,
+      },
+      signal: new AbortController().signal,
+    })) {
+      expect(event).toBeDefined();
+    }
+
+    const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      readonly temperature?: number;
+      readonly top_p?: number;
+    };
+
+    expect(requestBody).toMatchObject({
+      temperature: 0.35,
+      top_p: 0.82,
+    });
   });
 
   it('lists models with deterministic capability inference and overrides', async () => {
@@ -137,12 +171,14 @@ describe('openai-compatible adapter', () => {
   });
 
   it('normalizes provider HTTP errors without leaking secrets', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      Response.json(
-        { error: { message: 'Incorrect API key provided: secret-key' } },
-        { status: 401 },
-      ),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json(
+          { error: { message: 'Incorrect API key provided: secret-key' } },
+          { status: 401 },
+        ),
+      );
     const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
 
     await expect(
@@ -178,21 +214,20 @@ describe('openai-compatible adapter', () => {
       }),
     );
     const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
+    const stream = adapter.streamChat({
+      providerId: 'provider-1',
+      model: 'gpt-compatible',
+      messages: [{ role: 'user', content: 'Привет' }],
+      settings: {
+        apiKey: 'secret-key',
+        baseUrl: 'https://api.example.test/v1',
+        timeoutMs: 30000,
+        capabilityOverrides: {},
+      },
+      signal: new AbortController().signal,
+    });
 
-    await expect(
-      adapter.streamChat({
-        providerId: 'provider-1',
-        model: 'gpt-compatible',
-        messages: [{ role: 'user', content: 'Привет' }],
-        settings: {
-          apiKey: 'secret-key',
-          baseUrl: 'https://api.example.test/v1',
-          timeoutMs: 30000,
-          capabilityOverrides: {},
-        },
-        signal: new AbortController().signal,
-      })[Symbol.asyncIterator]().next(),
-    ).rejects.toMatchObject({
+    await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({
       name: 'ProviderError',
       code: 'provider_bad_request',
       status: 503,

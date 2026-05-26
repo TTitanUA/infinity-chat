@@ -54,6 +54,16 @@ function createProviderHeaders(
   };
 }
 
+function createSamplingBody(settings: {
+  readonly temperature?: number | undefined;
+  readonly topP?: number | undefined;
+}): Record<string, number> {
+  return {
+    ...(settings.temperature === undefined ? {} : { temperature: settings.temperature }),
+    ...(settings.topP === undefined ? {} : { top_p: settings.topP }),
+  };
+}
+
 async function providerFetch(
   fetchImpl: FetchLike,
   url: string,
@@ -111,7 +121,12 @@ async function throwForProviderResponse(response: Response): Promise<void> {
     });
   }
 
-  throw new ProviderError({ code: 'provider_bad_request', message, status: response.status, details });
+  throw new ProviderError({
+    code: 'provider_bad_request',
+    message,
+    status: response.status,
+    details,
+  });
 }
 
 async function* parseChatCompletionSse(response: Response): AsyncIterable<ProviderChatStreamEvent> {
@@ -214,6 +229,7 @@ export function createOpenAiCompatibleAdapter(
           body: JSON.stringify({
             model: input.model,
             messages: input.messages,
+            ...createSamplingBody(settings),
             stream: true,
           }),
           headers: createProviderHeaders(settings.apiKey, {

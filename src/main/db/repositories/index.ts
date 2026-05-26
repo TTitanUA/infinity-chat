@@ -6,6 +6,7 @@ import { createJobsRepository } from './jobs';
 import { createMemoryRepository } from './memory';
 import { createMessageTracesRepository } from './message-traces';
 import { createMessagesRepository } from './messages';
+import { createProjectAiChatSettingsRepository } from './project-ai-chat-settings';
 import { createProjectsRepository } from './projects';
 import { createProvidersRepository } from './providers';
 import { createStoryCharacterAgentsRepository } from './story-character-agents';
@@ -25,6 +26,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     memory: createMemoryRepository(db),
     messageTraces: createMessageTracesRepository(db),
     messages: createMessagesRepository(db),
+    projectAiChatSettings: createProjectAiChatSettingsRepository(db),
     projects: createProjectsRepository(db),
     providers: createProvidersRepository(db),
     storyCharacterAgents: createStoryCharacterAgentsRepository(db),
@@ -90,6 +92,11 @@ export type {
   ProjectDeletionTargets,
   ProjectsRepository,
 } from './projects';
+export type {
+  GetProjectAiChatSettingsInput,
+  ProjectAiChatSettingsRepository,
+  UpsertProjectAiChatSettingsInput,
+} from './project-ai-chat-settings';
 export type {
   CreateProviderInput,
   CreateProviderModelInput,

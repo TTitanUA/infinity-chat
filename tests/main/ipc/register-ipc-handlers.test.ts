@@ -42,6 +42,13 @@ type SelectStoryTemplateMock = ReturnType<
     ) => Promise<IpcResponse<'projects:selectStoryTemplate'>>
   >
 >;
+type UpdateStoryDraftMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'projects:updateStoryDraft'>,
+    ) => Promise<IpcResponse<'projects:updateStoryDraft'>>
+  >
+>;
 type UpdateSessionMock = ReturnType<
   typeof vi.fn<(input: IpcRequest<'sessions:update'>) => Promise<IpcResponse<'sessions:update'>>>
 >;
@@ -205,6 +212,20 @@ type GetMessageTraceMock = ReturnType<
     (input: IpcRequest<'messageTraces:get'>) => Promise<IpcResponse<'messageTraces:get'>>
   >
 >;
+type GetProjectAiChatSettingsMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'projectAiChats:getSettings'>,
+    ) => Promise<IpcResponse<'projectAiChats:getSettings'>>
+  >
+>;
+type UpdateProjectAiChatSettingsMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'projectAiChats:updateSettings'>,
+    ) => Promise<IpcResponse<'projectAiChats:updateSettings'>>
+  >
+>;
 type GetDefaultModelSelectionMock = ReturnType<
   typeof vi.fn<() => Promise<IpcResponse<'models:getDefaultSelection'>>>
 >;
@@ -328,12 +349,17 @@ type ServicesMock = Omit<
   messageTraces: {
     get: GetMessageTraceMock;
   };
+  projectAiChats: {
+    getSettings: GetProjectAiChatSettingsMock;
+    updateSettings: UpdateProjectAiChatSettingsMock;
+  };
   memory: MemoryMock;
   projects: BackendServices['projects'] & {
     createChat: CreateChatMock;
     delete: DeleteProjectMock;
     getConfiguration: GetProjectConfigurationMock;
     selectStoryTemplate: SelectStoryTemplateMock;
+    updateStoryDraft: UpdateStoryDraftMock;
     updateDetails: UpdateProjectDetailsMock;
     updateConfiguration: UpdateProjectConfigurationMock;
   };
@@ -471,6 +497,18 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('projects:createStory', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'projects:selectStoryTemplate',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'projects:updateStoryDraft',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'projectAiChats:getSettings',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'projectAiChats:updateSettings',
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
@@ -660,6 +698,9 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createChat');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createStory');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:selectStoryTemplate');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateStoryDraft');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projectAiChats:getSettings');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projectAiChats:updateSettings');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:getConfiguration');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateConfiguration');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateDetails');
@@ -893,6 +934,74 @@ describe('registerIpcHandlers', () => {
           templateId: 'slice-of-life',
         },
         type: 'interactive-story',
+      }),
+    });
+  });
+
+  it('routes Story draft updates through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const payload = {
+      projectId: 'story-project-1',
+      draftMarkdown: '# Завязка',
+    } satisfies IpcRequest<'projects:updateStoryDraft'>;
+    const envelope = await mock.handlers.get('projects:updateStoryDraft')?.({}, payload);
+
+    expect(services.projects.updateStoryDraft).toHaveBeenCalledWith(payload);
+    expect(envelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        id: 'story-project-1',
+        storySetup: expect.objectContaining({
+          draftMarkdown: '# Завязка',
+        }),
+      }),
+    });
+  });
+
+  it('routes project AI chat settings through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const getPayload = {
+      projectId: 'story-project-1',
+      chatKey: 'story-draft',
+    } satisfies IpcRequest<'projectAiChats:getSettings'>;
+    const updatePayload = {
+      projectId: 'story-project-1',
+      chatKey: 'story-draft',
+      providerId: 'provider-1',
+      chatModelId: 'model-1',
+      temperature: 0.35,
+      topP: 0.82,
+      settings: {},
+    } satisfies IpcRequest<'projectAiChats:updateSettings'>;
+
+    const getEnvelope = await mock.handlers.get('projectAiChats:getSettings')?.({}, getPayload);
+    const updateEnvelope = await mock.handlers.get('projectAiChats:updateSettings')?.(
+      {},
+      updatePayload,
+    );
+
+    expect(services.projectAiChats.getSettings).toHaveBeenCalledWith(getPayload);
+    expect(services.projectAiChats.updateSettings).toHaveBeenCalledWith(updatePayload);
+    expect(getEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        projectId: 'story-project-1',
+        chatKey: 'story-draft',
+      }),
+    });
+    expect(updateEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        projectId: 'story-project-1',
+        chatKey: 'story-draft',
+        temperature: 0.35,
+        topP: 0.82,
       }),
     });
   });
@@ -2171,6 +2280,19 @@ const messageTraceDto = {
   },
 } satisfies NonNullable<IpcResponse<'messageTraces:get'>>;
 
+const projectAiChatSettingsDto = {
+  id: 'project-ai-chat-settings-1',
+  projectId: 'story-project-1',
+  chatKey: 'story-draft',
+  providerId: 'provider-1',
+  chatModelId: 'model-1',
+  temperature: 0.7,
+  topP: 1,
+  settings: {},
+  createdAt: '2026-05-18T10:00:00.000Z',
+  updatedAt: '2026-05-18T10:00:00.000Z',
+} satisfies IpcResponse<'projectAiChats:getSettings'>;
+
 function createServicesMock(): ServicesMock {
   return {
     appSettings: {
@@ -2766,6 +2888,16 @@ function createServicesMock(): ServicesMock {
     messageTraces: {
       get: vi.fn().mockResolvedValue(messageTraceDto),
     },
+    projectAiChats: {
+      getSettings: vi.fn().mockResolvedValue(projectAiChatSettingsDto),
+      updateSettings: vi
+        .fn()
+        .mockImplementation(async (input: IpcRequest<'projectAiChats:updateSettings'>) => ({
+          ...projectAiChatSettingsDto,
+          ...input,
+          updatedAt: '2026-05-18T11:00:00.000Z',
+        })),
+    },
     models: {
       addProviderModel: vi.fn().mockResolvedValue({
         id: 'model-1',
@@ -2891,6 +3023,26 @@ function createServicesMock(): ServicesMock {
         lastOpenedAt: null,
         storySetup: {
           draftMarkdown: '',
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+        },
+      }),
+      updateStoryDraft: vi.fn().mockResolvedValue({
+        id: 'story-project-1',
+        type: 'interactive-story',
+        title: 'Тихий город',
+        language: 'ru',
+        nsfw: false,
+        tags: ['slice'],
+        status: 'active',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        lastOpenedAt: null,
+        storySetup: {
+          draftMarkdown: '# Завязка',
           setupPhase: 'drafting',
           templateId: 'slice-of-life',
         },
