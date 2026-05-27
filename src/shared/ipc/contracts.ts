@@ -1175,6 +1175,7 @@ export const regenerateAssistantMessageInputSchema = z
     assistantMessageId: entityIdSchema,
     instructions: z.string().trim().max(4000).optional(),
     referencedFileIds: z.array(entityIdSchema).max(20).optional(),
+    runtimeSettings: runtimeChatSettingsInputSchema.optional(),
   })
   .strict();
 

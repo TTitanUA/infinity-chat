@@ -749,6 +749,60 @@ Verification:
 - Contract/preload/IPC/repository tests cover project AI chat settings.
 - Provider adapter tests cover sampling forwarding.
 
+### STORY-REWORK-009 - Draft Assistant Must Edit The Canvas Through Reviewable Tools
+
+Area: story draft workflow, assistant tools, and canvas review UX.
+
+Symptom: the draft assistant could answer with a rewritten Markdown block in chat, but the canvas itself did not change and the user had no diff or per-change approval flow. This makes the assistant feel like an advice bot instead of a workbench assistant.
+
+Expected: the assistant supports both ordinary discussion and canvas editing. Discussion mode must answer in text and must not call canvas-edit tools. Edit mode must produce a typed `draft.propose_patch` tool proposal containing a summary and the full revised Markdown. The draft screen converts that tool proposal into a canvas diff where each hunk can be accepted or rejected separately, plus accept-all/reject-all controls.
+
+Severity: P1. The first Story workbench depends on trustworthy AI-assisted editing; dumping revised text into chat is not enough.
+
+Acceptance:
+
+- The assistant has explicit `Обсудить` and `Править` modes.
+- The system prompt explains both modes and warns models not to call `draft.propose_patch` by default.
+- Discussion mode can keep normal chat behavior.
+- Edit mode treats canvas changes as typed tool proposals, not freeform assistant text.
+- Tool proposals render as reviewable diffs on the main canvas.
+- Each diff hunk can be accepted or rejected individually.
+- The assistant sidebar shows only a short proposal summary for tool calls, not the full revised draft.
+
+Verification:
+
+- Component tests cover discussion-mode prompt guardrails.
+- Component tests cover an edit-mode `draft.propose_patch` response becoming a canvas diff.
+- Component tests cover accepting a proposed hunk into the Markdown editor.
+- Typecheck and lint remain green.
+
+### STORY-REWORK-010 - Story Hub Should Be A Full-Canvas Lore Map
+
+Area: story project hub and lore/navigation UX.
+
+Symptom: the Story Hub as a panel/tile page still spends too much screen space on controls. It does not yet feel like the main project cockpit for a story.
+
+Expected: after template selection, the hub should be primarily a full-screen canvas map. Layer icon buttons switch the visible object map: characters, locations, relations, scenes, and memory. The right sidebar appears only on demand after selecting a node and provides a quick preview, AI entry point, and tool entry points. Deep editing of nodes happens in separate screens/workbenches, following the draft screen pattern.
+
+Severity: P1. The hub is the main mental model for story configuration; keeping it as panels fights the intended workflow.
+
+Acceptance:
+
+- Configured Story projects render a full-canvas map instead of an inline card grid.
+- Layer buttons switch visible map nodes without opening sidebars.
+- Selecting a map node opens an on-demand right quick-inspector sidebar.
+- The sidebar contains summary, AI, and tools tabs/entry points.
+- AI and tools inside a node inspector operate only on the selected node.
+- AI and tools opened from the layer-level toolbox operate on all objects in the currently selected layer.
+- The draft remains a separate screen and is reachable from the hub rail.
+- Deep node editing is represented as separate-screen navigation/entry points, not inline forms.
+- This slice may use static/candidate nodes until real lore extraction and durable Story entities are implemented.
+
+Verification:
+
+- Component tests cover the canvas region, layer toolbar, layer switching, node sidebar, and draft navigation.
+- Manual smoke: open a configured Story project, switch layers, select/close a node sidebar, and confirm the main canvas remains the primary surface.
+
 ## Completed Repair Slices
 
 ### 2026-05-26 - Stage B/B2 First Slice
@@ -833,6 +887,67 @@ Verification:
 - `npm test -- tests/app/project-screen.test.tsx tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/db/postgres-migration-runner.test.ts tests/main/db/repositories.test.ts tests/main/providers/openai-compatible-adapter.test.ts`
 - `npm run typecheck`
 
+### 2026-05-26 - Stage B3 Draft Assistant Canvas Tool Diff Slice
+
+Scope:
+
+- Added explicit assistant modes: `Обсудить` for normal chat and `Править` for canvas changes.
+- Rewrote the draft assistant prompt contract so small/local models are told not to call tools by default.
+- Added parsing for typed `draft.propose_patch` responses with `summary` and full `revisedMarkdown`.
+- Added a line-based draft diff model with per-hunk status and reconstruction of accepted/rejected changes.
+- Rendered tool proposals as reviewable canvas diffs in the main draft workbench.
+- Added per-hunk `Принять правку` / `Отклонить правку` controls plus accept-all/reject-all.
+- Sanitized tool-call assistant messages in the sidebar so the full revised Markdown is not dumped into chat.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx`
+- `npm run typecheck`
+- `npm run lint`
+
+### 2026-05-26 - Stage B3 Draft Assistant Chat Controls Slice
+
+Scope:
+
+- Added an in-chat pending indicator while the draft assistant request is running.
+- Disabled draft assistant send/regenerate/clear actions during active assistant operations.
+- Added regeneration for the latest assistant answer, using the current draft prompt and per-chat provider/model/sampling settings.
+- Extended `chatRuntime:regenerateAssistantMessage` to accept runtime model/sampling overrides.
+- Added a clear-chat flow that confirms deletion, recreates the service `draft-assistant` session, and preserves per-chat runtime settings.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx tests/shared/ipc-contracts.test.ts`
+- `npm run typecheck`
+- `npm run lint`
+
+### 2026-05-27 - Stage B2 Full-Canvas Story Hub Slice
+
+Scope:
+
+- Replaced the configured Story Hub tile panel with a full-canvas story map shell.
+- Installed `@xyflow/react` and moved the map mechanics to React Flow while keeping Story entity data and sidebar ownership in the Story Hub slice.
+- Added a custom Story node renderer, React Flow background grid, viewport fitting, panning/zoom controls, and typed edge styling.
+- Added icon-only layer controls for characters, locations, relations, scenes, and memory.
+- Moved the selected template and active layer badges into the compact Story Hub card.
+- Replaced the old top-right layer badges with a layer-level icon toolbox for AI and tools.
+- Added an on-demand layer tools sidebar that opens from the toolbox and switches between AI and tools modes.
+- Fixed the scope rule: node inspector AI/tools are per selected element, while the layer toolbox AI/tools are for all objects in the active layer.
+- Added candidate nodes per layer so the workflow can be evaluated before durable lore extraction exists.
+- Added on-demand quick node inspector sidebar with summary, AI, and tools tabs.
+- Kept the draft as a separate screen reachable from the hub rail.
+- Added a Story-specific project workspace mode so the hub can use the full available screen.
+- Ignored local `.superpowers/` visual-companion artifacts in git.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx`
+- `npm test -- tests/app/project-workspace-css.test.ts`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run build`
+- Browser smoke on `http://[::1]:5173/src/app/index.html#/projects/project-1` with a mocked Electron bridge: verified React Flow canvas rendering, layer switching, node inspector opening, compact hub card, layer toolbox placement, and no console errors.
+
 ## Next Action
 
-Implement the next narrow slice for `STORY-REWORK-004`: add reviewable canvas patch tools for the draft assistant, then use draft presence to unlock the next Story setup/configuration entries.
+Evaluate `STORY-REWORK-010` in the app: tune the full-canvas Story Hub layout, decide whether the left layer rail feels right, then design the first real node workbench and lore extraction flow from the draft.

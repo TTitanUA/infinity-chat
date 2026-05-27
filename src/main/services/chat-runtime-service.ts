@@ -210,6 +210,7 @@ export function createChatRuntimeService(
         repositories,
         project,
         session,
+        runtimeSettings: parsed.runtimeSettings,
       });
 
       await repositories.messages.deleteMessagesAfter({

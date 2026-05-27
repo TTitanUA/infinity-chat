@@ -4,6 +4,12 @@
   padding: 104px 0 48px;
 }
 
+.storyWorkspace {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+
 .header,
 .metadata,
 .topActions,
@@ -185,6 +191,11 @@
   .workspace {
     width: min(var(--screen-width), calc(100vw - 32px));
     padding-top: 88px;
+  }
+
+  .storyWorkspace {
+    width: 100%;
+    padding-top: 0;
   }
 
   .header,

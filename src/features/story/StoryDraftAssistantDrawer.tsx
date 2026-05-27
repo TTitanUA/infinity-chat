@@ -7,15 +7,20 @@ import {
   type FormEvent,
   type JSX,
 } from 'react';
-import { Bot, Send, SlidersHorizontal, X } from 'lucide-react';
+import { Bot, LoaderCircle, RefreshCcw, Send, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   mergeChatStreamEvent,
   mergeMessage,
   sortMessagesForDisplay,
 } from '@features/chat/chat-message-model';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
-import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
+import { Button, ComposerBase, IconButton, SegmentedControl, StatusChip } from '@shared/ui';
 import styles from './StoryDraftAssistantDrawer.module.css';
+import {
+  parseDraftPatchToolCall,
+  type DraftAssistantMode,
+  type DraftPatchToolCall,
+} from './story-draft-assistant-tools';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type DraftAssistantSession = IpcResponse<'sessions:list'>[number];
@@ -28,6 +33,7 @@ type LoadStatus = 'loading' | 'loaded' | 'error';
 type StoryDraftAssistantDrawerProps = {
   readonly draftMarkdown: string;
   readonly onClose: () => void;
+  readonly onDraftProposal: (toolCall: DraftPatchToolCall) => void;
   readonly project: StoryProject;
   readonly projectId: string;
 };
@@ -40,11 +46,16 @@ const STORY_DRAFT_CHAT_KEY = 'story-draft';
 export function StoryDraftAssistantDrawer({
   draftMarkdown,
   onClose,
+  onDraftProposal,
   project,
   projectId,
 }: StoryDraftAssistantDrawerProps): JSX.Element {
+  const [assistantMode, setAssistantMode] = useState<DraftAssistantMode>('discuss');
   const [assistantInput, setAssistantInput] = useState('');
   const [assistantSession, setAssistantSession] = useState<DraftAssistantSession | null>(null);
+  const [clearRequested, setClearRequested] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
+  const [isRegenerating, setIsRegenerating] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [messages, setMessages] = useState<readonly DraftAssistantMessage[]>([]);
@@ -54,10 +65,21 @@ export function StoryDraftAssistantDrawer({
   const [settings, setSettingsState] = useState<ProjectAiChatSettings | null>(null);
   const settingsRef = useRef<ProjectAiChatSettings | null>(null);
   const sortedMessages = useMemo(() => sortMessagesForDisplay(messages), [messages]);
+  const latestAssistantMessage = useMemo(
+    () => getLatestCompleteAssistantMessage(sortedMessages),
+    [sortedMessages],
+  );
   const selectedProvider = providers.find((provider) => provider.id === settings?.providerId);
   const selectedModel = models.find((model) => model.id === settings?.chatModelId);
   const modelLabel = selectedModel?.displayName ?? selectedModel?.name ?? 'Модель';
-  const canSend = assistantInput.trim().length > 0 && !isSending && assistantSession !== null;
+  const requestPending = isSending || isRegenerating || isClearing;
+  const canSend =
+    assistantInput.trim().length > 0 && !requestPending && assistantSession !== null;
+
+  function applySettings(nextSettings: ProjectAiChatSettings): void {
+    settingsRef.current = nextSettings;
+    setSettingsState(nextSettings);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -137,11 +159,6 @@ export function StoryDraftAssistantDrawer({
       }
     });
   }, [assistantSession, projectId]);
-
-  function applySettings(nextSettings: ProjectAiChatSettings): void {
-    settingsRef.current = nextSettings;
-    setSettingsState(nextSettings);
-  }
 
   async function persistSettingsPatch(
     patch: Partial<
@@ -234,7 +251,7 @@ export function StoryDraftAssistantDrawer({
   async function handleAssistantSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
 
-    if (assistantSession === null || isSending) {
+    if (assistantSession === null || requestPending) {
       return;
     }
 
@@ -252,7 +269,7 @@ export function StoryDraftAssistantDrawer({
         id: assistantSession.id,
         settings: {
           prompts: {
-            systemPrompt: buildDraftAssistantPrompt(project, draftMarkdown),
+            systemPrompt: buildDraftAssistantPrompt(project, draftMarkdown, assistantMode),
           },
         },
       });
@@ -268,11 +285,89 @@ export function StoryDraftAssistantDrawer({
       setMessages((current) =>
         mergeMessage(mergeMessage(current, result.userMessage), result.assistantMessage),
       );
+      const toolCall = parseDraftPatchToolCall(result.assistantMessage.content);
+
+      if (assistantMode === 'edit' && toolCall !== null) {
+        onDraftProposal(toolCall);
+      }
+
       setAssistantInput('');
     } catch {
       setRuntimeError('Не удалось отправить сообщение ассистенту.');
     } finally {
       setIsSending(false);
+    }
+  }
+
+  async function handleRegenerateAssistantMessage(message: DraftAssistantMessage): Promise<void> {
+    if (assistantSession === null || requestPending) {
+      return;
+    }
+
+    setIsRegenerating(true);
+    setRuntimeError(null);
+
+    try {
+      await window.infinity.sessions.update({
+        id: assistantSession.id,
+        settings: {
+          prompts: {
+            systemPrompt: buildDraftAssistantPrompt(project, draftMarkdown, assistantMode),
+          },
+        },
+      });
+
+      const runtimeSettings = buildRuntimeSettings(settingsRef.current);
+      const result = await window.infinity.chatRuntime.regenerateAssistantMessage({
+        projectId,
+        sessionId: assistantSession.id,
+        assistantMessageId: message.id,
+        instructions: '',
+        ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
+      });
+
+      setMessages((current) =>
+        replaceRegeneratedAssistantMessage(
+          current,
+          result.userMessage,
+          result.assistantMessage,
+        ),
+      );
+
+      const toolCall = parseDraftPatchToolCall(result.assistantMessage.content);
+
+      if (assistantMode === 'edit' && toolCall !== null) {
+        onDraftProposal(toolCall);
+      }
+    } catch {
+      setRuntimeError('Не удалось перегенерировать ответ ассистента.');
+    } finally {
+      setIsRegenerating(false);
+    }
+  }
+
+  async function handleClearAssistantChat(): Promise<void> {
+    if (assistantSession === null || requestPending) {
+      return;
+    }
+
+    setIsClearing(true);
+    setRuntimeError(null);
+
+    try {
+      await window.infinity.sessions.delete({ id: assistantSession.id });
+      const nextSession = await createDraftAssistantSession({
+        draftMarkdown,
+        project,
+      });
+
+      setAssistantSession(nextSession);
+      setMessages([]);
+      setClearRequested(false);
+    } catch {
+      setRuntimeError('Не удалось очистить чат ассистента.');
+    } finally {
+      setIsClearing(false);
     }
   }
 
@@ -286,12 +381,31 @@ export function StoryDraftAssistantDrawer({
           </span>
           <h2>AI ассистент</h2>
         </div>
-        <IconButton label="Закрыть AI ассистент" onClick={onClose}>
-          <X size={17} aria-hidden="true" />
-        </IconButton>
+        <div className={styles.headerActions}>
+          <IconButton
+            disabled={loadStatus !== 'loaded' || assistantSession === null || requestPending}
+            label="Очистить чат ассистента"
+            onClick={() => setClearRequested(true)}
+          >
+            <Trash2 size={17} aria-hidden="true" />
+          </IconButton>
+          <IconButton label="Закрыть AI ассистент" onClick={onClose}>
+            <X size={17} aria-hidden="true" />
+          </IconButton>
+        </div>
       </header>
 
       <div className={styles.controls} aria-label="Настройки AI ассистента">
+        <SegmentedControl
+          ariaLabel="Режим ассистента"
+          className={styles.modeControl ?? ''}
+          onSelect={(mode) => setAssistantMode(toDraftAssistantMode(mode))}
+          selectedId={assistantMode}
+          segments={[
+            { id: 'discuss', label: 'Обсудить' },
+            { id: 'edit', label: 'Править' },
+          ]}
+        />
         <label className={styles.field}>
           <span>Провайдер</span>
           <select
@@ -357,15 +471,58 @@ export function StoryDraftAssistantDrawer({
         {loadStatus === 'error' ? (
           <p className={styles.emptyAssistant}>Не удалось открыть ассистента.</p>
         ) : null}
-        {loadStatus === 'loaded' && sortedMessages.length === 0 ? (
+        {loadStatus === 'loaded' &&
+        sortedMessages.length === 0 &&
+        !isSending &&
+        !isRegenerating ? (
           <p className={styles.emptyAssistant}>История диалога пуста.</p>
+        ) : null}
+        {clearRequested ? (
+          <article className={styles.clearConfirm}>
+            <p>Очистить историю ассистента?</p>
+            <div className={styles.clearActions}>
+              <Button
+                disabled={requestPending}
+                onClick={() => setClearRequested(false)}
+                type="button"
+                variant="ghost"
+              >
+                Отмена
+              </Button>
+              <Button
+                disabled={requestPending}
+                onClick={() => void handleClearAssistantChat()}
+                type="button"
+                variant="secondary"
+              >
+                Очистить
+              </Button>
+            </div>
+          </article>
         ) : null}
         {sortedMessages.map((message) => (
           <article className={styles.chatMessage} data-role={message.role} key={message.id}>
             <strong>{getMessageRoleLabel(message.role)}</strong>
-            <p>{message.content}</p>
+            {renderAssistantMessageContent(message)}
+            {message.role === 'assistant' && latestAssistantMessage?.id === message.id ? (
+              <div className={styles.messageActions}>
+                <IconButton
+                  disabled={requestPending}
+                  label="Перегенерировать ответ"
+                  onClick={() => void handleRegenerateAssistantMessage(message)}
+                >
+                  <RefreshCcw size={15} aria-hidden="true" />
+                </IconButton>
+              </div>
+            ) : null}
           </article>
         ))}
+        {isSending || isRegenerating ? (
+          <article className={styles.pendingMessage} role="status">
+            <LoaderCircle size={16} aria-hidden="true" />
+            <span>Ассистент думает...</span>
+          </article>
+        ) : null}
       </div>
 
       <form className={styles.composerForm} onSubmit={handleAssistantSubmit}>
@@ -377,7 +534,7 @@ export function StoryDraftAssistantDrawer({
         <ComposerBase
           aria-label="Сообщение ассистенту"
           className={styles.composerInput}
-          disabled={loadStatus !== 'loaded' || isSending}
+          disabled={loadStatus !== 'loaded' || requestPending}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
             setAssistantInput(event.target.value)
           }
@@ -423,13 +580,23 @@ async function ensureDraftAssistantSession({
     return existingSession;
   }
 
+  return createDraftAssistantSession({ draftMarkdown, project });
+}
+
+function createDraftAssistantSession({
+  draftMarkdown,
+  project,
+}: {
+  readonly draftMarkdown: string;
+  readonly project: StoryProject;
+}): Promise<DraftAssistantSession> {
   return window.infinity.sessions.create({
     projectId: project.id,
     title: DRAFT_ASSISTANT_TITLE,
     settings: {
       createdBy: 'story-draft-screen',
       prompts: {
-        systemPrompt: buildDraftAssistantPrompt(project, draftMarkdown),
+        systemPrompt: buildDraftAssistantPrompt(project, draftMarkdown, 'discuss'),
       },
       settingsVersion: 1,
       storyDraftAssistant: {
@@ -452,12 +619,22 @@ function isDraftAssistantSession(session: DraftAssistantSession): boolean {
   return isRecord(marker) && marker.kind === DRAFT_ASSISTANT_KIND;
 }
 
-function buildDraftAssistantPrompt(project: StoryProject, draftMarkdown: string): string {
+function buildDraftAssistantPrompt(
+  project: StoryProject,
+  draftMarkdown: string,
+  assistantMode: DraftAssistantMode,
+): string {
   return [
     'Ты AI ассистент черновика интерактивной истории.',
     'Работай с Markdown-канвасом пользователя: помогай развивать завязку, структуру, тон, персонажей и вопросы для следующей конфигурации истории.',
-    'Если предлагаешь замену или вставку, давай готовый Markdown-фрагмент и коротко объясняй, куда его поставить.',
-    'Не делай вид, что уже изменил черновик сам: текущий интерфейс применяет правки через пользователя.',
+    'У тебя два режима работы: ОБСУЖДЕНИЕ и ПРАВКА.',
+    'Режим ОБСУЖДЕНИЕ: отвечай обычным текстом, задавай вопросы, анализируй варианты. Не вызывай draft.propose_patch и не возвращай JSON tool-call.',
+    'Режим ПРАВКА: если пользователь просит изменить Markdown-канвас, производи правку только через tool draft.propose_patch.',
+    'Tool draft.propose_patch принимает JSON: {"tool":"draft.propose_patch","arguments":{"summary":"короткое описание","revisedMarkdown":"полный обновленный Markdown черновика"}}.',
+    'В режиме ПРАВКА возвращай только этот JSON tool-call без Markdown-заборов и без поясняющего текста, когда правка действительно нужна.',
+    'Если данных недостаточно или пользователь просит обсудить идею, ответь обычным текстом и не вызывай draft.propose_patch даже в режиме ПРАВКА.',
+    'Не вызывай draft.propose_patch по умолчанию. Этот tool нужен только для конкретного изменения Markdown-канваса.',
+    `Активный режим: ${assistantMode === 'edit' ? 'ПРАВКА' : 'ОБСУЖДЕНИЕ'}.`,
     `Проект: ${JSON.stringify(project.title)}.`,
     'Текущий черновик:',
     truncateDraftForPrompt(draftMarkdown),
@@ -488,6 +665,47 @@ function getMessageRoleLabel(role: DraftAssistantMessage['role']): string {
   return 'System';
 }
 
+function renderAssistantMessageContent(message: DraftAssistantMessage): JSX.Element {
+  if (message.role === 'assistant') {
+    const toolCall = parseDraftPatchToolCall(message.content);
+
+    if (toolCall !== null) {
+      return (
+        <div className={styles.toolProposal}>
+          <p>{toolCall.summary}</p>
+          <span>Предложены правки в канвасе.</span>
+        </div>
+      );
+    }
+  }
+
+  return <p>{message.content}</p>;
+}
+
+function getLatestCompleteAssistantMessage(
+  messages: readonly DraftAssistantMessage[],
+): DraftAssistantMessage | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+
+    if (message?.role === 'assistant' && message.status === 'complete') {
+      return message;
+    }
+  }
+
+  return null;
+}
+
+function replaceRegeneratedAssistantMessage(
+  current: readonly DraftAssistantMessage[],
+  userMessage: DraftAssistantMessage,
+  assistantMessage: DraftAssistantMessage,
+): readonly DraftAssistantMessage[] {
+  const retainedMessages = current.filter((message) => message.orderIndex <= userMessage.orderIndex);
+
+  return mergeMessage(mergeMessage(retainedMessages, userMessage), assistantMessage);
+}
+
 function buildRuntimeSettings(
   settings: ProjectAiChatSettings | null,
 ): IpcRequest<'chatRuntime:sendMessage'>['runtimeSettings'] | undefined {
@@ -511,6 +729,10 @@ async function loadChatModels(providerId: string): Promise<readonly ProviderMode
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function toDraftAssistantMode(mode: string): DraftAssistantMode {
+  return mode === 'edit' ? 'edit' : 'discuss';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

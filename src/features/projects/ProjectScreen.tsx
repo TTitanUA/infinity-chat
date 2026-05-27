@@ -535,9 +535,14 @@ function ProjectScreenBody({ projectId }: ProjectScreenProps): JSX.Element {
     );
   }
 
+  const workspaceClassName =
+    loadState.status === 'loaded' && loadState.project.type === 'interactive-story'
+      ? `${styles.workspace} ${styles.storyWorkspace}`
+      : styles.workspace;
+
   return (
     <section
-      className={styles.workspace}
+      className={workspaceClassName}
       aria-labelledby={loadState.status === 'loaded' ? 'project-title' : undefined}
     >
       {renderContent()}

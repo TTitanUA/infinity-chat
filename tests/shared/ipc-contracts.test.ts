@@ -1620,12 +1620,24 @@ describe('shared IPC contracts', () => {
         sessionId: 'session-1',
         assistantMessageId: 'message-assistant-1',
         instructions: '  Сделай мягче  ',
+        runtimeSettings: {
+          providerId: 'provider-1',
+          chatModelId: 'model-1',
+          temperature: 0.4,
+          topP: 0.9,
+        },
       }),
     ).toEqual({
       projectId: 'project-1',
       sessionId: 'session-1',
       assistantMessageId: 'message-assistant-1',
       instructions: 'Сделай мягче',
+      runtimeSettings: {
+        providerId: 'provider-1',
+        chatModelId: 'model-1',
+        temperature: 0.4,
+        topP: 0.9,
+      },
     });
     expect(
       ipcContracts['chatRuntime:getContextState'].input.parse({

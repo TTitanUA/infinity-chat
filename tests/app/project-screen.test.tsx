@@ -27,10 +27,119 @@ type Deferred<T> = {
 };
 
 beforeAll(() => {
+  class MockDOMMatrixReadOnly {
+    readonly m22: number;
+
+    constructor(transform?: string) {
+      const matrixMatch = transform?.match(/matrix\(([^)]+)\)/);
+      const matrix3dMatch = transform?.match(/matrix3d\(([^)]+)\)/);
+      const scaleMatch = transform?.match(/scale\(([^)]+)\)/);
+
+      if (matrix3dMatch) {
+        const values = matrix3dMatch[1]?.split(',').map((value) => Number(value.trim()));
+
+        this.m22 = values?.[5] ?? 1;
+        return;
+      }
+
+      if (matrixMatch) {
+        const values = matrixMatch[1]?.split(',').map((value) => Number(value.trim()));
+
+        this.m22 = values?.[3] ?? 1;
+        return;
+      }
+
+      this.m22 = scaleMatch ? Number(scaleMatch[1]) : 1;
+    }
+  }
+
+  class MockResizeObserver {
+    readonly #callback: ResizeObserverCallback;
+
+    constructor(callback: ResizeObserverCallback) {
+      this.#callback = callback;
+    }
+
+    disconnect(): void {}
+
+    observe(target: Element): void {
+      const contentRect = {
+        bottom: 820,
+        height: 820,
+        left: 0,
+        right: 1280,
+        toJSON: () => ({}),
+        top: 0,
+        width: 1280,
+        x: 0,
+        y: 0,
+      } satisfies DOMRectReadOnly;
+
+      this.#callback(
+        [
+          {
+            borderBoxSize: [],
+            contentBoxSize: [],
+            contentRect,
+            devicePixelContentBoxSize: [],
+            target,
+          },
+        ],
+        this as unknown as ResizeObserver,
+      );
+    }
+
+    unobserve(): void {}
+  }
+
   Object.defineProperty(window, 'scrollTo', {
     configurable: true,
     value: vi.fn(),
   });
+  Object.defineProperty(window, 'ResizeObserver', {
+    configurable: true,
+    value: MockResizeObserver,
+  });
+  Object.defineProperty(window, 'DOMMatrixReadOnly', {
+    configurable: true,
+    value: MockDOMMatrixReadOnly,
+  });
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    configurable: true,
+    value: MockResizeObserver,
+  });
+  Object.defineProperty(globalThis, 'DOMMatrixReadOnly', {
+    configurable: true,
+    value: MockDOMMatrixReadOnly,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: () => 820,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => 1280,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get: () => 820,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+    configurable: true,
+    get: () => 1280,
+  });
+  HTMLElement.prototype.getBoundingClientRect = () =>
+    ({
+      bottom: 820,
+      height: 820,
+      left: 0,
+      right: 1280,
+      toJSON: () => ({}),
+      top: 0,
+      width: 1280,
+      x: 0,
+      y: 0,
+    }) satisfies DOMRect;
 });
 
 function setupStatus(): IpcResponse<'setup:getStatus'> {
@@ -321,6 +430,7 @@ function renderProjectRoute({
   sessionsDelete: sessionsDeleteOverride,
   sessionsList: sessionsListOverride,
   sessionsUpdate: sessionsUpdateOverride,
+  chatRuntimeRegenerateAssistantMessage: chatRuntimeRegenerateAssistantMessageOverride,
   chatRuntimeSendMessage: chatRuntimeSendMessageOverride,
   searchResults = [],
   storyScenesCreate: storyScenesCreateOverride,
@@ -368,6 +478,9 @@ function renderProjectRoute({
   readonly sessionsUpdate?: (
     input: IpcRequest<'sessions:update'>,
   ) => Promise<IpcResponse<'sessions:update'>>;
+  readonly chatRuntimeRegenerateAssistantMessage?: (
+    input: IpcRequest<'chatRuntime:regenerateAssistantMessage'>,
+  ) => Promise<IpcResponse<'chatRuntime:regenerateAssistantMessage'>>;
   readonly chatRuntimeSendMessage?: (
     input: IpcRequest<'chatRuntime:sendMessage'>,
   ) => Promise<IpcResponse<'chatRuntime:sendMessage'>>;
@@ -492,6 +605,26 @@ function renderProjectRoute({
         }),
       })),
   );
+  const chatRuntimeRegenerateAssistantMessage = vi.fn(
+    chatRuntimeRegenerateAssistantMessageOverride ??
+      (async (input: IpcRequest<'chatRuntime:regenerateAssistantMessage'>) => ({
+        assistantMessage: message({
+          content: 'Ассистент переписал ответ.',
+          id: 'assistant-message-regenerated',
+          orderIndex: 1,
+          role: 'assistant',
+          sessionId: input.sessionId,
+        }),
+        runId: 'run-regenerated',
+        userMessage: message({
+          content: 'Повтори запрос.',
+          id: 'user-message',
+          orderIndex: 0,
+          role: 'user',
+          sessionId: input.sessionId,
+        }),
+      })),
+  );
   const storyScenesCreate = vi.fn(
     storyScenesCreateOverride ??
       (async (input: IpcRequest<'storyScenes:create'>) => {
@@ -563,6 +696,7 @@ function renderProjectRoute({
       },
       chatRuntime: {
         onStreamEvent: vi.fn().mockReturnValue(vi.fn()),
+        regenerateAssistantMessage: chatRuntimeRegenerateAssistantMessage,
         sendMessage: chatRuntimeSendMessage,
       },
       projectAiChats: {
@@ -675,6 +809,7 @@ function renderProjectRoute({
     projectsUpdateDetails,
     projectsUpdateStoryDraft,
     messagesListPage,
+    chatRuntimeRegenerateAssistantMessage,
     chatRuntimeSendMessage,
     sessionsCreate,
     sessionsDelete,
@@ -1273,6 +1408,171 @@ describe('ProjectScreen', () => {
     expect(screen.queryByText('Черновик пока пустой.')).not.toBeInTheDocument();
   });
 
+  it('renders the configured Story Hub as a full canvas map with layer controls', async () => {
+    renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Карта истории' })).toBeInTheDocument();
+    expect(screen.getByRole('toolbar', { name: 'Слои карты истории' })).toBeInTheDocument();
+    const hubSummary = screen.getByLabelText('Сводка Story Hub');
+
+    expect(within(hubSummary).getByText('Slice of life')).toBeInTheDocument();
+    expect(within(hubSummary).getByText('Персонажи')).toBeInTheDocument();
+    expect(
+      within(hubSummary).getByRole('button', { name: 'Открыть слой: Локации' }),
+    ).toBeInTheDocument();
+    expect(
+      within(hubSummary).getByRole('button', { name: 'Открыть слой: Сцены' }),
+    ).toBeInTheDocument();
+    expect(
+      within(hubSummary).getByRole('button', { name: 'Открыть слой: Память' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать слой персонажей' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Показать слой локаций' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Показать слой связей' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать слой сцен' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать слой памяти' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Открыть черновик' })).toBeInTheDocument();
+    expect(screen.getByTestId('story-hub-group-characters')).toBeInTheDocument();
+    expect(screen.getByTestId('story-hub-group-locations')).toBeInTheDocument();
+    expect(screen.getByTestId('story-hub-group-scenes')).toBeInTheDocument();
+    expect(screen.getByTestId('story-hub-group-memory')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Максим' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Дом бабушки' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Черновик' })).toBeInTheDocument();
+    expect(await screen.findByText('Брат и сестра')).toBeInTheDocument();
+    expect(await screen.findByText('Связь с друзьями')).toBeInTheDocument();
+    expect(await screen.findByText('База каникул')).toBeInTheDocument();
+    expect(await screen.findByText('следующая сцена')).toBeInTheDocument();
+    expect(screen.getByText('Markdown-канвас стартовой задумки.')).toBeInTheDocument();
+  });
+
+  it('opens layer-level tools from the Story Hub canvas toolbar', async () => {
+    renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    expect(screen.getByRole('toolbar', { name: 'Инструменты активного слоя' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть AI слоя' }));
+
+    const assistantSidebar = screen.getByRole('complementary', {
+      name: 'Инструменты слоя',
+    });
+
+    expect(within(assistantSidebar).getByRole('heading', { name: 'Персонажи' })).toBeInTheDocument();
+    expect(within(assistantSidebar).getByRole('tab', { name: 'AI' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+
+    const toolsSidebar = screen.getByRole('complementary', {
+      name: 'Инструменты слоя',
+    });
+
+    expect(within(toolsSidebar).getByRole('tab', { name: 'Тулы' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('focuses inactive Story Hub nodes by switching to their layer first', async () => {
+    renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    const maximNode = await screen.findByRole('button', { name: 'Максим' });
+    const grandmaHouseNode = screen.getByRole('button', { name: 'Дом бабушки' });
+
+    expect(maximNode).toHaveAttribute('data-active-layer', 'true');
+    expect(grandmaHouseNode).toHaveAttribute('data-active-layer', 'false');
+
+    fireEvent.click(grandmaHouseNode);
+
+    expect(screen.getByRole('button', { name: 'Показать слой локаций' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Дом бабушки' })).toHaveAttribute(
+      'data-active-layer',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Максим' })).toHaveAttribute(
+      'data-active-layer',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Деревня' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Быстрый просмотр ноды' })).not.toBeInTheDocument();
+  });
+
+  it('opens and closes a quick node sidebar from the Story Hub canvas', async () => {
+    renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Максим' }));
+
+    const inspector = screen.getByRole('complementary', { name: 'Быстрый просмотр ноды' });
+
+    expect(within(inspector).getByRole('heading', { name: 'Максим' })).toBeInTheDocument();
+    expect(within(inspector).getByRole('tab', { name: 'Сводка' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(within(inspector).getByRole('tab', { name: 'AI' })).toBeInTheDocument();
+    expect(within(inspector).getByRole('tab', { name: 'Тулы' })).toBeInTheDocument();
+    expect(within(inspector).getByRole('button', { name: 'Открыть экран персонажа' })).toBeInTheDocument();
+    expect(within(inspector).getByRole('button', { name: 'Спросить AI по этой ноде' })).toBeInTheDocument();
+
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Закрыть быстрый просмотр' }));
+
+    expect(screen.queryByRole('complementary', { name: 'Быстрый просмотр ноды' })).not.toBeInTheDocument();
+  });
+
   it('opens the story draft screen from the hub without showing draft text inline', async () => {
     const { router } = renderProjectRoute({
       projectValue: project({
@@ -1330,7 +1630,11 @@ describe('ProjectScreen', () => {
         draftMarkdown: 'Новый черновик с первой сценой.',
       });
     });
-    expect(await screen.findByText('Черновик сохранен')).toBeInTheDocument();
+    const savedStatus = await screen.findByText('Сохранено');
+    const editorPanel = screen.getByRole('textbox', { name: 'Markdown черновика' }).closest('main');
+
+    expect(savedStatus).toBeInTheDocument();
+    expect(editorPanel).not.toContainElement(savedStatus);
   });
 
   it('creates a persistent draft assistant session and sends assistant messages', async () => {
@@ -1398,10 +1702,26 @@ describe('ProjectScreen', () => {
         id: 'session-new',
         settings: {
           prompts: {
-            systemPrompt: expect.stringContaining('Анна слышит шаги на лестнице.'),
+            systemPrompt: expect.stringContaining('Активный режим: ОБСУЖДЕНИЕ'),
           },
         },
       });
+    });
+    expect(sessionsUpdate).toHaveBeenCalledWith({
+      id: 'session-new',
+      settings: {
+        prompts: {
+          systemPrompt: expect.stringContaining('Не вызывай draft.propose_patch'),
+        },
+      },
+    });
+    expect(sessionsUpdate).toHaveBeenCalledWith({
+      id: 'session-new',
+      settings: {
+        prompts: {
+          systemPrompt: expect.stringContaining('Анна слышит шаги на лестнице.'),
+        },
+      },
     });
     expect(chatRuntimeSendMessage).toHaveBeenCalledWith({
       projectId: 'project-1',
@@ -1415,6 +1735,313 @@ describe('ProjectScreen', () => {
       },
     });
     expect(await screen.findByText('Ассистент предложил усилить завязку.')).toBeInTheDocument();
+  });
+
+  it('shows a pending indicator while the draft assistant request is running', async () => {
+    const pendingSend = deferred<IpcResponse<'chatRuntime:sendMessage'>>();
+
+    renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/draft'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '# Тихий город',
+        },
+      }),
+      sessionsValue: [],
+      chatRuntimeSendMessage: async () => pendingSend.promise,
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Черновик истории' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+
+    const drawer = await screen.findByRole('complementary', { name: 'AI ассистент' });
+
+    fireEvent.change(within(drawer).getByRole('textbox', { name: 'Сообщение ассистенту' }), {
+      target: { value: 'Подумай над завязкой' },
+    });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Отправить' }));
+
+    expect(await within(drawer).findByText('Ассистент думает...')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Отправить' })).toBeDisabled();
+
+    pendingSend.resolve({
+      assistantMessage: message({
+        content: 'Готово, можно усилить конфликт.',
+        id: 'assistant-message',
+        orderIndex: 1,
+        role: 'assistant',
+        sessionId: 'session-new',
+      }),
+      runId: 'run-1',
+      userMessage: message({
+        content: 'Подумай над завязкой',
+        id: 'user-message',
+        orderIndex: 0,
+        role: 'user',
+        sessionId: 'session-new',
+      }),
+    });
+
+    expect(await within(drawer).findByText('Готово, можно усилить конфликт.')).toBeInTheDocument();
+    expect(within(drawer).queryByText('Ассистент думает...')).not.toBeInTheDocument();
+  });
+
+  it('regenerates the latest draft assistant answer with the current runtime settings', async () => {
+    const draftAssistantSession = session({
+      id: 'draft-assistant-session',
+      projectId: 'project-1',
+      settings: {
+        storyDraftAssistant: {
+          kind: 'draft-assistant',
+          version: 1,
+        },
+      },
+      title: 'Ассистент черновика',
+    });
+    const userMessage = message({
+      content: 'Посмотри черновик.',
+      id: 'user-message',
+      orderIndex: 0,
+      role: 'user',
+      sessionId: 'draft-assistant-session',
+    });
+    const assistantMessage = message({
+      content: 'Старый ответ ассистента.',
+      id: 'assistant-old',
+      orderIndex: 1,
+      role: 'assistant',
+      sessionId: 'draft-assistant-session',
+    });
+    const { chatRuntimeRegenerateAssistantMessage, sessionsUpdate } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/draft'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '# Тихий город',
+        },
+      }),
+      sessionsValue: [draftAssistantSession],
+      messagesListPage: async () => ({
+        messages: [userMessage, assistantMessage],
+        pageInfo: {
+          hasMoreAfter: false,
+          hasMoreBefore: false,
+          newestOrderIndex: 1,
+          oldestOrderIndex: 0,
+        },
+      }),
+      chatRuntimeRegenerateAssistantMessage: async (input) => ({
+        assistantMessage: message({
+          content: 'Новый ответ ассистента.',
+          id: 'assistant-new',
+          orderIndex: 1,
+          role: 'assistant',
+          sessionId: input.sessionId,
+        }),
+        runId: 'run-regenerated',
+        userMessage,
+      }),
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Черновик истории' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+
+    const drawer = await screen.findByRole('complementary', { name: 'AI ассистент' });
+
+    expect(await within(drawer).findByText('Старый ответ ассистента.')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Перегенерировать ответ' }));
+
+    await waitFor(() => {
+      expect(sessionsUpdate).toHaveBeenCalledWith({
+        id: 'draft-assistant-session',
+        settings: {
+          prompts: {
+            systemPrompt: expect.stringContaining('Активный режим: ОБСУЖДЕНИЕ'),
+          },
+        },
+      });
+    });
+    expect(chatRuntimeRegenerateAssistantMessage).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'draft-assistant-session',
+      assistantMessageId: 'assistant-old',
+      instructions: '',
+      runtimeSettings: {
+        providerId: 'provider-local',
+        chatModelId: 'model-chat',
+        temperature: 0.7,
+        topP: 1,
+      },
+    });
+    expect(await within(drawer).findByText('Новый ответ ассистента.')).toBeInTheDocument();
+    expect(within(drawer).queryByText('Старый ответ ассистента.')).not.toBeInTheDocument();
+  });
+
+  it('clears the draft assistant chat by recreating the assistant session', async () => {
+    const draftAssistantSession = session({
+      id: 'draft-assistant-session',
+      projectId: 'project-1',
+      settings: {
+        storyDraftAssistant: {
+          kind: 'draft-assistant',
+          version: 1,
+        },
+      },
+      title: 'Ассистент черновика',
+    });
+    const { sessionsCreate, sessionsDelete } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/draft'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '# Тихий город',
+        },
+      }),
+      sessionsValue: [draftAssistantSession],
+      messagesListPage: async () => ({
+        messages: [
+          message({
+            content: 'История до очистки.',
+            id: 'assistant-old',
+            orderIndex: 0,
+            role: 'assistant',
+            sessionId: 'draft-assistant-session',
+          }),
+        ],
+        pageInfo: {
+          hasMoreAfter: false,
+          hasMoreBefore: false,
+          newestOrderIndex: 0,
+          oldestOrderIndex: 0,
+        },
+      }),
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Черновик истории' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+
+    const drawer = await screen.findByRole('complementary', { name: 'AI ассистент' });
+
+    expect(await within(drawer).findByText('История до очистки.')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Очистить чат ассистента' }));
+    expect(within(drawer).getByText('Очистить историю ассистента?')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Очистить' }));
+
+    await waitFor(() => {
+      expect(sessionsDelete).toHaveBeenCalledWith({ id: 'draft-assistant-session' });
+    });
+    expect(sessionsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        title: 'Ассистент черновика',
+      }),
+    );
+    expect(within(drawer).queryByText('История до очистки.')).not.toBeInTheDocument();
+    expect(within(drawer).getByText('История диалога пуста.')).toBeInTheDocument();
+  });
+
+  it('turns draft assistant tool proposals into canvas diffs that can be accepted', async () => {
+    const originalDraft = 'Староста хранит тайны.';
+    const revisedDraft = 'Староста хранит древние тайны.';
+    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/draft'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: originalDraft,
+        },
+      }),
+      sessionsValue: [],
+      chatRuntimeSendMessage: async (input) => ({
+        assistantMessage: message({
+          content: JSON.stringify({
+            tool: 'draft.propose_patch',
+            arguments: {
+              summary: 'Уточнил роль Старосты.',
+              revisedMarkdown: revisedDraft,
+            },
+          }),
+          id: 'assistant-tool-message',
+          orderIndex: 1,
+          role: 'assistant',
+          sessionId: input.sessionId,
+        }),
+        runId: 'run-1',
+        userMessage: message({
+          content: input.content,
+          id: 'user-message',
+          role: 'user',
+          sessionId: input.sessionId,
+        }),
+      }),
+    });
+
+    expect(await screen.findByRole('textbox', { name: 'Markdown черновика' })).toHaveValue(
+      originalDraft,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+
+    const drawer = await screen.findByRole('complementary', { name: 'AI ассистент' });
+
+    fireEvent.click(within(drawer).getByRole('tab', { name: 'Править' }));
+    fireEvent.change(within(drawer).getByRole('textbox', { name: 'Сообщение ассистенту' }), {
+      target: { value: 'Добавь Старосте древние тайны' },
+    });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => {
+      expect(sessionsUpdate).toHaveBeenCalledWith({
+        id: 'session-new',
+        settings: {
+          prompts: {
+            systemPrompt: expect.stringContaining('Активный режим: ПРАВКА'),
+          },
+        },
+      });
+    });
+    expect(sessionsUpdate).toHaveBeenCalledWith({
+      id: 'session-new',
+      settings: {
+        prompts: {
+          systemPrompt: expect.stringContaining('draft.propose_patch'),
+        },
+      },
+    });
+    expect(chatRuntimeSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: 'Добавь Старосте древние тайны',
+      }),
+    );
+
+    const diff = await screen.findByRole('region', { name: 'Предложенные правки черновика' });
+
+    expect(within(diff).getByText('Уточнил роль Старосты.')).toBeInTheDocument();
+    expect(within(diff).getByText(`- ${originalDraft}`)).toBeInTheDocument();
+    expect(within(diff).getByText(`+ ${revisedDraft}`)).toBeInTheDocument();
+    expect(within(drawer).getByText('Предложены правки в канвасе.')).toBeInTheDocument();
+    expect(within(drawer).queryByText(revisedDraft)).not.toBeInTheDocument();
+
+    fireEvent.click(within(diff).getByRole('button', { name: 'Принять правку' }));
+
+    expect(await screen.findByRole('textbox', { name: 'Markdown черновика' })).toHaveValue(
+      revisedDraft,
+    );
+    expect(
+      screen.queryByRole('region', { name: 'Предложенные правки черновика' }),
+    ).not.toBeInTheDocument();
   });
 
   it('persists draft assistant provider, model, and sampling settings per project chat', async () => {
