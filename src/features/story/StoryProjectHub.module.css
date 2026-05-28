@@ -92,6 +92,13 @@
   font-size: 0.66rem;
 }
 
+.canvasToolCluster {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: auto;
+}
+
 .layerToolbox {
   display: inline-flex;
   align-items: center;
@@ -207,12 +214,11 @@
   height: 100%;
   border: 1px solid color-mix(in srgb, var(--color-border) 74%, transparent);
   border-radius: 10px;
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--color-surface) 54%, transparent),
-      color-mix(in srgb, var(--color-surface-muted) 22%, transparent)
-    );
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-surface) 54%, transparent),
+    color-mix(in srgb, var(--color-surface-muted) 22%, transparent)
+  );
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 4%, transparent);
   cursor: grab;
   opacity: 0.54;
@@ -271,12 +277,11 @@
 
 .mapGroup[data-layer='characters'] {
   border-color: color-mix(in srgb, #60a5fa 38%, var(--color-border));
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, #1d4ed8 12%, transparent),
-      color-mix(in srgb, #1d4ed8 5%, transparent)
-    );
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #1d4ed8 12%, transparent),
+    color-mix(in srgb, #1d4ed8 5%, transparent)
+  );
 }
 
 .mapGroup[data-layer='characters'] .mapGroupHeader span {
@@ -285,12 +290,11 @@
 
 .mapGroup[data-layer='locations'] {
   border-color: color-mix(in srgb, #22c55e 36%, var(--color-border));
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, #16a34a 11%, transparent),
-      color-mix(in srgb, #16a34a 5%, transparent)
-    );
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #16a34a 11%, transparent),
+    color-mix(in srgb, #16a34a 5%, transparent)
+  );
 }
 
 .mapGroup[data-layer='locations'] .mapGroupHeader span {
@@ -299,12 +303,11 @@
 
 .mapGroup[data-layer='scenes'] {
   border-color: color-mix(in srgb, #f59e0b 38%, var(--color-border));
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, #d97706 11%, transparent),
-      color-mix(in srgb, #d97706 5%, transparent)
-    );
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #d97706 11%, transparent),
+    color-mix(in srgb, #d97706 5%, transparent)
+  );
 }
 
 .mapGroup[data-layer='scenes'] .mapGroupHeader span {
@@ -313,12 +316,11 @@
 
 .mapGroup[data-layer='memory'] {
   border-color: color-mix(in srgb, #a78bfa 38%, var(--color-border));
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, #7c3aed 11%, transparent),
-      color-mix(in srgb, #0284c7 5%, transparent)
-    );
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #7c3aed 11%, transparent),
+    color-mix(in srgb, #0284c7 5%, transparent)
+  );
 }
 
 .mapGroup[data-layer='memory'] .mapGroupHeader span {
@@ -691,6 +693,78 @@
   gap: 8px;
   border-top: 1px solid var(--color-border);
   padding: 12px 16px 16px;
+}
+
+.extractionDialog {
+  width: min(760px, calc(100vw - 36px));
+}
+
+.extractionBody {
+  display: grid;
+  gap: 14px;
+}
+
+.extractionProgress {
+  display: grid;
+  gap: 7px;
+}
+
+.extractionProgress h3 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 1rem;
+  letter-spacing: 0;
+}
+
+.extractionProgress p {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.extractionList {
+  display: grid;
+  gap: 10px;
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.extractionChoice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px 11px;
+  background: color-mix(in srgb, var(--color-surface-muted) 66%, transparent);
+  cursor: pointer;
+}
+
+.extractionChoice:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface));
+}
+
+.extractionChoice input {
+  margin-top: 3px;
+}
+
+.extractionChoice span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.extractionChoice strong {
+  color: var(--color-text);
+  line-height: 1.25;
+}
+
+.extractionChoice small {
+  color: var(--color-text-muted);
+  line-height: 1.4;
 }
 
 .hub {

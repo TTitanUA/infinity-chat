@@ -13,9 +13,20 @@ import {
   mergeMessage,
   sortMessagesForDisplay,
 } from '@features/chat/chat-message-model';
-import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { IpcResponse } from '@shared/ipc';
 import { Button, ComposerBase, IconButton, SegmentedControl, StatusChip } from '@shared/ui';
+import type {
+  AssistantModelExtraSettings,
+  AssistantReasoningEffort,
+  AssistantSamplingPresetId,
+} from '@shared/assistant-model-settings';
+import { StoryAssistantModelSettingsDialog } from './StoryAssistantModelSettingsDialog';
 import styles from './StoryDraftAssistantDrawer.module.css';
+import {
+  buildStoryAssistantRuntimeSettings,
+  createStoryAssistantPresetPatch,
+  mergeStoryAssistantExtraSettings,
+} from './story-assistant-model-settings';
 import {
   parseDraftPatchToolCall,
   type DraftAssistantMode,
@@ -63,6 +74,7 @@ export function StoryDraftAssistantDrawer({
   const [providers, setProviders] = useState<readonly Provider[]>([]);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [settings, setSettingsState] = useState<ProjectAiChatSettings | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef<ProjectAiChatSettings | null>(null);
   const sortedMessages = useMemo(() => sortMessagesForDisplay(messages), [messages]);
   const latestAssistantMessage = useMemo(
@@ -73,8 +85,7 @@ export function StoryDraftAssistantDrawer({
   const selectedModel = models.find((model) => model.id === settings?.chatModelId);
   const modelLabel = selectedModel?.displayName ?? selectedModel?.name ?? 'Модель';
   const requestPending = isSending || isRegenerating || isClearing;
-  const canSend =
-    assistantInput.trim().length > 0 && !requestPending && assistantSession !== null;
+  const canSend = assistantInput.trim().length > 0 && !requestPending && assistantSession !== null;
 
   function applySettings(nextSettings: ProjectAiChatSettings): void {
     settingsRef.current = nextSettings;
@@ -162,7 +173,10 @@ export function StoryDraftAssistantDrawer({
 
   async function persistSettingsPatch(
     patch: Partial<
-      Pick<ProjectAiChatSettings, 'chatModelId' | 'providerId' | 'temperature' | 'topP'>
+      Pick<
+        ProjectAiChatSettings,
+        'chatModelId' | 'providerId' | 'settings' | 'temperature' | 'topP'
+      >
     >,
   ): Promise<void> {
     const currentSettings = settingsRef.current;
@@ -228,24 +242,63 @@ export function StoryDraftAssistantDrawer({
     void persistSettingsPatch({ chatModelId });
   }
 
-  function handleTemperatureChange(event: ChangeEvent<HTMLInputElement>): void {
-    const temperature = Number.parseFloat(event.currentTarget.value);
+  function handlePresetSelect(presetId: Exclude<AssistantSamplingPresetId, 'custom'>): void {
+    const currentSettings = settingsRef.current;
 
-    if (!Number.isFinite(temperature)) {
+    if (currentSettings === null) {
       return;
     }
 
-    void persistSettingsPatch({ temperature: clamp(temperature, 0, 2) });
+    void persistSettingsPatch(createStoryAssistantPresetPatch(currentSettings.settings, presetId));
   }
 
-  function handleTopPChange(event: ChangeEvent<HTMLInputElement>): void {
-    const topP = Number.parseFloat(event.currentTarget.value);
+  function handleTemperatureValueChange(value: number): void {
+    const currentSettings = settingsRef.current;
 
-    if (!Number.isFinite(topP)) {
+    if (!Number.isFinite(value) || currentSettings === null) {
       return;
     }
 
-    void persistSettingsPatch({ topP: clamp(topP, 0.01, 1) });
+    void persistSettingsPatch({
+      settings: mergeStoryAssistantExtraSettings(currentSettings.settings, {
+        samplingPreset: 'custom',
+      }),
+      temperature: clamp(value, 0, 2),
+    });
+  }
+
+  function handleTopPValueChange(value: number): void {
+    const currentSettings = settingsRef.current;
+
+    if (!Number.isFinite(value) || currentSettings === null) {
+      return;
+    }
+
+    void persistSettingsPatch({
+      settings: mergeStoryAssistantExtraSettings(currentSettings.settings, {
+        samplingPreset: 'custom',
+      }),
+      topP: clamp(value, 0.01, 1),
+    });
+  }
+
+  function handleExtraSettingsChange(patch: Partial<AssistantModelExtraSettings>): void {
+    const currentSettings = settingsRef.current;
+
+    if (currentSettings === null) {
+      return;
+    }
+
+    void persistSettingsPatch({
+      settings: mergeStoryAssistantExtraSettings(currentSettings.settings, {
+        ...patch,
+        samplingPreset: patch.samplingPreset ?? 'custom',
+      }),
+    });
+  }
+
+  function handleReasoningEffortChange(reasoningEffort: AssistantReasoningEffort): void {
+    handleExtraSettingsChange({ reasoningEffort });
   }
 
   async function handleAssistantSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -274,7 +327,7 @@ export function StoryDraftAssistantDrawer({
         },
       });
 
-      const runtimeSettings = buildRuntimeSettings(settingsRef.current);
+      const runtimeSettings = buildStoryAssistantRuntimeSettings(settingsRef.current);
       const result = await window.infinity.chatRuntime.sendMessage({
         projectId,
         sessionId: assistantSession.id,
@@ -317,7 +370,7 @@ export function StoryDraftAssistantDrawer({
         },
       });
 
-      const runtimeSettings = buildRuntimeSettings(settingsRef.current);
+      const runtimeSettings = buildStoryAssistantRuntimeSettings(settingsRef.current);
       const result = await window.infinity.chatRuntime.regenerateAssistantMessage({
         projectId,
         sessionId: assistantSession.id,
@@ -327,11 +380,7 @@ export function StoryDraftAssistantDrawer({
       });
 
       setMessages((current) =>
-        replaceRegeneratedAssistantMessage(
-          current,
-          result.userMessage,
-          result.assistantMessage,
-        ),
+        replaceRegeneratedAssistantMessage(current, result.userMessage, result.assistantMessage),
       );
 
       const toolCall = parseDraftPatchToolCall(result.assistantMessage.content);
@@ -372,196 +421,159 @@ export function StoryDraftAssistantDrawer({
   }
 
   return (
-    <aside aria-label="AI ассистент" className={styles.drawer} role="complementary">
-      <header className={styles.header}>
-        <div className={styles.titleBlock}>
-          <span className={styles.kicker}>
-            <Bot size={15} aria-hidden="true" />
-            Story draft
-          </span>
-          <h2>AI ассистент</h2>
-        </div>
-        <div className={styles.headerActions}>
-          <IconButton
-            disabled={loadStatus !== 'loaded' || assistantSession === null || requestPending}
-            label="Очистить чат ассистента"
-            onClick={() => setClearRequested(true)}
-          >
-            <Trash2 size={17} aria-hidden="true" />
-          </IconButton>
-          <IconButton label="Закрыть AI ассистент" onClick={onClose}>
-            <X size={17} aria-hidden="true" />
-          </IconButton>
-        </div>
-      </header>
-
-      <div className={styles.controls} aria-label="Настройки AI ассистента">
-        <SegmentedControl
-          ariaLabel="Режим ассистента"
-          className={styles.modeControl ?? ''}
-          onSelect={(mode) => setAssistantMode(toDraftAssistantMode(mode))}
-          selectedId={assistantMode}
-          segments={[
-            { id: 'discuss', label: 'Обсудить' },
-            { id: 'edit', label: 'Править' },
-          ]}
-        />
-        <label className={styles.field}>
-          <span>Провайдер</span>
-          <select
-            aria-label="Провайдер"
-            disabled={loadStatus !== 'loaded'}
-            onChange={(event) => void handleProviderChange(event)}
-            value={settings?.providerId ?? ''}
-          >
-            <option value="">Не выбран</option>
-            {providers.map((provider) => (
-              <option disabled={!provider.enabled} key={provider.id} value={provider.id}>
-                {provider.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          <span>Модель</span>
-          <select
-            aria-label="Модель"
-            disabled={loadStatus !== 'loaded' || settings?.providerId === null}
-            onChange={handleModelChange}
-            value={settings?.chatModelId ?? ''}
-          >
-            <option value="">Не выбрана</option>
-            {models.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          <span>Температура</span>
-          <input
-            aria-label="Температура"
-            disabled={loadStatus !== 'loaded'}
-            max={2}
-            min={0}
-            onChange={handleTemperatureChange}
-            step={0.05}
-            type="number"
-            value={settings?.temperature ?? 0.7}
-          />
-        </label>
-        <label className={styles.field}>
-          <span>Top P</span>
-          <input
-            aria-label="Top P"
-            disabled={loadStatus !== 'loaded'}
-            max={1}
-            min={0.01}
-            onChange={handleTopPChange}
-            step={0.01}
-            type="number"
-            value={settings?.topP ?? 1}
-          />
-        </label>
-      </div>
-
-      <div className={styles.messageList} aria-live="polite">
-        {loadStatus === 'loading' ? <p className={styles.emptyAssistant}>Загружаем...</p> : null}
-        {loadStatus === 'error' ? (
-          <p className={styles.emptyAssistant}>Не удалось открыть ассистента.</p>
-        ) : null}
-        {loadStatus === 'loaded' &&
-        sortedMessages.length === 0 &&
-        !isSending &&
-        !isRegenerating ? (
-          <p className={styles.emptyAssistant}>История диалога пуста.</p>
-        ) : null}
-        {clearRequested ? (
-          <article className={styles.clearConfirm}>
-            <p>Очистить историю ассистента?</p>
-            <div className={styles.clearActions}>
-              <Button
-                disabled={requestPending}
-                onClick={() => setClearRequested(false)}
-                type="button"
-                variant="ghost"
-              >
-                Отмена
-              </Button>
-              <Button
-                disabled={requestPending}
-                onClick={() => void handleClearAssistantChat()}
-                type="button"
-                variant="secondary"
-              >
-                Очистить
-              </Button>
-            </div>
-          </article>
-        ) : null}
-        {sortedMessages.map((message) => (
-          <article className={styles.chatMessage} data-role={message.role} key={message.id}>
-            <strong>{getMessageRoleLabel(message.role)}</strong>
-            {renderAssistantMessageContent(message)}
-            {message.role === 'assistant' && latestAssistantMessage?.id === message.id ? (
-              <div className={styles.messageActions}>
-                <IconButton
-                  disabled={requestPending}
-                  label="Перегенерировать ответ"
-                  onClick={() => void handleRegenerateAssistantMessage(message)}
-                >
-                  <RefreshCcw size={15} aria-hidden="true" />
-                </IconButton>
-              </div>
-            ) : null}
-          </article>
-        ))}
-        {isSending || isRegenerating ? (
-          <article className={styles.pendingMessage} role="status">
-            <LoaderCircle size={16} aria-hidden="true" />
-            <span>Ассистент думает...</span>
-          </article>
-        ) : null}
-      </div>
-
-      <form className={styles.composerForm} onSubmit={handleAssistantSubmit}>
-        {runtimeError ? (
-          <StatusChip dotLabel={runtimeError} role="alert" tone="warning">
-            {runtimeError}
-          </StatusChip>
-        ) : null}
-        <ComposerBase
-          aria-label="Сообщение ассистенту"
-          className={styles.composerInput}
-          disabled={loadStatus !== 'loaded' || requestPending}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
-            setAssistantInput(event.target.value)
-          }
-          placeholder="Сообщение ассистенту"
-          surfaceClassName={styles.composerSurface}
-          trailingActionsClassName={styles.composerTrailingActions}
-          value={assistantInput}
-          leadingActions={
-            <button
-              aria-label={`Текущая модель: ${
-                selectedProvider ? `${selectedProvider.name} / ${modelLabel}` : modelLabel
-              }`}
-              className={styles.modelPill}
-              type="button"
+    <>
+      <aside aria-label="AI ассистент" className={styles.drawer} role="complementary">
+        <header className={styles.header}>
+          <div className={styles.titleBlock}>
+            <span className={styles.kicker}>
+              <Bot size={15} aria-hidden="true" />
+              Story draft
+            </span>
+            <h2>AI ассистент</h2>
+          </div>
+          <div className={styles.headerActions}>
+            <IconButton
+              disabled={loadStatus !== 'loaded' || assistantSession === null || requestPending}
+              label="Очистить чат ассистента"
+              onClick={() => setClearRequested(true)}
             >
-              <SlidersHorizontal size={15} aria-hidden="true" />
-              <span>{modelLabel}</span>
-            </button>
-          }
-          trailingActions={
-            <IconButton disabled={!canSend} label="Отправить" type="submit">
-              <Send size={17} aria-hidden="true" />
+              <Trash2 size={17} aria-hidden="true" />
             </IconButton>
-          }
+            <IconButton label="Закрыть AI ассистент" onClick={onClose}>
+              <X size={17} aria-hidden="true" />
+            </IconButton>
+          </div>
+        </header>
+
+        <div className={styles.controls} aria-label="Режим AI ассистента">
+          <SegmentedControl
+            ariaLabel="Режим ассистента"
+            className={styles.modeControl ?? ''}
+            onSelect={(mode) => setAssistantMode(toDraftAssistantMode(mode))}
+            selectedId={assistantMode}
+            segments={[
+              { id: 'discuss', label: 'Обсудить' },
+              { id: 'edit', label: 'Править' },
+            ]}
+          />
+        </div>
+
+        <div className={styles.messageList} aria-live="polite">
+          {loadStatus === 'loading' ? <p className={styles.emptyAssistant}>Загружаем...</p> : null}
+          {loadStatus === 'error' ? (
+            <p className={styles.emptyAssistant}>Не удалось открыть ассистента.</p>
+          ) : null}
+          {loadStatus === 'loaded' &&
+          sortedMessages.length === 0 &&
+          !isSending &&
+          !isRegenerating ? (
+            <p className={styles.emptyAssistant}>История диалога пуста.</p>
+          ) : null}
+          {clearRequested ? (
+            <article className={styles.clearConfirm}>
+              <p>Очистить историю ассистента?</p>
+              <div className={styles.clearActions}>
+                <Button
+                  disabled={requestPending}
+                  onClick={() => setClearRequested(false)}
+                  type="button"
+                  variant="ghost"
+                >
+                  Отмена
+                </Button>
+                <Button
+                  disabled={requestPending}
+                  onClick={() => void handleClearAssistantChat()}
+                  type="button"
+                  variant="secondary"
+                >
+                  Очистить
+                </Button>
+              </div>
+            </article>
+          ) : null}
+          {sortedMessages.map((message) => (
+            <article className={styles.chatMessage} data-role={message.role} key={message.id}>
+              <strong>{getMessageRoleLabel(message.role)}</strong>
+              {renderAssistantMessageContent(message)}
+              {message.role === 'assistant' && latestAssistantMessage?.id === message.id ? (
+                <div className={styles.messageActions}>
+                  <IconButton
+                    disabled={requestPending}
+                    label="Перегенерировать ответ"
+                    onClick={() => void handleRegenerateAssistantMessage(message)}
+                  >
+                    <RefreshCcw size={15} aria-hidden="true" />
+                  </IconButton>
+                </div>
+              ) : null}
+            </article>
+          ))}
+          {isSending || isRegenerating ? (
+            <article className={styles.pendingMessage} role="status">
+              <LoaderCircle size={16} aria-hidden="true" />
+              <span>Ассистент думает...</span>
+            </article>
+          ) : null}
+        </div>
+
+        <form className={styles.composerForm} onSubmit={handleAssistantSubmit}>
+          {runtimeError ? (
+            <StatusChip dotLabel={runtimeError} role="alert" tone="warning">
+              {runtimeError}
+            </StatusChip>
+          ) : null}
+          <ComposerBase
+            aria-label="Сообщение ассистенту"
+            className={styles.composerInput}
+            disabled={loadStatus !== 'loaded' || requestPending}
+            onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+              setAssistantInput(event.target.value)
+            }
+            placeholder="Сообщение ассистенту"
+            surfaceClassName={styles.composerSurface}
+            trailingActionsClassName={styles.composerTrailingActions}
+            value={assistantInput}
+            leadingActions={
+              <button
+                aria-expanded={settingsOpen}
+                aria-label={`Текущая модель: ${
+                  selectedProvider ? `${selectedProvider.name} / ${modelLabel}` : modelLabel
+                }`}
+                className={`${styles.modelPill} ${styles.modelPillInteractive}`}
+                disabled={loadStatus !== 'loaded'}
+                onClick={() => setSettingsOpen(true)}
+                type="button"
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                <span>{modelLabel}</span>
+              </button>
+            }
+            trailingActions={
+              <IconButton disabled={!canSend} label="Отправить" type="submit">
+                <Send size={17} aria-hidden="true" />
+              </IconButton>
+            }
+          />
+        </form>
+      </aside>
+      {settingsOpen ? (
+        <StoryAssistantModelSettingsDialog
+          loadStatus={loadStatus}
+          models={models}
+          onClose={() => setSettingsOpen(false)}
+          onExtraSettingsChange={handleExtraSettingsChange}
+          onModelChange={handleModelChange}
+          onPresetSelect={handlePresetSelect}
+          onProviderChange={handleProviderChange}
+          onReasoningEffortChange={handleReasoningEffortChange}
+          onTemperatureChange={handleTemperatureValueChange}
+          onTopPChange={handleTopPValueChange}
+          providers={providers}
+          settings={settings}
         />
-      </form>
-    </aside>
+      ) : null}
+    </>
   );
 }
 
@@ -701,24 +713,11 @@ function replaceRegeneratedAssistantMessage(
   userMessage: DraftAssistantMessage,
   assistantMessage: DraftAssistantMessage,
 ): readonly DraftAssistantMessage[] {
-  const retainedMessages = current.filter((message) => message.orderIndex <= userMessage.orderIndex);
+  const retainedMessages = current.filter(
+    (message) => message.orderIndex <= userMessage.orderIndex,
+  );
 
   return mergeMessage(mergeMessage(retainedMessages, userMessage), assistantMessage);
-}
-
-function buildRuntimeSettings(
-  settings: ProjectAiChatSettings | null,
-): IpcRequest<'chatRuntime:sendMessage'>['runtimeSettings'] | undefined {
-  if (settings === null || settings.providerId === null || settings.chatModelId === null) {
-    return undefined;
-  }
-
-  return {
-    providerId: settings.providerId,
-    chatModelId: settings.chatModelId,
-    temperature: settings.temperature,
-    topP: settings.topP,
-  };
 }
 
 async function loadChatModels(providerId: string): Promise<readonly ProviderModel[]> {

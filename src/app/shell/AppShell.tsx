@@ -12,7 +12,10 @@ export function AppShell({ children }: AppShellProps): JSX.Element {
   const activeOverlay = useUiStore(selectActiveOverlay);
   const isMemoryDrawerOpen = activeOverlay === 'memory';
   const isSideDrawerOpen =
-    isMemoryDrawerOpen || activeOverlay === 'storyCodex' || activeOverlay === 'storyDraftAssistant';
+    isMemoryDrawerOpen ||
+    activeOverlay === 'storyCodex' ||
+    activeOverlay === 'storyCharacterAssistant' ||
+    activeOverlay === 'storyDraftAssistant';
 
   return (
     <div

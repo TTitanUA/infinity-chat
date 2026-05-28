@@ -20,6 +20,11 @@ type ProviderModel = IpcResponse<'models:getProviderSelections'>['selectedModels
 type SearchResult = IpcResponse<'messages:search'>[number];
 type MemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
+type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
+type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
+type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
+type StoryCharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
+type StoryCharacterAgentDto = IpcResponse<'storyCharacterAgents:update'>;
 type Deferred<T> = {
   readonly promise: Promise<T>;
   readonly reject: (reason?: unknown) => void;
@@ -74,14 +79,18 @@ beforeAll(() => {
         x: 0,
         y: 0,
       } satisfies DOMRectReadOnly;
+      const observedSize = {
+        blockSize: 820,
+        inlineSize: 1280,
+      } satisfies ResizeObserverSize;
 
       this.#callback(
         [
           {
-            borderBoxSize: [],
-            contentBoxSize: [],
+            borderBoxSize: [observedSize],
+            contentBoxSize: [observedSize],
             contentRect,
-            devicePixelContentBoxSize: [],
+            devicePixelContentBoxSize: [observedSize],
             target,
           },
         ],
@@ -315,6 +324,93 @@ function memoryItem(overrides: Partial<MemoryItem> = {}): MemoryItem {
   };
 }
 
+function storyCodexEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntity {
+  return {
+    attributes: {},
+    createdAt: '2026-05-18T07:50:00.000Z',
+    id: 'character-maxim',
+    kindId: 'character',
+    label: 'Максим',
+    projectId: 'project-1',
+    status: 'active',
+    summary: '12 лет, прячет обиду за иронией.',
+    updatedAt: '2026-05-18T07:50:00.000Z',
+    visibility: 'assistant-visible',
+    ...overrides,
+  };
+}
+
+function storyCodexRelation(overrides: Partial<StoryCodexRelation> = {}): StoryCodexRelation {
+  return {
+    attributes: {},
+    createdAt: '2026-05-18T07:52:00.000Z',
+    id: 'relation-1',
+    projectId: 'project-1',
+    relationType: 'связь',
+    sourceEntityId: 'character-maxim',
+    status: 'active',
+    strength: 30,
+    targetEntityId: 'location-house',
+    updatedAt: '2026-05-18T07:52:00.000Z',
+    visibility: 'assistant-visible',
+    ...overrides,
+  };
+}
+
+function storyProfileField(overrides: Partial<StoryProfileField> = {}): StoryProfileField {
+  return {
+    aiEditable: true,
+    createdAt: '2026-05-18T07:55:00.000Z',
+    description: 'Поле профиля персонажа.',
+    fieldType: 'tag_list',
+    id: 'field-appearance',
+    includeInContext: true,
+    isEnabled: true,
+    isRequired: false,
+    isSystem: false,
+    key: 'appearance',
+    kindId: 'character',
+    label: 'Внешность',
+    projectId: 'project-1',
+    promptHint: '',
+    settings: {},
+    sortOrder: 100,
+    storagePath: 'attributes.appearance',
+    updatedAt: '2026-05-18T07:55:00.000Z',
+    valueFormat: 'sd_visual_tags',
+    ...overrides,
+  };
+}
+
+function storyCharacterAgent(overrides: Partial<StoryCharacterAgent> = {}): StoryCharacterAgent {
+  return {
+    boundaries: [],
+    characterName: 'Максим',
+    characterSummary: '12 лет, прячет обиду за иронией.',
+    createdAt: null,
+    displayName: 'Максим',
+    enabled: false,
+    entityId: 'character-maxim',
+    goals: [],
+    id: null,
+    projectId: 'project-1',
+    publicPersona: '',
+    updatedAt: null,
+    ...overrides,
+  };
+}
+
+function storyCharacterAgentDto(
+  overrides: Partial<StoryCharacterAgentDto> = {},
+): StoryCharacterAgentDto {
+  return {
+    ...storyCharacterAgent(),
+    id: 'agent-maxim',
+    privateNotes: '',
+    ...overrides,
+  };
+}
+
 function projectConfiguration(overrides: Partial<ProjectConfiguration> = {}): ProjectConfiguration {
   return {
     chatModelId: 'model-chat',
@@ -411,6 +507,7 @@ function renderProjectRoute({
   projectsGet,
   projectsSelectStoryTemplate: projectsSelectStoryTemplateOverride,
   projectsUpdateStoryDraft: projectsUpdateStoryDraftOverride,
+  projectsUpdateStoryParameters: projectsUpdateStoryParametersOverride,
   projectsUpdateDetails: projectsUpdateDetailsOverride,
   messagesListPage: messagesListPageOverride,
   projectAiChatSettingsValue = projectAiChatSettings(),
@@ -434,6 +531,124 @@ function renderProjectRoute({
   chatRuntimeSendMessage: chatRuntimeSendMessageOverride,
   searchResults = [],
   storyScenesCreate: storyScenesCreateOverride,
+  storyCharacterAgentsValue = [],
+  storyCharacterAgentsList: storyCharacterAgentsListOverride,
+  storyCharacterAgentsUpdate: storyCharacterAgentsUpdateOverride,
+  storyCodexEntitiesValue = [],
+  storyProfileFieldsValue = [
+    storyProfileField({
+      id: 'field-label',
+      key: 'label',
+      label: 'Метка',
+      storagePath: 'entity.label',
+      isSystem: true,
+      sortOrder: 10,
+    }),
+    storyProfileField({
+      id: 'field-name',
+      key: 'name',
+      label: 'Имя',
+      storagePath: 'attributes.name',
+      isSystem: true,
+      sortOrder: 20,
+      valueFormat: 'free_text',
+      fieldType: 'short_text',
+    }),
+    storyProfileField({
+      id: 'field-age',
+      key: 'age',
+      label: 'Возраст',
+      storagePath: 'attributes.age',
+      isSystem: true,
+      sortOrder: 30,
+      valueFormat: 'free_text',
+      fieldType: 'short_text',
+    }),
+    storyProfileField({
+      id: 'field-gender',
+      key: 'gender',
+      label: 'Пол',
+      storagePath: 'attributes.gender',
+      isSystem: true,
+      sortOrder: 40,
+      valueFormat: 'enum_one',
+      fieldType: 'select',
+    }),
+    storyProfileField(),
+    storyProfileField({
+      id: 'field-clothing',
+      key: 'clothing',
+      label: 'Одежда',
+      storagePath: 'attributes.clothing',
+      sortOrder: 110,
+    }),
+    storyProfileField({
+      id: 'field-personality',
+      key: 'personality',
+      label: 'Характер',
+      storagePath: 'attributes.personality',
+      sortOrder: 120,
+      valueFormat: 'compact_tags',
+    }),
+    storyProfileField({
+      id: 'field-manners',
+      key: 'manners',
+      label: 'Манеры',
+      storagePath: 'attributes.manners',
+      sortOrder: 130,
+      valueFormat: 'compact_tags',
+    }),
+    storyProfileField({
+      id: 'field-role',
+      key: 'role',
+      label: 'Роль',
+      storagePath: 'attributes.role',
+      sortOrder: 140,
+      valueFormat: 'compact_tags',
+    }),
+    storyProfileField({
+      id: 'field-goals',
+      key: 'goals',
+      label: 'Цели',
+      storagePath: 'attributes.goals',
+      sortOrder: 150,
+      valueFormat: 'compact_tags',
+    }),
+    storyProfileField({
+      id: 'field-fears',
+      key: 'fears',
+      label: 'Страхи',
+      storagePath: 'attributes.fears',
+      sortOrder: 160,
+      valueFormat: 'compact_tags',
+    }),
+    storyProfileField({
+      id: 'field-relations-summary',
+      key: 'relations_summary',
+      label: 'Связи',
+      storagePath: 'attributes.relations_summary',
+      sortOrder: 170,
+      valueFormat: 'compact_tags',
+    }),
+    storyProfileField({
+      id: 'field-extras',
+      key: 'extras',
+      label: 'Заметки',
+      storagePath: 'attributes.extras',
+      sortOrder: 180,
+      valueFormat: 'free_text',
+      fieldType: 'short_text',
+    }),
+  ],
+  storyCodexRelationsValue = [],
+  storyCodexArchiveEntity: storyCodexArchiveEntityOverride,
+  storyCodexCreateEntity: storyCodexCreateEntityOverride,
+  storyCodexCreateProfileField: storyCodexCreateProfileFieldOverride,
+  storyCodexListEntities: storyCodexListEntitiesOverride,
+  storyCodexListProfileFields: storyCodexListProfileFieldsOverride,
+  storyCodexListRelations: storyCodexListRelationsOverride,
+  storyCodexUpdateEntity: storyCodexUpdateEntityOverride,
+  storyCodexUpdateProfileField: storyCodexUpdateProfileFieldOverride,
 }: {
   readonly initialEntries?: readonly string[];
   readonly projectConfigurationValue?: ProjectConfiguration;
@@ -450,6 +665,9 @@ function renderProjectRoute({
   readonly projectsUpdateStoryDraft?: (
     input: IpcRequest<'projects:updateStoryDraft'>,
   ) => Promise<IpcResponse<'projects:updateStoryDraft'>>;
+  readonly projectsUpdateStoryParameters?: (
+    input: IpcRequest<'projects:updateStoryParameters'>,
+  ) => Promise<IpcResponse<'projects:updateStoryParameters'>>;
   readonly projectsUpdateDetails?: (
     input: IpcRequest<'projects:updateDetails'>,
   ) => Promise<IpcResponse<'projects:updateDetails'>>;
@@ -488,9 +706,47 @@ function renderProjectRoute({
   readonly storyScenesCreate?: (
     input: IpcRequest<'storyScenes:create'>,
   ) => Promise<IpcResponse<'storyScenes:create'>>;
+  readonly storyCharacterAgentsValue?: readonly StoryCharacterAgent[];
+  readonly storyCharacterAgentsList?: (
+    input: IpcRequest<'storyCharacterAgents:list'>,
+  ) => Promise<IpcResponse<'storyCharacterAgents:list'>>;
+  readonly storyCharacterAgentsUpdate?: (
+    input: IpcRequest<'storyCharacterAgents:update'>,
+  ) => Promise<IpcResponse<'storyCharacterAgents:update'>>;
+  readonly storyCodexEntitiesValue?: readonly StoryCodexEntity[];
+  readonly storyProfileFieldsValue?: readonly StoryProfileField[];
+  readonly storyCodexRelationsValue?: readonly StoryCodexRelation[];
+  readonly storyCodexArchiveEntity?: (
+    input: IpcRequest<'storyCodex:archiveEntity'>,
+  ) => Promise<IpcResponse<'storyCodex:archiveEntity'>>;
+  readonly storyCodexCreateEntity?: (
+    input: IpcRequest<'storyCodex:createEntity'>,
+  ) => Promise<IpcResponse<'storyCodex:createEntity'>>;
+  readonly storyCodexCreateProfileField?: (
+    input: IpcRequest<'storyCodex:createProfileField'>,
+  ) => Promise<IpcResponse<'storyCodex:createProfileField'>>;
+  readonly storyCodexListEntities?: (
+    input: IpcRequest<'storyCodex:listEntities'>,
+  ) => Promise<IpcResponse<'storyCodex:listEntities'>>;
+  readonly storyCodexListProfileFields?: (
+    input: IpcRequest<'storyCodex:listProfileFields'>,
+  ) => Promise<IpcResponse<'storyCodex:listProfileFields'>>;
+  readonly storyCodexListRelations?: (
+    input: IpcRequest<'storyCodex:listRelations'>,
+  ) => Promise<IpcResponse<'storyCodex:listRelations'>>;
+  readonly storyCodexUpdateEntity?: (
+    input: IpcRequest<'storyCodex:updateEntity'>,
+  ) => Promise<IpcResponse<'storyCodex:updateEntity'>>;
+  readonly storyCodexUpdateProfileField?: (
+    input: IpcRequest<'storyCodex:updateProfileField'>,
+  ) => Promise<IpcResponse<'storyCodex:updateProfileField'>>;
 } = {}) {
   let currentProject = projectValue;
   let currentProjectAiChatSettings = projectAiChatSettingsValue;
+  let currentStoryAgents = [...storyCharacterAgentsValue];
+  let currentStoryEntities = [...storyCodexEntitiesValue];
+  let currentStoryProfileFields = [...storyProfileFieldsValue];
+  const currentStoryRelations = [...storyCodexRelationsValue];
   let currentSessions = [...sessionsValue];
   const projectsGetMock = vi.fn(projectsGet ?? (async () => currentProject));
   const projectsUpdateDetails = vi.fn(
@@ -544,6 +800,28 @@ function renderProjectRoute({
             draftMarkdown: input.draftMarkdown,
             setupPhase: currentProject?.storySetup?.setupPhase ?? 'drafting',
             templateId: currentProject?.storySetup?.templateId ?? 'slice-of-life',
+          },
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies Project;
+
+        currentProject = updated;
+
+        return updated;
+      }),
+  );
+  const projectsUpdateStoryParameters = vi.fn(
+    projectsUpdateStoryParametersOverride ??
+      (async (input: IpcRequest<'projects:updateStoryParameters'>) => {
+        const storySetup = currentProject?.storySetup ?? {
+          draftMarkdown: '',
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+        };
+        const updated = {
+          ...(currentProject ?? project({ id: input.projectId, type: 'interactive-story' })),
+          storySetup: {
+            ...storySetup,
+            parameters: input.parameters,
           },
           updatedAt: '2026-05-18T08:00:00.000Z',
         } satisfies Project;
@@ -640,6 +918,232 @@ function renderProjectRoute({
         return created;
       }),
   );
+  const storyCodexListEntities = vi.fn(
+    storyCodexListEntitiesOverride ??
+      (async (input: IpcRequest<'storyCodex:listEntities'>) =>
+        currentStoryEntities.filter((entity) => {
+          const kindMatches = input.kindId === undefined || entity.kindId === input.kindId;
+          const statusMatches = input.includeArchived === true || entity.status === 'active';
+
+          return kindMatches && statusMatches;
+        })),
+  );
+  const storyCodexListProfileFields = vi.fn(
+    storyCodexListProfileFieldsOverride ??
+      (async (input: IpcRequest<'storyCodex:listProfileFields'>) =>
+        currentStoryProfileFields.filter((field) => {
+          const kindMatches = field.kindId === input.kindId;
+          const enabledMatches = input.includeDisabled === true || field.isEnabled;
+
+          return kindMatches && enabledMatches;
+        })),
+  );
+  const storyCodexCreateProfileField = vi.fn(
+    storyCodexCreateProfileFieldOverride ??
+      (async (input: IpcRequest<'storyCodex:createProfileField'>) => {
+        const nextSortOrder =
+          Math.max(
+            0,
+            ...currentStoryProfileFields
+              .filter((field) => field.kindId === input.kindId)
+              .map((field) => field.sortOrder),
+          ) + 10;
+        const created = storyProfileField({
+          aiEditable: input.aiEditable ?? true,
+          description: input.description ?? '',
+          fieldType: input.fieldType ?? 'tag_list',
+          id: `field-${input.key}`,
+          includeInContext: input.includeInContext ?? true,
+          isEnabled: input.isEnabled ?? true,
+          isRequired: input.isRequired ?? false,
+          isSystem: false,
+          key: input.key,
+          kindId: input.kindId,
+          label: input.label,
+          projectId: input.projectId,
+          promptHint: input.promptHint ?? '',
+          settings: input.settings ?? {},
+          sortOrder: input.sortOrder ?? nextSortOrder,
+          storagePath: `attributes.${input.key}`,
+          valueFormat: input.valueFormat ?? 'compact_tags',
+        });
+
+        currentStoryProfileFields = [created, ...currentStoryProfileFields];
+
+        return created;
+      }),
+  );
+  const storyCodexUpdateProfileField = vi.fn(
+    storyCodexUpdateProfileFieldOverride ??
+      (async (input: IpcRequest<'storyCodex:updateProfileField'>) => {
+        const current =
+          currentStoryProfileFields.find((field) => field.id === input.fieldId) ??
+          storyProfileField({ id: input.fieldId, projectId: input.projectId });
+        const updated = {
+          ...current,
+          ...('label' in input && input.label !== undefined ? { label: input.label } : {}),
+          ...('description' in input && input.description !== undefined
+            ? { description: input.description }
+            : {}),
+          ...('isEnabled' in input && input.isEnabled !== undefined
+            ? { isEnabled: input.isEnabled }
+            : {}),
+          ...('isRequired' in input && input.isRequired !== undefined
+            ? { isRequired: input.isRequired }
+            : {}),
+          ...('aiEditable' in input && input.aiEditable !== undefined
+            ? { aiEditable: input.aiEditable }
+            : {}),
+          ...('includeInContext' in input && input.includeInContext !== undefined
+            ? { includeInContext: input.includeInContext }
+            : {}),
+          ...('sortOrder' in input && input.sortOrder !== undefined
+            ? { sortOrder: input.sortOrder }
+            : {}),
+          ...('promptHint' in input && input.promptHint !== undefined
+            ? { promptHint: input.promptHint }
+            : {}),
+          ...('settings' in input && input.settings !== undefined
+            ? { settings: input.settings }
+            : {}),
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies StoryProfileField;
+
+        currentStoryProfileFields = currentStoryProfileFields.some(
+          (field) => field.id === input.fieldId,
+        )
+          ? currentStoryProfileFields.map((field) => (field.id === input.fieldId ? updated : field))
+          : [updated, ...currentStoryProfileFields];
+
+        return updated;
+      }),
+  );
+  const storyCodexCreateEntity = vi.fn(
+    storyCodexCreateEntityOverride ??
+      (async (input: IpcRequest<'storyCodex:createEntity'>) => {
+        const created = storyCodexEntity({
+          attributes: input.attributes ?? {},
+          id: 'character-created',
+          kindId: input.kindId,
+          label: input.label,
+          projectId: input.projectId,
+          summary: input.summary ?? '',
+          visibility: input.visibility ?? 'assistant-visible',
+        });
+
+        currentStoryEntities = [created, ...currentStoryEntities];
+
+        return created;
+      }),
+  );
+  const storyCodexArchiveEntity = vi.fn(
+    storyCodexArchiveEntityOverride ??
+      (async (input: IpcRequest<'storyCodex:archiveEntity'>) => {
+        const current =
+          currentStoryEntities.find((entity) => entity.id === input.id) ??
+          storyCodexEntity({ id: input.id, projectId: input.projectId });
+        const archived = {
+          ...current,
+          status: 'archived',
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies StoryCodexEntity;
+
+        currentStoryEntities = currentStoryEntities.some((entity) => entity.id === input.id)
+          ? currentStoryEntities.map((entity) => (entity.id === input.id ? archived : entity))
+          : [archived, ...currentStoryEntities];
+
+        return archived;
+      }),
+  );
+  const storyCodexUpdateEntity = vi.fn(
+    storyCodexUpdateEntityOverride ??
+      (async (input: IpcRequest<'storyCodex:updateEntity'>) => {
+        const current =
+          currentStoryEntities.find((entity) => entity.id === input.id) ??
+          storyCodexEntity({ id: input.id, projectId: input.projectId });
+        const updated = {
+          ...current,
+          ...('attributes' in input && input.attributes !== undefined
+            ? { attributes: input.attributes }
+            : {}),
+          ...('label' in input && input.label !== undefined ? { label: input.label } : {}),
+          ...('status' in input && input.status !== undefined ? { status: input.status } : {}),
+          ...('summary' in input && input.summary !== undefined ? { summary: input.summary } : {}),
+          ...('visibility' in input && input.visibility !== undefined
+            ? { visibility: input.visibility }
+            : {}),
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies StoryCodexEntity;
+
+        currentStoryEntities = currentStoryEntities.some((entity) => entity.id === input.id)
+          ? currentStoryEntities.map((entity) => (entity.id === input.id ? updated : entity))
+          : [updated, ...currentStoryEntities];
+
+        return updated;
+      }),
+  );
+  const storyCodexListRelations = vi.fn(
+    storyCodexListRelationsOverride ??
+      (async (input: IpcRequest<'storyCodex:listRelations'>) =>
+        currentStoryRelations.filter(
+          (relation) => input.includeArchived === true || relation.status === 'active',
+        )),
+  );
+  const storyCharacterAgentsList = vi.fn(
+    storyCharacterAgentsListOverride ?? (async () => [...currentStoryAgents]),
+  );
+  const storyCharacterAgentsUpdate = vi.fn(
+    storyCharacterAgentsUpdateOverride ??
+      (async (input: IpcRequest<'storyCharacterAgents:update'>) => {
+        const entity =
+          currentStoryEntities.find((item) => item.id === input.entityId) ??
+          storyCodexEntity({ id: input.entityId, projectId: input.projectId });
+        const updated = storyCharacterAgentDto({
+          boundaries: input.config.boundaries ?? [],
+          characterName: entity.label,
+          characterSummary: entity.summary,
+          createdAt: '2026-05-18T08:00:00.000Z',
+          displayName: input.config.displayName ?? '',
+          enabled: input.config.enabled ?? false,
+          entityId: input.entityId,
+          goals: input.config.goals ?? [],
+          id: 'agent-updated',
+          privateNotes: input.config.privateNotes ?? '',
+          projectId: input.projectId,
+          publicPersona: input.config.publicPersona ?? '',
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        });
+
+        currentStoryAgents = currentStoryAgents.some((item) => item.entityId === input.entityId)
+          ? currentStoryAgents.map((item) =>
+              item.entityId === input.entityId
+                ? storyCharacterAgent({
+                    ...updated,
+                    privateNotes: undefined,
+                  } as Partial<StoryCharacterAgent>)
+                : item,
+            )
+          : [
+              storyCharacterAgent({
+                boundaries: updated.boundaries,
+                characterName: updated.characterName,
+                characterSummary: updated.characterSummary,
+                createdAt: updated.createdAt,
+                displayName: updated.displayName,
+                enabled: updated.enabled,
+                entityId: updated.entityId,
+                goals: updated.goals,
+                id: updated.id,
+                projectId: updated.projectId,
+                publicPersona: updated.publicPersona,
+                updatedAt: updated.updatedAt,
+              }),
+              ...currentStoryAgents,
+            ];
+
+        return updated;
+      }),
+  );
   const sessionsUpdate = vi.fn(
     sessionsUpdateOverride ??
       (async (input: IpcRequest<'sessions:update'>) => {
@@ -711,6 +1215,7 @@ function renderProjectRoute({
         selectStoryTemplate: projectsSelectStoryTemplate,
         updateDetails: projectsUpdateDetails,
         updateStoryDraft: projectsUpdateStoryDraft,
+        updateStoryParameters: projectsUpdateStoryParameters,
         updateConfiguration: vi.fn(
           async (input: IpcRequest<'projects:updateConfiguration'>) => input,
         ),
@@ -740,6 +1245,28 @@ function renderProjectRoute({
         create: storyScenesCreate,
         updatePreparation: vi.fn(),
         confirmPreparation: vi.fn(),
+      },
+      storyCodex: {
+        archiveEntity: storyCodexArchiveEntity,
+        archiveEvent: vi.fn(),
+        archiveRelation: vi.fn(),
+        createEntity: storyCodexCreateEntity,
+        createEvent: vi.fn(),
+        createProfileField: storyCodexCreateProfileField,
+        createRelation: vi.fn(),
+        listEntities: storyCodexListEntities,
+        listEntityKinds: vi.fn(async () => []),
+        listEvents: vi.fn(async () => []),
+        listProfileFields: storyCodexListProfileFields,
+        listRelations: storyCodexListRelations,
+        updateEntity: storyCodexUpdateEntity,
+        updateEvent: vi.fn(),
+        updateProfileField: storyCodexUpdateProfileField,
+        updateRelation: vi.fn(),
+      },
+      storyCharacterAgents: {
+        list: storyCharacterAgentsList,
+        update: storyCharacterAgentsUpdate,
       },
       providers: {
         list: vi.fn().mockResolvedValue([...providersValue]),
@@ -808,6 +1335,7 @@ function renderProjectRoute({
     projectAiChatsUpdateSettings,
     projectsUpdateDetails,
     projectsUpdateStoryDraft,
+    projectsUpdateStoryParameters,
     messagesListPage,
     chatRuntimeRegenerateAssistantMessage,
     chatRuntimeSendMessage,
@@ -815,6 +1343,16 @@ function renderProjectRoute({
     sessionsDelete,
     sessionsList,
     sessionsUpdate,
+    storyCharacterAgentsList,
+    storyCharacterAgentsUpdate,
+    storyCodexArchiveEntity,
+    storyCodexCreateEntity,
+    storyCodexCreateProfileField,
+    storyCodexListEntities,
+    storyCodexListProfileFields,
+    storyCodexListRelations,
+    storyCodexUpdateEntity,
+    storyCodexUpdateProfileField,
     storyScenesCreate,
     unmount: view.unmount,
   };
@@ -1405,10 +1943,37 @@ describe('ProjectScreen', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Открыть черновик' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Открыть параметры истории' })).toBeInTheDocument();
     expect(screen.queryByText('Черновик пока пустой.')).not.toBeInTheDocument();
   });
 
   it('renders the configured Story Hub as a full canvas map with layer controls', async () => {
+    const nika = storyCodexEntity({
+      attributes: {
+        age: '13 лет',
+        name: 'Ника',
+        role: 'протагонист',
+      },
+      id: 'character-nika',
+      label: 'Ника',
+      summary: '13 лет, ищет тайный ход в старом доме.',
+    });
+    const lighthouse = storyCodexEntity({
+      attributes: {
+        name: 'Дом у маяка',
+      },
+      id: 'location-lighthouse-house',
+      kindId: 'location',
+      label: 'Дом у маяка',
+      summary: 'точка летних каникул и семейных тайн.',
+    });
+    const canonRule = storyCodexEntity({
+      id: 'rule-memory',
+      kindId: 'rule',
+      label: 'Правило памяти',
+      summary: 'утвержденные факты не переписываются без ревью.',
+    });
+
     renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
@@ -1416,10 +1981,20 @@ describe('ProjectScreen', () => {
         storySetup: {
           setupPhase: 'drafting',
           templateId: 'slice-of-life',
-          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+          draftMarkdown: '# Завязка\nНика приезжает в дом у маяка.',
         },
       }),
       sessionsValue: [],
+      storyCodexEntitiesValue: [nika, lighthouse, canonRule],
+      storyCodexRelationsValue: [
+        storyCodexRelation({
+          id: 'relation-nika-house',
+          relationType: 'ключевая локация',
+          sourceEntityId: 'character-nika',
+          strength: 60,
+          targetEntityId: 'location-lighthouse-house',
+        }),
+      ],
     });
 
     expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
@@ -1447,18 +2022,98 @@ describe('ProjectScreen', () => {
     expect(screen.getByRole('button', { name: 'Показать слой сцен' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Показать слой памяти' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Открыть черновик' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Открыть параметры истории' })).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-characters')).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-locations')).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-scenes')).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-memory')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Максим' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Дом бабушки' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Ника' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Персонажи' })).getByText('1'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Локации' })).getByText('1'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Сцены' })).getByText('0'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Память' })).getByText('2'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Дом у маяка' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Правило памяти' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Черновик' })).toBeInTheDocument();
-    expect(await screen.findByText('Брат и сестра')).toBeInTheDocument();
-    expect(await screen.findByText('Связь с друзьями')).toBeInTheDocument();
-    expect(await screen.findByText('База каникул')).toBeInTheDocument();
-    expect(await screen.findByText('следующая сцена')).toBeInTheDocument();
-    expect(screen.getByText('Markdown-канвас стартовой задумки.')).toBeInTheDocument();
+    expect(await screen.findByText('ключевая локация')).toBeInTheDocument();
+    expect(
+      screen.getByText('Черновик заполнен. Полное редактирование в отдельном экране.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Максим' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Алина' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Деревня' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Брат и сестра')).not.toBeInTheDocument();
+  });
+
+  it('does not render demo Story Hub nodes for an empty real codex', async () => {
+    renderProjectRoute({
+      projectValue: project({
+        title: 'Пустая история',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [],
+      storyCodexRelationsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Персонажи' })).getByText('0'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Локации' })).getByText('0'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Сцены' })).getByText('0'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Память' })).getByText('0'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Максим' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Алина' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Деревня' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Черновик' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Брат и сестра')).not.toBeInTheDocument();
+  });
+
+  it('opens project settings from the configured Story Hub', async () => {
+    renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Настройки проекта' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Настройки проекта' });
+    const titleInput = await within(dialog).findByRole('textbox', { name: 'Название проекта' });
+
+    expect(titleInput).toHaveValue('Тихий город');
+    expect(within(dialog).getByRole('checkbox', { name: 'NSFW' })).not.toBeChecked();
+    expect(within(dialog).getByRole('tab', { name: 'Провайдер' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('tab', { name: 'Модель' })).toBeInTheDocument();
   });
 
   it('opens layer-level tools from the Story Hub canvas toolbar', async () => {
@@ -1484,7 +2139,9 @@ describe('ProjectScreen', () => {
       name: 'Инструменты слоя',
     });
 
-    expect(within(assistantSidebar).getByRole('heading', { name: 'Персонажи' })).toBeInTheDocument();
+    expect(
+      within(assistantSidebar).getByRole('heading', { name: 'Персонажи' }),
+    ).toBeInTheDocument();
     expect(within(assistantSidebar).getByRole('tab', { name: 'AI' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -1502,8 +2159,8 @@ describe('ProjectScreen', () => {
     );
   });
 
-  it('focuses inactive Story Hub nodes by switching to their layer first', async () => {
-    renderProjectRoute({
+  it('opens active layer profile field settings from the Story Hub tools', async () => {
+    const { router } = renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
         type: 'interactive-story',
@@ -1516,31 +2173,384 @@ describe('ProjectScreen', () => {
       sessionsValue: [],
     });
 
-    const maximNode = await screen.findByRole('button', { name: 'Максим' });
-    const grandmaHouseNode = screen.getByRole('button', { name: 'Дом бабушки' });
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
 
-    expect(maximNode).toHaveAttribute('data-active-layer', 'true');
-    expect(grandmaHouseNode).toHaveAttribute('data-active-layer', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Настроить поля персонажей',
+      }),
+    );
 
-    fireEvent.click(grandmaHouseNode);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        '/projects/project-1/story/profile-fields/character',
+      );
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Поля профиля: Персонажи' }),
+    ).toBeInTheDocument();
+  });
+
+  it('creates a character entity from the Story Hub layer tools', async () => {
+    const { storyCodexCreateEntity } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Создать персонажа',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(storyCodexCreateEntity).toHaveBeenCalledWith({
+        attributes: {
+          name: 'Новый персонаж',
+        },
+        kindId: 'character',
+        label: 'Новый персонаж',
+        projectId: 'project-1',
+        summary: '',
+        visibility: 'assistant-visible',
+      });
+    });
+    expect(await screen.findByRole('button', { name: 'Новый персонаж' })).toBeInTheDocument();
+  });
+
+  it('extracts draft characters through a multi-pass AI pipeline before creating selected entities', async () => {
+    let createdIndex = 0;
+    const storyCodexCreateEntity = vi.fn(
+      async (
+        input: IpcRequest<'storyCodex:createEntity'>,
+      ): Promise<IpcResponse<'storyCodex:createEntity'>> => {
+        createdIndex += 1;
+
+        return storyCodexEntity({
+          attributes: input.attributes ?? {},
+          id: `generated-character-${createdIndex}`,
+          kindId: input.kindId,
+          label: input.label,
+          projectId: input.projectId,
+          summary: input.summary,
+          visibility: input.visibility,
+        });
+      },
+    );
+    let sendIndex = 0;
+
+    const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
+      renderProjectRoute({
+        projectValue: project({
+          title: 'Тихий город',
+          type: 'interactive-story',
+          storySetup: {
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+            draftMarkdown: [
+              '# Персонажи',
+              '**Алиса** — 14 лет, старшая сестра и отличница.',
+              '**Марк** — 12 лет, младший брат, скрывает обиду.',
+              '**Бабушка и Дедушка** — хранители дома.',
+            ].join('\n'),
+          },
+        }),
+        sessionsValue: [],
+        chatRuntimeSendMessage: async (input) => {
+          sendIndex += 1;
+          const contentByStep = [
+            JSON.stringify({
+              tool: 'characters.find_candidates',
+              summary: 'Нашел отдельных кандидатов.',
+              candidates: [
+                {
+                  name: 'Алочка',
+                  label: 'Алочка',
+                  evidence: 'Алочка (14 лет) — Сестра Максима. (в тексте: Алиса (14 лет))',
+                  confidence: 0.94,
+                },
+                {
+                  name: 'Марк',
+                  label: 'Марк',
+                  evidence: '**Марк** — 12 лет, младший брат, скрывает обиду.',
+                  confidence: 0.9,
+                },
+                {
+                  name: 'Бабушка',
+                  label: 'Бабушка',
+                  evidence: '**Бабушка и Дедушка** — хранители дома.',
+                  confidence: 0.78,
+                },
+                {
+                  name: 'Дедушка',
+                  label: 'Дедушка',
+                  evidence: '**Бабушка и Дедушка** — хранители дома.',
+                  confidence: 0.78,
+                },
+              ],
+            }),
+            'Алиса - старшая сестра, отличница, внешне собранная, но внутри тревожная. У нее карие глаза, темные волосы до плеч и аккуратная школьная одежда.',
+            JSON.stringify({
+              tool: 'characters.normalize_profile',
+              summary: 'Сформирована карточка Алисы.',
+              character: {
+                name: 'Алиса',
+                label: 'Алиса',
+                summary: '14 лет, старшая сестра и отличница.',
+                age: '14 лет',
+                gender: 'женский',
+                appearance: 'карие глаза; темные волосы до плеч; тонкие черты лица',
+                clothing: 'аккуратная светлая блузка; темная юбка',
+                role: 'старшая сестра; отличница',
+                personality: 'старательная; тревожная; ответственная',
+              },
+            }),
+            'Бабушка - хозяйка дома, теплая и внимательная, но явно знает больше, чем говорит.',
+            JSON.stringify({
+              tool: 'characters.normalize_profile',
+              summary: 'Сформирована карточка Бабушки.',
+              character: {
+                name: 'Бабушка',
+                label: 'Бабушка',
+                summary: 'Хозяйка дома и хранительница семейного тепла.',
+                age: 'пожилая',
+                gender: 'женский',
+                appearance: 'седые волосы собраны в пучок; мягкие морщины; теплый взгляд',
+                clothing: 'домашний фартук; шерстяная кофта',
+                role: 'хозяйка дома; хранительница семейной памяти',
+                personality: 'заботливая; наблюдательная; скрытная',
+              },
+            }),
+          ];
+
+          return {
+            assistantMessage: message({
+              content: contentByStep[sendIndex - 1] ?? '{}',
+              id: `assistant-character-pipeline-${sendIndex}`,
+              orderIndex: sendIndex,
+              role: 'assistant',
+              sessionId: input.sessionId,
+            }),
+            runId: `run-characters-${sendIndex}`,
+            userMessage: message({
+              content: input.content,
+              id: `user-character-pipeline-${sendIndex}`,
+              role: 'user',
+              sessionId: input.sessionId,
+            }),
+          };
+        },
+        storyCodexCreateEntity,
+      });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Создать персонажей из черновика',
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Создание персонажей из черновика',
+    });
+
+    expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Добавить Алиса')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Марк')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Бабушка')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Дедушка')).toBeChecked();
+    expect(within(dialog).queryByText('Алочка')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Бабушка и Дедушка')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/уверенность/u)).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByLabelText('Добавить Марк'));
+    fireEvent.click(within(dialog).getByLabelText('Добавить Дедушка'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить с выбранными' }));
+
+    expect(await within(dialog).findByText('Профилирование')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Проверка перед добавлением')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Добавить карточку Алиса')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить карточку Бабушка')).toBeChecked();
+    fireEvent.click(within(dialog).getByLabelText('Добавить карточку Бабушка'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить выбранных' }));
+
+    await waitFor(() => {
+      expect(projectAiChatsGetSettings).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        chatKey: 'story-layer-characters',
+      });
+    });
+    expect(sessionsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        title: 'AI слой: персонажи',
+        settings: expect.objectContaining({
+          storyLayerAssistant: expect.objectContaining({
+            kind: 'story-layer-characters',
+            layerId: 'characters',
+          }),
+        }),
+      }),
+    );
+    expect(sessionsUpdate).toHaveBeenCalledWith({
+      id: 'session-new',
+      settings: {
+        prompts: {
+          systemPrompt: expect.stringContaining('characters.find_candidates'),
+        },
+      },
+    });
+    const candidateSearchPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('characters.find_candidates')) ?? '';
+
+    expect(candidateSearchPrompt).not.toContain('confidence');
+    expect(candidateSearchPrompt).not.toContain('короткая UI-метка');
+    expect(candidateSearchPrompt).toMatch(/не переименовывай/iu);
+    expect(candidateSearchPrompt).toMatch(/label должен совпадать с name/iu);
+    expect(sessionsUpdate).toHaveBeenCalledWith({
+      id: 'session-new',
+      settings: {
+        prompts: {
+          systemPrompt: expect.stringContaining('characters.normalize_profile'),
+        },
+      },
+    });
+    expect(sessionsUpdate).toHaveBeenCalledWith({
+      id: 'session-new',
+      settings: {
+        prompts: {
+          systemPrompt: expect.stringContaining('Бабушка и Дедушка'),
+        },
+      },
+    });
+    expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        content: expect.stringContaining('Найди возможных персонажей'),
+        projectId: 'project-1',
+        sessionId: 'session-new',
+        runtimeSettings: expect.objectContaining({
+          temperature: 0.2,
+        }),
+      }),
+    );
+    expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        content: expect.stringContaining('Составь подробный профиль персонажа: Алиса'),
+        runtimeSettings: expect.objectContaining({
+          temperature: 0.9,
+          topP: 0.97,
+        }),
+      }),
+    );
+    expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        content: expect.stringContaining('Нормализуй профиль персонажа: Алиса'),
+        runtimeSettings: expect.objectContaining({
+          temperature: 0.2,
+        }),
+      }),
+    );
+    await waitFor(() => {
+      expect(storyCodexCreateEntity).toHaveBeenCalledTimes(1);
+    });
+    expect(storyCodexCreateEntity.mock.calls.map(([input]) => input.label)).toEqual(['Алиса']);
+    expect(storyCodexCreateEntity).toHaveBeenCalledWith({
+      attributes: expect.objectContaining({
+        age: '14 лет',
+        appearance: 'карие глаза; темные волосы до плеч; тонкие черты лица',
+        name: 'Алиса',
+        profileStatus: 'candidate',
+      }),
+      kindId: 'character',
+      label: 'Алиса',
+      projectId: 'project-1',
+      summary: '14 лет, старшая сестра и отличница.',
+      visibility: 'assistant-visible',
+    });
+    expect(await screen.findByRole('button', { name: 'Алиса' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Марк' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Бабушка' })).not.toBeInTheDocument();
+    expect(screen.getByText('Создано персонажей: 1')).toBeInTheDocument();
+  });
+
+  it('focuses inactive Story Hub nodes by switching to their layer first', async () => {
+    const nika = storyCodexEntity({
+      id: 'character-nika',
+      label: 'Ника',
+      summary: '13 лет, ищет тайный ход в старом доме.',
+    });
+    const lighthouse = storyCodexEntity({
+      id: 'location-lighthouse-house',
+      kindId: 'location',
+      label: 'Дом у маяка',
+      summary: 'точка летних каникул и семейных тайн.',
+    });
+
+    renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [nika, lighthouse],
+    });
+
+    const nikaNode = await screen.findByRole('button', { name: 'Ника' });
+    const lighthouseNode = screen.getByRole('button', { name: 'Дом у маяка' });
+
+    expect(nikaNode).toHaveAttribute('data-active-layer', 'true');
+    expect(lighthouseNode).toHaveAttribute('data-active-layer', 'false');
+
+    fireEvent.click(lighthouseNode);
 
     expect(screen.getByRole('button', { name: 'Показать слой локаций' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(screen.getByRole('button', { name: 'Дом бабушки' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Дом у маяка' })).toHaveAttribute(
       'data-active-layer',
       'true',
     );
-    expect(screen.getByRole('button', { name: 'Максим' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Ника' })).toHaveAttribute(
       'data-active-layer',
       'false',
     );
-    expect(screen.getByRole('button', { name: 'Деревня' })).toBeInTheDocument();
-    expect(screen.queryByRole('complementary', { name: 'Быстрый просмотр ноды' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('complementary', { name: 'Быстрый просмотр ноды' }),
+    ).not.toBeInTheDocument();
   });
 
   it('opens and closes a quick node sidebar from the Story Hub canvas', async () => {
+    const nika = storyCodexEntity({
+      id: 'character-nika',
+      label: 'Ника',
+      summary: '13 лет, ищет тайный ход в старом доме.',
+    });
+
     renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
@@ -1552,25 +2562,431 @@ describe('ProjectScreen', () => {
         },
       }),
       sessionsValue: [],
+      storyCodexEntitiesValue: [nika],
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Максим' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ника' }));
 
     const inspector = screen.getByRole('complementary', { name: 'Быстрый просмотр ноды' });
 
-    expect(within(inspector).getByRole('heading', { name: 'Максим' })).toBeInTheDocument();
+    expect(within(inspector).getByRole('heading', { name: 'Ника' })).toBeInTheDocument();
     expect(within(inspector).getByRole('tab', { name: 'Сводка' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
     expect(within(inspector).getByRole('tab', { name: 'AI' })).toBeInTheDocument();
     expect(within(inspector).getByRole('tab', { name: 'Тулы' })).toBeInTheDocument();
-    expect(within(inspector).getByRole('button', { name: 'Открыть экран персонажа' })).toBeInTheDocument();
-    expect(within(inspector).getByRole('button', { name: 'Спросить AI по этой ноде' })).toBeInTheDocument();
+    expect(
+      within(inspector).getByRole('button', { name: 'Открыть экран персонажа' }),
+    ).toBeInTheDocument();
+    expect(
+      within(inspector).getByRole('button', { name: 'Спросить AI по этой ноде' }),
+    ).toBeInTheDocument();
 
     fireEvent.click(within(inspector).getByRole('button', { name: 'Закрыть быстрый просмотр' }));
 
-    expect(screen.queryByRole('complementary', { name: 'Быстрый просмотр ноды' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('complementary', { name: 'Быстрый просмотр ноды' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens a dedicated character editor from the Story Hub and saves a real codex character', async () => {
+    const maxim = storyCodexEntity({
+      attributes: {
+        age: '12 лет',
+        appearance:
+          'худощавое телосложение; русые взъерошенные волосы; карие глаза; загорелая кожа; острый подбородок',
+        name: 'Максим',
+        profileStatus: 'candidate',
+      },
+      id: 'character-maxim',
+      label: 'Максим',
+      summary: '12 лет, прячет обиду за иронией.',
+    });
+    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [maxim],
+    });
+
+    const maximNode = await screen.findByRole('button', { name: 'Максим' });
+    await waitFor(() => {
+      expect(maximNode).toHaveAttribute('data-active-layer', 'true');
+    });
+    fireEvent.click(maximNode);
+    fireEvent.click(
+      within(await screen.findByRole('complementary', { name: 'Быстрый просмотр ноды' })).getByRole(
+        'button',
+        { name: 'Открыть экран персонажа' },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        '/projects/project-1/story/characters/character-maxim',
+      );
+    });
+    expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'goals' }), {
+      target: { value: 'помириться с сестрой; не признавать это напрямую' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'manners' }), {
+      target: { value: 'колючие шутки; быстро смущается когда его слышат' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить персонажа' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateEntity).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        id: 'character-maxim',
+        label: 'Максим',
+        summary: '12 лет, прячет обиду за иронией.',
+        visibility: 'assistant-visible',
+        attributes: expect.objectContaining({
+          sourceNodeId: 'character-maxim',
+          name: 'Максим',
+          age: '12 лет',
+          appearance:
+            'худощавое телосложение; русые взъерошенные волосы; карие глаза; загорелая кожа; острый подбородок',
+          goals: 'помириться с сестрой; не признавать это напрямую',
+          manners: 'колючие шутки; быстро смущается когда его слышат',
+          profileStatus: 'candidate',
+          storyCharacterProfileVersion: 2,
+        }),
+      });
+    });
+    expect(storyCodexCreateEntity).not.toHaveBeenCalled();
+    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
+  });
+
+  it('archives a character from the dedicated character editor after confirmation', async () => {
+    const maxim = storyCodexEntity({
+      attributes: {
+        age: '12 лет',
+        name: 'Максим',
+        profileStatus: 'candidate',
+      },
+      id: 'character-maxim',
+      label: 'Максим',
+      summary: '12 лет, прячет обиду за иронией.',
+    });
+    const { router, storyCodexArchiveEntity } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/characters/character-maxim'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [maxim],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить персонажа' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить персонажа?' });
+
+    expect(within(dialog).getByText('Максим')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(storyCodexArchiveEntity).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        id: 'character-maxim',
+      });
+    });
+    expect(router.state.location.pathname).toBe('/projects/project-1');
+  });
+
+  it('renders only enabled character profile fields from the project schema', async () => {
+    const storyCodexListProfileFields = vi.fn(
+      async (input: IpcRequest<'storyCodex:listProfileFields'>) =>
+        [
+          storyProfileField({
+            id: 'field-age',
+            key: 'age',
+            label: 'Возраст',
+            storagePath: 'attributes.age',
+            isSystem: true,
+            sortOrder: 30,
+          }),
+          storyProfileField({
+            id: 'field-appearance',
+            key: 'appearance',
+            label: 'Внешность',
+            storagePath: 'attributes.appearance',
+            isEnabled: false,
+            sortOrder: 100,
+          }),
+          storyProfileField({
+            id: 'field-goals',
+            key: 'goals',
+            label: 'Цели',
+            storagePath: 'attributes.goals',
+            isEnabled: true,
+            sortOrder: 180,
+          }),
+        ].filter((field) => input.includeDisabled === true || field.isEnabled),
+    );
+
+    renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/characters/character-maxim'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [
+        storyCodexEntity({
+          attributes: {
+            age: '12 лет',
+            goals: 'найти общий язык с сестрой',
+            name: 'Максим',
+          },
+        }),
+      ],
+      storyCodexListProfileFields,
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'age' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'goals' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'appearance' })).not.toBeInTheDocument();
+    expect(storyCodexListProfileFields).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      kindId: 'character',
+    });
+  });
+
+  it('lets the character assistant propose profile changes without duplicating age in appearance', async () => {
+    const {
+      chatRuntimeSendMessage,
+      projectAiChatsGetSettings,
+      projectAiChatsUpdateSettings,
+      sessionsCreate,
+      sessionsUpdate,
+    } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/characters/character-maxim'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      projectAiChatSettingsValue: projectAiChatSettings({
+        chatKey: 'story-character-character-maxim',
+        chatModelId: 'model-chat',
+        providerId: 'provider-local',
+        temperature: 0.7,
+        topP: 1,
+      }),
+      providerModelsValue: [
+        providerModel({ id: 'model-chat', displayName: 'Local Chat' }),
+        providerModel({ id: 'model-fast', displayName: 'Fast Character' }),
+      ],
+      sessionsValue: [],
+      storyCodexEntitiesValue: [
+        storyCodexEntity({
+          attributes: {
+            age: '12 лет',
+            appearance:
+              'худощавое телосложение; русые взъерошенные волосы; карие глаза; загорелая кожа; острый подбородок',
+            name: 'Максим',
+          },
+        }),
+      ],
+      chatRuntimeSendMessage: async (input) => ({
+        assistantMessage: message({
+          content: JSON.stringify({
+            tool: 'character.propose_profile_patch',
+            summary: 'Уточнил профиль Максима.',
+            age: '12 лет',
+            appearance: '12 лет; худощавое телосложение; русые взъерошенные волосы; карие глаза',
+            goals: 'помириться с сестрой; доказать самостоятельность',
+          }),
+          id: 'assistant-character-tool-message',
+          orderIndex: 1,
+          role: 'assistant',
+          sessionId: input.sessionId,
+        }),
+        runId: 'run-1',
+        userMessage: message({
+          content: input.content,
+          id: 'user-message',
+          role: 'user',
+          sessionId: input.sessionId,
+        }),
+      }),
+    });
+
+    expect(await screen.findByRole('textbox', { name: 'appearance' })).toHaveValue(
+      'худощавое телосложение; русые взъерошенные волосы; карие глаза; загорелая кожа; острый подбородок',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+
+    const drawer = await screen.findByRole('complementary', { name: 'AI ассистент' });
+
+    await waitFor(() => {
+      expect(sessionsCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          title: 'Ассистент персонажа: Максим',
+          settings: expect.objectContaining({
+            storyCharacterAssistant: expect.objectContaining({
+              characterId: 'character-maxim',
+              kind: 'character-assistant',
+              version: 1,
+            }),
+          }),
+        }),
+      );
+    });
+    expect(projectAiChatsGetSettings).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      chatKey: 'story-character-character-maxim',
+    });
+    expect(within(drawer).queryByRole('tab', { name: 'Обсудить' })).not.toBeInTheDocument();
+    expect(within(drawer).queryByLabelText('Провайдер')).not.toBeInTheDocument();
+
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Текущая модель: Local Provider / Local Chat',
+      }),
+    );
+    const settingsDialog = await screen.findByRole('dialog', {
+      name: 'Настройки AI ассистента',
+    });
+
+    fireEvent.click(within(settingsDialog).getByRole('button', { name: 'Креатив' }));
+    fireEvent.change(within(settingsDialog).getByLabelText('Модель'), {
+      target: { value: 'model-fast' },
+    });
+    fireEvent.change(within(settingsDialog).getByRole('spinbutton', { name: 'Температура' }), {
+      target: { value: '0.35' },
+    });
+    fireEvent.change(within(settingsDialog).getByRole('spinbutton', { name: 'Top P' }), {
+      target: { value: '0.82' },
+    });
+
+    await waitFor(() => {
+      expect(projectAiChatsUpdateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          chatKey: 'story-character-character-maxim',
+          providerId: 'provider-local',
+          chatModelId: 'model-fast',
+          temperature: 0.35,
+          topP: 0.82,
+          settings: expect.objectContaining({
+            frequencyPenalty: 0.3,
+            maxTokens: 6144,
+            presencePenalty: 0.4,
+            repeatPenalty: 1.08,
+            samplingPreset: 'custom',
+            topK: 100,
+          }),
+        }),
+      );
+    });
+    fireEvent.click(within(settingsDialog).getByRole('button', { name: 'Готово' }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'Настройки AI ассистента' }),
+      ).not.toBeInTheDocument();
+    });
+
+    fireEvent.change(within(drawer).getByRole('textbox', { name: 'Сообщение ассистенту' }), {
+      target: { value: 'Уточни внешность и цель Максима' },
+    });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => {
+      expect(sessionsUpdate).toHaveBeenCalledWith({
+        id: 'session-new',
+        settings: {
+          prompts: {
+            systemPrompt: expect.stringContaining('Работай в одном чате'),
+          },
+        },
+      });
+    });
+    expect(sessionsUpdate).toHaveBeenCalledWith({
+      id: 'session-new',
+      settings: {
+        prompts: {
+          systemPrompt: expect.stringContaining('Возраст всегда пиши только в поле age'),
+        },
+      },
+    });
+    expect(sessionsUpdate).toHaveBeenCalledWith({
+      id: 'session-new',
+      settings: {
+        prompts: {
+          systemPrompt: expect.stringContaining('Не используй вложенные arguments, patch, profile'),
+        },
+      },
+    });
+    expect(sessionsUpdate).toHaveBeenCalledWith({
+      id: 'session-new',
+      settings: {
+        prompts: {
+          systemPrompt: expect.stringContaining('SD-friendly visual prompt'),
+        },
+      },
+    });
+    expect(chatRuntimeSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: 'Уточни внешность и цель Максима',
+        runtimeSettings: {
+          providerId: 'provider-local',
+          chatModelId: 'model-fast',
+          frequencyPenalty: 0.3,
+          maxTokens: 6144,
+          presencePenalty: 0.4,
+          repeatPenalty: 1.08,
+          temperature: 0.35,
+          topK: 100,
+          topP: 0.82,
+        },
+      }),
+    );
+
+    const proposal = await screen.findByRole('region', {
+      name: 'Предложенные правки профиля персонажа',
+    });
+
+    expect(within(proposal).getByText('Уточнил профиль Максима.')).toBeInTheDocument();
+    expect(within(proposal).getByText('appearance')).toBeInTheDocument();
+    expect(within(proposal).getByText('goals')).toBeInTheDocument();
+    expect(within(drawer).getByText('Предложены правки в профиле персонажа.')).toBeInTheDocument();
+
+    fireEvent.click(within(proposal).getByRole('button', { name: 'Принять поле appearance' }));
+
+    expect(screen.getByRole('textbox', { name: 'appearance' })).toHaveValue(
+      'худощавое телосложение; русые взъерошенные волосы; карие глаза',
+    );
+    expect(screen.getByRole('textbox', { name: 'age' })).toHaveValue('12 лет');
   });
 
   it('opens the story draft screen from the hub without showing draft text inline', async () => {
@@ -1602,6 +3018,162 @@ describe('ProjectScreen', () => {
     expect(screen.getByRole('textbox', { name: 'Markdown черновика' })).toHaveValue(
       'Тайный черновик виден только в редакторе.',
     );
+  });
+
+  it('opens and saves the story parameters screen from the hub', async () => {
+    const { projectsUpdateStoryParameters, router } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик уже есть.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть параметры истории' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/story/parameters');
+    });
+    expect(await screen.findByRole('heading', { name: 'Параметры истории' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Драма/u })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Эротика/u })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Драма/u }));
+    fireEvent.click(screen.getByRole('button', { name: /Медленный/u }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Заметки к параметрам истории' }), {
+      target: { value: 'Не давить хоррором, держать семейный конфликт.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить параметры' }));
+
+    await waitFor(() => {
+      expect(projectsUpdateStoryParameters).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        parameters: expect.objectContaining({
+          genres: ['Слайс-оф-лайф', 'Драма'],
+          notes: 'Не давить хоррором, держать семейный конфликт.',
+          pace: 'Медленный',
+        }),
+      });
+    });
+    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
+  });
+
+  it('shows 18+ story parameter choices only for NSFW projects', async () => {
+    renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/parameters'],
+      projectValue: project({
+        nsfw: true,
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик уже есть.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Параметры истории' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Эротика/u })).toBeInTheDocument();
+  });
+
+  it('opens character profile field settings and disables an optional field', async () => {
+    const { storyCodexUpdateProfileField } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/profile-fields/character'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик уже есть.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Поля профиля: Персонажи' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Метка')).toBeInTheDocument();
+    expect(await screen.findByText('Внешность')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Включить Метка' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Включить Внешность' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateProfileField).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        fieldId: 'field-appearance',
+        isEnabled: false,
+      });
+    });
+  });
+
+  it('creates a custom character profile field from the profile fields screen', async () => {
+    const { storyCodexCreateProfileField } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/profile-fields/character'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик уже есть.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Поля профиля: Персонажи' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить поле' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название поля' }), {
+      target: { value: 'Боевой стиль' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ключ поля' }), {
+      target: { value: 'combat_style' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Описание поля' }), {
+      target: { value: 'Короткие теги о том, как персонаж действует в конфликте.' },
+    });
+    fireEvent.change(screen.getByLabelText('Тип поля'), {
+      target: { value: 'tag_list' },
+    });
+    fireEvent.change(screen.getByLabelText('Формат значения'), {
+      target: { value: 'compact_tags' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Создать поле профиля' }));
+
+    await waitFor(() => {
+      expect(storyCodexCreateProfileField).toHaveBeenCalledWith({
+        aiEditable: true,
+        description: 'Короткие теги о том, как персонаж действует в конфликте.',
+        fieldType: 'tag_list',
+        includeInContext: true,
+        isEnabled: true,
+        isRequired: false,
+        key: 'combat_style',
+        kindId: 'character',
+        label: 'Боевой стиль',
+        projectId: 'project-1',
+        promptHint: '',
+        settings: {},
+        valueFormat: 'compact_tags',
+      });
+    });
+    expect(await screen.findByText('Боевой стиль')).toBeInTheDocument();
+    expect(screen.getByText('combat_style')).toBeInTheDocument();
+    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
   });
 
   it('saves the story draft from its own screen', async () => {
@@ -2075,13 +3647,46 @@ describe('ProjectScreen', () => {
 
     const drawer = await screen.findByRole('complementary', { name: 'AI ассистент' });
 
-    fireEvent.change(within(drawer).getByLabelText('Модель'), {
+    expect(within(drawer).queryByLabelText('Модель')).not.toBeInTheDocument();
+    fireEvent.click(
+      within(drawer).getByRole('button', {
+        name: 'Текущая модель: Local Provider / Local Chat',
+      }),
+    );
+    const settingsDialog = await screen.findByRole('dialog', {
+      name: 'Настройки AI ассистента',
+    });
+
+    fireEvent.click(within(settingsDialog).getByRole('button', { name: 'Креатив' }));
+
+    await waitFor(() => {
+      expect(projectAiChatsUpdateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          chatKey: 'story-draft',
+          providerId: 'provider-local',
+          chatModelId: 'model-chat',
+          temperature: 0.9,
+          topP: 0.97,
+          settings: expect.objectContaining({
+            frequencyPenalty: 0.3,
+            maxTokens: 6144,
+            presencePenalty: 0.4,
+            repeatPenalty: 1.08,
+            samplingPreset: 'creative',
+            topK: 100,
+          }),
+        }),
+      );
+    });
+
+    fireEvent.change(within(settingsDialog).getByLabelText('Модель'), {
       target: { value: 'model-fast' },
     });
-    fireEvent.change(within(drawer).getByLabelText('Температура'), {
+    fireEvent.change(within(settingsDialog).getByRole('spinbutton', { name: 'Температура' }), {
       target: { value: '0.35' },
     });
-    fireEvent.change(within(drawer).getByLabelText('Top P'), {
+    fireEvent.change(within(settingsDialog).getByRole('spinbutton', { name: 'Top P' }), {
       target: { value: '0.82' },
     });
 
@@ -2094,6 +3699,9 @@ describe('ProjectScreen', () => {
           chatModelId: 'model-fast',
           temperature: 0.35,
           topP: 0.82,
+          settings: expect.objectContaining({
+            samplingPreset: 'custom',
+          }),
         }),
       );
     });

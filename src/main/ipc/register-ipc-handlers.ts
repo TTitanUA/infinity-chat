@@ -110,6 +110,12 @@ function createHandlers(
           ipcContracts['projects:updateStoryDraft'].input.parse(payload),
         ),
       ),
+    'projects:updateStoryParameters': async (payload) =>
+      ok(
+        await services.projects.updateStoryParameters(
+          ipcContracts['projects:updateStoryParameters'].input.parse(payload),
+        ),
+      ),
     'projectAiChats:getSettings': async (payload) =>
       ok(
         await services.projectAiChats.getSettings(
@@ -224,6 +230,24 @@ function createHandlers(
       ok(
         await services.storyCodex.archiveEntity(
           ipcContracts['storyCodex:archiveEntity'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:listProfileFields': async (payload) =>
+      ok(
+        await services.storyCodex.listProfileFields(
+          ipcContracts['storyCodex:listProfileFields'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:createProfileField': async (payload) =>
+      ok(
+        await services.storyCodex.createProfileField(
+          ipcContracts['storyCodex:createProfileField'].input.parse(payload),
+        ),
+      ),
+    'storyCodex:updateProfileField': async (payload) =>
+      ok(
+        await services.storyCodex.updateProfileField(
+          ipcContracts['storyCodex:updateProfileField'].input.parse(payload),
         ),
       ),
     'storyCodex:listEvents': async (payload) =>

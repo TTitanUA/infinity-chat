@@ -54,7 +54,7 @@ describe('story codex service', () => {
       const entity = await service.createEntity({
         projectId: project.id,
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
       });
       const event = await service.createEvent({
         projectId: project.id,
@@ -74,7 +74,7 @@ describe('story codex service', () => {
       await service.archiveEvent({ projectId: project.id, id: event.id });
 
       expect(storyCanonSemanticIndexer.upsertEntity).toHaveBeenCalledWith(
-        expect.objectContaining({ id: entity.id, name: 'Анна' }),
+        expect.objectContaining({ id: entity.id, label: 'Анна' }),
       );
       expect(storyCanonSemanticIndexer.upsertEvent).toHaveBeenCalledWith(
         expect.objectContaining({ id: event.id, summary: 'Анна поставила чай на стол.' }),
@@ -104,13 +104,13 @@ describe('story codex service', () => {
       const anna = await fixture.backend.services.storyCodex.createEntity({
         projectId: project.id,
         kindId: 'character',
-        name: '  Анна  ',
+        label: '  Анна  ',
         summary: '  Соседка из квартиры напротив.  ',
       });
       const player = await fixture.backend.services.storyCodex.createEntity({
         projectId: project.id,
         kindId: 'character',
-        name: 'Игрок',
+        label: 'Игрок',
       });
       const event = await fixture.backend.services.storyCodex.createEvent({
         projectId: project.id,
@@ -127,7 +127,7 @@ describe('story codex service', () => {
       expect(anna).toMatchObject({
         projectId: project.id,
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
         visibility: 'assistant-visible',
         status: 'active',
@@ -199,7 +199,7 @@ describe('story codex service', () => {
       const anna = await fixture.backend.services.storyCodex.createEntity({
         projectId: storyProject.id,
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
       });
 
       await expect(

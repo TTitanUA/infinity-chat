@@ -1,0 +1,533 @@
+.screen {
+  display: grid;
+  gap: 18px;
+  width: min(1280px, calc(100vw - 40px));
+  margin: 0 auto;
+  padding: 104px 0 48px;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.titleBlock {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.titleBlock h1 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 2rem;
+  line-height: 1.12;
+  letter-spacing: 0;
+}
+
+.titleBlock p {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+.kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.actionStatus {
+  min-height: 34px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.message {
+  margin: 0;
+  border-top: 1px solid var(--color-border);
+  padding-top: 22px;
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+.saveError {
+  margin: -6px 0 0;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 48%, var(--color-border));
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+  color: var(--color-text);
+  line-height: 1.45;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+  align-items: start;
+  gap: 16px;
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.block,
+.sideBlock {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  box-shadow: var(--shadow-soft);
+}
+
+.block {
+  padding: 16px;
+}
+
+.block header,
+.sideBlock {
+  min-width: 0;
+}
+
+.block header {
+  display: grid;
+  gap: 6px;
+}
+
+.block h2,
+.sideBlock h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 1.05rem;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+.block p,
+.sideBlock p {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.twoColumns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.field span,
+.checkField span {
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.field textarea,
+.field select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-app-bg) 76%, transparent);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.field textarea {
+  min-height: 112px;
+  padding: 11px 12px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.field textarea.descriptionArea {
+  min-height: 190px;
+}
+
+.field select {
+  min-height: 38px;
+  padding: 0 12px;
+}
+
+.field textarea:focus,
+.field select:focus {
+  border-color: var(--color-accent);
+  outline: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+.checkField {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  width: fit-content;
+  min-width: 0;
+}
+
+.checkField input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-accent);
+}
+
+.proposal {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 58%, var(--color-border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface));
+  box-shadow: var(--shadow-soft);
+}
+
+.proposalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 76%, transparent);
+  padding: 14px 16px;
+}
+
+.proposalHeader div:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.proposalHeader strong,
+.proposalChange strong {
+  color: var(--color-text);
+  line-height: 1.35;
+}
+
+.proposalHeader span {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+}
+
+.proposalActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.proposalActions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.proposalList {
+  display: grid;
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+
+.proposalChange {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px;
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+}
+
+.proposalChange header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.proposalDiff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.proposalDiff p {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  color: var(--color-text);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.proposalDiff span {
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.proposalBefore {
+  background: color-mix(in srgb, #ef4444 10%, transparent);
+}
+
+.proposalAfter {
+  background: color-mix(in srgb, #22c55e 10%, transparent);
+}
+
+.inlineProposal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 56%, var(--color-border));
+  border-radius: 8px;
+  padding: 10px;
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface-muted));
+}
+
+.inlineProposal div:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.inlineProposal strong {
+  color: var(--color-text);
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+
+.inlineProposal p {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.86rem;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.inlineProposalActions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.inlineProposalActions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.profileFields {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+}
+
+.profileField {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldCode {
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.fieldDescription {
+  color: var(--color-text-muted);
+  font-size: 0.79rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.profileField textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 64px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  resize: vertical;
+  background: color-mix(in srgb, var(--color-app-bg) 76%, transparent);
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1.45;
+}
+
+.profileField textarea:focus {
+  border-color: var(--color-accent);
+  outline: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+.sidebar {
+  position: sticky;
+  top: 88px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sideBlock {
+  padding: 16px;
+}
+
+.summaryList {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.summaryRow {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 72%, transparent);
+  padding-top: 10px;
+}
+
+.summaryRow dt {
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+  font-weight: 750;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.summaryRow dd {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.9rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.relationList {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.relationList li {
+  display: grid;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-border) 76%, transparent);
+  border-radius: 8px;
+  padding: 10px;
+  background: color-mix(in srgb, var(--color-surface-muted) 58%, transparent);
+}
+
+.relationList strong {
+  color: var(--color-text);
+  line-height: 1.25;
+}
+
+.relationList span {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 980px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    position: static;
+  }
+}
+
+@media (max-width: 720px) {
+  .screen {
+    width: min(1280px, calc(100vw - 32px));
+    padding-top: 88px;
+  }
+
+  .header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .actions {
+    justify-content: flex-start;
+  }
+
+  .twoColumns {
+    grid-template-columns: 1fr;
+  }
+
+  .proposalHeader,
+  .proposalChange header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .proposalActions {
+    justify-content: flex-start;
+  }
+
+  .proposalDiff {
+    grid-template-columns: 1fr;
+  }
+
+  .inlineProposal {
+    grid-template-columns: 1fr;
+  }
+
+  .inlineProposalActions {
+    justify-content: flex-start;
+  }
+}

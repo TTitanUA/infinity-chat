@@ -1,7 +1,9 @@
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type {
+  JsonValue as DatabaseJsonValue,
   StoryEntityKindRow,
+  StoryEntityProfileFieldRow,
   StoryEntityRow,
   StoryEventEntityRow,
   StoryRelationRow,
@@ -26,6 +28,15 @@ export type StoryCodexService = {
   archiveEntity(
     input: IpcRequest<'storyCodex:archiveEntity'>,
   ): Promise<IpcResponse<'storyCodex:archiveEntity'>>;
+  listProfileFields(
+    input: IpcRequest<'storyCodex:listProfileFields'>,
+  ): Promise<IpcResponse<'storyCodex:listProfileFields'>>;
+  createProfileField(
+    input: IpcRequest<'storyCodex:createProfileField'>,
+  ): Promise<IpcResponse<'storyCodex:createProfileField'>>;
+  updateProfileField(
+    input: IpcRequest<'storyCodex:updateProfileField'>,
+  ): Promise<IpcResponse<'storyCodex:updateProfileField'>>;
   listEvents(
     input: IpcRequest<'storyCodex:listEvents'>,
   ): Promise<IpcResponse<'storyCodex:listEvents'>>;
@@ -87,7 +98,7 @@ export function createStoryCodexService(
       const entity = await repositories.storyCodex.createEntity({
         projectId: parsed.projectId,
         kindId: parsed.kindId,
-        name: parsed.name,
+        label: parsed.label,
         summary: parsed.summary,
         visibility: parsed.visibility,
         attributes: parsed.attributes,
@@ -105,7 +116,7 @@ export function createStoryCodexService(
       const entity = await repositories.storyCodex.updateEntity({
         projectId: parsed.projectId,
         id: parsed.id,
-        ...(parsed.name === undefined ? {} : { name: parsed.name }),
+        ...(parsed.label === undefined ? {} : { label: parsed.label }),
         ...(parsed.summary === undefined ? {} : { summary: parsed.summary }),
         ...(parsed.visibility === undefined ? {} : { visibility: parsed.visibility }),
         ...(parsed.status === undefined ? {} : { status: parsed.status }),
@@ -115,6 +126,102 @@ export function createStoryCodexService(
       await upsertStoryEntitySafely(repositories, dependencies.storyCanonSemanticIndexer, entity);
 
       return mapEntity(entity);
+    },
+
+    async listProfileFields(input) {
+      const parsed = ipcContracts['storyCodex:listProfileFields'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      return (
+        await repositories.storyProfileFields.listFields({
+          projectId: parsed.projectId,
+          kindId: parsed.kindId,
+          includeDisabled: parsed.includeDisabled,
+        })
+      ).map(mapProfileField);
+    },
+
+    async createProfileField(input) {
+      const parsed = ipcContracts['storyCodex:createProfileField'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+      const existingFields = await repositories.storyProfileFields.listFields({
+        projectId: parsed.projectId,
+        kindId: parsed.kindId,
+        includeDisabled: true,
+      });
+
+      if (existingFields.some((field) => field.key === parsed.key)) {
+        throw new RangeError('Поле профиля с таким ключом уже существует.');
+      }
+
+      const sortOrder =
+        parsed.sortOrder ??
+        Math.max(0, ...existingFields.map((field) => field.sort_order)) + 10;
+      const [createdField] = await repositories.storyProfileFields.upsertFields({
+        projectId: parsed.projectId,
+        fields: [
+          {
+            aiEditable: parsed.aiEditable,
+            description: parsed.description,
+            fieldType: parsed.fieldType,
+            includeInContext: parsed.includeInContext,
+            isEnabled: parsed.isEnabled,
+            isRequired: parsed.isRequired,
+            isSystem: false,
+            key: parsed.key,
+            kindId: parsed.kindId,
+            label: parsed.label,
+            promptHint: parsed.promptHint,
+            settings: toDatabaseJsonValue(parsed.settings),
+            sortOrder,
+            storagePath: `attributes.${parsed.key}`,
+            valueFormat: parsed.valueFormat,
+          },
+        ],
+      });
+
+      if (!createdField) {
+        throw new Error('Не удалось создать поле профиля.');
+      }
+
+      return mapProfileField(createdField);
+    },
+
+    async updateProfileField(input) {
+      const parsed = ipcContracts['storyCodex:updateProfileField'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+      const existing = await repositories.storyProfileFields.getField({
+        projectId: parsed.projectId,
+        fieldId: parsed.fieldId,
+      });
+
+      if (!existing) {
+        throw new RangeError('Поле профиля недоступно.');
+      }
+
+      if (existing.is_system && parsed.isEnabled === false) {
+        throw new RangeError('Системное поле профиля нельзя отключить.');
+      }
+
+      return mapProfileField(
+        await repositories.storyProfileFields.updateField({
+          projectId: parsed.projectId,
+          fieldId: parsed.fieldId,
+          ...(parsed.label === undefined ? {} : { label: parsed.label }),
+          ...(parsed.description === undefined ? {} : { description: parsed.description }),
+          ...(parsed.isEnabled === undefined ? {} : { isEnabled: parsed.isEnabled }),
+          ...(parsed.isRequired === undefined ? {} : { isRequired: parsed.isRequired }),
+          ...(parsed.aiEditable === undefined ? {} : { aiEditable: parsed.aiEditable }),
+          ...(parsed.includeInContext === undefined
+            ? {}
+            : { includeInContext: parsed.includeInContext }),
+          ...(parsed.sortOrder === undefined ? {} : { sortOrder: parsed.sortOrder }),
+          ...(parsed.promptHint === undefined ? {} : { promptHint: parsed.promptHint }),
+          ...(parsed.settings === undefined
+            ? {}
+            : { settings: toDatabaseJsonValue(parsed.settings) }),
+        }),
+      );
     },
 
     async archiveEntity(input) {
@@ -453,7 +560,7 @@ function mapEntity(row: StoryEntityRow): IpcResponse<'storyCodex:listEntities'>[
     id: row.id,
     projectId: row.project_id,
     kindId: row.kind_id,
-    name: row.name,
+    label: row.label,
     summary: row.summary,
     visibility: row.visibility,
     status: row.status,
@@ -461,6 +568,36 @@ function mapEntity(row: StoryEntityRow): IpcResponse<'storyCodex:listEntities'>[
     createdAt: timestampToIso(row.created_at),
     updatedAt: timestampToIso(row.updated_at),
   };
+}
+
+function mapProfileField(
+  row: StoryEntityProfileFieldRow,
+): IpcResponse<'storyCodex:listProfileFields'>[number] {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    kindId: storyEntityKindIdSchema.parse(row.kind_id),
+    key: row.key,
+    label: row.label,
+    description: row.description,
+    fieldType: row.field_type,
+    valueFormat: row.value_format,
+    storagePath: row.storage_path,
+    isSystem: row.is_system,
+    isEnabled: row.is_enabled,
+    isRequired: row.is_required,
+    aiEditable: row.ai_editable,
+    includeInContext: row.include_in_context,
+    sortOrder: row.sort_order,
+    promptHint: row.prompt_hint,
+    settings: decodeJson<JsonValue>(row.settings_json),
+    createdAt: timestampToIso(row.created_at),
+    updatedAt: timestampToIso(row.updated_at),
+  };
+}
+
+function toDatabaseJsonValue(value: JsonValue): DatabaseJsonValue {
+  return JSON.parse(JSON.stringify(value)) as DatabaseJsonValue;
 }
 
 function mapEvent(row: StoryCodexEventWithLinks): IpcResponse<'storyCodex:listEvents'>[number] {

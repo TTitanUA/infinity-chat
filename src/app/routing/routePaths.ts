@@ -16,6 +16,18 @@ export function projectStoryDraftPath(projectId: string): string {
   return `/projects/${projectId}/story/draft`;
 }
 
+export function projectStoryParametersPath(projectId: string): string {
+  return `/projects/${projectId}/story/parameters`;
+}
+
+export function projectStoryProfileFieldsPath(projectId: string, kindId: string): string {
+  return `/projects/${projectId}/story/profile-fields/${kindId}`;
+}
+
+export function projectStoryCharacterPath(projectId: string, characterId: string): string {
+  return `/projects/${projectId}/story/characters/${characterId}`;
+}
+
 export function projectSessionPath(projectId: string, sessionId: string): string {
   return `/projects/${projectId}/sessions/${sessionId}`;
 }

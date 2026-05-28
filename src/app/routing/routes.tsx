@@ -8,7 +8,12 @@ import {
   useRouter,
 } from '@tanstack/react-router';
 import { StartupGate } from '@app/bootstrap/StartupGate';
-import { projectPath, projectSessionPath, routePaths } from '@app/routing/routePaths';
+import {
+  projectPath,
+  projectSessionPath,
+  projectStoryProfileFieldsPath,
+  routePaths,
+} from '@app/routing/routePaths';
 import { AppShell } from '@app/shell/AppShell';
 import { HealthScreen } from '@features/health/HealthScreen';
 import { NewProjectScreen } from '@features/projects/NewProjectScreen';
@@ -17,7 +22,12 @@ import { ProjectSessionScreen } from '@features/projects/ProjectSessionScreen';
 import { ProjectsScreen } from '@features/projects/ProjectsScreen';
 import { SettingsScreen } from '@features/settings/SettingsScreen';
 import { SetupScreen } from '@features/setup/SetupScreen';
-import { StoryDraftScreen } from '@features/story';
+import {
+  StoryCharacterScreen,
+  StoryDraftScreen,
+  StoryParametersScreen,
+  StoryProfileFieldsScreen,
+} from '@features/story';
 
 const rootRoute = createRootRoute({
   component: RootLayout,
@@ -69,6 +79,24 @@ const projectStoryDraftRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/draft',
   component: ProjectStoryDraftRouteScreen,
+});
+
+const projectStoryParametersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/parameters',
+  component: ProjectStoryParametersRouteScreen,
+});
+
+const projectStoryProfileFieldsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/profile-fields/$kindId',
+  component: ProjectStoryProfileFieldsRouteScreen,
+});
+
+const projectStoryCharacterRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/characters/$characterId',
+  component: ProjectStoryCharacterRouteScreen,
 });
 
 const projectSessionRoute = createRoute({
@@ -155,6 +183,56 @@ function ProjectStoryDraftRouteScreen(): JSX.Element {
   return <StoryDraftScreen onBackToProject={handleBackToProject} projectId={projectId} />;
 }
 
+function ProjectStoryParametersRouteScreen(): JSX.Element {
+  const { projectId } = projectStoryParametersRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  return <StoryParametersScreen onBackToProject={handleBackToProject} projectId={projectId} />;
+}
+
+function ProjectStoryProfileFieldsRouteScreen(): JSX.Element {
+  const { kindId, projectId } = projectStoryProfileFieldsRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  return (
+    <StoryProfileFieldsScreen
+      kindId={kindId}
+      onBackToProject={handleBackToProject}
+      projectId={projectId}
+    />
+  );
+}
+
+function ProjectStoryCharacterRouteScreen(): JSX.Element {
+  const { characterId, projectId } = projectStoryCharacterRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenProfileFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, 'character') });
+  }
+
+  return (
+    <StoryCharacterScreen
+      characterId={characterId}
+      onOpenProfileFields={handleOpenProfileFields}
+      onBackToProject={handleBackToProject}
+      projectId={projectId}
+    />
+  );
+}
+
 function ProjectSessionRouteScreen(): JSX.Element {
   const { projectId, sessionId } = projectSessionRoute.useParams();
   const { messageId } = projectSessionRoute.useSearch();
@@ -199,6 +277,9 @@ export const routeTree = rootRoute.addChildren([
   newProjectRoute,
   projectRoute,
   projectStoryDraftRoute,
+  projectStoryParametersRoute,
+  projectStoryProfileFieldsRoute,
+  projectStoryCharacterRoute,
   projectSessionRoute,
   settingsRoute,
 ]);

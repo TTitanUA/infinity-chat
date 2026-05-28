@@ -41,6 +41,7 @@ export interface InfinityDatabase {
   summaries: SummariesTable;
   story_entity_kinds: StoryEntityKindsTable;
   story_entities: StoryEntitiesTable;
+  story_entity_profile_fields: StoryEntityProfileFieldsTable;
   story_events: StoryEventsTable;
   story_event_entities: StoryEventEntitiesTable;
   story_relations: StoryRelationsTable;
@@ -299,11 +300,40 @@ export interface StoryEntitiesTable {
     | 'rule'
     | 'species'
     | 'magic-system';
-  name: string;
+  label: string;
   summary: string;
   visibility: 'private' | 'assistant-visible' | 'user-visible';
   status: 'active' | 'archived' | 'deleted';
   attributes_json: JsonColumn;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
+export interface StoryEntityProfileFieldsTable {
+  id: string;
+  project_id: string;
+  kind_id: StoryEntitiesTable['kind_id'];
+  key: string;
+  label: string;
+  description: string;
+  field_type: 'short_text' | 'tag_list' | 'number' | 'select';
+  value_format:
+    | 'free_text'
+    | 'sd_visual_tags'
+    | 'compact_tags'
+    | 'range'
+    | 'number'
+    | 'enum_one'
+    | 'enum_many';
+  storage_path: string;
+  is_system: BooleanColumn;
+  is_enabled: BooleanColumn;
+  is_required: BooleanColumn;
+  ai_editable: BooleanColumn;
+  include_in_context: BooleanColumn;
+  sort_order: ColumnType<number, number | undefined, number>;
+  prompt_hint: string;
+  settings_json: JsonColumn;
   created_at: TimestampColumn;
   updated_at: TimestampColumn;
 }
@@ -463,6 +493,9 @@ export type NewSummaryRow = Insertable<SummariesTable>;
 export type StoryEntityKindRow = Selectable<StoryEntityKindsTable>;
 export type StoryEntityRow = Selectable<StoryEntitiesTable>;
 export type NewStoryEntityRow = Insertable<StoryEntitiesTable>;
+export type StoryEntityProfileFieldRow = Selectable<StoryEntityProfileFieldsTable>;
+export type NewStoryEntityProfileFieldRow = Insertable<StoryEntityProfileFieldsTable>;
+export type StoryEntityProfileFieldUpdate = Updateable<StoryEntityProfileFieldsTable>;
 export type StoryEventRow = Selectable<StoryEventsTable>;
 export type NewStoryEventRow = Insertable<StoryEventsTable>;
 export type StoryEventEntityRow = Selectable<StoryEventEntitiesTable>;

@@ -487,6 +487,19 @@ describe('preload domain API bridge', () => {
       projectId: 'story-project-1',
       draftMarkdown: '# Завязка',
     });
+    await bridge.projects.updateStoryParameters({
+      projectId: 'story-project-1',
+      parameters: {
+        agencyMode: 'hybrid',
+        detailLevel: 'balanced',
+        genres: ['Слайс-оф-лайф', 'Драма'],
+        notes: '',
+        pace: 'Размеренный',
+        perspective: 'third-person-limited',
+        rating: 'teen',
+        toneTags: ['Тёплый', 'Уютный'],
+      },
+    });
     await bridge.projectAiChats.getSettings({
       projectId: 'story-project-1',
       chatKey: 'story-draft',
@@ -511,6 +524,19 @@ describe('preload domain API bridge', () => {
     expect(electronMock.invoke).toHaveBeenCalledWith('projects:updateStoryDraft', {
       projectId: 'story-project-1',
       draftMarkdown: '# Завязка',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('projects:updateStoryParameters', {
+      projectId: 'story-project-1',
+      parameters: {
+        agencyMode: 'hybrid',
+        detailLevel: 'balanced',
+        genres: ['Слайс-оф-лайф', 'Драма'],
+        notes: '',
+        pace: 'Размеренный',
+        perspective: 'third-person-limited',
+        rating: 'teen',
+        toneTags: ['Тёплый', 'Уютный'],
+      },
     });
     expect(electronMock.invoke).toHaveBeenCalledWith('projectAiChats:getSettings', {
       projectId: 'story-project-1',
@@ -667,7 +693,7 @@ describe('preload domain API bridge', () => {
     await bridge.storyCodex.createEntity({
       projectId: 'story-project-1',
       kindId: 'character',
-      name: 'Анна',
+      label: 'Анна',
     });
     await bridge.storyCodex.updateEntity({
       projectId: 'story-project-1',
@@ -677,6 +703,15 @@ describe('preload domain API bridge', () => {
     await bridge.storyCodex.archiveEntity({
       projectId: 'story-project-1',
       id: 'character-anna',
+    });
+    await bridge.storyCodex.listProfileFields({
+      projectId: 'story-project-1',
+      kindId: 'character',
+    });
+    await bridge.storyCodex.updateProfileField({
+      projectId: 'story-project-1',
+      fieldId: 'field-name',
+      label: 'Имя',
     });
     await bridge.storyCodex.listEvents({ projectId: 'story-project-1' });
     await bridge.storyCodex.createEvent({
@@ -712,7 +747,7 @@ describe('preload domain API bridge', () => {
     expect(electronMock.invoke).toHaveBeenNthCalledWith(3, 'storyCodex:createEntity', {
       projectId: 'story-project-1',
       kindId: 'character',
-      name: 'Анна',
+      label: 'Анна',
     });
     expect(electronMock.invoke).toHaveBeenNthCalledWith(4, 'storyCodex:updateEntity', {
       projectId: 'story-project-1',
@@ -723,38 +758,47 @@ describe('preload domain API bridge', () => {
       projectId: 'story-project-1',
       id: 'character-anna',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(6, 'storyCodex:listEvents', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(6, 'storyCodex:listProfileFields', {
+      projectId: 'story-project-1',
+      kindId: 'character',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(7, 'storyCodex:updateProfileField', {
+      projectId: 'story-project-1',
+      fieldId: 'field-name',
+      label: 'Имя',
+    });
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'storyCodex:listEvents', {
       projectId: 'story-project-1',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(7, 'storyCodex:createEvent', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(9, 'storyCodex:createEvent', {
       projectId: 'story-project-1',
       summary: 'Анна поставила чай на стол.',
       entityLinks: [{ entityId: 'character-anna', role: 'participant' }],
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'storyCodex:updateEvent', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(10, 'storyCodex:updateEvent', {
       projectId: 'story-project-1',
       id: 'event-1',
       storyTime: 'утро',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(9, 'storyCodex:archiveEvent', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(11, 'storyCodex:archiveEvent', {
       projectId: 'story-project-1',
       id: 'event-1',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(10, 'storyCodex:listRelations', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(12, 'storyCodex:listRelations', {
       projectId: 'story-project-1',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(11, 'storyCodex:createRelation', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(13, 'storyCodex:createRelation', {
       projectId: 'story-project-1',
       sourceEntityId: 'character-anna',
       targetEntityId: 'character-player',
       relationType: 'neighbor',
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(12, 'storyCodex:updateRelation', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(14, 'storyCodex:updateRelation', {
       projectId: 'story-project-1',
       id: 'relation-1',
       strength: 2,
     });
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(13, 'storyCodex:archiveRelation', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(15, 'storyCodex:archiveRelation', {
       projectId: 'story-project-1',
       id: 'relation-1',
     });

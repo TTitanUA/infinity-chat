@@ -118,7 +118,13 @@ type AssistantResponsePlan = {
 };
 
 type RuntimeGenerationSettings = {
+  readonly frequencyPenalty?: number;
+  readonly maxTokens?: number;
+  readonly presencePenalty?: number;
+  readonly reasoningEffort?: string;
+  readonly repeatPenalty?: number;
   readonly temperature?: number;
+  readonly topK?: number;
   readonly topP?: number;
 };
 
@@ -917,9 +923,25 @@ async function resolveAssistantResponsePlan(input: {
     modelSelection,
     contextBudget,
     generationSettings: {
+      ...(input.runtimeSettings?.frequencyPenalty === undefined
+        ? {}
+        : { frequencyPenalty: input.runtimeSettings.frequencyPenalty }),
+      ...(input.runtimeSettings?.maxTokens === undefined
+        ? {}
+        : { maxTokens: input.runtimeSettings.maxTokens }),
+      ...(input.runtimeSettings?.presencePenalty === undefined
+        ? {}
+        : { presencePenalty: input.runtimeSettings.presencePenalty }),
+      ...(input.runtimeSettings?.reasoningEffort === undefined
+        ? {}
+        : { reasoningEffort: input.runtimeSettings.reasoningEffort }),
+      ...(input.runtimeSettings?.repeatPenalty === undefined
+        ? {}
+        : { repeatPenalty: input.runtimeSettings.repeatPenalty }),
       ...(input.runtimeSettings?.temperature === undefined
         ? {}
         : { temperature: input.runtimeSettings.temperature }),
+      ...(input.runtimeSettings?.topK === undefined ? {} : { topK: input.runtimeSettings.topK }),
       ...(input.runtimeSettings?.topP === undefined ? {} : { topP: input.runtimeSettings.topP }),
     },
     memorySettings,
@@ -931,7 +953,7 @@ function mergeRuntimeGenerationSettings(
   providerSettings: JsonValue,
   generationSettings: RuntimeGenerationSettings,
 ): JsonValue {
-  if (generationSettings.temperature === undefined && generationSettings.topP === undefined) {
+  if (!hasRuntimeGenerationSettings(generationSettings)) {
     return providerSettings;
   }
 
@@ -939,8 +961,32 @@ function mergeRuntimeGenerationSettings(
     ? { ...providerSettings }
     : {};
 
+  if (generationSettings.frequencyPenalty !== undefined) {
+    merged.frequencyPenalty = generationSettings.frequencyPenalty;
+  }
+
+  if (generationSettings.maxTokens !== undefined) {
+    merged.maxTokens = generationSettings.maxTokens;
+  }
+
+  if (generationSettings.presencePenalty !== undefined) {
+    merged.presencePenalty = generationSettings.presencePenalty;
+  }
+
+  if (generationSettings.reasoningEffort !== undefined) {
+    merged.reasoningEffort = generationSettings.reasoningEffort;
+  }
+
+  if (generationSettings.repeatPenalty !== undefined) {
+    merged.repeatPenalty = generationSettings.repeatPenalty;
+  }
+
   if (generationSettings.temperature !== undefined) {
     merged.temperature = generationSettings.temperature;
+  }
+
+  if (generationSettings.topK !== undefined) {
+    merged.topK = generationSettings.topK;
   }
 
   if (generationSettings.topP !== undefined) {
@@ -948,6 +994,19 @@ function mergeRuntimeGenerationSettings(
   }
 
   return merged;
+}
+
+function hasRuntimeGenerationSettings(generationSettings: RuntimeGenerationSettings): boolean {
+  return (
+    generationSettings.frequencyPenalty !== undefined ||
+    generationSettings.maxTokens !== undefined ||
+    generationSettings.presencePenalty !== undefined ||
+    generationSettings.reasoningEffort !== undefined ||
+    generationSettings.repeatPenalty !== undefined ||
+    generationSettings.temperature !== undefined ||
+    generationSettings.topK !== undefined ||
+    generationSettings.topP !== undefined
+  );
 }
 
 function isJsonObject(value: JsonValue): value is Record<string, JsonValue> {

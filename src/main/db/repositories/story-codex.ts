@@ -19,7 +19,7 @@ export type ListStoryCodexEntitiesInput = {
 export type CreateStoryCodexEntityInput = {
   readonly projectId: string;
   readonly kindId: StoryEntityRow['kind_id'];
-  readonly name: string;
+  readonly label: string;
   readonly summary?: string;
   readonly visibility?: StoryEntityRow['visibility'];
   readonly attributes?: unknown;
@@ -28,7 +28,7 @@ export type CreateStoryCodexEntityInput = {
 export type UpdateStoryCodexEntityInput = {
   readonly projectId: string;
   readonly id: string;
-  readonly name?: string;
+  readonly label?: string;
   readonly summary?: string;
   readonly visibility?: StoryEntityRow['visibility'];
   readonly status?: Exclude<StoryEntityRow['status'], 'deleted'>;
@@ -140,7 +140,7 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
         .$if(input.kindId !== undefined, (query) => query.where('kind_id', '=', input.kindId!))
         .$if(input.includeArchived !== true, (query) => query.where('status', '=', 'active'))
         .$if(input.includeArchived === true, (query) => query.where('status', '<>', 'deleted'))
-        .orderBy('name', 'asc')
+        .orderBy('label', 'asc')
         .orderBy('id', 'asc')
         .execute();
     },
@@ -154,7 +154,7 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
           id: createId(),
           project_id: input.projectId,
           kind_id: input.kindId,
-          name: input.name,
+          label: input.label,
           summary: input.summary ?? '',
           visibility: input.visibility ?? 'assistant-visible',
           status: 'active',
@@ -170,7 +170,7 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
       return db
         .updateTable('story_entities')
         .set({
-          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.label === undefined ? {} : { label: input.label }),
           ...(input.summary === undefined ? {} : { summary: input.summary }),
           ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
           ...(input.status === undefined ? {} : { status: input.status }),

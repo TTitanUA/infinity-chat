@@ -278,9 +278,12 @@ async function seedCharacterAgent(page: Page, projectId: string): Promise<void> 
       const entity = await api.storyCodex.createEntity({
         projectId: input.projectId,
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
         summary: 'Соседка, которая замечает тревожные детали.',
         visibility: 'assistant-visible',
+        attributes: {
+          name: 'Анна',
+        },
       });
 
       await api.storyCharacterAgents.update({

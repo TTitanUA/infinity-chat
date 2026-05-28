@@ -31,7 +31,7 @@ describe('story codex repository', () => {
       const anna = await repos.storyCodex.createEntity({
         projectId: project.id,
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
         visibility: 'assistant-visible',
         attributes: { voice: 'quiet' },
@@ -39,7 +39,7 @@ describe('story codex repository', () => {
       const player = await repos.storyCodex.createEntity({
         projectId: project.id,
         kindId: 'character',
-        name: 'Игрок',
+        label: 'Игрок',
       });
       const event = await repos.storyCodex.createEvent({
         projectId: project.id,
@@ -135,12 +135,12 @@ describe('story codex repository', () => {
       const anna = await repos.storyCodex.createEntity({
         projectId: projectA.id,
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
       });
       const mira = await repos.storyCodex.createEntity({
         projectId: projectB.id,
         kindId: 'character',
-        name: 'Мира',
+        label: 'Мира',
       });
 
       await expect(

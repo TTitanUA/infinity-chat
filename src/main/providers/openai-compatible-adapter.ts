@@ -55,11 +55,29 @@ function createProviderHeaders(
 }
 
 function createSamplingBody(settings: {
+  readonly frequencyPenalty?: number | undefined;
+  readonly maxTokens?: number | undefined;
+  readonly presencePenalty?: number | undefined;
+  readonly reasoningEffort?: string | undefined;
+  readonly repeatPenalty?: number | undefined;
   readonly temperature?: number | undefined;
+  readonly topK?: number | undefined;
   readonly topP?: number | undefined;
-}): Record<string, number> {
+}): Record<string, number | string> {
   return {
+    ...(settings.frequencyPenalty === undefined
+      ? {}
+      : { frequency_penalty: settings.frequencyPenalty }),
+    ...(settings.maxTokens === undefined ? {} : { max_tokens: settings.maxTokens }),
+    ...(settings.presencePenalty === undefined
+      ? {}
+      : { presence_penalty: settings.presencePenalty }),
+    ...(settings.reasoningEffort === undefined
+      ? {}
+      : { reasoning_effort: settings.reasoningEffort }),
+    ...(settings.repeatPenalty === undefined ? {} : { repeat_penalty: settings.repeatPenalty }),
     ...(settings.temperature === undefined ? {} : { temperature: settings.temperature }),
+    ...(settings.topK === undefined ? {} : { top_k: settings.topK }),
     ...(settings.topP === undefined ? {} : { top_p: settings.topP }),
   };
 }

@@ -90,7 +90,7 @@ function isIndexableEvent(event: StoryEventRow): boolean {
 function storyEntityIndexText(entity: StoryEntityRow): string {
   return [
     `Story entity: ${entity.kind_id}`,
-    `Name: ${normalizeText(entity.name)}`,
+    `Name: ${normalizeText(entity.label)}`,
     `Summary: ${normalizeText(entity.summary)}`,
   ]
     .filter((line) => !line.endsWith(': '))

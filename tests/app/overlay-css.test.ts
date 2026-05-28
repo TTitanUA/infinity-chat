@@ -98,6 +98,7 @@ describe('overlay CSS', () => {
 
   it('defines the shared modal positioning and surface contract', () => {
     expect(sharedPrimitivesCss).toMatch(/\.modalBackdrop\s*{[^}]*position:\s*fixed;/s);
+    expect(sharedPrimitivesCss).toMatch(/\.modalBackdrop\s*{[^}]*z-index:\s*70;/s);
     expect(sharedPrimitivesCss).toMatch(/\.modalBackdrop\s*{[^}]*place-items:\s*start center;/s);
     expect(sharedPrimitivesCss).toMatch(
       /\.modalBackdrop\s*{[^}]*padding:\s*var\(--modal-top-offset\)\s+24px\s+24px;/s,
@@ -105,14 +106,22 @@ describe('overlay CSS', () => {
     expect(sharedPrimitivesCss).toMatch(
       /\.modalBackdrop\s*{[^}]*background:\s*color-mix\(in srgb,\s*var\(--color-app-bg\)[^;]*;/s,
     );
-    expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*border:\s*1px solid var\(--color-border\);/s);
-    expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*border-radius:\s*var\(--radius-md\);/s);
+    expect(sharedPrimitivesCss).toMatch(
+      /\.modalDialog\s*{[^}]*border:\s*1px solid var\(--color-border\);/s,
+    );
+    expect(sharedPrimitivesCss).toMatch(
+      /\.modalDialog\s*{[^}]*border-radius:\s*var\(--radius-md\);/s,
+    );
     expect(sharedPrimitivesCss).toMatch(
       /\.modalDialog\s*{[^}]*width:\s*min\(720px,\s*calc\(100vw - 48px\)\);/s,
     );
     expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*max-height:\s*min\(/s);
-    expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*background:\s*var\(--color-surface\);/s);
-    expect(sharedPrimitivesCss).toMatch(/\.modalDialog\s*{[^}]*box-shadow:\s*var\(--shadow-window\);/s);
+    expect(sharedPrimitivesCss).toMatch(
+      /\.modalDialog\s*{[^}]*background:\s*var\(--color-surface\);/s,
+    );
+    expect(sharedPrimitivesCss).toMatch(
+      /\.modalDialog\s*{[^}]*box-shadow:\s*var\(--shadow-window\);/s,
+    );
     expect(sharedPrimitivesCss).toMatch(
       /\.modalDialog\s*{[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\) auto;/s,
     );
@@ -178,7 +187,8 @@ describe('overlay CSS', () => {
   });
 
   it('keeps fixed modal surfaces bounded and scrollable in the viewport', () => {
-    const fixedModalHeightCap = /max-height:\s*min\([^;]*calc\(100vh - var\(--modal-top-offset\) - 24px\)/s;
+    const fixedModalHeightCap =
+      /max-height:\s*min\([^;]*calc\(100vh - var\(--modal-top-offset\) - 24px\)/s;
 
     expect(settingsCss).not.toMatch(/position:\s*sticky;\s*left:/);
     expect(commandPaletteCss).toMatch(/\.surface\s*{[^}]*max-height:\s*min\(/s);
@@ -245,9 +255,7 @@ describe('overlay CSS', () => {
 
   it('bounds the absolute file upload overlay against its chat container', () => {
     expect(fileUploadCss).toMatch(/\.backdrop\s*{[^}]*position:\s*absolute;/s);
-    expect(fileUploadCss).toMatch(
-      /\.surface\s*{[^}]*max-height:\s*min\(700px,\s*100%\);/s,
-    );
+    expect(fileUploadCss).toMatch(/\.surface\s*{[^}]*max-height:\s*min\(700px,\s*100%\);/s);
     expect(fileUploadCss).not.toMatch(
       /\.surface\s*{[^}]*max-height:\s*min\(700px,\s*calc\(100% - var\(--modal-top-offset\) - 24px\)\);/s,
     );
@@ -317,7 +325,9 @@ describe('overlay CSS', () => {
     const composerModelButtonTextRule =
       chatScreenCss.match(/\.composerModelButton span\s*{(?<body>[^}]*)}/s)?.groups?.body ?? '';
 
-    expect(composerSurfaceRule).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*auto\);/);
+    expect(composerSurfaceRule).toMatch(
+      /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*auto\);/,
+    );
     expect(composerTrailingActionsRule).toMatch(/(?:^|\n)\s*min-width:\s*0;/);
     expect(composerTrailingActionsRule).toMatch(/(?:^|\n)\s*max-width:\s*100%;/);
     expect(composerTrailingActionsRule).toMatch(/(?:^|\n)\s*flex-wrap:\s*wrap;/);
@@ -346,9 +356,7 @@ describe('overlay CSS', () => {
     );
     expect(messageEditorBodyRule).toMatch(/grid-template-rows:\s*minmax\(0,\s*1fr\);/);
     expect(messageEditorBodyRule).toMatch(/(?:^|\n)\s*min-height:\s*0;/);
-    expect(messageEditorFieldRule).toMatch(
-      /grid-template-rows:\s*auto minmax\(0,\s*1fr\);/,
-    );
+    expect(messageEditorFieldRule).toMatch(/grid-template-rows:\s*auto minmax\(0,\s*1fr\);/);
     expect(messageEditorTextareaRule).toMatch(/(?:^|\n)\s*height:\s*100%;/);
     expect(messageEditorTextareaRule).toMatch(/(?:^|\n)\s*resize:\s*none;/);
     expect(messageEditorTextareaRule).toMatch(/(?:^|\n)\s*scrollbar-width:\s*thin;/);

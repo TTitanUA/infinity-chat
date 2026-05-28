@@ -14,6 +14,7 @@ export type UiOverlay =
   | 'projectSettings'
   | 'search'
   | 'storyCodex'
+  | 'storyCharacterAssistant'
   | 'storyDraftAssistant';
 
 export type UiStoreState = {

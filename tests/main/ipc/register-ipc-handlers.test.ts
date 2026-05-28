@@ -49,6 +49,13 @@ type UpdateStoryDraftMock = ReturnType<
     ) => Promise<IpcResponse<'projects:updateStoryDraft'>>
   >
 >;
+type UpdateStoryParametersMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'projects:updateStoryParameters'>,
+    ) => Promise<IpcResponse<'projects:updateStoryParameters'>>
+  >
+>;
 type UpdateSessionMock = ReturnType<
   typeof vi.fn<(input: IpcRequest<'sessions:update'>) => Promise<IpcResponse<'sessions:update'>>>
 >;
@@ -360,6 +367,7 @@ type ServicesMock = Omit<
     getConfiguration: GetProjectConfigurationMock;
     selectStoryTemplate: SelectStoryTemplateMock;
     updateStoryDraft: UpdateStoryDraftMock;
+    updateStoryParameters: UpdateStoryParametersMock;
     updateDetails: UpdateProjectDetailsMock;
     updateConfiguration: UpdateProjectConfigurationMock;
   };
@@ -504,6 +512,10 @@ describe('registerIpcHandlers', () => {
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'projects:updateStoryParameters',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'projectAiChats:getSettings',
       expect.any(Function),
     );
@@ -570,6 +582,14 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyCodex:archiveEntity',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:listProfileFields',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyCodex:updateProfileField',
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyCodex:listEvents', expect.any(Function));
@@ -699,6 +719,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:createStory');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:selectStoryTemplate');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateStoryDraft');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:updateStoryParameters');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projectAiChats:getSettings');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projectAiChats:updateSettings');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('projects:getConfiguration');
@@ -720,6 +741,8 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createEntity');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateEntity');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:archiveEntity');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listProfileFields');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateProfileField');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:listEvents');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:createEvent');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyCodex:updateEvent');
@@ -956,6 +979,38 @@ describe('registerIpcHandlers', () => {
         id: 'story-project-1',
         storySetup: expect.objectContaining({
           draftMarkdown: '# Завязка',
+        }),
+      }),
+    });
+  });
+
+  it('routes Story parameter updates through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const payload = {
+      projectId: 'story-project-1',
+      parameters: {
+        agencyMode: 'hybrid',
+        detailLevel: 'balanced',
+        genres: ['Слайс-оф-лайф', 'Драма'],
+        notes: '',
+        pace: 'Размеренный',
+        perspective: 'third-person-limited',
+        rating: 'teen',
+        toneTags: ['Тёплый', 'Уютный'],
+      },
+    } satisfies IpcRequest<'projects:updateStoryParameters'>;
+    const envelope = await mock.handlers.get('projects:updateStoryParameters')?.({}, payload);
+
+    expect(services.projects.updateStoryParameters).toHaveBeenCalledWith(payload);
+    expect(envelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        id: 'story-project-1',
+        storySetup: expect.objectContaining({
+          parameters: payload.parameters,
         }),
       }),
     });
@@ -1267,9 +1322,18 @@ describe('registerIpcHandlers', () => {
     const entityPayload = {
       projectId: 'story-project-1',
       kindId: 'character',
-      name: 'Анна',
+      label: 'Анна',
       summary: 'Соседка из квартиры напротив.',
     } satisfies IpcRequest<'storyCodex:createEntity'>;
+    const profileFieldsPayload = {
+      projectId: 'story-project-1',
+      kindId: 'character',
+    } satisfies IpcRequest<'storyCodex:listProfileFields'>;
+    const profileFieldPatchPayload = {
+      projectId: 'story-project-1',
+      fieldId: 'field-name',
+      label: 'Имя',
+    } satisfies IpcRequest<'storyCodex:updateProfileField'>;
     const eventPayload = {
       projectId: 'story-project-1',
       summary: 'Анна поставила чай на стол.',
@@ -1284,6 +1348,14 @@ describe('registerIpcHandlers', () => {
 
     const kindsEnvelope = await mock.handlers.get('storyCodex:listEntityKinds')?.({}, undefined);
     const entityEnvelope = await mock.handlers.get('storyCodex:createEntity')?.({}, entityPayload);
+    const profileFieldsEnvelope = await mock.handlers.get('storyCodex:listProfileFields')?.(
+      {},
+      profileFieldsPayload,
+    );
+    const profileFieldEnvelope = await mock.handlers.get('storyCodex:updateProfileField')?.(
+      {},
+      profileFieldPatchPayload,
+    );
     const eventEnvelope = await mock.handlers.get('storyCodex:createEvent')?.({}, eventPayload);
     const relationEnvelope = await mock.handlers.get('storyCodex:createRelation')?.(
       {},
@@ -1296,7 +1368,15 @@ describe('registerIpcHandlers', () => {
     });
     expect(entityEnvelope).toMatchObject({
       ok: true,
-      data: expect.objectContaining({ id: 'character-anna', name: 'Анна' }),
+      data: expect.objectContaining({ id: 'character-anna', label: 'Анна' }),
+    });
+    expect(profileFieldsEnvelope).toMatchObject({
+      ok: true,
+      data: [expect.objectContaining({ id: 'field-name', key: 'name' })],
+    });
+    expect(profileFieldEnvelope).toMatchObject({
+      ok: true,
+      data: expect.objectContaining({ id: 'field-name', label: 'Имя' }),
     });
     expect(eventEnvelope).toMatchObject({
       ok: true,
@@ -1312,6 +1392,11 @@ describe('registerIpcHandlers', () => {
       attributes: {},
       visibility: 'assistant-visible',
     });
+    expect(services.storyCodex.listProfileFields).toHaveBeenCalledWith({
+      ...profileFieldsPayload,
+      includeDisabled: false,
+    });
+    expect(services.storyCodex.updateProfileField).toHaveBeenCalledWith(profileFieldPatchPayload);
     expect(services.storyCodex.createEvent).toHaveBeenCalledWith({
       ...eventPayload,
       attributes: {},
@@ -3047,6 +3132,36 @@ function createServicesMock(): ServicesMock {
           templateId: 'slice-of-life',
         },
       }),
+      updateStoryParameters: vi.fn().mockResolvedValue({
+        id: 'story-project-1',
+        type: 'interactive-story',
+        title: 'Тихий город',
+        language: 'ru',
+        nsfw: false,
+        tags: ['slice'],
+        status: 'active',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        lastOpenedAt: null,
+        storySetup: {
+          draftMarkdown: '# Завязка',
+          parameters: {
+            agencyMode: 'hybrid',
+            detailLevel: 'balanced',
+            genres: ['Слайс-оф-лайф', 'Драма'],
+            notes: '',
+            pace: 'Размеренный',
+            perspective: 'third-person-limited',
+            rating: 'teen',
+            toneTags: ['Тёплый', 'Уютный'],
+          },
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+        },
+      }),
       getConfiguration: vi.fn().mockResolvedValue({
         projectId: 'project-1',
         providerId: null,
@@ -3361,7 +3476,7 @@ function createServicesMock(): ServicesMock {
         id: 'character-anna',
         projectId: 'story-project-1',
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
         visibility: 'assistant-visible',
         status: 'archived',
@@ -3399,7 +3514,7 @@ function createServicesMock(): ServicesMock {
         id: 'character-anna',
         projectId: 'story-project-1',
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
         visibility: 'assistant-visible',
         status: 'active',
@@ -3439,13 +3554,36 @@ function createServicesMock(): ServicesMock {
         .mockResolvedValue([
           { id: 'character', label: 'Character', createdAt: '2026-05-18T10:00:00.000Z' },
         ]),
+      listProfileFields: vi.fn().mockResolvedValue([
+        {
+          id: 'field-name',
+          projectId: 'story-project-1',
+          kindId: 'character',
+          key: 'name',
+          label: 'Имя',
+          description: 'Нарративное имя.',
+          fieldType: 'short_text',
+          valueFormat: 'free_text',
+          storagePath: 'attributes.name',
+          isSystem: true,
+          isEnabled: true,
+          isRequired: true,
+          aiEditable: true,
+          includeInContext: true,
+          sortOrder: 20,
+          promptHint: '',
+          settings: {},
+          createdAt: '2026-05-18T10:00:00.000Z',
+          updatedAt: '2026-05-18T10:00:00.000Z',
+        },
+      ]),
       listEvents: vi.fn().mockResolvedValue([]),
       listRelations: vi.fn().mockResolvedValue([]),
       updateEntity: vi.fn().mockResolvedValue({
         id: 'character-anna',
         projectId: 'story-project-1',
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
         summary: 'Соседка, которая замечает детали.',
         visibility: 'assistant-visible',
         status: 'active',
@@ -3465,6 +3603,27 @@ function createServicesMock(): ServicesMock {
         attributes: {},
         entityLinks: [],
         createdAt: '2026-05-18T10:00:00.000Z',
+      }),
+      updateProfileField: vi.fn().mockResolvedValue({
+        id: 'field-name',
+        projectId: 'story-project-1',
+        kindId: 'character',
+        key: 'name',
+        label: 'Имя',
+        description: 'Нарративное имя.',
+        fieldType: 'short_text',
+        valueFormat: 'free_text',
+        storagePath: 'attributes.name',
+        isSystem: true,
+        isEnabled: true,
+        isRequired: true,
+        aiEditable: true,
+        includeInContext: true,
+        sortOrder: 20,
+        promptHint: '',
+        settings: {},
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
       }),
       updateRelation: vi.fn().mockResolvedValue({
         id: 'relation-1',

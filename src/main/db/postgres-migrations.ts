@@ -15,6 +15,7 @@ import providerModelSettingsSql from '../../../migrations/postgres/0013_provider
 import storyStateSql from '../../../migrations/postgres/0014_story_state.sql?raw';
 import storyCharacterAgentsSql from '../../../migrations/postgres/0015_story_character_agents.sql?raw';
 import projectAiChatSettingsSql from '../../../migrations/postgres/0016_project_ai_chat_settings.sql?raw';
+import storyProfileFieldsSql from '../../../migrations/postgres/0017_story_profile_fields.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -96,5 +97,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0016_project_ai_chat_settings',
     name: 'project AI chat settings',
     sql: projectAiChatSettingsSql,
+  },
+  {
+    id: '0017_story_profile_fields',
+    name: 'story profile fields',
+    sql: storyProfileFieldsSql,
   },
 ];

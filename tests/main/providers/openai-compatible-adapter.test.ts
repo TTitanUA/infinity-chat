@@ -74,6 +74,12 @@ describe('openai-compatible adapter', () => {
         capabilityOverrides: {},
         temperature: 0.35,
         topP: 0.82,
+        topK: 40,
+        repeatPenalty: 1.1,
+        presencePenalty: 0.2,
+        frequencyPenalty: 0.3,
+        maxTokens: 4096,
+        reasoningEffort: 'high',
       },
       signal: new AbortController().signal,
     })) {
@@ -81,12 +87,24 @@ describe('openai-compatible adapter', () => {
     }
 
     const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      readonly frequency_penalty?: number;
+      readonly max_tokens?: number;
+      readonly presence_penalty?: number;
+      readonly reasoning_effort?: string;
+      readonly repeat_penalty?: number;
       readonly temperature?: number;
+      readonly top_k?: number;
       readonly top_p?: number;
     };
 
     expect(requestBody).toMatchObject({
+      frequency_penalty: 0.3,
+      max_tokens: 4096,
+      presence_penalty: 0.2,
+      reasoning_effort: 'high',
+      repeat_penalty: 1.1,
       temperature: 0.35,
+      top_k: 40,
       top_p: 0.82,
     });
   });

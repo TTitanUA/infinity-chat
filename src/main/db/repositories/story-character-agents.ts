@@ -158,10 +158,10 @@ export function createStoryCharacterAgentsRepository(
           'story_character_agents.id as id',
           'story_entities.project_id as project_id',
           'story_entities.id as entity_id',
-          'story_entities.name as character_name',
+          'story_entities.label as character_name',
           'story_entities.summary as character_summary',
           sql<boolean>`COALESCE(story_character_agents.enabled, false)`.as('enabled'),
-          sql<string>`COALESCE(story_character_agents.display_name, story_entities.name)`.as(
+          sql<string>`COALESCE(story_character_agents.display_name, story_entities.label)`.as(
             'display_name',
           ),
           sql<string>`COALESCE(story_character_agents.public_persona, '')`.as('public_persona'),
@@ -176,7 +176,7 @@ export function createStoryCharacterAgentsRepository(
         .where('story_entities.project_id', '=', projectId)
         .where('story_entities.kind_id', '=', 'character')
         .where('story_entities.status', '<>', 'deleted')
-        .orderBy('story_entities.name', 'asc')
+        .orderBy('story_entities.label', 'asc')
         .orderBy('story_entities.id', 'asc')
         .execute();
 

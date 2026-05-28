@@ -47,6 +47,9 @@ export type ProjectsBridge = {
   readonly updateStoryDraft: (
     input: IpcRequest<'projects:updateStoryDraft'>,
   ) => Promise<IpcResponse<'projects:updateStoryDraft'>>;
+  readonly updateStoryParameters: (
+    input: IpcRequest<'projects:updateStoryParameters'>,
+  ) => Promise<IpcResponse<'projects:updateStoryParameters'>>;
   readonly updateDetails: (
     input: IpcRequest<'projects:updateDetails'>,
   ) => Promise<IpcResponse<'projects:updateDetails'>>;
@@ -140,6 +143,12 @@ export type StoryCodexBridge = {
   readonly listEvents: (
     input: IpcRequest<'storyCodex:listEvents'>,
   ) => Promise<IpcResponse<'storyCodex:listEvents'>>;
+  readonly listProfileFields: (
+    input: IpcRequest<'storyCodex:listProfileFields'>,
+  ) => Promise<IpcResponse<'storyCodex:listProfileFields'>>;
+  readonly createProfileField: (
+    input: IpcRequest<'storyCodex:createProfileField'>,
+  ) => Promise<IpcResponse<'storyCodex:createProfileField'>>;
   readonly listRelations: (
     input: IpcRequest<'storyCodex:listRelations'>,
   ) => Promise<IpcResponse<'storyCodex:listRelations'>>;
@@ -149,6 +158,9 @@ export type StoryCodexBridge = {
   readonly updateEvent: (
     input: IpcRequest<'storyCodex:updateEvent'>,
   ) => Promise<IpcResponse<'storyCodex:updateEvent'>>;
+  readonly updateProfileField: (
+    input: IpcRequest<'storyCodex:updateProfileField'>,
+  ) => Promise<IpcResponse<'storyCodex:updateProfileField'>>;
   readonly updateRelation: (
     input: IpcRequest<'storyCodex:updateRelation'>,
   ) => Promise<IpcResponse<'storyCodex:updateRelation'>>;

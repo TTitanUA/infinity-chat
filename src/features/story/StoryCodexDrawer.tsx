@@ -40,7 +40,7 @@ type EventLinkDraft = {
 
 type EntityDraft = {
   readonly id: string | null;
-  readonly name: string;
+  readonly label: string;
   readonly summary: string;
   readonly visibility: StoryEntityVisibility;
 };
@@ -65,7 +65,7 @@ type RelationDraft = {
 
 const emptyEntityDraft: EntityDraft = {
   id: null,
-  name: '',
+  label: '',
   summary: '',
   visibility: 'assistant-visible',
 };
@@ -246,7 +246,7 @@ export function StoryCodexDrawer({
   function openEditCharacter(entity: CharacterEntity): void {
     setEntityDraft({
       id: entity.id,
-      name: entity.name,
+      label: entity.label,
       summary: entity.summary,
       visibility: entity.visibility,
     });
@@ -291,7 +291,7 @@ export function StoryCodexDrawer({
       entityId: entity.id,
       config: {
         boundaries: [],
-        displayName: entity.name,
+        displayName: entity.label,
         enabled: true,
         goals: [],
         privateNotes: '',
@@ -394,9 +394,9 @@ export function StoryCodexDrawer({
           }
           onSubmit={(event) => {
             event.preventDefault();
-            const name = entityDraft.name.trim();
+            const label = entityDraft.label.trim();
 
-            if (name.length === 0) {
+            if (label.length === 0) {
               return;
             }
 
@@ -404,9 +404,10 @@ export function StoryCodexDrawer({
               createEntityMutation.mutate({
                 projectId,
                 kindId: 'character',
-                name,
+                label,
                 summary: entityDraft.summary.trim(),
                 visibility: entityDraft.visibility,
+                attributes: { name: label },
               });
               return;
             }
@@ -414,7 +415,7 @@ export function StoryCodexDrawer({
             updateEntityMutation.mutate({
               projectId,
               id: entityDraft.id,
-              name,
+              label,
               summary: entityDraft.summary.trim(),
               visibility: entityDraft.visibility,
             });
@@ -546,7 +547,7 @@ function CharacterList({
           <li className={styles.row} key={entity.id}>
             <div className={styles.rowBody}>
               <div className={styles.rowTitleLine}>
-                <h3>{entity.name}</h3>
+                <h3>{entity.label}</h3>
                 <AgentStatus agent={agent} />
               </div>
               <p>{entity.summary || 'Описание не задано'}</p>
@@ -555,17 +556,17 @@ function CharacterList({
             <div className={styles.rowActions}>
               {agent === undefined || agent.id === null ? (
                 <IconButton
-                  label={`Включить агента ${entity.name}`}
+                  label={`Включить агента ${entity.label}`}
                   onClick={() => onEnableAgent(entity)}
                 >
                   <Bot aria-hidden="true" size={16} />
                 </IconButton>
               ) : null}
-              <IconButton label={`Редактировать ${entity.name}`} onClick={() => onEdit(entity)}>
+              <IconButton label={`Редактировать ${entity.label}`} onClick={() => onEdit(entity)}>
                 <Pencil aria-hidden="true" size={16} />
               </IconButton>
               <IconButton
-                label={`Архивировать ${entity.name}`}
+                label={`Архивировать ${entity.label}`}
                 onClick={() => onArchive(entity)}
                 tone="danger"
               >
@@ -666,7 +667,7 @@ function RelationList({
   readonly relations: readonly StoryRelation[];
 }): JSX.Element {
   const characterNames = useMemo(
-    () => new Map(characters.map((character) => [character.id, character.name])),
+    () => new Map(characters.map((character) => [character.id, character.label])),
     [characters],
   );
 
@@ -731,7 +732,9 @@ function EntityDraftDialog({
 
   return (
     <CodexModal
-      footer={<SaveFooter disabled={isPending || draft.name.trim().length === 0} formId={formId} />}
+      footer={
+        <SaveFooter disabled={isPending || draft.label.trim().length === 0} formId={formId} />
+      }
       labelledBy="story-codex-entity-title"
       onClose={onCancel}
       title={draft.id === null ? 'Новый персонаж' : 'Редактирование персонажа'}
@@ -742,8 +745,8 @@ function EntityDraftDialog({
           <TextInput
             aria-label="Название"
             disabled={isPending}
-            onChange={(event) => onChange({ name: event.currentTarget.value })}
-            value={draft.name}
+            onChange={(event) => onChange({ label: event.currentTarget.value })}
+            value={draft.label}
           />
         </label>
         <label className={styles.field}>
@@ -888,16 +891,16 @@ function EventLinksField({
           <div className={styles.linkRow} key={entity.id}>
             <label className={styles.checkField}>
               <input
-                aria-label={`Связать ${entity.name}`}
+                aria-label={`Связать ${entity.label}`}
                 checked={isLinked}
                 disabled={disabled}
                 onChange={(event) => setLinked(entity.id, event.currentTarget.checked)}
                 type="checkbox"
               />
-              <span>{entity.name}</span>
+              <span>{entity.label}</span>
             </label>
             <TextInput
-              aria-label={`Роль ${entity.name}`}
+              aria-label={`Роль ${entity.label}`}
               disabled={disabled || !isLinked}
               onChange={(event) => setRole(entity.id, event.currentTarget.value)}
               value={link?.role ?? ''}
@@ -1010,7 +1013,7 @@ function EntitySelect({
       >
         {options.map((entity) => (
           <option key={entity.id} value={entity.id}>
-            {entity.name}
+            {entity.label}
           </option>
         ))}
       </select>

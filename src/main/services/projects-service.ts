@@ -11,7 +11,13 @@ import type { SemanticIndex } from '@main/rag/semantic-index';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import {
+  createSliceOfLifeCharacterProfileFields,
+  createStoryCharacterSystemProfileFields,
+} from '@main/story/story-profile-field-seeds';
+import {
+  isStoryParameterGenreNsfw,
   storyProjectDraftSettingsSchema,
+  type StoryParameters,
   type StoryProjectDraftSettings,
 } from '@shared/story-settings';
 import { mapProject, mapSession } from './mappers';
@@ -33,6 +39,9 @@ export type ProjectsService = {
   updateStoryDraft(
     input: IpcRequest<'projects:updateStoryDraft'>,
   ): Promise<IpcResponse<'projects:updateStoryDraft'>>;
+  updateStoryParameters(
+    input: IpcRequest<'projects:updateStoryParameters'>,
+  ): Promise<IpcResponse<'projects:updateStoryParameters'>>;
   updateDetails(
     input: IpcRequest<'projects:updateDetails'>,
   ): Promise<IpcResponse<'projects:updateDetails'>>;
@@ -146,6 +155,10 @@ export function createProjectsService(
         embeddingModelId: modelSelection.embeddingModelId,
         settings: createDefaultStoryProjectSettings(),
       });
+      await repositories.storyProfileFields.upsertFields({
+        projectId: project.id,
+        fields: createStoryCharacterSystemProfileFields(),
+      });
 
       return {
         project: mapProject(project),
@@ -164,16 +177,23 @@ export function createProjectsService(
         throw new RangeError('Шаблон можно выбрать только для Story-проекта.');
       }
 
-      return mapProject(
-        await repositories.projects.updateProjectConfiguration({
-          id: project.id,
-          providerId: project.provider_id,
-          chatModelId: project.chat_model_id,
-          embeddingModelId: project.embedding_model_id,
-          rerankerModelId: project.reranker_model_id ?? null,
-          settings: selectStoryTemplateSettings(project.settings_json, parsed.templateId),
-        }),
-      );
+      const updated = await repositories.projects.updateProjectConfiguration({
+        id: project.id,
+        providerId: project.provider_id,
+        chatModelId: project.chat_model_id,
+        embeddingModelId: project.embedding_model_id,
+        rerankerModelId: project.reranker_model_id ?? null,
+        settings: selectStoryTemplateSettings(project.settings_json, parsed.templateId),
+      });
+      await repositories.storyProfileFields.upsertFields({
+        projectId: project.id,
+        fields:
+          parsed.templateId === 'slice-of-life'
+            ? createSliceOfLifeCharacterProfileFields()
+            : createStoryCharacterSystemProfileFields(),
+      });
+
+      return mapProject(updated);
     },
 
     async updateStoryDraft(input) {
@@ -204,6 +224,40 @@ export function createProjectsService(
           embeddingModelId: project.embedding_model_id,
           rerankerModelId: project.reranker_model_id ?? null,
           settings: updateStoryDraftSettings(project.settings_json, parsed.draftMarkdown),
+        }),
+      );
+    },
+
+    async updateStoryParameters(input) {
+      const parsed = ipcContracts['projects:updateStoryParameters'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.projectId);
+
+      if (!project) {
+        throw new RangeError('Проект недоступен.');
+      }
+
+      if (project.type !== 'interactive-story') {
+        throw new RangeError('Параметры истории можно редактировать только в Story-проекте.');
+      }
+
+      const currentStorySettings = readStoryDraftSettings(
+        asSettingsRecord(decodeJson<unknown>(project.settings_json)),
+      );
+
+      if (currentStorySettings.templateId === null) {
+        throw new RangeError('Сначала выберите шаблон истории.');
+      }
+
+      assertStoryParametersAllowedForProject(parsed.parameters, isDbTrue(project.nsfw));
+
+      return mapProject(
+        await repositories.projects.updateProjectConfiguration({
+          id: project.id,
+          providerId: project.provider_id,
+          chatModelId: project.chat_model_id,
+          embeddingModelId: project.embedding_model_id,
+          rerankerModelId: project.reranker_model_id ?? null,
+          settings: updateStoryParametersSettings(project.settings_json, parsed.parameters),
         }),
       );
     },
@@ -329,6 +383,25 @@ function updateStoryDraftSettings(value: unknown, draftMarkdown: string): Record
   };
 }
 
+function updateStoryParametersSettings(
+  value: unknown,
+  parameters: StoryParameters,
+): Record<string, unknown> {
+  const currentSettings = decodeJson<unknown>(value);
+  const settings = isRecord(currentSettings) ? currentSettings : {};
+  const currentStorySettings = readStoryDraftSettings(settings);
+
+  return {
+    ...settings,
+    createdBy: 'story-rework-project-wizard',
+    settingsVersion: STORY_PROJECT_SETTINGS_VERSION,
+    story: {
+      ...currentStorySettings,
+      parameters,
+    },
+  };
+}
+
 function readStoryDraftSettings(settings: Record<string, unknown>): StoryProjectDraftSettings {
   const storySettings = settings.story;
   const parsed = storyProjectDraftSettingsSchema.safeParse(
@@ -336,6 +409,25 @@ function readStoryDraftSettings(settings: Record<string, unknown>): StoryProject
   );
 
   return parsed.success ? parsed.data : storyProjectDraftSettingsSchema.parse({});
+}
+
+function assertStoryParametersAllowedForProject(
+  parameters: StoryParameters,
+  projectNsfw: boolean,
+): void {
+  if (projectNsfw) {
+    return;
+  }
+
+  const forbiddenGenres = parameters.genres.filter((genre) => isStoryParameterGenreNsfw(genre));
+
+  if (forbiddenGenres.length === 0) {
+    return;
+  }
+
+  throw new RangeError(
+    `18+ параметры доступны только для NSFW-проекта: ${forbiddenGenres.join(', ')}.`,
+  );
 }
 
 function asSettingsRecord(value: unknown): Record<string, unknown> {

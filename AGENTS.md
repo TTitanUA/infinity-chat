@@ -16,3 +16,9 @@
 - Для поиска актуальной документации по библиотекам, фреймворкам, SDK, API, CLI и облачным сервисам используй skill `context7-mcp`.
 - Используй MCP tools Context7: сначала `resolve_library_id`, затем `query_docs`.
 - Не используй `ctx7` CLI, `npx ctx7@latest` или shell-команды Context7 для поиска документации.
+
+## kb-mcp routing
+
+- Codex не advertise MCP `roots`, поэтому kb-mcp не может автоматически определить текущий проект.
+- Всегда передавай `project_id="git:git@github.com:TTitanUA/infinity-chat.git"` в каждый `kb-*` tool-call для этого репозитория.
+- Без явного `project_id` записи могут утечь в глобальную `default` KB, общую для всех Codex-сессий.

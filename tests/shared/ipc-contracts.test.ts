@@ -803,6 +803,90 @@ describe('shared IPC contracts', () => {
     ).toBe(false);
   });
 
+  it('validates story parameter update contracts', () => {
+    const timestamp = '2026-05-18T10:00:00.000Z';
+    const parameters = {
+      agencyMode: 'hybrid',
+      detailLevel: 'balanced',
+      genres: ['Слайс-оф-лайф', 'Драма'],
+      notes: 'Держать семейный конфликт без жесткого давления.',
+      pace: 'Размеренный',
+      perspective: 'third-person-limited',
+      rating: 'teen',
+      toneTags: ['Тёплый', 'Тревожный'],
+    } satisfies IpcRequest<'projects:updateStoryParameters'>['parameters'];
+
+    expect(isIpcChannel('projects:updateStoryParameters')).toBe(true);
+    expect(
+      ipcContracts['projects:updateStoryParameters'].input.parse({
+        projectId: 'story-project-1',
+        parameters,
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      parameters,
+    });
+    expect(
+      ipcContracts['projects:updateStoryParameters'].output.parse({
+        id: 'story-project-1',
+        type: 'interactive-story',
+        title: 'Тихий город',
+        language: 'ru',
+        nsfw: false,
+        tags: ['slice'],
+        status: 'active',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        lastOpenedAt: null,
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '# Завязка',
+          parameters,
+        },
+      }),
+    ).toMatchObject({
+      storySetup: {
+        parameters,
+        setupPhase: 'drafting',
+      },
+    });
+    expect(
+      ipcContracts['projects:updateStoryParameters'].input.safeParse({
+        projectId: 'story-project-1',
+        parameters: {
+          ...parameters,
+          genres: [],
+        },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ipcContracts['projects:updateStoryParameters'].input.parse({
+        projectId: 'story-project-1',
+        parameters: {
+          agencyMode: 'hybrid',
+          detailLevel: 'balanced',
+          genres: ['slice-of-life', 'family-drama'],
+          notes: '',
+          pace: 'slow',
+          perspective: 'third-person-limited',
+          rating: 'teen',
+          toneTags: ['warm', 'tense-undertone'],
+        },
+      }),
+    ).toMatchObject({
+      parameters: {
+        genres: ['Слайс-оф-лайф', 'Драма'],
+        pace: 'Медленный',
+        toneTags: ['Тёплый', 'Тревожный'],
+      },
+    });
+  });
+
   it('validates story scene creation and preparation contracts', () => {
     expect(isIpcChannel('storyScenes:create')).toBe(true);
     expect(isIpcChannel('storyScenes:updatePreparation')).toBe(true);
@@ -1579,6 +1663,12 @@ describe('shared IPC contracts', () => {
           chatModelId: 'model-1',
           temperature: 0.35,
           topP: 0.82,
+          topK: 40,
+          repeatPenalty: 1.1,
+          presencePenalty: 0.1,
+          frequencyPenalty: 0.2,
+          maxTokens: 4096,
+          reasoningEffort: 'high',
         },
       }),
     ).toEqual({
@@ -1591,8 +1681,26 @@ describe('shared IPC contracts', () => {
         chatModelId: 'model-1',
         temperature: 0.35,
         topP: 0.82,
+        topK: 40,
+        repeatPenalty: 1.1,
+        presencePenalty: 0.1,
+        frequencyPenalty: 0.2,
+        maxTokens: 4096,
+        reasoningEffort: 'high',
       },
     });
+    expect(
+      ipcContracts['chatRuntime:sendMessage'].input.safeParse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        content: 'Bad runtime settings',
+        runtimeSettings: {
+          providerId: 'provider-1',
+          chatModelId: 'model-1',
+          topK: 0,
+        },
+      }).success,
+    ).toBe(false);
     expect(
       ipcContracts['chatRuntime:sendMessage'].input.safeParse({
         projectId: 'project-1',
@@ -1960,11 +2068,32 @@ describe('shared IPC contracts', () => {
       id: 'entity-anna',
       projectId: 'project-1',
       kindId: 'character',
-      name: 'Анна',
+      label: 'Анна из деревни',
       summary: 'Соседка из квартиры напротив.',
       visibility: 'assistant-visible',
       status: 'active',
-      attributes: { voice: 'quiet' },
+      attributes: { name: 'Анна', voice: 'quiet' },
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const profileField = {
+      id: 'field-name',
+      projectId: 'project-1',
+      kindId: 'character',
+      key: 'name',
+      label: 'Имя',
+      description: 'Нарративное имя персонажа.',
+      fieldType: 'short_text',
+      valueFormat: 'free_text',
+      storagePath: 'attributes.name',
+      isSystem: true,
+      isEnabled: true,
+      isRequired: true,
+      aiEditable: true,
+      includeInContext: true,
+      sortOrder: 20,
+      promptHint: 'Используй это имя в нарративе.',
+      settings: {},
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -2000,6 +2129,8 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('storyCodex:createEntity')).toBe(true);
     expect(isIpcChannel('storyCodex:updateEntity')).toBe(true);
     expect(isIpcChannel('storyCodex:archiveEntity')).toBe(true);
+    expect(isIpcChannel('storyCodex:listProfileFields')).toBe(true);
+    expect(isIpcChannel('storyCodex:updateProfileField')).toBe(true);
     expect(isIpcChannel('storyCodex:listEvents')).toBe(true);
     expect(isIpcChannel('storyCodex:createEvent')).toBe(true);
     expect(isIpcChannel('storyCodex:updateEvent')).toBe(true);
@@ -2015,6 +2146,9 @@ describe('shared IPC contracts', () => {
       ]),
     ).toEqual([{ id: 'character', label: 'Character', createdAt: timestamp }]);
     expect(ipcContracts['storyCodex:listEntities'].output.parse([entity])).toEqual([entity]);
+    expect(ipcContracts['storyCodex:listProfileFields'].output.parse([profileField])).toEqual([
+      profileField,
+    ]);
     expect(ipcContracts['storyCodex:listEvents'].output.parse([event])).toEqual([event]);
     expect(ipcContracts['storyCodex:listRelations'].output.parse([relation])).toEqual([relation]);
     expect(
@@ -2027,16 +2161,47 @@ describe('shared IPC contracts', () => {
       ipcContracts['storyCodex:createEntity'].input.parse({
         projectId: 'project-1',
         kindId: 'character',
-        name: '  Анна  ',
+        label: '  Анна из деревни  ',
         summary: '  Соседка  ',
+        attributes: { name: 'Анна' },
       }),
     ).toEqual({
       projectId: 'project-1',
       kindId: 'character',
-      name: 'Анна',
+      label: 'Анна из деревни',
       summary: 'Соседка',
       visibility: 'assistant-visible',
-      attributes: {},
+      attributes: { name: 'Анна' },
+    });
+    expect(
+      ipcContracts['storyCodex:listProfileFields'].input.parse({
+        projectId: 'project-1',
+        kindId: 'character',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      kindId: 'character',
+      includeDisabled: false,
+    });
+    expect(
+      ipcContracts['storyCodex:updateProfileField'].input.parse({
+        projectId: 'project-1',
+        fieldId: 'field-name',
+        label: '  Имя персонажа  ',
+        isEnabled: true,
+        aiEditable: false,
+        includeInContext: true,
+        sortOrder: 30,
+        promptHint: '  Используй в тексте.  ',
+      }),
+    ).toMatchObject({
+      projectId: 'project-1',
+      fieldId: 'field-name',
+      label: 'Имя персонажа',
+      aiEditable: false,
+      includeInContext: true,
+      sortOrder: 30,
+      promptHint: 'Используй в тексте.',
     });
     expect(
       ipcContracts['storyCodex:updateEntity'].input.safeParse({

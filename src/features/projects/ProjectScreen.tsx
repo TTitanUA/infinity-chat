@@ -347,6 +347,7 @@ function ProjectScreenBody({ projectId }: ProjectScreenProps): JSX.Element {
           onProjectChanged={async () => {
             await loadProject(projectId);
           }}
+          onProjectSettingsOpen={() => setActiveProjectOverlay('projectSettings')}
           project={project}
         />
       );

@@ -159,6 +159,7 @@ function mapStorySetup(row: ProjectRow): ProjectDto['storySetup'] | undefined {
     draftMarkdown: setup.draftMarkdown,
     setupPhase: setup.setupPhase,
     templateId: setup.templateId,
+    ...(setup.parameters === undefined ? {} : { parameters: setup.parameters }),
   });
 }
 

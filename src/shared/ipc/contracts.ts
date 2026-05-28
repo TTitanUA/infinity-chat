@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { memorySettingsSchema } from '../memory-settings';
+import { assistantRuntimeReasoningEffortSchema } from '../assistant-model-settings';
 import {
+  storyParametersInputSchema,
   storyProjectSetupDtoSchema,
   storyTemplateIdSchema,
   storySceneDraftPreparationInputSchema,
@@ -25,6 +27,11 @@ import {
   storyWritableEventStatusSchema,
   storyWritableRelationStatusSchema,
 } from '../story-codex';
+import {
+  storyProfileFieldCreateSchema,
+  storyProfileFieldDtoSchema,
+  storyProfileFieldPatchSchema,
+} from '../story-profile-fields';
 import { jsonValueSchema } from './json';
 
 const entityIdSchema = z.string().trim().min(1).max(160);
@@ -43,7 +50,13 @@ const runtimeChatSettingsInputSchema = z
   .object({
     providerId: entityIdSchema,
     chatModelId: entityIdSchema,
+    frequencyPenalty: z.number().min(-2).max(2).optional(),
+    maxTokens: z.number().int().min(1).max(32768).optional(),
+    presencePenalty: z.number().min(-2).max(2).optional(),
+    reasoningEffort: assistantRuntimeReasoningEffortSchema.optional(),
+    repeatPenalty: z.number().min(0.8).max(2).optional(),
     temperature: z.number().min(0).max(2).optional(),
+    topK: z.number().int().min(1).max(500).optional(),
     topP: z.number().min(0.01).max(1).optional(),
   })
   .strict();
@@ -438,6 +451,13 @@ export const updateStoryDraftInputSchema = z
   })
   .strict();
 
+export const updateStoryParametersInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    parameters: storyParametersInputSchema,
+  })
+  .strict();
+
 export const projectAiChatSettingsDtoSchema = z
   .object({
     id: entityIdSchema,
@@ -692,7 +712,7 @@ export const createStoryCodexEntityInputSchema = z
   .object({
     projectId: entityIdSchema,
     kindId: storyEntityKindIdSchema,
-    name: nonEmptyTextSchema.max(300),
+    label: nonEmptyTextSchema.max(300),
     summary: z.string().trim().max(5000).default(''),
     visibility: storyEntityVisibilitySchema.default('assistant-visible'),
     attributes: jsonValueSchema.default({}),
@@ -703,7 +723,7 @@ export const updateStoryCodexEntityInputSchema = z
   .object({
     projectId: entityIdSchema,
     id: entityIdSchema,
-    name: nonEmptyTextSchema.max(300).optional(),
+    label: nonEmptyTextSchema.max(300).optional(),
     summary: z.string().trim().max(5000).optional(),
     visibility: storyEntityVisibilitySchema.optional(),
     status: storyWritableEntityStatusSchema.optional(),
@@ -712,7 +732,7 @@ export const updateStoryCodexEntityInputSchema = z
   .strict()
   .superRefine((input, ctx) => {
     if (
-      input.name !== undefined ||
+      input.label !== undefined ||
       input.summary !== undefined ||
       input.visibility !== undefined ||
       input.status !== undefined ||
@@ -724,6 +744,49 @@ export const updateStoryCodexEntityInputSchema = z
     ctx.addIssue({
       code: 'custom',
       message: 'At least one story entity field must be updated.',
+      path: [],
+    });
+  });
+
+export const listStoryProfileFieldsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    kindId: storyEntityKindIdSchema,
+    includeDisabled: z.boolean().default(false),
+  })
+  .strict();
+
+export const createStoryProfileFieldInputSchema = storyProfileFieldCreateSchema
+  .extend({
+    projectId: entityIdSchema,
+  })
+  .strict();
+
+export const updateStoryProfileFieldInputSchema = storyProfileFieldPatchSchema
+  .extend({
+    projectId: entityIdSchema,
+    fieldId: entityIdSchema,
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    const hasUpdate =
+      input.label !== undefined ||
+      input.description !== undefined ||
+      input.isEnabled !== undefined ||
+      input.isRequired !== undefined ||
+      input.aiEditable !== undefined ||
+      input.includeInContext !== undefined ||
+      input.sortOrder !== undefined ||
+      input.promptHint !== undefined ||
+      input.settings !== undefined;
+
+    if (hasUpdate) {
+      return;
+    }
+
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At least one story profile field must be updated.',
       path: [],
     });
   });
@@ -1890,6 +1953,10 @@ export const ipcContracts = {
     input: updateStoryDraftInputSchema,
     output: projectDtoSchema,
   },
+  'projects:updateStoryParameters': {
+    input: updateStoryParametersInputSchema,
+    output: projectDtoSchema,
+  },
   'projectAiChats:getSettings': {
     input: getProjectAiChatSettingsInputSchema,
     output: projectAiChatSettingsDtoSchema,
@@ -1990,6 +2057,18 @@ export const ipcContracts = {
   'storyCodex:archiveEntity': {
     input: archiveStoryCodexRecordInputSchema,
     output: storyCodexEntityDtoSchema,
+  },
+  'storyCodex:listProfileFields': {
+    input: listStoryProfileFieldsInputSchema,
+    output: z.array(storyProfileFieldDtoSchema),
+  },
+  'storyCodex:createProfileField': {
+    input: createStoryProfileFieldInputSchema,
+    output: storyProfileFieldDtoSchema,
+  },
+  'storyCodex:updateProfileField': {
+    input: updateStoryProfileFieldInputSchema,
+    output: storyProfileFieldDtoSchema,
   },
   'storyCodex:listEvents': {
     input: listStoryCodexEventsInputSchema,

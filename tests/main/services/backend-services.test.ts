@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMainBackend } from '@main/backend';
+import type { IpcRequest } from '@shared/ipc';
 import { createPostgresTestDb } from '../db/postgres-test-db';
 
 const originalFetch = globalThis.fetch;
@@ -672,6 +673,37 @@ describe('backend services', () => {
       await expect(
         fixture.backend.services.sessions.list({ projectId: result.project.id }),
       ).resolves.toEqual([]);
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: result.project.id,
+          kindId: 'character',
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          key: 'label',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'entity.label',
+        }),
+        expect.objectContaining({
+          key: 'name',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'attributes.name',
+        }),
+        expect.objectContaining({
+          key: 'age',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'attributes.age',
+        }),
+        expect.objectContaining({
+          key: 'gender',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'attributes.gender',
+        }),
+      ]);
     } finally {
       await fixture.cleanup();
     }
@@ -718,6 +750,21 @@ describe('backend services', () => {
       await expect(
         fixture.backend.services.sessions.list({ projectId: created.project.id }),
       ).resolves.toEqual([]);
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: created.project.id,
+          kindId: 'character',
+        }),
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: 'label', isSystem: true }),
+          expect.objectContaining({ key: 'name', isSystem: true }),
+          expect.objectContaining({ key: 'appearance', valueFormat: 'sd_visual_tags' }),
+          expect.objectContaining({ key: 'clothing', valueFormat: 'sd_visual_tags' }),
+          expect.objectContaining({ key: 'personality', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'relations_summary', includeInContext: true }),
+        ]),
+      );
     } finally {
       await fixture.cleanup();
     }
@@ -765,6 +812,127 @@ describe('backend services', () => {
           templateId: 'slice-of-life',
         },
       });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('updates story parameters in project settings', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const created = await fixture.backend.services.projects.createStory({
+        title: 'Тихий город',
+      });
+      await fixture.backend.services.projects.selectStoryTemplate({
+        projectId: created.project.id,
+        templateId: 'slice-of-life',
+      });
+
+      const parameters = {
+        agencyMode: 'hybrid',
+        detailLevel: 'dense',
+        genres: ['Слайс-оф-лайф', 'Драма'],
+        notes: 'Сцены спокойные, но с тревожным подтекстом.',
+        pace: 'Медленный',
+        perspective: 'third-person-limited',
+        rating: 'teen',
+        toneTags: ['Тёплый', 'Тревожный'],
+      } satisfies IpcRequest<'projects:updateStoryParameters'>['parameters'];
+      const updated = await fixture.backend.services.projects.updateStoryParameters({
+        projectId: created.project.id,
+        parameters,
+      });
+
+      expect(updated).toEqual(
+        expect.objectContaining({
+          id: created.project.id,
+          storySetup: {
+            draftMarkdown: '',
+            parameters,
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+          },
+        }),
+      );
+
+      const storedProject = await fixture.backend.repositories.projects.getProject(
+        created.project.id,
+      );
+
+      expect(storedProject?.settings_json).toMatchObject({
+        story: {
+          parameters,
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+        },
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects 18+ story parameters for a non-NSFW project', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const created = await fixture.backend.services.projects.createStory({
+        title: 'Тихий город',
+      });
+      await fixture.backend.services.projects.selectStoryTemplate({
+        projectId: created.project.id,
+        templateId: 'slice-of-life',
+      });
+
+      await expect(
+        fixture.backend.services.projects.updateStoryParameters({
+          projectId: created.project.id,
+          parameters: {
+            agencyMode: 'hybrid',
+            detailLevel: 'balanced',
+            genres: ['Слайс-оф-лайф', 'Эротика'],
+            notes: '',
+            pace: 'Размеренный',
+            perspective: 'third-person-limited',
+            rating: 'teen',
+            toneTags: ['Тёплый', 'Уютный'],
+          },
+        }),
+      ).rejects.toThrow(new RangeError('18+ параметры доступны только для NSFW-проекта: Эротика.'));
+
+      const nsfwCreated = await fixture.backend.services.projects.createStory({
+        nsfw: true,
+        title: 'Ночная история',
+      });
+      await fixture.backend.services.projects.selectStoryTemplate({
+        projectId: nsfwCreated.project.id,
+        templateId: 'slice-of-life',
+      });
+
+      await expect(
+        fixture.backend.services.projects.updateStoryParameters({
+          projectId: nsfwCreated.project.id,
+          parameters: {
+            agencyMode: 'hybrid',
+            detailLevel: 'balanced',
+            genres: ['Слайс-оф-лайф', 'Эротика'],
+            notes: '',
+            pace: 'Размеренный',
+            perspective: 'third-person-limited',
+            rating: 'mature',
+            toneTags: ['Тёплый', 'Интимный'],
+          },
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          nsfw: true,
+          storySetup: expect.objectContaining({
+            parameters: expect.objectContaining({
+              genres: ['Слайс-оф-лайф', 'Эротика'],
+            }),
+          }),
+        }),
+      );
     } finally {
       await fixture.cleanup();
     }

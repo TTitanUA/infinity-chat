@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { OPENAI_COMPATIBLE_KEEP_API_KEY_SENTINEL, type JsonValue } from '@shared/ipc';
+import { assistantRuntimeReasoningEffortSchema } from '@shared/assistant-model-settings';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import type { ProviderModelDescriptor } from './types';
 
@@ -23,7 +24,13 @@ export const openAiCompatibleSettingsSchema = z
       .transform((value) => value.replace(/\/+$/, '')),
     providerLocation: z.enum(['local', 'external']).default('local'),
     timeoutMs: z.number().int().min(1000).max(120000).default(30000),
+    frequencyPenalty: z.number().min(-2).max(2).optional(),
+    maxTokens: z.number().int().min(1).max(32768).optional(),
+    presencePenalty: z.number().min(-2).max(2).optional(),
+    reasoningEffort: assistantRuntimeReasoningEffortSchema.optional(),
+    repeatPenalty: z.number().min(0.8).max(2).optional(),
     temperature: z.number().min(0).max(2).optional(),
+    topK: z.number().int().min(1).max(500).optional(),
     topP: z.number().min(0.01).max(1).optional(),
     externalDataNoticeAcceptedAt: z.string().trim().min(1).optional(),
     capabilityOverrides: z.record(z.string(), capabilityOverrideSchema).default({}),

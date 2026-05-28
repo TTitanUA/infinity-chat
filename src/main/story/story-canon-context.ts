@@ -168,7 +168,7 @@ function formatEntities(entities: readonly StoryEntityRow[]): string[] {
     'Entities:',
     ...entities.map(
       (entity) =>
-        `- [${entity.kind_id}] ${normalizeInlineText(entity.name)}${formatOptionalSummary(
+        `- [${entity.kind_id}] ${normalizeInlineText(entity.label)}${formatOptionalSummary(
           entity.summary,
         )}`,
     ),
@@ -211,8 +211,8 @@ function formatRelations(
       const source = entityMap.get(relation.source_entity_id);
       const target = entityMap.get(relation.target_entity_id);
 
-      return `- ${normalizeInlineText(source?.name ?? relation.source_entity_id)} -> ${normalizeInlineText(
-        target?.name ?? relation.target_entity_id,
+      return `- ${normalizeInlineText(source?.label ?? relation.source_entity_id)} -> ${normalizeInlineText(
+        target?.label ?? relation.target_entity_id,
       )}: ${normalizeInlineText(relation.relation_type)} (strength ${relation.strength})`;
     }),
     '',
@@ -229,7 +229,7 @@ function formatEventLinks(
 
       return entity === undefined
         ? null
-        : `${normalizeInlineText(link.role)}=${normalizeInlineText(entity.name)}`;
+        : `${normalizeInlineText(link.role)}=${normalizeInlineText(entity.label)}`;
     })
     .filter((link): link is string => link !== null);
 

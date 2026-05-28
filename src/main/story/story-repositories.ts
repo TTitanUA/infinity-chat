@@ -12,7 +12,7 @@ import type {
 export type CreateStoryEntityInput = {
   readonly projectId: string;
   readonly kindId: StoryEntityRow['kind_id'];
-  readonly name: string;
+  readonly label: string;
   readonly summary?: string;
   readonly visibility?: StoryEntityRow['visibility'];
   readonly status?: StoryEntityRow['status'];
@@ -91,7 +91,7 @@ function createStoryEntitiesRepository(db: Kysely<InfinityDatabase>): StoryEntit
           id: createId(),
           project_id: input.projectId,
           kind_id: input.kindId,
-          name: input.name,
+          label: input.label,
           summary: input.summary ?? '',
           visibility: input.visibility ?? 'private',
           status: input.status ?? 'active',

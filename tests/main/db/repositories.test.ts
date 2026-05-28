@@ -453,6 +453,107 @@ describe('database repositories', () => {
     }
   });
 
+  it('persists story profile fields per project and kind', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Story Field Project',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      await repos.storyProfileFields.upsertFields({
+        projectId: project.id,
+        fields: [
+          {
+            kindId: 'character',
+            key: 'label',
+            label: 'Label',
+            description: 'UI label.',
+            fieldType: 'short_text',
+            valueFormat: 'free_text',
+            storagePath: 'entity.label',
+            isSystem: true,
+            isEnabled: true,
+            isRequired: true,
+            aiEditable: false,
+            includeInContext: false,
+            sortOrder: 10,
+            promptHint: '',
+            settings: {},
+          },
+          {
+            kindId: 'character',
+            key: 'appearance',
+            label: 'Внешность',
+            description: 'SD-friendly visible traits.',
+            fieldType: 'tag_list',
+            valueFormat: 'sd_visual_tags',
+            storagePath: 'attributes.appearance',
+            isSystem: false,
+            isEnabled: true,
+            isRequired: false,
+            aiEditable: true,
+            includeInContext: true,
+            sortOrder: 40,
+            promptHint: 'Только видимые физические признаки.',
+            settings: { rows: 3 },
+          },
+        ],
+      });
+
+      const fields = await repos.storyProfileFields.listFields({
+        projectId: project.id,
+        kindId: 'character',
+      });
+
+      expect(fields.map((field) => field.key)).toEqual(['label', 'appearance']);
+      expect(fields[0]).toMatchObject({
+        project_id: project.id,
+        kind_id: 'character',
+        key: 'label',
+        storage_path: 'entity.label',
+        is_system: true,
+      });
+      expect(fields[1]).toMatchObject({
+        field_type: 'tag_list',
+        value_format: 'sd_visual_tags',
+        settings_json: { rows: 3 },
+      });
+
+      const updated = await repos.storyProfileFields.updateField({
+        projectId: project.id,
+        fieldId: fields[1]!.id,
+        isEnabled: false,
+        label: 'Внешность для SD',
+        sortOrder: 30,
+      });
+
+      expect(updated).toMatchObject({
+        id: fields[1]!.id,
+        label: 'Внешность для SD',
+        is_enabled: false,
+        sort_order: 30,
+      });
+      await expect(
+        repos.storyProfileFields.listFields({
+          projectId: project.id,
+          kindId: 'character',
+        }),
+      ).resolves.toHaveLength(1);
+      await expect(
+        repos.storyProfileFields.listFields({
+          projectId: project.id,
+          includeDisabled: true,
+          kindId: 'character',
+        }),
+      ).resolves.toHaveLength(2);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('appends messages, returns recent messages ascending, and finds them through FTS', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
@@ -1362,7 +1463,7 @@ describe('database repositories', () => {
       const storyEntity = await repos.storyCodex.createEntity({
         projectId: project.id,
         kindId: 'character',
-        name: 'Cleanup story entity',
+        label: 'Cleanup story entity',
       });
       const storyEvent = await repos.storyCodex.createEvent({
         projectId: project.id,
@@ -1371,7 +1472,7 @@ describe('database repositories', () => {
       await repos.storyCodex.createEntity({
         projectId: otherProject.id,
         kindId: 'character',
-        name: 'Other cleanup story entity',
+        label: 'Other cleanup story entity',
       });
       await repos.storyCodex.createEvent({
         projectId: otherProject.id,
