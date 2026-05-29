@@ -2415,29 +2415,22 @@ describe('ProjectScreen', () => {
         chatRuntimeSendMessage: async (input) => {
           sendIndex += 1;
           const contentByStep = [
-            JSON.stringify({
-              tool: 'characters.find_candidates',
-              summary: 'Нашел сырых кандидатов.',
-              candidates: [
-                {
-                  name: 'Алочка',
-                  label: 'Алочка',
-                  evidence: 'Алочка (14 лет) — Сестра Максима. (в тексте: Алиса (14 лет))',
-                  confidence: 0.94,
-                },
-                {
-                  name: 'Марк',
-                  label: 'Марк',
-                  evidence: '**Марк** — 12 лет, младший брат, скрывает обиду.',
-                  confidence: 0.9,
-                },
-                {
-                  name: 'Бабушка и Дедушка',
-                  label: 'Бабушка и Дедушка',
-                  evidence: '**Бабушка и Дедушка** — хранители дома.',
-                },
-              ],
-            }),
+            [
+              'Возможные персонажи:',
+              '',
+              '- Алочка',
+              '  Почему это персонаж: старшая сестра Максима, отдельный участник конфликта.',
+              '  Основание: в тексте указана Алиса, 14 лет, старшая сестра и отличница.',
+              '  Спорность: имя надо проверить по черновику.',
+              '',
+              '- Марк',
+              '  Почему это персонаж: младший брат, отдельный POV-кандидат.',
+              '  Основание: **Марк** — 12 лет, младший брат, скрывает обиду.',
+              '',
+              '- Бабушка и Дедушка',
+              '  Почему это персонажи: хранители дома, но запись содержит двух людей.',
+              '  Основание: **Бабушка и Дедушка** — хранители дома.',
+            ].join('\n'),
             JSON.stringify({
               tool: 'characters.validate_candidates',
               summary: 'Проверил кандидатов, вернул точные имена из черновика и разделил группу.',
@@ -2569,29 +2562,25 @@ describe('ProjectScreen', () => {
         }),
       }),
     );
-    expect(sessionsUpdate).toHaveBeenCalledWith({
-      id: 'session-new',
-      settings: {
-        prompts: {
-          systemPrompt: expect.stringContaining('characters.find_candidates'),
-        },
-      },
-    });
     const candidateSearchPrompt =
       sessionsUpdate.mock.calls
         .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('characters.find_candidates')) ?? '';
+        .find((systemPrompt) => systemPrompt?.includes('возможных персонажей')) ?? '';
 
+    expect(candidateSearchPrompt).toMatch(/первый, черновой проход/iu);
+    expect(candidateSearchPrompt).toMatch(/не возвращай JSON/iu);
+    expect(candidateSearchPrompt).toMatch(/логике истории/iu);
     expect(candidateSearchPrompt).not.toContain('confidence');
     expect(candidateSearchPrompt).not.toContain('короткая UI-метка');
     expect(candidateSearchPrompt).toMatch(/не переименовывай/iu);
-    expect(candidateSearchPrompt).toMatch(/label должен совпадать с name/iu);
     const candidateValidationPrompt =
       sessionsUpdate.mock.calls
         .map(([input]) => input.settings.prompts?.systemPrompt)
         .find((systemPrompt) => systemPrompt?.includes('characters.validate_candidates')) ?? '';
 
-    expect(candidateValidationPrompt).toMatch(/провалидировать/iu);
+    expect(candidateValidationPrompt).toMatch(/валидатор/iu);
+    expect(candidateValidationPrompt).toMatch(/Текстовый результат первого прохода/iu);
+    expect(candidateValidationPrompt).toMatch(/Алочка/iu);
     expect(candidateValidationPrompt).toMatch(/Бабушка и Дедушка/iu);
     expect(candidateValidationPrompt).toMatch(/не переименовывай/iu);
     expect(candidateValidationPrompt).not.toContain('confidence');
@@ -2766,31 +2755,22 @@ describe('ProjectScreen', () => {
         chatRuntimeSendMessage: async (input) => {
           sendIndex += 1;
           const contentByStep = [
-            JSON.stringify({
-              tool: 'locations.find_candidates',
-              summary: 'Нашел сырые места.',
-              candidates: [
-                {
-                  name: 'Усадьба бабушки и дедушки',
-                  label: 'Усадьба бабушки и дедушки',
-                  evidence:
-                    'Дом бабушки и дедушки — деревянный дом с верандой, база летних каникул.',
-                  confidence: 0.99,
-                },
-                {
-                  name: 'Река',
-                  label: 'Река',
-                  evidence: 'Река — место встреч с местными детьми.',
-                  confidence: 0.95,
-                },
-                {
-                  name: 'Деревня и лес',
-                  label: 'Деревня и лес',
-                  evidence: 'Деревня и лес держат старый секрет.',
-                  confidence: 0.9,
-                },
-              ],
-            }),
+            [
+              'Возможные локации:',
+              '',
+              '- Усадьба бабушки и дедушки',
+              '  Почему это локация: дом, где живут герои на каникулах.',
+              '  Основание: Дом бабушки и дедушки — деревянный дом с верандой, база летних каникул.',
+              '  Спорность: название надо проверить по черновику.',
+              '',
+              '- Река',
+              '  Почему это локация: регулярное место встреч и сцен с местными детьми.',
+              '  Основание: Река — место встреч с местными детьми.',
+              '',
+              '- Деревня и лес',
+              '  Почему спорно: это два разных пространства, их нужно проверить и разделить.',
+              '  Основание: Деревня и лес держат старый секрет.',
+            ].join('\n'),
             JSON.stringify({
               tool: 'locations.validate_candidates',
               summary: 'Проверил кандидатов: вернул точное бытовое название дома и убрал агрегат.',
@@ -2902,8 +2882,11 @@ describe('ProjectScreen', () => {
     const candidateSearchPrompt =
       sessionsUpdate.mock.calls
         .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('locations.find_candidates')) ?? '';
+        .find((systemPrompt) => systemPrompt?.includes('возможные локации')) ?? '';
 
+    expect(candidateSearchPrompt).toMatch(/первый, черновой проход/iu);
+    expect(candidateSearchPrompt).toMatch(/не возвращай JSON/iu);
+    expect(candidateSearchPrompt).toMatch(/логике истории/iu);
     expect(candidateSearchPrompt).not.toContain('confidence');
     expect(candidateSearchPrompt).toMatch(/не переименовывай/iu);
     expect(candidateSearchPrompt).not.toContain(
@@ -2916,7 +2899,8 @@ describe('ProjectScreen', () => {
         .map(([input]) => input.settings.prompts?.systemPrompt)
         .find((systemPrompt) => systemPrompt?.includes('locations.validate_candidates')) ?? '';
 
-    expect(candidateValidationPrompt).toMatch(/провалидировать/iu);
+    expect(candidateValidationPrompt).toMatch(/валидатор/iu);
+    expect(candidateValidationPrompt).toMatch(/Текстовый результат первого прохода/iu);
     expect(candidateValidationPrompt).toMatch(/Усадьба бабушки и дедушки/iu);
     expect(candidateValidationPrompt).toMatch(/Дом бабушки и дедушки[^.]+одна локация/isu);
     expect(candidateValidationPrompt).not.toContain('confidence');

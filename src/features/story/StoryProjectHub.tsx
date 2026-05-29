@@ -715,47 +715,24 @@ export function StoryProjectHub({
       });
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const extractionResult = await window.infinity.chatRuntime.sendMessage({
-        content: 'Найди возможных персонажей в черновике и верни JSON candidates.',
+      const scoutResult = await window.infinity.chatRuntime.sendMessage({
+        content: 'Найди возможных персонажей в черновике.',
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
       });
-      const rawToolCall = parseCharacterCandidateToolCall(extractionResult.assistantMessage.content);
-      const rawCandidates =
-        rawToolCall === null
-          ? []
-          : createCharacterCandidatesFromToolCall(rawToolCall, mapLoadState.entities);
-
-      if (rawCandidates.length === 0) {
-        setLayerActionStatus({
-          message:
-            rawToolCall === null
-              ? 'AI не вернул JSON characters.find_candidates.'
-              : 'AI не предложил новых персонажей.',
-          tone: 'warning',
-        });
-        setCharacterExtractionPipeline({
-          message:
-            rawToolCall === null
-              ? 'AI не вернул JSON characters.find_candidates.'
-              : 'AI не предложил новых персонажей.',
-          stage: 'error',
-        });
-        setIsExtractingCharacters(false);
-        return;
-      }
+      const scoutText = scoutResult.assistantMessage.content.trim();
 
       setCharacterExtractionPipeline({
-        message: 'Проверяю кандидатов отдельным AI-проходом.',
+        message: 'Проверяю и структурирую персонажей отдельным AI-проходом.',
         stage: 'finding',
       });
 
       const validationPrompt = createCharacterCandidateValidationSystemPrompt({
-        candidates: rawCandidates,
         draftMarkdown: storySetup.draftMarkdown,
         entities: mapLoadState.entities,
         project,
+        scoutText,
       });
 
       await window.infinity.sessions.update({
@@ -1069,40 +1046,24 @@ export function StoryProjectHub({
       });
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const extractionResult = await window.infinity.chatRuntime.sendMessage({
-        content: 'Найди возможные локации в черновике и верни JSON candidates.',
+      const scoutResult = await window.infinity.chatRuntime.sendMessage({
+        content: 'Найди возможные локации в черновике.',
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
       });
-      const rawToolCall = parseLocationCandidateToolCall(extractionResult.assistantMessage.content);
-      const rawCandidates =
-        rawToolCall === null
-          ? []
-          : createLocationCandidatesFromToolCall(rawToolCall, mapLoadState.entities);
-
-      if (rawCandidates.length === 0) {
-        const message =
-          rawToolCall === null
-            ? 'AI не вернул JSON locations.find_candidates.'
-            : 'AI не предложил новых локаций.';
-
-        setLayerActionStatus({ message, tone: 'warning' });
-        setLocationExtractionPipeline({ message, stage: 'error' });
-        setIsExtractingLocations(false);
-        return;
-      }
+      const scoutText = scoutResult.assistantMessage.content.trim();
 
       setLocationExtractionPipeline({
-        message: 'Проверяю локации отдельным AI-проходом.',
+        message: 'Проверяю и структурирую локации отдельным AI-проходом.',
         stage: 'finding',
       });
 
       const validationPrompt = createLocationCandidateValidationSystemPrompt({
-        candidates: rawCandidates,
         draftMarkdown: storySetup.draftMarkdown,
         entities: mapLoadState.entities,
         project,
+        scoutText,
       });
 
       await window.infinity.sessions.update({
@@ -3089,36 +3050,28 @@ function createCharacterCandidateSearchSystemPrompt({
   const existingCharacters = formatExistingCharacterNames(entities);
 
   return [
-    'Ты AI-тул слоя персонажей в Story Hub. Это первый проход: широко найти возможных персонажей в черновике.',
-    'Не пытайся принять финальное решение о спорных кандидатах: следующий низкотемпературный проход будет валидировать, разделять группы и отбрасывать лишнее.',
+    'Твоя задача - извлечь из черновика интерактивной истории возможных персонажей.',
+    'Это первый, черновой проход. Не ограничивай себя слишком строго: финальная проверка будет отдельным проходом.',
+    'Сейчас важно не пропустить людей и человекоподобных участников, которые логически важны для истории, конфликта, отношений или будущих сцен.',
+    'Следуй не только буквальному тексту, но и логике истории в нем.',
     '',
-    'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
-    `Имя tool: ${STORY_CHARACTER_CANDIDATES_TOOL_NAME}`,
+    'Не возвращай JSON. Верни структурированный текст, удобный для последующего строгого форматирования.',
     '',
     'Формат ответа:',
-    '{',
-    `  "tool": "${STORY_CHARACTER_CANDIDATES_TOOL_NAME}",`,
-    '  "summary": "коротко что нашел",',
-    '  "candidates": [',
-    '    {',
-    '      "name": "точное имя персонажа из черновика, без изменений",',
-    '      "label": "то же самое, что name",',
-    '      "evidence": "фрагмент черновика, на котором основан кандидат"',
-    '    }',
-    '  ]',
-    '}',
+    '- Имя или рабочее обозначение персонажа',
+    '  Почему это персонаж: коротко объясни роль в истории.',
+    '  Основание: фрагмент черновика или логика истории.',
+    '  Явность: назван прямо / выведен из логики текста / спорный кандидат.',
     '',
     'Правила:',
     '- Не создавай дублей существующих персонажей. Если персонаж уже есть, пропусти его.',
-    '- Один кандидат обычно должен быть одним человеком или одним отдельным персонажем, но если сомневаешься, лучше верни сырой спорный кандидат для следующей проверки.',
-    '- name и label должны быть точным именем из черновика. Не переименовывай, не сокращай, не меняй пол, не используй клички и уменьшительные формы: Алиса остается Алиса, не Алочка и не Аля.',
-    '- label должен совпадать с name. В этом проходе label не является местом для красивой UI-метки, алиаса или варианта имени.',
-    '- Нельзя писать в evidence "(в тексте: ...)" для оправдания переименования. Если персонаж в тексте Алиса, то name: "Алиса", label: "Алиса".',
-    '- Если evidence выглядит как "Алиса (14 лет) — ...", верни name: "Алиса" и label: "Алиса".',
-    '- Старайся разделять групповые записи вроде "Бабушка и Дедушка", но если не уверен в разбиении, верни сырой фрагмент: валидатор исправит.',
-    '- Можно возвращать неопределенные роли вроде "староста", "девочка", "сосед", если это отдельный участник истории.',
-    '- Используй плоские объекты внутри candidates. Не вкладывай profile, attributes, relations или другие глубокие объекты.',
-    '- Если персонажей нет, верни candidates: [].',
+    '- Один кандидат обычно должен быть одним человеком или отдельным персонажем.',
+    '- Если персонаж назван в черновике явно, сохраняй имя из черновика.',
+    '- Не переименовывай, не сокращай, не меняй пол, не используй клички и уменьшительные формы: Алиса остается Алиса, не Алочка и не Аля.',
+    '- Если запись содержит группу людей вроде "Бабушка и Дедушка", верни ее как спорную запись и укажи, что там несколько отдельных персонажей: следующий проход разделит.',
+    '- Можно включать роли вроде "староста", "девочка", "сосед", если это отдельный участник истории, даже если имя еще не задано.',
+    '- Спорных, но логически полезных персонажей лучше включить и пометить как спорных: следующий проход отфильтрует лишнее.',
+    '- Не описывай профиль персонажа подробно. Сейчас нужен только список возможных кандидатов и основания.',
     '',
     `Проект: ${project.title}`,
     `Существующие персонажи: ${existingCharacters || 'нет'}`,
@@ -3129,20 +3082,21 @@ function createCharacterCandidateSearchSystemPrompt({
 }
 
 function createCharacterCandidateValidationSystemPrompt({
-  candidates,
   draftMarkdown,
   entities,
   project,
+  scoutText,
 }: {
-  readonly candidates: readonly CharacterExtractionCandidate[];
   readonly draftMarkdown: string;
   readonly entities: readonly StoryCodexEntity[];
   readonly project: StoryProject;
+  readonly scoutText: string;
 }): string {
   const existingCharacters = formatExistingCharacterNames(entities);
 
   return [
-    'Ты AI-валидатор слоя персонажей в Story Hub. Это второй строгий проход: провалидировать сырой список кандидатов.',
+    'Ты строгий валидатор и JSON-formatter для извлечения персонажей из черновика истории.',
+    'Это второй проход: на входе есть свободный текст первого прохода и полный черновик.',
     'Качество важнее скорости и экономии токенов. Семантические решения принимает модель, а не regex в коде.',
     '',
     'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
@@ -3162,7 +3116,8 @@ function createCharacterCandidateValidationSystemPrompt({
     '}',
     '',
     'Правила валидации:',
-    '- Проверь сырых кандидатов по черновику, исправь переименования и верни финальный список для пользователя.',
+    '- Проверь текстовых кандидатов первого прохода по черновику, исправь переименования и верни финальный список для пользователя.',
+    '- Если первый проход пропустил очевидного персонажа из черновика, можно добавить его в финальный список.',
     '- Не создавай дублей существующих персонажей. Если персонаж уже есть, пропусти его.',
     '- Один кандидат = один отдельный персонаж. Группы людей нужно разделить на отдельных персонажей, если это отдельные участники истории.',
     '- "Бабушка и Дедушка" не является одним персонажем: верни отдельно "Бабушка" и "Дедушка", если оба нужны.',
@@ -3176,8 +3131,8 @@ function createCharacterCandidateValidationSystemPrompt({
     `Проект: ${project.title}`,
     `Существующие персонажи: ${existingCharacters || 'нет'}`,
     '',
-    'Сырые кандидаты первого прохода:',
-    formatExtractionCandidatesForPrompt(candidates),
+    'Текстовый результат первого прохода:',
+    scoutText.trim() || 'Первый проход не вернул текстовых кандидатов.',
     '',
     'Черновик:',
     draftMarkdown,
@@ -3293,38 +3248,30 @@ function createLocationCandidateSearchSystemPrompt({
   const existingLocations = formatExistingLocationNames(entities);
 
   return [
-    'Ты AI-тул слоя локаций в Story Hub. Это первый проход: широко найти возможные локации в черновике.',
-    'Не пытайся принять финальное решение о спорных местах: следующий низкотемпературный проход будет валидировать, разделять агрегаты и отбрасывать лишнее.',
+    'Твоя задача - извлечь из черновика интерактивной истории возможные локации.',
+    'Это первый, черновой проход. Не ограничивай себя слишком строго: финальная проверка будет отдельным проходом.',
+    'Сейчас важно не пропустить места, которые логически важны для истории, маршрутов, быта, конфликта или будущих сцен.',
+    'Следуй не только буквальному тексту, но и логике истории в нем.',
     '',
-    'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
-    `Имя tool: ${STORY_LOCATION_CANDIDATES_TOOL_NAME}`,
+    'Не возвращай JSON. Верни структурированный текст, удобный для последующего строгого форматирования.',
     '',
     'Формат ответа:',
-    '{',
-    `  "tool": "${STORY_LOCATION_CANDIDATES_TOOL_NAME}",`,
-    '  "summary": "коротко что нашел",',
-    '  "candidates": [',
-    '    {',
-    '      "name": "точное название места из черновика, без изменений",',
-    '      "label": "то же самое, что name",',
-    '      "evidence": "фрагмент черновика, на котором основан кандидат"',
-    '    }',
-    '  ]',
-    '}',
+    '- Название или рабочее название локации',
+    '  Почему это локация: коротко объясни роль места в истории.',
+    '  Основание: фрагмент черновика или логика истории.',
+    '  Явность: названа прямо / выведена из логики текста / спорный кандидат.',
     '',
     'Правила:',
     '- Не создавай дублей существующих локаций. Если локация уже есть, пропусти ее.',
-    '- Один кандидат обычно должен быть одним отдельным местом, маршрутом, зданием, территорией или точкой событий, но если сомневаешься, лучше верни сырой спорный кандидат для следующей проверки.',
+    '- Один кандидат обычно должен быть одним отдельным местом, маршрутом, зданием, территорией или точкой событий.',
     '- Извлекай базовые места проживания и регулярного пребывания героев: дом, квартира, база, штаб, школа, магазин, даже если это бытовое название, а не красивый топоним.',
-    '- name и label должны быть точным названием из черновика. Не переименовывай и не украшай: Дом бабушки остается Дом бабушки, не Усадьба бабушки.',
-    '- label должен совпадать с name. В этом проходе label не является местом для красивой UI-метки, алиаса или варианта названия.',
+    '- Если место названо в черновике явно, сохраняй формулировку из черновика.',
+    '- Не переименовывай и не украшай: Дом бабушки остается Дом бабушки, не Усадьба бабушки.',
     '- "Дом бабушки и дедушки" считай одной локацией: это один дом с двумя хозяевами, его нельзя выбрасывать или делить из-за "и".',
     '- Если "и" соединяет владельцев, жителей или родственников внутри одного места, оставь одну локацию.',
-    '- Если "и" соединяет два самостоятельных места, раздели их: "Деревня и лес" недопустимо как один кандидат, верни отдельно "Деревня" и "Лес", если оба нужны.',
-    '- "Лес и поляна в лесу" тоже не одна локация: верни "Лес" и "Поляна в лесу", если оба места важны.',
-    '- Внутри candidates возвращай только name, label и evidence.',
-    '- Используй плоские объекты внутри candidates. Не вкладывай profile, attributes, relations или другие глубокие объекты.',
-    '- Если локаций нет, верни candidates: [].',
+    '- Если "и" соединяет два самостоятельных места, пометь это как спорный агрегат: следующий проход разделит.',
+    '- Спорные, но логически полезные локации лучше включить и пометить как спорные: следующий проход отфильтрует лишнее.',
+    '- Не описывай профиль локации подробно. Сейчас нужен только список возможных кандидатов и основания.',
     '',
     `Проект: ${project.title}`,
     `Существующие локации: ${existingLocations || 'нет'}`,
@@ -3335,20 +3282,21 @@ function createLocationCandidateSearchSystemPrompt({
 }
 
 function createLocationCandidateValidationSystemPrompt({
-  candidates,
   draftMarkdown,
   entities,
   project,
+  scoutText,
 }: {
-  readonly candidates: readonly CharacterExtractionCandidate[];
   readonly draftMarkdown: string;
   readonly entities: readonly StoryCodexEntity[];
   readonly project: StoryProject;
+  readonly scoutText: string;
 }): string {
   const existingLocations = formatExistingLocationNames(entities);
 
   return [
-    'Ты AI-валидатор слоя локаций в Story Hub. Это второй строгий проход: провалидировать сырой список локаций.',
+    'Ты строгий валидатор и JSON-formatter для извлечения локаций из черновика истории.',
+    'Это второй проход: на входе есть свободный текст первого прохода и полный черновик.',
     'Качество важнее скорости и экономии токенов. Семантические решения принимает модель, а не regex в коде.',
     '',
     'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
@@ -3368,7 +3316,8 @@ function createLocationCandidateValidationSystemPrompt({
     '}',
     '',
     'Правила валидации:',
-    '- Проверь сырых кандидатов по черновику, исправь переименования и верни финальный список для пользователя.',
+    '- Проверь текстовых кандидатов первого прохода по черновику, исправь переименования и верни финальный список для пользователя.',
+    '- Если первый проход пропустил очевидную локацию из черновика, можно добавить ее в финальный список.',
     '- Не создавай дублей существующих локаций. Если локация уже есть, пропусти ее.',
     '- Один кандидат = одно отдельное место, маршрут, здание, территория или точка событий.',
     '- Извлекай базовые места проживания и регулярного пребывания героев: дом, квартира, база, штаб, школа, магазин, даже если это бытовое название, а не красивый топоним.',
@@ -3385,8 +3334,8 @@ function createLocationCandidateValidationSystemPrompt({
     `Проект: ${project.title}`,
     `Существующие локации: ${existingLocations || 'нет'}`,
     '',
-    'Сырые кандидаты первого прохода:',
-    formatExtractionCandidatesForPrompt(candidates),
+    'Текстовый результат первого прохода:',
+    scoutText.trim() || 'Первый проход не вернул текстовых кандидатов.',
     '',
     'Черновик:',
     draftMarkdown,
@@ -3755,24 +3704,6 @@ function formatExistingGroupNames(entities: readonly StoryCodexEntity[]): string
     })
     .filter(Boolean)
     .join('; ');
-}
-
-function formatExtractionCandidatesForPrompt(
-  candidates: readonly CharacterExtractionCandidate[],
-): string {
-  if (candidates.length === 0) {
-    return 'нет';
-  }
-
-  return candidates
-    .map((candidate, index) =>
-      [
-        `${index + 1}. name: ${candidate.name}`,
-        `label: ${candidate.label}`,
-        `evidence: ${candidate.evidence || 'нет'}`,
-      ].join('; '),
-    )
-    .join('\n');
 }
 
 function formatStoryProfileFieldsForPrompt(
