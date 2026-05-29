@@ -29,6 +29,7 @@ const bridge: ElectronBridge = {
     selectStoryTemplate: (input) => invokeDomain('projects:selectStoryTemplate', input),
     updateStoryDraft: (input) => invokeDomain('projects:updateStoryDraft', input),
     updateStoryParameters: (input) => invokeDomain('projects:updateStoryParameters', input),
+    updateStoryCanvasLayout: (input) => invokeDomain('projects:updateStoryCanvasLayout', input),
     updateDetails: (input) => invokeDomain('projects:updateDetails', input),
     delete: (input) => invokeDomain('projects:delete', input),
     getConfiguration: (input) => invokeDomain('projects:getConfiguration', input),

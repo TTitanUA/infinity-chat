@@ -28,6 +28,14 @@ export function projectStoryCharacterPath(projectId: string, characterId: string
   return `/projects/${projectId}/story/characters/${characterId}`;
 }
 
+export function projectStoryGroupPath(projectId: string, groupId: string): string {
+  return `/projects/${projectId}/story/groups/${groupId}`;
+}
+
+export function projectStoryLocationPath(projectId: string, locationId: string): string {
+  return `/projects/${projectId}/story/locations/${locationId}`;
+}
+
 export function projectSessionPath(projectId: string, sessionId: string): string {
   return `/projects/${projectId}/sessions/${sessionId}`;
 }

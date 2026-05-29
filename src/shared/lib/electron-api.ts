@@ -50,6 +50,9 @@ export type ProjectsBridge = {
   readonly updateStoryParameters: (
     input: IpcRequest<'projects:updateStoryParameters'>,
   ) => Promise<IpcResponse<'projects:updateStoryParameters'>>;
+  readonly updateStoryCanvasLayout: (
+    input: IpcRequest<'projects:updateStoryCanvasLayout'>,
+  ) => Promise<IpcResponse<'projects:updateStoryCanvasLayout'>>;
   readonly updateDetails: (
     input: IpcRequest<'projects:updateDetails'>,
   ) => Promise<IpcResponse<'projects:updateDetails'>>;

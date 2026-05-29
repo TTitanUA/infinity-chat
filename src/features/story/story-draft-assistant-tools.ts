@@ -1,6 +1,11 @@
 export const DRAFT_PATCH_TOOL_NAME = 'draft.propose_patch';
 
-export type DraftAssistantMode = 'discuss' | 'edit';
+export type DraftAssistantIntent = 'discuss' | 'patch';
+
+export type DraftAssistantRoute = {
+  readonly intent: DraftAssistantIntent;
+  readonly instruction: string;
+};
 
 export type DraftPatchToolCall = {
   readonly revisedMarkdown: string;
@@ -16,6 +21,21 @@ export function parseDraftPatchToolCall(content: string): DraftPatchToolCall | n
 
     if (toolCall !== null) {
       return toolCall;
+    }
+  }
+
+  return null;
+}
+
+export function parseDraftAssistantRoute(content: string): DraftAssistantRoute | null {
+  const candidates = getJsonCandidates(content);
+
+  for (const candidate of candidates) {
+    const parsed = parseJson(candidate);
+    const route = readDraftAssistantRoute(parsed);
+
+    if (route !== null) {
+      return route;
     }
   }
 
@@ -84,6 +104,54 @@ function readDraftPatchToolCall(value: unknown): DraftPatchToolCall | null {
     revisedMarkdown,
     summary,
   };
+}
+
+function readDraftAssistantRoute(value: unknown): DraftAssistantRoute | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const argumentsValue = isRecord(value.arguments)
+    ? value.arguments
+    : isRecord(value.input)
+      ? value.input
+      : value;
+  const intentValue =
+    readString(argumentsValue.intent) ??
+    readString(argumentsValue.mode) ??
+    readString(argumentsValue.action);
+  const intent = normalizeDraftAssistantIntent(intentValue);
+
+  if (intent === null) {
+    return null;
+  }
+
+  return {
+    intent,
+    instruction:
+      readString(argumentsValue.instruction) ??
+      readString(argumentsValue.summary) ??
+      readString(argumentsValue.reason) ??
+      '',
+  };
+}
+
+function normalizeDraftAssistantIntent(value: string | null): DraftAssistantIntent | null {
+  if (value === null) {
+    return null;
+  }
+
+  const normalized = value.trim().toLowerCase();
+
+  if (['patch', 'edit', 'rewrite', 'change', 'правка', 'редактировать'].includes(normalized)) {
+    return 'patch';
+  }
+
+  if (['discuss', 'discussion', 'chat', 'answer', 'обсуждение', 'ответ'].includes(normalized)) {
+    return 'discuss';
+  }
+
+  return null;
 }
 
 function readString(value: unknown): string | null {

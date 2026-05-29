@@ -25,6 +25,8 @@ import { SetupScreen } from '@features/setup/SetupScreen';
 import {
   StoryCharacterScreen,
   StoryDraftScreen,
+  StoryGroupScreen,
+  StoryLocationScreen,
   StoryParametersScreen,
   StoryProfileFieldsScreen,
 } from '@features/story';
@@ -97,6 +99,18 @@ const projectStoryCharacterRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/characters/$characterId',
   component: ProjectStoryCharacterRouteScreen,
+});
+
+const projectStoryGroupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/groups/$groupId',
+  component: ProjectStoryGroupRouteScreen,
+});
+
+const projectStoryLocationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/locations/$locationId',
+  component: ProjectStoryLocationRouteScreen,
 });
 
 const projectSessionRoute = createRoute({
@@ -233,6 +247,50 @@ function ProjectStoryCharacterRouteScreen(): JSX.Element {
   );
 }
 
+function ProjectStoryGroupRouteScreen(): JSX.Element {
+  const { groupId, projectId } = projectStoryGroupRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenProfileFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, 'faction') });
+  }
+
+  return (
+    <StoryGroupScreen
+      groupId={groupId}
+      onOpenProfileFields={handleOpenProfileFields}
+      onBackToProject={handleBackToProject}
+      projectId={projectId}
+    />
+  );
+}
+
+function ProjectStoryLocationRouteScreen(): JSX.Element {
+  const { locationId, projectId } = projectStoryLocationRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenProfileFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, 'location') });
+  }
+
+  return (
+    <StoryLocationScreen
+      locationId={locationId}
+      onOpenProfileFields={handleOpenProfileFields}
+      onBackToProject={handleBackToProject}
+      projectId={projectId}
+    />
+  );
+}
+
 function ProjectSessionRouteScreen(): JSX.Element {
   const { projectId, sessionId } = projectSessionRoute.useParams();
   const { messageId } = projectSessionRoute.useSearch();
@@ -280,6 +338,8 @@ export const routeTree = rootRoute.addChildren([
   projectStoryParametersRoute,
   projectStoryProfileFieldsRoute,
   projectStoryCharacterRoute,
+  projectStoryGroupRoute,
+  projectStoryLocationRoute,
   projectSessionRoute,
   settingsRoute,
 ]);

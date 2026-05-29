@@ -56,49 +56,6 @@
   gap: 6px;
 }
 
-.controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-  border-bottom: 1px solid var(--color-border);
-  padding: 14px 16px;
-}
-
-.modeControl {
-  grid-column: 1 / -1;
-}
-
-.field {
-  display: grid;
-  min-width: 0;
-  gap: 6px;
-  color: var(--color-text-muted);
-  font-size: 0.78rem;
-  font-weight: 650;
-}
-
-.field select,
-.field input {
-  width: 100%;
-  min-width: 0;
-  height: 34px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 0 9px;
-  background: color-mix(in srgb, var(--color-surface-muted) 72%, transparent);
-  color: var(--color-text);
-  font: inherit;
-  font-size: 0.84rem;
-  font-weight: 500;
-}
-
-.field select:focus,
-.field input:focus {
-  border-color: var(--color-accent);
-  outline: 0;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 24%, transparent);
-}
-
 .messageList {
   display: grid;
   align-content: start;
@@ -480,10 +437,6 @@
 @media (max-width: 760px) {
   .drawer {
     width: 100vw;
-  }
-
-  .controls {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .settingsGrid,

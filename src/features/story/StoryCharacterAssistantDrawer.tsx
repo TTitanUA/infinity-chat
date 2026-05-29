@@ -32,6 +32,16 @@ import {
   parseCharacterProfilePatchToolCall,
   type CharacterProfilePatchToolCall,
 } from './story-character-assistant-tools';
+import {
+  LOCATION_PROFILE_PATCH_TOOL_NAME,
+  parseLocationProfilePatchToolCall,
+  type LocationProfilePatchToolCall,
+} from './story-location-assistant-tools';
+import {
+  GROUP_PROFILE_PATCH_TOOL_NAME,
+  parseGroupProfilePatchToolCall,
+  type GroupProfilePatchToolCall,
+} from './story-group-assistant-tools';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type CharacterAssistantSession = IpcResponse<'sessions:list'>[number];
@@ -40,6 +50,11 @@ type ProjectAiChatSettings = IpcResponse<'projectAiChats:getSettings'>;
 type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'models:getProviderSelections'>['selectedModels'][number];
 type LoadStatus = 'loading' | 'loaded' | 'error';
+type EntityAssistantKind = 'character' | 'group' | 'location';
+type EntityProfilePatchToolCall =
+  | CharacterProfilePatchToolCall
+  | GroupProfilePatchToolCall
+  | LocationProfilePatchToolCall;
 
 export type StoryCharacterAssistantProfile = {
   readonly description: string;
@@ -61,10 +76,11 @@ export type StoryCharacterAssistantProfileField = {
 };
 
 type StoryCharacterAssistantDrawerProps = {
+  readonly assistantKind?: EntityAssistantKind;
   readonly characterId: string;
   readonly chatKey: string;
   readonly onClose: () => void;
-  readonly onProfileProposal: (toolCall: CharacterProfilePatchToolCall) => void;
+  readonly onProfileProposal: (toolCall: EntityProfilePatchToolCall) => void;
   readonly profile: StoryCharacterAssistantProfile;
   readonly project: StoryProject;
   readonly projectId: string;
@@ -72,9 +88,14 @@ type StoryCharacterAssistantDrawerProps = {
 
 const CHARACTER_ASSISTANT_TITLE = 'Ассистент персонажа';
 const CHARACTER_ASSISTANT_KIND = 'character-assistant';
+const GROUP_ASSISTANT_TITLE = 'Ассистент группы';
+const GROUP_ASSISTANT_KIND = 'group-assistant';
+const LOCATION_ASSISTANT_TITLE = 'Ассистент локации';
+const LOCATION_ASSISTANT_KIND = 'location-assistant';
 const CHARACTER_PROFILE_PROMPT_LIMIT = 18000;
 
 export function StoryCharacterAssistantDrawer({
+  assistantKind = 'character',
   characterId,
   chatKey,
   onClose,
@@ -83,6 +104,7 @@ export function StoryCharacterAssistantDrawer({
   project,
   projectId,
 }: StoryCharacterAssistantDrawerProps): JSX.Element {
+  const assistantCopy = getAssistantCopy(assistantKind);
   const profileRef = useRef(profile);
   const [assistantInput, setAssistantInput] = useState('');
   const [assistantSession, setAssistantSession] = useState<CharacterAssistantSession | null>(null);
@@ -135,6 +157,7 @@ export function StoryCharacterAssistantDrawer({
           window.infinity.providers.list(),
         ]);
         const characterAssistant = await ensureCharacterAssistantSession({
+          assistantKind,
           characterId,
           profile: profileRef.current,
           project,
@@ -172,7 +195,7 @@ export function StoryCharacterAssistantDrawer({
     return () => {
       cancelled = true;
     };
-  }, [characterId, chatKey, project, projectId]);
+  }, [assistantKind, characterId, chatKey, project, projectId]);
 
   useEffect(() => {
     if (assistantSession === null) {
@@ -349,7 +372,7 @@ export function StoryCharacterAssistantDrawer({
         id: assistantSession.id,
         settings: {
           prompts: {
-            systemPrompt: buildCharacterAssistantPrompt(project, profileRef.current),
+            systemPrompt: buildEntityAssistantPrompt(assistantKind, project, profileRef.current),
           },
         },
       });
@@ -365,7 +388,10 @@ export function StoryCharacterAssistantDrawer({
       setMessages((current) =>
         mergeMessage(mergeMessage(current, result.userMessage), result.assistantMessage),
       );
-      const toolCall = parseCharacterProfilePatchToolCall(result.assistantMessage.content);
+      const toolCall = parseEntityProfilePatchToolCall(
+        assistantKind,
+        result.assistantMessage.content,
+      );
 
       if (toolCall !== null) {
         onProfileProposal(toolCall);
@@ -394,7 +420,7 @@ export function StoryCharacterAssistantDrawer({
         id: assistantSession.id,
         settings: {
           prompts: {
-            systemPrompt: buildCharacterAssistantPrompt(project, profileRef.current),
+            systemPrompt: buildEntityAssistantPrompt(assistantKind, project, profileRef.current),
           },
         },
       });
@@ -412,7 +438,10 @@ export function StoryCharacterAssistantDrawer({
         replaceRegeneratedAssistantMessage(current, result.userMessage, result.assistantMessage),
       );
 
-      const toolCall = parseCharacterProfilePatchToolCall(result.assistantMessage.content);
+      const toolCall = parseEntityProfilePatchToolCall(
+        assistantKind,
+        result.assistantMessage.content,
+      );
 
       if (toolCall !== null) {
         onProfileProposal(toolCall);
@@ -435,6 +464,7 @@ export function StoryCharacterAssistantDrawer({
     try {
       await window.infinity.sessions.delete({ id: assistantSession.id });
       const nextSession = await createCharacterAssistantSession({
+        assistantKind,
         characterId,
         profile: profileRef.current,
         project,
@@ -461,7 +491,7 @@ export function StoryCharacterAssistantDrawer({
           <div className={styles.titleBlock}>
             <span className={styles.kicker}>
               <Bot size={15} aria-hidden="true" />
-              Story character
+              {assistantCopy.kicker}
             </span>
             <h2>AI ассистент</h2>
           </div>
@@ -516,7 +546,7 @@ export function StoryCharacterAssistantDrawer({
           {sortedMessages.map((message) => (
             <article className={styles.chatMessage} data-role={message.role} key={message.id}>
               <strong>{getMessageRoleLabel(message.role)}</strong>
-              {renderAssistantMessageContent(message)}
+              {renderAssistantMessageContent(message, assistantKind)}
               {message.role === 'assistant' && latestAssistantMessage?.id === message.id ? (
                 <div className={styles.messageActions}>
                   <IconButton
@@ -599,56 +629,59 @@ export function StoryCharacterAssistantDrawer({
 }
 
 async function ensureCharacterAssistantSession({
+  assistantKind,
   characterId,
   profile,
   project,
   sessions,
 }: {
+  readonly assistantKind: EntityAssistantKind;
   readonly characterId: string;
   readonly profile: StoryCharacterAssistantProfile;
   readonly project: StoryProject;
   readonly sessions: readonly CharacterAssistantSession[];
 }): Promise<CharacterAssistantSession> {
   const existingSession = sessions.find((session) =>
-    isCharacterAssistantSession(session, characterId),
+    isCharacterAssistantSession(session, assistantKind, characterId),
   );
 
   if (existingSession) {
     return existingSession;
   }
 
-  return createCharacterAssistantSession({ characterId, profile, project });
+  return createCharacterAssistantSession({ assistantKind, characterId, profile, project });
 }
 
 function createCharacterAssistantSession({
+  assistantKind,
   characterId,
   profile,
   project,
 }: {
+  readonly assistantKind: EntityAssistantKind;
   readonly characterId: string;
   readonly profile: StoryCharacterAssistantProfile;
   readonly project: StoryProject;
 }): Promise<CharacterAssistantSession> {
+  const copy = getAssistantCopy(assistantKind);
+
   return window.infinity.sessions.create({
     projectId: project.id,
-    title: `${CHARACTER_ASSISTANT_TITLE}: ${profile.name || characterId}`,
+    title: `${copy.title}: ${profile.name || characterId}`,
     settings: {
-      createdBy: 'story-character-screen',
+      createdBy: getAssistantCreatedBy(assistantKind),
       prompts: {
-        systemPrompt: buildCharacterAssistantPrompt(project, profile),
+        systemPrompt: buildEntityAssistantPrompt(assistantKind, project, profile),
       },
       settingsVersion: 1,
-      storyCharacterAssistant: {
-        characterId,
-        kind: CHARACTER_ASSISTANT_KIND,
-        version: 1,
-      },
+      ...createAssistantSessionMarker(assistantKind, characterId),
     },
   });
 }
 
 function isCharacterAssistantSession(
   session: CharacterAssistantSession,
+  assistantKind: EntityAssistantKind,
   characterId: string,
 ): boolean {
   const settings = session.settings;
@@ -657,13 +690,146 @@ function isCharacterAssistantSession(
     return false;
   }
 
-  const marker = settings.storyCharacterAssistant;
+  const marker = getAssistantSessionMarker(settings, assistantKind);
 
   return (
     isRecord(marker) &&
-    marker.kind === CHARACTER_ASSISTANT_KIND &&
-    marker.characterId === characterId
+    marker.kind === getAssistantSessionKind(assistantKind) &&
+    getAssistantMarkerEntityId(marker, assistantKind) === characterId
   );
+}
+
+function createAssistantSessionMarker(
+  assistantKind: EntityAssistantKind,
+  entityId: string,
+): Record<string, unknown> {
+  if (assistantKind === 'group') {
+    return {
+      storyGroupAssistant: {
+        groupId: entityId,
+        kind: GROUP_ASSISTANT_KIND,
+        version: 1,
+      },
+    };
+  }
+
+  if (assistantKind === 'location') {
+    return {
+      storyLocationAssistant: {
+        kind: LOCATION_ASSISTANT_KIND,
+        locationId: entityId,
+        version: 1,
+      },
+    };
+  }
+
+  return {
+    storyCharacterAssistant: {
+      characterId: entityId,
+      kind: CHARACTER_ASSISTANT_KIND,
+      version: 1,
+    },
+  };
+}
+
+function getAssistantCreatedBy(assistantKind: EntityAssistantKind): string {
+  if (assistantKind === 'group') {
+    return 'story-group-screen';
+  }
+
+  if (assistantKind === 'location') {
+    return 'story-location-screen';
+  }
+
+  return 'story-character-screen';
+}
+
+function getAssistantSessionMarker(
+  settings: Record<string, unknown>,
+  assistantKind: EntityAssistantKind,
+): unknown {
+  if (assistantKind === 'group') {
+    return settings.storyGroupAssistant;
+  }
+
+  if (assistantKind === 'location') {
+    return settings.storyLocationAssistant;
+  }
+
+  return settings.storyCharacterAssistant;
+}
+
+function getAssistantSessionKind(assistantKind: EntityAssistantKind): string {
+  if (assistantKind === 'group') {
+    return GROUP_ASSISTANT_KIND;
+  }
+
+  if (assistantKind === 'location') {
+    return LOCATION_ASSISTANT_KIND;
+  }
+
+  return CHARACTER_ASSISTANT_KIND;
+}
+
+function getAssistantMarkerEntityId(
+  marker: Record<string, unknown>,
+  assistantKind: EntityAssistantKind,
+): unknown {
+  if (assistantKind === 'group') {
+    return marker.groupId;
+  }
+
+  if (assistantKind === 'location') {
+    return marker.locationId;
+  }
+
+  return marker.characterId;
+}
+
+function getAssistantCopy(assistantKind: EntityAssistantKind): {
+  readonly kicker: string;
+  readonly title: string;
+} {
+  if (assistantKind === 'group') {
+    return { kicker: 'Story group', title: GROUP_ASSISTANT_TITLE };
+  }
+
+  if (assistantKind === 'location') {
+    return { kicker: 'Story location', title: LOCATION_ASSISTANT_TITLE };
+  }
+
+  return { kicker: 'Story character', title: CHARACTER_ASSISTANT_TITLE };
+}
+
+function buildEntityAssistantPrompt(
+  assistantKind: EntityAssistantKind,
+  project: StoryProject,
+  profile: StoryCharacterAssistantProfile,
+): string {
+  if (assistantKind === 'group') {
+    return buildGroupAssistantPrompt(project, profile);
+  }
+
+  if (assistantKind === 'location') {
+    return buildLocationAssistantPrompt(project, profile);
+  }
+
+  return buildCharacterAssistantPrompt(project, profile);
+}
+
+function parseEntityProfilePatchToolCall(
+  assistantKind: EntityAssistantKind,
+  content: string,
+): EntityProfilePatchToolCall | null {
+  if (assistantKind === 'group') {
+    return parseGroupProfilePatchToolCall(content);
+  }
+
+  if (assistantKind === 'location') {
+    return parseLocationProfilePatchToolCall(content);
+  }
+
+  return parseCharacterProfilePatchToolCall(content);
 }
 
 function buildCharacterAssistantPrompt(
@@ -696,6 +862,63 @@ function buildCharacterAssistantPrompt(
   ].join('\n\n');
 }
 
+function buildGroupAssistantPrompt(
+  project: StoryProject,
+  profile: StoryCharacterAssistantProfile,
+): string {
+  const editableFields = profile.fields.filter((field) => field.aiEditable);
+
+  return [
+    'Ты AI ассистент карточки группы интерактивной истории.',
+    'Работай в одном чате: можешь обсуждать группу обычным текстом или предлагать структурные правки ее карточки через tool.',
+    `Если пользователь просит совет, анализ, вопросы, варианты, проверку логики или данных недостаточно для изменения карточки - отвечай обычным текстом и не вызывай ${GROUP_PROFILE_PATCH_TOOL_NAME}.`,
+    `Если пользователь явно просит изменить, заполнить, обновить, переписать или дополнить поля карточки группы - предлагай правку только через tool ${GROUP_PROFILE_PATCH_TOOL_NAME}.`,
+    `Не вызывай ${GROUP_PROFILE_PATCH_TOOL_NAME} по умолчанию. Tool нужен только для конкретного изменения полей карточки, а не для каждого ответа.`,
+    `Tool ${GROUP_PROFILE_PATCH_TOOL_NAME} принимает только плоский JSON: ${createGroupToolExample(editableFields)}.`,
+    'Не используй вложенные arguments, patch, profile, attributes или fields. Неизмененные поля просто не включай в JSON.',
+    `Поля профиля, которые можно менять через tool: ${editableFields.map((field) => field.key).join(', ') || 'нет'}.`,
+    `Не предлагай через tool поля, которых нет в этом списке. Если нужного поля нет, обсуди это текстом.`,
+    'Активные поля профиля и правила заполнения:',
+    formatProfileFieldHints(profile.fields),
+    'Когда предлагаешь правку через tool, возвращай только этот JSON tool-call без Markdown-заборов, без поясняющего текста и без второй обычной версии ответа.',
+    'Поля карточки пиши compact tag-list через "; ", кроме description и extras, где допустима короткая проза.',
+    'Группа не является одним человеком: описывай коллектив, состав, внутренние правила, напряжения и связи.',
+    'members_summary держи компактным списком участников и ролей; dynamics описывает внутреннюю механику; conflicts хранит напряжения и нерешенные проблемы.',
+    `Проект: ${JSON.stringify(project.title)}.`,
+    'Текущая карточка группы:',
+    truncateProfileForPrompt(JSON.stringify(flattenProfileForPrompt(profile), null, 2)),
+  ].join('\n\n');
+}
+
+function buildLocationAssistantPrompt(
+  project: StoryProject,
+  profile: StoryCharacterAssistantProfile,
+): string {
+  const editableFields = profile.fields.filter((field) => field.aiEditable);
+
+  return [
+    'Ты AI ассистент карточки локации интерактивной истории.',
+    'Работай в одном чате: можешь обсуждать локацию обычным текстом или предлагать структурные правки ее карточки через tool.',
+    `Если пользователь просит совет, анализ, вопросы, варианты, проверку логики или данных недостаточно для изменения карточки - отвечай обычным текстом и не вызывай ${LOCATION_PROFILE_PATCH_TOOL_NAME}.`,
+    `Если пользователь явно просит изменить, заполнить, обновить, переписать или дополнить поля карточки локации - предлагай правку только через tool ${LOCATION_PROFILE_PATCH_TOOL_NAME}.`,
+    `Не вызывай ${LOCATION_PROFILE_PATCH_TOOL_NAME} по умолчанию. Tool нужен только для конкретного изменения полей карточки, а не для каждого ответа.`,
+    `Tool ${LOCATION_PROFILE_PATCH_TOOL_NAME} принимает только плоский JSON: ${createLocationToolExample(editableFields)}.`,
+    'Не используй вложенные arguments, patch, profile, attributes или fields. Неизмененные поля просто не включай в JSON.',
+    `Поля профиля, которые можно менять через tool: ${editableFields.map((field) => field.key).join(', ') || 'нет'}.`,
+    `Не предлагай через tool поля, которых нет в этом списке. Если нужного поля нет, обсуди это текстом.`,
+    'Активные поля профиля и правила заполнения:',
+    formatProfileFieldHints(profile.fields),
+    'Когда предлагаешь правку через tool, возвращай только этот JSON tool-call без Markdown-заборов, без поясняющего текста и без второй обычной версии ответа.',
+    'Поля карточки пиши compact tag-list через "; ", кроме description и extras, где допустима короткая проза.',
+    'visual пиши как SD-friendly location visual prompt: конкретные видимые признаки места, не психологическая или литературная оценка.',
+    'visual: материалы, форма, архитектура, природное окружение, освещение, погода, состояние, заметные объекты. Пример: "старый деревянный дом; широкая веранда; облупившаяся голубая краска; заросший яблоневый сад".',
+    'Не пиши в visual абстрактные оценки, сюжетную функцию, атмосферу, секреты или выводы без видимого проявления. Атмосферу держи в atmosphere, функцию в function.',
+    `Проект: ${JSON.stringify(project.title)}.`,
+    'Текущая карточка локации:',
+    truncateProfileForPrompt(JSON.stringify(flattenProfileForPrompt(profile), null, 2)),
+  ].join('\n\n');
+}
+
 function flattenProfileForPrompt(profile: StoryCharacterAssistantProfile): Record<string, string> {
   return {
     id: profile.id,
@@ -722,6 +945,42 @@ function createCharacterToolExample(
     description: '...',
     status: 'draft|candidate|confirmed',
     importance: '0-5',
+    visibility: 'assistant-visible|user-visible|private',
+    ...editableFieldExample,
+  });
+}
+
+function createGroupToolExample(
+  editableFields: readonly StoryCharacterAssistantProfileField[],
+): string {
+  const editableFieldExample = Object.fromEntries(
+    editableFields.map((field) => [field.key, '...']),
+  );
+
+  return JSON.stringify({
+    tool: GROUP_PROFILE_PATCH_TOOL_NAME,
+    summary: 'короткое описание',
+    name: '...',
+    description: '...',
+    status: 'draft|candidate|confirmed',
+    visibility: 'assistant-visible|user-visible|private',
+    ...editableFieldExample,
+  });
+}
+
+function createLocationToolExample(
+  editableFields: readonly StoryCharacterAssistantProfileField[],
+): string {
+  const editableFieldExample = Object.fromEntries(
+    editableFields.map((field) => [field.key, '...']),
+  );
+
+  return JSON.stringify({
+    tool: LOCATION_PROFILE_PATCH_TOOL_NAME,
+    summary: 'короткое описание',
+    name: '...',
+    description: '...',
+    status: 'draft|candidate|confirmed',
     visibility: 'assistant-visible|user-visible|private',
     ...editableFieldExample,
   });
@@ -769,21 +1028,36 @@ function getMessageRoleLabel(role: CharacterAssistantMessage['role']): string {
   return 'System';
 }
 
-function renderAssistantMessageContent(message: CharacterAssistantMessage): JSX.Element {
+function renderAssistantMessageContent(
+  message: CharacterAssistantMessage,
+  assistantKind: EntityAssistantKind,
+): JSX.Element {
   if (message.role === 'assistant') {
-    const toolCall = parseCharacterProfilePatchToolCall(message.content);
+    const toolCall = parseEntityProfilePatchToolCall(assistantKind, message.content);
 
     if (toolCall !== null) {
       return (
         <div className={styles.toolProposal}>
           <p>{toolCall.summary}</p>
-          <span>Предложены правки в профиле персонажа.</span>
+          <span>Предложены правки в профиле {getAssistantProfileLabel(assistantKind)}.</span>
         </div>
       );
     }
   }
 
   return <p>{message.content}</p>;
+}
+
+function getAssistantProfileLabel(assistantKind: EntityAssistantKind): string {
+  if (assistantKind === 'group') {
+    return 'группы';
+  }
+
+  if (assistantKind === 'location') {
+    return 'локации';
+  }
+
+  return 'персонажа';
 }
 
 function getLatestCompleteAssistantMessage(

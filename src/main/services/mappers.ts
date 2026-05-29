@@ -160,6 +160,7 @@ function mapStorySetup(row: ProjectRow): ProjectDto['storySetup'] | undefined {
     setupPhase: setup.setupPhase,
     templateId: setup.templateId,
     ...(setup.parameters === undefined ? {} : { parameters: setup.parameters }),
+    ...(setup.canvasLayout === undefined ? {} : { canvasLayout: setup.canvasLayout }),
   });
 }
 

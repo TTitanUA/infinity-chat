@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { memorySettingsSchema } from '../memory-settings';
 import { assistantRuntimeReasoningEffortSchema } from '../assistant-model-settings';
 import {
+  storyCanvasLayoutInputSchema,
   storyParametersInputSchema,
   storyProjectSetupDtoSchema,
   storyTemplateIdSchema,
@@ -455,6 +456,13 @@ export const updateStoryParametersInputSchema = z
   .object({
     projectId: entityIdSchema,
     parameters: storyParametersInputSchema,
+  })
+  .strict();
+
+export const updateStoryCanvasLayoutInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    canvasLayout: storyCanvasLayoutInputSchema,
   })
   .strict();
 
@@ -1955,6 +1963,10 @@ export const ipcContracts = {
   },
   'projects:updateStoryParameters': {
     input: updateStoryParametersInputSchema,
+    output: projectDtoSchema,
+  },
+  'projects:updateStoryCanvasLayout': {
+    input: updateStoryCanvasLayoutInputSchema,
     output: projectDtoSchema,
   },
   'projectAiChats:getSettings': {

@@ -116,6 +116,12 @@ function createHandlers(
           ipcContracts['projects:updateStoryParameters'].input.parse(payload),
         ),
       ),
+    'projects:updateStoryCanvasLayout': async (payload) =>
+      ok(
+        await services.projects.updateStoryCanvasLayout(
+          ipcContracts['projects:updateStoryCanvasLayout'].input.parse(payload),
+        ),
+      ),
     'projectAiChats:getSettings': async (payload) =>
       ok(
         await services.projectAiChats.getSettings(

@@ -13,8 +13,8 @@ import {
   mergeMessage,
   sortMessagesForDisplay,
 } from '@features/chat/chat-message-model';
-import type { IpcResponse } from '@shared/ipc';
-import { Button, ComposerBase, IconButton, SegmentedControl, StatusChip } from '@shared/ui';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import { Button, ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import type {
   AssistantModelExtraSettings,
   AssistantReasoningEffort,
@@ -28,8 +28,9 @@ import {
   mergeStoryAssistantExtraSettings,
 } from './story-assistant-model-settings';
 import {
+  DRAFT_PATCH_TOOL_NAME,
+  parseDraftAssistantRoute,
   parseDraftPatchToolCall,
-  type DraftAssistantMode,
   type DraftPatchToolCall,
 } from './story-draft-assistant-tools';
 
@@ -37,6 +38,7 @@ type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type DraftAssistantSession = IpcResponse<'sessions:list'>[number];
 type DraftAssistantMessage = IpcResponse<'messages:listPage'>['messages'][number];
 type ProjectAiChatSettings = IpcResponse<'projectAiChats:getSettings'>;
+type RuntimeSettings = IpcRequest<'chatRuntime:sendMessage'>['runtimeSettings'];
 type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'models:getProviderSelections'>['selectedModels'][number];
 type LoadStatus = 'loading' | 'loaded' | 'error';
@@ -51,7 +53,11 @@ type StoryDraftAssistantDrawerProps = {
 
 const DRAFT_ASSISTANT_TITLE = 'Ассистент черновика';
 const DRAFT_ASSISTANT_KIND = 'draft-assistant';
+const DRAFT_ASSISTANT_WORKER_KIND = 'draft-assistant-worker';
 const DRAFT_PROMPT_LIMIT = 24000;
+const DRAFT_CREATIVE_OUTPUT_LIMIT = 32000;
+const DRAFT_ROUTER_MAX_TOKENS = 512;
+const DRAFT_FORMATTER_MAX_TOKENS = 12000;
 const STORY_DRAFT_CHAT_KEY = 'story-draft';
 
 export function StoryDraftAssistantDrawer({
@@ -61,7 +67,6 @@ export function StoryDraftAssistantDrawer({
   project,
   projectId,
 }: StoryDraftAssistantDrawerProps): JSX.Element {
-  const [assistantMode, setAssistantMode] = useState<DraftAssistantMode>('discuss');
   const [assistantInput, setAssistantInput] = useState('');
   const [assistantSession, setAssistantSession] = useState<DraftAssistantSession | null>(null);
   const [clearRequested, setClearRequested] = useState(false);
@@ -318,32 +323,46 @@ export function StoryDraftAssistantDrawer({
     setRuntimeError(null);
 
     try {
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt: buildDraftAssistantPrompt(project, draftMarkdown, assistantMode),
-          },
-        },
-      });
-
-      const runtimeSettings = buildStoryAssistantRuntimeSettings(settingsRef.current);
-      const result = await window.infinity.chatRuntime.sendMessage({
-        projectId,
-        sessionId: assistantSession.id,
+      const route = await resolveDraftAssistantRoute({
         content,
-        ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
+        draftMarkdown,
+        project,
+        settings: settingsRef.current,
       });
+      const result =
+        route.intent === 'patch'
+          ? await sendDraftPatchPipelineMessage({
+              assistantSession,
+              content,
+              draftMarkdown,
+              project,
+              projectId,
+              routeInstruction: route.instruction,
+              settings: settingsRef.current,
+            })
+          : await sendDraftDiscussionMessage({
+              assistantSession,
+              content,
+              draftMarkdown,
+              project,
+              projectId,
+              settings: settingsRef.current,
+            });
 
-      setMessages((current) =>
-        mergeMessage(mergeMessage(current, result.userMessage), result.assistantMessage),
-      );
-      const toolCall = parseDraftPatchToolCall(result.assistantMessage.content);
+      let assistantMessage = result.assistantMessage;
+      const toolCall = parseDraftPatchToolCall(assistantMessage.content);
 
-      if (assistantMode === 'edit' && toolCall !== null) {
+      if (toolCall !== null) {
         onDraftProposal(toolCall);
+      } else if (route.intent === 'patch') {
+        assistantMessage = await replaceAssistantMessageContent(
+          assistantMessage,
+          'Не удалось собрать правку в diff. Попробуйте уточнить запрос.',
+        );
+        setRuntimeError('Ассистент не смог собрать правку в diff. Попробуйте уточнить запрос.');
       }
 
+      setMessages((current) => mergeMessage(mergeMessage(current, result.userMessage), assistantMessage));
       setAssistantInput('');
     } catch {
       setRuntimeError('Не удалось отправить сообщение ассистенту.');
@@ -361,33 +380,45 @@ export function StoryDraftAssistantDrawer({
     setRuntimeError(null);
 
     try {
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt: buildDraftAssistantPrompt(project, draftMarkdown, assistantMode),
-          },
-        },
-      });
+      const previousUserMessage = findPreviousUserMessage(sortedMessages, message);
+      const currentToolCall = parseDraftPatchToolCall(message.content);
+      const result =
+        currentToolCall !== null && previousUserMessage !== null
+          ? await regenerateDraftPatchPipelineMessage({
+              assistantMessageId: message.id,
+              assistantSession,
+              content: previousUserMessage.content,
+              draftMarkdown,
+              project,
+              projectId,
+              routeInstruction: currentToolCall.summary,
+              settings: settingsRef.current,
+            })
+          : await regenerateDraftDiscussionMessage({
+              assistantMessageId: message.id,
+              assistantSession,
+              draftMarkdown,
+              project,
+              projectId,
+              settings: settingsRef.current,
+            });
 
-      const runtimeSettings = buildStoryAssistantRuntimeSettings(settingsRef.current);
-      const result = await window.infinity.chatRuntime.regenerateAssistantMessage({
-        projectId,
-        sessionId: assistantSession.id,
-        assistantMessageId: message.id,
-        instructions: '',
-        ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
-      });
+      let assistantMessage = result.assistantMessage;
+      const toolCall = parseDraftPatchToolCall(assistantMessage.content);
+
+      if (toolCall !== null) {
+        onDraftProposal(toolCall);
+      } else if (currentToolCall !== null) {
+        assistantMessage = await replaceAssistantMessageContent(
+          assistantMessage,
+          'Не удалось пересобрать правку в diff. Попробуйте уточнить запрос.',
+        );
+        setRuntimeError('Ассистент не смог пересобрать правку в diff.');
+      }
 
       setMessages((current) =>
-        replaceRegeneratedAssistantMessage(current, result.userMessage, result.assistantMessage),
+        replaceRegeneratedAssistantMessage(current, result.userMessage, assistantMessage),
       );
-
-      const toolCall = parseDraftPatchToolCall(result.assistantMessage.content);
-
-      if (assistantMode === 'edit' && toolCall !== null) {
-        onDraftProposal(toolCall);
-      }
     } catch {
       setRuntimeError('Не удалось перегенерировать ответ ассистента.');
     } finally {
@@ -422,7 +453,11 @@ export function StoryDraftAssistantDrawer({
 
   return (
     <>
-      <aside aria-label="AI ассистент" className={styles.drawer} role="complementary">
+      <aside
+        aria-label="AI ассистент"
+        className={`${styles.drawer} ${styles.drawerCompact}`}
+        role="complementary"
+      >
         <header className={styles.header}>
           <div className={styles.titleBlock}>
             <span className={styles.kicker}>
@@ -444,19 +479,6 @@ export function StoryDraftAssistantDrawer({
             </IconButton>
           </div>
         </header>
-
-        <div className={styles.controls} aria-label="Режим AI ассистента">
-          <SegmentedControl
-            ariaLabel="Режим ассистента"
-            className={styles.modeControl ?? ''}
-            onSelect={(mode) => setAssistantMode(toDraftAssistantMode(mode))}
-            selectedId={assistantMode}
-            segments={[
-              { id: 'discuss', label: 'Обсудить' },
-              { id: 'edit', label: 'Править' },
-            ]}
-          />
-        </div>
 
         <div className={styles.messageList} aria-live="polite">
           {loadStatus === 'loading' ? <p className={styles.emptyAssistant}>Загружаем...</p> : null}
@@ -608,7 +630,7 @@ function createDraftAssistantSession({
     settings: {
       createdBy: 'story-draft-screen',
       prompts: {
-        systemPrompt: buildDraftAssistantPrompt(project, draftMarkdown, 'discuss'),
+        systemPrompt: buildDraftDiscussionPrompt(project, draftMarkdown),
       },
       settingsVersion: 1,
       storyDraftAssistant: {
@@ -631,26 +653,330 @@ function isDraftAssistantSession(session: DraftAssistantSession): boolean {
   return isRecord(marker) && marker.kind === DRAFT_ASSISTANT_KIND;
 }
 
-function buildDraftAssistantPrompt(
-  project: StoryProject,
-  draftMarkdown: string,
-  assistantMode: DraftAssistantMode,
-): string {
+async function resolveDraftAssistantRoute({
+  content,
+  draftMarkdown,
+  project,
+  settings,
+}: {
+  readonly content: string;
+  readonly draftMarkdown: string;
+  readonly project: StoryProject;
+  readonly settings: ProjectAiChatSettings | null;
+}): Promise<{ readonly intent: 'discuss' | 'patch'; readonly instruction: string }> {
+  const routeContent = await runDraftWorkerCompletion({
+    content,
+    project,
+    runtimeSettings: buildPreciseDraftRuntimeSettings(settings, DRAFT_ROUTER_MAX_TOKENS),
+    systemPrompt: buildDraftRouterPrompt(project, draftMarkdown),
+    title: 'роутер',
+  });
+  const route = parseDraftAssistantRoute(routeContent);
+
+  return route ?? { intent: 'discuss', instruction: '' };
+}
+
+async function sendDraftDiscussionMessage({
+  assistantSession,
+  content,
+  draftMarkdown,
+  project,
+  projectId,
+  settings,
+}: {
+  readonly assistantSession: DraftAssistantSession;
+  readonly content: string;
+  readonly draftMarkdown: string;
+  readonly project: StoryProject;
+  readonly projectId: string;
+  readonly settings: ProjectAiChatSettings | null;
+}): Promise<IpcResponse<'chatRuntime:sendMessage'>> {
+  await window.infinity.sessions.update({
+    id: assistantSession.id,
+    settings: {
+      prompts: {
+        systemPrompt: buildDraftDiscussionPrompt(project, draftMarkdown),
+      },
+    },
+  });
+
+  const runtimeSettings = buildStoryAssistantRuntimeSettings(settings);
+
+  return window.infinity.chatRuntime.sendMessage({
+    projectId,
+    sessionId: assistantSession.id,
+    content,
+    ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
+  });
+}
+
+async function sendDraftPatchPipelineMessage({
+  assistantSession,
+  content,
+  draftMarkdown,
+  project,
+  projectId,
+  routeInstruction,
+  settings,
+}: {
+  readonly assistantSession: DraftAssistantSession;
+  readonly content: string;
+  readonly draftMarkdown: string;
+  readonly project: StoryProject;
+  readonly projectId: string;
+  readonly routeInstruction: string;
+  readonly settings: ProjectAiChatSettings | null;
+}): Promise<IpcResponse<'chatRuntime:sendMessage'>> {
+  const creativeMarkdown = await runDraftWorkerCompletion({
+    content: formatDraftCreativeUserMessage(content, routeInstruction),
+    project,
+    runtimeSettings: buildStoryAssistantRuntimeSettings(settings),
+    systemPrompt: buildDraftCreativePatchPrompt(project, draftMarkdown),
+    title: 'творческая правка',
+  });
+
+  await window.infinity.sessions.update({
+    id: assistantSession.id,
+    settings: {
+      prompts: {
+        systemPrompt: buildDraftFormatterPrompt(project, draftMarkdown, creativeMarkdown),
+      },
+    },
+  });
+
+  const runtimeSettings = buildPreciseDraftRuntimeSettings(settings, DRAFT_FORMATTER_MAX_TOKENS);
+
+  return window.infinity.chatRuntime.sendMessage({
+    projectId,
+    sessionId: assistantSession.id,
+    content,
+    ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
+  });
+}
+
+async function regenerateDraftDiscussionMessage({
+  assistantMessageId,
+  assistantSession,
+  draftMarkdown,
+  project,
+  projectId,
+  settings,
+}: {
+  readonly assistantMessageId: string;
+  readonly assistantSession: DraftAssistantSession;
+  readonly draftMarkdown: string;
+  readonly project: StoryProject;
+  readonly projectId: string;
+  readonly settings: ProjectAiChatSettings | null;
+}): Promise<IpcResponse<'chatRuntime:regenerateAssistantMessage'>> {
+  await window.infinity.sessions.update({
+    id: assistantSession.id,
+    settings: {
+      prompts: {
+        systemPrompt: buildDraftDiscussionPrompt(project, draftMarkdown),
+      },
+    },
+  });
+
+  const runtimeSettings = buildStoryAssistantRuntimeSettings(settings);
+
+  return window.infinity.chatRuntime.regenerateAssistantMessage({
+    projectId,
+    sessionId: assistantSession.id,
+    assistantMessageId,
+    instructions: '',
+    ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
+  });
+}
+
+async function regenerateDraftPatchPipelineMessage({
+  assistantMessageId,
+  assistantSession,
+  content,
+  draftMarkdown,
+  project,
+  projectId,
+  routeInstruction,
+  settings,
+}: {
+  readonly assistantMessageId: string;
+  readonly assistantSession: DraftAssistantSession;
+  readonly content: string;
+  readonly draftMarkdown: string;
+  readonly project: StoryProject;
+  readonly projectId: string;
+  readonly routeInstruction: string;
+  readonly settings: ProjectAiChatSettings | null;
+}): Promise<IpcResponse<'chatRuntime:regenerateAssistantMessage'>> {
+  const creativeMarkdown = await runDraftWorkerCompletion({
+    content: formatDraftCreativeUserMessage(content, routeInstruction),
+    project,
+    runtimeSettings: buildStoryAssistantRuntimeSettings(settings),
+    systemPrompt: buildDraftCreativePatchPrompt(project, draftMarkdown),
+    title: 'творческая правка',
+  });
+
+  await window.infinity.sessions.update({
+    id: assistantSession.id,
+    settings: {
+      prompts: {
+        systemPrompt: buildDraftFormatterPrompt(project, draftMarkdown, creativeMarkdown),
+      },
+    },
+  });
+
+  const runtimeSettings = buildPreciseDraftRuntimeSettings(settings, DRAFT_FORMATTER_MAX_TOKENS);
+
+  return window.infinity.chatRuntime.regenerateAssistantMessage({
+    projectId,
+    sessionId: assistantSession.id,
+    assistantMessageId,
+    instructions: '',
+    ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
+  });
+}
+
+async function runDraftWorkerCompletion({
+  content,
+  project,
+  runtimeSettings,
+  systemPrompt,
+  title,
+}: {
+  readonly content: string;
+  readonly project: StoryProject;
+  readonly runtimeSettings: RuntimeSettings | undefined;
+  readonly systemPrompt: string;
+  readonly title: string;
+}): Promise<string> {
+  const workerSession = await window.infinity.sessions.create({
+    projectId: project.id,
+    title: `Служебный ассистент черновика: ${title}`,
+    settings: {
+      createdBy: 'story-draft-worker',
+      prompts: {
+        systemPrompt,
+      },
+      settingsVersion: 1,
+      storyDraftAssistantWorker: {
+        kind: DRAFT_ASSISTANT_WORKER_KIND,
+        title,
+        version: 1,
+      },
+    },
+  });
+
+  try {
+    const result = await window.infinity.chatRuntime.sendMessage({
+      projectId: project.id,
+      sessionId: workerSession.id,
+      content,
+      ...(runtimeSettings === undefined ? {} : { runtimeSettings }),
+    });
+
+    return result.assistantMessage.content;
+  } finally {
+    try {
+      await window.infinity.sessions.delete({ id: workerSession.id });
+    } catch {
+      // Best effort cleanup: a failed worker deletion must not block the user's draft edit.
+    }
+  }
+}
+
+function buildPreciseDraftRuntimeSettings(
+  settings: ProjectAiChatSettings | null,
+  maxTokens: number,
+): RuntimeSettings | undefined {
+  const runtimeSettings = buildStoryAssistantRuntimeSettings(settings);
+
+  if (runtimeSettings === undefined) {
+    return undefined;
+  }
+
+  return {
+    ...runtimeSettings,
+    frequencyPenalty: 0,
+    maxTokens,
+    presencePenalty: 0,
+    repeatPenalty: runtimeSettings.repeatPenalty ?? 1.08,
+    temperature: 0.1,
+    topK: 40,
+    topP: 0.85,
+  };
+}
+
+function buildDraftRouterPrompt(project: StoryProject, draftMarkdown: string): string {
   return [
-    'Ты AI ассистент черновика интерактивной истории.',
-    'Работай с Markdown-канвасом пользователя: помогай развивать завязку, структуру, тон, персонажей и вопросы для следующей конфигурации истории.',
-    'У тебя два режима работы: ОБСУЖДЕНИЕ и ПРАВКА.',
-    'Режим ОБСУЖДЕНИЕ: отвечай обычным текстом, задавай вопросы, анализируй варианты. Не вызывай draft.propose_patch и не возвращай JSON tool-call.',
-    'Режим ПРАВКА: если пользователь просит изменить Markdown-канвас, производи правку только через tool draft.propose_patch.',
-    'Tool draft.propose_patch принимает JSON: {"tool":"draft.propose_patch","arguments":{"summary":"короткое описание","revisedMarkdown":"полный обновленный Markdown черновика"}}.',
-    'В режиме ПРАВКА возвращай только этот JSON tool-call без Markdown-заборов и без поясняющего текста, когда правка действительно нужна.',
-    'Если данных недостаточно или пользователь просит обсудить идею, ответь обычным текстом и не вызывай draft.propose_patch даже в режиме ПРАВКА.',
-    'Не вызывай draft.propose_patch по умолчанию. Этот tool нужен только для конкретного изменения Markdown-канваса.',
-    `Активный режим: ${assistantMode === 'edit' ? 'ПРАВКА' : 'ОБСУЖДЕНИЕ'}.`,
+    'Ты служебный роутер AI ассистента черновика интерактивной истории.',
+    'Твоя задача - определить, хочет пользователь обсудить черновик или изменить Markdown-канвас.',
+    'Верни только JSON без Markdown-заборов и без пояснений.',
+    'Формат: {"intent":"discuss|patch","instruction":"коротко что нужно сделать"}.',
+    'intent="patch" только если пользователь явно просит внести, добавить, переписать, доработать, исправить, структурировать или обновить текст черновика.',
+    'intent="discuss" если пользователь просит совет, анализ, вопросы, оценку, варианты, объяснение или данных недостаточно для уверенной правки.',
+    'При сомнении выбирай discuss. Не придумывай правку сам.',
     `Проект: ${JSON.stringify(project.title)}.`,
     'Текущий черновик:',
     truncateDraftForPrompt(draftMarkdown),
   ].join('\n\n');
+}
+
+function buildDraftDiscussionPrompt(project: StoryProject, draftMarkdown: string): string {
+  return [
+    'Ты AI ассистент черновика интерактивной истории.',
+    'Обсуждай Markdown-канвас пользователя: помогай развивать завязку, структуру, тон, персонажей и вопросы для следующей конфигурации истории.',
+    `В этом проходе не вызывай ${DRAFT_PATCH_TOOL_NAME}, не возвращай JSON и не переписывай весь черновик как tool-call.`,
+    'Если пользователь просит изменить канвас, кратко объясни, что подготовишь правку; сама правка будет обработана отдельным служебным pipeline.',
+    `Проект: ${JSON.stringify(project.title)}.`,
+    'Текущий черновик:',
+    truncateDraftForPrompt(draftMarkdown),
+  ].join('\n\n');
+}
+
+function buildDraftCreativePatchPrompt(project: StoryProject, draftMarkdown: string): string {
+  return [
+    'Ты творческий редактор Markdown-черновика интерактивной истории.',
+    'Сделай качественную литературную правку по запросу пользователя.',
+    'Верни только полный обновленный Markdown черновика. Не возвращай JSON, tool-call, пояснения, преамбулу или Markdown-забор.',
+    'Сохраняй исходные факты, имена, возраст, ограничения пользователя и уже заданные сюжетные инструкции, если пользователь явно не просит их поменять.',
+    'Не переименовывай персонажей, локации и важные сущности без прямой просьбы.',
+    'Если пользователь просит доработать по указаниям в конце черновика, выполни эти указания и интегрируй их в чистый черновик.',
+    `Проект: ${JSON.stringify(project.title)}.`,
+    'Текущий черновик:',
+    truncateDraftForPrompt(draftMarkdown),
+  ].join('\n\n');
+}
+
+function buildDraftFormatterPrompt(
+  project: StoryProject,
+  draftMarkdown: string,
+  creativeMarkdown: string,
+): string {
+  return [
+    'Ты строгий форматтер tool-call для AI ассистента черновика.',
+    `Верни только JSON для ${DRAFT_PATCH_TOOL_NAME}. Никакого текста до или после JSON.`,
+    `Формат только плоский: {"tool":"${DRAFT_PATCH_TOOL_NAME}","summary":"короткое описание","revisedMarkdown":"полный обновленный Markdown черновика"}.`,
+    'Не используй вложенные arguments, input, patch или markdown-блоки.',
+    'revisedMarkdown должен быть полным обновленным Markdown черновика.',
+    'Не добавляй новые творческие идеи на этом шаге. Бери обновленный Markdown из результата творческого редактора.',
+    'Если результат творческого редактора содержит пояснение вокруг черновика, извлеки только сам Markdown черновика.',
+    `Проект: ${JSON.stringify(project.title)}.`,
+    'Исходный черновик:',
+    truncateDraftForPrompt(draftMarkdown),
+    'Результат творческого редактора:',
+    truncateCreativeOutputForPrompt(creativeMarkdown),
+  ].join('\n\n');
+}
+
+function formatDraftCreativeUserMessage(content: string, routeInstruction: string): string {
+  return [
+    `Запрос пользователя: ${content}`,
+    routeInstruction.trim().length === 0
+      ? null
+      : `Служебная интерпретация запроса: ${routeInstruction}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 function truncateDraftForPrompt(draftMarkdown: string): string {
@@ -659,6 +985,14 @@ function truncateDraftForPrompt(draftMarkdown: string): string {
   }
 
   return `${draftMarkdown.slice(0, DRAFT_PROMPT_LIMIT)}\n\n[черновик обрезан для системного промпта]`;
+}
+
+function truncateCreativeOutputForPrompt(content: string): string {
+  if (content.length <= DRAFT_CREATIVE_OUTPUT_LIMIT) {
+    return content.length === 0 ? '[творческий проход не вернул текст]' : content;
+  }
+
+  return `${content.slice(0, DRAFT_CREATIVE_OUTPUT_LIMIT)}\n\n[результат творческого прохода обрезан для системного промпта]`;
 }
 
 function getMessageRoleLabel(role: DraftAssistantMessage['role']): string {
@@ -708,6 +1042,43 @@ function getLatestCompleteAssistantMessage(
   return null;
 }
 
+async function replaceAssistantMessageContent(
+  message: DraftAssistantMessage,
+  content: string,
+): Promise<DraftAssistantMessage> {
+  try {
+    return await window.infinity.messages.update({
+      content,
+      id: message.id,
+      sessionId: message.sessionId,
+    });
+  } catch {
+    return {
+      ...message,
+      content,
+    };
+  }
+}
+
+function findPreviousUserMessage(
+  messages: readonly DraftAssistantMessage[],
+  assistantMessage: DraftAssistantMessage,
+): DraftAssistantMessage | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+
+    if (message === undefined || message.orderIndex >= assistantMessage.orderIndex) {
+      continue;
+    }
+
+    if (message.role === 'user' && message.status === 'complete') {
+      return message;
+    }
+  }
+
+  return null;
+}
+
 function replaceRegeneratedAssistantMessage(
   current: readonly DraftAssistantMessage[],
   userMessage: DraftAssistantMessage,
@@ -728,10 +1099,6 @@ async function loadChatModels(providerId: string): Promise<readonly ProviderMode
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
-}
-
-function toDraftAssistantMode(mode: string): DraftAssistantMode {
-  return mode === 'edit' ? 'edit' : 'discuss';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

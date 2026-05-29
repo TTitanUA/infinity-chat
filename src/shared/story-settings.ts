@@ -678,6 +678,45 @@ export const storyParametersInputSchema = z.unknown().transform((value, ctx) => 
   return z.NEVER;
 });
 
+const storyCanvasPositionSchema = z
+  .object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+  })
+  .strict();
+
+const storyCanvasSizeSchema = z
+  .object({
+    height: z.number().finite().positive(),
+    width: z.number().finite().positive(),
+  })
+  .strict();
+
+const storyCanvasGroupLayoutSchema = z
+  .object({
+    id: z.string().trim().min(1).max(160),
+    position: storyCanvasPositionSchema,
+    size: storyCanvasSizeSchema.optional(),
+  })
+  .strict();
+
+const storyCanvasNodeLayoutSchema = z
+  .object({
+    id: z.string().trim().min(1).max(240),
+    position: storyCanvasPositionSchema,
+  })
+  .strict();
+
+export const storyCanvasLayoutSchema = z
+  .object({
+    version: z.literal(1).default(1),
+    groups: z.array(storyCanvasGroupLayoutSchema).max(64).default([]),
+    nodes: z.array(storyCanvasNodeLayoutSchema).max(2000).default([]),
+  })
+  .strict();
+
+export const storyCanvasLayoutInputSchema = storyCanvasLayoutSchema;
+
 export const storyProjectSettingsSchema = z
   .object({
     genre: storyGenreSchema.default('slice-of-life'),
@@ -708,6 +747,7 @@ export const storyProjectDraftSettingsSchema = z
     templateId: storyTemplateIdSchema.nullable().default(null),
     draftMarkdown: z.string().max(200000).default(''),
     parameters: storyParametersInputSchema.optional(),
+    canvasLayout: storyCanvasLayoutSchema.optional(),
     memoryEnabled: z.boolean().default(true),
     filesEnabled: z.boolean().default(false),
   })
@@ -719,11 +759,13 @@ export const storyProjectSetupDtoSchema = storyProjectDraftSettingsSchema
     templateId: true,
     draftMarkdown: true,
     parameters: true,
+    canvasLayout: true,
   })
   .strict();
 
 export type StoryProjectDraftSettings = z.output<typeof storyProjectDraftSettingsSchema>;
 export type StoryProjectSetupDto = z.output<typeof storyProjectSetupDtoSchema>;
+export type StoryCanvasLayout = z.output<typeof storyCanvasLayoutSchema>;
 
 export function createDefaultStoryParameters(): StoryParameters {
   return storyParametersSchema.parse({});

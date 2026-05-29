@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(16);
+    expect(postgresMigrations).toHaveLength(18);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -228,6 +228,18 @@ describe('Postgres migration runner', () => {
     expect(postgresMigrations[15]?.sql).toContain(
       'CREATE TABLE IF NOT EXISTS project_ai_chat_settings',
     );
+    expect(postgresMigrations[16]).toMatchObject({
+      id: '0017_story_profile_fields',
+      name: 'story profile fields',
+    });
+    expect(postgresMigrations[16]?.sql).toContain(
+      'CREATE TABLE IF NOT EXISTS story_entity_profile_fields',
+    );
+    expect(postgresMigrations[17]).toMatchObject({
+      id: '0018_story_entities_label_guard',
+      name: 'story entities label guard',
+    });
+    expect(postgresMigrations[17]?.sql).toContain('table_schema = current_schema()');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -267,9 +279,11 @@ describe('Postgres migration runner', () => {
         '0014_story_state',
         '0015_story_character_agents',
         '0016_project_ai_chat_settings',
+        '0017_story_profile_fields',
+        '0018_story_entities_label_guard',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(16);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(18);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -288,6 +302,7 @@ describe('Postgres migration runner', () => {
           'summaries',
           'story_entity_kinds',
           'story_entities',
+          'story_entity_profile_fields',
           'story_events',
           'story_event_entities',
           'story_relations',
@@ -564,6 +579,8 @@ describe('Postgres migration runner', () => {
         '0014_story_state',
         '0015_story_character_agents',
         '0016_project_ai_chat_settings',
+        '0017_story_profile_fields',
+        '0018_story_entities_label_guard',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

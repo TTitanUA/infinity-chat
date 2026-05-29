@@ -56,6 +56,13 @@ type UpdateStoryParametersMock = ReturnType<
     ) => Promise<IpcResponse<'projects:updateStoryParameters'>>
   >
 >;
+type UpdateStoryCanvasLayoutMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'projects:updateStoryCanvasLayout'>,
+    ) => Promise<IpcResponse<'projects:updateStoryCanvasLayout'>>
+  >
+>;
 type UpdateSessionMock = ReturnType<
   typeof vi.fn<(input: IpcRequest<'sessions:update'>) => Promise<IpcResponse<'sessions:update'>>>
 >;
@@ -366,6 +373,7 @@ type ServicesMock = Omit<
     delete: DeleteProjectMock;
     getConfiguration: GetProjectConfigurationMock;
     selectStoryTemplate: SelectStoryTemplateMock;
+    updateStoryCanvasLayout: UpdateStoryCanvasLayoutMock;
     updateStoryDraft: UpdateStoryDraftMock;
     updateStoryParameters: UpdateStoryParametersMock;
     updateDetails: UpdateProjectDetailsMock;
@@ -1011,6 +1019,44 @@ describe('registerIpcHandlers', () => {
         id: 'story-project-1',
         storySetup: expect.objectContaining({
           parameters: payload.parameters,
+        }),
+      }),
+    });
+  });
+
+  it('routes Story Hub canvas layout updates through typed services', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const payload = {
+      projectId: 'story-project-1',
+      canvasLayout: {
+        version: 1,
+        groups: [
+          {
+            id: 'characters-zone',
+            position: { x: 420, y: 640 },
+            size: { width: 860, height: 620 },
+          },
+        ],
+        nodes: [
+          {
+            id: 'character-nika',
+            position: { x: 180, y: 140 },
+          },
+        ],
+      },
+    } satisfies IpcRequest<'projects:updateStoryCanvasLayout'>;
+    const envelope = await mock.handlers.get('projects:updateStoryCanvasLayout')?.({}, payload);
+
+    expect(services.projects.updateStoryCanvasLayout).toHaveBeenCalledWith(payload);
+    expect(envelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        id: 'story-project-1',
+        storySetup: expect.objectContaining({
+          canvasLayout: payload.canvasLayout,
         }),
       }),
     });
@@ -3160,6 +3206,42 @@ function createServicesMock(): ServicesMock {
           },
           setupPhase: 'drafting',
           templateId: 'slice-of-life',
+        },
+      }),
+      updateStoryCanvasLayout: vi.fn().mockResolvedValue({
+        id: 'story-project-1',
+        type: 'interactive-story',
+        title: 'Тихий город',
+        language: 'ru',
+        nsfw: false,
+        tags: ['slice'],
+        status: 'active',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        lastOpenedAt: null,
+        storySetup: {
+          draftMarkdown: '# Завязка',
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          canvasLayout: {
+            version: 1,
+            groups: [
+              {
+                id: 'characters-zone',
+                position: { x: 420, y: 640 },
+                size: { width: 860, height: 620 },
+              },
+            ],
+            nodes: [
+              {
+                id: 'character-nika',
+                position: { x: 180, y: 140 },
+              },
+            ],
+          },
         },
       }),
       getConfiguration: vi.fn().mockResolvedValue({

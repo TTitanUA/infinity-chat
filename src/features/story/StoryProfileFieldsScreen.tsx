@@ -29,7 +29,7 @@ type StoryProfileFieldsScreenProps = {
 
 const kindLabels: Record<StoryEntityKindId, string> = {
   character: 'Персонажи',
-  faction: 'Организации',
+  faction: 'Группы',
   item: 'Предметы',
   location: 'Локации',
   'magic-system': 'Магия',

@@ -672,7 +672,9 @@ export function StoryCharacterScreen({
           characterId={sourceNodeId}
           chatKey={assistantChatKey}
           onClose={closeOverlay}
-          onProfileProposal={handleProfileProposal}
+          onProfileProposal={(toolCall) =>
+            handleProfileProposal(toolCall as CharacterProfilePatchToolCall)
+          }
           profile={assistantProfile}
           project={project}
           projectId={projectId}

@@ -12,11 +12,16 @@ import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import {
   createSliceOfLifeCharacterProfileFields,
+  createSliceOfLifeFactionProfileFields,
+  createSliceOfLifeLocationProfileFields,
   createStoryCharacterSystemProfileFields,
+  createStoryFactionSystemProfileFields,
+  createStoryLocationSystemProfileFields,
 } from '@main/story/story-profile-field-seeds';
 import {
   isStoryParameterGenreNsfw,
   storyProjectDraftSettingsSchema,
+  type StoryCanvasLayout,
   type StoryParameters,
   type StoryProjectDraftSettings,
 } from '@shared/story-settings';
@@ -42,6 +47,9 @@ export type ProjectsService = {
   updateStoryParameters(
     input: IpcRequest<'projects:updateStoryParameters'>,
   ): Promise<IpcResponse<'projects:updateStoryParameters'>>;
+  updateStoryCanvasLayout(
+    input: IpcRequest<'projects:updateStoryCanvasLayout'>,
+  ): Promise<IpcResponse<'projects:updateStoryCanvasLayout'>>;
   updateDetails(
     input: IpcRequest<'projects:updateDetails'>,
   ): Promise<IpcResponse<'projects:updateDetails'>>;
@@ -75,7 +83,13 @@ export function createProjectsService(
       const parsed = ipcContracts['projects:get'].input.parse(input);
       const project = await repositories.projects.getProject(parsed.id);
 
-      return project ? mapProject(project) : null;
+      if (!project) {
+        return null;
+      }
+
+      await repositories.projects.markOpened(project.id);
+
+      return mapProject((await repositories.projects.getProject(project.id)) ?? project);
     },
 
     async create(input) {
@@ -157,7 +171,11 @@ export function createProjectsService(
       });
       await repositories.storyProfileFields.upsertFields({
         projectId: project.id,
-        fields: createStoryCharacterSystemProfileFields(),
+        fields: [
+          ...createStoryCharacterSystemProfileFields(),
+          ...createStoryLocationSystemProfileFields(),
+          ...createStoryFactionSystemProfileFields(),
+        ],
       });
 
       return {
@@ -189,8 +207,16 @@ export function createProjectsService(
         projectId: project.id,
         fields:
           parsed.templateId === 'slice-of-life'
-            ? createSliceOfLifeCharacterProfileFields()
-            : createStoryCharacterSystemProfileFields(),
+            ? [
+                ...createSliceOfLifeCharacterProfileFields(),
+                ...createSliceOfLifeLocationProfileFields(),
+                ...createSliceOfLifeFactionProfileFields(),
+              ]
+            : [
+                ...createStoryCharacterSystemProfileFields(),
+                ...createStoryLocationSystemProfileFields(),
+                ...createStoryFactionSystemProfileFields(),
+              ],
       });
 
       return mapProject(updated);
@@ -258,6 +284,38 @@ export function createProjectsService(
           embeddingModelId: project.embedding_model_id,
           rerankerModelId: project.reranker_model_id ?? null,
           settings: updateStoryParametersSettings(project.settings_json, parsed.parameters),
+        }),
+      );
+    },
+
+    async updateStoryCanvasLayout(input) {
+      const parsed = ipcContracts['projects:updateStoryCanvasLayout'].input.parse(input);
+      const project = await repositories.projects.getProject(parsed.projectId);
+
+      if (!project) {
+        throw new RangeError('Проект недоступен.');
+      }
+
+      if (project.type !== 'interactive-story') {
+        throw new RangeError('Карту истории можно сохранять только в Story-проекте.');
+      }
+
+      const currentStorySettings = readStoryDraftSettings(
+        asSettingsRecord(decodeJson<unknown>(project.settings_json)),
+      );
+
+      if (currentStorySettings.templateId === null) {
+        throw new RangeError('Сначала выберите шаблон истории.');
+      }
+
+      return mapProject(
+        await repositories.projects.updateProjectConfiguration({
+          id: project.id,
+          providerId: project.provider_id,
+          chatModelId: project.chat_model_id,
+          embeddingModelId: project.embedding_model_id,
+          rerankerModelId: project.reranker_model_id ?? null,
+          settings: updateStoryCanvasLayoutSettings(project.settings_json, parsed.canvasLayout),
         }),
       );
     },
@@ -398,6 +456,25 @@ function updateStoryParametersSettings(
     story: {
       ...currentStorySettings,
       parameters,
+    },
+  };
+}
+
+function updateStoryCanvasLayoutSettings(
+  value: unknown,
+  canvasLayout: StoryCanvasLayout,
+): Record<string, unknown> {
+  const currentSettings = decodeJson<unknown>(value);
+  const settings = isRecord(currentSettings) ? currentSettings : {};
+  const currentStorySettings = readStoryDraftSettings(settings);
+
+  return {
+    ...settings,
+    createdBy: 'story-rework-project-wizard',
+    settingsVersion: STORY_PROJECT_SETTINGS_VERSION,
+    story: {
+      ...currentStorySettings,
+      canvasLayout,
     },
   };
 }

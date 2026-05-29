@@ -704,6 +704,44 @@ describe('backend services', () => {
           storagePath: 'attributes.gender',
         }),
       ]);
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: result.project.id,
+          kindId: 'location',
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          key: 'label',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'entity.label',
+        }),
+        expect.objectContaining({
+          key: 'name',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'attributes.name',
+        }),
+      ]);
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: result.project.id,
+          kindId: 'faction',
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          key: 'label',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'entity.label',
+        }),
+        expect.objectContaining({
+          key: 'name',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'attributes.name',
+        }),
+      ]);
     } finally {
       await fixture.cleanup();
     }
@@ -765,6 +803,69 @@ describe('backend services', () => {
           expect.objectContaining({ key: 'relations_summary', includeInContext: true }),
         ]),
       );
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: created.project.id,
+          kindId: 'location',
+        }),
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: 'label', isSystem: true }),
+          expect.objectContaining({ key: 'name', isSystem: true }),
+          expect.objectContaining({ key: 'type', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'visual', valueFormat: 'sd_visual_tags' }),
+          expect.objectContaining({ key: 'atmosphere', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'relations_summary', includeInContext: true }),
+        ]),
+      );
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: created.project.id,
+          kindId: 'faction',
+        }),
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: 'label', isSystem: true }),
+          expect.objectContaining({ key: 'name', isSystem: true }),
+          expect.objectContaining({ key: 'type', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'members_summary', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'role', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'dynamics', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'rules', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'conflicts', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'relations_summary', includeInContext: true }),
+          expect.objectContaining({ key: 'extras', valueFormat: 'free_text' }),
+        ]),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('marks a project as opened when its hub data is requested', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const created = await fixture.backend.services.projects.createStory({
+        title: 'Тихий город',
+      });
+
+      expect(created.project.lastOpenedAt).toBeNull();
+
+      const opened = await fixture.backend.services.projects.get({ id: created.project.id });
+
+      expect(opened).toEqual(
+        expect.objectContaining({
+          id: created.project.id,
+          lastOpenedAt: expect.any(String),
+        }),
+      );
+
+      const storedProject = await fixture.backend.repositories.projects.getProject(
+        created.project.id,
+      );
+
+      expect(storedProject?.last_opened_at).toBeTruthy();
     } finally {
       await fixture.cleanup();
     }
@@ -863,6 +964,66 @@ describe('backend services', () => {
       expect(storedProject?.settings_json).toMatchObject({
         story: {
           parameters,
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+        },
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('persists Story Hub canvas layout in story project settings', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const created = await fixture.backend.services.projects.createStory({
+        title: 'Тихий город',
+      });
+      await fixture.backend.services.projects.selectStoryTemplate({
+        projectId: created.project.id,
+        templateId: 'slice-of-life',
+      });
+      const canvasLayout = {
+        version: 1,
+        groups: [
+          {
+            id: 'characters-zone',
+            position: { x: 420, y: 640 },
+            size: { width: 860, height: 620 },
+          },
+        ],
+        nodes: [
+          {
+            id: 'character-nika',
+            position: { x: 180, y: 140 },
+          },
+        ],
+      } satisfies IpcRequest<'projects:updateStoryCanvasLayout'>['canvasLayout'];
+
+      const updated = await fixture.backend.services.projects.updateStoryCanvasLayout({
+        projectId: created.project.id,
+        canvasLayout,
+      });
+
+      expect(updated).toEqual(
+        expect.objectContaining({
+          id: created.project.id,
+          storySetup: expect.objectContaining({
+            canvasLayout,
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+          }),
+        }),
+      );
+
+      const storedProject = await fixture.backend.repositories.projects.getProject(
+        created.project.id,
+      );
+
+      expect(storedProject?.settings_json).toMatchObject({
+        story: {
+          canvasLayout,
           setupPhase: 'drafting',
           templateId: 'slice-of-life',
         },

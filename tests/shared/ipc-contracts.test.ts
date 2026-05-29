@@ -1146,6 +1146,75 @@ describe('shared IPC contracts', () => {
     ).toBe(false);
   });
 
+  it('validates story canvas layout update contracts', () => {
+    const timestamp = '2026-05-18T10:00:00.000Z';
+    const canvasLayout = {
+      version: 1,
+      groups: [
+        {
+          id: 'characters-zone',
+          position: { x: 420, y: 640 },
+          size: { width: 860, height: 620 },
+        },
+      ],
+      nodes: [
+        {
+          id: 'character-nika',
+          position: { x: 180, y: 140 },
+        },
+      ],
+    } satisfies IpcRequest<'projects:updateStoryCanvasLayout'>['canvasLayout'];
+
+    expect(isIpcChannel('projects:updateStoryCanvasLayout')).toBe(true);
+    expect(
+      ipcContracts['projects:updateStoryCanvasLayout'].input.parse({
+        projectId: 'story-project-1',
+        canvasLayout,
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      canvasLayout,
+    });
+    expect(
+      ipcContracts['projects:updateStoryCanvasLayout'].output.parse({
+        id: 'story-project-1',
+        type: 'interactive-story',
+        title: 'Тихий город',
+        language: 'ru',
+        nsfw: false,
+        tags: ['slice'],
+        status: 'active',
+        providerId: null,
+        chatModelId: null,
+        embeddingModelId: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        lastOpenedAt: null,
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '# Завязка',
+          canvasLayout,
+        },
+      }),
+    ).toMatchObject({
+      storySetup: {
+        canvasLayout,
+        setupPhase: 'drafting',
+      },
+    });
+    expect(
+      ipcContracts['projects:updateStoryCanvasLayout'].input.safeParse({
+        projectId: 'story-project-1',
+        canvasLayout: {
+          version: 1,
+          groups: [{ id: 'characters-zone', position: { x: Number.NaN, y: 1 } }],
+          nodes: [],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it('rejects confirmed story scene preparation with blank required fields', () => {
     const result = ipcContracts['storyScenes:updatePreparation'].input.safeParse({
       sessionId: 'scene-1',
