@@ -63,6 +63,7 @@ import { mapMessage } from './mappers';
 const MEMORY_DERIVED_CONTENT_REDACTION = '[redacted:memory-derived-content]';
 
 export type ChatRuntimeEventEmitter = (event: ChatStreamEvent) => void;
+type ChatRuntimeContextMode = NonNullable<IpcRequest<'chatRuntime:sendMessage'>['contextMode']>;
 
 export type ChatRuntimeService = {
   getContextState(
@@ -361,6 +362,7 @@ export function createChatRuntimeService(
         emit,
         responsePlan,
         runId,
+        contextMode: parsed.contextMode ?? 'session',
       });
     },
   };
@@ -376,6 +378,7 @@ async function createAssistantResponse(input: {
   readonly userMessage: MessageRow;
   readonly referencedFileIds: readonly string[];
   readonly emit: ChatRuntimeEventEmitter;
+  readonly contextMode?: ChatRuntimeContextMode;
   readonly responsePlan?: AssistantResponsePlan;
   readonly runId?: string;
   readonly transientInstruction?: string;
@@ -391,6 +394,8 @@ async function createAssistantResponse(input: {
     referencedFileIds,
     emit,
   } = input;
+  const contextMode = input.contextMode ?? 'session';
+  const isStatelessContext = contextMode === 'stateless';
   const responsePlan =
     input.responsePlan ??
     (await resolveAssistantResponsePlan({
@@ -449,14 +454,17 @@ async function createAssistantResponse(input: {
 
   try {
     const adapter = adapterRegistry.get(provider.kind);
-    const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
+    const recentMessages = isStatelessContext
+      ? [userMessage]
+      : await repositories.messages.listRecentMessages(session.id, 50);
     let fileContext: RetrievedFileContext = { chunks: [], message: null };
     let fileContextAttempted = false;
-    const memoryEnabled = isProjectMemoryEnabled(project.settings_json);
+    const projectMemoryEnabled = isProjectMemoryEnabled(project.settings_json);
+    const memoryEnabled = isStatelessContext ? false : projectMemoryEnabled;
     const memoryFilters = getProjectMemoryFilters(project.settings_json);
     const rerankerSelection = await resolveProjectRerankerSelection(repositories, project);
 
-    if (contextDependencies.fileContextRetriever !== undefined) {
+    if (contextDependencies.fileContextRetriever !== undefined && !isStatelessContext) {
       try {
         fileContext = await contextDependencies.fileContextRetriever.retrieve({
           projectId: project.id,
@@ -491,12 +499,12 @@ async function createAssistantResponse(input: {
     } else {
       recordTraceFileRetrieval(traceRecorder, {
         status: 'skipped',
-        reason: 'retriever-absent',
+        reason: isStatelessContext ? 'context-mode-stateless' : 'retriever-absent',
         referencedFileIds,
       });
     }
 
-    if (contextDependencies.memoryContextRetriever !== undefined) {
+    if (contextDependencies.memoryContextRetriever !== undefined && !isStatelessContext) {
       try {
         memoryContext = await contextDependencies.memoryContextRetriever.retrieve({
           projectId: project.id,
@@ -561,7 +569,7 @@ async function createAssistantResponse(input: {
         status: 'skipped',
         enabled: memoryEnabled,
         memoryFilters,
-        reason: 'retriever-absent',
+        reason: isStatelessContext ? 'context-mode-stateless' : 'retriever-absent',
       });
     }
 
@@ -790,15 +798,15 @@ async function createAssistantResponse(input: {
       memoryEnabled: memoryEnabled && memorySettings.automaticExtractionEnabled,
     };
 
-    recordTraceMemoryExtractionStart(
-      traceRecorder,
-      contextDependencies.memoryExtractionPolicy,
-      memoryExtractionInput,
-    );
+    const memoryExtractionPolicy = isStatelessContext
+      ? undefined
+      : contextDependencies.memoryExtractionPolicy;
+
+    recordTraceMemoryExtractionStart(traceRecorder, memoryExtractionPolicy, memoryExtractionInput);
     await persistTraceSafely(repositories, traceRecorder);
 
     void runMemoryExtractionPolicySafely(
-      contextDependencies.memoryExtractionPolicy,
+      memoryExtractionPolicy,
       journal,
       memoryExtractionInput,
       { recorder: traceRecorder, repositories },

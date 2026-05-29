@@ -32,12 +32,14 @@ import {
   BookOpen,
   Brain,
   FileText,
+  Link2,
   MapPin,
   Network,
   Plus,
   ScrollText,
   Settings,
   SlidersHorizontal,
+  Trash2,
   User,
   Users,
   WandSparkles,
@@ -52,8 +54,9 @@ import {
   projectStoryLocationPath,
   projectStoryParametersPath,
   projectStoryProfileFieldsPath,
+  projectStoryRelationPath,
 } from '@app/routing/routePaths';
-import type { IpcResponse, JsonValue } from '@shared/ipc';
+import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryCanvasLayout } from '@shared/story-settings';
 import {
   Badge,
@@ -75,6 +78,7 @@ type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
 type StoryLayerAssistantSession = IpcResponse<'sessions:list'>[number];
 type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
+type StoryHubToolMessageInput = Omit<IpcRequest<'chatRuntime:sendMessage'>, 'contextMode'>;
 type StoryMapLoadState = {
   readonly entities: readonly StoryCodexEntity[];
   readonly relations: readonly StoryCodexRelation[];
@@ -107,6 +111,7 @@ const sliceOfLifeTemplate = {
 } as const;
 
 type StoryHubLayerId = 'canon' | 'characters' | 'groups' | 'locations' | 'memory' | 'scenes';
+type StoryAssistantScopeId = StoryHubLayerId | 'relations';
 type StoryLayerSidebarMode = 'assistant' | 'tools';
 type StoryLayerProfileKindId = Extract<
   StoryCodexEntity['kindId'],
@@ -115,6 +120,12 @@ type StoryLayerProfileKindId = Extract<
 type StoryLayerActionStatus = {
   readonly message: string;
   readonly tone: 'danger' | 'info' | 'success' | 'warning';
+};
+type RelationDeleteStatus = 'deleting' | 'error' | 'idle';
+type RelationDeleteTarget = {
+  readonly details: string;
+  readonly id: string;
+  readonly title: string;
 };
 type CharacterExtractionPipelineState =
   | {
@@ -146,6 +157,60 @@ type CharacterExtractionPipelineState =
 type LocationExtractionPipelineState = CharacterExtractionPipelineState;
 type GroupExtractionPipelineState = CharacterExtractionPipelineState;
 type CanonExtractionPipelineState = CharacterExtractionPipelineState;
+type RelationExtractionPipelineState =
+  | {
+      readonly stage: 'error';
+      readonly message: string;
+    }
+  | {
+      readonly stage: 'expanding';
+      readonly candidates: readonly RelationExtractionCandidate[];
+      readonly currentLabel: string;
+      readonly done: number;
+      readonly selectedIds: readonly string[];
+      readonly total: number;
+    }
+  | {
+      readonly stage: 'finding';
+      readonly message: string;
+    }
+  | {
+      readonly stage: 'review';
+      readonly profiles: readonly RelationExtractionProfile[];
+      readonly selectedIds: readonly string[];
+    }
+  | {
+      readonly stage: 'selecting';
+      readonly candidates: readonly RelationExtractionCandidate[];
+      readonly selectedIds: readonly string[];
+    };
+
+type RelationScoutPassId =
+  | 'character_pair_audit'
+  | 'canon_relations'
+  | 'entity_location_relations'
+  | 'family_kinship_audit'
+  | 'location_topology'
+  | 'social_relations';
+type RelationToolId = 'canon' | 'characters' | 'groups' | 'locations';
+
+type RelationScoutPass = {
+  readonly id: RelationScoutPassId;
+  readonly message: string;
+  readonly sendMessage: string;
+};
+
+type RelationToolConfig = {
+  readonly buttonLabel: string;
+  readonly description: string;
+  readonly focusKindIds: readonly StoryLayerProfileKindId[];
+  readonly id: RelationToolId;
+  readonly passIds: readonly RelationScoutPassId[];
+};
+
+type RelationScoutResult = RelationScoutPass & {
+  readonly content: string;
+};
 
 type StoryHubLayer = {
   readonly buttonLabel: string;
@@ -221,6 +286,7 @@ type StoryFlowEdge = Edge<
 type StoryFlowEdgeLabel = {
   readonly id: string;
   readonly label: string;
+  readonly openLabel: string;
   readonly tone: StoryMapEdge['tone'];
   readonly x: number;
   readonly y: number;
@@ -267,6 +333,85 @@ const STORY_LAYER_CANON_SESSION_TITLE = 'AI слой: канон';
 const STORY_CANON_CANDIDATES_TOOL_NAME = 'canon.find_candidates';
 const STORY_CANON_VALIDATE_CANDIDATES_TOOL_NAME = 'canon.validate_candidates';
 const STORY_CANON_NORMALIZE_TOOL_NAME = 'canon.normalize_profile';
+const STORY_RELATIONS_CHAT_KEY = 'story-relations';
+const STORY_RELATIONS_SESSION_KIND = 'story-relations';
+const STORY_RELATIONS_SESSION_TITLE = 'AI связи';
+const STORY_RELATIONS_VALIDATE_CANDIDATES_TOOL_NAME = 'relations.validate_candidates';
+const STORY_RELATIONS_NORMALIZE_TOOL_NAME = 'relations.normalize_profile';
+const relationScoutPassesById = {
+  character_pair_audit: {
+    id: 'character_pair_audit',
+    message: 'Проверяю матрицу пар персонажей.',
+    sendMessage:
+      'Пройди матрицу пар персонажей и верни полезные character-to-character связи.',
+  },
+  family_kinship_audit: {
+    id: 'family_kinship_audit',
+    message: 'Проверяю родственную сетку персонажей.',
+    sendMessage:
+      'Проверь только родственные связи между персонажами: супруги, брат/сестра, бабушки, дедушки, внуки, опека и старшие родственники.',
+  },
+  social_relations: {
+    id: 'social_relations',
+    message: 'Ищу социальные связи персонажей, групп и семьи.',
+    sendMessage: 'Найди социальные связи между персонажами и группами.',
+  },
+  entity_location_relations: {
+    id: 'entity_location_relations',
+    message: 'Ищу привязки персонажей и групп к локациям.',
+    sendMessage: 'Найди связи персонажей и групп с локациями.',
+  },
+  location_topology: {
+    id: 'location_topology',
+    message: 'Ищу топологию и маршруты между локациями.',
+    sendMessage: 'Найди связи между локациями.',
+  },
+  canon_relations: {
+    id: 'canon_relations',
+    message: 'Ищу связи канона с сущностями истории.',
+    sendMessage: 'Найди связи фактов канона с персонажами, группами и локациями.',
+  },
+} satisfies Record<RelationScoutPassId, RelationScoutPass>;
+const relationTools: readonly RelationToolConfig[] = [
+  {
+    buttonLabel: 'Создать связи персонажей',
+    description: 'Родство, конфликт, дружба, опека и личные отношения между персонажами.',
+    focusKindIds: ['character'],
+    id: 'characters',
+    passIds: ['social_relations', 'family_kinship_audit', 'character_pair_audit'],
+  },
+  {
+    buttonLabel: 'Создать связи групп',
+    description: 'Принадлежность к группам, лидерство, иерархия, союзы и конфликты групп.',
+    focusKindIds: ['faction'],
+    id: 'groups',
+    passIds: ['social_relations'],
+  },
+  {
+    buttonLabel: 'Создать связи локаций',
+    description: 'Маршруты, вложенность, близость мест и привязки сущностей к локациям.',
+    focusKindIds: ['location'],
+    id: 'locations',
+    passIds: ['entity_location_relations', 'location_topology'],
+  },
+  {
+    buttonLabel: 'Создать связи канона',
+    description: 'Какие факты канона ограничивают или объясняют сущности истории.',
+    focusKindIds: ['rule'],
+    id: 'canon',
+    passIds: ['canon_relations'],
+  },
+] as const;
+
+function sendStoryHubToolMessage(
+  input: StoryHubToolMessageInput,
+): Promise<IpcResponse<'chatRuntime:sendMessage'>> {
+  return window.infinity.chatRuntime.sendMessage({
+    ...input,
+    contextMode: 'stateless',
+  });
+}
+
 const storyGroupLayerFrameStyle = {
   background:
     'linear-gradient(180deg, color-mix(in srgb, #db2777 12%, transparent), color-mix(in srgb, #db2777 5%, transparent))',
@@ -403,12 +548,21 @@ export function StoryProjectHub({
     useState<GroupExtractionPipelineState | null>(null);
   const [canonExtractionPipeline, setCanonExtractionPipeline] =
     useState<CanonExtractionPipelineState | null>(null);
+  const [relationExtractionPipeline, setRelationExtractionPipeline] =
+    useState<RelationExtractionPipelineState | null>(null);
   const [isCreatingEntity, setIsCreatingEntity] = useState(false);
   const [isExtractingCharacters, setIsExtractingCharacters] = useState(false);
   const [isExtractingLocations, setIsExtractingLocations] = useState(false);
   const [isExtractingGroups, setIsExtractingGroups] = useState(false);
   const [isExtractingCanon, setIsExtractingCanon] = useState(false);
+  const [isExtractingRelations, setIsExtractingRelations] = useState(false);
   const [layerActionStatus, setLayerActionStatus] = useState<StoryLayerActionStatus | null>(null);
+  const [relationActionStatus, setRelationActionStatus] =
+    useState<StoryLayerActionStatus | null>(null);
+  const [relationDeleteTargetId, setRelationDeleteTargetId] = useState<string | null>(null);
+  const [relationDeleteStatus, setRelationDeleteStatus] = useState<RelationDeleteStatus>('idle');
+  const [relationDeleteErrorMessage, setRelationDeleteErrorMessage] = useState('');
+  const [relationsSidebarOpen, setRelationsSidebarOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const layoutSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -431,6 +585,20 @@ export function StoryProjectHub({
         layer,
       })),
     [storyMapNodes],
+  );
+  const activeRelations = useMemo(
+    () => mapLoadState.relations.filter((relation) => relation.status === 'active'),
+    [mapLoadState.relations],
+  );
+  const relationDeleteTarget = useMemo(
+    () =>
+      relationDeleteTargetId === null
+        ? null
+        : createRelationDeleteTarget({
+            entities: mapLoadState.entities,
+            relation: activeRelations.find((relation) => relation.id === relationDeleteTargetId) ?? null,
+          }),
+    [activeRelations, mapLoadState.entities, relationDeleteTargetId],
   );
   const selectedNode = storyMapNodes.find((node) => node.id === selectedNodeId) ?? null;
   const storyMapSignature = useMemo(() => createStoryMapSignature(storyMapNodes), [storyMapNodes]);
@@ -628,6 +796,56 @@ export function StoryProjectHub({
     void navigate({ to: projectStoryGroupPath(project.id, groupId) });
   }
 
+  function handleRelationOpen(relationId: string): void {
+    void navigate({ to: projectStoryRelationPath(project.id, relationId) });
+  }
+
+  function handleRelationDeleteRequest(relationId: string): void {
+    setRelationDeleteTargetId(relationId);
+    setRelationDeleteStatus('idle');
+    setRelationDeleteErrorMessage('');
+  }
+
+  function handleRelationDeleteCancel(): void {
+    if (relationDeleteStatus === 'deleting') {
+      return;
+    }
+
+    setRelationDeleteTargetId(null);
+    setRelationDeleteStatus('idle');
+    setRelationDeleteErrorMessage('');
+  }
+
+  async function handleRelationDeleteConfirm(): Promise<void> {
+    if (relationDeleteTarget === null || relationDeleteStatus === 'deleting') {
+      return;
+    }
+
+    setRelationDeleteStatus('deleting');
+    setRelationDeleteErrorMessage('');
+
+    try {
+      await window.infinity.storyCodex.archiveRelation({
+        id: relationDeleteTarget.id,
+        projectId: project.id,
+      });
+      setMapLoadState((current) => ({
+        ...current,
+        relations: current.relations.filter((relation) => relation.id !== relationDeleteTarget.id),
+        status: 'loaded',
+      }));
+      setRelationDeleteTargetId(null);
+      setRelationDeleteStatus('idle');
+      setRelationActionStatus({
+        message: 'Связь удалена.',
+        tone: 'success',
+      });
+    } catch (error) {
+      setRelationDeleteStatus('error');
+      setRelationDeleteErrorMessage(getErrorMessage(error));
+    }
+  }
+
   function handleProfileFieldsOpen(layerId: StoryHubLayerId): void {
     const kindId = getStoryLayerProfileKindId(layerId);
 
@@ -740,7 +958,7 @@ export function StoryProjectHub({
       });
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResult = await window.infinity.chatRuntime.sendMessage({
+      const scoutResult = await sendStoryHubToolMessage({
         content: 'Найди возможных персонажей в черновике.',
         projectId: project.id,
         sessionId: assistantSession.id,
@@ -769,7 +987,7 @@ export function StoryProjectHub({
         },
       });
 
-      const validationResult = await window.infinity.chatRuntime.sendMessage({
+      const validationResult = await sendStoryHubToolMessage({
         content: 'Провалидируй возможных персонажей и верни финальный JSON candidates.',
         projectId: project.id,
         sessionId: assistantSession.id,
@@ -899,7 +1117,7 @@ export function StoryProjectHub({
           },
         });
 
-        const proseResult = await window.infinity.chatRuntime.sendMessage({
+        const proseResult = await sendStoryHubToolMessage({
           content: `Составь подробный профиль персонажа: ${candidate.name}`,
           projectId: project.id,
           sessionId: assistantSession.id,
@@ -921,7 +1139,7 @@ export function StoryProjectHub({
           },
         });
 
-        const normalizedResult = await window.infinity.chatRuntime.sendMessage({
+        const normalizedResult = await sendStoryHubToolMessage({
           content: `Нормализуй профиль персонажа: ${candidate.name}`,
           projectId: project.id,
           sessionId: assistantSession.id,
@@ -1071,7 +1289,7 @@ export function StoryProjectHub({
       });
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResult = await window.infinity.chatRuntime.sendMessage({
+      const scoutResult = await sendStoryHubToolMessage({
         content: 'Найди возможные локации в черновике.',
         projectId: project.id,
         sessionId: assistantSession.id,
@@ -1100,7 +1318,7 @@ export function StoryProjectHub({
         },
       });
 
-      const validationResult = await window.infinity.chatRuntime.sendMessage({
+      const validationResult = await sendStoryHubToolMessage({
         content: 'Провалидируй возможные локации и верни финальный JSON candidates.',
         projectId: project.id,
         sessionId: assistantSession.id,
@@ -1230,7 +1448,7 @@ export function StoryProjectHub({
           },
         });
 
-        const proseResult = await window.infinity.chatRuntime.sendMessage({
+        const proseResult = await sendStoryHubToolMessage({
           content: `Составь подробный профиль локации: ${candidate.name}`,
           projectId: project.id,
           sessionId: assistantSession.id,
@@ -1252,7 +1470,7 @@ export function StoryProjectHub({
           },
         });
 
-        const normalizedResult = await window.infinity.chatRuntime.sendMessage({
+        const normalizedResult = await sendStoryHubToolMessage({
           content: `Нормализуй профиль локации: ${candidate.name}`,
           projectId: project.id,
           sessionId: assistantSession.id,
@@ -1402,7 +1620,7 @@ export function StoryProjectHub({
       });
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResult = await window.infinity.chatRuntime.sendMessage({
+      const scoutResult = await sendStoryHubToolMessage({
         content: 'Найди возможные социальные группы в черновике.',
         projectId: project.id,
         sessionId: assistantSession.id,
@@ -1431,7 +1649,7 @@ export function StoryProjectHub({
         },
       });
 
-      const validationResult = await window.infinity.chatRuntime.sendMessage({
+      const validationResult = await sendStoryHubToolMessage({
         content: 'Провалидируй возможные группы и верни финальный JSON candidates.',
         projectId: project.id,
         sessionId: assistantSession.id,
@@ -1561,7 +1779,7 @@ export function StoryProjectHub({
           },
         });
 
-        const proseResult = await window.infinity.chatRuntime.sendMessage({
+        const proseResult = await sendStoryHubToolMessage({
           content: `Составь подробный профиль группы: ${candidate.name}`,
           projectId: project.id,
           sessionId: assistantSession.id,
@@ -1583,7 +1801,7 @@ export function StoryProjectHub({
           },
         });
 
-        const normalizedResult = await window.infinity.chatRuntime.sendMessage({
+        const normalizedResult = await sendStoryHubToolMessage({
           content: `Нормализуй профиль группы: ${candidate.name}`,
           projectId: project.id,
           sessionId: assistantSession.id,
@@ -1736,7 +1954,7 @@ export function StoryProjectHub({
       });
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResult = await window.infinity.chatRuntime.sendMessage({
+      const scoutResult = await sendStoryHubToolMessage({
         content: 'Найди возможные факты канона в черновике.',
         projectId: project.id,
         sessionId: assistantSession.id,
@@ -1765,7 +1983,7 @@ export function StoryProjectHub({
         },
       });
 
-      const validationResult = await window.infinity.chatRuntime.sendMessage({
+      const validationResult = await sendStoryHubToolMessage({
         content: 'Провалидируй возможные факты канона и верни финальный JSON candidates.',
         projectId: project.id,
         sessionId: assistantSession.id,
@@ -1895,7 +2113,7 @@ export function StoryProjectHub({
           },
         });
 
-        const proseResult = await window.infinity.chatRuntime.sendMessage({
+        const proseResult = await sendStoryHubToolMessage({
           content: `Составь подробный профиль факта канона: ${candidate.name}`,
           projectId: project.id,
           sessionId: assistantSession.id,
@@ -1917,7 +2135,7 @@ export function StoryProjectHub({
           },
         });
 
-        const normalizedResult = await window.infinity.chatRuntime.sendMessage({
+        const normalizedResult = await sendStoryHubToolMessage({
           content: `Нормализуй профиль факта канона: ${candidate.name}`,
           projectId: project.id,
           sessionId: assistantSession.id,
@@ -2014,6 +2232,398 @@ export function StoryProjectHub({
       });
     } finally {
       setIsExtractingCanon(false);
+    }
+  }
+
+  async function handleCreateRelationsFromDraft(toolId: RelationToolId): Promise<void> {
+    if (isExtractingRelations) {
+      return;
+    }
+
+    const relationTool = getRelationToolConfig(toolId);
+
+    if (storySetup.draftMarkdown.trim().length === 0) {
+      setRelationActionStatus({
+        message: 'Сначала заполните черновик истории.',
+        tone: 'warning',
+      });
+      return;
+    }
+
+    const activeEntities = mapLoadState.entities.filter((entity) => entity.status === 'active');
+    const hasFocusedEntity = activeEntities.some((entity) =>
+      isEntityInRelationToolFocus(entity, relationTool),
+    );
+
+    if (activeEntities.length < 2) {
+      setRelationActionStatus({
+        message: 'Для связей нужно хотя бы две сущности в кодексе.',
+        tone: 'warning',
+      });
+      return;
+    }
+
+    if (!hasFocusedEntity) {
+      setRelationActionStatus({
+        message: `Для тула "${relationTool.buttonLabel}" нужна хотя бы одна сущность нужного типа.`,
+        tone: 'warning',
+      });
+      return;
+    }
+
+    setIsExtractingRelations(true);
+    setRelationActionStatus(null);
+    setRelationExtractionPipeline({
+      message: `Ищу связи: ${relationTool.buttonLabel.toLowerCase()}.`,
+      stage: 'finding',
+    });
+
+    try {
+      const [assistantSessions, assistantSettings] = await Promise.all([
+        window.infinity.sessions.list({ projectId: project.id }),
+        window.infinity.projectAiChats.getSettings({
+          projectId: project.id,
+          chatKey: STORY_RELATIONS_CHAT_KEY,
+        }),
+      ]);
+      const scoutPasses = getRelationToolScoutPasses(relationTool);
+      const initialScoutPass = scoutPasses[0]!;
+      const systemPrompt = createRelationCandidateSearchSystemPrompt({
+        categoryId: initialScoutPass.id,
+        draftMarkdown: storySetup.draftMarkdown,
+        entities: activeEntities,
+        project,
+        relationTool,
+        relations: mapLoadState.relations,
+      });
+      const assistantSession = await ensureStoryLayerAssistantSession({
+        layerId: 'relations',
+        projectId: project.id,
+        sessions: assistantSessions,
+        sessionKind: STORY_RELATIONS_SESSION_KIND,
+        sessionTitle: STORY_RELATIONS_SESSION_TITLE,
+        systemPrompt,
+      });
+
+      await window.infinity.sessions.update({
+        id: assistantSession.id,
+        settings: {
+          prompts: {
+            systemPrompt,
+          },
+        },
+      });
+
+      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
+      const scoutResults: RelationScoutResult[] = [];
+
+      for (const scoutPass of scoutPasses) {
+        setRelationExtractionPipeline({
+          message: scoutPass.message,
+          stage: 'finding',
+        });
+
+        const scoutPrompt = createRelationCandidateSearchSystemPrompt({
+          categoryId: scoutPass.id,
+          draftMarkdown: storySetup.draftMarkdown,
+          entities: activeEntities,
+          project,
+          relationTool,
+          relations: mapLoadState.relations,
+        });
+
+        await window.infinity.sessions.update({
+          id: assistantSession.id,
+          settings: {
+            prompts: {
+              systemPrompt: scoutPrompt,
+            },
+          },
+        });
+
+        const scoutResult = await sendStoryHubToolMessage({
+          content: getRelationScoutPassSendMessage(scoutPass, relationTool),
+          projectId: project.id,
+          sessionId: assistantSession.id,
+          runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
+        });
+
+        scoutResults.push({
+          ...scoutPass,
+          content: scoutResult.assistantMessage.content.trim(),
+        });
+      }
+
+      setRelationExtractionPipeline({
+        message: 'Проверяю связи и привязываю их к entityId отдельным AI-проходом.',
+        stage: 'finding',
+      });
+
+      const validationPrompt = createRelationCandidateValidationSystemPrompt({
+        draftMarkdown: storySetup.draftMarkdown,
+        entities: activeEntities,
+        project,
+        relationTool,
+        relations: mapLoadState.relations,
+        scoutResults,
+      });
+
+      await window.infinity.sessions.update({
+        id: assistantSession.id,
+        settings: {
+          prompts: {
+            systemPrompt: validationPrompt,
+          },
+        },
+      });
+
+      const validationResult = await sendStoryHubToolMessage({
+        content: 'Провалидируй возможные связи и верни финальный JSON candidates.',
+        projectId: project.id,
+        sessionId: assistantSession.id,
+        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
+      });
+      const validationToolCall = parseRelationCandidateToolCall(
+        validationResult.assistantMessage.content,
+      );
+      const candidates =
+        validationToolCall === null
+          ? []
+          : createRelationCandidatesFromToolCall({
+              entities: activeEntities,
+              relationTool,
+              relations: mapLoadState.relations,
+              toolCall: validationToolCall,
+            });
+
+      if (candidates.length === 0) {
+        const message =
+          validationToolCall === null
+            ? 'AI не вернул JSON relations.validate_candidates.'
+            : 'AI не подтвердил новых связей.';
+
+        setRelationActionStatus({ message, tone: 'warning' });
+        setRelationExtractionPipeline({ message, stage: 'error' });
+        setIsExtractingRelations(false);
+        return;
+      }
+
+      setRelationExtractionPipeline({
+        candidates,
+        selectedIds: candidates.map((candidate) => candidate.id),
+        stage: 'selecting',
+      });
+      setIsExtractingRelations(false);
+    } catch {
+      setRelationActionStatus({
+        message: 'Не удалось создать связи из черновика.',
+        tone: 'danger',
+      });
+      setRelationExtractionPipeline({
+        message: 'Не удалось найти связи в черновике.',
+        stage: 'error',
+      });
+      setIsExtractingRelations(false);
+    }
+  }
+
+  async function handleContinueRelationExtraction(): Promise<void> {
+    if (relationExtractionPipeline?.stage !== 'selecting') {
+      return;
+    }
+
+    const selectedCandidates = relationExtractionPipeline.candidates.filter((candidate) =>
+      relationExtractionPipeline.selectedIds.includes(candidate.id),
+    );
+
+    if (selectedCandidates.length === 0) {
+      setRelationExtractionPipeline({
+        message: 'Выберите хотя бы одну связь.',
+        stage: 'error',
+      });
+      setIsExtractingRelations(false);
+      return;
+    }
+
+    setIsExtractingRelations(true);
+    setRelationExtractionPipeline({
+      candidates: relationExtractionPipeline.candidates,
+      currentLabel: selectedCandidates[0]?.label ?? '',
+      done: 0,
+      selectedIds: relationExtractionPipeline.selectedIds,
+      stage: 'expanding',
+      total: selectedCandidates.length,
+    });
+
+    try {
+      const [assistantSessions, assistantSettings] = await Promise.all([
+        window.infinity.sessions.list({ projectId: project.id }),
+        window.infinity.projectAiChats.getSettings({
+          projectId: project.id,
+          chatKey: STORY_RELATIONS_CHAT_KEY,
+        }),
+      ]);
+      const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
+      const assistantSession = await ensureStoryLayerAssistantSession({
+        layerId: 'relations',
+        projectId: project.id,
+        sessions: assistantSessions,
+        sessionKind: STORY_RELATIONS_SESSION_KIND,
+        sessionTitle: STORY_RELATIONS_SESSION_TITLE,
+        systemPrompt: createRelationProfileProseSystemPrompt({
+          candidate: selectedCandidates[0] ?? null,
+          draftMarkdown: storySetup.draftMarkdown,
+          entities: mapLoadState.entities,
+          project,
+        }),
+      });
+      const profiles: RelationExtractionProfile[] = [];
+
+      for (let index = 0; index < selectedCandidates.length; index += 1) {
+        const candidate = selectedCandidates[index]!;
+
+        setRelationExtractionPipeline({
+          candidates: relationExtractionPipeline.candidates,
+          currentLabel: candidate.label,
+          done: index,
+          selectedIds: relationExtractionPipeline.selectedIds,
+          stage: 'expanding',
+          total: selectedCandidates.length,
+        });
+
+        const prosePrompt = createRelationProfileProseSystemPrompt({
+          candidate,
+          draftMarkdown: storySetup.draftMarkdown,
+          entities: mapLoadState.entities,
+          project,
+        });
+
+        await window.infinity.sessions.update({
+          id: assistantSession.id,
+          settings: {
+            prompts: {
+              systemPrompt: prosePrompt,
+            },
+          },
+        });
+
+        const proseResult = await sendStoryHubToolMessage({
+          content: `Составь профиль связи: ${candidate.label}`,
+          projectId: project.id,
+          sessionId: assistantSession.id,
+          runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
+        });
+        const profileProse = proseResult.assistantMessage.content.trim();
+        const normalizePrompt = createRelationProfileNormalizationSystemPrompt({
+          candidate,
+          profileProse,
+        });
+
+        await window.infinity.sessions.update({
+          id: assistantSession.id,
+          settings: {
+            prompts: {
+              systemPrompt: normalizePrompt,
+            },
+          },
+        });
+
+        const normalizedResult = await sendStoryHubToolMessage({
+          content: `Нормализуй профиль связи: ${candidate.label}`,
+          projectId: project.id,
+          sessionId: assistantSession.id,
+          runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
+        });
+        const normalized = parseRelationProfileNormalizationToolCall(
+          normalizedResult.assistantMessage.content,
+          candidate,
+        );
+
+        if (normalized !== null) {
+          profiles.push({
+            ...normalized,
+            candidateId: candidate.id,
+            profileProse,
+          });
+        }
+      }
+
+      if (profiles.length === 0) {
+        setRelationExtractionPipeline({
+          message: 'AI не вернул структурированные карточки связей.',
+          stage: 'error',
+        });
+        setIsExtractingRelations(false);
+        return;
+      }
+
+      setRelationExtractionPipeline({
+        profiles,
+        selectedIds: profiles.map((profile) => profile.candidateId),
+        stage: 'review',
+      });
+      setIsExtractingRelations(false);
+    } catch {
+      setRelationExtractionPipeline({
+        message: 'Не удалось подготовить профили связей.',
+        stage: 'error',
+      });
+      setIsExtractingRelations(false);
+    }
+  }
+
+  async function handleCreateSelectedRelationProfiles(): Promise<void> {
+    if (relationExtractionPipeline?.stage !== 'review') {
+      return;
+    }
+
+    const selectedProfiles = relationExtractionPipeline.profiles.filter((profile) =>
+      relationExtractionPipeline.selectedIds.includes(profile.candidateId),
+    );
+
+    if (selectedProfiles.length === 0) {
+      setRelationExtractionPipeline({
+        message: 'Выберите хотя бы одну связь.',
+        stage: 'error',
+      });
+      setIsExtractingRelations(false);
+      return;
+    }
+
+    setIsExtractingRelations(true);
+
+    try {
+      const createdRelations = await Promise.all(
+        selectedProfiles.map((profile) =>
+          window.infinity.storyCodex.createRelation({
+            attributes: profile.attributes,
+            projectId: project.id,
+            relationType: profile.relationType,
+            sourceEntityId: profile.sourceEntityId,
+            strength: profile.strength,
+            targetEntityId: profile.targetEntityId,
+            visibility: 'assistant-visible',
+          }),
+        ),
+      );
+
+      setMapLoadState((current) => ({
+        ...current,
+        relations: [...createdRelations, ...current.relations],
+        status: 'loaded',
+      }));
+      setRelationExtractionPipeline(null);
+      setRelationActionStatus({
+        message: `Создано связей: ${createdRelations.length}`,
+        tone: 'success',
+      });
+    } catch {
+      setRelationExtractionPipeline({
+        message: 'Не удалось записать выбранные связи в кодекс.',
+        stage: 'error',
+      });
+    } finally {
+      setIsExtractingRelations(false);
     }
   }
 
@@ -2121,6 +2731,32 @@ export function StoryProjectHub({
     });
   }
 
+  function handleRelationCandidateSelectionChange(candidateId: string, selected: boolean): void {
+    setRelationExtractionPipeline((current) => {
+      if (current?.stage !== 'selecting') {
+        return current;
+      }
+
+      return {
+        ...current,
+        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
+      };
+    });
+  }
+
+  function handleRelationProfileSelectionChange(candidateId: string, selected: boolean): void {
+    setRelationExtractionPipeline((current) => {
+      if (current?.stage !== 'review') {
+        return current;
+      }
+
+      return {
+        ...current,
+        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
+      };
+    });
+  }
+
   function handleCharacterExtractionClose(): void {
     setCharacterExtractionPipeline(null);
     setIsExtractingCharacters(false);
@@ -2141,8 +2777,14 @@ export function StoryProjectHub({
     setIsExtractingCanon(false);
   }
 
+  function handleRelationExtractionClose(): void {
+    setRelationExtractionPipeline(null);
+    setIsExtractingRelations(false);
+  }
+
   function openLayerSidebar(mode: StoryLayerSidebarMode): void {
     setSelectedNodeId(null);
+    setRelationsSidebarOpen(false);
     setLayerSidebarMode(mode);
     setLayerActionStatus(null);
   }
@@ -2252,6 +2894,24 @@ export function StoryProjectHub({
                   </button>
                 );
               })}
+              <button
+                aria-label="Открыть связи"
+                className={styles.layerMetaChip}
+                data-active={relationsSidebarOpen}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setSelectedNodeId(null);
+                  setLayerSidebarMode(null);
+                  setRelationsSidebarOpen(true);
+                  setRelationActionStatus(null);
+                }}
+                title="Связи: отношения между сущностями на карте"
+                type="button"
+              >
+                <Link2 size={12} aria-hidden="true" />
+                <span>Связи</span>
+                <span className={styles.layerMetaCount}>{activeRelations.length}</span>
+              </button>
             </div>
           </div>
           <div className={styles.canvasToolCluster}>
@@ -2267,6 +2927,24 @@ export function StoryProjectHub({
                 type="button"
               >
                 <Settings size={17} aria-hidden="true" />
+              </button>
+            </div>
+            <div aria-label="Инструменты связей" className={styles.layerToolbox} role="toolbar">
+              <button
+                aria-label="Открыть тулы связей"
+                className={styles.layerToolButton}
+                data-active={relationsSidebarOpen}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setSelectedNodeId(null);
+                  setLayerSidebarMode(null);
+                  setRelationsSidebarOpen(true);
+                  setRelationActionStatus(null);
+                }}
+                title="Тулы связей"
+                type="button"
+              >
+                <Link2 size={17} aria-hidden="true" />
               </button>
             </div>
             <div
@@ -2334,16 +3012,23 @@ export function StoryProjectHub({
             <Controls className={styles.flowControls ?? ''} showInteractive={false} />
             <ViewportPortal>
               {flowEdgeLabels.map((edgeLabel) => (
-                <div
+                <button
+                  aria-label={edgeLabel.openLabel}
                   className={styles.flowEdgeLabel}
                   data-tone={edgeLabel.tone}
                   key={edgeLabel.id}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleRelationOpen(edgeLabel.id);
+                  }}
                   style={{
                     transform: `translate(-50%, -50%) translate(${edgeLabel.x}px, ${edgeLabel.y}px)`,
                   }}
+                  title={edgeLabel.openLabel}
+                  type="button"
                 >
                   {edgeLabel.label}
-                </div>
+                </button>
               ))}
             </ViewportPortal>
           </ReactFlow>
@@ -2389,6 +3074,28 @@ export function StoryProjectHub({
           onModeChange={setLayerSidebarMode}
           onProfileFieldsOpen={() => handleProfileFieldsOpen(activeLayer.id)}
           profileFieldsLabel={getStoryLayerProfileFieldsLabel(activeLayer.id)}
+        />
+      ) : null}
+      {relationsSidebarOpen ? (
+        <StoryRelationsToolsSidebar
+          actionStatus={relationActionStatus}
+          entities={mapLoadState.entities}
+          isExtractingRelations={isExtractingRelations}
+          onClose={() => setRelationsSidebarOpen(false)}
+          onCreateRelationsFromDraft={(toolId) => void handleCreateRelationsFromDraft(toolId)}
+          onRelationDeleteRequest={handleRelationDeleteRequest}
+          onRelationOpen={handleRelationOpen}
+          relations={activeRelations}
+        />
+      ) : null}
+      {relationDeleteTarget ? (
+        <DeleteHubRelationDialog
+          errorMessage={relationDeleteErrorMessage}
+          isDeleting={relationDeleteStatus === 'deleting'}
+          onCancel={handleRelationDeleteCancel}
+          onConfirm={() => void handleRelationDeleteConfirm()}
+          relationDetails={relationDeleteTarget.details}
+          relationTitle={relationDeleteTarget.title}
         />
       ) : null}
       {characterExtractionPipeline ? (
@@ -2445,6 +3152,21 @@ export function StoryProjectHub({
           state={canonExtractionPipeline}
           title="Создание фактов канона из черновика"
           titleId="canon-extraction-title"
+        />
+      ) : null}
+      {relationExtractionPipeline ? (
+        <ExtractionDialog
+          entityNoun="связей"
+          entityProfileNoun="связи"
+          isBusy={isExtractingRelations}
+          onCandidateSelectionChange={handleRelationCandidateSelectionChange}
+          onClose={handleRelationExtractionClose}
+          onContinue={() => void handleContinueRelationExtraction()}
+          onCreateSelected={() => void handleCreateSelectedRelationProfiles()}
+          onProfileSelectionChange={handleRelationProfileSelectionChange}
+          state={relationExtractionPipeline}
+          title="Создание связей из черновика"
+          titleId="relation-extraction-title"
         />
       ) : null}
     </div>
@@ -2705,6 +3427,194 @@ function StoryNodeInspector({
       </footer>
     </aside>
   );
+}
+
+function StoryRelationsToolsSidebar({
+  actionStatus,
+  entities,
+  isExtractingRelations,
+  onClose,
+  onCreateRelationsFromDraft,
+  onRelationDeleteRequest,
+  onRelationOpen,
+  relations,
+}: {
+  readonly actionStatus: StoryLayerActionStatus | null;
+  readonly entities: readonly StoryCodexEntity[];
+  readonly isExtractingRelations: boolean;
+  readonly onClose: () => void;
+  readonly onCreateRelationsFromDraft: (toolId: RelationToolId) => void;
+  readonly onRelationDeleteRequest: (relationId: string) => void;
+  readonly onRelationOpen: (relationId: string) => void;
+  readonly relations: readonly StoryCodexRelation[];
+}): JSX.Element {
+  const entityLabelById = new Map(entities.map((entity) => [entity.id, entity.label] as const));
+
+  return (
+    <aside aria-label="Инструменты связей" className={styles.nodeInspector} role="complementary">
+      <header className={styles.inspectorHeader}>
+        <div className={styles.inspectorTitle}>
+          <span className={styles.kicker}>карта отношений</span>
+          <h2>Связи</h2>
+        </div>
+        <IconButton label="Закрыть инструменты связей" onClick={onClose}>
+          <X size={17} aria-hidden="true" />
+        </IconButton>
+      </header>
+      <div className={styles.inspectorTabs} role="tablist" aria-label="Режим инструментов связей">
+        <button aria-selected="true" role="tab" type="button">
+          Тулы
+        </button>
+      </div>
+      <div className={styles.inspectorBody}>
+        <section className={styles.inspectorBlock}>
+          <h3>Черновик</h3>
+          <p>AI-тулы читают черновик и создают связи только между уже существующими сущностями.</p>
+          <div className={styles.relationDraftToolList}>
+            {relationTools.map((tool) => (
+              <button
+                aria-label={tool.buttonLabel}
+                className={styles.relationDraftToolButton}
+                disabled={isExtractingRelations}
+                key={tool.id}
+                onClick={() => onCreateRelationsFromDraft(tool.id)}
+                type="button"
+              >
+                <WandSparkles size={16} aria-hidden="true" />
+                <span>
+                  <strong>{tool.buttonLabel}</strong>
+                  <small>{tool.description}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className={styles.inspectorBlock}>
+          <h3>Существующие связи</h3>
+          {relations.length > 0 ? (
+            <div className={styles.relationToolList}>
+              {relations.map((relation) => {
+                const title = getRelationDisplayTitle(relation);
+                const details = getRelationDisplayDetails(relation, entityLabelById);
+
+                return (
+                  <article className={styles.relationToolItem} key={relation.id}>
+                    <button
+                      className={styles.relationToolOpenButton}
+                      onClick={() => onRelationOpen(relation.id)}
+                      type="button"
+                    >
+                      <strong>{title}</strong>
+                      <span>{details}</span>
+                    </button>
+                    <IconButton
+                      className={styles.relationToolDeleteButton}
+                      label={`Удалить связь ${title}: ${details}`}
+                      onClick={() => onRelationDeleteRequest(relation.id)}
+                      tone="danger"
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </IconButton>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <p>Пока нет связей между сущностями.</p>
+          )}
+        </section>
+      </div>
+      <footer className={styles.inspectorActions}>
+        {actionStatus ? (
+          <StatusChip dotLabel={actionStatus.message} tone={actionStatus.tone}>
+            {actionStatus.message}
+          </StatusChip>
+        ) : null}
+      </footer>
+    </aside>
+  );
+}
+
+function DeleteHubRelationDialog({
+  errorMessage,
+  isDeleting,
+  onCancel,
+  onConfirm,
+  relationDetails,
+  relationTitle,
+}: {
+  readonly errorMessage: string;
+  readonly isDeleting: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+  readonly relationDetails: string;
+  readonly relationTitle: string;
+}): JSX.Element {
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy="delete-hub-relation-title">
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onCancel}
+          title="Удалить связь?"
+          titleId="delete-hub-relation-title"
+        />
+        <ModalBody>
+          <p>
+            Связь <strong>{relationTitle}</strong> ({relationDetails}) будет архивирована и исчезнет с
+            карты отношений.
+          </p>
+          {errorMessage.length > 0 ? (
+            <p className={styles.dialogError} role="alert">
+              {errorMessage}
+            </p>
+          ) : null}
+        </ModalBody>
+        <ModalFooter>
+          <Button disabled={isDeleting} onClick={onCancel} variant="ghost">
+            Отмена
+          </Button>
+          <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
+            <Trash2 size={16} aria-hidden="true" />
+            {isDeleting ? 'Удаляю...' : 'Удалить'}
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
+function createRelationDeleteTarget({
+  entities,
+  relation,
+}: {
+  readonly entities: readonly StoryCodexEntity[];
+  readonly relation: StoryCodexRelation | null;
+}): RelationDeleteTarget | null {
+  if (relation === null) {
+    return null;
+  }
+
+  const entityLabelById = new Map(entities.map((entity) => [entity.id, entity.label] as const));
+
+  return {
+    details: getRelationDisplayDetails(relation, entityLabelById),
+    id: relation.id,
+    title: getRelationDisplayTitle(relation),
+  };
+}
+
+function getRelationDisplayTitle(relation: StoryCodexRelation): string {
+  return normalizeInlineText(relation.relationType) || 'связь';
+}
+
+function getRelationDisplayDetails(
+  relation: StoryCodexRelation,
+  entityLabelById: ReadonlyMap<string, string>,
+): string {
+  return `${entityLabelById.get(relation.sourceEntityId) ?? 'Сущность'} -> ${
+    entityLabelById.get(relation.targetEntityId) ?? 'Сущность'
+  }`;
 }
 
 function StoryLayerToolsSidebar({
@@ -3048,6 +3958,7 @@ function createFlowEdgeLabels({
       {
         id: edge.id,
         label: edge.label,
+        openLabel: `Открыть связь ${edge.label}`,
         tone: edge.tone,
         x: (source.x + target.x) / 2,
         y: (source.y + target.y) / 2,
@@ -3431,6 +4342,31 @@ type CharacterExtractionProfile = {
   readonly summary: string;
 };
 
+type RelationExtractionCandidate = {
+  readonly evidence: string;
+  readonly id: string;
+  readonly label: string;
+  readonly name: string;
+  readonly relationType: string;
+  readonly sourceEntityId: string;
+  readonly sourceLabel: string;
+  readonly strength: number;
+  readonly targetEntityId: string;
+  readonly targetLabel: string;
+};
+
+type RelationExtractionProfile = {
+  readonly attributes: Record<string, JsonValue>;
+  readonly candidateId: string;
+  readonly label: string;
+  readonly profileProse: string;
+  readonly relationType: string;
+  readonly sourceEntityId: string;
+  readonly strength: number;
+  readonly summary: string;
+  readonly targetEntityId: string;
+};
+
 type CharacterCandidateToolCall = {
   readonly candidates: readonly CharacterExtractionCandidate[];
   readonly summary: string;
@@ -3438,6 +4374,21 @@ type CharacterCandidateToolCall = {
 type LocationCandidateToolCall = CharacterCandidateToolCall;
 type GroupCandidateToolCall = CharacterCandidateToolCall;
 type CanonCandidateToolCall = CharacterCandidateToolCall;
+
+type RelationCandidateToolCall = {
+  readonly candidates: readonly RelationExtractionCandidate[];
+  readonly summary: string;
+};
+
+type NormalizedRelationProfile = {
+  readonly attributes: Record<string, JsonValue>;
+  readonly label: string;
+  readonly relationType: string;
+  readonly sourceEntityId: string;
+  readonly strength: number;
+  readonly summary: string;
+  readonly targetEntityId: string;
+};
 
 type NormalizedCharacterProfile = {
   readonly attributes: Record<string, JsonValue>;
@@ -3509,6 +4460,17 @@ type ExtractedCanonFact = {
   readonly sourceNodeId: string;
   readonly status: string;
   readonly summary: string;
+};
+
+type ExtractedRelationProfile = {
+  readonly dynamics: string;
+  readonly evidence: string;
+  readonly relationType: string;
+  readonly sourceEntityId: string;
+  readonly strength: number;
+  readonly summary: string;
+  readonly targetEntityId: string;
+  readonly tension: string;
 };
 
 type StoryAssistantRuntimeSettings = ReturnType<typeof buildStoryAssistantRuntimeSettings>;
@@ -4306,6 +5268,481 @@ function createCanonProfileNormalizationSystemPrompt({
   ].join('\n');
 }
 
+function getRelationToolConfig(toolId: RelationToolId): RelationToolConfig {
+  return relationTools.find((tool) => tool.id === toolId) ?? relationTools[0]!;
+}
+
+function getRelationToolScoutPasses(relationTool: RelationToolConfig): readonly RelationScoutPass[] {
+  return relationTool.passIds.map((passId) => relationScoutPassesById[passId]);
+}
+
+function getRelationScoutPassSendMessage(
+  scoutPass: RelationScoutPass,
+  relationTool: RelationToolConfig,
+): string {
+  if (scoutPass.id !== 'social_relations') {
+    return scoutPass.sendMessage;
+  }
+
+  if (relationTool.id === 'characters') {
+    return 'Найди только связи персонаж-персонаж: родство, дружбу, конфликт, опеку, наставничество, личную зависимость и личные тайны.';
+  }
+
+  if (relationTool.id === 'groups') {
+    return 'Найди социальные связи персонажей с группами и групп между собой: принадлежность, лидерство, иерархию, союз, конфликт и давление.';
+  }
+
+  return scoutPass.sendMessage;
+}
+
+function isEntityInRelationToolFocus(
+  entity: StoryCodexEntity,
+  relationTool: RelationToolConfig,
+): boolean {
+  return relationTool.focusKindIds.includes(entity.kindId as StoryLayerProfileKindId);
+}
+
+function isRelationCandidateInToolScope({
+  relationTool,
+  source,
+  target,
+}: {
+  readonly relationTool: RelationToolConfig;
+  readonly source: StoryCodexEntity;
+  readonly target: StoryCodexEntity;
+}): boolean {
+  switch (relationTool.id) {
+    case 'canon':
+      return source.kindId === 'rule' || target.kindId === 'rule';
+    case 'characters':
+      return source.kindId === 'character' && target.kindId === 'character';
+    case 'groups':
+      return (
+        (source.kindId === 'faction' || target.kindId === 'faction') &&
+        source.kindId !== 'location' &&
+        target.kindId !== 'location' &&
+        source.kindId !== 'rule' &&
+        target.kindId !== 'rule'
+      );
+    case 'locations':
+      return source.kindId === 'location' || target.kindId === 'location';
+  }
+}
+
+function formatRelationToolAllowedScope(relationTool: RelationToolConfig): string {
+  switch (relationTool.id) {
+    case 'canon':
+      return 'канон ↔ персонаж, канон ↔ группа, канон ↔ локация или канон ↔ канон';
+    case 'characters':
+      return 'только персонаж ↔ персонаж';
+    case 'groups':
+      return 'персонаж ↔ группа или группа ↔ группа, без локаций';
+    case 'locations':
+      return 'персонаж ↔ локация, группа ↔ локация или локация ↔ локация';
+  }
+}
+
+function createRelationValidationCategoryRules(
+  passIds: readonly RelationScoutPassId[],
+): readonly string[] {
+  const rules: string[] = [];
+
+  if (passIds.includes('social_relations')) {
+    rules.push(
+      '- Для social_relations проверь родство, супругов, дружбу, конфликт, опеку и принадлежность персонажей к группам.',
+    );
+  }
+
+  if (passIds.includes('character_pair_audit')) {
+    rules.push(
+      '- Для character_pair_audit отдельно проверь пары уже существующих персонажей, которые могли быть пропущены первым проходом.',
+    );
+    rules.push(
+      '- Если в черновике есть формулы вроде "к бабушке с дедушкой" или "у бабушки и дедушки", и Бабушка/Дедушка есть как отдельные персонажи, верни связь между ними.',
+    );
+  }
+
+  if (passIds.includes('family_kinship_audit')) {
+    rules.push(
+      '- Для family_kinship_audit отдельно собери родственную сетку персонажей: супруги, брат/сестра, бабушка/дедушка ↔ внуки/внучки, опека старших родственников.',
+    );
+    rules.push(
+      '- Если дети едут "к бабушке с дедушкой" и Бабушка/Дедушка/дети существуют как отдельные персонажи, верни отдельные связи каждого ребенка с каждым старшим родственником.',
+    );
+    rules.push(
+      '- Не склеивай родственную связь с эмоциональным конфликтом в отдельный дубль: брат/сестра может содержать tension про обиду.',
+    );
+  }
+
+  if (passIds.includes('entity_location_relations')) {
+    rules.push(
+      '- Для entity_location_relations проверь, где персонажи и группы живут, гостят, бывают, работают, чем владеют и что используют как базу.',
+    );
+  }
+
+  if (passIds.includes('location_topology')) {
+    rules.push(
+      '- Для location_topology проверь связи локация ↔ локация: часть/внутри/рядом/путь/маршрут/вход.',
+    );
+  }
+
+  if (passIds.includes('canon_relations')) {
+    rules.push(
+      '- Для canon_relations проверь, какие факты канона объясняют, ограничивают или фиксируют состояние персонажей, групп и локаций.',
+    );
+  }
+
+  return rules;
+}
+
+function createRelationScoutCategoryRules(
+  categoryId: RelationScoutPassId,
+  relationTool: RelationToolConfig,
+): {
+  readonly rules: readonly string[];
+  readonly summary: string;
+} {
+  switch (categoryId) {
+    case 'family_kinship_audit':
+      return {
+        summary:
+          'Фокус этого прохода: родственная сетка персонажей. Нужно найти устойчивые family/kinship связи между уже существующими character entityId, даже если черновик формулирует их через бытовую фразу.',
+        rules: [
+          '- Это не общий социальный проход: ищи только родство и семейную опеку между character ↔ character.',
+          '- Проверь каждую строку матрицы на родственную связь. Не останавливайся после пары брат/сестра или супруги.',
+          '- Если черновик говорит "они едут к бабушке с дедушкой", "дети живут у бабушки и дедушки", "дом бабушки и дедушки", а в списке есть дети и отдельные персонажи Бабушка/Дедушка, построй полную сетку: Бабушка ↔ каждый ребенок и Дедушка ↔ каждый ребенок.',
+          '- Не заменяй Бабушка + Дедушка одной группой и не возвращай связь с абстрактными "родители" или "семья", если сейчас запущен тул персонажей.',
+          '- Если точный термин неизвестен, используй осторожный тип вроде "старший родственник/ребенок" или "родственная опека", но не пропускай очевидную родственную роль.',
+          '- Возвращай отдельные строки KEEP для каждой полезной пары, например: KEEP Бабушка -> Максим: бабушка/внук.',
+        ],
+      };
+    case 'character_pair_audit':
+      return {
+        summary:
+          'Фокус этого прохода: аудит пар персонажей через матрицу. Нужно пройтись по уже существующим персонажам и найти очевидные связи character ↔ character, которые мог пропустить общий социальный проход.',
+        rules: [
+          '- Это не творческий список новых персонажей, а проверка готовой матрицы пар среди существующих character entityId.',
+          '- Не ищи только одну подсказанную пару: проверь каждую строку матрицы, включая тихие бытовые и семейные пары.',
+          '- В ответе используй KEEP только для пар, где связь нужна истории. Для остальных можно кратко писать SKIP, но validator обязан игнорировать SKIP.',
+          '- Обязательно проверь семейные пары и старших родственников: бабушка ↔ дедушка, мать ↔ отец, брат ↔ сестра, старший ↔ младший.',
+          '- Если черновик говорит "к бабушке с дедушкой", "у бабушки и дедушки", "дедушка с бабушкой", а оба персонажа существуют отдельно, это сильный кандидат на связь между ними.',
+          '- Не возвращай связи персонаж ↔ группа и персонаж ↔ локация: этот проход только для character ↔ character.',
+          '- Если пара очевидна по логике истории, но не названа прямым словом "супруги", все равно верни осторожный тип связи вроде "семейная пара" или "старшие родственники".',
+        ],
+      };
+    case 'social_relations':
+      if (relationTool.id === 'characters') {
+        return {
+          summary:
+            'Фокус этого прохода: только персонаж ↔ персонаж. Ищи родство, дружбу, конфликт, опеку, власть, зависимость, наставничество и личные тайны между персонажами.',
+          rules: [
+            '- Хорошие кандидаты: брат и сестра, бабушка и дедушка как супруги, друзья, соперники, наставник и подопечный.',
+            '- Не возвращай связи персонаж ↔ группа: член семьи, член компании, лидер группы и похожее относится к тулу групп.',
+            '- Не возвращай связи персонаж ↔ локация: живет, гостит, владеет, бывает, база и похожее относится к тулу локаций.',
+            '- Если участники выглядят как группа людей ("бабушка и дедушка"), разделяй их только если обе стороны уже есть как отдельные персонажи.',
+          ],
+        };
+      }
+
+      return {
+        summary:
+          'Фокус этого прохода: персонаж ↔ группа и группа ↔ группа. Ищи принадлежность, лидерство, иерархию, союз, конфликт и социальное давление.',
+        rules: [
+          '- Хорошие кандидаты: персонаж входит в семью, лидер компании друзей, группа конфликтует с другой группой, староста связан с жителями.',
+          '- Не возвращай связи персонаж ↔ персонаж: брат/сестра, дружба, супруги, личный конфликт относятся к тулу персонажей.',
+          '- Не возвращай связи группа ↔ локация: база, дом, место сбора и зона влияния относятся к тулу локаций.',
+          '- Если в черновике есть семейная группа, связывай ключевых членов с этой группой.',
+        ],
+      };
+    case 'entity_location_relations':
+      return {
+        summary:
+          'Фокус этого прохода: персонаж/группа ↔ локация. Ищи где живут, гостят, бывают, работают, чем владеют и что используют как базу.',
+        rules: [
+          '- Хорошие кандидаты: персонаж живет летом в доме, группа использует дом как базу, хозяин владеет домом, дети гостят у родственников.',
+          '- Если черновик говорит "дети едут к бабушке с дедушкой", проверь связи детей с домом/деревней и связи бабушки/дедушки с домом.',
+          '- Если персонажи будут регулярно находиться в месте, это связь даже без драматического конфликта.',
+          '- Бытовые связи важны: без них сцена не понимает, где персонажи спят, едят, встречаются и откуда стартуют.',
+        ],
+      };
+    case 'location_topology':
+      return {
+        summary:
+          'Фокус этого прохода: локация ↔ локация. Ищи часть/внутри/рядом/путь/маршрут/вход, но только между локациями, уже заведенными как сущности.',
+        rules: [
+          '- Хорошие кандидаты: дом находится в деревне, тропа ведет к реке, поляна внутри леса, магазин рядом с площадью.',
+          '- Если второй локации нет в списке сущностей, упомяни ее как спорную в тексте, но validator обязан отбросить такую связь.',
+          '- Не связывай персонажей в этом проходе: здесь только локация ↔ локация.',
+        ],
+      };
+    case 'canon_relations':
+      return {
+        summary:
+          'Фокус этого прохода: канон ↔ сущность. Ищи какие принятые факты, ограничения, тайны или правила объясняют персонажей, группы и локации.',
+        rules: [
+          '- Хорошие кандидаты: факт канона ограничивает поведение персонажа, объясняет тайну локации, задает правило группы или фиксирует стартовое условие.',
+          '- Связь должна включать минимум один факт канона из списка сущностей.',
+          '- Не превращай канон в новую сущность: связывай только уже заведенные факты с уже заведенными персонажами, группами или локациями.',
+        ],
+      };
+  }
+}
+
+function createRelationCandidateSearchSystemPrompt({
+  categoryId,
+  draftMarkdown,
+  entities,
+  project,
+  relationTool,
+  relations,
+}: {
+  readonly categoryId: RelationScoutPassId;
+  readonly draftMarkdown: string;
+  readonly entities: readonly StoryCodexEntity[];
+  readonly project: StoryProject;
+  readonly relationTool: RelationToolConfig;
+  readonly relations: readonly StoryCodexRelation[];
+}): string {
+  const categoryRules = createRelationScoutCategoryRules(categoryId, relationTool);
+
+  return [
+    'Твоя задача - извлечь из черновика интерактивной истории возможные связи.',
+    `Режим тула связей: ${relationTool.id}`,
+    `Тул: ${relationTool.buttonLabel}`,
+    `Фокус тула: ${relationTool.description}`,
+    `Допустимые пары этого тула: ${formatRelationToolAllowedScope(relationTool)}.`,
+    `Категория прохода: ${categoryId}`,
+    'Это первый, черновой проход. Не ограничивай себя слишком строго: финальная проверка будет отдельным проходом.',
+    'Связь должна быть только между уже существующими сущностями из списка ниже. Новые сущности не создавай.',
+    `Каждая полезная связь для этого запуска должна соответствовать этим парам: ${formatRelationToolAllowedScope(
+      relationTool,
+    )}.`,
+    'Следуй не только буквальному тексту, но и логике истории в нем.',
+    '',
+    categoryRules.summary,
+    '',
+    'Не возвращай JSON. Верни структурированный текст, удобный для последующего строгого форматирования.',
+    '',
+    'Формат ответа:',
+    '- Сущность A -> Сущность B: тип связи',
+    '  Почему это связь: коротко объясни роль отношения в истории.',
+    '  Основание: фрагмент черновика или логика истории.',
+    '  Сила: примерная оценка от -100 до 100, где минус конфликт, плюс близость/союз.',
+    ...(categoryId === 'character_pair_audit'
+      ? [
+          '',
+          'Дополнительный формат для матрицы пар:',
+          '- KEEP: Сущность A -> Сущность B: тип связи',
+          '  Почему это связь: коротко объясни роль отношения в истории.',
+          '  Основание: фрагмент черновика или логика истории.',
+          '  Сила: примерная оценка от -100 до 100.',
+          '- SKIP: Сущность A <-> Сущность B: почему отдельная связь не нужна.',
+        ]
+      : []),
+    '',
+    'Правила:',
+    '- Ищи только отношения между уже существующими сущностями: персонажами, группами, локациями, фактами канона или другими сущностями кодекса.',
+    '- Только между уже существующими сущностями: если участника нет в списке entityId, связь не возвращай.',
+    ...categoryRules.rules,
+    '- Не возвращай связи с абстрактными участниками вроде "родители", если такой сущности нет в списке.',
+    '- Не создавай дублей существующих связей.',
+    '- Спорные, но логически полезные связи лучше включить и пометить как спорные: следующий проход отфильтрует лишнее.',
+    '- Не описывай профиль связи подробно. Сейчас нужен только список возможных кандидатов и основания.',
+    '',
+    `Проект: ${project.title}`,
+    ...(categoryId === 'family_kinship_audit'
+      ? [
+          '',
+          'Матрица родственных пар для проверки:',
+          formatCharacterPairAuditMatrix(entities),
+          '',
+          'Работа с родственной матрицей:',
+          '- Пройди матрицу сверху вниз. Не останавливайся после первой найденной семейной связи.',
+          '- KEEP ставь для каждой устойчивой родственной пары: супруги, брат/сестра, бабушка/дедушка ↔ внук/внучка, старший родственник ↔ ребенок.',
+          '- Если из одной фразы следует несколько родственных пар, верни все пары отдельными строками.',
+          '- SKIP ставь только когда черновик и логика истории не дают устойчивого родства.',
+        ]
+      : []),
+    ...(categoryId === 'character_pair_audit'
+      ? [
+          '',
+          'Матрица пар персонажей:',
+          formatCharacterPairAuditMatrix(entities),
+          '',
+          'Работа с матрицей:',
+          '- Пройди матрицу сверху вниз. Не останавливайся после первой найденной связи.',
+          '- KEEP ставь не только для романтики/конфликта: семейная пара, совместная опека, брат/сестра, старший родственник, постоянные спутники тоже полезные связи.',
+          '- SKIP ставь для пар, где черновик и логика истории не дают устойчивой связи.',
+        ]
+      : []),
+    '',
+    'Существующие сущности:',
+    formatStoryEntitiesForRelationPrompt(entities),
+    '',
+    'Существующие связи:',
+    formatExistingRelationsForPrompt(relations, entities) || 'нет',
+    '',
+    'Черновик:',
+    draftMarkdown,
+  ].join('\n');
+}
+
+function createRelationCandidateValidationSystemPrompt({
+  draftMarkdown,
+  entities,
+  project,
+  relationTool,
+  relations,
+  scoutResults,
+}: {
+  readonly draftMarkdown: string;
+  readonly entities: readonly StoryCodexEntity[];
+  readonly project: StoryProject;
+  readonly relationTool: RelationToolConfig;
+  readonly relations: readonly StoryCodexRelation[];
+  readonly scoutResults: readonly RelationScoutResult[];
+}): string {
+  return [
+    'Ты строгий валидатор и JSON-formatter для извлечения связей из черновика истории.',
+    'Это второй проход: на входе есть свободный текст первого прохода, список существующих entityId и полный черновик.',
+    'Качество важнее скорости и экономии токенов. Семантические решения принимает модель, а не regex в коде.',
+    `Режим тула связей: ${relationTool.id}`,
+    `Тул: ${relationTool.buttonLabel}`,
+    `Фокус тула: ${relationTool.description}`,
+    `Категории проходов этого запуска: ${relationTool.passIds.join(', ')}`,
+    '',
+    'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
+    `Имя tool: ${STORY_RELATIONS_VALIDATE_CANDIDATES_TOOL_NAME}`,
+    '',
+    'Формат ответа:',
+    '{',
+    `  "tool": "${STORY_RELATIONS_VALIDATE_CANDIDATES_TOOL_NAME}",`,
+    '  "summary": "коротко что исправил",',
+    '  "candidates": [',
+    '    {',
+    '      "sourceEntityId": "id существующей сущности",',
+    '      "targetEntityId": "id существующей сущности",',
+    '      "relationType": "короткий тип связи",',
+    '      "evidence": "фрагмент черновика или логическое основание",',
+    '      "strength": 55',
+    '    }',
+    '  ]',
+    '}',
+    '',
+    'Правила валидации:',
+    '- Проверь текстовые связи всех специализированных scout-проходов этого запуска по черновику и списку сущностей.',
+    `- Обязательно пройди категории этого запуска: ${relationTool.passIds.join(', ')}.`,
+    `- Возвращай только связи, которые соответствуют парам этого тула: ${formatRelationToolAllowedScope(
+      relationTool,
+    )}.`,
+    '- Не придумывай id. sourceEntityId и targetEntityId должны быть ровно из списка существующих сущностей.',
+    '- Если хотя бы одного участника связи нет в списке entityId, не включай эту связь.',
+    '- sourceEntityId и targetEntityId не должны совпадать.',
+    '- Не создавай дублей существующих связей и дублей внутри candidates.',
+    '- Один candidate = одна атомарная связь между двумя сущностями.',
+    '- relationType держи коротким: "брат и сестра", "место лета", "конфликт", "хранит секрет".',
+    '- strength - целое число от -100 до 100. Отрицательное значение для конфликта, положительное для близости/союза/принадлежности, 0 для нейтральной связи.',
+    ...createRelationValidationCategoryRules(relationTool.passIds),
+    '- Если scout-проход вернул строки SKIP, не включай их в candidates.',
+    '- Если scout пропустил очевидную связь из черновика между существующими entityId и она соответствует парам этого тула, добавь ее в candidates.',
+    '- В candidates возвращай только sourceEntityId, targetEntityId, relationType, evidence, strength. Не вкладывай profile, attributes или другие глубокие объекты.',
+    '',
+    `Проект: ${project.title}`,
+    '',
+    'Существующие сущности:',
+    formatStoryEntitiesForRelationPrompt(entities),
+    '',
+    'Существующие связи:',
+    formatExistingRelationsForPrompt(relations, entities) || 'нет',
+    '',
+    'Текстовые результаты специализированных scout-проходов:',
+    formatRelationScoutResultsForPrompt(scoutResults),
+    '',
+    'Черновик:',
+    draftMarkdown,
+  ].join('\n');
+}
+
+function createRelationProfileProseSystemPrompt({
+  candidate,
+  draftMarkdown,
+  entities,
+  project,
+}: {
+  readonly candidate: RelationExtractionCandidate | null;
+  readonly draftMarkdown: string;
+  readonly entities: readonly StoryCodexEntity[];
+  readonly project: StoryProject;
+}): string {
+  return [
+    'Ты AI-помощник карты связей в Story Hub. Это третий, творческий проход.',
+    'Сейчас нужно составить цельный профиль одной связи в прозе на основании черновика и выбранного кандидата.',
+    '',
+    'Не возвращай JSON в этом проходе. Пиши обычный текст, который потом будет нормализован отдельным строгим проходом.',
+    'Можно аккуратно додумывать динамику, если она логически следует из черновика и не противоречит сущностям.',
+    '',
+    `Проект: ${project.title}`,
+    `Связь: ${candidate === null ? 'первая выбранная связь' : candidate.label}`,
+    `Основание: ${candidate === null ? 'нет' : candidate.evidence || candidate.label}`,
+    '',
+    'Сущности кодекса:',
+    formatStoryEntitiesForRelationPrompt(entities),
+    '',
+    'Что описать:',
+    '- summary: короткая сводка связи.',
+    '- dynamics: как связь работает в сценах и поведении.',
+    '- tension: конфликт, риск, больная точка или пусто, если напряжения нет.',
+    '- evidence: почему эта связь следует из черновика.',
+    '',
+    'Черновик:',
+    draftMarkdown,
+  ].join('\n');
+}
+
+function createRelationProfileNormalizationSystemPrompt({
+  candidate,
+  profileProse,
+}: {
+  readonly candidate: RelationExtractionCandidate;
+  readonly profileProse: string;
+}): string {
+  return [
+    'Ты AI-тул карты связей в Story Hub. Это четвертый, строгий проход: нормализовать готовую прозу в плоскую карточку связи для базы.',
+    '',
+    'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
+    `Имя tool: ${STORY_RELATIONS_NORMALIZE_TOOL_NAME}`,
+    '',
+    'Формат ответа:',
+    '{',
+    `  "tool": "${STORY_RELATIONS_NORMALIZE_TOOL_NAME}",`,
+    '  "summary": "1 фраза для карточки",',
+    '  "relation": {',
+    `    "sourceEntityId": "${candidate.sourceEntityId}",`,
+    `    "targetEntityId": "${candidate.targetEntityId}",`,
+    `    "relationType": ${JSON.stringify(candidate.relationType)},`,
+    `    "strength": ${candidate.strength},`,
+    '    "summary": "1 фраза о связи",',
+    '    "dynamics": "как связь работает в сценах",',
+    '    "tension": "главная точка напряжения или пусто",',
+    '    "evidence": "короткое основание из черновика"',
+    '  }',
+    '}',
+    '',
+    'Правила структуры:',
+    '- Не вкладывай arguments, profile, attributes, patch или другие глубокие объекты. Допустима глубина только tool -> relation -> scalar field.',
+    '- sourceEntityId и targetEntityId должны быть ровно как в примере. Не придумывай id и не меняй направление.',
+    '- relationType должен быть коротким и не должен превращаться в длинную прозу.',
+    '- strength должен быть целым числом от -100 до 100.',
+    '- В JSON не возвращай storyRelationProfileVersion и profileStatus: приложение добавит системные поля само.',
+    '',
+    `Кандидат: ${candidate.label}`,
+    `Основание: ${candidate.evidence || candidate.label}`,
+    '',
+    'Профиль в прозе:',
+    profileProse,
+  ].join('\n');
+}
+
 function createLowPrecisionRuntimeSettings(
   baseSettings: StoryAssistantRuntimeSettings,
 ): StoryAssistantRuntimeSettings {
@@ -4392,6 +5829,118 @@ function formatExistingCanonNames(entities: readonly StoryCodexEntity[]): string
     .join('; ');
 }
 
+function formatStoryEntitiesForRelationPrompt(entities: readonly StoryCodexEntity[]): string {
+  const lines = entities
+    .filter((entity) => entity.status === 'active')
+    .map((entity) => {
+      const attributes = toRecord(entity.attributes);
+      const name = getRecordString(attributes, 'name');
+      const summary =
+        normalizeInlineText(entity.summary) ||
+        getFirstRecordText(attributes, [
+          'role',
+          'function',
+          'members_summary',
+          'fact',
+          'summary',
+          'description',
+        ]);
+      const details = [
+        `id=${entity.id}`,
+        `type=${getStoryEntityTypeLabel(entity.kindId)}`,
+        `label=${entity.label}`,
+        name ? `name=${name}` : '',
+        summary ? `summary=${truncateStoryMapText(summary, 160)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ');
+
+      return `- ${details}`;
+    });
+
+  return lines.length > 0 ? lines.join('\n') : '- нет';
+}
+
+function formatExistingRelationsForPrompt(
+  relations: readonly StoryCodexRelation[],
+  entities: readonly StoryCodexEntity[],
+): string {
+  const entityLabelById = new Map(entities.map((entity) => [entity.id, entity.label] as const));
+
+  return relations
+    .filter((relation) => relation.status === 'active')
+    .map((relation) => {
+      const sourceLabel = entityLabelById.get(relation.sourceEntityId) ?? relation.sourceEntityId;
+      const targetLabel = entityLabelById.get(relation.targetEntityId) ?? relation.targetEntityId;
+
+      return `- ${sourceLabel} -> ${targetLabel}: ${relation.relationType}`;
+    })
+    .join('\n');
+}
+
+function formatCharacterPairAuditMatrix(entities: readonly StoryCodexEntity[]): string {
+  const characters = entities.filter(
+    (entity) => entity.status === 'active' && entity.kindId === 'character',
+  );
+
+  if (characters.length < 2) {
+    return '- недостаточно активных персонажей для матрицы';
+  }
+
+  const lines: string[] = [];
+
+  for (let leftIndex = 0; leftIndex < characters.length - 1; leftIndex += 1) {
+    for (let rightIndex = leftIndex + 1; rightIndex < characters.length; rightIndex += 1) {
+      lines.push(
+        `- ${formatCharacterPairParticipant(characters[leftIndex]!)} <-> ${formatCharacterPairParticipant(
+          characters[rightIndex]!,
+        )}`,
+      );
+    }
+  }
+
+  return lines.join('\n');
+}
+
+function formatCharacterPairParticipant(entity: StoryCodexEntity): string {
+  const attributes = toRecord(entity.attributes);
+  const name = getRecordString(attributes, 'name');
+  const summary =
+    normalizeInlineText(entity.summary) ||
+    getFirstRecordText(attributes, [
+      'role',
+      'function',
+      'members_summary',
+      'fact',
+      'summary',
+      'description',
+    ]);
+  const details = [
+    entity.label,
+    name && name !== entity.label ? `name=${name}` : '',
+    summary ? `summary=${truncateStoryMapText(summary, 90)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  return `${entity.id} (${details})`;
+}
+
+function formatRelationScoutResultsForPrompt(scoutResults: readonly RelationScoutResult[]): string {
+  if (scoutResults.length === 0) {
+    return 'Нет результатов scout-проходов.';
+  }
+
+  return scoutResults
+    .map((result) =>
+      [
+        `## ${result.id}`,
+        result.content.trim().length > 0 ? result.content.trim() : 'Проход не вернул текст.',
+      ].join('\n'),
+    )
+    .join('\n\n');
+}
+
 function formatStoryProfileFieldsForPrompt(
   fields: readonly StoryProfileField[],
   kindId: StoryLayerProfileKindId = 'character',
@@ -4463,7 +6012,7 @@ async function ensureStoryLayerAssistantSession({
   sessionTitle,
   systemPrompt,
 }: {
-  readonly layerId: StoryHubLayerId;
+  readonly layerId: StoryAssistantScopeId;
   readonly projectId: string;
   readonly sessions: readonly StoryLayerAssistantSession[];
   readonly sessionKind: string;
@@ -4500,7 +6049,7 @@ function findStoryLayerAssistantSession(
     layerId,
     sessionKind,
   }: {
-    readonly layerId: StoryHubLayerId;
+    readonly layerId: StoryAssistantScopeId;
     readonly sessionKind: string;
   },
 ): StoryLayerAssistantSession | null {
@@ -5130,6 +6679,238 @@ function createCanonCandidatesFromToolCall(
   return candidates;
 }
 
+function parseRelationCandidateToolCall(content: string): RelationCandidateToolCall | null {
+  const candidates = getJsonCandidates(content);
+
+  for (const candidate of candidates) {
+    const parsed = parseJson(candidate);
+    const toolCall = readRelationCandidateToolCall(parsed);
+
+    if (toolCall !== null) {
+      return toolCall;
+    }
+  }
+
+  return null;
+}
+
+function readRelationCandidateToolCall(value: unknown): RelationCandidateToolCall | null {
+  const toolCallValue = readExpectedToolCallRecord(
+    value,
+    STORY_RELATIONS_VALIDATE_CANDIDATES_TOOL_NAME,
+  );
+
+  if (toolCallValue === null) {
+    return null;
+  }
+
+  const argumentsValue = readToolArguments(toolCallValue);
+  const candidatesValue = Array.isArray(argumentsValue.candidates)
+    ? argumentsValue.candidates
+    : Array.isArray(argumentsValue.relations)
+      ? argumentsValue.relations
+      : Array.isArray(argumentsValue.items)
+        ? argumentsValue.items
+        : [];
+  const relationCandidates = candidatesValue
+    .map(readRelationExtractionCandidate)
+    .filter((candidate): candidate is RelationExtractionCandidate => candidate !== null)
+    .slice(0, 24);
+
+  return {
+    candidates: relationCandidates,
+    summary: readString(argumentsValue.summary) ?? 'AI предложил связи.',
+  };
+}
+
+function readRelationExtractionCandidate(
+  value: unknown,
+  index: number,
+): RelationExtractionCandidate | null {
+  if (!isUnknownRecord(value)) {
+    return null;
+  }
+
+  const sourceEntityId = normalizeInlineText(readScalarString(value.sourceEntityId) ?? '');
+  const targetEntityId = normalizeInlineText(readScalarString(value.targetEntityId) ?? '');
+  const relationType = normalizeInlineText(
+    readScalarString(value.relationType) ?? readScalarString(value.type) ?? '',
+  );
+  const evidence = normalizeInlineText(
+    readScalarString(value.evidence) ?? readScalarString(value.reason) ?? '',
+  );
+
+  if (sourceEntityId.length === 0 || targetEntityId.length === 0 || relationType.length === 0) {
+    return null;
+  }
+
+  return {
+    evidence,
+    id: createRelationCandidateId(sourceEntityId, targetEntityId, relationType, index),
+    label: `${sourceEntityId} -> ${targetEntityId}: ${relationType}`,
+    name: relationType,
+    relationType,
+    sourceEntityId,
+    sourceLabel: sourceEntityId,
+    strength: clampRelationStrengthValue(value.strength),
+    targetEntityId,
+    targetLabel: targetEntityId,
+  };
+}
+
+function createRelationCandidatesFromToolCall({
+  entities,
+  relationTool,
+  relations,
+  toolCall,
+}: {
+  readonly entities: readonly StoryCodexEntity[];
+  readonly relationTool: RelationToolConfig;
+  readonly relations: readonly StoryCodexRelation[];
+  readonly toolCall: RelationCandidateToolCall;
+}): readonly RelationExtractionCandidate[] {
+  const entityById = new Map(entities.map((entity) => [entity.id, entity] as const));
+  const seenRelations = new Set(
+    relations.filter((relation) => relation.status === 'active').map(createRelationComparableKey),
+  );
+  const candidates: RelationExtractionCandidate[] = [];
+
+  for (const candidate of toolCall.candidates) {
+    const source = entityById.get(candidate.sourceEntityId);
+    const target = entityById.get(candidate.targetEntityId);
+    const relationType = normalizeInlineText(candidate.relationType);
+
+    if (
+      !source ||
+      !target ||
+      candidate.sourceEntityId === candidate.targetEntityId ||
+      relationType.length === 0
+    ) {
+      continue;
+    }
+
+    if (!isRelationCandidateInToolScope({ relationTool, source, target })) {
+      continue;
+    }
+
+    const comparableKey = createRelationCandidateComparableKey({
+      relationType,
+      sourceEntityId: candidate.sourceEntityId,
+      targetEntityId: candidate.targetEntityId,
+    });
+
+    if (seenRelations.has(comparableKey)) {
+      continue;
+    }
+
+    seenRelations.add(comparableKey);
+    candidates.push({
+      ...candidate,
+      id: createRelationCandidateId(
+        candidate.sourceEntityId,
+        candidate.targetEntityId,
+        relationType,
+        candidates.length,
+      ),
+      label: `${source.label} -> ${target.label}: ${relationType}`,
+      name: relationType,
+      relationType,
+      sourceLabel: source.label,
+      strength: clampRelationStrengthValue(candidate.strength),
+      targetLabel: target.label,
+    });
+  }
+
+  return candidates;
+}
+
+function parseRelationProfileNormalizationToolCall(
+  content: string,
+  fallbackCandidate: RelationExtractionCandidate,
+): NormalizedRelationProfile | null {
+  const candidates = getJsonCandidates(content);
+
+  for (const candidate of candidates) {
+    const parsed = parseJson(candidate);
+    const toolCall = readRelationProfileNormalizationToolCall(parsed, fallbackCandidate);
+
+    if (toolCall !== null) {
+      return toolCall;
+    }
+  }
+
+  return null;
+}
+
+function readRelationProfileNormalizationToolCall(
+  value: unknown,
+  fallbackCandidate: RelationExtractionCandidate,
+): NormalizedRelationProfile | null {
+  const toolCallValue = readExpectedToolCallRecord(value, STORY_RELATIONS_NORMALIZE_TOOL_NAME);
+
+  if (toolCallValue === null) {
+    return null;
+  }
+
+  const argumentsValue = readToolArguments(toolCallValue);
+  const relationValue = isUnknownRecord(argumentsValue.relation)
+    ? argumentsValue.relation
+    : isUnknownRecord(argumentsValue.entity)
+      ? argumentsValue.entity
+      : argumentsValue;
+  const relation = readExtractedRelationProfile(relationValue, fallbackCandidate);
+
+  if (relation === null) {
+    return null;
+  }
+
+  return {
+    attributes: createExtractedRelationAttributes(relation, fallbackCandidate),
+    label: `${fallbackCandidate.sourceLabel} -> ${fallbackCandidate.targetLabel}: ${
+      relation.relationType
+    }`,
+    relationType: relation.relationType,
+    sourceEntityId: relation.sourceEntityId,
+    strength: relation.strength,
+    summary:
+      normalizeInlineText(relation.summary) ||
+      truncateStoryMapText(normalizeInlineText(relation.dynamics || relation.evidence), 260) ||
+      fallbackCandidate.evidence ||
+      'Связь из черновика.',
+    targetEntityId: relation.targetEntityId,
+  };
+}
+
+function readExtractedRelationProfile(
+  value: unknown,
+  fallbackCandidate: RelationExtractionCandidate,
+): ExtractedRelationProfile | null {
+  if (!isUnknownRecord(value)) {
+    return null;
+  }
+
+  const relationType = normalizeInlineText(
+    readScalarString(value.relationType) ??
+      readScalarString(value.type) ??
+      fallbackCandidate.relationType,
+  );
+
+  if (relationType.length === 0) {
+    return null;
+  }
+
+  return {
+    dynamics: readScalarString(value.dynamics) ?? '',
+    evidence: readScalarString(value.evidence) ?? fallbackCandidate.evidence,
+    relationType,
+    sourceEntityId: fallbackCandidate.sourceEntityId,
+    strength: clampRelationStrengthValue(value.strength ?? fallbackCandidate.strength),
+    summary: readScalarString(value.summary) ?? readScalarString(value.description) ?? '',
+    targetEntityId: fallbackCandidate.targetEntityId,
+    tension: readScalarString(value.tension) ?? '',
+  };
+}
+
 function parseLocationProfileNormalizationToolCall(
   content: string,
   profileFields: readonly StoryProfileField[],
@@ -5641,6 +7422,24 @@ function createExtractedCanonAttributes(
   return attributes;
 }
 
+function createExtractedRelationAttributes(
+  relation: ExtractedRelationProfile,
+  fallbackCandidate: RelationExtractionCandidate,
+): Record<string, JsonValue> {
+  const attributes: Record<string, JsonValue> = {
+    profileStatus: 'candidate',
+    sourceNodeId: fallbackCandidate.id,
+    storyRelationProfileVersion: 1,
+  };
+
+  addStringAttribute(attributes, 'summary', relation.summary);
+  addStringAttribute(attributes, 'dynamics', relation.dynamics);
+  addStringAttribute(attributes, 'tension', relation.tension);
+  addStringAttribute(attributes, 'evidence', relation.evidence);
+
+  return attributes;
+}
+
 function addStringAttribute(
   attributes: Record<string, JsonValue>,
   key: string,
@@ -5730,6 +7529,59 @@ function createCharacterCandidateId(name: string, label: string, index: number):
     .replace(/^-+|-+$/gu, '');
 
   return `candidate-${index}-${seed || 'character'}`;
+}
+
+function createRelationCandidateId(
+  sourceEntityId: string,
+  targetEntityId: string,
+  relationType: string,
+  index: number,
+): string {
+  const seed = normalizeComparableText(`${sourceEntityId}-${targetEntityId}-${relationType}`)
+    .replace(/[^\p{L}\p{N}]+/giu, '-')
+    .replace(/^-+|-+$/gu, '');
+
+  return `relation-candidate-${index}-${seed || 'relation'}`;
+}
+
+function createRelationComparableKey(relation: StoryCodexRelation): string {
+  return createRelationCandidateComparableKey({
+    relationType: relation.relationType,
+    sourceEntityId: relation.sourceEntityId,
+    targetEntityId: relation.targetEntityId,
+  });
+}
+
+function createRelationCandidateComparableKey({
+  relationType,
+  sourceEntityId,
+  targetEntityId,
+}: {
+  readonly relationType: string;
+  readonly sourceEntityId: string;
+  readonly targetEntityId: string;
+}): string {
+  const normalizedType = normalizeComparableText(relationType);
+  const normalizedSource = normalizeComparableText(sourceEntityId);
+  const normalizedTarget = normalizeComparableText(targetEntityId);
+  const orderedPair = [normalizedSource, normalizedTarget].sort().join('::');
+
+  return `${orderedPair}::${normalizedType}`;
+}
+
+function clampRelationStrengthValue(value: unknown): number {
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string'
+        ? Number.parseInt(value, 10)
+        : 0;
+
+  if (!Number.isFinite(parsed)) {
+    return 0;
+  }
+
+  return Math.max(-100, Math.min(100, Math.round(parsed)));
 }
 
 function isExtractedCharacterKey(value: string): boolean {
@@ -6152,6 +8004,10 @@ function normalizeStoryCanvasSize(size: {
 
 function roundStoryCanvasNumber(value: number): number {
   return Number(value.toFixed(2));
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Не удалось удалить связь.';
 }
 
 function createStoryMapGroupLayouts(mapNodes: readonly StoryMapNode[]): readonly StoryMapGroup[] {

@@ -61,6 +61,7 @@ const runtimeChatSettingsInputSchema = z
     topP: z.number().min(0.01).max(1).optional(),
   })
   .strict();
+const chatRuntimeContextModeSchema = z.enum(['session', 'stateless']);
 
 export const projectTypeSchema = z.enum(['chat', 'interactive-story', 'roleplay']);
 export const projectStatusSchema = z.enum(['active', 'archived']);
@@ -1186,6 +1187,7 @@ export const sendChatMessageInputSchema = z
     projectId: entityIdSchema,
     sessionId: entityIdSchema,
     content: nonEmptyTextSchema,
+    contextMode: chatRuntimeContextModeSchema.optional(),
     referencedFileIds: z.array(entityIdSchema).max(20).optional(),
     runtimeSettings: runtimeChatSettingsInputSchema.optional(),
   })

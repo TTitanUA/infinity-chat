@@ -711,6 +711,89 @@ describe('chat runtime service', () => {
     }
   });
 
+  it('can run a stateless one-shot message without previous session context', async () => {
+    const fixture = await createBackendFixture();
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Свежий ответ' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fileContextRetriever = {
+      retrieve: vi.fn(async () => ({
+        chunks: [],
+        message: {
+          role: 'system' as const,
+          content: 'OLD_FILE_CONTEXT_FROM_PREVIOUS_RUN',
+        },
+      })),
+    };
+    const memoryContextRetriever = {
+      retrieve: vi.fn(async () => ({
+        ...emptyMemoryContext(),
+        relevantMessage: {
+          role: 'system' as const,
+          content: 'OLD_MEMORY_CONTEXT_FROM_PREVIOUS_RUN',
+        },
+      })),
+    };
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'skipped' as const,
+        reason: 'memory-disabled' as const,
+      })),
+    };
+
+    try {
+      const project = await createMockChatProject(fixture.backend);
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content: 'OLD_TOOL_RUN_USER_CONTEXT',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'OLD_TOOL_RUN_ASSISTANT_CONTEXT',
+      });
+      const runtime = createChatRuntimeService(
+        fixture.backend.repositories,
+        { get: () => fakeAdapter },
+        undefined,
+        { fileContextRetriever, memoryContextRetriever, memoryExtractionPolicy },
+      );
+
+      await runtime.sendMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Свежий одноразовый запрос',
+          contextMode: 'stateless',
+        },
+        vi.fn(),
+      );
+
+      const providerContext = JSON.stringify(capturedMessages[0]);
+
+      expect(providerContext).toContain('Свежий одноразовый запрос');
+      expect(providerContext).not.toContain('OLD_TOOL_RUN_USER_CONTEXT');
+      expect(providerContext).not.toContain('OLD_TOOL_RUN_ASSISTANT_CONTEXT');
+      expect(providerContext).not.toContain('OLD_FILE_CONTEXT_FROM_PREVIOUS_RUN');
+      expect(providerContext).not.toContain('OLD_MEMORY_CONTEXT_FROM_PREVIOUS_RUN');
+      expect(fileContextRetriever.retrieve).not.toHaveBeenCalled();
+      expect(memoryContextRetriever.retrieve).not.toHaveBeenCalled();
+      expect(memoryExtractionPolicy.afterAssistantCompletion).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('records provider request and final response payloads in the journal', async () => {
     const fixture = await createBackendFixture();
     const fakeAdapter: ProviderAdapter = {

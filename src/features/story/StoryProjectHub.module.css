@@ -520,11 +520,19 @@
   color: var(--color-text);
   font-size: 0.68rem;
   font-weight: 750;
+  font-family: inherit;
   line-height: 1.2;
   overflow: hidden;
-  pointer-events: none;
+  pointer-events: auto;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.flowEdgeLabel:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 54%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface));
+  color: var(--color-text);
 }
 
 .flowEdgeLabel[data-tone='warning'] {
@@ -715,6 +723,127 @@
   gap: 8px;
   border-top: 1px solid var(--color-border);
   padding: 12px 16px 16px;
+}
+
+.relationDraftToolList {
+  display: grid;
+  gap: 8px;
+}
+
+.relationDraftToolButton {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px 11px;
+  background: color-mix(in srgb, var(--color-surface-muted) 64%, transparent);
+  color: var(--color-text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.relationDraftToolButton:hover:not(:disabled),
+.relationDraftToolButton:focus-visible {
+  border-color: color-mix(in srgb, var(--color-accent) 58%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+}
+
+.relationDraftToolButton:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+
+.relationDraftToolButton strong,
+.relationDraftToolButton small {
+  display: block;
+}
+
+.relationDraftToolButton strong {
+  font-size: 0.84rem;
+  line-height: 1.25;
+}
+
+.relationDraftToolButton small {
+  margin-top: 3px;
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.relationToolList {
+  display: grid;
+  gap: 8px;
+}
+
+.relationToolItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px 11px;
+  background: color-mix(in srgb, var(--color-surface-muted) 66%, transparent);
+  color: var(--color-text);
+}
+
+.relationToolItem:hover,
+.relationToolItem:focus-within {
+  border-color: color-mix(in srgb, var(--color-accent) 48%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+}
+
+.relationToolOpenButton {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.relationToolOpenButton:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 70%, transparent);
+  outline-offset: 3px;
+}
+
+.relationToolOpenButton strong {
+  font-size: 0.86rem;
+  line-height: 1.25;
+}
+
+.relationToolOpenButton span {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.relationToolDeleteButton {
+  width: 32px;
+  height: 32px;
+  opacity: 0.78;
+}
+
+.relationToolDeleteButton:hover {
+  opacity: 1;
+}
+
+.dialogError {
+  margin: 10px 0 0;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 45%, var(--color-border));
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface));
+  color: var(--color-text);
 }
 
 .extractionDialog {

@@ -643,13 +643,16 @@ function renderProjectRoute({
   ],
   storyCodexRelationsValue = [],
   storyCodexArchiveEntity: storyCodexArchiveEntityOverride,
+  storyCodexArchiveRelation: storyCodexArchiveRelationOverride,
   storyCodexCreateEntity: storyCodexCreateEntityOverride,
   storyCodexCreateProfileField: storyCodexCreateProfileFieldOverride,
+  storyCodexCreateRelation: storyCodexCreateRelationOverride,
   storyCodexListEntities: storyCodexListEntitiesOverride,
   storyCodexListProfileFields: storyCodexListProfileFieldsOverride,
   storyCodexListRelations: storyCodexListRelationsOverride,
   storyCodexUpdateEntity: storyCodexUpdateEntityOverride,
   storyCodexUpdateProfileField: storyCodexUpdateProfileFieldOverride,
+  storyCodexUpdateRelation: storyCodexUpdateRelationOverride,
 }: {
   readonly initialEntries?: readonly string[];
   readonly projectConfigurationValue?: ProjectConfiguration;
@@ -723,12 +726,18 @@ function renderProjectRoute({
   readonly storyCodexArchiveEntity?: (
     input: IpcRequest<'storyCodex:archiveEntity'>,
   ) => Promise<IpcResponse<'storyCodex:archiveEntity'>>;
+  readonly storyCodexArchiveRelation?: (
+    input: IpcRequest<'storyCodex:archiveRelation'>,
+  ) => Promise<IpcResponse<'storyCodex:archiveRelation'>>;
   readonly storyCodexCreateEntity?: (
     input: IpcRequest<'storyCodex:createEntity'>,
   ) => Promise<IpcResponse<'storyCodex:createEntity'>>;
   readonly storyCodexCreateProfileField?: (
     input: IpcRequest<'storyCodex:createProfileField'>,
   ) => Promise<IpcResponse<'storyCodex:createProfileField'>>;
+  readonly storyCodexCreateRelation?: (
+    input: IpcRequest<'storyCodex:createRelation'>,
+  ) => Promise<IpcResponse<'storyCodex:createRelation'>>;
   readonly storyCodexListEntities?: (
     input: IpcRequest<'storyCodex:listEntities'>,
   ) => Promise<IpcResponse<'storyCodex:listEntities'>>;
@@ -744,13 +753,16 @@ function renderProjectRoute({
   readonly storyCodexUpdateProfileField?: (
     input: IpcRequest<'storyCodex:updateProfileField'>,
   ) => Promise<IpcResponse<'storyCodex:updateProfileField'>>;
+  readonly storyCodexUpdateRelation?: (
+    input: IpcRequest<'storyCodex:updateRelation'>,
+  ) => Promise<IpcResponse<'storyCodex:updateRelation'>>;
 } = {}) {
   let currentProject = projectValue;
   let currentProjectAiChatSettings = projectAiChatSettingsValue;
   let currentStoryAgents = [...storyCharacterAgentsValue];
   let currentStoryEntities = [...storyCodexEntitiesValue];
   let currentStoryProfileFields = [...storyProfileFieldsValue];
-  const currentStoryRelations = [...storyCodexRelationsValue];
+  let currentStoryRelations = [...storyCodexRelationsValue];
   let currentSessions = [...sessionsValue];
   const projectsGetMock = vi.fn(projectsGet ?? (async () => currentProject));
   const projectsUpdateDetails = vi.fn(
@@ -1081,6 +1093,75 @@ function renderProjectRoute({
         return archived;
       }),
   );
+  const storyCodexCreateRelation = vi.fn(
+    storyCodexCreateRelationOverride ??
+      (async (input: IpcRequest<'storyCodex:createRelation'>) => {
+        const created = storyCodexRelation({
+          attributes: input.attributes ?? {},
+          id: `relation-${currentStoryRelations.length + 1}`,
+          projectId: input.projectId,
+          relationType: input.relationType,
+          sourceEntityId: input.sourceEntityId,
+          strength: input.strength ?? 0,
+          targetEntityId: input.targetEntityId,
+          visibility: input.visibility ?? 'assistant-visible',
+        });
+
+        currentStoryRelations = [created, ...currentStoryRelations];
+
+        return created;
+      }),
+  );
+  const storyCodexUpdateRelation = vi.fn(
+    storyCodexUpdateRelationOverride ??
+      (async (input: IpcRequest<'storyCodex:updateRelation'>) => {
+        const current =
+          currentStoryRelations.find((relation) => relation.id === input.id) ??
+          storyCodexRelation({ id: input.id, projectId: input.projectId });
+        const updated = {
+          ...current,
+          ...('attributes' in input && input.attributes !== undefined
+            ? { attributes: input.attributes }
+            : {}),
+          ...('relationType' in input && input.relationType !== undefined
+            ? { relationType: input.relationType }
+            : {}),
+          ...('status' in input && input.status !== undefined ? { status: input.status } : {}),
+          ...('strength' in input && input.strength !== undefined
+            ? { strength: input.strength }
+            : {}),
+          ...('visibility' in input && input.visibility !== undefined
+            ? { visibility: input.visibility }
+            : {}),
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies StoryCodexRelation;
+
+        currentStoryRelations = currentStoryRelations.some((relation) => relation.id === input.id)
+          ? currentStoryRelations.map((relation) => (relation.id === input.id ? updated : relation))
+          : [updated, ...currentStoryRelations];
+
+        return updated;
+      }),
+  );
+  const storyCodexArchiveRelation = vi.fn(
+    storyCodexArchiveRelationOverride ??
+      (async (input: IpcRequest<'storyCodex:archiveRelation'>) => {
+        const current =
+          currentStoryRelations.find((relation) => relation.id === input.id) ??
+          storyCodexRelation({ id: input.id, projectId: input.projectId });
+        const archived = {
+          ...current,
+          status: 'archived',
+          updatedAt: '2026-05-18T08:00:00.000Z',
+        } satisfies StoryCodexRelation;
+
+        currentStoryRelations = currentStoryRelations.map((relation) =>
+          relation.id === input.id ? archived : relation,
+        );
+
+        return archived;
+      }),
+  );
   const storyCodexUpdateEntity = vi.fn(
     storyCodexUpdateEntityOverride ??
       (async (input: IpcRequest<'storyCodex:updateEntity'>) => {
@@ -1276,11 +1357,11 @@ function renderProjectRoute({
       storyCodex: {
         archiveEntity: storyCodexArchiveEntity,
         archiveEvent: vi.fn(),
-        archiveRelation: vi.fn(),
+        archiveRelation: storyCodexArchiveRelation,
         createEntity: storyCodexCreateEntity,
         createEvent: vi.fn(),
         createProfileField: storyCodexCreateProfileField,
-        createRelation: vi.fn(),
+        createRelation: storyCodexCreateRelation,
         listEntities: storyCodexListEntities,
         listEntityKinds: vi.fn(async () => []),
         listEvents: vi.fn(async () => []),
@@ -1289,7 +1370,7 @@ function renderProjectRoute({
         updateEntity: storyCodexUpdateEntity,
         updateEvent: vi.fn(),
         updateProfileField: storyCodexUpdateProfileField,
-        updateRelation: vi.fn(),
+        updateRelation: storyCodexUpdateRelation,
       },
       storyCharacterAgents: {
         list: storyCharacterAgentsList,
@@ -1374,13 +1455,16 @@ function renderProjectRoute({
     storyCharacterAgentsList,
     storyCharacterAgentsUpdate,
     storyCodexArchiveEntity,
+    storyCodexArchiveRelation,
     storyCodexCreateEntity,
     storyCodexCreateProfileField,
+    storyCodexCreateRelation,
     storyCodexListEntities,
     storyCodexListProfileFields,
     storyCodexListRelations,
     storyCodexUpdateEntity,
     storyCodexUpdateProfileField,
+    storyCodexUpdateRelation,
     storyScenesCreate,
     unmount: view.unmount,
   };
@@ -3688,6 +3772,634 @@ describe('ProjectScreen', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Родители остаются в городе' })).not.toBeInTheDocument();
     expect(screen.getByText('Создано фактов канона: 1')).toBeInTheDocument();
+  });
+
+  it('opens a relation settings screen from Story Hub and saves relation details', async () => {
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      kindId: 'character',
+      label: 'Максим',
+      projectId: 'project-1',
+      summary: '12 лет.',
+    });
+    const alina = storyCodexEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-alina',
+      kindId: 'character',
+      label: 'Алина',
+      projectId: 'project-1',
+      summary: '14 лет.',
+    });
+    const siblingRelation = storyCodexRelation({
+      attributes: {
+        dynamics: 'обида; попытка вернуть близость',
+        summary: 'Брат и сестра с напряженной близостью.',
+      },
+      id: 'relation-siblings',
+      relationType: 'брат и сестра',
+      sourceEntityId: 'character-maxim',
+      strength: 45,
+      targetEntityId: 'character-alina',
+    });
+    const { router, storyCodexArchiveRelation, storyCodexUpdateRelation } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Максим и Алина едут в деревню.',
+        },
+      }),
+      storyCodexEntitiesValue: [maxim, alina],
+      storyCodexRelationsValue: [siblingRelation],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Открыть связь брат и сестра' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть связь брат и сестра' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/story/relations/relation-siblings');
+    });
+    expect(await screen.findByRole('heading', { name: 'Редактор связи' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Тип связи'), {
+      target: { value: 'старший конфликт' },
+    });
+    fireEvent.change(screen.getByLabelText('Сила связи'), {
+      target: { value: '62' },
+    });
+    fireEvent.change(screen.getByLabelText('Сводка'), {
+      target: { value: 'Максим обижен, Алина пытается сохранить тепло.' },
+    });
+    fireEvent.change(screen.getByLabelText('Динамика'), {
+      target: { value: 'ревность; забота; дистанция' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить связь' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateRelation).toHaveBeenCalledWith({
+        attributes: expect.objectContaining({
+          dynamics: 'ревность; забота; дистанция',
+          summary: 'Максим обижен, Алина пытается сохранить тепло.',
+        }),
+        id: 'relation-siblings',
+        projectId: 'project-1',
+        relationType: 'старший конфликт',
+        strength: 62,
+        visibility: 'assistant-visible',
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить связь' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(storyCodexArchiveRelation).toHaveBeenCalledWith({
+        id: 'relation-siblings',
+        projectId: 'project-1',
+      });
+    });
+    expect(router.state.location.pathname).toBe('/projects/project-1');
+  });
+
+  it('archives a relation from the relations tools sidebar after confirmation', async () => {
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      kindId: 'character',
+      label: 'Максим',
+      projectId: 'project-1',
+    });
+    const alina = storyCodexEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-alina',
+      kindId: 'character',
+      label: 'Алина',
+      projectId: 'project-1',
+    });
+    const siblingRelation = storyCodexRelation({
+      id: 'relation-siblings',
+      projectId: 'project-1',
+      relationType: 'брат/сестра',
+      sourceEntityId: 'character-maxim',
+      targetEntityId: 'character-alina',
+    });
+    const { storyCodexArchiveRelation } = renderProjectRoute({
+      projectValue: project({
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Максим и Алина едут в деревню.',
+        },
+      }),
+      storyCodexEntitiesValue: [maxim, alina],
+      storyCodexRelationsValue: [siblingRelation],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Открыть связь брат/сестра' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы связей' }));
+    const sidebar = await screen.findByRole('complementary', { name: 'Инструменты связей' });
+
+    expect(within(sidebar).getByText('брат/сестра')).toBeInTheDocument();
+    fireEvent.click(
+      within(sidebar).getByRole('button', {
+        name: 'Удалить связь брат/сестра: Максим -> Алина',
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить связь?' });
+    expect(within(dialog).getByText(/Максим -> Алина/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(storyCodexArchiveRelation).toHaveBeenCalledWith({
+        id: 'relation-siblings',
+        projectId: 'project-1',
+      });
+    });
+    expect(screen.queryByRole('dialog', { name: 'Удалить связь?' })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText('брат/сестра')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Открыть связь брат/сестра' })).not.toBeInTheDocument();
+    expect(within(sidebar).getByText('Связь удалена.')).toBeInTheDocument();
+  });
+
+  it('shows separate draft relation tools that are independent from the active layer', async () => {
+    renderProjectRoute({
+      projectValue: project({
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Максим и Алина едут в деревню.',
+        },
+      }),
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Показать слой локаций' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы связей' }));
+    const sidebar = await screen.findByRole('complementary', { name: 'Инструменты связей' });
+
+    expect(
+      within(sidebar).queryByRole('button', { name: 'Создать связи из черновика' }),
+    ).not.toBeInTheDocument();
+    expect(within(sidebar).getByRole('button', { name: 'Создать связи персонажей' })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('button', { name: 'Создать связи групп' })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('button', { name: 'Создать связи локаций' })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('button', { name: 'Создать связи канона' })).toBeInTheDocument();
+  });
+
+  it('extracts only character-to-character draft relations through the character relation tool', async () => {
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      kindId: 'character',
+      label: 'Максим',
+      projectId: 'project-1',
+      summary: '12 лет, младший брат.',
+    });
+    const alina = storyCodexEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-alina',
+      kindId: 'character',
+      label: 'Алина',
+      projectId: 'project-1',
+      summary: '14 лет, старшая сестра.',
+    });
+    const house = storyCodexEntity({
+      attributes: { name: 'Дом бабушки' },
+      id: 'location-house',
+      kindId: 'location',
+      label: 'Дом бабушки',
+      projectId: 'project-1',
+      summary: 'База летних каникул.',
+    });
+    const grandma = storyCodexEntity({
+      attributes: { name: 'Бабушка' },
+      id: 'character-grandma',
+      kindId: 'character',
+      label: 'Бабушка',
+      projectId: 'project-1',
+      summary: 'Хозяйка дома, у которой дети проводят лето.',
+    });
+    const grandpa = storyCodexEntity({
+      attributes: { name: 'Дедушка' },
+      id: 'character-grandpa',
+      kindId: 'character',
+      label: 'Дедушка',
+      projectId: 'project-1',
+      summary: 'Хозяин дома, у которого дети проводят лето.',
+    });
+    const family = storyCodexEntity({
+      attributes: { name: 'Семья' },
+      id: 'group-family',
+      kindId: 'faction',
+      label: 'Семья',
+      projectId: 'project-1',
+      summary: 'Семейная система летних каникул.',
+    });
+    const normalizedRelations = [
+      {
+        dynamics: 'общий дом; совместная опека; тихое старшее поколение',
+        evidence: 'Дети каждый год ездят в деревню к бабушке с дедушкой.',
+        relationType: 'супруги и хозяева дома',
+        sourceEntityId: 'character-grandma',
+        strength: 85,
+        summary: 'Бабушка и дедушка связаны как хозяева общего дома.',
+        targetEntityId: 'character-grandpa',
+        tension: '',
+      },
+      {
+        dynamics: 'обида; попытка вернуть близость; старшая сестра и младший брат',
+        evidence: 'Максим обижен на Алину, а Алина хочет вернуть прежнюю близость.',
+        relationType: 'брат/сестра',
+        sourceEntityId: 'character-maxim',
+        strength: 90,
+        summary: 'Максим и Алина связаны как брат и сестра с напряженной близостью.',
+        targetEntityId: 'character-alina',
+        tension: 'Максим чувствует обиду из-за родительского внимания к Алине',
+      },
+      {
+        dynamics: 'летняя опека; семейный дом; старшее поколение принимает внука',
+        evidence: 'Максим каждый год ездит в деревню к бабушке с дедушкой.',
+        relationType: 'бабушка/внук',
+        sourceEntityId: 'character-grandma',
+        strength: 80,
+        summary: 'Бабушка принимает Максима как внука на летние каникулы.',
+        targetEntityId: 'character-maxim',
+        tension: '',
+      },
+      {
+        dynamics: 'летняя опека; семейный дом; старшее поколение принимает внучку',
+        evidence: 'Алина каждый год ездит в деревню к бабушке с дедушкой.',
+        relationType: 'бабушка/внучка',
+        sourceEntityId: 'character-grandma',
+        strength: 80,
+        summary: 'Бабушка принимает Алину как внучку на летние каникулы.',
+        targetEntityId: 'character-alina',
+        tension: '',
+      },
+      {
+        dynamics: 'летняя опека; семейный дом; старшее поколение принимает внука',
+        evidence: 'Максим каждый год ездит в деревню к бабушке с дедушкой.',
+        relationType: 'дедушка/внук',
+        sourceEntityId: 'character-grandpa',
+        strength: 80,
+        summary: 'Дедушка принимает Максима как внука на летние каникулы.',
+        targetEntityId: 'character-maxim',
+        tension: '',
+      },
+      {
+        dynamics: 'летняя опека; семейный дом; старшее поколение принимает внучку',
+        evidence: 'Алина каждый год ездит в деревню к бабушке с дедушкой.',
+        relationType: 'дедушка/внучка',
+        sourceEntityId: 'character-grandpa',
+        strength: 80,
+        summary: 'Дедушка принимает Алину как внучку на летние каникулы.',
+        targetEntityId: 'character-alina',
+        tension: '',
+      },
+    ] as const;
+    let createdRelationIndex = 0;
+    const storyCodexCreateRelation = vi.fn(
+      async (
+        input: IpcRequest<'storyCodex:createRelation'>,
+      ): Promise<IpcResponse<'storyCodex:createRelation'>> => {
+        createdRelationIndex += 1;
+
+        return storyCodexRelation({
+          attributes: input.attributes ?? {},
+          id: `generated-relation-${createdRelationIndex}`,
+          projectId: input.projectId,
+          relationType: input.relationType,
+          sourceEntityId: input.sourceEntityId,
+          strength: input.strength ?? 0,
+          targetEntityId: input.targetEntityId,
+          visibility: input.visibility ?? 'assistant-visible',
+        });
+      },
+    );
+    let sendIndex = 0;
+    const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
+      renderProjectRoute({
+        projectValue: project({
+          title: 'Тихий город',
+          type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: [
+            'Максим обижен на Алину, потому что родители уделяют ей больше внимания.',
+            'Алина хочет вернуть прежнюю близость с братом.',
+            'Они каждый год ездят в деревню к бабушке с дедушкой.',
+            'В деревне дети живут в доме бабушки и дедушки.',
+          ].join('\n'),
+        },
+      }),
+      sessionsValue: [],
+      storyCodexCreateRelation,
+      storyCodexEntitiesValue: [maxim, alina, grandma, grandpa, family, house],
+      chatRuntimeSendMessage: async (input) => {
+        sendIndex += 1;
+        let content = '{}';
+
+        if (sendIndex === 1) {
+          content = [
+            'social_relations',
+            '- Максим -> Алина: брат/сестра',
+            '- Максим -> Семья: член семьи',
+            '- Алина -> Семья: член семьи',
+            '- Максим -> Дом бабушки: живет летом',
+          ].join('\n');
+        } else if (sendIndex === 2) {
+          content = [
+            'family_kinship_audit',
+            '- Бабушка -> Максим: бабушка/внук',
+            '- Бабушка -> Алина: бабушка/внучка',
+            '- Дедушка -> Максим: дедушка/внук',
+            '- Дедушка -> Алина: дедушка/внучка',
+          ].join('\n');
+        } else if (sendIndex === 3) {
+          content = [
+            'character_pair_audit',
+            '- Бабушка -> Дедушка: супруги и хозяева дома',
+            '- Максим -> Алина: брат/сестра',
+            '- Максим -> Дом бабушки: живет летом',
+          ].join('\n');
+        } else if (sendIndex === 4) {
+          content = JSON.stringify({
+            tool: 'relations.validate_candidates',
+            summary: 'Собрал связи персонажей из профильных проходов.',
+            candidates: [
+              ...normalizedRelations.map((relation) => ({
+                evidence: relation.evidence,
+                relationType: relation.relationType,
+                sourceEntityId: relation.sourceEntityId,
+                strength: relation.strength,
+                targetEntityId: relation.targetEntityId,
+              })),
+              {
+                dynamics: 'дом принадлежит семейной системе; место общего быта и каникул',
+                evidence: 'Бабушка с дедушкой принимают детей в деревне каждый год.',
+                relationType: 'семейный дом',
+                sourceEntityId: 'group-family',
+                strength: 70,
+                summary: 'Дом бабушки является семейной базой каникул.',
+                targetEntityId: 'location-house',
+                tension: 'внутри уютного дома скрывается деревенский секрет',
+              },
+              {
+                dynamics: 'родственная принадлежность; летняя опека; зависимость детей от взрослых',
+                evidence: 'Максим и Алина каждый год ездят к бабушке с дедушкой.',
+                relationType: 'член семьи',
+                sourceEntityId: 'character-maxim',
+                strength: 75,
+                summary: 'Максим принадлежит к семейной системе каникул.',
+                targetEntityId: 'group-family',
+                tension: 'родительское внимание к Алине отражается на семье',
+              },
+              {
+                dynamics: 'летняя база; зависимость от быта бабушкиного дома; старт истории',
+                evidence: 'Дети каждый год ездят в деревню к бабушке с дедушкой.',
+                relationType: 'живет летом',
+                sourceEntityId: 'character-maxim',
+                strength: 55,
+                summary: 'Максим живет летом в доме бабушки.',
+                targetEntityId: 'location-house',
+                tension: 'дом становится местом конфликта и тайны',
+              },
+              {
+                sourceEntityId: 'location-house',
+                targetEntityId: 'missing-village',
+                relationType: 'находится в деревне',
+                evidence: 'Деревня не заведена как сущность.',
+                strength: 20,
+              },
+            ],
+          });
+        } else {
+          const profileIndex = Math.floor((sendIndex - 5) / 2);
+          const relation = normalizedRelations[profileIndex];
+
+          if (relation && (sendIndex - 5) % 2 === 0) {
+            content = [
+              `${relation.summary}`,
+              `Динамика: ${relation.dynamics}.`,
+              `Напряжение: ${relation.tension}.`,
+            ].join('\n');
+          } else if (relation) {
+            content = JSON.stringify({
+              tool: 'relations.normalize_profile',
+              summary: 'Связь нормализована.',
+              relation,
+            });
+          }
+        }
+
+        return {
+          assistantMessage: message({
+            content,
+            id: `assistant-relations-pipeline-${sendIndex}`,
+            orderIndex: sendIndex,
+            role: 'assistant',
+              sessionId: input.sessionId,
+            }),
+            runId: `run-relations-${sendIndex}`,
+            userMessage: message({
+              content: input.content,
+              id: `user-relations-pipeline-${sendIndex}`,
+              role: 'user',
+              sessionId: input.sessionId,
+            }),
+          };
+        },
+      });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы связей' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты связей' })).getByRole(
+        'button',
+        {
+          name: 'Создать связи персонажей',
+        },
+      ),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Создание связей из черновика',
+    });
+
+    expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
+    expect(
+      within(dialog).getByLabelText('Добавить Бабушка -> Дедушка: супруги и хозяева дома'),
+    ).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Максим -> Алина: брат/сестра')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Бабушка -> Максим: бабушка/внук')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Бабушка -> Алина: бабушка/внучка')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Дедушка -> Максим: дедушка/внук')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Дедушка -> Алина: дедушка/внучка')).toBeChecked();
+    expect(within(dialog).queryByText('Максим -> Семья')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Максим -> Дом бабушки')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Семья -> Дом бабушки')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('missing-village')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить с выбранными' }));
+    expect(await within(dialog).findByText('Проверка перед добавлением')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить выбранных' }));
+
+    await waitFor(() => {
+      expect(projectAiChatsGetSettings).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        chatKey: 'story-relations',
+      });
+    });
+    expect(sessionsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        title: 'AI связи',
+        settings: expect.objectContaining({
+          storyLayerAssistant: expect.objectContaining({
+            kind: 'story-relations',
+            layerId: 'relations',
+          }),
+        }),
+      }),
+    );
+    const candidateSearchPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: social_relations')) ??
+      '';
+
+    expect(candidateSearchPrompt).toMatch(/не возвращай JSON/iu);
+    expect(candidateSearchPrompt).toMatch(/только персонаж ↔ персонаж/iu);
+    expect(candidateSearchPrompt).toMatch(/Не возвращай связи персонаж ↔ группа/iu);
+    const firstRelationToolInput = chatRuntimeSendMessage.mock.calls[0]?.[0];
+
+    expect(firstRelationToolInput).toEqual(
+      expect.objectContaining({
+        contextMode: 'stateless',
+        content: expect.stringMatching(/только.*персонаж|character-to-character/iu),
+      }),
+    );
+    expect(firstRelationToolInput?.content).not.toMatch(/групп/iu);
+    const familyKinshipAuditPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: family_kinship_audit')) ??
+      '';
+
+    expect(familyKinshipAuditPrompt).toMatch(/родственн[а-яё]+ сетк[а-яё]+/iu);
+    expect(familyKinshipAuditPrompt).toMatch(/только персонаж ↔ персонаж/iu);
+    expect(familyKinshipAuditPrompt).toMatch(/Бабушка.*Максим|Максим.*Бабушка/iu);
+    expect(familyKinshipAuditPrompt).toMatch(/Дедушка.*Алина|Алина.*Дедушка/iu);
+    const characterPairAuditPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: character_pair_audit')) ??
+      '';
+
+    expect(characterPairAuditPrompt).toMatch(/аудит пар персонажей/iu);
+    expect(characterPairAuditPrompt).toMatch(/Матрица пар персонажей/iu);
+    expect(characterPairAuditPrompt).toMatch(/Максим.*Алина|Алина.*Максим/iu);
+    expect(characterPairAuditPrompt).toMatch(/Максим.*Бабушка|Бабушка.*Максим/iu);
+    expect(characterPairAuditPrompt).toMatch(/бабушка.*дедушка|дедушка.*бабушка/iu);
+    const entityLocationPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) =>
+          systemPrompt?.includes('Категория прохода: entity_location_relations'),
+        ) ?? '';
+
+    expect(entityLocationPrompt).toBe('');
+    expect(
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .some((systemPrompt) => systemPrompt?.includes('Категория прохода: location_topology')),
+    ).toBe(false);
+    const candidateValidationPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('relations.validate_candidates')) ?? '';
+
+    expect(candidateValidationPrompt).toMatch(/sourceEntityId/iu);
+    expect(candidateValidationPrompt).toMatch(/не придумывай id/iu);
+    expect(candidateValidationPrompt).toMatch(/Режим тула связей: characters/iu);
+    expect(candidateValidationPrompt).toMatch(/social_relations/iu);
+    expect(candidateValidationPrompt).toMatch(/family_kinship_audit/iu);
+    expect(candidateValidationPrompt).toMatch(/character_pair_audit/iu);
+    expect(candidateValidationPrompt).not.toMatch(/entity_location_relations/iu);
+    expect(candidateValidationPrompt).not.toMatch(/location_topology/iu);
+    expect(
+      chatRuntimeSendMessage.mock.calls.every(([input]) => input.contextMode === 'stateless'),
+    ).toBe(true);
+    await waitFor(() => {
+      expect(storyCodexCreateRelation).toHaveBeenCalledTimes(normalizedRelations.length);
+    });
+    expect(storyCodexCreateRelation.mock.calls.map(([input]) => input)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'супруги и хозяева дома',
+          sourceEntityId: 'character-grandma',
+          targetEntityId: 'character-grandpa',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'брат/сестра',
+          sourceEntityId: 'character-maxim',
+          targetEntityId: 'character-alina',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'бабушка/внук',
+          sourceEntityId: 'character-grandma',
+          targetEntityId: 'character-maxim',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'бабушка/внучка',
+          sourceEntityId: 'character-grandma',
+          targetEntityId: 'character-alina',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'дедушка/внук',
+          sourceEntityId: 'character-grandpa',
+          targetEntityId: 'character-maxim',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'дедушка/внучка',
+          sourceEntityId: 'character-grandpa',
+          targetEntityId: 'character-alina',
+        }),
+      ]),
+    );
+    expect(storyCodexCreateRelation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attributes: expect.objectContaining({
+          profileStatus: 'candidate',
+          sourceNodeId: expect.stringMatching(/^relation-candidate-\d+-/u),
+          storyRelationProfileVersion: 1,
+        }),
+        visibility: 'assistant-visible',
+      }),
+    );
+    expect(screen.getByText(`Создано связей: ${normalizedRelations.length}`)).toBeInTheDocument();
   });
 
   it('focuses inactive Story Hub nodes by switching to their layer first', async () => {

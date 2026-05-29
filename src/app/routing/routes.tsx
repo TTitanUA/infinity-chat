@@ -29,6 +29,7 @@ import {
   StoryLocationScreen,
   StoryParametersScreen,
   StoryProfileFieldsScreen,
+  StoryRelationScreen,
 } from '@features/story';
 
 const rootRoute = createRootRoute({
@@ -111,6 +112,12 @@ const projectStoryLocationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/locations/$locationId',
   component: ProjectStoryLocationRouteScreen,
+});
+
+const projectStoryRelationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/relations/$relationId',
+  component: ProjectStoryRelationRouteScreen,
 });
 
 const projectSessionRoute = createRoute({
@@ -291,6 +298,23 @@ function ProjectStoryLocationRouteScreen(): JSX.Element {
   );
 }
 
+function ProjectStoryRelationRouteScreen(): JSX.Element {
+  const { projectId, relationId } = projectStoryRelationRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  return (
+    <StoryRelationScreen
+      onBackToProject={handleBackToProject}
+      projectId={projectId}
+      relationId={relationId}
+    />
+  );
+}
+
 function ProjectSessionRouteScreen(): JSX.Element {
   const { projectId, sessionId } = projectSessionRoute.useParams();
   const { messageId } = projectSessionRoute.useSearch();
@@ -340,6 +364,7 @@ export const routeTree = rootRoute.addChildren([
   projectStoryCharacterRoute,
   projectStoryGroupRoute,
   projectStoryLocationRoute,
+  projectStoryRelationRoute,
   projectSessionRoute,
   settingsRoute,
 ]);

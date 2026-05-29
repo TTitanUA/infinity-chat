@@ -1726,6 +1726,7 @@ describe('shared IPC contracts', () => {
         projectId: 'project-1',
         sessionId: 'session-1',
         content: 'Use this file',
+        contextMode: 'stateless',
         referencedFileIds: ['file-1', 'file-1', 'file-2'],
         runtimeSettings: {
           providerId: 'provider-1',
@@ -1744,6 +1745,7 @@ describe('shared IPC contracts', () => {
       projectId: 'project-1',
       sessionId: 'session-1',
       content: 'Use this file',
+      contextMode: 'stateless',
       referencedFileIds: ['file-1', 'file-1', 'file-2'],
       runtimeSettings: {
         providerId: 'provider-1',
@@ -1768,6 +1770,14 @@ describe('shared IPC contracts', () => {
           chatModelId: 'model-1',
           topK: 0,
         },
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['chatRuntime:sendMessage'].input.safeParse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        content: 'Bad context mode',
+        contextMode: 'memory-palace',
       }).success,
     ).toBe(false);
     expect(

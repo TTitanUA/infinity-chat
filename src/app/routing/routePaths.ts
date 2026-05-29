@@ -36,6 +36,10 @@ export function projectStoryLocationPath(projectId: string, locationId: string):
   return `/projects/${projectId}/story/locations/${locationId}`;
 }
 
+export function projectStoryRelationPath(projectId: string, relationId: string): string {
+  return `/projects/${projectId}/story/relations/${relationId}`;
+}
+
 export function projectSessionPath(projectId: string, sessionId: string): string {
   return `/projects/${projectId}/sessions/${sessionId}`;
 }
