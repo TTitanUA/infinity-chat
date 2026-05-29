@@ -742,6 +742,25 @@ describe('backend services', () => {
           storagePath: 'attributes.name',
         }),
       ]);
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: result.project.id,
+          kindId: 'rule',
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          key: 'label',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'entity.label',
+        }),
+        expect.objectContaining({
+          key: 'name',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'attributes.name',
+        }),
+      ]);
     } finally {
       await fixture.cleanup();
     }
@@ -834,6 +853,22 @@ describe('backend services', () => {
           expect.objectContaining({ key: 'rules', valueFormat: 'compact_tags' }),
           expect.objectContaining({ key: 'conflicts', valueFormat: 'compact_tags' }),
           expect.objectContaining({ key: 'relations_summary', includeInContext: true }),
+          expect.objectContaining({ key: 'extras', valueFormat: 'free_text' }),
+        ]),
+      );
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: created.project.id,
+          kindId: 'rule',
+        }),
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: 'label', isSystem: true }),
+          expect.objectContaining({ key: 'name', isSystem: true }),
+          expect.objectContaining({ key: 'fact', valueFormat: 'free_text' }),
+          expect.objectContaining({ key: 'status', valueFormat: 'enum_one' }),
+          expect.objectContaining({ key: 'scope', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'implications', valueFormat: 'compact_tags' }),
           expect.objectContaining({ key: 'extras', valueFormat: 'free_text' }),
         ]),
       );

@@ -11,9 +11,11 @@ import type { SemanticIndex } from '@main/rag/semantic-index';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { looksLikeRerankerModel } from '@shared/lib/model-classification';
 import {
+  createSliceOfLifeCanonProfileFields,
   createSliceOfLifeCharacterProfileFields,
   createSliceOfLifeFactionProfileFields,
   createSliceOfLifeLocationProfileFields,
+  createStoryCanonSystemProfileFields,
   createStoryCharacterSystemProfileFields,
   createStoryFactionSystemProfileFields,
   createStoryLocationSystemProfileFields,
@@ -175,6 +177,7 @@ export function createProjectsService(
           ...createStoryCharacterSystemProfileFields(),
           ...createStoryLocationSystemProfileFields(),
           ...createStoryFactionSystemProfileFields(),
+          ...createStoryCanonSystemProfileFields(),
         ],
       });
 
@@ -211,11 +214,13 @@ export function createProjectsService(
                 ...createSliceOfLifeCharacterProfileFields(),
                 ...createSliceOfLifeLocationProfileFields(),
                 ...createSliceOfLifeFactionProfileFields(),
+                ...createSliceOfLifeCanonProfileFields(),
               ]
             : [
                 ...createStoryCharacterSystemProfileFields(),
                 ...createStoryLocationSystemProfileFields(),
                 ...createStoryFactionSystemProfileFields(),
+                ...createStoryCanonSystemProfileFields(),
               ],
       });
 

@@ -301,6 +301,19 @@
   color: #86efac;
 }
 
+.mapGroup[data-layer='canon'] {
+  border-color: color-mix(in srgb, #eab308 38%, var(--color-border));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #ca8a04 11%, transparent),
+    color-mix(in srgb, #854d0e 5%, transparent)
+  );
+}
+
+.mapGroup[data-layer='canon'] .mapGroupHeader span {
+  color: #fde68a;
+}
+
 .mapGroup[data-layer='scenes'] {
   border-color: color-mix(in srgb, #f59e0b 38%, var(--color-border));
   background: linear-gradient(
@@ -374,6 +387,11 @@
 .mapNode[data-tone='location'] {
   border-color: color-mix(in srgb, #22c55e 54%, var(--color-border));
   background: color-mix(in srgb, #16a34a 12%, var(--color-surface) 94%);
+}
+
+.mapNode[data-tone='canon'] {
+  border-color: color-mix(in srgb, #eab308 56%, var(--color-border));
+  background: color-mix(in srgb, #ca8a04 12%, var(--color-surface) 94%);
 }
 
 .mapNode[data-tone='scene'] {
@@ -562,6 +580,10 @@
 
 .mapNode[data-tone='location'] .nodeType {
   color: #86efac;
+}
+
+.mapNode[data-tone='canon'] .nodeType {
+  color: #fde68a;
 }
 
 .mapNode[data-tone='scene'] .nodeType {

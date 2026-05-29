@@ -34,7 +34,7 @@ const kindLabels: Record<StoryEntityKindId, string> = {
   location: 'Локации',
   'magic-system': 'Магия',
   quest: 'Линии истории',
-  rule: 'Правила мира',
+  rule: 'Канон',
   species: 'Виды',
 };
 

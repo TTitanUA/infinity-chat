@@ -2036,6 +2036,9 @@ describe('ProjectScreen', () => {
       within(hubSummary).getByRole('button', { name: 'Открыть слой: Локации' }),
     ).toBeInTheDocument();
     expect(
+      within(hubSummary).getByRole('button', { name: 'Открыть слой: Канон' }),
+    ).toBeInTheDocument();
+    expect(
       within(hubSummary).getByRole('button', { name: 'Открыть слой: Сцены' }),
     ).toBeInTheDocument();
     expect(
@@ -2048,6 +2051,7 @@ describe('ProjectScreen', () => {
     expect(characterLayerButton.querySelector('svg')).toHaveClass('lucide-user');
     expect(groupLayerButton.querySelector('svg')).toHaveClass('lucide-users');
     expect(screen.getByRole('button', { name: 'Показать слой локаций' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать слой канона' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Показать слой связей' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Показать слой сцен' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Показать слой памяти' })).toBeInTheDocument();
@@ -2055,6 +2059,7 @@ describe('ProjectScreen', () => {
     expect(screen.getByRole('button', { name: 'Открыть параметры истории' })).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-characters')).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-locations')).toBeInTheDocument();
+    expect(screen.getByTestId('story-hub-group-canon')).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-scenes')).toBeInTheDocument();
     expect(screen.getByTestId('story-hub-group-memory')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Ника' })).toBeInTheDocument();
@@ -2065,10 +2070,16 @@ describe('ProjectScreen', () => {
       within(screen.getByRole('button', { name: 'Открыть слой: Локации' })).getByText('1'),
     ).toBeInTheDocument();
     expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Канон' })).getByText('1'),
+    ).toBeInTheDocument();
+    expect(
       within(screen.getByRole('button', { name: 'Открыть слой: Сцены' })).getByText('0'),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole('button', { name: 'Открыть слой: Память' })).getByText('2'),
+      within(screen.getByRole('button', { name: 'Открыть слой: Память' })).queryByText('2'),
+    ).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Память' })).getByText('1'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Дом у маяка' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Правило памяти' })).toBeInTheDocument();
@@ -2105,6 +2116,9 @@ describe('ProjectScreen', () => {
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('button', { name: 'Открыть слой: Локации' })).getByText('0'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('button', { name: 'Открыть слой: Канон' })).getByText('0'),
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('button', { name: 'Открыть слой: Сцены' })).getByText('0'),
@@ -2169,9 +2183,11 @@ describe('ProjectScreen', () => {
     const charactersBox = readGroupBox('characters');
     const groupsBox = readGroupBox('groups');
     const locationsBox = readGroupBox('locations');
+    const canonBox = readGroupBox('canon');
     const scenesBox = readGroupBox('scenes');
     const memoryBox = readGroupBox('memory');
 
+    expect(memoryBox.y - canonBox.bottom).toBeGreaterThanOrEqual(80);
     expect(charactersBox.x - groupsBox.right).toBeGreaterThanOrEqual(220);
     expect(groupsBox.y).toBe(charactersBox.y);
     expect(locationsBox.x - charactersBox.right).toBeGreaterThanOrEqual(220);
@@ -2334,6 +2350,59 @@ describe('ProjectScreen', () => {
     expect(
       await screen.findByRole('heading', { name: 'Поля профиля: Персонажи' }),
     ).toBeInTheDocument();
+  });
+
+  it('opens canon profile fields and creates a canon fact from the Story Hub layer tools', async () => {
+    const { router, storyCodexCreateEntity } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Родители не едут в деревню, а старый секрет считается каноном.',
+        },
+      }),
+      sessionsValue: [],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть слой: Канон' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Настроить поля канона',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/story/profile-fields/rule');
+    });
+    expect(await screen.findByRole('heading', { name: 'Поля профиля: Канон' })).toBeInTheDocument();
+
+    await router.navigate({ to: '/projects/project-1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Открыть слой: Канон' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Создать факт канона',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(storyCodexCreateEntity).toHaveBeenCalledWith({
+        attributes: {
+          name: 'Новый факт',
+        },
+        kindId: 'rule',
+        label: 'Новый факт',
+        projectId: 'project-1',
+        summary: '',
+        visibility: 'assistant-visible',
+      });
+    });
+    expect(await screen.findByRole('button', { name: 'Новый факт' })).toBeInTheDocument();
   });
 
   it('creates a character entity from the Story Hub layer tools', async () => {
@@ -3259,6 +3328,366 @@ describe('ProjectScreen', () => {
     expect(await screen.findByRole('button', { name: 'Семья Максимовых' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Семейный круг' })).not.toBeInTheDocument();
     expect(screen.getByText('Создано групп: 1')).toBeInTheDocument();
+  });
+
+  it('extracts draft canon facts through a multi-pass AI pipeline before creating selected facts', async () => {
+    let createdIndex = 0;
+    const storyCodexCreateEntity = vi.fn(
+      async (
+        input: IpcRequest<'storyCodex:createEntity'>,
+      ): Promise<IpcResponse<'storyCodex:createEntity'>> => {
+        createdIndex += 1;
+
+        return storyCodexEntity({
+          attributes: input.attributes ?? {},
+          id: `generated-canon-${createdIndex}`,
+          kindId: input.kindId,
+          label: input.label,
+          projectId: input.projectId,
+          summary: input.summary,
+          visibility: input.visibility,
+        });
+      },
+    );
+    let sendIndex = 0;
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      kindId: 'character',
+      label: 'Максим',
+      projectId: 'project-1',
+      summary: '12 лет. Протагонист.',
+    });
+    const alina = storyCodexEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-alina',
+      kindId: 'character',
+      label: 'Алина',
+      projectId: 'project-1',
+      summary: '14 лет. Старшая сестра Максима.',
+    });
+    const uncleVanya = storyCodexEntity({
+      attributes: { name: 'Дядя Ваня' },
+      id: 'character-uncle-vanya',
+      kindId: 'character',
+      label: 'Дядя Ваня',
+      projectId: 'project-1',
+      summary: 'Владелец магазина.',
+    });
+    const elder = storyCodexEntity({
+      attributes: { name: 'Староста' },
+      id: 'character-elder',
+      kindId: 'character',
+      label: 'Староста',
+      projectId: 'project-1',
+      summary: 'Глава деревни.',
+    });
+
+    const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
+      renderProjectRoute({
+        projectValue: project({
+          title: 'Тихий город',
+          type: 'interactive-story',
+          storySetup: {
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+            draftMarkdown: [
+              '# Канон',
+              'Родители Максима и Алисы в деревню не едут.',
+              'В деревне есть старый секрет, о котором знают только коренные жители.',
+              'Финал пока не решен.',
+            ].join('\n'),
+          },
+        }),
+        sessionsValue: [],
+        storyCodexEntitiesValue: [maxim, alina, uncleVanya, elder],
+        storyCodexCreateEntity,
+        storyProfileFieldsValue: [
+          storyProfileField({
+            id: 'canon-name',
+            key: 'name',
+            kindId: 'rule',
+            label: 'Название',
+            storagePath: 'attributes.name',
+            isSystem: true,
+            sortOrder: 20,
+            valueFormat: 'free_text',
+            fieldType: 'short_text',
+          }),
+          storyProfileField({
+            id: 'canon-fact',
+            key: 'fact',
+            kindId: 'rule',
+            label: 'Факт',
+            storagePath: 'attributes.fact',
+            sortOrder: 30,
+            valueFormat: 'free_text',
+            fieldType: 'short_text',
+          }),
+          storyProfileField({
+            id: 'canon-status',
+            key: 'status',
+            kindId: 'rule',
+            label: 'Статус',
+            storagePath: 'attributes.status',
+            sortOrder: 40,
+            valueFormat: 'enum_one',
+            fieldType: 'select',
+          }),
+          storyProfileField({
+            id: 'canon-scope',
+            key: 'scope',
+            kindId: 'rule',
+            label: 'Область',
+            storagePath: 'attributes.scope',
+            sortOrder: 50,
+            valueFormat: 'compact_tags',
+          }),
+          storyProfileField({
+            id: 'canon-implications',
+            key: 'implications',
+            kindId: 'rule',
+            label: 'Последствия',
+            storagePath: 'attributes.implications',
+            sortOrder: 60,
+            valueFormat: 'compact_tags',
+          }),
+        ],
+        chatRuntimeSendMessage: async (input) => {
+          sendIndex += 1;
+          const contentByStep = [
+            [
+              'Возможные факты канона:',
+              '',
+              '- Родители не едут в деревню',
+              '  Почему это факт: ограничивает состав персонажей и стартовые условия.',
+              '  Основание: Родители Максима и Алисы в деревню не едут.',
+              '',
+              '- Максим',
+              '  Почему спорно: это персонаж, а не факт канона.',
+              '  Основание: Максим (12 лет).',
+              '',
+              '- Алина',
+              '  Почему спорно: это персонаж, а не факт канона.',
+              '  Основание: Алина (14 лет).',
+              '',
+              '- Старый секрет деревни',
+              '  Почему это факт: фиксирует скрытую основу конфликта и будущих сцен.',
+              '  Основание: В деревне есть старый секрет, о котором знают только коренные жители.',
+              '',
+              '- Финал не решен',
+              '  Почему спорно: это не канон, а открытый вопрос.',
+            ].join('\n'),
+            JSON.stringify({
+              tool: 'canon.validate_candidates',
+              summary: 'Проверил факты и убрал открытый вопрос.',
+              candidates: [
+                {
+                  name: 'Максим',
+                  label: 'Максим',
+                  evidence: 'Максим (12 лет). Протагонист.',
+                },
+                {
+                  name: 'Алина',
+                  label: 'Алина',
+                  evidence: 'Алина (14 лет). Старшая сестра Максима.',
+                },
+                {
+                  name: 'Дядя Ваня',
+                  label: 'Дядя Ваня',
+                  evidence: 'Дядя Ваня — владелец местного магазина.',
+                },
+                {
+                  name: 'Староста',
+                  label: 'Староста',
+                  evidence: 'Староста — глава деревни.',
+                },
+                {
+                  name: 'Родители не едут в деревню',
+                  label: 'Родители не едут в деревню',
+                  evidence: 'Родители Максима и Алисы в деревню не едут.',
+                },
+                {
+                  name: 'Старый секрет деревни',
+                  label: 'Старый секрет деревни',
+                  evidence:
+                    'В деревне есть старый секрет, о котором знают только коренные жители.',
+                },
+              ],
+            }),
+            'Родители Максима и Алисы остаются в городе. Этот факт задает самостоятельность детей в деревне и объясняет, почему бытовые решения ложатся на них и старших родственников.',
+            JSON.stringify({
+              tool: 'canon.normalize_profile',
+              summary: 'Факт о родителях закреплен как стартовое условие.',
+              fact: {
+                name: 'Родители остаются в городе',
+                label: 'Родители остаются в городе',
+                sourceNodeId: 'model-renamed-source',
+                summary: 'Родители не едут в деревню.',
+                fact: 'Родители Максима и Алисы не едут в деревню и остаются в городе.',
+                status: 'принято',
+                scope: 'стартовые условия; семья; деревня',
+                implications: 'дети свободнее действуют; дедушка и бабушка отвечают за быт',
+              },
+            }),
+          ];
+
+          return {
+            assistantMessage: message({
+              content: contentByStep[sendIndex - 1] ?? '{}',
+              id: `assistant-canon-pipeline-${sendIndex}`,
+              orderIndex: sendIndex,
+              role: 'assistant',
+              sessionId: input.sessionId,
+            }),
+            runId: `run-canon-${sendIndex}`,
+            userMessage: message({
+              content: input.content,
+              id: `user-canon-pipeline-${sendIndex}`,
+              role: 'user',
+              sessionId: input.sessionId,
+            }),
+          };
+        },
+      });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть слой: Канон' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Создать факты канона из черновика',
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Создание фактов канона из черновика',
+    });
+
+    expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Добавить Родители не едут в деревню')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Старый секрет деревни')).toBeChecked();
+    expect(within(dialog).queryByText('Максим')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Алина')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Дядя Ваня')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Староста')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Финал не решен')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByLabelText('Добавить Старый секрет деревни'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить с выбранными' }));
+
+    expect(await within(dialog).findByText('Профилирование')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Проверка перед добавлением')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Добавить карточку Родители не едут в деревню')).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить выбранных' }));
+
+    await waitFor(() => {
+      expect(projectAiChatsGetSettings).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        chatKey: 'story-layer-canon',
+      });
+    });
+    expect(sessionsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        title: 'AI слой: канон',
+        settings: expect.objectContaining({
+          storyLayerAssistant: expect.objectContaining({
+            kind: 'story-layer-canon',
+            layerId: 'canon',
+          }),
+        }),
+      }),
+    );
+    const candidateSearchPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('факты канона')) ?? '';
+
+    expect(candidateSearchPrompt).toMatch(/первый, черновой проход/iu);
+    expect(candidateSearchPrompt).toMatch(/не возвращай JSON/iu);
+    expect(candidateSearchPrompt).toMatch(/логике истории/iu);
+    expect(candidateSearchPrompt).toMatch(/не является слоем персонажей/iu);
+    expect(candidateSearchPrompt).toMatch(/Не возвращай имена персонажей/iu);
+    expect(candidateSearchPrompt).toMatch(/Отношение родителей к детям/iu);
+    const candidateValidationPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('canon.validate_candidates')) ?? '';
+
+    expect(candidateValidationPrompt).toMatch(/валидатор/iu);
+    expect(candidateValidationPrompt).toMatch(/Текстовый результат первого прохода/iu);
+    expect(candidateValidationPrompt).toMatch(/Финал не решен/iu);
+    expect(candidateValidationPrompt).toMatch(/отношения и динамика между персонажами не являются каноном/iu);
+    const normalizationPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('canon.normalize_profile')) ?? '';
+
+    expect(normalizationPrompt).toMatch(/name и label должны быть ровно "Родители не едут в деревню"/iu);
+    expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        content: expect.stringContaining('Найди возможные факты канона'),
+        projectId: 'project-1',
+        sessionId: 'session-new',
+        runtimeSettings: expect.objectContaining({ temperature: 0.2 }),
+      }),
+    );
+    expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        content: expect.stringContaining('Провалидируй возможные факты канона'),
+        runtimeSettings: expect.objectContaining({ temperature: 0.2 }),
+      }),
+    );
+    expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        content: expect.stringContaining(
+          'Составь подробный профиль факта канона: Родители не едут в деревню',
+        ),
+        runtimeSettings: expect.objectContaining({
+          temperature: 0.9,
+          topP: 0.97,
+        }),
+      }),
+    );
+    expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
+      4,
+      expect.objectContaining({
+        content: expect.stringContaining(
+          'Нормализуй профиль факта канона: Родители не едут в деревню',
+        ),
+        runtimeSettings: expect.objectContaining({ temperature: 0.2 }),
+      }),
+    );
+    await waitFor(() => {
+      expect(storyCodexCreateEntity).toHaveBeenCalledTimes(1);
+    });
+    expect(storyCodexCreateEntity).toHaveBeenCalledWith({
+      attributes: expect.objectContaining({
+        fact: 'Родители Максима и Алисы не едут в деревню и остаются в городе.',
+        implications: 'дети свободнее действуют; дедушка и бабушка отвечают за быт',
+        name: 'Родители не едут в деревню',
+        profileStatus: 'candidate',
+        scope: 'стартовые условия; семья; деревня',
+        sourceNodeId: expect.stringMatching(/^candidate-\d+-/u),
+        status: 'принято',
+        storyCanonProfileVersion: 1,
+      }),
+      kindId: 'rule',
+      label: 'Родители не едут в деревню',
+      projectId: 'project-1',
+      summary: 'Родители не едут в деревню.',
+      visibility: 'assistant-visible',
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Родители не едут в деревню' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Родители остаются в городе' })).not.toBeInTheDocument();
+    expect(screen.getByText('Создано фактов канона: 1')).toBeInTheDocument();
   });
 
   it('focuses inactive Story Hub nodes by switching to their layer first', async () => {

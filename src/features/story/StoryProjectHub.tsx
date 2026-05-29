@@ -106,11 +106,11 @@ const sliceOfLifeTemplate = {
   ],
 } as const;
 
-type StoryHubLayerId = 'characters' | 'groups' | 'locations' | 'memory' | 'scenes';
+type StoryHubLayerId = 'canon' | 'characters' | 'groups' | 'locations' | 'memory' | 'scenes';
 type StoryLayerSidebarMode = 'assistant' | 'tools';
 type StoryLayerProfileKindId = Extract<
   StoryCodexEntity['kindId'],
-  'character' | 'faction' | 'location'
+  'character' | 'faction' | 'location' | 'rule'
 >;
 type StoryLayerActionStatus = {
   readonly message: string;
@@ -145,6 +145,7 @@ type CharacterExtractionPipelineState =
     };
 type LocationExtractionPipelineState = CharacterExtractionPipelineState;
 type GroupExtractionPipelineState = CharacterExtractionPipelineState;
+type CanonExtractionPipelineState = CharacterExtractionPipelineState;
 
 type StoryHubLayer = {
   readonly buttonLabel: string;
@@ -165,7 +166,7 @@ type StoryMapNode = {
   };
   readonly summary: string;
   readonly title: string;
-  readonly tone: 'character' | 'draft' | 'group' | 'location' | 'memory' | 'scene';
+  readonly tone: 'canon' | 'character' | 'draft' | 'group' | 'location' | 'memory' | 'scene';
   readonly typeLabel: string;
 };
 
@@ -260,6 +261,12 @@ const STORY_LAYER_GROUPS_SESSION_TITLE = 'AI слой: группы';
 const STORY_GROUP_CANDIDATES_TOOL_NAME = 'groups.find_candidates';
 const STORY_GROUP_VALIDATE_CANDIDATES_TOOL_NAME = 'groups.validate_candidates';
 const STORY_GROUP_NORMALIZE_TOOL_NAME = 'groups.normalize_profile';
+const STORY_LAYER_CANON_CHAT_KEY = 'story-layer-canon';
+const STORY_LAYER_CANON_SESSION_KIND = 'story-layer-canon';
+const STORY_LAYER_CANON_SESSION_TITLE = 'AI слой: канон';
+const STORY_CANON_CANDIDATES_TOOL_NAME = 'canon.find_candidates';
+const STORY_CANON_VALIDATE_CANDIDATES_TOOL_NAME = 'canon.validate_candidates';
+const STORY_CANON_NORMALIZE_TOOL_NAME = 'canon.normalize_profile';
 const storyGroupLayerFrameStyle = {
   background:
     'linear-gradient(180deg, color-mix(in srgb, #db2777 12%, transparent), color-mix(in srgb, #db2777 5%, transparent))',
@@ -297,6 +304,13 @@ const storyHubLayers: readonly StoryHubLayer[] = [
     id: 'locations',
     label: 'Локации',
     summary: 'Где происходят события и какие места уже просматриваются из черновика.',
+  },
+  {
+    buttonLabel: 'Показать слой канона',
+    icon: BookOpen,
+    id: 'canon',
+    label: 'Канон',
+    summary: 'Принятые факты, ограничения и решения, которые нельзя случайно переписать.',
   },
   {
     buttonLabel: 'Показать слой сцен',
@@ -348,6 +362,14 @@ const storyMapGroups: readonly StoryMapGroup[] = [
     title: 'Локации',
   },
   {
+    id: 'canon-zone',
+    layerId: 'canon',
+    position: { x: 180, y: -260 },
+    size: { height: 240, width: 1320 },
+    summary: 'Принятые факты и ограничения истории.',
+    title: 'Канон',
+  },
+  {
     id: 'scenes-zone',
     layerId: 'scenes',
     position: { x: 360, y: 1560 },
@@ -379,10 +401,13 @@ export function StoryProjectHub({
     useState<LocationExtractionPipelineState | null>(null);
   const [groupExtractionPipeline, setGroupExtractionPipeline] =
     useState<GroupExtractionPipelineState | null>(null);
+  const [canonExtractionPipeline, setCanonExtractionPipeline] =
+    useState<CanonExtractionPipelineState | null>(null);
   const [isCreatingEntity, setIsCreatingEntity] = useState(false);
   const [isExtractingCharacters, setIsExtractingCharacters] = useState(false);
   const [isExtractingLocations, setIsExtractingLocations] = useState(false);
   const [isExtractingGroups, setIsExtractingGroups] = useState(false);
+  const [isExtractingCanon, setIsExtractingCanon] = useState(false);
   const [layerActionStatus, setLayerActionStatus] = useState<StoryLayerActionStatus | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectionError, setSelectionError] = useState<string | null>(null);
@@ -622,7 +647,7 @@ export function StoryProjectHub({
 
     if (!kindId || isCreatingEntity) {
       setLayerActionStatus({
-        message: 'Создание пока доступно для персонажей, групп и локаций.',
+        message: 'Создание пока доступно для персонажей, групп, локаций и канона.',
         tone: 'warning',
       });
       return;
@@ -1658,6 +1683,340 @@ export function StoryProjectHub({
     }
   }
 
+  async function handleCreateCanonFromDraft(): Promise<void> {
+    if (isExtractingCanon) {
+      return;
+    }
+
+    if (storySetup.draftMarkdown.trim().length === 0) {
+      setLayerActionStatus({
+        message: 'Сначала заполните черновик истории.',
+        tone: 'warning',
+      });
+      return;
+    }
+
+    setIsExtractingCanon(true);
+    setLayerActionStatus(null);
+    setCanonExtractionPipeline({
+      message: 'Ищу возможные факты канона в черновике.',
+      stage: 'finding',
+    });
+
+    try {
+      const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([
+        window.infinity.sessions.list({ projectId: project.id }),
+        window.infinity.projectAiChats.getSettings({
+          projectId: project.id,
+          chatKey: STORY_LAYER_CANON_CHAT_KEY,
+        }),
+        window.infinity.storyCodex.listEntities({ projectId: project.id }),
+      ]);
+      const systemPrompt = createCanonCandidateSearchSystemPrompt({
+        draftMarkdown: storySetup.draftMarkdown,
+        entities: currentEntities,
+        project,
+      });
+      const assistantSession = await ensureStoryLayerAssistantSession({
+        layerId: 'canon',
+        projectId: project.id,
+        sessions: assistantSessions,
+        sessionKind: STORY_LAYER_CANON_SESSION_KIND,
+        sessionTitle: STORY_LAYER_CANON_SESSION_TITLE,
+        systemPrompt,
+      });
+
+      await window.infinity.sessions.update({
+        id: assistantSession.id,
+        settings: {
+          prompts: {
+            systemPrompt,
+          },
+        },
+      });
+
+      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
+      const scoutResult = await window.infinity.chatRuntime.sendMessage({
+        content: 'Найди возможные факты канона в черновике.',
+        projectId: project.id,
+        sessionId: assistantSession.id,
+        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
+      });
+      const scoutText = scoutResult.assistantMessage.content.trim();
+
+      setCanonExtractionPipeline({
+        message: 'Проверяю и структурирую факты канона отдельным AI-проходом.',
+        stage: 'finding',
+      });
+
+      const validationPrompt = createCanonCandidateValidationSystemPrompt({
+        draftMarkdown: storySetup.draftMarkdown,
+        entities: currentEntities,
+        project,
+        scoutText,
+      });
+
+      await window.infinity.sessions.update({
+        id: assistantSession.id,
+        settings: {
+          prompts: {
+            systemPrompt: validationPrompt,
+          },
+        },
+      });
+
+      const validationResult = await window.infinity.chatRuntime.sendMessage({
+        content: 'Провалидируй возможные факты канона и верни финальный JSON candidates.',
+        projectId: project.id,
+        sessionId: assistantSession.id,
+        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
+      });
+      const validationToolCall = parseCanonCandidateToolCall(
+        validationResult.assistantMessage.content,
+        STORY_CANON_VALIDATE_CANDIDATES_TOOL_NAME,
+      );
+      const candidates =
+        validationToolCall === null
+          ? []
+          : createCanonCandidatesFromToolCall(validationToolCall, currentEntities);
+
+      if (candidates.length === 0) {
+        const message =
+          validationToolCall === null
+            ? 'AI не вернул JSON canon.validate_candidates.'
+            : 'AI не подтвердил новых фактов канона.';
+
+        setLayerActionStatus({ message, tone: 'warning' });
+        setCanonExtractionPipeline({ message, stage: 'error' });
+        setIsExtractingCanon(false);
+        return;
+      }
+
+      setCanonExtractionPipeline({
+        candidates,
+        selectedIds: candidates.map((candidate) => candidate.id),
+        stage: 'selecting',
+      });
+      setIsExtractingCanon(false);
+    } catch {
+      setLayerActionStatus({
+        message: 'Не удалось создать факты канона из черновика.',
+        tone: 'danger',
+      });
+      setCanonExtractionPipeline({
+        message: 'Не удалось найти факты канона в черновике.',
+        stage: 'error',
+      });
+      setIsExtractingCanon(false);
+    }
+  }
+
+  async function handleContinueCanonExtraction(): Promise<void> {
+    if (canonExtractionPipeline?.stage !== 'selecting') {
+      return;
+    }
+
+    const selectedCandidates = canonExtractionPipeline.candidates.filter((candidate) =>
+      canonExtractionPipeline.selectedIds.includes(candidate.id),
+    );
+
+    if (selectedCandidates.length === 0) {
+      setCanonExtractionPipeline({
+        message: 'Выберите хотя бы один факт канона.',
+        stage: 'error',
+      });
+      setIsExtractingCanon(false);
+      return;
+    }
+
+    setIsExtractingCanon(true);
+    setCanonExtractionPipeline({
+      candidates: canonExtractionPipeline.candidates,
+      currentLabel: selectedCandidates[0]?.label ?? '',
+      done: 0,
+      selectedIds: canonExtractionPipeline.selectedIds,
+      stage: 'expanding',
+      total: selectedCandidates.length,
+    });
+
+    try {
+      const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
+        window.infinity.sessions.list({ projectId: project.id }),
+        window.infinity.projectAiChats.getSettings({
+          projectId: project.id,
+          chatKey: STORY_LAYER_CANON_CHAT_KEY,
+        }),
+        window.infinity.storyCodex.listProfileFields({
+          projectId: project.id,
+          kindId: 'rule',
+        }),
+      ]);
+      const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
+      const assistantSession = await ensureStoryLayerAssistantSession({
+        layerId: 'canon',
+        projectId: project.id,
+        sessions: assistantSessions,
+        sessionKind: STORY_LAYER_CANON_SESSION_KIND,
+        sessionTitle: STORY_LAYER_CANON_SESSION_TITLE,
+        systemPrompt: createCanonProfileProseSystemPrompt({
+          candidate: selectedCandidates[0] ?? null,
+          draftMarkdown: storySetup.draftMarkdown,
+          profileFields,
+          project,
+        }),
+      });
+      const profiles: CharacterExtractionProfile[] = [];
+
+      for (let index = 0; index < selectedCandidates.length; index += 1) {
+        const candidate = selectedCandidates[index]!;
+
+        setCanonExtractionPipeline({
+          candidates: canonExtractionPipeline.candidates,
+          currentLabel: candidate.label,
+          done: index,
+          selectedIds: canonExtractionPipeline.selectedIds,
+          stage: 'expanding',
+          total: selectedCandidates.length,
+        });
+
+        const prosePrompt = createCanonProfileProseSystemPrompt({
+          candidate,
+          draftMarkdown: storySetup.draftMarkdown,
+          profileFields,
+          project,
+        });
+
+        await window.infinity.sessions.update({
+          id: assistantSession.id,
+          settings: {
+            prompts: {
+              systemPrompt: prosePrompt,
+            },
+          },
+        });
+
+        const proseResult = await window.infinity.chatRuntime.sendMessage({
+          content: `Составь подробный профиль факта канона: ${candidate.name}`,
+          projectId: project.id,
+          sessionId: assistantSession.id,
+          runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
+        });
+        const profileProse = proseResult.assistantMessage.content.trim();
+        const normalizePrompt = createCanonProfileNormalizationSystemPrompt({
+          candidate,
+          profileFields,
+          profileProse,
+        });
+
+        await window.infinity.sessions.update({
+          id: assistantSession.id,
+          settings: {
+            prompts: {
+              systemPrompt: normalizePrompt,
+            },
+          },
+        });
+
+        const normalizedResult = await window.infinity.chatRuntime.sendMessage({
+          content: `Нормализуй профиль факта канона: ${candidate.name}`,
+          projectId: project.id,
+          sessionId: assistantSession.id,
+          runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
+        });
+        const normalized = parseCanonProfileNormalizationToolCall(
+          normalizedResult.assistantMessage.content,
+          profileFields,
+          candidate.id,
+          candidate.name,
+        );
+
+        if (normalized !== null) {
+          profiles.push({
+            ...normalized,
+            candidateId: candidate.id,
+            profileProse,
+          });
+        }
+      }
+
+      if (profiles.length === 0) {
+        setCanonExtractionPipeline({
+          message: 'AI не вернул структурированные карточки фактов канона.',
+          stage: 'error',
+        });
+        setIsExtractingCanon(false);
+        return;
+      }
+
+      setCanonExtractionPipeline({
+        profiles,
+        selectedIds: profiles.map((profile) => profile.candidateId),
+        stage: 'review',
+      });
+      setIsExtractingCanon(false);
+    } catch {
+      setCanonExtractionPipeline({
+        message: 'Не удалось подготовить профили фактов канона.',
+        stage: 'error',
+      });
+      setIsExtractingCanon(false);
+    }
+  }
+
+  async function handleCreateSelectedCanonProfiles(): Promise<void> {
+    if (canonExtractionPipeline?.stage !== 'review') {
+      return;
+    }
+
+    const selectedProfiles = canonExtractionPipeline.profiles.filter((profile) =>
+      canonExtractionPipeline.selectedIds.includes(profile.candidateId),
+    );
+
+    if (selectedProfiles.length === 0) {
+      setCanonExtractionPipeline({
+        message: 'Выберите хотя бы одну карточку.',
+        stage: 'error',
+      });
+      setIsExtractingCanon(false);
+      return;
+    }
+
+    setIsExtractingCanon(true);
+
+    try {
+      const createdEntities = await Promise.all(
+        selectedProfiles.map((profile) =>
+          window.infinity.storyCodex.createEntity({
+            attributes: profile.attributes,
+            kindId: 'rule',
+            label: profile.label,
+            projectId: project.id,
+            summary: profile.summary,
+            visibility: 'assistant-visible',
+          }),
+        ),
+      );
+
+      setMapLoadState((current) => ({
+        ...current,
+        entities: [...createdEntities, ...current.entities],
+        status: 'loaded',
+      }));
+      setCanonExtractionPipeline(null);
+      setLayerActionStatus({
+        message: `Создано фактов канона: ${createdEntities.length}`,
+        tone: 'success',
+      });
+    } catch {
+      setCanonExtractionPipeline({
+        message: 'Не удалось записать выбранные факты канона в кодекс.',
+        stage: 'error',
+      });
+    } finally {
+      setIsExtractingCanon(false);
+    }
+  }
+
   function handleCandidateSelectionChange(candidateId: string, selected: boolean): void {
     setCharacterExtractionPipeline((current) => {
       if (current?.stage !== 'selecting') {
@@ -1736,6 +2095,32 @@ export function StoryProjectHub({
     });
   }
 
+  function handleCanonCandidateSelectionChange(candidateId: string, selected: boolean): void {
+    setCanonExtractionPipeline((current) => {
+      if (current?.stage !== 'selecting') {
+        return current;
+      }
+
+      return {
+        ...current,
+        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
+      };
+    });
+  }
+
+  function handleCanonProfileSelectionChange(candidateId: string, selected: boolean): void {
+    setCanonExtractionPipeline((current) => {
+      if (current?.stage !== 'review') {
+        return current;
+      }
+
+      return {
+        ...current,
+        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
+      };
+    });
+  }
+
   function handleCharacterExtractionClose(): void {
     setCharacterExtractionPipeline(null);
     setIsExtractingCharacters(false);
@@ -1749,6 +2134,11 @@ export function StoryProjectHub({
   function handleGroupExtractionClose(): void {
     setGroupExtractionPipeline(null);
     setIsExtractingGroups(false);
+  }
+
+  function handleCanonExtractionClose(): void {
+    setCanonExtractionPipeline(null);
+    setIsExtractingCanon(false);
   }
 
   function openLayerSidebar(mode: StoryLayerSidebarMode): void {
@@ -1977,17 +2367,20 @@ export function StoryProjectHub({
         <StoryLayerToolsSidebar
           actionStatus={layerActionStatus}
           canCreateEntity={getStoryLayerProfileKindId(activeLayer.id) !== null}
+          canExtractCanon={activeLayer.id === 'canon'}
           canExtractCharacters={activeLayer.id === 'characters'}
           canExtractGroups={activeLayer.id === 'groups'}
           canExtractLocations={activeLayer.id === 'locations'}
           canOpenProfileFields={getStoryLayerProfileKindId(activeLayer.id) !== null}
           createEntityLabel={getStoryLayerCreateEntityLabel(activeLayer.id)}
           isCreatingEntity={isCreatingEntity}
+          isExtractingCanon={isExtractingCanon}
           isExtractingCharacters={isExtractingCharacters}
           isExtractingGroups={isExtractingGroups}
           isExtractingLocations={isExtractingLocations}
           layer={activeLayer}
           mode={layerSidebarMode}
+          onCreateCanonFromDraft={() => void handleCreateCanonFromDraft()}
           onCreateCharactersFromDraft={() => void handleCreateCharactersFromDraft()}
           onCreateEntity={() => void handleCreateEntity(activeLayer.id)}
           onCreateGroupsFromDraft={() => void handleCreateGroupsFromDraft()}
@@ -2037,6 +2430,21 @@ export function StoryProjectHub({
           state={groupExtractionPipeline}
           title="Создание групп из черновика"
           titleId="group-extraction-title"
+        />
+      ) : null}
+      {canonExtractionPipeline ? (
+        <ExtractionDialog
+          entityNoun="факты канона"
+          entityProfileNoun="факта канона"
+          isBusy={isExtractingCanon}
+          onCandidateSelectionChange={handleCanonCandidateSelectionChange}
+          onClose={handleCanonExtractionClose}
+          onContinue={() => void handleContinueCanonExtraction()}
+          onCreateSelected={() => void handleCreateSelectedCanonProfiles()}
+          onProfileSelectionChange={handleCanonProfileSelectionChange}
+          state={canonExtractionPipeline}
+          title="Создание фактов канона из черновика"
+          titleId="canon-extraction-title"
         />
       ) : null}
     </div>
@@ -2302,17 +2710,20 @@ function StoryNodeInspector({
 function StoryLayerToolsSidebar({
   actionStatus,
   canCreateEntity,
+  canExtractCanon,
   canExtractCharacters,
   canExtractGroups,
   canExtractLocations,
   canOpenProfileFields,
   createEntityLabel,
   isCreatingEntity,
+  isExtractingCanon,
   isExtractingCharacters,
   isExtractingGroups,
   isExtractingLocations,
   layer,
   mode,
+  onCreateCanonFromDraft,
   onCreateCharactersFromDraft,
   onCreateEntity,
   onCreateGroupsFromDraft,
@@ -2324,17 +2735,20 @@ function StoryLayerToolsSidebar({
 }: {
   readonly actionStatus: StoryLayerActionStatus | null;
   readonly canCreateEntity: boolean;
+  readonly canExtractCanon: boolean;
   readonly canExtractCharacters: boolean;
   readonly canExtractGroups: boolean;
   readonly canExtractLocations: boolean;
   readonly canOpenProfileFields: boolean;
   readonly createEntityLabel: string;
   readonly isCreatingEntity: boolean;
+  readonly isExtractingCanon: boolean;
   readonly isExtractingCharacters: boolean;
   readonly isExtractingGroups: boolean;
   readonly isExtractingLocations: boolean;
   readonly layer: StoryHubLayer;
   readonly mode: StoryLayerSidebarMode;
+  readonly onCreateCanonFromDraft: () => void;
   readonly onCreateCharactersFromDraft: () => void;
   readonly onCreateEntity: () => void;
   readonly onCreateGroupsFromDraft: () => void;
@@ -2454,6 +2868,23 @@ function StoryLayerToolsSidebar({
                 >
                   <WandSparkles size={16} aria-hidden="true" />
                   {isExtractingLocations ? 'Создаю...' : 'Создать локации из черновика'}
+                </Button>
+              </section>
+            ) : null}
+            {canExtractCanon ? (
+              <section className={styles.inspectorBlock}>
+                <h3>Черновик</h3>
+                <p>
+                  AI-тул слоя: модель читает черновик, отделяет принятые факты от вопросов и
+                  создает выбранные факты канона в кодексе.
+                </p>
+                <Button
+                  disabled={isExtractingCanon}
+                  onClick={onCreateCanonFromDraft}
+                  variant="primary"
+                >
+                  <WandSparkles size={16} aria-hidden="true" />
+                  {isExtractingCanon ? 'Создаю...' : 'Создать факты канона из черновика'}
                 </Button>
               </section>
             ) : null}
@@ -2697,6 +3128,7 @@ function createEntityStoryMapNode(
     normalizeInlineText(entity.summary) ||
     getFirstRecordText(attributes, [
       'description',
+      'fact',
       'publicDescription',
       'role',
       'members_summary',
@@ -2707,7 +3139,9 @@ function createEntityStoryMapNode(
   const detail =
     getFirstRecordText(attributes, [
       'description',
+      'fact',
       'extras',
+      'implications',
       'members_summary',
       'dynamics',
       'rules',
@@ -2794,6 +3228,10 @@ function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): StoryHubLaye
     return 'locations';
   }
 
+  if (kindId === 'rule') {
+    return 'canon';
+  }
+
   return 'memory';
 }
 
@@ -2810,6 +3248,10 @@ function getStoryLayerProfileKindId(layerId: StoryHubLayerId): StoryLayerProfile
     return 'location';
   }
 
+  if (layerId === 'canon') {
+    return 'rule';
+  }
+
   return null;
 }
 
@@ -2821,6 +3263,8 @@ function getStoryLayerProfileFieldsLabel(layerId: StoryHubLayerId): string {
       return 'Настроить поля групп';
     case 'locations':
       return 'Настроить поля локаций';
+    case 'canon':
+      return 'Настроить поля канона';
     default:
       return 'Настроить поля слоя';
   }
@@ -2834,6 +3278,8 @@ function getStoryLayerCreateEntityLabel(layerId: StoryHubLayerId): string {
       return 'Создать группу';
     case 'locations':
       return 'Создать локацию';
+    case 'canon':
+      return 'Создать факт канона';
     default:
       return 'Создать сущность';
   }
@@ -2858,7 +3304,12 @@ function createDefaultStoryEntityLabel(
     return `Группа ${nextIndex}`;
   }
 
-  const baseLabel = kindId === 'character' ? 'Новый персонаж' : 'Новая локация';
+  const baseLabel =
+    kindId === 'character'
+      ? 'Новый персонаж'
+      : kindId === 'rule'
+        ? 'Новый факт'
+        : 'Новая локация';
   const existingLabels = new Set(
     entities
       .filter((entity) => entity.kindId === kindId)
@@ -2891,6 +3342,10 @@ function getStoryEntityTone(kindId: StoryCodexEntity['kindId']): StoryMapNode['t
     return 'location';
   }
 
+  if (kindId === 'rule') {
+    return 'canon';
+  }
+
   return 'memory';
 }
 
@@ -2905,6 +3360,10 @@ function getStoryEntityOpenLabel(kindId: StoryCodexEntity['kindId']): string {
 
   if (kindId === 'location') {
     return 'Открыть экран локации';
+  }
+
+  if (kindId === 'rule') {
+    return 'Открыть экран факта канона';
   }
 
   return 'Открыть экран сущности';
@@ -2925,7 +3384,7 @@ function getStoryEntityTypeLabel(kindId: StoryCodexEntity['kindId']): string {
     case 'quest':
       return 'линия';
     case 'rule':
-      return 'правило';
+      return 'канон';
     case 'species':
       return 'вид';
     default:
@@ -2978,6 +3437,7 @@ type CharacterCandidateToolCall = {
 };
 type LocationCandidateToolCall = CharacterCandidateToolCall;
 type GroupCandidateToolCall = CharacterCandidateToolCall;
+type CanonCandidateToolCall = CharacterCandidateToolCall;
 
 type NormalizedCharacterProfile = {
   readonly attributes: Record<string, JsonValue>;
@@ -3034,6 +3494,21 @@ type ExtractedGroup = {
   readonly sourceNodeId: string;
   readonly summary: string;
   readonly type: string;
+};
+type ExtractedCanonFact = {
+  readonly contradictions: string;
+  readonly evidence: string;
+  readonly extras: string;
+  readonly extraAttributes: Record<string, string>;
+  readonly fact: string;
+  readonly implications: string;
+  readonly label: string;
+  readonly name: string;
+  readonly scope: string;
+  readonly source: string;
+  readonly sourceNodeId: string;
+  readonly status: string;
+  readonly summary: string;
 };
 
 type StoryAssistantRuntimeSettings = ReturnType<typeof buildStoryAssistantRuntimeSettings>;
@@ -3633,6 +4108,204 @@ function createGroupProfileNormalizationSystemPrompt({
   ].join('\n');
 }
 
+function createCanonCandidateSearchSystemPrompt({
+  draftMarkdown,
+  entities,
+  project,
+}: {
+  readonly draftMarkdown: string;
+  readonly entities: readonly StoryCodexEntity[];
+  readonly project: StoryProject;
+}): string {
+  const existingFacts = formatExistingCanonNames(entities);
+
+  return [
+    'Твоя задача - извлечь из черновика интерактивной истории возможные факты канона.',
+    'Это первый, черновой проход. Не ограничивай себя слишком строго: финальная проверка будет отдельным проходом.',
+    'Сейчас важно не пропустить утверждения, которые логически ограничивают историю, тайны, правила мира, стартовые условия или будущие сцены.',
+    'Следуй не только буквальному тексту, но и логике истории в нем.',
+    'Канон не является слоем персонажей, локаций, групп, связей, жанров или параметров истории.',
+    'Не возвращай имена персонажей, названия локаций или группы как кандидатов канона. Для них есть отдельные слои.',
+    'Отношения и динамика между персонажами не являются каноном сами по себе: это будущий слой связей или краткие поля профиля.',
+    '',
+    'Не возвращай JSON. Верни структурированный текст, удобный для последующего строгого форматирования.',
+    '',
+    'Формат ответа:',
+    '- Короткое название факта',
+    '  Почему это канон: коротко объясни, что этот факт фиксирует или ограничивает.',
+    '  Основание: фрагмент черновика или логика истории.',
+    '  Явность: назван прямо / выведен из логики текста / спорный кандидат.',
+    '',
+    'Правила:',
+    '- Не создавай дублей существующих фактов канона. Если факт уже есть, пропусти его.',
+    '- Канон - это атомарное утверждение о мире или истории, которое нужно помнить и не переписывать случайно.',
+    '- Хорошие кандидаты: кто куда едет или не едет, что уже решено, запреты, тайны, устойчивые правила, стартовые условия, неизменные ограничения.',
+    '- Плохие кандидаты: "Максим", "Алина", "Дядя Ваня", "Староста", "Дом бабушки", "Отношение родителей к детям". Это сущности или связи, а не факты канона.',
+    '- Хорошая переформулировка: не "Максим", а "Повествование ведется от лица Максима"; не "Алина", а "Алина старше Максима на два года"; не "Дом бабушки", а "Дети летом живут у бабушки и дедушки".',
+    '- Не включай открытые вопросы, варианты финала, пожелания автора, инструкции агенту и временные черновые идеи как канон.',
+    '- Если факт в черновике сформулирован явно, сохраняй смысл точно и не делай его красивее ценой смысла.',
+    '- Спорные, но логически полезные факты лучше включить и пометить как спорные: следующий проход отфильтрует лишнее.',
+    '- Не описывай профиль факта подробно. Сейчас нужен только список возможных кандидатов и основания.',
+    '',
+    `Проект: ${project.title}`,
+    `Существующие факты канона: ${existingFacts || 'нет'}`,
+    '',
+    'Черновик:',
+    draftMarkdown,
+  ].join('\n');
+}
+
+function createCanonCandidateValidationSystemPrompt({
+  draftMarkdown,
+  entities,
+  project,
+  scoutText,
+}: {
+  readonly draftMarkdown: string;
+  readonly entities: readonly StoryCodexEntity[];
+  readonly project: StoryProject;
+  readonly scoutText: string;
+}): string {
+  const existingFacts = formatExistingCanonNames(entities);
+
+  return [
+    'Ты строгий валидатор и JSON-formatter для извлечения фактов канона из черновика истории.',
+    'Это второй проход: на входе есть свободный текст первого прохода и полный черновик.',
+    'Качество важнее скорости и экономии токенов. Семантические решения принимает модель, а не regex в коде.',
+    '',
+    'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
+    `Имя tool: ${STORY_CANON_VALIDATE_CANDIDATES_TOOL_NAME}`,
+    '',
+    'Формат ответа:',
+    '{',
+    `  "tool": "${STORY_CANON_VALIDATE_CANDIDATES_TOOL_NAME}",`,
+    '  "summary": "коротко что исправил",',
+    '  "candidates": [',
+    '    {',
+    '      "name": "короткое точное название факта",',
+    '      "label": "то же самое, что name",',
+    '      "evidence": "фрагмент черновика, на котором основан факт"',
+    '    }',
+    '  ]',
+    '}',
+    '',
+    'Правила валидации:',
+    '- Проверь текстовые кандидаты первого прохода по черновику, исправь расплывчатые формулировки и верни финальный список для пользователя.',
+    '- Если первый проход пропустил очевидный факт канона из черновика, можно добавить его в финальный список.',
+    '- Не создавай дублей существующих фактов канона. Если факт уже есть, пропусти его.',
+    '- Один candidate = один отдельный факт канона.',
+    '- Канон не является слоем персонажей, локаций, групп или связей. Удали кандидатов, которые являются именем персонажа, названием места, названием группы или социальной связью.',
+    '- Отношения и динамика между персонажами не являются каноном сами по себе. Не включай "отношение родителей к детям", "конфликт брата и сестры" и похожие summary связей.',
+    '- Если кандидат полезен, но назван как сущность, оставь его только после превращения в атомарное утверждение: не "Максим", а "Максим ведет повествование от первого лица".',
+    '- Не включай открытые вопросы, варианты финала, пожелания автора, инструкции агенту и временные черновые идеи.',
+    '- label должен совпадать с name.',
+    '- Не возвращай оценки уверенности, вероятности, баллы или проценты.',
+    '- В candidates возвращай только name, label и evidence. Не вкладывай profile, attributes, relations или другие глубокие объекты.',
+    '- Если кандидат не является фактом канона, просто не включай его в финальный список.',
+    '',
+    `Проект: ${project.title}`,
+    `Существующие факты канона: ${existingFacts || 'нет'}`,
+    '',
+    'Текстовый результат первого прохода:',
+    scoutText.trim() || 'Первый проход не вернул текстовых кандидатов.',
+    '',
+    'Черновик:',
+    draftMarkdown,
+  ].join('\n');
+}
+
+function createCanonProfileProseSystemPrompt({
+  candidate,
+  draftMarkdown,
+  profileFields,
+  project,
+}: {
+  readonly candidate: CharacterExtractionCandidate | null;
+  readonly draftMarkdown: string;
+  readonly profileFields: readonly StoryProfileField[];
+  readonly project: StoryProject;
+}): string {
+  return [
+    'Ты AI-помощник слоя канона в Story Hub. Это третий, творческий проход.',
+    'Сейчас нужно составить цельный профиль одного факта канона в прозе на основании черновика и схемы полей.',
+    '',
+    'Не возвращай JSON в этом проходе. Пиши обычный текст, который потом будет нормализован отдельным строгим проходом.',
+    'Можно аккуратно додумывать последствия факта, если они логически следуют из черновика и не противоречат ему.',
+    '',
+    `Проект: ${project.title}`,
+    `Факт канона: ${candidate === null ? 'первый выбранный факт' : candidate.name}`,
+    `Основание: ${candidate === null ? 'нет' : candidate.evidence || candidate.label}`,
+    '',
+    'Поля, которые нужны карточке:',
+    formatStoryProfileFieldsForPrompt(profileFields, 'rule'),
+    '',
+    'Рекомендации:',
+    '- Отличай канон от вопроса: факт должен быть утверждением, а не вариантом, задачей или пожеланием.',
+    '- fact формулируй максимально точно: что именно принято и что нельзя случайно изменить.',
+    '- implications фиксируют последствия для будущих сцен, связей и генерации.',
+    '- contradictions используй только если видишь риск конфликта с черновиком или уже созданными сущностями.',
+    '',
+    'Черновик:',
+    draftMarkdown,
+  ].join('\n');
+}
+
+function createCanonProfileNormalizationSystemPrompt({
+  candidate,
+  profileFields,
+  profileProse,
+}: {
+  readonly candidate: CharacterExtractionCandidate;
+  readonly profileFields: readonly StoryProfileField[];
+  readonly profileProse: string;
+}): string {
+  return [
+    'Ты AI-тул слоя канона в Story Hub. Это четвертый, строгий проход: нормализовать готовую прозу в плоскую карточку для базы.',
+    '',
+    'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
+    `Имя tool: ${STORY_CANON_NORMALIZE_TOOL_NAME}`,
+    '',
+    'Формат ответа:',
+    '{',
+    `  "tool": "${STORY_CANON_NORMALIZE_TOOL_NAME}",`,
+    '  "summary": "1 фраза для карточки",',
+    '  "fact": {',
+    `    "name": ${JSON.stringify(candidate.name)},`,
+    `    "label": ${JSON.stringify(candidate.name)},`,
+    `    "sourceNodeId": "${candidate.id}",`,
+    '    "summary": "1 фраза о факте",',
+    '    "fact": "точная формулировка принятого факта",',
+    '    "status": "принято",',
+    '    "scope": "семья; стартовые условия; деревня",',
+    '    "source": "черновик; прямое утверждение",',
+    '    "evidence": "фрагмент или короткое основание",',
+    '    "implications": "что факт меняет или ограничивает",',
+    '    "contradictions": "потенциальные конфликты или пусто",',
+    '    "extras": "сдержанные дополнительные заметки"',
+    '  }',
+    '}',
+    '',
+    'Правила структуры:',
+    '- Не вкладывай arguments, profile, attributes, patch, relations или другие глубокие объекты. Допустима глубина только tool -> fact -> scalar field.',
+    '- Значения полей должны быть строками, числами или короткими списками строк. Если используешь список, он будет превращен в compact tags через "; ".',
+    '- Не придумывай новый факт: нормализуй только указанного кандидата.',
+    '- summary держи короткой, без длинной прозы.',
+    `- name и label должны быть ровно ${JSON.stringify(candidate.name)}. Не переименовывай факт: приложение само решит отображение.`,
+    '- sourceNodeId должен быть ровно sourceNodeId из примера, без изменений.',
+    '- В JSON не возвращай storyCanonProfileVersion и profileStatus: приложение добавит системные поля само.',
+    '- Если статус сомнительный, лучше ставь "гипотеза", но не превращай открытый вопрос в канон.',
+    '',
+    'Доступные поля карточки:',
+    formatStoryProfileFieldsForPrompt(profileFields, 'rule'),
+    '',
+    `Кандидат: ${candidate.name}`,
+    `Основание: ${candidate.evidence || candidate.label}`,
+    '',
+    'Профиль в прозе:',
+    profileProse,
+  ].join('\n');
+}
+
 function createLowPrecisionRuntimeSettings(
   baseSettings: StoryAssistantRuntimeSettings,
 ): StoryAssistantRuntimeSettings {
@@ -3706,6 +4379,19 @@ function formatExistingGroupNames(entities: readonly StoryCodexEntity[]): string
     .join('; ');
 }
 
+function formatExistingCanonNames(entities: readonly StoryCodexEntity[]): string {
+  return entities
+    .filter((entity) => entity.kindId === 'rule')
+    .map((entity) => {
+      const attributes = toRecord(entity.attributes);
+      const name = getRecordString(attributes, 'name');
+
+      return [entity.label, name].filter(Boolean).join(' / ');
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
 function formatStoryProfileFieldsForPrompt(
   fields: readonly StoryProfileField[],
   kindId: StoryLayerProfileKindId = 'character',
@@ -3717,6 +4403,15 @@ function formatStoryProfileFieldsForPrompt(
     );
 
   if (activeFields.length === 0) {
+    if (kindId === 'rule') {
+      return [
+        '- name (Название): короткое имя факта канона.',
+        '- fact (Факт): точная формулировка принятого факта.',
+        '- status (Статус): принято, секрет, гипотеза или отклонено.',
+        '- implications (Последствия): что факт ограничивает или меняет.',
+      ].join('\n');
+    }
+
     if (kindId === 'faction') {
       return [
         '- name (Название): название группы для нарратива.',
@@ -4294,6 +4989,147 @@ function createGroupCandidatesFromToolCall(
   return candidates;
 }
 
+function parseCanonCandidateToolCall(
+  content: string,
+  expectedToolName = STORY_CANON_CANDIDATES_TOOL_NAME,
+): CanonCandidateToolCall | null {
+  const candidates = getJsonCandidates(content);
+
+  for (const candidate of candidates) {
+    const parsed = parseJson(candidate);
+    const toolCall = readCanonCandidateToolCall(parsed, expectedToolName);
+
+    if (toolCall !== null) {
+      return toolCall;
+    }
+  }
+
+  return null;
+}
+
+function readCanonCandidateToolCall(
+  value: unknown,
+  expectedToolName = STORY_CANON_CANDIDATES_TOOL_NAME,
+): CanonCandidateToolCall | null {
+  const toolCallValue = readExpectedToolCallRecord(value, expectedToolName);
+
+  if (toolCallValue === null) {
+    return null;
+  }
+
+  const argumentsValue = readToolArguments(toolCallValue);
+  const candidatesValue = Array.isArray(argumentsValue.candidates)
+    ? argumentsValue.candidates
+    : Array.isArray(argumentsValue.facts)
+      ? argumentsValue.facts
+      : Array.isArray(argumentsValue.rules)
+        ? argumentsValue.rules
+        : Array.isArray(argumentsValue.items)
+          ? argumentsValue.items
+          : [];
+  const extractionCandidates = candidatesValue
+    .map(readCanonExtractionCandidate)
+    .filter((candidate): candidate is CharacterExtractionCandidate => candidate !== null)
+    .slice(0, 16);
+
+  return {
+    candidates: extractionCandidates,
+    summary: readString(argumentsValue.summary) ?? 'AI предложил факты канона.',
+  };
+}
+
+function readCanonExtractionCandidate(
+  value: unknown,
+  index: number,
+): CharacterExtractionCandidate | null {
+  if (!isUnknownRecord(value)) {
+    return null;
+  }
+
+  const rawName = normalizeInlineText(
+    readScalarString(value.name) ?? readScalarString(value.label) ?? '',
+  );
+  const rawLabel = normalizeInlineText(readScalarString(value.label) ?? rawName);
+  const evidence = normalizeInlineText(
+    readScalarString(value.evidence) ?? readScalarString(value.reason) ?? '',
+  );
+  const name = rawName;
+  const label = rawLabel;
+
+  if (name.length === 0 || label.length === 0) {
+    return null;
+  }
+
+  return {
+    evidence,
+    id: createCharacterCandidateId(name, label, index),
+    label,
+    name,
+  };
+}
+
+function createCanonCandidatesFromToolCall(
+  toolCall: CanonCandidateToolCall,
+  entities: readonly StoryCodexEntity[],
+): readonly CharacterExtractionCandidate[] {
+  const existingNames = new Set(
+    entities
+      .filter((entity) => entity.kindId === 'rule')
+      .flatMap((entity) => {
+        const attributes = toRecord(entity.attributes);
+
+        return [
+          entity.label,
+          getRecordString(attributes, 'name'),
+          getRecordString(attributes, 'fact'),
+        ];
+      })
+      .filter(Boolean)
+      .map(normalizeComparableText),
+  );
+  const blockedEntityNames = new Set(
+    entities
+      .filter((entity) => entity.kindId !== 'rule')
+      .flatMap((entity) => {
+        const attributes = toRecord(entity.attributes);
+
+        return [entity.label, getRecordString(attributes, 'name')];
+      })
+      .filter(Boolean)
+      .map(normalizeComparableText),
+  );
+  const extractedNames = new Set(existingNames);
+  const candidates: CharacterExtractionCandidate[] = [];
+
+  for (const candidate of toolCall.candidates) {
+    const label = normalizeInlineText(candidate.label);
+    const name = normalizeInlineText(candidate.name);
+    const comparableLabel = normalizeComparableText(label);
+    const comparableName = normalizeComparableText(name);
+
+    if (
+      label.length === 0 ||
+      name.length === 0 ||
+      extractedNames.has(comparableLabel) ||
+      extractedNames.has(comparableName) ||
+      blockedEntityNames.has(comparableLabel) ||
+      blockedEntityNames.has(comparableName)
+    ) {
+      continue;
+    }
+
+    extractedNames.add(comparableLabel);
+    extractedNames.add(comparableName);
+    candidates.push({
+      ...candidate,
+      label,
+      name,
+    });
+  }
+
+  return candidates;
+}
+
 function parseLocationProfileNormalizationToolCall(
   content: string,
   profileFields: readonly StoryProfileField[],
@@ -4513,6 +5349,120 @@ function readExtractedGroup(
   return group;
 }
 
+function parseCanonProfileNormalizationToolCall(
+  content: string,
+  profileFields: readonly StoryProfileField[],
+  fallbackSourceNodeId: string,
+  fallbackName: string,
+): NormalizedCharacterProfile | null {
+  const candidates = getJsonCandidates(content);
+
+  for (const candidate of candidates) {
+    const parsed = parseJson(candidate);
+    const toolCall = readCanonProfileNormalizationToolCall(
+      parsed,
+      profileFields,
+      fallbackSourceNodeId,
+      fallbackName,
+    );
+
+    if (toolCall !== null) {
+      return toolCall;
+    }
+  }
+
+  return null;
+}
+
+function readCanonProfileNormalizationToolCall(
+  value: unknown,
+  profileFields: readonly StoryProfileField[],
+  fallbackSourceNodeId: string,
+  fallbackName: string,
+): NormalizedCharacterProfile | null {
+  const toolCallValue = readExpectedToolCallRecord(value, STORY_CANON_NORMALIZE_TOOL_NAME);
+
+  if (toolCallValue === null) {
+    return null;
+  }
+
+  const argumentsValue = readToolArguments(toolCallValue);
+  const factValue = isUnknownRecord(argumentsValue.fact)
+    ? argumentsValue.fact
+    : isUnknownRecord(argumentsValue.rule)
+      ? argumentsValue.rule
+      : isUnknownRecord(argumentsValue.entity)
+        ? argumentsValue.entity
+        : argumentsValue;
+  const fact = readExtractedCanonFact(factValue, profileFields, fallbackSourceNodeId, fallbackName);
+
+  if (fact === null) {
+    return null;
+  }
+
+  return {
+    attributes: createExtractedCanonAttributes(fact, profileFields),
+    label: normalizeInlineText(fact.label),
+    summary:
+      normalizeInlineText(fact.summary) ||
+      truncateStoryMapText(
+        normalizeInlineText(fact.fact || fact.implications || fact.extras),
+        260,
+      ) ||
+      'Факт канона из черновика.',
+  };
+}
+
+function readExtractedCanonFact(
+  value: unknown,
+  profileFields: readonly StoryProfileField[],
+  fallbackSourceNodeId: string,
+  fallbackName: string,
+): ExtractedCanonFact | null {
+  if (!isUnknownRecord(value)) {
+    return null;
+  }
+
+  const modelName = readScalarString(value.name) ?? readScalarString(value.label) ?? '';
+  const name = normalizeInlineText(fallbackName) || modelName;
+  const label = name;
+
+  if (name.trim().length === 0) {
+    return null;
+  }
+
+  const sourceNodeId = normalizeInlineText(fallbackSourceNodeId);
+  const fact: ExtractedCanonFact = {
+    contradictions: readScalarString(value.contradictions) ?? '',
+    evidence: readScalarString(value.evidence) ?? '',
+    extras: readScalarString(value.extras) ?? '',
+    extraAttributes: {},
+    fact: readScalarString(value.fact) ?? readScalarString(value.rule) ?? '',
+    implications: readScalarString(value.implications) ?? '',
+    label,
+    name,
+    scope: readScalarString(value.scope) ?? '',
+    source: readScalarString(value.source) ?? '',
+    sourceNodeId: sourceNodeId || fallbackSourceNodeId,
+    status: readScalarString(value.status) ?? 'принято',
+    summary: readScalarString(value.summary) ?? readScalarString(value.description) ?? '',
+  };
+
+  for (const field of profileFields) {
+    if (field.storagePath !== `attributes.${field.key}` || isExtractedCanonKey(field.key)) {
+      continue;
+    }
+
+    const fieldValue = readScalarString(value[field.key]);
+
+    if (fieldValue !== null) {
+      fact.extraAttributes[field.key] = fieldValue;
+    }
+  }
+
+  return fact;
+}
+
 function updateSelectedIds(
   currentIds: readonly string[],
   id: string,
@@ -4643,6 +5593,46 @@ function createExtractedGroupAttributes(
   if (fieldEnabled('extras')) addStringAttribute(attributes, 'extras', group.extras);
 
   for (const [key, value] of Object.entries(group.extraAttributes)) {
+    if (fieldEnabled(key)) {
+      addStringAttribute(attributes, key, value);
+    }
+  }
+
+  return attributes;
+}
+
+function createExtractedCanonAttributes(
+  fact: ExtractedCanonFact,
+  profileFields: readonly StoryProfileField[],
+): Record<string, JsonValue> {
+  const attributes: Record<string, JsonValue> = {
+    name: normalizeInlineText(fact.name),
+    profileStatus: 'candidate',
+    sourceNodeId: normalizeInlineText(fact.sourceNodeId),
+    storyCanonProfileVersion: 1,
+  };
+  const enabledAttributeKeys = new Set(
+    profileFields
+      .filter((field) => field.isEnabled && field.storagePath === `attributes.${field.key}`)
+      .map((field) => field.key),
+  );
+  const fieldEnabled = (key: string): boolean =>
+    profileFields.length === 0 || enabledAttributeKeys.has(key);
+
+  if (fieldEnabled('fact')) addStringAttribute(attributes, 'fact', fact.fact);
+  if (fieldEnabled('status')) addStringAttribute(attributes, 'status', fact.status);
+  if (fieldEnabled('scope')) addStringAttribute(attributes, 'scope', fact.scope);
+  if (fieldEnabled('source')) addStringAttribute(attributes, 'source', fact.source);
+  if (fieldEnabled('evidence')) addStringAttribute(attributes, 'evidence', fact.evidence);
+  if (fieldEnabled('implications')) {
+    addStringAttribute(attributes, 'implications', fact.implications);
+  }
+  if (fieldEnabled('contradictions')) {
+    addStringAttribute(attributes, 'contradictions', fact.contradictions);
+  }
+  if (fieldEnabled('extras')) addStringAttribute(attributes, 'extras', fact.extras);
+
+  for (const [key, value] of Object.entries(fact.extraAttributes)) {
     if (fieldEnabled(key)) {
       addStringAttribute(attributes, key, value);
     }
@@ -4804,6 +5794,26 @@ function isExtractedGroupKey(value: string): boolean {
     value === 'storyGroupProfileVersion' ||
     value === 'summary' ||
     value === 'type'
+  );
+}
+
+function isExtractedCanonKey(value: string): boolean {
+  return (
+    value === 'contradictions' ||
+    value === 'evidence' ||
+    value === 'extras' ||
+    value === 'extraAttributes' ||
+    value === 'fact' ||
+    value === 'implications' ||
+    value === 'label' ||
+    value === 'name' ||
+    value === 'profileStatus' ||
+    value === 'scope' ||
+    value === 'source' ||
+    value === 'sourceNodeId' ||
+    value === 'status' ||
+    value === 'storyCanonProfileVersion' ||
+    value === 'summary'
   );
 }
 
