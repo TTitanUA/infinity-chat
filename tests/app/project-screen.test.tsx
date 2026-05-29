@@ -4402,6 +4402,352 @@ describe('ProjectScreen', () => {
     expect(screen.getByText(`Создано связей: ${normalizedRelations.length}`)).toBeInTheDocument();
   });
 
+  it('extracts group membership and group-to-group draft relations through dedicated group passes', async () => {
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      kindId: 'character',
+      label: 'Максим',
+      projectId: 'project-1',
+      summary: '12 лет, младший брат.',
+    });
+    const alina = storyCodexEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-alina',
+      kindId: 'character',
+      label: 'Алина',
+      projectId: 'project-1',
+      summary: '14 лет, старшая сестра.',
+    });
+    const den = storyCodexEntity({
+      attributes: { name: 'Дэн' },
+      id: 'character-den',
+      kindId: 'character',
+      label: 'Дэн',
+      projectId: 'project-1',
+      summary: 'негласный лидер местной компании.',
+    });
+    const tema = storyCodexEntity({
+      attributes: { name: 'Тёма' },
+      id: 'character-tema',
+      kindId: 'character',
+      label: 'Тёма',
+      projectId: 'project-1',
+      summary: 'местный друг Максима.',
+    });
+    const sasha = storyCodexEntity({
+      attributes: { name: 'Сашка' },
+      id: 'character-sasha',
+      kindId: 'character',
+      label: 'Сашка',
+      projectId: 'project-1',
+      summary: 'местный друг Максима.',
+    });
+    const family = storyCodexEntity({
+      attributes: { name: 'Семья Максима' },
+      id: 'group-family',
+      kindId: 'faction',
+      label: 'Семья Максима',
+      projectId: 'project-1',
+      summary: 'приезжие дети и их семейный круг.',
+    });
+    const localFriends = storyCodexEntity({
+      attributes: { name: 'Компания местных друзей' },
+      id: 'group-local-friends',
+      kindId: 'faction',
+      label: 'Компания местных друзей',
+      projectId: 'project-1',
+      summary: 'местные дети, зовущие Максима к секретной базе.',
+    });
+    const house = storyCodexEntity({
+      attributes: { name: 'Дом бабушки' },
+      id: 'location-house',
+      kindId: 'location',
+      label: 'Дом бабушки',
+      projectId: 'project-1',
+      summary: 'база летних каникул.',
+    });
+    const normalizedRelations = [
+      {
+        dynamics: 'семейная принадлежность; летняя опека; приезжий ребенок',
+        evidence: 'Максим приезжает к бабушке с дедушкой вместе с Алиной.',
+        relationType: 'член семьи',
+        sourceEntityId: 'character-maxim',
+        strength: 80,
+        summary: 'Максим входит в семейный круг летних каникул.',
+        targetEntityId: 'group-family',
+        tension: 'внутри семьи есть обида из-за внимания к Алине',
+      },
+      {
+        dynamics: 'семейная принадлежность; старшая сестра; приезжий ребенок',
+        evidence: 'Алина приезжает вместе с Максимом к бабушке с дедушкой.',
+        relationType: 'член семьи',
+        sourceEntityId: 'character-alina',
+        strength: 80,
+        summary: 'Алина входит в семейный круг летних каникул.',
+        targetEntityId: 'group-family',
+        tension: '',
+      },
+      {
+        dynamics: 'неформальное лидерство; местные дети; доступ к секретной базе',
+        evidence: 'Дэн негласный лидер компании местных друзей.',
+        relationType: 'лидер компании',
+        sourceEntityId: 'character-den',
+        strength: 75,
+        summary: 'Дэн ведет компанию местных друзей.',
+        targetEntityId: 'group-local-friends',
+        tension: '',
+      },
+      {
+        dynamics: 'местный друг; совместные вылазки; летняя компания',
+        evidence: 'Тёма и Сашка - местные друзья Максима.',
+        relationType: 'участник компании',
+        sourceEntityId: 'character-tema',
+        strength: 65,
+        summary: 'Тёма входит в компанию местных друзей.',
+        targetEntityId: 'group-local-friends',
+        tension: '',
+      },
+      {
+        dynamics: 'местный друг; совместные вылазки; летняя компания',
+        evidence: 'Тёма и Сашка - местные друзья Максима.',
+        relationType: 'участник компании',
+        sourceEntityId: 'character-sasha',
+        strength: 65,
+        summary: 'Сашка входит в компанию местных друзей.',
+        targetEntityId: 'group-local-friends',
+        tension: '',
+      },
+      {
+        dynamics: 'приезжие дети и местные друзья; летнее сближение; социальная граница',
+        evidence: 'У Максима и Алины в деревне есть местные друзья.',
+        relationType: 'приезжие и местные дети',
+        sourceEntityId: 'group-family',
+        strength: 55,
+        summary: 'Семья Максима и компания местных друзей пересекаются через летние каникулы.',
+        targetEntityId: 'group-local-friends',
+        tension: 'местные знают деревню лучше и задают правила вылазок',
+      },
+    ] as const;
+    let createdRelationIndex = 0;
+    const storyCodexCreateRelation = vi.fn(
+      async (
+        input: IpcRequest<'storyCodex:createRelation'>,
+      ): Promise<IpcResponse<'storyCodex:createRelation'>> => {
+        createdRelationIndex += 1;
+
+        return storyCodexRelation({
+          attributes: input.attributes ?? {},
+          id: `generated-group-relation-${createdRelationIndex}`,
+          projectId: input.projectId,
+          relationType: input.relationType,
+          sourceEntityId: input.sourceEntityId,
+          strength: input.strength ?? 0,
+          targetEntityId: input.targetEntityId,
+          visibility: input.visibility ?? 'assistant-visible',
+        });
+      },
+    );
+    let sendIndex = 0;
+    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: [
+            'Максим и Алина каждый год приезжают в деревню к бабушке с дедушкой.',
+            'В деревне у них есть трое местных друзей: Дэн, Тёма и Сашка.',
+            'Дэн негласный лидер местной компании и зовет детей к секретной базе.',
+          ].join('\n'),
+        },
+      }),
+      sessionsValue: [],
+      storyCodexCreateRelation,
+      storyCodexEntitiesValue: [maxim, alina, den, tema, sasha, family, localFriends, house],
+      chatRuntimeSendMessage: async (input) => {
+        sendIndex += 1;
+        let content = '{}';
+
+        if (sendIndex === 1) {
+          content = [
+            'group_membership_audit',
+            '- Максим -> Семья Максима: член семьи',
+            '- Алина -> Семья Максима: член семьи',
+            '- Дэн -> Компания местных друзей: лидер компании',
+            '- Тёма -> Компания местных друзей: участник компании',
+            '- Сашка -> Компания местных друзей: участник компании',
+            '- Максим -> Дом бабушки: живет летом',
+          ].join('\n');
+        } else if (sendIndex === 2) {
+          content = [
+            'group_to_group_audit',
+            '- Семья Максима -> Компания местных друзей: приезжие и местные дети',
+            '- Компания местных друзей -> Дом бабушки: место сбора',
+            '- Максим -> Алина: брат/сестра',
+          ].join('\n');
+        } else if (sendIndex === 3) {
+          content = JSON.stringify({
+            tool: 'relations.validate_candidates',
+            summary: 'Собрал групповые связи из специализированных проходов.',
+            candidates: [
+              ...normalizedRelations.map((relation) => ({
+                evidence: relation.evidence,
+                relationType: relation.relationType,
+                sourceEntityId: relation.sourceEntityId,
+                strength: relation.strength,
+                targetEntityId: relation.targetEntityId,
+              })),
+              {
+                evidence: 'Дом бабушки - база каникул.',
+                relationType: 'летняя база',
+                sourceEntityId: 'group-family',
+                strength: 70,
+                targetEntityId: 'location-house',
+              },
+              {
+                evidence: 'Максим и Алина брат и сестра.',
+                relationType: 'брат/сестра',
+                sourceEntityId: 'character-maxim',
+                strength: 60,
+                targetEntityId: 'character-alina',
+              },
+            ],
+          });
+        } else {
+          const profileIndex = Math.floor((sendIndex - 4) / 2);
+          const relation = normalizedRelations[profileIndex];
+
+          if (relation && (sendIndex - 4) % 2 === 0) {
+            content = [
+              `${relation.summary}`,
+              `Динамика: ${relation.dynamics}.`,
+              `Напряжение: ${relation.tension}.`,
+            ].join('\n');
+          } else if (relation) {
+            content = JSON.stringify({
+              tool: 'relations.normalize_profile',
+              summary: 'Связь нормализована.',
+              relation,
+            });
+          }
+        }
+
+        return {
+          assistantMessage: message({
+            content,
+            id: `assistant-group-relations-pipeline-${sendIndex}`,
+            orderIndex: sendIndex,
+            role: 'assistant',
+            sessionId: input.sessionId,
+          }),
+          runId: `run-group-relations-${sendIndex}`,
+          userMessage: message({
+            content: input.content,
+            id: `user-group-relations-pipeline-${sendIndex}`,
+            role: 'user',
+            sessionId: input.sessionId,
+          }),
+        };
+      },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы связей' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты связей' })).getByRole(
+        'button',
+        {
+          name: 'Создать связи групп',
+        },
+      ),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Создание связей из черновика',
+    });
+
+    expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Добавить Максим -> Семья Максима: член семьи')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Алина -> Семья Максима: член семьи')).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Дэн -> Компания местных друзей: лидер компании'),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Семья Максима -> Компания местных друзей: приезжие и местные дети'),
+    ).toBeChecked();
+    expect(within(dialog).queryByText('Дом бабушки')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Максим -> Алина')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить с выбранными' }));
+    expect(await within(dialog).findByText('Проверка перед добавлением')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить выбранных' }));
+
+    const membershipPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: group_membership_audit')) ??
+      '';
+    const groupToGroupPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: group_to_group_audit')) ??
+      '';
+    const candidateValidationPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('relations.validate_candidates')) ?? '';
+
+    expect(membershipPrompt).toMatch(/персонаж ↔ группа/iu);
+    expect(membershipPrompt).toMatch(/Матрица персонаж.*группа/iu);
+    expect(membershipPrompt).toMatch(/Максим.*Семья Максима|Семья Максима.*Максим/iu);
+    expect(membershipPrompt).toMatch(/Дэн.*Компания местных друзей|Компания местных друзей.*Дэн/iu);
+    expect(groupToGroupPrompt).toMatch(/группа ↔ группа/iu);
+    expect(groupToGroupPrompt).toMatch(/Матрица групп/iu);
+    expect(groupToGroupPrompt).toMatch(/Семья Максима.*Компания местных друзей/iu);
+    expect(candidateValidationPrompt).toMatch(/Режим тула связей: groups/iu);
+    expect(candidateValidationPrompt).toMatch(/group_membership_audit/iu);
+    expect(candidateValidationPrompt).toMatch(/group_to_group_audit/iu);
+    expect(candidateValidationPrompt).not.toMatch(/social_relations/iu);
+    expect(
+      chatRuntimeSendMessage.mock.calls.every(([input]) => input.contextMode === 'stateless'),
+    ).toBe(true);
+    await waitFor(() => {
+      expect(storyCodexCreateRelation).toHaveBeenCalledTimes(normalizedRelations.length);
+    });
+    expect(storyCodexCreateRelation.mock.calls.map(([input]) => input)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'член семьи',
+          sourceEntityId: 'character-maxim',
+          targetEntityId: 'group-family',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'лидер компании',
+          sourceEntityId: 'character-den',
+          targetEntityId: 'group-local-friends',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'приезжие и местные дети',
+          sourceEntityId: 'group-family',
+          targetEntityId: 'group-local-friends',
+        }),
+      ]),
+    );
+    expect(
+      storyCodexCreateRelation.mock.calls.some(
+        ([input]) =>
+          input.sourceEntityId === 'group-family' && input.targetEntityId === 'location-house',
+      ),
+    ).toBe(false);
+    expect(screen.getByText(`Создано связей: ${normalizedRelations.length}`)).toBeInTheDocument();
+  });
+
   it('focuses inactive Story Hub nodes by switching to their layer first', async () => {
     const nika = storyCodexEntity({
       id: 'character-nika',

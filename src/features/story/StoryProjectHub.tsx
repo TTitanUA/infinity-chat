@@ -190,6 +190,8 @@ type RelationScoutPassId =
   | 'canon_relations'
   | 'entity_location_relations'
   | 'family_kinship_audit'
+  | 'group_membership_audit'
+  | 'group_to_group_audit'
   | 'location_topology'
   | 'social_relations';
 type RelationToolId = 'canon' | 'characters' | 'groups' | 'locations';
@@ -356,6 +358,18 @@ const relationScoutPassesById = {
     message: 'Ищу социальные связи персонажей, групп и семьи.',
     sendMessage: 'Найди социальные связи между персонажами и группами.',
   },
+  group_membership_audit: {
+    id: 'group_membership_audit',
+    message: 'Проверяю принадлежность персонажей к группам.',
+    sendMessage:
+      'Проверь только связи персонаж-группа: членство, лидерство, роль внутри группы, принадлежность и социальное давление.',
+  },
+  group_to_group_audit: {
+    id: 'group_to_group_audit',
+    message: 'Проверяю связи между группами.',
+    sendMessage:
+      'Проверь только связи группа-группа: союз, конфликт, иерархию, давление, пересечение и социальную границу.',
+  },
   entity_location_relations: {
     id: 'entity_location_relations',
     message: 'Ищу привязки персонажей и групп к локациям.',
@@ -385,7 +399,7 @@ const relationTools: readonly RelationToolConfig[] = [
     description: 'Принадлежность к группам, лидерство, иерархия, союзы и конфликты групп.',
     focusKindIds: ['faction'],
     id: 'groups',
-    passIds: ['social_relations'],
+    passIds: ['group_membership_audit', 'group_to_group_audit'],
   },
   {
     buttonLabel: 'Создать связи локаций',
@@ -5374,6 +5388,24 @@ function createRelationValidationCategoryRules(
     );
   }
 
+  if (passIds.includes('group_membership_audit')) {
+    rules.push(
+      '- Для group_membership_audit отдельно проверь связи персонаж ↔ группа: членство, лидерство, роль внутри группы, принадлежность и социальное давление.',
+    );
+    rules.push(
+      '- Не превращай личные связи персонаж ↔ персонаж и бытовые связи с локациями в групповые candidates.',
+    );
+  }
+
+  if (passIds.includes('group_to_group_audit')) {
+    rules.push(
+      '- Для group_to_group_audit отдельно проверь связи группа ↔ группа: союз, конфликт, иерархия, давление, пересечение и социальная граница.',
+    );
+    rules.push(
+      '- Если группа местных детей и семейная/приезжая группа пересекаются через персонажей, верни отдельную group ↔ group связь.',
+    );
+  }
+
   if (passIds.includes('entity_location_relations')) {
     rules.push(
       '- Для entity_location_relations проверь, где персонажи и группы живут, гостят, бывают, работают, чем владеют и что используют как базу.',
@@ -5403,6 +5435,33 @@ function createRelationScoutCategoryRules(
   readonly summary: string;
 } {
   switch (categoryId) {
+    case 'group_membership_audit':
+      return {
+        summary:
+          'Фокус этого прохода: принадлежность персонажей к группам. Нужно проверить уже существующие character entityId против faction entityId и найти членство, лидерство, роль, социальную зависимость или давление.',
+        rules: [
+          '- Это не общий социальный проход: ищи только пары персонаж ↔ группа.',
+          '- Проверь каждую строку матрицы персонаж-группа. Не останавливайся после одного главного героя.',
+          '- Хорошие кандидаты: ребенок входит в семью, местный друг входит в компанию, персонаж лидер группы, персонаж под давлением группы, персонаж внешний для группы, но регулярно с ней действует.',
+          '- Если черновик перечисляет участников группы через фразу вроде "местные друзья: Дэн, Тёма и Сашка", верни отдельную связь каждого названного персонажа с этой группой.',
+          '- Если семейная группа уже есть как сущность, связывай с ней конкретных персонажей, которые логически входят в этот семейный круг.',
+          '- Не возвращай персонаж ↔ персонаж: брат/сестра, дружба, личный конфликт и наставничество относятся к тулу персонажей.',
+          '- Не возвращай группа/персонаж ↔ локация: база, дом, место сбора и зона влияния относятся к тулу локаций.',
+        ],
+      };
+    case 'group_to_group_audit':
+      return {
+        summary:
+          'Фокус этого прохода: связи между группами. Нужно проверить уже существующие faction entityId между собой и найти социальную границу, союз, конфликт, давление, пересечение или иерархию.',
+        rules: [
+          '- Это не проход членства: ищи только пары группа ↔ группа.',
+          '- Проверь каждую строку матрицы групп. Не останавливайся после первой очевидной пары.',
+          '- Хорошие кандидаты: семья приезжих ↔ местные дети, жители деревни ↔ приезжие, компания друзей ↔ школьная группа, старшие ↔ младшие.',
+          '- Если группы связаны через одних и тех же персонажей или через регулярное совместное действие, это может быть полезная group ↔ group связь.',
+          '- Не возвращай персонаж ↔ группа: членство и лидерство относятся к group_membership_audit.',
+          '- Не возвращай группа ↔ локация: база, дом, место сбора и зона влияния относятся к тулу локаций.',
+        ],
+      };
     case 'family_kinship_audit':
       return {
         summary:
@@ -5550,6 +5609,30 @@ function createRelationCandidateSearchSystemPrompt({
     '- Не описывай профиль связи подробно. Сейчас нужен только список возможных кандидатов и основания.',
     '',
     `Проект: ${project.title}`,
+    ...(categoryId === 'group_membership_audit'
+      ? [
+          '',
+          'Матрица персонаж ↔ группа для проверки:',
+          formatGroupMembershipAuditMatrix(entities),
+          '',
+          'Работа с матрицей персонаж-группа:',
+          '- Пройди матрицу сверху вниз. Не останавливайся после первого найденного участника.',
+          '- KEEP ставь для каждой устойчивой связи персонажа с группой: членство, лидерство, роль, зависимость, социальное давление.',
+          '- SKIP ставь только когда черновик и логика истории не дают устойчивой связи персонажа с группой.',
+        ]
+      : []),
+    ...(categoryId === 'group_to_group_audit'
+      ? [
+          '',
+          'Матрица групп для проверки:',
+          formatGroupToGroupAuditMatrix(entities),
+          '',
+          'Работа с матрицей групп:',
+          '- Пройди матрицу сверху вниз. Не останавливайся после первой найденной социальной связи.',
+          '- KEEP ставь для устойчивых связей группа-группа: союз, конфликт, иерархия, давление, пересечение, социальная граница.',
+          '- SKIP ставь только когда черновик и логика истории не дают устойчивой связи между группами.',
+        ]
+      : []),
     ...(categoryId === 'family_kinship_audit'
       ? [
           '',
@@ -5892,7 +5975,7 @@ function formatCharacterPairAuditMatrix(entities: readonly StoryCodexEntity[]): 
   for (let leftIndex = 0; leftIndex < characters.length - 1; leftIndex += 1) {
     for (let rightIndex = leftIndex + 1; rightIndex < characters.length; rightIndex += 1) {
       lines.push(
-        `- ${formatCharacterPairParticipant(characters[leftIndex]!)} <-> ${formatCharacterPairParticipant(
+        `- ${formatRelationMatrixParticipant(characters[leftIndex]!)} <-> ${formatRelationMatrixParticipant(
           characters[rightIndex]!,
         )}`,
       );
@@ -5902,7 +5985,55 @@ function formatCharacterPairAuditMatrix(entities: readonly StoryCodexEntity[]): 
   return lines.join('\n');
 }
 
-function formatCharacterPairParticipant(entity: StoryCodexEntity): string {
+function formatGroupMembershipAuditMatrix(entities: readonly StoryCodexEntity[]): string {
+  const characters = entities.filter(
+    (entity) => entity.status === 'active' && entity.kindId === 'character',
+  );
+  const groups = entities.filter(
+    (entity) => entity.status === 'active' && entity.kindId === 'faction',
+  );
+
+  if (characters.length === 0 || groups.length === 0) {
+    return '- недостаточно активных персонажей или групп для матрицы';
+  }
+
+  return characters
+    .flatMap((character) =>
+      groups.map(
+        (group) =>
+          `- ${formatRelationMatrixParticipant(character)} -> ${formatRelationMatrixParticipant(
+            group,
+          )}`,
+      ),
+    )
+    .join('\n');
+}
+
+function formatGroupToGroupAuditMatrix(entities: readonly StoryCodexEntity[]): string {
+  const groups = entities.filter(
+    (entity) => entity.status === 'active' && entity.kindId === 'faction',
+  );
+
+  if (groups.length < 2) {
+    return '- недостаточно активных групп для матрицы';
+  }
+
+  const lines: string[] = [];
+
+  for (let leftIndex = 0; leftIndex < groups.length - 1; leftIndex += 1) {
+    for (let rightIndex = leftIndex + 1; rightIndex < groups.length; rightIndex += 1) {
+      lines.push(
+        `- ${formatRelationMatrixParticipant(groups[leftIndex]!)} <-> ${formatRelationMatrixParticipant(
+          groups[rightIndex]!,
+        )}`,
+      );
+    }
+  }
+
+  return lines.join('\n');
+}
+
+function formatRelationMatrixParticipant(entity: StoryCodexEntity): string {
   const attributes = toRecord(entity.attributes);
   const name = getRecordString(attributes, 'name');
   const summary =
