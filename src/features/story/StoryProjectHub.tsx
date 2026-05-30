@@ -2301,15 +2301,7 @@ export function StoryProjectHub({
         }),
       ]);
       const scoutPasses = getRelationToolScoutPasses(relationTool);
-      const initialScoutPass = scoutPasses[0]!;
-      const systemPrompt = createRelationCandidateSearchSystemPrompt({
-        categoryId: initialScoutPass.id,
-        draftMarkdown: storySetup.draftMarkdown,
-        entities: activeEntities,
-        project,
-        relationTool,
-        relations: mapLoadState.relations,
-      });
+      const systemPrompt = createRelationToolRunnerSystemPrompt(relationTool);
       const assistantSession = await ensureStoryLayerAssistantSession({
         layerId: 'relations',
         projectId: project.id,
@@ -2350,13 +2342,16 @@ export function StoryProjectHub({
           id: assistantSession.id,
           settings: {
             prompts: {
-              systemPrompt: scoutPrompt,
+              systemPrompt,
             },
           },
         });
 
         const scoutResult = await sendStoryHubToolMessage({
-          content: getRelationScoutPassSendMessage(scoutPass, relationTool),
+          content: createStoryHubToolRunContent({
+            instruction: getRelationScoutPassSendMessage(scoutPass, relationTool),
+            prompt: scoutPrompt,
+          }),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
@@ -2386,13 +2381,16 @@ export function StoryProjectHub({
         id: assistantSession.id,
         settings: {
           prompts: {
-            systemPrompt: validationPrompt,
+            systemPrompt,
           },
         },
       });
 
       const validationResult = await sendStoryHubToolMessage({
-        content: 'Провалидируй возможные связи и верни финальный JSON candidates.',
+        content: createStoryHubToolRunContent({
+          instruction: 'Провалидируй возможные связи и верни финальный JSON candidates.',
+          prompt: validationPrompt,
+        }),
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
@@ -5290,6 +5288,27 @@ function getRelationToolScoutPasses(relationTool: RelationToolConfig): readonly 
   return relationTool.passIds.map((passId) => relationScoutPassesById[passId]);
 }
 
+function createRelationToolRunnerSystemPrompt(relationTool: RelationToolConfig): string {
+  return [
+    'Ты одноразовый AI-runner Story Hub для извлечения связей.',
+    `Режим тула связей: ${relationTool.id}`,
+    `Тул: ${relationTool.buttonLabel}`,
+    'Вся рабочая инструкция, список сущностей, матрицы и черновик находятся в текущем сообщении пользователя.',
+    'Не используй историю чата, предыдущие прогоны, память или догадки из прошлых запусков.',
+    'Следуй формату и ограничениям из текущего сообщения пользователя.',
+  ].join('\n');
+}
+
+function createStoryHubToolRunContent({
+  instruction,
+  prompt,
+}: {
+  readonly instruction: string;
+  readonly prompt: string;
+}): string {
+  return [`Задача запуска: ${instruction}`, '', prompt].join('\n');
+}
+
 function getRelationScoutPassSendMessage(
   scoutPass: RelationScoutPass,
   relationTool: RelationToolConfig,
@@ -5327,7 +5346,7 @@ function isRelationCandidateInToolScope({
 }): boolean {
   switch (relationTool.id) {
     case 'canon':
-      return source.kindId === 'rule' || target.kindId === 'rule';
+      return isCanonRelationScopePair(source.kindId, target.kindId);
     case 'characters':
       return source.kindId === 'character' && target.kindId === 'character';
     case 'groups':
@@ -5339,8 +5358,39 @@ function isRelationCandidateInToolScope({
         target.kindId !== 'rule'
       );
     case 'locations':
-      return source.kindId === 'location' || target.kindId === 'location';
+      return isLocationRelationScopePair(source.kindId, target.kindId);
   }
+}
+
+function isLocationRelationScopePair(
+  sourceKindId: StoryCodexEntity['kindId'],
+  targetKindId: StoryCodexEntity['kindId'],
+): boolean {
+  if (sourceKindId === 'location' && targetKindId === 'location') {
+    return true;
+  }
+
+  return (
+    (sourceKindId === 'character' || sourceKindId === 'faction') &&
+    targetKindId === 'location'
+  );
+}
+
+function isCanonRelationScopePair(
+  sourceKindId: StoryCodexEntity['kindId'],
+  targetKindId: StoryCodexEntity['kindId'],
+): boolean {
+  return (
+    (sourceKindId === 'rule' || targetKindId === 'rule') &&
+    isCanonRelationScopeKind(sourceKindId) &&
+    isCanonRelationScopeKind(targetKindId)
+  );
+}
+
+function isCanonRelationScopeKind(kindId: StoryCodexEntity['kindId']): boolean {
+  return (
+    kindId === 'character' || kindId === 'faction' || kindId === 'location' || kindId === 'rule'
+  );
 }
 
 function formatRelationToolAllowedScope(relationTool: RelationToolConfig): string {
@@ -5410,17 +5460,35 @@ function createRelationValidationCategoryRules(
     rules.push(
       '- Для entity_location_relations проверь, где персонажи и группы живут, гостят, бывают, работают, чем владеют и что используют как базу.',
     );
+    rules.push(
+      '- Для entity_location_relations возвращай только персонаж/группа ↔ локация: sourceEntityId должен быть персонажем или группой, targetEntityId должен быть локацией.',
+    );
+    rules.push(
+      '- Не включай канон ↔ локация, локация ↔ канон и персонаж ↔ персонаж в location candidates: это другие тулы.',
+    );
   }
 
   if (passIds.includes('location_topology')) {
     rules.push(
       '- Для location_topology проверь связи локация ↔ локация: часть/внутри/рядом/путь/маршрут/вход.',
     );
+    rules.push(
+      '- Для location_topology возвращай только локация ↔ локация между уже существующими location entityId.',
+    );
   }
 
   if (passIds.includes('canon_relations')) {
     rules.push(
       '- Для canon_relations проверь, какие факты канона объясняют, ограничивают или фиксируют состояние персонажей, групп и локаций.',
+    );
+    rules.push(
+      '- Для canon_relations возвращай только связи, где sourceEntityId или targetEntityId - существующий канон/rule.',
+    );
+    rules.push(
+      '- Не включай пары без канона: персонаж ↔ персонаж, персонаж ↔ группа, персонаж/группа ↔ локация и локация ↔ локация относятся к другим тулам.',
+    );
+    rules.push(
+      '- Если scout пропустил очевидную связь существующего факта канона с персонажем, группой, локацией или другим фактом канона, добавь ее.',
     );
   }
 
@@ -5518,10 +5586,14 @@ function createRelationScoutCategoryRules(
         summary:
           'Фокус этого прохода: персонаж/группа ↔ локация. Ищи где живут, гостят, бывают, работают, чем владеют и что используют как базу.',
         rules: [
+          '- Это не общий location-проход: ищи только пары персонаж/группа ↔ локация.',
+          '- Пройди каждую строку матрицы. Не останавливайся на главном герое или первой очевидной базе.',
           '- Хорошие кандидаты: персонаж живет летом в доме, группа использует дом как базу, хозяин владеет домом, дети гостят у родственников.',
           '- Если черновик говорит "дети едут к бабушке с дедушкой", проверь связи детей с домом/деревней и связи бабушки/дедушки с домом.',
           '- Если персонажи будут регулярно находиться в месте, это связь даже без драматического конфликта.',
           '- Бытовые связи важны: без них сцена не понимает, где персонажи спят, едят, встречаются и откуда стартуют.',
+          '- Не возвращай канон ↔ локация: факты канона связывает отдельный тул канона.',
+          '- Не возвращай локация ↔ локация: топологию проверяет отдельный проход location_topology.',
         ],
       };
     case 'location_topology':
@@ -5529,18 +5601,25 @@ function createRelationScoutCategoryRules(
         summary:
           'Фокус этого прохода: локация ↔ локация. Ищи часть/внутри/рядом/путь/маршрут/вход, но только между локациями, уже заведенными как сущности.',
         rules: [
+          '- Это не проход присутствия персонажей: ищи только пары локация ↔ локация.',
+          '- Пройди каждую строку матрицы. Бытовая география важна даже без драматического конфликта.',
           '- Хорошие кандидаты: дом находится в деревне, тропа ведет к реке, поляна внутри леса, магазин рядом с площадью.',
           '- Если второй локации нет в списке сущностей, упомяни ее как спорную в тексте, но validator обязан отбросить такую связь.',
           '- Не связывай персонажей в этом проходе: здесь только локация ↔ локация.',
+          '- Не связывай канон с локацией в этом проходе: это отдельный тул канона.',
         ],
       };
     case 'canon_relations':
       return {
         summary:
-          'Фокус этого прохода: канон ↔ сущность. Ищи какие принятые факты, ограничения, тайны или правила объясняют персонажей, группы и локации.',
+          'Фокус этого прохода: канон ↔ сущность. Нужно проверить уже существующие факты канона против персонажей, групп, локаций и других фактов канона.',
         rules: [
-          '- Хорошие кандидаты: факт канона ограничивает поведение персонажа, объясняет тайну локации, задает правило группы или фиксирует стартовое условие.',
+          '- Это не общий проход связей: ищи только пары, где минимум один участник - факт канона/rule.',
+          '- Проверь каждую строку матрицы канон-сущность. Не останавливайся после первой тайны или первой локации.',
+          '- Хорошие кандидаты: факт канона ограничивает поведение персонажа, объясняет тайну локации, задает правило группы, фиксирует стартовое условие или связывает две принятые установки.',
+          '- Если канон описывает тайну/традицию/запрет, проверь носителей знания, место действия, хранителей тайны и персонажей, чьи действия этот факт ограничивает.',
           '- Связь должна включать минимум один факт канона из списка сущностей.',
+          '- Не возвращай связи без канона: брат/сестра, членство в группе, проживание в доме, маршрут и соседство относятся к другим тулам.',
           '- Не превращай канон в новую сущность: связывай только уже заведенные факты с уже заведенными персонажами, группами или локациями.',
         ],
       };
@@ -5579,6 +5658,7 @@ function createRelationCandidateSearchSystemPrompt({
     'Следуй не только буквальному тексту, но и логике истории в нем.',
     '',
     categoryRules.summary,
+    ...categoryRules.rules,
     '',
     'Не возвращай JSON. Верни структурированный текст, удобный для последующего строгого форматирования.',
     '',
@@ -5658,6 +5738,45 @@ function createRelationCandidateSearchSystemPrompt({
           '- SKIP ставь для пар, где черновик и логика истории не дают устойчивой связи.',
         ]
       : []),
+    ...(categoryId === 'entity_location_relations'
+      ? [
+          '',
+          'Матрица персонаж/группа ↔ локация для проверки:',
+          formatEntityLocationAuditMatrix(entities),
+          '',
+          'Работа с матрицей персонаж/группа-локация:',
+          '- Пройди матрицу сверху вниз. Не останавливайся после первого дома или первой базы.',
+          '- KEEP ставь для каждой устойчивой связи: живет, гостит, бывает, работает, владеет, хранит вещи, использует как базу, стартует из этого места.',
+          '- KEEP ставь и для бытовых связей без конфликта: место сна, еды, семейного быта, встреч, маршрута или регулярного присутствия.',
+          '- SKIP ставь только когда черновик и логика истории не дают устойчивой связи сущности с локацией.',
+        ]
+      : []),
+    ...(categoryId === 'location_topology'
+      ? [
+          '',
+          'Матрица локаций для проверки:',
+          formatLocationTopologyAuditMatrix(entities),
+          '',
+          'Работа с матрицей локаций:',
+          '- Пройди матрицу сверху вниз. Не останавливайся после первой очевидной пары.',
+          '- KEEP ставь для устойчивой пространственной связи: находится в, часть, рядом, граница, маршрут, вход, путь, околица, база рядом с местом.',
+          '- Если связь направленная, выбирай естественное направление: часть -> целое, дом -> деревня, поляна -> лес, тропа -> место назначения.',
+          '- SKIP ставь только когда черновик и логика истории не дают пространственной связи между локациями.',
+        ]
+      : []),
+    ...(categoryId === 'canon_relations'
+      ? [
+          '',
+          'Матрица канон ↔ сущность для проверки:',
+          formatCanonRelationAuditMatrix(entities),
+          '',
+          'Работа с матрицей канона:',
+          '- Пройди матрицу сверху вниз. Не останавливайся после первой очевидной связи.',
+          '- KEEP ставь для каждой устойчивой связи, где существующий факт канона объясняет, ограничивает или фиксирует существующую сущность.',
+          '- KEEP ставь и для тихих установочных фактов: кто знает секрет, кто связан правилом, где действует традиция, на кого влияет запрет или стартовое ограничение.',
+          '- SKIP ставь только когда черновик и логика истории не дают связи факта канона с этой сущностью.',
+        ]
+      : []),
     '',
     'Существующие сущности:',
     formatStoryEntitiesForRelationPrompt(entities),
@@ -5703,8 +5822,8 @@ function createRelationCandidateValidationSystemPrompt({
     '  "summary": "коротко что исправил",',
     '  "candidates": [',
     '    {',
-    '      "sourceEntityId": "id существующей сущности",',
-    '      "targetEntityId": "id существующей сущности",',
+    '      "sourceEntityId": "id, label или name существующей сущности",',
+    '      "targetEntityId": "id, label или name существующей сущности",',
     '      "relationType": "короткий тип связи",',
     '      "evidence": "фрагмент черновика или логическое основание",',
     '      "strength": 55',
@@ -5718,8 +5837,8 @@ function createRelationCandidateValidationSystemPrompt({
     `- Возвращай только связи, которые соответствуют парам этого тула: ${formatRelationToolAllowedScope(
       relationTool,
     )}.`,
-    '- Не придумывай id. sourceEntityId и targetEntityId должны быть ровно из списка существующих сущностей.',
-    '- Если хотя бы одного участника связи нет в списке entityId, не включай эту связь.',
+    '- Не придумывай сущности. sourceEntityId и targetEntityId должны однозначно ссылаться на существующие сущности: лучше точный id, но можно точный label или name из списка.',
+    '- Если хотя бы одного участника связи нет в списке сущностей или ссылка неоднозначна, не включай эту связь.',
     '- sourceEntityId и targetEntityId не должны совпадать.',
     '- Не создавай дублей существующих связей и дублей внутри candidates.',
     '- Один candidate = одна атомарная связь между двумя сущностями.',
@@ -5727,7 +5846,7 @@ function createRelationCandidateValidationSystemPrompt({
     '- strength - целое число от -100 до 100. Отрицательное значение для конфликта, положительное для близости/союза/принадлежности, 0 для нейтральной связи.',
     ...createRelationValidationCategoryRules(relationTool.passIds),
     '- Если scout-проход вернул строки SKIP, не включай их в candidates.',
-    '- Если scout пропустил очевидную связь из черновика между существующими entityId и она соответствует парам этого тула, добавь ее в candidates.',
+    '- Если scout пропустил очевидную связь из черновика между существующими сущностями и она соответствует парам этого тула, добавь ее в candidates.',
     '- В candidates возвращай только sourceEntityId, targetEntityId, relationType, evidence, strength. Не вкладывай profile, attributes или другие глубокие объекты.',
     '',
     `Проект: ${project.title}`,
@@ -5975,7 +6094,7 @@ function formatCharacterPairAuditMatrix(entities: readonly StoryCodexEntity[]): 
   for (let leftIndex = 0; leftIndex < characters.length - 1; leftIndex += 1) {
     for (let rightIndex = leftIndex + 1; rightIndex < characters.length; rightIndex += 1) {
       lines.push(
-        `- ${formatRelationMatrixParticipant(characters[leftIndex]!)} <-> ${formatRelationMatrixParticipant(
+        `- ${formatRelationMatrixParticipantCompact(characters[leftIndex]!)} <-> ${formatRelationMatrixParticipantCompact(
           characters[rightIndex]!,
         )}`,
       );
@@ -6001,7 +6120,7 @@ function formatGroupMembershipAuditMatrix(entities: readonly StoryCodexEntity[])
     .flatMap((character) =>
       groups.map(
         (group) =>
-          `- ${formatRelationMatrixParticipant(character)} -> ${formatRelationMatrixParticipant(
+          `- ${formatRelationMatrixParticipantCompact(character)} -> ${formatRelationMatrixParticipantCompact(
             group,
           )}`,
       ),
@@ -6023,7 +6142,7 @@ function formatGroupToGroupAuditMatrix(entities: readonly StoryCodexEntity[]): s
   for (let leftIndex = 0; leftIndex < groups.length - 1; leftIndex += 1) {
     for (let rightIndex = leftIndex + 1; rightIndex < groups.length; rightIndex += 1) {
       lines.push(
-        `- ${formatRelationMatrixParticipant(groups[leftIndex]!)} <-> ${formatRelationMatrixParticipant(
+        `- ${formatRelationMatrixParticipantCompact(groups[leftIndex]!)} <-> ${formatRelationMatrixParticipantCompact(
           groups[rightIndex]!,
         )}`,
       );
@@ -6033,23 +6152,110 @@ function formatGroupToGroupAuditMatrix(entities: readonly StoryCodexEntity[]): s
   return lines.join('\n');
 }
 
-function formatRelationMatrixParticipant(entity: StoryCodexEntity): string {
+function formatEntityLocationAuditMatrix(entities: readonly StoryCodexEntity[]): string {
+  const actors = entities.filter(
+    (entity) =>
+      entity.status === 'active' &&
+      (entity.kindId === 'character' || entity.kindId === 'faction'),
+  );
+  const locations = entities.filter(
+    (entity) => entity.status === 'active' && entity.kindId === 'location',
+  );
+
+  if (actors.length === 0 || locations.length === 0) {
+    return '- недостаточно активных персонажей/групп или локаций для матрицы';
+  }
+
+  return actors
+    .flatMap((actor) =>
+      locations.map(
+        (location) =>
+          `- ${formatRelationMatrixParticipantCompact(actor)} -> ${formatRelationMatrixParticipantCompact(
+            location,
+          )}`,
+      ),
+    )
+    .join('\n');
+}
+
+function formatLocationTopologyAuditMatrix(entities: readonly StoryCodexEntity[]): string {
+  const locations = entities.filter(
+    (entity) => entity.status === 'active' && entity.kindId === 'location',
+  );
+
+  if (locations.length < 2) {
+    return '- недостаточно активных локаций для матрицы';
+  }
+
+  const lines: string[] = [];
+
+  for (let leftIndex = 0; leftIndex < locations.length - 1; leftIndex += 1) {
+    for (let rightIndex = leftIndex + 1; rightIndex < locations.length; rightIndex += 1) {
+      lines.push(
+        `- ${formatRelationMatrixParticipantCompact(locations[leftIndex]!)} <-> ${formatRelationMatrixParticipantCompact(
+          locations[rightIndex]!,
+        )}`,
+      );
+    }
+  }
+
+  return lines.join('\n');
+}
+
+function formatCanonRelationAuditMatrix(entities: readonly StoryCodexEntity[]): string {
+  const canonFacts = entities.filter(
+    (entity) => entity.status === 'active' && entity.kindId === 'rule',
+  );
+  const targets = entities.filter(
+    (entity) =>
+      entity.status === 'active' &&
+      (entity.kindId === 'character' || entity.kindId === 'faction' || entity.kindId === 'location'),
+  );
+
+  if (canonFacts.length === 0) {
+    return '- нет активных фактов канона для матрицы';
+  }
+
+  const lines: string[] = [];
+
+  if (targets.length > 0) {
+    lines.push('Канон ↔ персонажи/группы/локации:');
+    lines.push(
+      ...canonFacts.flatMap((canonFact) =>
+        targets.map(
+          (target) =>
+            `- ${formatRelationMatrixParticipantCompact(canonFact)} <-> ${formatRelationMatrixParticipantCompact(
+              target,
+            )}`,
+        ),
+      ),
+    );
+  }
+
+  if (canonFacts.length > 1) {
+    lines.push('', 'Канон ↔ канон:');
+
+    for (let leftIndex = 0; leftIndex < canonFacts.length - 1; leftIndex += 1) {
+      for (let rightIndex = leftIndex + 1; rightIndex < canonFacts.length; rightIndex += 1) {
+        lines.push(
+          `- ${formatRelationMatrixParticipantCompact(canonFacts[leftIndex]!)} <-> ${formatRelationMatrixParticipantCompact(
+            canonFacts[rightIndex]!,
+          )}`,
+        );
+      }
+    }
+  }
+
+  return lines.length > 0 ? lines.join('\n') : '- нет подходящих сущностей для связей канона';
+}
+
+function formatRelationMatrixParticipantCompact(entity: StoryCodexEntity): string {
   const attributes = toRecord(entity.attributes);
   const name = getRecordString(attributes, 'name');
-  const summary =
-    normalizeInlineText(entity.summary) ||
-    getFirstRecordText(attributes, [
-      'role',
-      'function',
-      'members_summary',
-      'fact',
-      'summary',
-      'description',
-    ]);
   const details = [
     entity.label,
     name && name !== entity.label ? `name=${name}` : '',
-    summary ? `summary=${truncateStoryMapText(summary, 90)}` : '',
+    getStoryEntityTypeLabel(entity.kindId),
   ]
     .filter(Boolean)
     .join(' | ');
@@ -6900,23 +7106,18 @@ function createRelationCandidatesFromToolCall({
   readonly relations: readonly StoryCodexRelation[];
   readonly toolCall: RelationCandidateToolCall;
 }): readonly RelationExtractionCandidate[] {
-  const entityById = new Map(entities.map((entity) => [entity.id, entity] as const));
+  const entityReferenceIndex = createStoryEntityReferenceIndex(entities);
   const seenRelations = new Set(
     relations.filter((relation) => relation.status === 'active').map(createRelationComparableKey),
   );
   const candidates: RelationExtractionCandidate[] = [];
 
   for (const candidate of toolCall.candidates) {
-    const source = entityById.get(candidate.sourceEntityId);
-    const target = entityById.get(candidate.targetEntityId);
+    const source = resolveStoryEntityReference(candidate.sourceEntityId, entityReferenceIndex);
+    const target = resolveStoryEntityReference(candidate.targetEntityId, entityReferenceIndex);
     const relationType = normalizeInlineText(candidate.relationType);
 
-    if (
-      !source ||
-      !target ||
-      candidate.sourceEntityId === candidate.targetEntityId ||
-      relationType.length === 0
-    ) {
+    if (!source || !target || source.id === target.id || relationType.length === 0) {
       continue;
     }
 
@@ -6926,8 +7127,8 @@ function createRelationCandidatesFromToolCall({
 
     const comparableKey = createRelationCandidateComparableKey({
       relationType,
-      sourceEntityId: candidate.sourceEntityId,
-      targetEntityId: candidate.targetEntityId,
+      sourceEntityId: source.id,
+      targetEntityId: target.id,
     });
 
     if (seenRelations.has(comparableKey)) {
@@ -6937,22 +7138,73 @@ function createRelationCandidatesFromToolCall({
     seenRelations.add(comparableKey);
     candidates.push({
       ...candidate,
-      id: createRelationCandidateId(
-        candidate.sourceEntityId,
-        candidate.targetEntityId,
-        relationType,
-        candidates.length,
-      ),
+      id: createRelationCandidateId(source.id, target.id, relationType, candidates.length),
       label: `${source.label} -> ${target.label}: ${relationType}`,
       name: relationType,
       relationType,
+      sourceEntityId: source.id,
       sourceLabel: source.label,
       strength: clampRelationStrengthValue(candidate.strength),
+      targetEntityId: target.id,
       targetLabel: target.label,
     });
   }
 
   return candidates;
+}
+
+type StoryEntityReferenceIndex = {
+  readonly byAlias: ReadonlyMap<string, StoryCodexEntity | null>;
+  readonly byId: ReadonlyMap<string, StoryCodexEntity>;
+};
+
+function createStoryEntityReferenceIndex(
+  entities: readonly StoryCodexEntity[],
+): StoryEntityReferenceIndex {
+  const byId = new Map(entities.map((entity) => [entity.id, entity] as const));
+  const byAlias = new Map<string, StoryCodexEntity | null>();
+  const addAlias = (alias: string, entity: StoryCodexEntity): void => {
+    const normalizedAlias = normalizeComparableText(alias);
+
+    if (normalizedAlias.length === 0) {
+      return;
+    }
+
+    const existing = byAlias.get(normalizedAlias);
+
+    if (existing === undefined) {
+      byAlias.set(normalizedAlias, entity);
+      return;
+    }
+
+    if (existing !== null && existing.id !== entity.id) {
+      byAlias.set(normalizedAlias, null);
+    }
+  };
+
+  for (const entity of entities) {
+    const attributes = toRecord(entity.attributes);
+
+    addAlias(entity.id, entity);
+    addAlias(entity.label, entity);
+    addAlias(getRecordString(attributes, 'name'), entity);
+  }
+
+  return { byAlias, byId };
+}
+
+function resolveStoryEntityReference(
+  reference: string,
+  index: StoryEntityReferenceIndex,
+): StoryCodexEntity | null {
+  const inlineReference = normalizeInlineText(reference);
+  const entityById = index.byId.get(inlineReference);
+
+  if (entityById) {
+    return entityById;
+  }
+
+  return index.byAlias.get(normalizeComparableText(inlineReference)) ?? null;
 }
 
 function parseRelationProfileNormalizationToolCall(

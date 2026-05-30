@@ -1470,6 +1470,19 @@ function renderProjectRoute({
   };
 }
 
+function collectStoryHubToolPromptTexts({
+  chatRuntimeSendMessage,
+  sessionsUpdate,
+}: Pick<
+  ReturnType<typeof renderProjectRoute>,
+  'chatRuntimeSendMessage' | 'sessionsUpdate'
+>): readonly string[] {
+  return [
+    ...sessionsUpdate.mock.calls.map(([input]) => input.settings.prompts?.systemPrompt ?? ''),
+    ...chatRuntimeSendMessage.mock.calls.map(([input]) => input.content),
+  ].filter((text) => text.length > 0);
+}
+
 function renderProjectSettingsOverlay({
   projectRef = { current: project() },
   projectsDelete: projectsDeleteOverride,
@@ -4278,11 +4291,14 @@ describe('ProjectScreen', () => {
         }),
       }),
     );
+    const relationToolPromptTexts = collectStoryHubToolPromptTexts({
+      chatRuntimeSendMessage,
+      sessionsUpdate,
+    });
     const candidateSearchPrompt =
-      sessionsUpdate.mock.calls
-        .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: social_relations')) ??
-      '';
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: social_relations'),
+      ) ?? '';
 
     expect(candidateSearchPrompt).toMatch(/не возвращай JSON/iu);
     expect(candidateSearchPrompt).toMatch(/только персонаж ↔ персонаж/iu);
@@ -4295,22 +4311,20 @@ describe('ProjectScreen', () => {
         content: expect.stringMatching(/только.*персонаж|character-to-character/iu),
       }),
     );
-    expect(firstRelationToolInput?.content).not.toMatch(/групп/iu);
+    expect(firstRelationToolInput?.content.split('\n')[0]).not.toMatch(/групп/iu);
     const familyKinshipAuditPrompt =
-      sessionsUpdate.mock.calls
-        .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: family_kinship_audit')) ??
-      '';
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: family_kinship_audit'),
+      ) ?? '';
 
     expect(familyKinshipAuditPrompt).toMatch(/родственн[а-яё]+ сетк[а-яё]+/iu);
     expect(familyKinshipAuditPrompt).toMatch(/только персонаж ↔ персонаж/iu);
     expect(familyKinshipAuditPrompt).toMatch(/Бабушка.*Максим|Максим.*Бабушка/iu);
     expect(familyKinshipAuditPrompt).toMatch(/Дедушка.*Алина|Алина.*Дедушка/iu);
     const characterPairAuditPrompt =
-      sessionsUpdate.mock.calls
-        .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: character_pair_audit')) ??
-      '';
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: character_pair_audit'),
+      ) ?? '';
 
     expect(characterPairAuditPrompt).toMatch(/аудит пар персонажей/iu);
     expect(characterPairAuditPrompt).toMatch(/Матрица пар персонажей/iu);
@@ -4318,25 +4332,23 @@ describe('ProjectScreen', () => {
     expect(characterPairAuditPrompt).toMatch(/Максим.*Бабушка|Бабушка.*Максим/iu);
     expect(characterPairAuditPrompt).toMatch(/бабушка.*дедушка|дедушка.*бабушка/iu);
     const entityLocationPrompt =
-      sessionsUpdate.mock.calls
-        .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) =>
-          systemPrompt?.includes('Категория прохода: entity_location_relations'),
-        ) ?? '';
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: entity_location_relations'),
+      ) ?? '';
 
     expect(entityLocationPrompt).toBe('');
     expect(
-      sessionsUpdate.mock.calls
-        .map(([input]) => input.settings.prompts?.systemPrompt)
-        .some((systemPrompt) => systemPrompt?.includes('Категория прохода: location_topology')),
+      relationToolPromptTexts.some((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: location_topology'),
+      ),
     ).toBe(false);
     const candidateValidationPrompt =
-      sessionsUpdate.mock.calls
-        .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('relations.validate_candidates')) ?? '';
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('relations.validate_candidates'),
+      ) ?? '';
 
     expect(candidateValidationPrompt).toMatch(/sourceEntityId/iu);
-    expect(candidateValidationPrompt).toMatch(/не придумывай id/iu);
+    expect(candidateValidationPrompt).toMatch(/Не придумывай сущности/iu);
     expect(candidateValidationPrompt).toMatch(/Режим тула связей: characters/iu);
     expect(candidateValidationPrompt).toMatch(/social_relations/iu);
     expect(candidateValidationPrompt).toMatch(/family_kinship_audit/iu);
@@ -4685,20 +4697,22 @@ describe('ProjectScreen', () => {
     expect(await within(dialog).findByText('Проверка перед добавлением')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить выбранных' }));
 
+    const relationToolPromptTexts = collectStoryHubToolPromptTexts({
+      chatRuntimeSendMessage,
+      sessionsUpdate,
+    });
     const membershipPrompt =
-      sessionsUpdate.mock.calls
-        .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: group_membership_audit')) ??
-      '';
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: group_membership_audit'),
+      ) ?? '';
     const groupToGroupPrompt =
-      sessionsUpdate.mock.calls
-        .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('Категория прохода: group_to_group_audit')) ??
-      '';
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: group_to_group_audit'),
+      ) ?? '';
     const candidateValidationPrompt =
-      sessionsUpdate.mock.calls
-        .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('relations.validate_candidates')) ?? '';
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('relations.validate_candidates'),
+      ) ?? '';
 
     expect(membershipPrompt).toMatch(/персонаж ↔ группа/iu);
     expect(membershipPrompt).toMatch(/Матрица персонаж.*группа/iu);
@@ -4746,6 +4760,909 @@ describe('ProjectScreen', () => {
       ),
     ).toBe(false);
     expect(screen.getByText(`Создано связей: ${normalizedRelations.length}`)).toBeInTheDocument();
+  });
+
+  it('extracts entity-location and location-topology draft relations through dedicated location passes', async () => {
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      kindId: 'character',
+      label: 'Максим',
+      projectId: 'project-1',
+      summary: '12 лет, приезжает на лето к бабушке с дедушкой.',
+    });
+    const alina = storyCodexEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-alina',
+      kindId: 'character',
+      label: 'Алина',
+      projectId: 'project-1',
+      summary: '14 лет, старшая сестра Максима.',
+    });
+    const grandma = storyCodexEntity({
+      attributes: { name: 'Бабушка' },
+      id: 'character-grandma',
+      kindId: 'character',
+      label: 'Бабушка',
+      projectId: 'project-1',
+      summary: 'хозяйка дома, где дети проводят лето.',
+    });
+    const family = storyCodexEntity({
+      attributes: { name: 'Семья Максима' },
+      id: 'group-family',
+      kindId: 'faction',
+      label: 'Семья Максима',
+      projectId: 'project-1',
+      summary: 'приезжие дети и старшие родственники.',
+    });
+    const house = storyCodexEntity({
+      attributes: { name: 'Дом бабушки и дедушки' },
+      id: 'location-house',
+      kindId: 'location',
+      label: 'Дом бабушки и дедушки',
+      projectId: 'project-1',
+      summary: 'главная летняя база Максима и Алины.',
+    });
+    const village = storyCodexEntity({
+      attributes: { name: 'Деревня' },
+      id: 'location-village',
+      kindId: 'location',
+      label: 'Деревня',
+      projectId: 'project-1',
+      summary: 'небольшая деревня летних каникул.',
+    });
+    const forest = storyCodexEntity({
+      attributes: { name: 'Лес' },
+      id: 'location-forest',
+      kindId: 'location',
+      label: 'Лес',
+      projectId: 'project-1',
+      summary: 'лес за околицей, где скрыта старая тайна.',
+    });
+    const meadow = storyCodexEntity({
+      attributes: { name: 'Поляна' },
+      id: 'location-meadow',
+      kindId: 'location',
+      label: 'Поляна',
+      projectId: 'project-1',
+      summary: 'поляна в лесу рядом с тайной.',
+    });
+    const secretCanon = storyCodexEntity({
+      attributes: { name: 'Секрет деревни' },
+      id: 'rule-secret',
+      kindId: 'rule',
+      label: 'Секрет деревни',
+      projectId: 'project-1',
+      summary: 'старый секрет связан с лесом.',
+    });
+    const normalizedRelations = [
+      {
+        dynamics: 'летнее проживание; стартовая точка сцен; семейный быт',
+        evidence: 'Максим каждый год приезжает в деревню к бабушке с дедушкой.',
+        relationType: 'живет летом',
+        sourceEntityId: 'character-maxim',
+        strength: 75,
+        summary: 'Максим проводит лето в доме бабушки и дедушки.',
+        targetEntityId: 'location-house',
+        tension: 'дом становится местом семейного напряжения',
+      },
+      {
+        dynamics: 'летнее проживание; семейная база; попытка сохранить близость',
+        evidence: 'Алина приезжает вместе с Максимом к бабушке с дедушкой.',
+        relationType: 'живет летом',
+        sourceEntityId: 'character-alina',
+        strength: 75,
+        summary: 'Алина проводит лето в доме бабушки и дедушки.',
+        targetEntityId: 'location-house',
+        tension: '',
+      },
+      {
+        dynamics: 'домашний очаг; хозяйка; постоянное присутствие',
+        evidence: 'Дети приезжают к бабушке с дедушкой.',
+        relationType: 'хозяйка дома',
+        sourceEntityId: 'character-grandma',
+        strength: 80,
+        summary: 'Бабушка связана с домом как хозяйка.',
+        targetEntityId: 'location-house',
+        tension: '',
+      },
+      {
+        dynamics: 'летняя база семьи; место сна, еды и стартовых сцен',
+        evidence: 'Дом бабушки и дедушки - база летних каникул.',
+        relationType: 'летняя база',
+        sourceEntityId: 'group-family',
+        strength: 70,
+        summary: 'Дом бабушки и дедушки является летней базой семьи.',
+        targetEntityId: 'location-house',
+        tension: '',
+      },
+      {
+        dynamics: 'дом расположен внутри деревенского пространства',
+        evidence: 'Дети приезжают в деревню к бабушке с дедушкой.',
+        relationType: 'находится в деревне',
+        sourceEntityId: 'location-house',
+        strength: 55,
+        summary: 'Дом бабушки и дедушки находится в деревне.',
+        targetEntityId: 'location-village',
+        tension: '',
+      },
+      {
+        dynamics: 'поляна является частью лесного маршрута',
+        evidence: 'В черновике есть лес и поляна в лесу.',
+        relationType: 'часть леса',
+        sourceEntityId: 'location-meadow',
+        strength: 50,
+        summary: 'Поляна находится внутри леса.',
+        targetEntityId: 'location-forest',
+        tension: '',
+      },
+    ] as const;
+    const relationReferenceById = new Map([
+      ['character-maxim', 'Максим'],
+      ['character-alina', 'Алина'],
+      ['character-grandma', 'Бабушка'],
+      ['group-family', 'Семья Максима'],
+      ['location-house', 'Дом бабушки и дедушки'],
+      ['location-village', 'Деревня'],
+      ['location-forest', 'Лес'],
+      ['location-meadow', 'Поляна'],
+      ['rule-secret', 'Секрет деревни'],
+    ]);
+    let createdRelationIndex = 0;
+    const storyCodexCreateRelation = vi.fn(
+      async (
+        input: IpcRequest<'storyCodex:createRelation'>,
+      ): Promise<IpcResponse<'storyCodex:createRelation'>> => {
+        createdRelationIndex += 1;
+
+        return storyCodexRelation({
+          attributes: input.attributes ?? {},
+          id: `generated-location-relation-${createdRelationIndex}`,
+          projectId: input.projectId,
+          relationType: input.relationType,
+          sourceEntityId: input.sourceEntityId,
+          strength: input.strength ?? 0,
+          targetEntityId: input.targetEntityId,
+          visibility: input.visibility ?? 'assistant-visible',
+        });
+      },
+    );
+    let sendIndex = 0;
+    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: [
+            'Максим и Алина каждый год приезжают в деревню к бабушке с дедушкой.',
+            'Дом бабушки и дедушки становится базой летних каникул.',
+            'За околицей есть лес, а в лесу поляна, связанная со старым секретом деревни.',
+          ].join('\n'),
+        },
+      }),
+      sessionsValue: [],
+      storyCodexCreateRelation,
+      storyCodexEntitiesValue: [
+        maxim,
+        alina,
+        grandma,
+        family,
+        house,
+        village,
+        forest,
+        meadow,
+        secretCanon,
+      ],
+      chatRuntimeSendMessage: async (input) => {
+        sendIndex += 1;
+        let content = '{}';
+
+        if (sendIndex === 1) {
+          content = [
+            'entity_location_relations',
+            '- Максим -> Дом бабушки и дедушки: живет летом',
+            '- Алина -> Дом бабушки и дедушки: живет летом',
+            '- Бабушка -> Дом бабушки и дедушки: хозяйка дома',
+            '- Семья Максима -> Дом бабушки и дедушки: летняя база',
+          ].join('\n');
+        } else if (sendIndex === 2) {
+          content = [
+            'location_topology',
+            '- Дом бабушки и дедушки -> Деревня: находится в деревне',
+            '- Поляна -> Лес: часть леса',
+          ].join('\n');
+        } else if (sendIndex === 3) {
+          content = JSON.stringify({
+            tool: 'relations.validate_candidates',
+            summary: 'Собрал локационные связи из специализированных проходов.',
+            candidates: [
+              ...normalizedRelations.map((relation) => ({
+                evidence: relation.evidence,
+                relationType: relation.relationType,
+                sourceEntityId:
+                  relationReferenceById.get(relation.sourceEntityId) ?? relation.sourceEntityId,
+                strength: relation.strength,
+                targetEntityId:
+                  relationReferenceById.get(relation.targetEntityId) ?? relation.targetEntityId,
+              })),
+              {
+                evidence: 'Секрет деревни связан с лесом.',
+                relationType: 'объясняет локацию',
+                sourceEntityId: 'Секрет деревни',
+                strength: 45,
+                targetEntityId: 'Лес',
+              },
+              {
+                evidence: 'Максим и Алина брат и сестра.',
+                relationType: 'брат/сестра',
+                sourceEntityId: 'Максим',
+                strength: 60,
+                targetEntityId: 'Алина',
+              },
+            ],
+          });
+        } else {
+          const profileIndex = Math.floor((sendIndex - 4) / 2);
+          const relation = normalizedRelations[profileIndex];
+
+          if (relation && (sendIndex - 4) % 2 === 0) {
+            content = [
+              `${relation.summary}`,
+              `Динамика: ${relation.dynamics}.`,
+              `Напряжение: ${relation.tension}.`,
+            ].join('\n');
+          } else if (relation) {
+            content = JSON.stringify({
+              tool: 'relations.normalize_profile',
+              summary: 'Связь нормализована.',
+              relation,
+            });
+          }
+        }
+
+        return {
+          assistantMessage: message({
+            content,
+            id: `assistant-location-relations-pipeline-${sendIndex}`,
+            orderIndex: sendIndex,
+            role: 'assistant',
+            sessionId: input.sessionId,
+          }),
+          runId: `run-location-relations-${sendIndex}`,
+          userMessage: message({
+            content: input.content,
+            id: `user-location-relations-pipeline-${sendIndex}`,
+            role: 'user',
+            sessionId: input.sessionId,
+          }),
+        };
+      },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Максим' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы связей' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты связей' })).getByRole(
+        'button',
+        {
+          name: 'Создать связи локаций',
+        },
+      ),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Создание связей из черновика',
+    });
+
+    expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
+    expect(
+      within(dialog).getByLabelText('Добавить Максим -> Дом бабушки и дедушки: живет летом'),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Дом бабушки и дедушки -> Деревня: находится в деревне'),
+    ).toBeChecked();
+    expect(within(dialog).queryByText('Секрет деревни -> Лес')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Максим -> Алина')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить с выбранными' }));
+    expect(await within(dialog).findByText('Проверка перед добавлением')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить выбранных' }));
+
+    const relationToolPromptTexts = collectStoryHubToolPromptTexts({
+      chatRuntimeSendMessage,
+      sessionsUpdate,
+    });
+    const entityLocationPrompt =
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: entity_location_relations'),
+      ) ?? '';
+    const locationTopologyPrompt =
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: location_topology'),
+      ) ?? '';
+    const candidateValidationPrompt =
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('relations.validate_candidates'),
+      ) ?? '';
+
+    expect(entityLocationPrompt).toMatch(/персонаж\/группа ↔ локация/iu);
+    expect(entityLocationPrompt).toMatch(/Матрица персонаж\/группа.*локация/iu);
+    expect(entityLocationPrompt).toMatch(/Максим.*Дом бабушки и дедушки/iu);
+    expect(entityLocationPrompt).toMatch(/Семья Максима.*Дом бабушки и дедушки/iu);
+    expect(locationTopologyPrompt).toMatch(/локация ↔ локация/iu);
+    expect(locationTopologyPrompt).toMatch(/Матрица локаций/iu);
+    expect(locationTopologyPrompt).toMatch(/Дом бабушки и дедушки.*Деревня/iu);
+    expect(locationTopologyPrompt).toMatch(/Лес.*Поляна|Поляна.*Лес/iu);
+    expect(candidateValidationPrompt).toMatch(/Режим тула связей: locations/iu);
+    expect(candidateValidationPrompt).toMatch(/entity_location_relations/iu);
+    expect(candidateValidationPrompt).toMatch(/location_topology/iu);
+    expect(candidateValidationPrompt).toMatch(/только персонаж\/группа ↔ локация/iu);
+    expect(candidateValidationPrompt).toMatch(/только локация ↔ локация/iu);
+    expect(
+      chatRuntimeSendMessage.mock.calls.every(([input]) => input.contextMode === 'stateless'),
+    ).toBe(true);
+    await waitFor(() => {
+      expect(storyCodexCreateRelation).toHaveBeenCalledTimes(normalizedRelations.length);
+    });
+    expect(storyCodexCreateRelation.mock.calls.map(([input]) => input)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'живет летом',
+          sourceEntityId: 'character-maxim',
+          targetEntityId: 'location-house',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'летняя база',
+          sourceEntityId: 'group-family',
+          targetEntityId: 'location-house',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'находится в деревне',
+          sourceEntityId: 'location-house',
+          targetEntityId: 'location-village',
+        }),
+      ]),
+    );
+    expect(
+      storyCodexCreateRelation.mock.calls.some(
+        ([input]) => input.sourceEntityId === 'rule-secret' && input.targetEntityId === 'location-forest',
+      ),
+    ).toBe(false);
+    expect(screen.getByText(`Создано связей: ${normalizedRelations.length}`)).toBeInTheDocument();
+  });
+
+  it('extracts canon-to-entity draft relations through the canon relation tool', async () => {
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      kindId: 'character',
+      label: 'Максим',
+      projectId: 'project-1',
+      summary: '12 лет, главный герой летних каникул.',
+    });
+    const alina = storyCodexEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-alina',
+      kindId: 'character',
+      label: 'Алина',
+      projectId: 'project-1',
+      summary: 'старшая сестра Максима.',
+    });
+    const locals = storyCodexEntity({
+      attributes: { name: 'Коренные жители' },
+      id: 'group-locals',
+      kindId: 'faction',
+      label: 'Коренные жители',
+      projectId: 'project-1',
+      summary: 'жители деревни, знающие старую традицию.',
+    });
+    const forest = storyCodexEntity({
+      attributes: { name: 'Лес' },
+      id: 'location-forest',
+      kindId: 'location',
+      label: 'Лес',
+      projectId: 'project-1',
+      summary: 'лес за околицей, где скрыта старая тайна.',
+    });
+    const meadow = storyCodexEntity({
+      attributes: { name: 'Поляна' },
+      id: 'location-meadow',
+      kindId: 'location',
+      label: 'Поляна',
+      projectId: 'project-1',
+      summary: 'место старого обряда.',
+    });
+    const secretCanon = storyCodexEntity({
+      attributes: { name: 'Секрет деревни' },
+      id: 'rule-secret',
+      kindId: 'rule',
+      label: 'Секрет деревни',
+      projectId: 'project-1',
+      summary: 'в деревне существует тайная традиция жертвоприношения древнему богу.',
+    });
+    const parentsStayCanon = storyCodexEntity({
+      attributes: { name: 'Родители остаются в городе' },
+      id: 'rule-parents-stay',
+      kindId: 'rule',
+      label: 'Родители остаются в городе',
+      projectId: 'project-1',
+      summary: 'родители Максима и Алины не едут в деревню.',
+    });
+    const normalizedRelations = [
+      {
+        dynamics: 'тайна задает скрытую опасность леса и объясняет местные запреты',
+        evidence: 'В деревне есть секрет, старая традиция жертвоприношения древнему богу.',
+        relationType: 'объясняет тайну локации',
+        sourceEntityId: 'rule-secret',
+        strength: 65,
+        summary: 'Секрет деревни объясняет, почему лес выглядит опасной зоной истории.',
+        targetEntityId: 'location-forest',
+        tension: 'лес кажется обычным местом, но хранит старый ритуальный подтекст',
+      },
+      {
+        dynamics: 'коренные жители знают больше приезжих и скрывают традицию',
+        evidence: 'Об этом знают только коренные жители деревни.',
+        relationType: 'знают тайную традицию',
+        sourceEntityId: 'rule-secret',
+        strength: 75,
+        summary: 'Секрет деревни связан с коренными жителями как с носителями знания.',
+        targetEntityId: 'group-locals',
+        tension: 'молчание местных отделяет их от приезжих детей',
+      },
+      {
+        dynamics: 'дети остаются без родителей и вынуждены действовать самостоятельно',
+        evidence: 'Родители брата с сестрой в деревню не едут.',
+        relationType: 'фиксирует самостоятельность героя',
+        sourceEntityId: 'character-maxim',
+        strength: 40,
+        summary: 'Факт отсутствия родителей ограничивает стартовую ситуацию Максима.',
+        targetEntityId: 'rule-parents-stay',
+        tension: 'ответственность и свобода оказываются на детях',
+      },
+    ] as const;
+    const relationReferenceById = new Map([
+      ['character-maxim', 'Максим'],
+      ['character-alina', 'Алина'],
+      ['group-locals', 'Коренные жители'],
+      ['location-forest', 'Лес'],
+      ['location-meadow', 'Поляна'],
+      ['rule-secret', 'Секрет деревни'],
+      ['rule-parents-stay', 'Родители остаются в городе'],
+    ]);
+    let createdRelationIndex = 0;
+    const storyCodexCreateRelation = vi.fn(
+      async (
+        input: IpcRequest<'storyCodex:createRelation'>,
+      ): Promise<IpcResponse<'storyCodex:createRelation'>> => {
+        createdRelationIndex += 1;
+
+        return storyCodexRelation({
+          attributes: input.attributes ?? {},
+          id: `generated-canon-relation-${createdRelationIndex}`,
+          projectId: input.projectId,
+          relationType: input.relationType,
+          sourceEntityId: input.sourceEntityId,
+          strength: input.strength ?? 0,
+          targetEntityId: input.targetEntityId,
+          visibility: input.visibility ?? 'assistant-visible',
+        });
+      },
+    );
+    let sendIndex = 0;
+    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: [
+            'Максим и Алина едут в деревню к бабушке с дедушкой.',
+            'Родители брата с сестрой в деревню не едут.',
+            'В деревне есть секрет: старая традиция жертвоприношения древнему богу.',
+            'Об этом знают только коренные жители деревни.',
+            'Секрет связан с лесом и поляной за околицей.',
+          ].join('\n'),
+        },
+      }),
+      sessionsValue: [],
+      storyCodexCreateRelation,
+      storyCodexEntitiesValue: [
+        maxim,
+        alina,
+        locals,
+        forest,
+        meadow,
+        secretCanon,
+        parentsStayCanon,
+      ],
+      chatRuntimeSendMessage: async (input) => {
+        sendIndex += 1;
+        let content = '{}';
+
+        if (sendIndex === 1) {
+          content = [
+            'canon_relations',
+            '- Секрет деревни -> Лес: объясняет тайну локации',
+            '- Секрет деревни -> Коренные жители: знают тайную традицию',
+            '- Максим -> Родители остаются в городе: фиксирует самостоятельность героя',
+            '- Максим -> Алина: брат/сестра',
+          ].join('\n');
+        } else if (sendIndex === 2) {
+          content = JSON.stringify({
+            tool: 'relations.validate_candidates',
+            summary: 'Собрал связи канона с существующими сущностями.',
+            candidates: [
+              ...normalizedRelations.map((relation) => ({
+                evidence: relation.evidence,
+                relationType: relation.relationType,
+                sourceEntityId:
+                  relationReferenceById.get(relation.sourceEntityId) ?? relation.sourceEntityId,
+                strength: relation.strength,
+                targetEntityId:
+                  relationReferenceById.get(relation.targetEntityId) ?? relation.targetEntityId,
+              })),
+              {
+                evidence: 'Максим и Алина брат и сестра.',
+                relationType: 'брат/сестра',
+                sourceEntityId: 'Максим',
+                strength: 80,
+                targetEntityId: 'Алина',
+              },
+            ],
+          });
+        } else {
+          const profileIndex = Math.floor((sendIndex - 3) / 2);
+          const relation = normalizedRelations[profileIndex];
+
+          if (relation && (sendIndex - 3) % 2 === 0) {
+            content = [
+              `${relation.summary}`,
+              `Динамика: ${relation.dynamics}.`,
+              `Напряжение: ${relation.tension}.`,
+            ].join('\n');
+          } else if (relation) {
+            content = JSON.stringify({
+              tool: 'relations.normalize_profile',
+              summary: 'Связь нормализована.',
+              relation,
+            });
+          }
+        }
+
+        return {
+          assistantMessage: message({
+            content,
+            id: `assistant-canon-relations-pipeline-${sendIndex}`,
+            orderIndex: sendIndex,
+            role: 'assistant',
+            sessionId: input.sessionId,
+          }),
+          runId: `run-canon-relations-${sendIndex}`,
+          userMessage: message({
+            content: input.content,
+            id: `user-canon-relations-pipeline-${sendIndex}`,
+            role: 'user',
+            sessionId: input.sessionId,
+          }),
+        };
+      },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы связей' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты связей' })).getByRole(
+        'button',
+        {
+          name: 'Создать связи канона',
+        },
+      ),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Создание связей из черновика',
+    });
+
+    expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Добавить Секрет деревни -> Лес: объясняет тайну локации')).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Секрет деревни -> Коренные жители: знают тайную традицию'),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Максим -> Родители остаются в городе: фиксирует самостоятельность героя'),
+    ).toBeChecked();
+    expect(within(dialog).queryByText('Максим -> Алина')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить с выбранными' }));
+    expect(await within(dialog).findByText('Проверка перед добавлением')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить выбранных' }));
+
+    const relationToolPromptTexts = collectStoryHubToolPromptTexts({
+      chatRuntimeSendMessage,
+      sessionsUpdate,
+    });
+    const canonPrompt =
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('Категория прохода: canon_relations'),
+      ) ?? '';
+    const candidateValidationPrompt =
+      relationToolPromptTexts.find((systemPrompt) =>
+        systemPrompt.includes('relations.validate_candidates'),
+      ) ?? '';
+
+    expect(canonPrompt).toMatch(/Матрица канон.*сущность/iu);
+    expect(canonPrompt).toMatch(/Секрет деревни.*Лес/iu);
+    expect(canonPrompt).toMatch(/Секрет деревни.*Коренные жители/iu);
+    expect(canonPrompt).toMatch(/Родители остаются в городе.*Максим|Максим.*Родители остаются в городе/iu);
+    expect(candidateValidationPrompt).toMatch(/Режим тула связей: canon/iu);
+    expect(candidateValidationPrompt).toMatch(/canon_relations/iu);
+    expect(candidateValidationPrompt).toMatch(/sourceEntityId или targetEntityId.*канон/iu);
+    expect(
+      chatRuntimeSendMessage.mock.calls.every(([input]) => input.contextMode === 'stateless'),
+    ).toBe(true);
+    await waitFor(() => {
+      expect(storyCodexCreateRelation).toHaveBeenCalledTimes(normalizedRelations.length);
+    });
+    expect(storyCodexCreateRelation.mock.calls.map(([input]) => input)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'объясняет тайну локации',
+          sourceEntityId: 'rule-secret',
+          targetEntityId: 'location-forest',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'знают тайную традицию',
+          sourceEntityId: 'rule-secret',
+          targetEntityId: 'group-locals',
+        }),
+        expect.objectContaining({
+          projectId: 'project-1',
+          relationType: 'фиксирует самостоятельность героя',
+          sourceEntityId: 'character-maxim',
+          targetEntityId: 'rule-parents-stay',
+        }),
+      ]),
+    );
+    expect(
+      storyCodexCreateRelation.mock.calls.some(
+        ([input]) =>
+          input.sourceEntityId === 'character-maxim' && input.targetEntityId === 'character-alina',
+      ),
+    ).toBe(false);
+    expect(screen.getByText(`Создано связей: ${normalizedRelations.length}`)).toBeInTheDocument();
+  });
+
+  it('keeps larger canon relation prompts within the session prompt limit', async () => {
+    const longCanonSummary =
+      'принятый факт ограничивает поведение, объясняет скрытый конфликт и помогает ассистентам не переписать базовую установку';
+    const longEntitySummary =
+      'участвует в летних сценах, связан с семейным конфликтом и может быть затронут несколькими фактами канона';
+    const characters = Array.from({ length: 10 }, (_, index) =>
+      storyCodexEntity({
+        attributes: { name: `Персонаж канона ${index + 1}` },
+        id: `character-canon-large-${index + 1}`,
+        kindId: 'character',
+        label: `Персонаж канона ${index + 1}`,
+        projectId: 'project-1',
+        summary: longEntitySummary,
+      }),
+    );
+    const groups = Array.from({ length: 4 }, (_, index) =>
+      storyCodexEntity({
+        attributes: { name: `Группа канона ${index + 1}` },
+        id: `group-canon-large-${index + 1}`,
+        kindId: 'faction',
+        label: `Группа канона ${index + 1}`,
+        projectId: 'project-1',
+        summary: longEntitySummary,
+      }),
+    );
+    const locations = Array.from({ length: 8 }, (_, index) =>
+      storyCodexEntity({
+        attributes: { name: `Локация канона ${index + 1}` },
+        id: `location-canon-large-${index + 1}`,
+        kindId: 'location',
+        label: `Локация канона ${index + 1}`,
+        projectId: 'project-1',
+        summary: longEntitySummary,
+      }),
+    );
+    const canonFacts = Array.from({ length: 14 }, (_, index) =>
+      storyCodexEntity({
+        attributes: { name: `Канон ${index + 1}` },
+        id: `rule-canon-large-${index + 1}`,
+        kindId: 'rule',
+        label: `Канон ${index + 1}`,
+        projectId: 'project-1',
+        summary: longCanonSummary,
+      }),
+    );
+    let sendIndex = 0;
+    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
+      projectValue: project({
+        title: 'Большой канон',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown:
+            'В деревне есть много принятых правил, запретов, семейных установок и скрытых традиций, влияющих на героев, группы и места.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [...characters, ...groups, ...locations, ...canonFacts],
+      chatRuntimeSendMessage: async (input) => {
+        sendIndex += 1;
+
+        return {
+          assistantMessage: message({
+            content:
+              sendIndex === 2
+                ? JSON.stringify({
+                    tool: 'relations.validate_candidates',
+                    summary: 'Проверено.',
+                    candidates: [],
+                  })
+                : 'SKIP: проверочный проход для большого canon prompt.',
+            id: `assistant-large-canon-relations-${sendIndex}`,
+            orderIndex: sendIndex,
+            role: 'assistant',
+            sessionId: input.sessionId,
+          }),
+          runId: `run-large-canon-relations-${sendIndex}`,
+          userMessage: message({
+            content: input.content,
+            id: `user-large-canon-relations-${sendIndex}`,
+            role: 'user',
+            sessionId: input.sessionId,
+          }),
+        };
+      },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы связей' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты связей' })).getByRole(
+        'button',
+        {
+          name: 'Создать связи канона',
+        },
+      ),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Создание связей из черновика',
+    });
+
+    expect(await within(dialog).findByText('AI не подтвердил новых связей.')).toBeInTheDocument();
+
+    const sessionPromptLengths = sessionsUpdate.mock.calls
+      .map(([input]) => input.settings.prompts?.systemPrompt?.length ?? 0)
+      .filter((length) => length > 0);
+    const promptTexts = collectStoryHubToolPromptTexts({
+      chatRuntimeSendMessage,
+      sessionsUpdate,
+    });
+
+    expect(Math.max(...sessionPromptLengths)).toBeLessThanOrEqual(30000);
+    expect(promptTexts.some((text) => text.includes('Матрица канон ↔ сущность'))).toBe(true);
+    expect(promptTexts.some((text) => text.includes('Канон 14'))).toBe(true);
+  });
+
+  it('keeps larger location relation prompts within the session prompt limit', async () => {
+    const longActorSummary =
+      'регулярно бывает в деревне; связан с летними сценами; может использовать дом как базу';
+    const longLocationSummary =
+      'важная точка карты; участвует в маршрутах, быте и повторяющихся летних сценах';
+    const characters = Array.from({ length: 10 }, (_, index) =>
+      storyCodexEntity({
+        attributes: { name: `Персонаж ${index + 1}` },
+        id: `character-large-${index + 1}`,
+        kindId: 'character',
+        label: `Персонаж ${index + 1}`,
+        projectId: 'project-1',
+        summary: longActorSummary,
+      }),
+    );
+    const groups = Array.from({ length: 4 }, (_, index) =>
+      storyCodexEntity({
+        attributes: { name: `Группа ${index + 1}` },
+        id: `group-large-${index + 1}`,
+        kindId: 'faction',
+        label: `Группа ${index + 1}`,
+        projectId: 'project-1',
+        summary: longActorSummary,
+      }),
+    );
+    const locations = Array.from({ length: 12 }, (_, index) =>
+      storyCodexEntity({
+        attributes: { name: `Локация ${index + 1}` },
+        id: `location-large-${index + 1}`,
+        kindId: 'location',
+        label: `Локация ${index + 1}`,
+        projectId: 'project-1',
+        summary: longLocationSummary,
+      }),
+    );
+    let sendIndex = 0;
+    const { sessionsUpdate } = renderProjectRoute({
+      projectValue: project({
+        title: 'Большая карта',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown:
+            'Персонажи каждое лето приезжают в деревню, живут в доме, ходят к реке, в лес и на поляну.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [...characters, ...groups, ...locations],
+      chatRuntimeSendMessage: async (input) => {
+        sendIndex += 1;
+
+        return {
+          assistantMessage: message({
+            content:
+              sendIndex === 3
+                ? JSON.stringify({
+                    tool: 'relations.validate_candidates',
+                    summary: 'Проверено.',
+                    candidates: [],
+                  })
+                : 'SKIP: проверочный проход для большого prompt.',
+            id: `assistant-large-location-relations-${sendIndex}`,
+            orderIndex: sendIndex,
+            role: 'assistant',
+            sessionId: input.sessionId,
+          }),
+          runId: `run-large-location-relations-${sendIndex}`,
+          userMessage: message({
+            content: input.content,
+            id: `user-large-location-relations-${sendIndex}`,
+            role: 'user',
+            sessionId: input.sessionId,
+          }),
+        };
+      },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы связей' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты связей' })).getByRole(
+        'button',
+        {
+          name: 'Создать связи локаций',
+        },
+      ),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Создание связей из черновика',
+    });
+
+    expect(await within(dialog).findByText('AI не подтвердил новых связей.')).toBeInTheDocument();
+
+    const promptLengths = sessionsUpdate.mock.calls
+      .map(([input]) => input.settings.prompts?.systemPrompt?.length ?? 0)
+      .filter((length) => length > 0);
+
+    expect(Math.max(...promptLengths)).toBeLessThanOrEqual(30000);
   });
 
   it('focuses inactive Story Hub nodes by switching to their layer first', async () => {
