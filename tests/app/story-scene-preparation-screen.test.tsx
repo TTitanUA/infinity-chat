@@ -12,6 +12,7 @@ import {
 import { StoryScenePreparationScreen } from '@features/projects/StoryScenePreparationScreen';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
+import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 
 type FileDto = IpcResponse<'files:listProjectFiles'>[number];
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
@@ -220,6 +221,7 @@ describe('story scene preparation model', () => {
       openingSituation: 'Чайник свистит.',
       possibleDevelopments: ['разговор', 'звонок'],
       softLengthTarget: { unit: 'turns', value: 8, note: 'коротко' },
+      ...defaultStoryScenePlayerRole,
       references: {
         fileIds: ['file-1'],
         memoryItemIds: [],

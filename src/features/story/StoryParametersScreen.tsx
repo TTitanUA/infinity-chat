@@ -60,6 +60,43 @@ const ratingOptions = [
   { id: 'mature', label: 'Взрослый', hint: 'тяжелее темы и последствия' },
 ] satisfies readonly ParameterOption<StoryParameters['rating']>[];
 
+const genreDynamicFields = [
+  {
+    key: 'baseline',
+    label: 'Базовый режим',
+    hint: 'Тон и жанровая оптика, в которой история стартует и держится по умолчанию.',
+  },
+  {
+    key: 'latentLayer',
+    label: 'Скрытый жанровый слой',
+    hint: 'Что может проявиться позже, но не должно доминировать в спокойных сценах.',
+  },
+  {
+    key: 'escalationTriggers',
+    label: 'Пороги эскалации',
+    hint: 'Решения и события, после которых история имеет право темнеть или менять жанровый вес.',
+  },
+  {
+    key: 'deescalationTriggers',
+    label: 'Пути деэскалации',
+    hint: 'Выборы и события, которые возвращают историю к базовому режиму или смягчают угрозу.',
+  },
+  {
+    key: 'upperBound',
+    label: 'Верхняя граница',
+    hint: 'Насколько далеко история может зайти, если игрок ведёт её в тяжёлую сторону.',
+  },
+  {
+    key: 'narratorRule',
+    label: 'Правило рассказчика',
+    hint: 'Запреты и условия для прозы, чтобы модель не нагнетала тон без опоры на состояние сцены.',
+  },
+] satisfies readonly {
+  readonly hint: string;
+  readonly key: keyof StoryParameters['genreDynamics'];
+  readonly label: string;
+}[];
+
 export function StoryParametersScreen({
   onBackToProject,
   projectId,
@@ -113,6 +150,10 @@ export function StoryParametersScreen({
       {
         label: 'Возрастная рамка',
         value: findOptionLabel(ratingOptions, parameters.rating),
+      },
+      {
+        label: 'Динамика жанра',
+        value: formatGenreDynamicsSummary(parameters.genreDynamics),
       },
     ],
     [parameters],
@@ -205,6 +246,21 @@ export function StoryParametersScreen({
 
   function updateParameters(patch: Partial<StoryParameters>): void {
     setParameters((current) => ({ ...current, ...patch }));
+    setSaveErrorMessage('');
+    setSaveStatus('idle');
+  }
+
+  function updateGenreDynamics(
+    key: keyof StoryParameters['genreDynamics'],
+    value: string,
+  ): void {
+    setParameters((current) => ({
+      ...current,
+      genreDynamics: {
+        ...current.genreDynamics,
+        [key]: value,
+      },
+    }));
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -355,6 +411,25 @@ export function StoryParametersScreen({
                 />
               )}
             </GroupedChoiceGrid>
+          </ParameterBlock>
+
+          <ParameterBlock
+            description="Интерактивная рамка: откуда история стартует, когда темнеет и когда возвращается обратно."
+            title="Жанровая динамика"
+          >
+            <div className={styles.dynamicsGrid}>
+              {genreDynamicFields.map((field) => (
+                <label className={styles.dynamicField} key={field.key}>
+                  <span>{field.label}</span>
+                  <small>{field.hint}</small>
+                  <textarea
+                    aria-label={field.label}
+                    onChange={(event) => updateGenreDynamics(field.key, event.target.value)}
+                    value={parameters.genreDynamics[field.key]}
+                  />
+                </label>
+              ))}
+            </div>
           </ParameterBlock>
 
           <ParameterBlock description="Ритм сцен, детализации и последствий." title="Подача">
@@ -555,6 +630,21 @@ function findOptionLabel<T extends string>(
   selectedId: T,
 ): string {
   return options.find((option) => option.id === selectedId)?.label ?? selectedId;
+}
+
+function formatGenreDynamicsSummary(genreDynamics: StoryParameters['genreDynamics']): string {
+  const baseline = genreDynamics.baseline.trim();
+  const latentLayer = genreDynamics.latentLayer.trim();
+
+  if (baseline.length === 0) {
+    return latentLayer || 'Не задана';
+  }
+
+  if (latentLayer.length === 0) {
+    return baseline;
+  }
+
+  return `${baseline} / ${latentLayer}`;
 }
 
 function createVocabularyOptions<T extends string>(

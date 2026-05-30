@@ -7,6 +7,7 @@ import {
   storyProjectSetupDtoSchema,
   storyTemplateIdSchema,
   storySceneDraftPreparationInputSchema,
+  storyScenePlayerRoleModeSchema,
 } from '../story-settings';
 import {
   storyCompletionReviewApplyInputSchema,
@@ -672,6 +673,17 @@ export const updateStoryScenePreparationInputSchema = z
   .object({
     sessionId: entityIdSchema,
     preparation: storySceneDraftPreparationInputSchema,
+  })
+  .strict();
+
+export const updateStoryScenePlayerRoleInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    playerRoleMode: storyScenePlayerRoleModeSchema,
+    playerRoleEntityId: entityIdSchema.nullable().default(null),
+    playerRoleLabel: z.string().trim().min(1).max(240),
+    playerRoleInstructions: z.string().trim().max(2000).default(''),
   })
   .strict();
 
@@ -2026,6 +2038,10 @@ export const ipcContracts = {
   },
   'storyScenes:updatePreparation': {
     input: updateStoryScenePreparationInputSchema,
+    output: sessionDtoSchema,
+  },
+  'storyScenes:updatePlayerRole': {
+    input: updateStoryScenePlayerRoleInputSchema,
     output: sessionDtoSchema,
   },
   'storyScenes:confirmPreparation': {

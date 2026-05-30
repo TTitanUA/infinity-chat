@@ -20,5 +20,7 @@
 ## kb-mcp routing
 
 - Codex не advertise MCP `roots`, поэтому kb-mcp не может автоматически определить текущий проект.
-- Всегда передавай `project_id="git:git@github.com:TTitanUA/infinity-chat.git"` в каждый `kb-*` tool-call для этого репозитория.
-- Без явного `project_id` записи могут утечь в глобальную `default` KB, общую для всех Codex-сессий.
+- Проектный slug для kb-mcp: `infinity-chat`.
+- Всегда передавай `project_id="infinity-chat"` в каждый `kb-*` tool-call для этого репозитория.
+- В проекте также хранится `.mcp.json` с HTTP header `X-KB-Project: infinity-chat`; явный `project_id` в tool-call остаётся страховкой для клиентов без header.
+- Без явного routing записи могут утечь в чужой проектный bucket или получить отказ от kb-mcp.

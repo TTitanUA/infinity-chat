@@ -9,6 +9,10 @@ export type StoryScenePreparationDraft = {
   readonly npcAgentsText: string;
   readonly openingSituation: string;
   readonly possibleDevelopmentsText: string;
+  readonly playerRoleEntityId: string | null;
+  readonly playerRoleInstructions: string;
+  readonly playerRoleLabel: string;
+  readonly playerRoleMode: 'character' | 'custom' | 'director' | 'observer';
   readonly softLengthValue: string;
   readonly softLengthNote: string;
   readonly referenceFileIds: readonly string[];
@@ -29,6 +33,11 @@ export const emptyStoryScenePreparationDraft: StoryScenePreparationDraft = {
   npcAgentsText: '',
   openingSituation: '',
   possibleDevelopmentsText: '',
+  playerRoleEntityId: null,
+  playerRoleInstructions:
+    'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.',
+  playerRoleLabel: 'Наблюдатель сцены',
+  playerRoleMode: 'observer',
   softLengthValue: '',
   softLengthNote: '',
   referenceFileIds: [],
@@ -49,6 +58,12 @@ export function deriveStoryScenePreparationDraft(
     npcAgentsText: getNpcAgentIds(setup.npcAgents).join('\n'),
     openingSituation: getString(setup.openingSituation),
     possibleDevelopmentsText: getStringArray(setup.possibleDevelopments).join('\n'),
+    playerRoleEntityId: getNullableString(setup.playerRoleEntityId),
+    playerRoleInstructions:
+      getString(setup.playerRoleInstructions) ||
+      emptyStoryScenePreparationDraft.playerRoleInstructions,
+    playerRoleLabel: getString(setup.playerRoleLabel) || emptyStoryScenePreparationDraft.playerRoleLabel,
+    playerRoleMode: getPlayerRoleMode(setup.playerRoleMode),
     softLengthValue: getSoftLengthValue(setup.softLengthTarget),
     softLengthNote: getSoftLengthNote(setup.softLengthTarget),
     referenceFileIds: getReferenceFileIds(setup.references),
@@ -96,6 +111,11 @@ export function validateStoryScenePreparationDraft(
 export function buildStoryScenePreparationPayload(
   draft: StoryScenePreparationDraft,
 ): PreparationPayload {
+  const playerRoleInstructions =
+    draft.playerRoleInstructions ?? emptyStoryScenePreparationDraft.playerRoleInstructions;
+  const playerRoleLabel = draft.playerRoleLabel ?? emptyStoryScenePreparationDraft.playerRoleLabel;
+  const playerRoleMode = draft.playerRoleMode ?? emptyStoryScenePreparationDraft.playerRoleMode;
+
   return {
     location: draft.location.trim(),
     participants: parseStorySceneTextList(draft.participantsText),
@@ -106,6 +126,10 @@ export function buildStoryScenePreparationPayload(
     })),
     openingSituation: draft.openingSituation.trim(),
     possibleDevelopments: parseStorySceneTextList(draft.possibleDevelopmentsText),
+    playerRoleEntityId: draft.playerRoleEntityId ?? null,
+    playerRoleInstructions: playerRoleInstructions.trim(),
+    playerRoleLabel: playerRoleLabel.trim() || emptyStoryScenePreparationDraft.playerRoleLabel,
+    playerRoleMode,
     softLengthTarget: {
       unit: 'turns',
       value: parseSoftLengthValue(draft.softLengthValue),
@@ -144,6 +168,18 @@ function getSceneSetup(session: Session | null): Record<string, unknown> | null 
 
 function getString(value: unknown): string {
   return typeof value === 'string' ? value : '';
+}
+
+function getNullableString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
+function getPlayerRoleMode(value: unknown): StoryScenePreparationDraft['playerRoleMode'] {
+  if (value === 'character' || value === 'custom' || value === 'director' || value === 'observer') {
+    return value;
+  }
+
+  return emptyStoryScenePreparationDraft.playerRoleMode;
 }
 
 function getStringArray(value: unknown): string[] {

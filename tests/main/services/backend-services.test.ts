@@ -761,6 +761,25 @@ describe('backend services', () => {
           storagePath: 'attributes.name',
         }),
       ]);
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: result.project.id,
+          kindId: 'quest',
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          key: 'label',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'entity.label',
+        }),
+        expect.objectContaining({
+          key: 'name',
+          isSystem: true,
+          isEnabled: true,
+          storagePath: 'attributes.name',
+        }),
+      ]);
     } finally {
       await fixture.cleanup();
     }
@@ -872,6 +891,26 @@ describe('backend services', () => {
           expect.objectContaining({ key: 'extras', valueFormat: 'free_text' }),
         ]),
       );
+      await expect(
+        fixture.backend.services.storyCodex.listProfileFields({
+          projectId: created.project.id,
+          kindId: 'quest',
+        }),
+      ).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: 'label', isSystem: true }),
+          expect.objectContaining({ key: 'name', isSystem: true }),
+          expect.objectContaining({ key: 'dramatic_question', valueFormat: 'free_text' }),
+          expect.objectContaining({ key: 'engine', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'stakes', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'entry_point', valueFormat: 'free_text' }),
+          expect.objectContaining({ key: 'beats', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'resolution_options', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'related_entities', valueFormat: 'compact_tags' }),
+          expect.objectContaining({ key: 'state', valueFormat: 'enum_one' }),
+          expect.objectContaining({ key: 'extras', valueFormat: 'free_text' }),
+        ]),
+      );
     } finally {
       await fixture.cleanup();
     }
@@ -968,6 +1007,14 @@ describe('backend services', () => {
       const parameters = {
         agencyMode: 'hybrid',
         detailLevel: 'dense',
+        genreDynamics: {
+          baseline: 'Подростковая повседневная проза с ироничной семейной драмой.',
+          deescalationTriggers: 'примирение; честный разговор; поддержка сестры',
+          escalationTriggers: 'месть Максима; отказ доверять Алине; нарушение старого правила',
+          latentLayer: 'деревенская мистика существует как потенциальный скрытый слой',
+          narratorRule: 'Не превращать бытовую сцену в хоррор без действий, которые открыли угрозу.',
+          upperBound: 'психологическая мистика с последствиями, если конфликт резко обострится',
+        },
         genres: ['Слайс-оф-лайф', 'Драма'],
         notes: 'Сцены спокойные, но с тревожным подтекстом.',
         pace: 'Медленный',

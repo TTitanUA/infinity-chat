@@ -2346,6 +2346,54 @@ describe('ProjectScreen', () => {
     expect(nikaNode).toHaveAttribute('data-map-y', '140');
   });
 
+  it('centers and zooms the Story Hub canvas on the selected layer group', async () => {
+    const nika = storyCodexEntity({
+      id: 'character-nika',
+      label: 'Ника',
+      summary: '13 лет, ищет тайный ход в старом доме.',
+    });
+    const lighthouse = storyCodexEntity({
+      id: 'location-lighthouse-house',
+      kindId: 'location',
+      label: 'Дом у маяка',
+      summary: 'точка летних каникул и семейных тайн.',
+    });
+
+    renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: '# Завязка\nНика приезжает в дом у маяка.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [nika, lighthouse],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    const canvas = screen.getByTestId('story-hub-flow-canvas');
+    const readViewportTransform = () =>
+      canvas.querySelector('.react-flow__viewport')?.getAttribute('style') ?? '';
+
+    await waitFor(() => {
+      expect(readViewportTransform()).toContain('transform');
+    });
+    const initialTransform = readViewportTransform();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Показать слой локаций' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('story-hub-group-locations')).toHaveAttribute(
+        'data-active-layer',
+        'true',
+      );
+      expect(readViewportTransform()).not.toBe(initialTransform);
+    });
+  });
+
   it('opens project settings from the configured Story Hub', async () => {
     renderProjectRoute({
       projectValue: project({
@@ -2500,6 +2548,264 @@ describe('ProjectScreen', () => {
       });
     });
     expect(await screen.findByRole('button', { name: 'Новый факт' })).toBeInTheDocument();
+  });
+
+  it('shows story lines as a real Story Hub layer with quest profile tools', async () => {
+    const mainLine = storyCodexEntity({
+      attributes: {
+        dramatic_question: 'Смогут ли Максим и Алина снова стать близкими?',
+        name: 'Примирение брата и сестры',
+      },
+      id: 'storyline-siblings',
+      kindId: 'quest',
+      label: 'Примирение брата и сестры',
+      projectId: 'project-1',
+      summary: 'Эмоциональная арка Максима и Алины.',
+    });
+    const { router, storyCodexCreateEntity } = renderProjectRoute({
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Максим и Алина едут в деревню и пытаются понять, можно ли им помириться.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [mainLine],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать слой линий истории' })).toBeInTheDocument();
+
+    const storylineNode = await screen.findByRole('button', { name: 'Примирение брата и сестры' });
+    expect(storylineNode).toHaveAttribute('data-active-layer', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Показать слой линий истории' }));
+    expect(screen.getByRole('button', { name: 'Показать слой линий истории' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Примирение брата и сестры' })).toHaveAttribute(
+      'data-active-layer',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Примирение брата и сестры' }));
+    fireEvent.click(
+      within(await screen.findByRole('complementary', { name: 'Быстрый просмотр ноды' })).getByRole(
+        'button',
+        { name: 'Открыть экран линии истории' },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        '/projects/project-1/story/storylines/storyline-siblings',
+      );
+    });
+
+    await router.navigate({ to: '/projects/project-1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Показать слой линий истории' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Настроить поля линий истории',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/story/profile-fields/quest');
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Поля профиля: Линии истории' }),
+    ).toBeInTheDocument();
+
+    await router.navigate({ to: '/projects/project-1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Показать слой линий истории' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Создать линию истории',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(storyCodexCreateEntity).toHaveBeenCalledWith({
+        attributes: {
+          name: 'Новая линия',
+        },
+        kindId: 'quest',
+        label: 'Новая линия',
+        projectId: 'project-1',
+        summary: '',
+        visibility: 'assistant-visible',
+      });
+    });
+  });
+
+  it('opens a dedicated storyline editor and saves a real quest codex entity', async () => {
+    const storyline = storyCodexEntity({
+      attributes: {
+        beats: 'поездка в деревню; первое столкновение; общий выбор у реки',
+        dramatic_question: 'Смогут ли Максим и Алина снова доверять друг другу?',
+        engine: 'обида Максима; попытка Алины вернуть тепло',
+        name: 'Примирение брата и сестры',
+        profileStatus: 'candidate',
+        related_entities: 'Максим; Алина; Дом бабушки',
+        state: 'активна',
+      },
+      id: 'storyline-siblings',
+      kindId: 'quest',
+      label: 'Примирение брата и сестры',
+      summary: 'Главная эмоциональная линия летней истории.',
+    });
+    const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/storylines/storyline-siblings'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Максим и Алина едут в деревню и постепенно проверяют связь.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [storyline],
+      storyProfileFieldsValue: [
+        storyProfileField({
+          id: 'storyline-name',
+          key: 'name',
+          kindId: 'quest',
+          label: 'Название',
+          storagePath: 'attributes.name',
+          isSystem: true,
+          sortOrder: 20,
+          valueFormat: 'free_text',
+          fieldType: 'short_text',
+        }),
+        storyProfileField({
+          id: 'storyline-question',
+          key: 'dramatic_question',
+          kindId: 'quest',
+          label: 'Драматический вопрос',
+          storagePath: 'attributes.dramatic_question',
+          sortOrder: 30,
+          valueFormat: 'free_text',
+          fieldType: 'short_text',
+        }),
+        storyProfileField({
+          id: 'storyline-engine',
+          key: 'engine',
+          kindId: 'quest',
+          label: 'Движок',
+          storagePath: 'attributes.engine',
+          sortOrder: 40,
+          valueFormat: 'compact_tags',
+        }),
+        storyProfileField({
+          id: 'storyline-beats',
+          key: 'beats',
+          kindId: 'quest',
+          label: 'Биты',
+          storagePath: 'attributes.beats',
+          sortOrder: 70,
+          valueFormat: 'compact_tags',
+        }),
+      ],
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Примирение брата и сестры' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Зачем нужна линия истории')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Линия истории держит долгую драматическую нить/i),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'dramatic_question' }), {
+      target: { value: 'Смогут ли брат и сестра вернуть доверие?' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'beats' }), {
+      target: { value: 'поездка; ссора; совместная тайна; выбор у реки' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить линию истории' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateEntity).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        id: 'storyline-siblings',
+        label: 'Примирение брата и сестры',
+        summary: 'Главная эмоциональная линия летней истории.',
+        visibility: 'assistant-visible',
+        attributes: expect.objectContaining({
+          beats: 'поездка; ссора; совместная тайна; выбор у реки',
+          dramatic_question: 'Смогут ли брат и сестра вернуть доверие?',
+          engine: 'обида Максима; попытка Алины вернуть тепло',
+          name: 'Примирение брата и сестры',
+          profileStatus: 'candidate',
+          related_entities: 'Максим; Алина; Дом бабушки',
+          sourceNodeId: 'storyline-siblings',
+          state: 'активна',
+          storyLineProfileVersion: 2,
+        }),
+      });
+    });
+    expect(storyCodexCreateEntity).not.toHaveBeenCalled();
+    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Настроить поля профиля' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/projects/project-1/story/profile-fields/quest');
+    });
+  });
+
+  it('archives a storyline from the dedicated storyline editor after confirmation', async () => {
+    const storyline = storyCodexEntity({
+      attributes: {
+        name: 'Примирение брата и сестры',
+        profileStatus: 'candidate',
+      },
+      id: 'storyline-siblings',
+      kindId: 'quest',
+      label: 'Примирение брата и сестры',
+      summary: 'Главная эмоциональная линия.',
+    });
+    const { router, storyCodexArchiveEntity } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/storylines/storyline-siblings'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Максим и Алина едут в деревню.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [storyline],
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Примирение брата и сестры' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить линию истории' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить линию истории?' });
+
+    expect(within(dialog).getByText('Примирение брата и сестры')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(storyCodexArchiveEntity).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        id: 'storyline-siblings',
+      });
+    });
+    expect(router.state.location.pathname).toBe('/projects/project-1');
   });
 
   it('creates a character entity from the Story Hub layer tools', async () => {
@@ -3785,6 +4091,461 @@ describe('ProjectScreen', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Родители остаются в городе' })).not.toBeInTheDocument();
     expect(screen.getByText('Создано фактов канона: 1')).toBeInTheDocument();
+  });
+
+  it('extracts draft story lines through a multi-pass AI pipeline before creating selected quests', async () => {
+    let createdIndex = 0;
+    const storyCodexCreateEntity = vi.fn(
+      async (
+        input: IpcRequest<'storyCodex:createEntity'>,
+      ): Promise<IpcResponse<'storyCodex:createEntity'>> => {
+        createdIndex += 1;
+
+        return storyCodexEntity({
+          attributes: input.attributes ?? {},
+          id: `generated-storyline-${createdIndex}`,
+          kindId: input.kindId,
+          label: input.label,
+          projectId: input.projectId,
+          summary: input.summary,
+          visibility: input.visibility,
+        });
+      },
+    );
+    let sendIndex = 0;
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      kindId: 'character',
+      label: 'Максим',
+      projectId: 'project-1',
+      summary: '12 лет. Младший брат.',
+    });
+    const alina = storyCodexEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-alina',
+      kindId: 'character',
+      label: 'Алина',
+      projectId: 'project-1',
+      summary: '14 лет. Старшая сестра.',
+    });
+    const house = storyCodexEntity({
+      attributes: { name: 'Дом бабушки' },
+      id: 'location-house',
+      kindId: 'location',
+      label: 'Дом бабушки',
+      projectId: 'project-1',
+      summary: 'База летних каникул.',
+    });
+
+    const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
+      renderProjectRoute({
+        projectValue: project({
+          title: 'Летнее эхо',
+          type: 'interactive-story',
+          storySetup: {
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+            draftMarkdown: [
+              'Максим и Алина едут к бабушке с дедушкой.',
+              'Максим обижен на сестру, но хочет понять, можно ли вернуть прежнюю близость.',
+              'В деревне есть старый секрет, который может проверить их доверие.',
+            ].join('\n'),
+          },
+        }),
+        sessionsValue: [],
+        storyCodexEntitiesValue: [maxim, alina, house],
+        storyCodexCreateEntity,
+        storyProfileFieldsValue: [
+          storyProfileField({
+            id: 'storyline-name',
+            key: 'name',
+            kindId: 'quest',
+            label: 'Название',
+            storagePath: 'attributes.name',
+            isSystem: true,
+            sortOrder: 20,
+            valueFormat: 'free_text',
+            fieldType: 'short_text',
+          }),
+          storyProfileField({
+            id: 'storyline-question',
+            key: 'dramatic_question',
+            kindId: 'quest',
+            label: 'Драматический вопрос',
+            storagePath: 'attributes.dramatic_question',
+            sortOrder: 30,
+            valueFormat: 'free_text',
+            fieldType: 'short_text',
+          }),
+          storyProfileField({
+            id: 'storyline-engine',
+            key: 'engine',
+            kindId: 'quest',
+            label: 'Движок',
+            storagePath: 'attributes.engine',
+            sortOrder: 40,
+            valueFormat: 'compact_tags',
+          }),
+          storyProfileField({
+            id: 'storyline-stakes',
+            key: 'stakes',
+            kindId: 'quest',
+            label: 'Ставки',
+            storagePath: 'attributes.stakes',
+            sortOrder: 50,
+            valueFormat: 'compact_tags',
+          }),
+          storyProfileField({
+            id: 'storyline-beats',
+            key: 'beats',
+            kindId: 'quest',
+            label: 'Биты',
+            storagePath: 'attributes.beats',
+            sortOrder: 60,
+            valueFormat: 'compact_tags',
+          }),
+        ],
+        chatRuntimeSendMessage: async (input) => {
+          sendIndex += 1;
+          const contentByStep = [
+            [
+              'Возможные сюжетные линии:',
+              '',
+              '- Примирение Максима и Алины',
+              '  Роль: главная эмоциональная арка.',
+              '  Основание: Максим обижен на сестру, но хочет понять, можно ли вернуть прежнюю близость.',
+              '',
+              '- Дом бабушки',
+              '  Почему спорно: это локация, а не сюжетная линия.',
+              '',
+              '- Тайна деревни',
+              '  Роль: фоновая интрига, которая проверяет доверие брата и сестры.',
+            ].join('\n'),
+            JSON.stringify({
+              tool: 'storylines.validate_candidates',
+              summary: 'Проверил сюжетные линии и убрал сущности.',
+              candidates: [
+                {
+                  name: 'Дом бабушки',
+                  label: 'Дом бабушки',
+                  evidence: 'Локация летних каникул.',
+                },
+                {
+                  name: 'Примирение Максима и Алины',
+                  label: 'Примирение Максима и Алины',
+                  evidence: 'Обида Максима и попытка Алины вернуть близость.',
+                },
+                {
+                  name: 'Тайна деревни',
+                  label: 'Тайна деревни',
+                  evidence: 'Старый секрет проверяет доверие детей.',
+                },
+              ],
+            }),
+            [
+              'Линия строится вокруг обиды Максима и желания Алины вернуть прежнее тепло.',
+              'Конфликт стартует с поездки в деревню, проходит через проверки доверия и может завершиться выбором Максима: отомстить или впервые поговорить честно.',
+            ].join('\n'),
+            JSON.stringify({
+              tool: 'storylines.normalize_profile',
+              summary: 'Главная эмоциональная линия брата и сестры.',
+              storyline: {
+                name: 'Летнее примирение',
+                label: 'Летнее примирение',
+                sourceNodeId: 'model-renamed-source',
+                dramatic_question: 'Смогут ли Максим и Алина снова доверять друг другу?',
+                engine: 'обида младшего брата; попытка сестры вернуть близость',
+                stakes: 'семейная связь; летние каникулы',
+                beats: 'дистанция; проверка доверия; честный разговор',
+                entry_point: 'поездка в деревню',
+                resolution_options: 'примирение через честный разговор; новая дистанция',
+                related_entities: 'Максим; Алина; Дом бабушки',
+                state: 'черновик',
+              },
+            }),
+          ];
+
+          return {
+            assistantMessage: message({
+              content: contentByStep[sendIndex - 1] ?? '{}',
+              id: `assistant-storyline-pipeline-${sendIndex}`,
+              orderIndex: sendIndex,
+              role: 'assistant',
+              sessionId: input.sessionId,
+            }),
+            runId: `run-storylines-${sendIndex}`,
+            userMessage: message({
+              content: input.content,
+              id: `user-storyline-pipeline-${sendIndex}`,
+              role: 'user',
+              sessionId: input.sessionId,
+            }),
+          };
+        },
+      });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Показать слой линий истории' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Создать линии из черновика',
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Создание линий истории из черновика',
+    });
+
+    expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Добавить Примирение Максима и Алины')).toBeChecked();
+    expect(within(dialog).getByLabelText('Добавить Тайна деревни')).toBeChecked();
+    expect(within(dialog).queryByLabelText('Добавить Дом бабушки')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByLabelText('Добавить Тайна деревни'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Продолжить с выбранными' }));
+
+    expect(await within(dialog).findByText('Профилирование')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Проверка перед добавлением')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить выбранных' }));
+
+    await waitFor(() => {
+      expect(projectAiChatsGetSettings).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        chatKey: 'story-layer-storylines',
+      });
+    });
+    expect(sessionsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        title: 'AI слой: линии истории',
+        settings: expect.objectContaining({
+          storyLayerAssistant: expect.objectContaining({
+            kind: 'story-layer-storylines',
+            layerId: 'storylines',
+          }),
+        }),
+      }),
+    );
+    const candidateSearchPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('сюжетные линии')) ?? '';
+
+    expect(candidateSearchPrompt).toMatch(/первый, черновой проход/iu);
+    expect(candidateSearchPrompt).toMatch(/не возвращай JSON/iu);
+    expect(candidateSearchPrompt).toMatch(/не являются персонажами, группами, локациями или каноном/iu);
+    const candidateValidationPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('storylines.validate_candidates')) ?? '';
+
+    expect(candidateValidationPrompt).toMatch(/Текстовый результат первого прохода/iu);
+    expect(candidateValidationPrompt).toMatch(/Дом бабушки/iu);
+    const normalizationPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('storylines.normalize_profile')) ?? '';
+
+    expect(normalizationPrompt).toMatch(
+      /name и label должны быть ровно "Примирение Максима и Алины"/iu,
+    );
+    expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        content: expect.stringContaining('Найди возможные сюжетные линии'),
+        contextMode: 'stateless',
+        runtimeSettings: expect.objectContaining({ temperature: 0.2 }),
+      }),
+    );
+    expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        content: expect.stringContaining(
+          'Составь подробный профиль линии истории: Примирение Максима и Алины',
+        ),
+        contextMode: 'stateless',
+        runtimeSettings: expect.objectContaining({
+          temperature: 0.9,
+          topP: 0.97,
+        }),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(storyCodexCreateEntity).toHaveBeenCalledTimes(1);
+    });
+    expect(storyCodexCreateEntity).toHaveBeenCalledWith({
+      attributes: expect.objectContaining({
+        beats: 'дистанция; проверка доверия; честный разговор',
+        dramatic_question: 'Смогут ли Максим и Алина снова доверять друг другу?',
+        engine: 'обида младшего брата; попытка сестры вернуть близость',
+        entry_point: 'поездка в деревню',
+        name: 'Примирение Максима и Алины',
+        profileStatus: 'candidate',
+        related_entities: 'Максим; Алина; Дом бабушки',
+        resolution_options: 'примирение через честный разговор; новая дистанция',
+        sourceNodeId: expect.stringMatching(/^candidate-\d+-/u),
+        stakes: 'семейная связь; летние каникулы',
+        state: 'черновик',
+        storyLineProfileVersion: 2,
+      }),
+      kindId: 'quest',
+      label: 'Примирение Максима и Алины',
+      projectId: 'project-1',
+      summary: 'Главная эмоциональная линия брата и сестры.',
+      visibility: 'assistant-visible',
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Примирение Максима и Алины' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Летнее примирение' })).not.toBeInTheDocument();
+    expect(screen.getByText('Создано линий истории: 1')).toBeInTheDocument();
+  });
+
+  it('runs a stateless scene readiness audit from the Story Hub tools', async () => {
+    const maxim = storyCodexEntity({
+      attributes: { name: 'Максим' },
+      id: 'character-maxim',
+      kindId: 'character',
+      label: 'Максим',
+      projectId: 'project-1',
+      summary: '12 лет, протагонист.',
+    });
+    const house = storyCodexEntity({
+      attributes: { name: 'Дом бабушки' },
+      id: 'location-house',
+      kindId: 'location',
+      label: 'Дом бабушки',
+      projectId: 'project-1',
+      summary: 'База каникул.',
+    });
+    const storyline = storyCodexEntity({
+      attributes: { name: 'Примирение брата и сестры' },
+      id: 'storyline-siblings',
+      kindId: 'quest',
+      label: 'Примирение брата и сестры',
+      projectId: 'project-1',
+      summary: 'Главная эмоциональная линия.',
+    });
+    const canon = storyCodexEntity({
+      attributes: { name: 'Родители не едут' },
+      id: 'rule-parents',
+      kindId: 'rule',
+      label: 'Родители не едут',
+      projectId: 'project-1',
+      summary: 'Дети едут без родителей.',
+    });
+    const relation = storyCodexRelation({
+      relationType: 'место каникул',
+      sourceEntityId: 'character-maxim',
+      targetEntityId: 'location-house',
+    });
+    const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
+      renderProjectRoute({
+        projectValue: project({
+          title: 'Летнее эхо',
+          type: 'interactive-story',
+          storySetup: {
+            parameters: {
+              agencyMode: 'hybrid',
+              detailLevel: 'balanced',
+              genreDynamics: {
+                baseline: 'Тёплая подростковая повседневность с ироничной семейной драмой.',
+                deescalationTriggers: 'примирение; честный разговор; отказ Максима от мести',
+                escalationTriggers: 'месть Максима; нарушение деревенского табу; уход в тайну',
+                latentLayer: 'древняя деревенская мистика как скрытый слой, а не постоянный хоррор',
+                narratorRule: 'Не нагнетай хоррор без сюжетного триггера в текущей сцене.',
+                upperBound: 'психологический мистический хоррор только при тяжёлой эскалации',
+              },
+              genres: ['Слайс-оф-лайф'],
+              notes: '',
+              pace: 'Размеренный',
+              perspective: 'third-person-limited',
+              rating: 'teen',
+              toneTags: ['Теплый'],
+            },
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+            draftMarkdown: 'Максим и Алина едут в деревню к бабушке и дедушке.',
+          },
+        }),
+        sessionsValue: [],
+        storyCodexEntitiesValue: [maxim, house, storyline, canon],
+        storyCodexRelationsValue: [relation],
+        chatRuntimeSendMessage: async (input) => ({
+          assistantMessage: message({
+            content: [
+              'Готовность к сценам: средняя.',
+              'Сильные стороны: есть герой, место, канон и главная линия.',
+              'Пробелы: не хватает стартовой сцены и цели первой сцены.',
+            ].join('\n'),
+            id: 'assistant-readiness-audit',
+            orderIndex: 1,
+            role: 'assistant',
+            sessionId: input.sessionId,
+          }),
+          runId: 'run-readiness-audit',
+          userMessage: message({
+            content: input.content,
+            id: 'user-readiness-audit',
+            role: 'user',
+            sessionId: input.sessionId,
+          }),
+        }),
+      });
+
+    expect(await screen.findByRole('heading', { name: 'Пульт истории' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть тулы слоя' }));
+    fireEvent.click(
+      within(screen.getByRole('complementary', { name: 'Инструменты слоя' })).getByRole('button', {
+        name: 'Проверить готовность к сценам',
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Аудит готовности к сценам' });
+    expect(await within(dialog).findByText('Готовность к сценам: средняя.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/не хватает стартовой сцены/iu)).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(projectAiChatsGetSettings).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        chatKey: 'story-readiness-audit',
+      });
+    });
+    expect(sessionsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'project-1',
+        title: 'AI аудит: готовность к сценам',
+        settings: expect.objectContaining({
+          storyReadinessAudit: expect.objectContaining({
+            kind: 'story-readiness-audit',
+          }),
+        }),
+      }),
+    );
+    const auditSystemPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt)
+        .find((systemPrompt) => systemPrompt?.includes('аудитор готовности интерактивной истории')) ??
+      '';
+
+    expect(auditSystemPrompt.length).toBeLessThanOrEqual(30000);
+    expect(auditSystemPrompt).toMatch(/жанров[а-яё]+ динамик[а-яё]+/iu);
+    expect(auditSystemPrompt).toMatch(/скрытый жанровый слой/iu);
+    expect(chatRuntimeSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('Не нагнетай хоррор без сюжетного триггера'),
+        contextMode: 'stateless',
+        runtimeSettings: expect.objectContaining({ temperature: 0.2 }),
+      }),
+    );
+    expect(chatRuntimeSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining('Связи'),
+      }),
+    );
   });
 
   it('opens a relation settings screen from Story Hub and saves relation details', async () => {
@@ -6825,9 +7586,13 @@ describe('ProjectScreen', () => {
     expect(await screen.findByRole('heading', { name: 'Параметры истории' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /Драма/u })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Эротика/u })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Жанровая динамика' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Драма/u }));
     fireEvent.click(screen.getByRole('button', { name: /Медленный/u }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Правило рассказчика' }), {
+      target: { value: 'Не нагнетать хоррор без сюжетного триггера.' },
+    });
     fireEvent.change(screen.getByRole('textbox', { name: 'Заметки к параметрам истории' }), {
       target: { value: 'Не давить хоррором, держать семейный конфликт.' },
     });
@@ -6837,6 +7602,9 @@ describe('ProjectScreen', () => {
       expect(projectsUpdateStoryParameters).toHaveBeenCalledWith({
         projectId: 'project-1',
         parameters: expect.objectContaining({
+          genreDynamics: expect.objectContaining({
+            narratorRule: 'Не нагнетать хоррор без сюжетного триггера.',
+          }),
           genres: ['Слайс-оф-лайф', 'Драма'],
           notes: 'Не давить хоррором, держать семейный конфликт.',
           pace: 'Медленный',

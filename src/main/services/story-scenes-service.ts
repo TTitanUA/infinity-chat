@@ -15,6 +15,7 @@ import {
 import {
   confirmedStoryScenePreparationSchema,
   createDefaultStorySceneSettings,
+  storyScenePreparationSchema,
   storySceneSessionSettingsSchema,
   type StoryScenePreparation,
   type StorySceneSessionSettings,
@@ -27,6 +28,9 @@ export type StoryScenesService = {
   updatePreparation(
     input: IpcRequest<'storyScenes:updatePreparation'>,
   ): Promise<IpcResponse<'storyScenes:updatePreparation'>>;
+  updatePlayerRole(
+    input: IpcRequest<'storyScenes:updatePlayerRole'>,
+  ): Promise<IpcResponse<'storyScenes:updatePlayerRole'>>;
   confirmPreparation(
     input: IpcRequest<'storyScenes:confirmPreparation'>,
   ): Promise<IpcResponse<'storyScenes:confirmPreparation'>>;
@@ -87,6 +91,36 @@ export function createStoryScenesService(
         await repositories.sessions.updateSession({
           id: session.id,
           settings: mergeSessionStorySettings(session.settings_json, storySettings),
+        }),
+      );
+    },
+
+    async updatePlayerRole(input) {
+      const parsed = ipcContracts['storyScenes:updatePlayerRole'].input.parse(input);
+      const session = await loadSession(repositories, parsed.sessionId);
+      await requireStoryProjectScope(repositories, parsed.projectId, session);
+      const storySettings = requireStorySceneSession(session);
+
+      if (storySettings.phase === 'completed') {
+        throw new RangeError('Роль игрока нельзя менять в завершенной сцене.');
+      }
+
+      const sceneSetup = storyScenePreparationSchema.parse(storySettings.sceneSetup ?? {});
+      const nextStorySettings = storySceneSessionSettingsSchema.parse({
+        ...storySettings,
+        sceneSetup: {
+          ...sceneSetup,
+          playerRoleEntityId: parsed.playerRoleEntityId,
+          playerRoleInstructions: parsed.playerRoleInstructions,
+          playerRoleLabel: parsed.playerRoleLabel,
+          playerRoleMode: parsed.playerRoleMode,
+        },
+      });
+
+      return mapSession(
+        await repositories.sessions.updateSession({
+          id: session.id,
+          settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
         }),
       );
     },

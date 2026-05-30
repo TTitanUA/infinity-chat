@@ -602,6 +602,49 @@ export const storyParameterDetailLevelSchema = z.enum(['concise', 'balanced', 'd
 export const storyParameterAgencyModeSchema = z.enum(['guided', 'hybrid', 'open']);
 export const storyParameterRatingSchema = z.enum(['general', 'teen', 'mature']);
 
+export const defaultStoryParameterGenreDynamics = {
+  baseline: 'Повседневная интерактивная проза с человеческим конфликтом и выбранным тоном.',
+  latentLayer: 'Скрытый жанровый слой может проявляться, но не доминирует без причины.',
+  escalationTriggers:
+    'эскалация конфликта; опасный выбор игрока; нарушение запрета; сознательное движение к тайне',
+  deescalationTriggers:
+    'примирение; честный разговор; отказ от мести; забота и восстановление доверия',
+  upperBound: 'Жанр может темнеть до заявленной верхней границы только по последствиям решений.',
+  narratorRule:
+    'Не нагнетать скрытый жанр без сюжетного триггера в текущей сцене; спокойные сцены держать в базовом тоне.',
+} as const;
+
+export const storyParameterGenreDynamicsSchema = z
+  .object({
+    baseline: z.string().trim().max(2000).default(defaultStoryParameterGenreDynamics.baseline),
+    latentLayer: z
+      .string()
+      .trim()
+      .max(2000)
+      .default(defaultStoryParameterGenreDynamics.latentLayer),
+    escalationTriggers: z
+      .string()
+      .trim()
+      .max(2000)
+      .default(defaultStoryParameterGenreDynamics.escalationTriggers),
+    deescalationTriggers: z
+      .string()
+      .trim()
+      .max(2000)
+      .default(defaultStoryParameterGenreDynamics.deescalationTriggers),
+    upperBound: z
+      .string()
+      .trim()
+      .max(2000)
+      .default(defaultStoryParameterGenreDynamics.upperBound),
+    narratorRule: z
+      .string()
+      .trim()
+      .max(2000)
+      .default(defaultStoryParameterGenreDynamics.narratorRule),
+  })
+  .strict();
+
 export const storyMechanicStatSchema = z
   .object({
     id: z.string().trim().min(1).max(80),
@@ -630,6 +673,7 @@ export const storyParametersSchema = z
     detailLevel: storyParameterDetailLevelSchema.default('balanced'),
     agencyMode: storyParameterAgencyModeSchema.default('hybrid'),
     rating: storyParameterRatingSchema.default('teen'),
+    genreDynamics: storyParameterGenreDynamicsSchema.default(defaultStoryParameterGenreDynamics),
     notes: z.string().trim().max(5000).default(''),
   })
   .strict();
@@ -794,6 +838,10 @@ function parseStoryParametersLenient(
   const candidate = {
     agencyMode: value.agencyMode ?? defaults.agencyMode,
     detailLevel: value.detailLevel ?? defaults.detailLevel,
+    genreDynamics: coerceStoryParameterGenreDynamics(
+      value.genreDynamics,
+      defaults.genreDynamics,
+    ),
     genres: coerceStoryParameterList(value.genres, defaults.genres, coerceStoryParameterGenre),
     notes: value.notes ?? defaults.notes,
     pace: coerceStoryParameterValue(value.pace, defaults.pace, coerceStoryParameterPace),
@@ -831,6 +879,28 @@ function coerceStoryParameterValue<TValue extends string>(
   }
 
   return typeof value === 'string' ? (coerceValue(value) ?? value) : value;
+}
+
+function coerceStoryParameterGenreDynamics(
+  value: unknown,
+  defaultValue: StoryParameters['genreDynamics'],
+): unknown {
+  if (value === undefined) {
+    return defaultValue;
+  }
+
+  if (!isRecord(value)) {
+    return value;
+  }
+
+  return {
+    baseline: value.baseline ?? defaultValue.baseline,
+    deescalationTriggers: value.deescalationTriggers ?? defaultValue.deescalationTriggers,
+    escalationTriggers: value.escalationTriggers ?? defaultValue.escalationTriggers,
+    latentLayer: value.latentLayer ?? defaultValue.latentLayer,
+    narratorRule: value.narratorRule ?? defaultValue.narratorRule,
+    upperBound: value.upperBound ?? defaultValue.upperBound,
+  };
 }
 
 function coerceStoryParameterGenre(value: string): StoryParameterGenreValue | null {
@@ -876,6 +946,20 @@ const storyIdListSchema = (maxItems: number) =>
     .pipe(z.array(storyIdSchema).max(maxItems));
 
 export const storyScenePhaseSchema = z.enum(['draft', 'ready', 'playing', 'completed']);
+export const storyScenePlayerRoleModeSchema = z.enum([
+  'character',
+  'custom',
+  'director',
+  'observer',
+]);
+
+export const defaultStoryScenePlayerRole = {
+  playerRoleEntityId: null,
+  playerRoleInstructions:
+    'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.',
+  playerRoleLabel: 'Наблюдатель сцены',
+  playerRoleMode: 'observer',
+} as const;
 
 export const storySceneSoftLengthTargetSchema = z
   .object({
@@ -930,6 +1014,18 @@ const storyScenePreparationBaseSchema = z
       .max(20)
       .default([])
       .transform((values) => uniqueNonEmpty(values)),
+    playerRoleMode: storyScenePlayerRoleModeSchema.default(
+      defaultStoryScenePlayerRole.playerRoleMode,
+    ),
+    playerRoleEntityId: storyIdSchema.nullable().default(
+      defaultStoryScenePlayerRole.playerRoleEntityId,
+    ),
+    playerRoleLabel: trimmedStringSchema
+      .max(240)
+      .default(defaultStoryScenePlayerRole.playerRoleLabel),
+    playerRoleInstructions: trimmedStringSchema
+      .max(2000)
+      .default(defaultStoryScenePlayerRole.playerRoleInstructions),
     softLengthTarget: storySceneSoftLengthTargetSchema,
     references: storySceneReferencesSchema,
   })
@@ -991,6 +1087,7 @@ export const storySceneSessionSettingsSchema = z
 
 export type StoryScenePreparation = z.output<typeof storyScenePreparationSchema>;
 export type StorySceneSessionSettings = z.output<typeof storySceneSessionSettingsSchema>;
+export type StoryScenePlayerRoleMode = z.output<typeof storyScenePlayerRoleModeSchema>;
 
 export function createDefaultStorySceneSettings(): StorySceneSessionSettings {
   return {

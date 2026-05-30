@@ -1,5 +1,15 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Bug, CheckCircle2, RefreshCw, Route, Send, Sparkles, X } from 'lucide-react';
+import {
+  BookOpen,
+  Bug,
+  CheckCircle2,
+  RefreshCw,
+  Route,
+  Send,
+  Sparkles,
+  UserRound,
+  X,
+} from 'lucide-react';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUiStore } from '@app/state';
@@ -63,6 +73,20 @@ type SendStoryActionInput = {
   readonly selectedChoiceId?: string;
 };
 type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
+type ScenePlayerRoleMode = 'character' | 'custom' | 'director' | 'observer';
+type ScenePlayerRoleDraft = {
+  readonly playerRoleEntityId: string | null;
+  readonly playerRoleInstructions: string;
+  readonly playerRoleLabel: string;
+  readonly playerRoleMode: ScenePlayerRoleMode;
+};
+
+const sceneRoleModeOptions = [
+  { id: 'observer', label: 'Наблюдатель' },
+  { id: 'character', label: 'За персонажа' },
+  { id: 'director', label: 'Режиссер' },
+  { id: 'custom', label: 'Своя роль' },
+] satisfies readonly { readonly id: ScenePlayerRoleMode; readonly label: string }[];
 
 export function StorySessionScreen({
   projectId,
@@ -77,6 +101,8 @@ export function StorySessionScreen({
   const [isCompletionDialogOpen, setIsCompletionDialogOpen] = useState(false);
   const [completionError, setCompletionError] = useState<UserFacingError | null>(null);
   const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
+  const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
+  const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
   const [traceMessage, setTraceMessage] = useState<ChatMessage | null>(null);
@@ -122,7 +148,12 @@ export function StorySessionScreen({
     queryKey: contextQueryKey,
     queryFn: () => window.infinity.storyRuntime.getContextState({ projectId, sessionId }),
   });
+  const charactersQuery = useQuery({
+    queryKey: ['story-session-role-characters', projectId],
+    queryFn: () => window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
+  });
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
+  const playerRole = useMemo(() => getScenePlayerRole(currentSession), [currentSession]);
   const lengthSignals = useMemo(
     () => getSceneLengthSignals(messages, currentSession),
     [messages, currentSession],
@@ -246,6 +277,27 @@ export function StorySessionScreen({
       void queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.events(projectId) });
     },
   });
+  const updatePlayerRoleMutation = useMutation({
+    mutationFn: (nextRole: ScenePlayerRoleDraft) =>
+      window.infinity.storyScenes.updatePlayerRole({
+        projectId,
+        sessionId,
+        playerRoleEntityId: nextRole.playerRoleEntityId,
+        playerRoleInstructions: nextRole.playerRoleInstructions,
+        playerRoleLabel: nextRole.playerRoleLabel,
+        playerRoleMode: nextRole.playerRoleMode,
+      }),
+    onError: (error) => {
+      setRuntimeError(toUserFacingError(error, 'Не удалось обновить роль игрока.'));
+    },
+    onSuccess: (updatedSession) => {
+      setRuntimeError(null);
+      setIsRoleDialogOpen(false);
+      setRoleDraft(null);
+      updateSessionCache(updatedSession);
+      invalidateContextState();
+    },
+  });
 
   useEffect(() => {
     return window.infinity.storyRuntime.onStreamEvent((event: StoryStreamEvent) => {
@@ -296,6 +348,46 @@ export function StorySessionScreen({
     });
   }
 
+  function handleRoleDialogOpen(): void {
+    setRoleDraft(playerRole);
+    setIsRoleDialogOpen(true);
+  }
+
+  function handleRoleModeChange(playerRoleMode: ScenePlayerRoleMode): void {
+    setRoleDraft((current) => {
+      const base = current ?? playerRole;
+
+      return {
+        ...base,
+        playerRoleEntityId: playerRoleMode === 'character' ? base.playerRoleEntityId : null,
+        playerRoleLabel: getSceneRoleModeLabel(playerRoleMode),
+        playerRoleMode,
+      };
+    });
+  }
+
+  function handleRoleCharacterChange(characterId: string): void {
+    const character = charactersQuery.data?.find((item) => item.id === characterId);
+
+    setRoleDraft((current) => {
+      const base = current ?? playerRole;
+
+      return {
+        ...base,
+        playerRoleEntityId: characterId || null,
+        playerRoleLabel: character?.label ?? base.playerRoleLabel,
+      };
+    });
+  }
+
+  function handleRoleSave(): void {
+    if (roleDraft === null || isReadOnly || updatePlayerRoleMutation.isPending) {
+      return;
+    }
+
+    updatePlayerRoleMutation.mutate(roleDraft);
+  }
+
   return (
     <section className={styles.screen} aria-labelledby="story-session-title">
       <header className={styles.header}>
@@ -314,6 +406,14 @@ export function StorySessionScreen({
             variant="secondary"
           >
             {contextActionLabel}
+          </Button>
+          <Button
+            disabled={isReadOnly || updatePlayerRoleMutation.isPending}
+            onClick={handleRoleDialogOpen}
+            variant="secondary"
+          >
+            <UserRound aria-hidden="true" size={16} />
+            Роль: {playerRole.playerRoleLabel}
           </Button>
           <Button onClick={() => openOverlay('storyCodex')} variant="secondary">
             <BookOpen aria-hidden="true" size={16} />
@@ -386,7 +486,7 @@ export function StorySessionScreen({
                 handleSubmit();
               }
             }}
-            placeholder={isReadOnly ? 'Сцена завершена' : 'Что делает персонаж?'}
+            placeholder={isReadOnly ? 'Сцена завершена' : getSceneComposerPlaceholder(playerRole)}
             trailingActions={
               <IconButton
                 className={styles.composerActions}
@@ -409,6 +509,31 @@ export function StorySessionScreen({
         <ContextUsageDialog
           onClose={() => setIsContextDialogOpen(false)}
           state={contextQuery.data}
+        />
+      ) : null}
+      {isRoleDialogOpen && roleDraft !== null ? (
+        <ScenePlayerRoleDialog
+          characters={charactersQuery.data ?? []}
+          error={
+            updatePlayerRoleMutation.isError
+              ? toUserFacingError(
+                  updatePlayerRoleMutation.error,
+                  'Не удалось обновить роль игрока.',
+                ).message
+              : null
+          }
+          isSaving={updatePlayerRoleMutation.isPending}
+          onCancel={() => {
+            setIsRoleDialogOpen(false);
+            setRoleDraft(null);
+          }}
+          onCharacterChange={handleRoleCharacterChange}
+          onModeChange={handleRoleModeChange}
+          onRoleChange={(patch) =>
+            setRoleDraft((current) => (current === null ? current : { ...current, ...patch }))
+          }
+          onSave={handleRoleSave}
+          role={roleDraft}
         />
       ) : null}
       {traceMessage !== null && isMessageTraceUiEnabled() ? (
@@ -542,6 +667,110 @@ function SceneLengthIndicator({ signals }: { readonly signals: SceneLengthSignal
   );
 }
 
+function ScenePlayerRoleDialog({
+  characters,
+  error,
+  isSaving,
+  onCancel,
+  onCharacterChange,
+  onModeChange,
+  onRoleChange,
+  onSave,
+  role,
+}: {
+  readonly characters: readonly IpcResponse<'storyCodex:listEntities'>[number][];
+  readonly error: string | null;
+  readonly isSaving: boolean;
+  readonly onCancel: () => void;
+  readonly onCharacterChange: (characterId: string) => void;
+  readonly onModeChange: (mode: ScenePlayerRoleMode) => void;
+  readonly onRoleChange: (patch: Partial<ScenePlayerRoleDraft>) => void;
+  readonly onSave: () => void;
+  readonly role: ScenePlayerRoleDraft;
+}): JSX.Element {
+  const titleId = 'story-scene-role-title';
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy={titleId}>
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onCancel}
+          title="Роль игрока в сцене"
+          titleId={titleId}
+        />
+        <ModalBody>
+          <div className={styles.roleForm}>
+            <label className={styles.roleField}>
+              <span>Режим</span>
+              <select
+                aria-label="Режим роли игрока"
+                onChange={(event) => onModeChange(event.currentTarget.value as ScenePlayerRoleMode)}
+                value={role.playerRoleMode}
+              >
+                {sceneRoleModeOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={styles.roleField}>
+              <span>Персонаж</span>
+              <select
+                aria-label="Персонаж игрока"
+                disabled={role.playerRoleMode !== 'character'}
+                onChange={(event) => onCharacterChange(event.currentTarget.value)}
+                value={role.playerRoleEntityId ?? ''}
+              >
+                <option value="">Без привязки</option>
+                {characters.map((character) => (
+                  <option key={character.id} value={character.id}>
+                    {character.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={styles.roleField}>
+              <span>Название роли</span>
+              <input
+                aria-label="Название роли игрока"
+                onChange={(event) => onRoleChange({ playerRoleLabel: event.currentTarget.value })}
+                value={role.playerRoleLabel}
+              />
+            </label>
+            <label className={styles.roleField}>
+              <span>Инструкции роли</span>
+              <textarea
+                aria-label="Инструкции роли игрока"
+                onChange={(event) =>
+                  onRoleChange({ playerRoleInstructions: event.currentTarget.value })
+                }
+                rows={5}
+                value={role.playerRoleInstructions}
+              />
+            </label>
+            {error ? (
+              <StatusChip dotLabel={error} role="alert" tone="warning">
+                {error}
+              </StatusChip>
+            ) : null}
+          </div>
+        </ModalBody>
+        <ModalFooter>
+          <Button disabled={isSaving} onClick={onCancel} variant="ghost">
+            Отмена
+          </Button>
+          <Button disabled={isSaving} onClick={onSave} variant="primary">
+            <CheckCircle2 aria-hidden="true" size={16} />
+            {isSaving ? 'Сохраняю...' : 'Сохранить роль'}
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
 function StoryDebugDialog({
   message,
   onClose,
@@ -605,6 +834,71 @@ function formatDebugValue(value: unknown): string {
   }
 
   return JSON.stringify(value, null, 2);
+}
+
+function getScenePlayerRole(session: StorySession): ScenePlayerRoleDraft {
+  const sceneSetup = getSceneSetup(session);
+  const playerRoleMode = normalizeSceneRoleMode(sceneSetup.playerRoleMode);
+  const playerRoleLabel = readString(sceneSetup.playerRoleLabel) || getSceneRoleModeLabel(playerRoleMode);
+
+  return {
+    playerRoleEntityId: readNullableString(sceneSetup.playerRoleEntityId),
+    playerRoleInstructions:
+      readString(sceneSetup.playerRoleInstructions) ||
+      'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.',
+    playerRoleLabel,
+    playerRoleMode,
+  };
+}
+
+function getSceneSetup(session: StorySession): Record<string, unknown> {
+  const settings = session.settings;
+
+  if (!isRecord(settings) || !isRecord(settings.story) || !isRecord(settings.story.sceneSetup)) {
+    return {};
+  }
+
+  return settings.story.sceneSetup;
+}
+
+function normalizeSceneRoleMode(value: unknown): ScenePlayerRoleMode {
+  if (value === 'character' || value === 'custom' || value === 'director' || value === 'observer') {
+    return value;
+  }
+
+  return 'observer';
+}
+
+function getSceneRoleModeLabel(mode: ScenePlayerRoleMode): string {
+  return sceneRoleModeOptions.find((option) => option.id === mode)?.label ?? 'Наблюдатель';
+}
+
+function getSceneComposerPlaceholder(role: ScenePlayerRoleDraft): string {
+  if (role.playerRoleMode === 'character') {
+    return `Что делает ${role.playerRoleLabel || 'персонаж'}?`;
+  }
+
+  if (role.playerRoleMode === 'director') {
+    return 'Как направить сцену?';
+  }
+
+  if (role.playerRoleMode === 'custom') {
+    return `Действие роли: ${role.playerRoleLabel || 'своя роль'}`;
+  }
+
+  return 'Что меняется в сцене?';
+}
+
+function readString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function readNullableString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function toUserFacingError(error: unknown, fallback: string): UserFacingError {

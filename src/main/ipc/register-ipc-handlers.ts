@@ -174,6 +174,12 @@ function createHandlers(
           ipcContracts['storyScenes:updatePreparation'].input.parse(payload),
         ),
       ),
+    'storyScenes:updatePlayerRole': async (payload) =>
+      ok(
+        await services.storyScenes.updatePlayerRole(
+          ipcContracts['storyScenes:updatePlayerRole'].input.parse(payload),
+        ),
+      ),
     'storyScenes:confirmPreparation': async (payload) =>
       ok(
         await services.storyScenes.confirmPreparation(

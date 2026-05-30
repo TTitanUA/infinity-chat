@@ -15,10 +15,12 @@ import {
   createSliceOfLifeCharacterProfileFields,
   createSliceOfLifeFactionProfileFields,
   createSliceOfLifeLocationProfileFields,
+  createSliceOfLifeStorylineProfileFields,
   createStoryCanonSystemProfileFields,
   createStoryCharacterSystemProfileFields,
   createStoryFactionSystemProfileFields,
   createStoryLocationSystemProfileFields,
+  createStoryStorylineSystemProfileFields,
 } from '@main/story/story-profile-field-seeds';
 import {
   isStoryParameterGenreNsfw,
@@ -178,6 +180,7 @@ export function createProjectsService(
           ...createStoryLocationSystemProfileFields(),
           ...createStoryFactionSystemProfileFields(),
           ...createStoryCanonSystemProfileFields(),
+          ...createStoryStorylineSystemProfileFields(),
         ],
       });
 
@@ -215,12 +218,14 @@ export function createProjectsService(
                 ...createSliceOfLifeLocationProfileFields(),
                 ...createSliceOfLifeFactionProfileFields(),
                 ...createSliceOfLifeCanonProfileFields(),
+                ...createSliceOfLifeStorylineProfileFields(),
               ]
             : [
                 ...createStoryCharacterSystemProfileFields(),
                 ...createStoryLocationSystemProfileFields(),
                 ...createStoryFactionSystemProfileFields(),
                 ...createStoryCanonSystemProfileFields(),
+                ...createStoryStorylineSystemProfileFields(),
               ],
       });
 

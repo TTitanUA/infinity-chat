@@ -52,6 +52,7 @@ const bridge: ElectronBridge = {
     create: (input) => invokeDomain('storyScenes:create', input),
     getCompletionReview: (input) => invokeDomain('storyScenes:getCompletionReview', input),
     updatePreparation: (input) => invokeDomain('storyScenes:updatePreparation', input),
+    updatePlayerRole: (input) => invokeDomain('storyScenes:updatePlayerRole', input),
     confirmPreparation: (input) => invokeDomain('storyScenes:confirmPreparation', input),
   },
   storyCharacterAgents: {

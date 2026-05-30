@@ -16,7 +16,8 @@ export type UiOverlay =
   | 'storyCodex'
   | 'storyCharacterAssistant'
   | 'storyDraftAssistant'
-  | 'storyLocationAssistant';
+  | 'storyLocationAssistant'
+  | 'storySceneAssistant';
 
 export type UiStoreState = {
   readonly activeOverlay: UiOverlay | null;

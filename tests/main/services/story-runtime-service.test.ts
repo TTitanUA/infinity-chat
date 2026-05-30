@@ -954,6 +954,7 @@ describe('story runtime service', () => {
       const anna = await fixture.backend.repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'character',
+        label: 'CANON_ANNA',
         name: 'CANON_ANNA',
         summary: 'CANON_ANNA_SUMMARY remembers the courtyard fountain.',
         visibility: 'assistant-visible',
@@ -961,6 +962,7 @@ describe('story runtime service', () => {
       const courtyard = await fixture.backend.repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'location',
+        label: 'CANON_COURTYARD',
         name: 'CANON_COURTYARD',
         summary: 'CANON_COURTYARD_SUMMARY has the old dry fountain.',
         visibility: 'user-visible',
@@ -968,6 +970,7 @@ describe('story runtime service', () => {
       const privateEntity = await fixture.backend.repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'character',
+        label: 'PRIVATE_ENTITY_SECRET',
         name: 'PRIVATE_ENTITY_SECRET',
         summary: 'PRIVATE_ENTITY_SECRET summary must stay out.',
         visibility: 'private',
@@ -975,6 +978,7 @@ describe('story runtime service', () => {
       const archivedEntity = await fixture.backend.repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'item',
+        label: 'ARCHIVED_ENTITY_SECRET',
         name: 'ARCHIVED_ENTITY_SECRET',
         summary: 'ARCHIVED_ENTITY_SECRET summary must stay out.',
         visibility: 'assistant-visible',
@@ -987,6 +991,7 @@ describe('story runtime service', () => {
       await fixture.backend.repositories.storyCodex.createEntity({
         projectId: otherProject.project.id,
         kindId: 'character',
+        label: 'OTHER_PROJECT_ENTITY_SECRET',
         name: 'OTHER_PROJECT_ENTITY_SECRET',
         summary: 'OTHER_PROJECT_ENTITY_SECRET summary must stay out.',
         visibility: 'assistant-visible',
@@ -1161,6 +1166,7 @@ describe('story runtime service', () => {
         await fixture.backend.repositories.storyCodex.createEntity({
           projectId: project.project.id,
           kindId: 'character',
+          label: `IRRELEVANT_${String(index).padStart(2, '0')}`,
           name: `IRRELEVANT_${String(index).padStart(2, '0')}`,
           summary: 'Фоновая запись кодекса.',
           visibility: 'assistant-visible',
@@ -1169,6 +1175,7 @@ describe('story runtime service', () => {
       const relevant = await fixture.backend.repositories.storyCodex.createEntity({
         projectId: project.project.id,
         kindId: 'character',
+        label: 'ZZZ_SEMANTIC_RELEVANT_ENTITY',
         name: 'ZZZ_SEMANTIC_RELEVANT_ENTITY',
         summary: 'Эта запись должна попасть в story canon через semantic hit.',
         visibility: 'assistant-visible',
@@ -1262,12 +1269,14 @@ describe('story runtime service', () => {
       const anna = await storyRepos.entities.create({
         projectId: project.project.id,
         kindId: 'character',
+        label: 'Анна',
         name: 'Анна',
         summary: 'Соседка с теплой чашкой.',
       });
       const boris = await storyRepos.entities.create({
         projectId: project.project.id,
         kindId: 'character',
+        label: 'Борис',
         name: 'Борис',
         summary: 'Сосед, который редко говорит.',
       });

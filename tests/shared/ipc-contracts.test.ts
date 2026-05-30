@@ -10,6 +10,7 @@ import {
   storyStreamEventSchema,
   type IpcRequest,
 } from '@shared/ipc';
+import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 
 describe('shared IPC contracts', () => {
   it('knows the Stage 3 domain channels', () => {
@@ -808,6 +809,14 @@ describe('shared IPC contracts', () => {
     const parameters = {
       agencyMode: 'hybrid',
       detailLevel: 'balanced',
+      genreDynamics: {
+        baseline: 'Подростковая повседневная проза с тёплой и ироничной подачей.',
+        deescalationTriggers: 'примирение; честный разговор; отказ от мести',
+        escalationTriggers: 'месть; нарушение деревенского табу; сознательное копание в тайне',
+        latentLayer: 'древняя деревенская мистика присутствует фоном и не доминирует заранее',
+        narratorRule: 'Не нагнетать хоррор без сюжетного триггера в текущей сцене.',
+        upperBound: 'психологический мистический хоррор только при тяжёлой эскалации',
+      },
       genres: ['Слайс-оф-лайф', 'Драма'],
       notes: 'Держать семейный конфликт без жесткого давления.',
       pace: 'Размеренный',
@@ -870,6 +879,9 @@ describe('shared IPC contracts', () => {
         parameters: {
           agencyMode: 'hybrid',
           detailLevel: 'balanced',
+          genreDynamics: {
+            narratorRule: 'Не нагнетать хоррор без сюжетного триггера в текущей сцене.',
+          },
           genres: ['slice-of-life', 'family-drama'],
           notes: '',
           pace: 'slow',
@@ -880,6 +892,9 @@ describe('shared IPC contracts', () => {
       }),
     ).toMatchObject({
       parameters: {
+        genreDynamics: expect.objectContaining({
+          narratorRule: 'Не нагнетать хоррор без сюжетного триггера в текущей сцене.',
+        }),
         genres: ['Слайс-оф-лайф', 'Драма'],
         pace: 'Медленный',
         toneTags: ['Тёплый', 'Тревожный'],
@@ -953,6 +968,7 @@ describe('shared IPC contracts', () => {
           value: 900,
           note: 'короткая сцена',
         },
+        ...defaultStoryScenePlayerRole,
         references: {
           fileIds: ['file-1'],
           memoryItemIds: ['memory-1'],

@@ -30,6 +30,8 @@ import {
   StoryParametersScreen,
   StoryProfileFieldsScreen,
   StoryRelationScreen,
+  StorySceneScreen,
+  StoryStorylineScreen,
 } from '@features/story';
 
 const rootRoute = createRootRoute({
@@ -118,6 +120,18 @@ const projectStoryRelationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/relations/$relationId',
   component: ProjectStoryRelationRouteScreen,
+});
+
+const projectStoryStorylineRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/storylines/$storylineId',
+  component: ProjectStoryStorylineRouteScreen,
+});
+
+const projectStorySceneRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/scenes/$sceneId',
+  component: ProjectStorySceneRouteScreen,
 });
 
 const projectSessionRoute = createRoute({
@@ -315,6 +329,50 @@ function ProjectStoryRelationRouteScreen(): JSX.Element {
   );
 }
 
+function ProjectStoryStorylineRouteScreen(): JSX.Element {
+  const { projectId, storylineId } = projectStoryStorylineRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenProfileFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, 'quest') });
+  }
+
+  return (
+    <StoryStorylineScreen
+      onBackToProject={handleBackToProject}
+      onOpenProfileFields={handleOpenProfileFields}
+      projectId={projectId}
+      storylineId={storylineId}
+    />
+  );
+}
+
+function ProjectStorySceneRouteScreen(): JSX.Element {
+  const { projectId, sceneId } = projectStorySceneRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenScene(targetSceneId: string): Promise<void> {
+    await navigate({ to: projectSessionPath(projectId, targetSceneId) });
+  }
+
+  return (
+    <StorySceneScreen
+      onBackToProject={handleBackToProject}
+      onOpenScene={handleOpenScene}
+      projectId={projectId}
+      sceneId={sceneId}
+    />
+  );
+}
+
 function ProjectSessionRouteScreen(): JSX.Element {
   const { projectId, sessionId } = projectSessionRoute.useParams();
   const { messageId } = projectSessionRoute.useSearch();
@@ -338,11 +396,16 @@ function ProjectSessionRouteScreen(): JSX.Element {
     await navigate({ to: projectPath(projectId) });
   }
 
+  async function handleOpenScene(targetSceneId: string): Promise<void> {
+    await navigate({ to: projectSessionPath(projectId, targetSceneId) });
+  }
+
   return (
     <ProjectSessionScreen
       highlightedMessageId={messageId}
       navigateToSessionMessage={handleNavigateToSessionMessage}
       onBackToProject={handleBackToProject}
+      onOpenScene={handleOpenScene}
       onProjectDeleted={handleProjectDeleted}
       projectId={projectId}
       sessionId={sessionId}
@@ -365,6 +428,8 @@ export const routeTree = rootRoute.addChildren([
   projectStoryGroupRoute,
   projectStoryLocationRoute,
   projectStoryRelationRoute,
+  projectStoryStorylineRoute,
+  projectStorySceneRoute,
   projectSessionRoute,
   settingsRoute,
 ]);

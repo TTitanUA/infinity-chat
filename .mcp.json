@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "kb-mcp": {
+      "type": "http",
+      "url": "http://localhost:8765/mcp",
+      "headers": {
+        "X-KB-Project": "infinity-chat"
+      }
+    }
+  }
+}

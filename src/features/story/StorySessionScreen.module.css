@@ -169,6 +169,47 @@
   font-size: 0.84rem;
 }
 
+.roleForm {
+  display: grid;
+  gap: 12px;
+}
+
+.roleField {
+  display: grid;
+  gap: 7px;
+}
+
+.roleField span {
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.roleField input,
+.roleField select,
+.roleField textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-app-bg) 76%, transparent);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.roleField input,
+.roleField select {
+  min-height: 38px;
+  padding: 0 12px;
+}
+
+.roleField textarea {
+  min-height: 112px;
+  padding: 11px 12px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
 .empty {
   margin: auto;
 }

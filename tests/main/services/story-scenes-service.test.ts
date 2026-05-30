@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Repositories } from '@main/db/repositories';
 import type { MemoryCandidateRow, MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
+import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 
 const timestamp = '2026-05-24T10:00:00.000Z';
 
@@ -189,6 +190,7 @@ describe('story scenes service', () => {
               value: null,
               note: '',
             },
+            ...defaultStoryScenePlayerRole,
             references: {
               fileIds: [],
               memoryItemIds: [],

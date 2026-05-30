@@ -40,6 +40,14 @@ export function projectStoryRelationPath(projectId: string, relationId: string):
   return `/projects/${projectId}/story/relations/${relationId}`;
 }
 
+export function projectStoryStorylinePath(projectId: string, storylineId: string): string {
+  return `/projects/${projectId}/story/storylines/${storylineId}`;
+}
+
+export function projectStoryScenePath(projectId: string, sceneId: string): string {
+  return `/projects/${projectId}/story/scenes/${sceneId}`;
+}
+
 export function projectSessionPath(projectId: string, sessionId: string): string {
   return `/projects/${projectId}/sessions/${sessionId}`;
 }

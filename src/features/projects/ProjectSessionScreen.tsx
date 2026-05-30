@@ -3,11 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ChatScreen } from '@features/chat';
-import { StorySessionScreen } from '@features/story';
+import { StorySceneScreen, StorySessionScreen } from '@features/story';
 import { getStorySessionState } from '@features/story/story-session-model';
 import { Badge, Button } from '@shared/ui';
 import styles from './ProjectSessionScreen.module.css';
-import { StoryScenePreparationScreen } from './StoryScenePreparationScreen';
 import { storyScenePreparationSessionQueryKey } from './story-scene-query-keys';
 
 type ProjectSessionScreenProps = {
@@ -16,6 +15,7 @@ type ProjectSessionScreenProps = {
     | ((messageId: string, sessionId: string) => Promise<void> | void)
     | undefined;
   readonly onBackToProject?: (() => Promise<void> | void) | undefined;
+  readonly onOpenScene?: ((sceneId: string) => Promise<void> | void) | undefined;
   readonly onProjectDeleted?: (() => Promise<void> | void) | undefined;
   readonly projectId: string;
   readonly sessionId: string;
@@ -25,6 +25,7 @@ export function ProjectSessionScreen({
   highlightedMessageId = null,
   navigateToSessionMessage,
   onBackToProject,
+  onOpenScene,
   onProjectDeleted,
   projectId,
   sessionId,
@@ -61,6 +62,7 @@ export function ProjectSessionScreen({
     return (
       <StoryProjectSessionGate
         onBackToProject={onBackToProject}
+        onOpenScene={onOpenScene}
         projectId={projectId}
         sessionId={sessionId}
       />
@@ -90,12 +92,14 @@ export function ProjectSessionScreen({
 
 type StoryProjectSessionGateProps = {
   readonly onBackToProject?: (() => Promise<void> | void) | undefined;
+  readonly onOpenScene?: ((sceneId: string) => Promise<void> | void) | undefined;
   readonly projectId: string;
   readonly sessionId: string;
 };
 
 function StoryProjectSessionGate({
   onBackToProject,
+  onOpenScene,
   projectId,
   sessionId,
 }: StoryProjectSessionGateProps): JSX.Element {
@@ -131,10 +135,11 @@ function StoryProjectSessionGate({
 
   if (!sessionState.isPlayable && !sessionState.isReadOnly) {
     return (
-      <StoryScenePreparationScreen
-        onBackToProject={onBackToProject}
+      <StorySceneScreen
+        onBackToProject={onBackToProject ?? noop}
+        onOpenScene={onOpenScene}
         projectId={projectId}
-        sessionId={sessionId}
+        sceneId={sessionId}
       />
     );
   }
@@ -143,6 +148,8 @@ function StoryProjectSessionGate({
     <StorySessionScreen projectId={projectId} session={sessionQuery.data} sessionId={sessionId} />
   );
 }
+
+function noop(): void {}
 
 type UnsupportedProjectTypePlaceholderProps = {
   readonly onBackToProject?: (() => Promise<void> | void) | undefined;

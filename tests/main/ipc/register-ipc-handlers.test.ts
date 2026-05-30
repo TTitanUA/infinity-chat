@@ -7,6 +7,10 @@ import type { Repositories } from '@main/db/repositories';
 import type { BackendServices } from '@main/services';
 import { createMemoryService } from '@main/services/memory-service';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import {
+  defaultStoryParameterGenreDynamics,
+  defaultStoryScenePlayerRole,
+} from '@shared/story-settings';
 
 type CreateChatMock = ReturnType<
   typeof vi.fn<
@@ -79,6 +83,13 @@ type UpdateStoryScenePreparationMock = ReturnType<
     (
       input: IpcRequest<'storyScenes:updatePreparation'>,
     ) => Promise<IpcResponse<'storyScenes:updatePreparation'>>
+  >
+>;
+type UpdateStoryScenePlayerRoleMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyScenes:updatePlayerRole'>,
+    ) => Promise<IpcResponse<'storyScenes:updatePlayerRole'>>
   >
 >;
 type ConfirmStoryScenePreparationMock = ReturnType<
@@ -407,6 +418,7 @@ type ServicesMock = Omit<
     create: CreateStorySceneMock;
     getCompletionReview: GetStorySceneCompletionReviewMock;
     updatePreparation: UpdateStoryScenePreparationMock;
+    updatePlayerRole: UpdateStoryScenePlayerRoleMock;
   };
   storyCharacterAgents: {
     listCharacterAgents: ListStoryCharacterAgentsMock;
@@ -549,6 +561,10 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyScenes:create', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyScenes:updatePreparation',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyScenes:updatePlayerRole',
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
@@ -738,6 +754,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('sessions:delete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:create');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:updatePreparation');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:updatePlayerRole');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:confirmPreparation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:complete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:getCompletionReview');
@@ -1012,13 +1029,22 @@ describe('registerIpcHandlers', () => {
     } satisfies IpcRequest<'projects:updateStoryParameters'>;
     const envelope = await mock.handlers.get('projects:updateStoryParameters')?.({}, payload);
 
-    expect(services.projects.updateStoryParameters).toHaveBeenCalledWith(payload);
+    expect(services.projects.updateStoryParameters).toHaveBeenCalledWith({
+      ...payload,
+      parameters: {
+        ...payload.parameters,
+        genreDynamics: defaultStoryParameterGenreDynamics,
+      },
+    });
     expect(envelope).toEqual({
       ok: true,
       data: expect.objectContaining({
         id: 'story-project-1',
         storySetup: expect.objectContaining({
-          parameters: payload.parameters,
+          parameters: {
+            ...payload.parameters,
+            genreDynamics: defaultStoryParameterGenreDynamics,
+          },
         }),
       }),
     });
@@ -1303,6 +1329,7 @@ describe('registerIpcHandlers', () => {
           value: null,
           note: '',
         },
+        ...defaultStoryScenePlayerRole,
         references: {
           fileIds: [],
           memoryItemIds: [],
@@ -3473,12 +3500,32 @@ function createServicesMock(): ServicesMock {
                 value: null,
                 note: '',
               },
+              ...defaultStoryScenePlayerRole,
               references: {
                 fileIds: [],
                 memoryItemIds: [],
                 storyEntityIds: [],
                 storyEventIds: [],
               },
+            },
+          },
+        },
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        lastMessageAt: null,
+      }),
+      updatePlayerRole: vi.fn().mockResolvedValue({
+        id: 'scene-1',
+        projectId: 'story-project-1',
+        title: 'Завтрак',
+        status: 'active',
+        settings: {
+          story: {
+            phase: 'draft',
+            preparationRequired: true,
+            sessionKind: 'scene',
+            sceneSetup: {
+              ...defaultStoryScenePlayerRole,
             },
           },
         },

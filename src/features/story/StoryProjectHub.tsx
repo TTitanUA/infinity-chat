@@ -25,6 +25,7 @@ import {
   type Node,
   type NodeChange,
   type NodeProps,
+  type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import {
@@ -36,6 +37,7 @@ import {
   MapPin,
   Network,
   Plus,
+  Route,
   ScrollText,
   Settings,
   SlidersHorizontal,
@@ -55,6 +57,8 @@ import {
   projectStoryParametersPath,
   projectStoryProfileFieldsPath,
   projectStoryRelationPath,
+  projectStoryScenePath,
+  projectStoryStorylinePath,
 } from '@app/routing/routePaths';
 import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryCanvasLayout } from '@shared/story-settings';
@@ -76,12 +80,14 @@ type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type StorySetup = NonNullable<StoryProject['storySetup']>;
 type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
+type StoryHubSession = IpcResponse<'sessions:list'>[number];
 type StoryLayerAssistantSession = IpcResponse<'sessions:list'>[number];
 type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
 type StoryHubToolMessageInput = Omit<IpcRequest<'chatRuntime:sendMessage'>, 'contextMode'>;
 type StoryMapLoadState = {
   readonly entities: readonly StoryCodexEntity[];
   readonly relations: readonly StoryCodexRelation[];
+  readonly sessions: readonly StoryHubSession[];
   readonly status: 'error' | 'loaded' | 'loading';
 };
 
@@ -110,12 +116,19 @@ const sliceOfLifeTemplate = {
   ],
 } as const;
 
-type StoryHubLayerId = 'canon' | 'characters' | 'groups' | 'locations' | 'memory' | 'scenes';
+type StoryHubLayerId =
+  | 'canon'
+  | 'characters'
+  | 'groups'
+  | 'locations'
+  | 'memory'
+  | 'scenes'
+  | 'storylines';
 type StoryAssistantScopeId = StoryHubLayerId | 'relations';
 type StoryLayerSidebarMode = 'assistant' | 'tools';
 type StoryLayerProfileKindId = Extract<
   StoryCodexEntity['kindId'],
-  'character' | 'faction' | 'location' | 'rule'
+  'character' | 'faction' | 'location' | 'quest' | 'rule'
 >;
 type StoryLayerActionStatus = {
   readonly message: string;
@@ -157,6 +170,7 @@ type CharacterExtractionPipelineState =
 type LocationExtractionPipelineState = CharacterExtractionPipelineState;
 type GroupExtractionPipelineState = CharacterExtractionPipelineState;
 type CanonExtractionPipelineState = CharacterExtractionPipelineState;
+type StorylineExtractionPipelineState = CharacterExtractionPipelineState;
 type RelationExtractionPipelineState =
   | {
       readonly stage: 'error';
@@ -183,6 +197,19 @@ type RelationExtractionPipelineState =
       readonly stage: 'selecting';
       readonly candidates: readonly RelationExtractionCandidate[];
       readonly selectedIds: readonly string[];
+    };
+type ReadinessAuditState =
+  | {
+      readonly stage: 'done';
+      readonly content: string;
+    }
+  | {
+      readonly stage: 'error';
+      readonly message: string;
+    }
+  | {
+      readonly stage: 'running';
+      readonly message: string;
     };
 
 type RelationScoutPassId =
@@ -233,7 +260,15 @@ type StoryMapNode = {
   };
   readonly summary: string;
   readonly title: string;
-  readonly tone: 'canon' | 'character' | 'draft' | 'group' | 'location' | 'memory' | 'scene';
+  readonly tone:
+    | 'canon'
+    | 'character'
+    | 'draft'
+    | 'group'
+    | 'location'
+    | 'memory'
+    | 'scene'
+    | 'storyline';
   readonly typeLabel: string;
 };
 
@@ -300,6 +335,11 @@ const storyFlowCanvasSize = {
   height: 2800,
   width: 3200,
 } as const;
+const storyLayerFocusViewport = {
+  maxZoom: 1.12,
+  minZoom: 0.48,
+  padding: 120,
+} as const;
 const storyFlowNodeSize = {
   height: 82,
   width: 230,
@@ -335,6 +375,14 @@ const STORY_LAYER_CANON_SESSION_TITLE = 'AI слой: канон';
 const STORY_CANON_CANDIDATES_TOOL_NAME = 'canon.find_candidates';
 const STORY_CANON_VALIDATE_CANDIDATES_TOOL_NAME = 'canon.validate_candidates';
 const STORY_CANON_NORMALIZE_TOOL_NAME = 'canon.normalize_profile';
+const STORY_LAYER_STORYLINES_CHAT_KEY = 'story-layer-storylines';
+const STORY_LAYER_STORYLINES_SESSION_KIND = 'story-layer-storylines';
+const STORY_LAYER_STORYLINES_SESSION_TITLE = 'AI слой: линии истории';
+const STORY_STORYLINE_VALIDATE_CANDIDATES_TOOL_NAME = 'storylines.validate_candidates';
+const STORY_STORYLINE_NORMALIZE_TOOL_NAME = 'storylines.normalize_profile';
+const STORY_READINESS_AUDIT_CHAT_KEY = 'story-readiness-audit';
+const STORY_READINESS_AUDIT_SESSION_KIND = 'story-readiness-audit';
+const STORY_READINESS_AUDIT_SESSION_TITLE = 'AI аудит: готовность к сценам';
 const STORY_RELATIONS_CHAT_KEY = 'story-relations';
 const STORY_RELATIONS_SESSION_KIND = 'story-relations';
 const STORY_RELATIONS_SESSION_TITLE = 'AI связи';
@@ -472,6 +520,13 @@ const storyHubLayers: readonly StoryHubLayer[] = [
     summary: 'Принятые факты, ограничения и решения, которые нельзя случайно переписать.',
   },
   {
+    buttonLabel: 'Показать слой линий истории',
+    icon: Route,
+    id: 'storylines',
+    label: 'Линии истории',
+    summary: 'Конфликты, тайны, эмоциональные арки и открытые сюжетные нити.',
+  },
+  {
     buttonLabel: 'Показать слой сцен',
     icon: ScrollText,
     id: 'scenes',
@@ -521,6 +576,14 @@ const storyMapGroups: readonly StoryMapGroup[] = [
     title: 'Локации',
   },
   {
+    id: 'storylines-zone',
+    layerId: 'storylines',
+    position: { x: 1160, y: 1240 },
+    size: { height: 360, width: 720 },
+    summary: 'Конфликты, тайны и эмоциональные арки.',
+    title: 'Линии',
+  },
+  {
     id: 'canon-zone',
     layerId: 'canon',
     position: { x: 180, y: -260 },
@@ -552,6 +615,7 @@ export function StoryProjectHub({
   const [mapLoadState, setMapLoadState] = useState<StoryMapLoadState>({
     entities: [],
     relations: [],
+    sessions: [],
     status: 'loading',
   });
   const [characterExtractionPipeline, setCharacterExtractionPipeline] =
@@ -562,14 +626,19 @@ export function StoryProjectHub({
     useState<GroupExtractionPipelineState | null>(null);
   const [canonExtractionPipeline, setCanonExtractionPipeline] =
     useState<CanonExtractionPipelineState | null>(null);
+  const [storylineExtractionPipeline, setStorylineExtractionPipeline] =
+    useState<StorylineExtractionPipelineState | null>(null);
   const [relationExtractionPipeline, setRelationExtractionPipeline] =
     useState<RelationExtractionPipelineState | null>(null);
+  const [readinessAuditState, setReadinessAuditState] = useState<ReadinessAuditState | null>(null);
   const [isCreatingEntity, setIsCreatingEntity] = useState(false);
   const [isExtractingCharacters, setIsExtractingCharacters] = useState(false);
   const [isExtractingLocations, setIsExtractingLocations] = useState(false);
   const [isExtractingGroups, setIsExtractingGroups] = useState(false);
   const [isExtractingCanon, setIsExtractingCanon] = useState(false);
+  const [isExtractingStorylines, setIsExtractingStorylines] = useState(false);
   const [isExtractingRelations, setIsExtractingRelations] = useState(false);
+  const [isRunningReadinessAudit, setIsRunningReadinessAudit] = useState(false);
   const [layerActionStatus, setLayerActionStatus] = useState<StoryLayerActionStatus | null>(null);
   const [relationActionStatus, setRelationActionStatus] =
     useState<StoryLayerActionStatus | null>(null);
@@ -579,12 +648,19 @@ export function StoryProjectHub({
   const [relationsSidebarOpen, setRelationsSidebarOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectionError, setSelectionError] = useState<string | null>(null);
+  const flowInstanceRef = useRef<ReactFlowInstance<StoryFlowNode, StoryFlowEdge> | null>(null);
   const layoutSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mapStageRef = useRef<HTMLDivElement | null>(null);
   const storySetup = project.storySetup ?? emptyStorySetup;
   const templatePending = storySetup.templateId === null;
   const storyMapNodes = useMemo(
-    () => createStoryMapNodes({ entities: mapLoadState.entities, storySetup }),
-    [mapLoadState.entities, storySetup],
+    () =>
+      createStoryMapNodes({
+        entities: mapLoadState.entities,
+        sessions: mapLoadState.sessions,
+        storySetup,
+      }),
+    [mapLoadState.entities, mapLoadState.sessions, storySetup],
   );
   const storyMapEdges = useMemo(
     () => createStoryMapEdges({ nodes: storyMapNodes, relations: mapLoadState.relations }),
@@ -627,6 +703,31 @@ export function StoryProjectHub({
   }));
   const layoutNodes =
     layoutState.signature === storyMapSignature ? layoutState.nodes : initialLayoutNodes;
+  const focusStoryLayerGroup = useCallback(
+    (layerId: StoryHubLayerId): void => {
+      const groupNode = layoutNodes.find(
+        (node): node is StoryFlowGroupNode =>
+          isStoryFlowGroupNode(node) && node.data.layerId === layerId,
+      );
+
+      if (!groupNode || !flowInstanceRef.current) {
+        return;
+      }
+
+      const viewportSize = {
+        height: mapStageRef.current?.clientHeight ?? 820,
+        width: mapStageRef.current?.clientWidth ?? 1280,
+      };
+
+      void flowInstanceRef.current.setViewport({
+        ...createStoryLayerFocusViewport({
+          groupNode,
+          viewportSize,
+        }),
+      });
+    },
+    [layoutNodes],
+  );
   useEffect(() => {
     if (templatePending) {
       return;
@@ -635,20 +736,21 @@ export function StoryProjectHub({
     let cancelled = false;
 
     async function loadStoryMap(): Promise<void> {
-      setMapLoadState({ entities: [], relations: [], status: 'loading' });
+      setMapLoadState({ entities: [], relations: [], sessions: [], status: 'loading' });
 
       try {
-        const [entities, relations] = await Promise.all([
+        const [entities, relations, sessions] = await Promise.all([
           window.infinity.storyCodex.listEntities({ projectId: project.id }),
           window.infinity.storyCodex.listRelations({ projectId: project.id }),
+          window.infinity.sessions.list({ projectId: project.id }),
         ]);
 
         if (!cancelled) {
-          setMapLoadState({ entities, relations, status: 'loaded' });
+          setMapLoadState({ entities, relations, sessions, status: 'loaded' });
         }
       } catch {
         if (!cancelled) {
-          setMapLoadState({ entities: [], relations: [], status: 'error' });
+          setMapLoadState({ entities: [], relations: [], sessions: [], status: 'error' });
         }
       }
     }
@@ -681,10 +783,11 @@ export function StoryProjectHub({
   );
   const handleLayerSelect = useCallback((layerId: StoryHubLayerId): void => {
     setActiveLayerId(layerId);
+    focusStoryLayerGroup(layerId);
     setSelectedNodeId(null);
     setLayerSidebarMode(null);
     setLayerActionStatus(null);
-  }, []);
+  }, [focusStoryLayerGroup]);
   useEffect(
     () => () => {
       if (layoutSaveTimeoutRef.current !== null) {
@@ -814,6 +917,14 @@ export function StoryProjectHub({
     void navigate({ to: projectStoryRelationPath(project.id, relationId) });
   }
 
+  function handleStorylineOpen(storylineId: string): void {
+    void navigate({ to: projectStoryStorylinePath(project.id, storylineId) });
+  }
+
+  function handleSceneOpen(sceneId: string): void {
+    void navigate({ to: projectStoryScenePath(project.id, sceneId) });
+  }
+
   function handleRelationDeleteRequest(relationId: string): void {
     setRelationDeleteTargetId(relationId);
     setRelationDeleteStatus('idle');
@@ -875,6 +986,42 @@ export function StoryProjectHub({
   }
 
   async function handleCreateEntity(layerId: StoryHubLayerId): Promise<void> {
+    if (layerId === 'scenes') {
+      if (isCreatingEntity) {
+        return;
+      }
+
+      setIsCreatingEntity(true);
+      setLayerActionStatus(null);
+
+      try {
+        const created = await window.infinity.storyScenes.create({
+          projectId: project.id,
+          title: createDefaultStorySceneTitle(mapLoadState.sessions),
+        });
+
+        setMapLoadState((current) => ({
+          ...current,
+          sessions: [created, ...current.sessions],
+          status: 'loaded',
+        }));
+        setLayerActionStatus({
+          message: `${created.title} создана.`,
+          tone: 'success',
+        });
+        void navigate({ to: projectStoryScenePath(project.id, created.id) });
+      } catch {
+        setLayerActionStatus({
+          message: 'Не удалось создать сцену.',
+          tone: 'danger',
+        });
+      } finally {
+        setIsCreatingEntity(false);
+      }
+
+      return;
+    }
+
     const kindId = getStoryLayerProfileKindId(layerId);
 
     if (!kindId || isCreatingEntity) {
@@ -2249,6 +2396,408 @@ export function StoryProjectHub({
     }
   }
 
+  async function handleCreateStorylinesFromDraft(): Promise<void> {
+    if (isExtractingStorylines) {
+      return;
+    }
+
+    if (storySetup.draftMarkdown.trim().length === 0) {
+      setLayerActionStatus({
+        message: 'Сначала заполните черновик истории.',
+        tone: 'warning',
+      });
+      return;
+    }
+
+    setIsExtractingStorylines(true);
+    setLayerActionStatus(null);
+    setStorylineExtractionPipeline({
+      message: 'Ищу возможные линии истории в черновике.',
+      stage: 'finding',
+    });
+
+    try {
+      const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([
+        window.infinity.sessions.list({ projectId: project.id }),
+        window.infinity.projectAiChats.getSettings({
+          projectId: project.id,
+          chatKey: STORY_LAYER_STORYLINES_CHAT_KEY,
+        }),
+        window.infinity.storyCodex.listEntities({ projectId: project.id }),
+      ]);
+      const systemPrompt = createStorylineCandidateSearchSystemPrompt({
+        draftMarkdown: storySetup.draftMarkdown,
+        entities: currentEntities,
+        project,
+      });
+      const assistantSession = await ensureStoryLayerAssistantSession({
+        layerId: 'storylines',
+        projectId: project.id,
+        sessions: assistantSessions,
+        sessionKind: STORY_LAYER_STORYLINES_SESSION_KIND,
+        sessionTitle: STORY_LAYER_STORYLINES_SESSION_TITLE,
+        systemPrompt,
+      });
+
+      await window.infinity.sessions.update({
+        id: assistantSession.id,
+        settings: {
+          prompts: {
+            systemPrompt,
+          },
+        },
+      });
+
+      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
+      const scoutResult = await sendStoryHubToolMessage({
+        content: 'Найди возможные сюжетные линии в черновике.',
+        projectId: project.id,
+        sessionId: assistantSession.id,
+        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
+      });
+      const scoutText = scoutResult.assistantMessage.content.trim();
+
+      setStorylineExtractionPipeline({
+        message: 'Проверяю и структурирую линии истории отдельным AI-проходом.',
+        stage: 'finding',
+      });
+
+      const validationPrompt = createStorylineCandidateValidationSystemPrompt({
+        draftMarkdown: storySetup.draftMarkdown,
+        entities: currentEntities,
+        project,
+        scoutText,
+      });
+
+      await window.infinity.sessions.update({
+        id: assistantSession.id,
+        settings: {
+          prompts: {
+            systemPrompt: validationPrompt,
+          },
+        },
+      });
+
+      const validationResult = await sendStoryHubToolMessage({
+        content: 'Провалидируй возможные сюжетные линии и верни финальный JSON candidates.',
+        projectId: project.id,
+        sessionId: assistantSession.id,
+        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
+      });
+      const validationToolCall = parseStorylineCandidateToolCall(
+        validationResult.assistantMessage.content,
+        STORY_STORYLINE_VALIDATE_CANDIDATES_TOOL_NAME,
+      );
+      const candidates =
+        validationToolCall === null
+          ? []
+          : createStorylineCandidatesFromToolCall(validationToolCall, currentEntities);
+
+      if (candidates.length === 0) {
+        const message =
+          validationToolCall === null
+            ? 'AI не вернул JSON storylines.validate_candidates.'
+            : 'AI не подтвердил новых линий истории.';
+
+        setLayerActionStatus({ message, tone: 'warning' });
+        setStorylineExtractionPipeline({ message, stage: 'error' });
+        setIsExtractingStorylines(false);
+        return;
+      }
+
+      setStorylineExtractionPipeline({
+        candidates,
+        selectedIds: candidates.map((candidate) => candidate.id),
+        stage: 'selecting',
+      });
+      setIsExtractingStorylines(false);
+    } catch {
+      setLayerActionStatus({
+        message: 'Не удалось создать линии истории из черновика.',
+        tone: 'danger',
+      });
+      setStorylineExtractionPipeline({
+        message: 'Не удалось найти линии истории в черновике.',
+        stage: 'error',
+      });
+      setIsExtractingStorylines(false);
+    }
+  }
+
+  async function handleContinueStorylineExtraction(): Promise<void> {
+    if (storylineExtractionPipeline?.stage !== 'selecting') {
+      return;
+    }
+
+    const selectedCandidates = storylineExtractionPipeline.candidates.filter((candidate) =>
+      storylineExtractionPipeline.selectedIds.includes(candidate.id),
+    );
+
+    if (selectedCandidates.length === 0) {
+      setStorylineExtractionPipeline({
+        message: 'Выберите хотя бы одну линию истории.',
+        stage: 'error',
+      });
+      setIsExtractingStorylines(false);
+      return;
+    }
+
+    setIsExtractingStorylines(true);
+    setStorylineExtractionPipeline({
+      candidates: storylineExtractionPipeline.candidates,
+      currentLabel: selectedCandidates[0]?.label ?? '',
+      done: 0,
+      selectedIds: storylineExtractionPipeline.selectedIds,
+      stage: 'expanding',
+      total: selectedCandidates.length,
+    });
+
+    try {
+      const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
+        window.infinity.sessions.list({ projectId: project.id }),
+        window.infinity.projectAiChats.getSettings({
+          projectId: project.id,
+          chatKey: STORY_LAYER_STORYLINES_CHAT_KEY,
+        }),
+        window.infinity.storyCodex.listProfileFields({
+          projectId: project.id,
+          kindId: 'quest',
+        }),
+      ]);
+      const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
+      const assistantSession = await ensureStoryLayerAssistantSession({
+        layerId: 'storylines',
+        projectId: project.id,
+        sessions: assistantSessions,
+        sessionKind: STORY_LAYER_STORYLINES_SESSION_KIND,
+        sessionTitle: STORY_LAYER_STORYLINES_SESSION_TITLE,
+        systemPrompt: createStorylineProfileProseSystemPrompt({
+          candidate: selectedCandidates[0] ?? null,
+          draftMarkdown: storySetup.draftMarkdown,
+          profileFields,
+          project,
+        }),
+      });
+      const profiles: CharacterExtractionProfile[] = [];
+
+      for (let index = 0; index < selectedCandidates.length; index += 1) {
+        const candidate = selectedCandidates[index]!;
+
+        setStorylineExtractionPipeline({
+          candidates: storylineExtractionPipeline.candidates,
+          currentLabel: candidate.label,
+          done: index,
+          selectedIds: storylineExtractionPipeline.selectedIds,
+          stage: 'expanding',
+          total: selectedCandidates.length,
+        });
+
+        const prosePrompt = createStorylineProfileProseSystemPrompt({
+          candidate,
+          draftMarkdown: storySetup.draftMarkdown,
+          profileFields,
+          project,
+        });
+
+        await window.infinity.sessions.update({
+          id: assistantSession.id,
+          settings: {
+            prompts: {
+              systemPrompt: prosePrompt,
+            },
+          },
+        });
+
+        const proseResult = await sendStoryHubToolMessage({
+          content: `Составь подробный профиль линии истории: ${candidate.name}`,
+          projectId: project.id,
+          sessionId: assistantSession.id,
+          runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
+        });
+        const profileProse = proseResult.assistantMessage.content.trim();
+        const normalizePrompt = createStorylineProfileNormalizationSystemPrompt({
+          candidate,
+          profileFields,
+          profileProse,
+        });
+
+        await window.infinity.sessions.update({
+          id: assistantSession.id,
+          settings: {
+            prompts: {
+              systemPrompt: normalizePrompt,
+            },
+          },
+        });
+
+        const normalizedResult = await sendStoryHubToolMessage({
+          content: `Нормализуй профиль линии истории: ${candidate.name}`,
+          projectId: project.id,
+          sessionId: assistantSession.id,
+          runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
+        });
+        const normalized = parseStorylineProfileNormalizationToolCall(
+          normalizedResult.assistantMessage.content,
+          profileFields,
+          candidate.id,
+          candidate.name,
+        );
+
+        if (normalized !== null) {
+          profiles.push({
+            ...normalized,
+            candidateId: candidate.id,
+            profileProse,
+          });
+        }
+      }
+
+      if (profiles.length === 0) {
+        setStorylineExtractionPipeline({
+          message: 'AI не вернул структурированные карточки линий истории.',
+          stage: 'error',
+        });
+        setIsExtractingStorylines(false);
+        return;
+      }
+
+      setStorylineExtractionPipeline({
+        profiles,
+        selectedIds: profiles.map((profile) => profile.candidateId),
+        stage: 'review',
+      });
+      setIsExtractingStorylines(false);
+    } catch {
+      setStorylineExtractionPipeline({
+        message: 'Не удалось подготовить профили линий истории.',
+        stage: 'error',
+      });
+      setIsExtractingStorylines(false);
+    }
+  }
+
+  async function handleCreateSelectedStorylineProfiles(): Promise<void> {
+    if (storylineExtractionPipeline?.stage !== 'review') {
+      return;
+    }
+
+    const selectedProfiles = storylineExtractionPipeline.profiles.filter((profile) =>
+      storylineExtractionPipeline.selectedIds.includes(profile.candidateId),
+    );
+
+    if (selectedProfiles.length === 0) {
+      setStorylineExtractionPipeline({
+        message: 'Выберите хотя бы одну карточку.',
+        stage: 'error',
+      });
+      setIsExtractingStorylines(false);
+      return;
+    }
+
+    setIsExtractingStorylines(true);
+
+    try {
+      const createdEntities = await Promise.all(
+        selectedProfiles.map((profile) =>
+          window.infinity.storyCodex.createEntity({
+            attributes: profile.attributes,
+            kindId: 'quest',
+            label: profile.label,
+            projectId: project.id,
+            summary: profile.summary,
+            visibility: 'assistant-visible',
+          }),
+        ),
+      );
+
+      setMapLoadState((current) => ({
+        ...current,
+        entities: [...createdEntities, ...current.entities],
+        status: 'loaded',
+      }));
+      setStorylineExtractionPipeline(null);
+      setLayerActionStatus({
+        message: `Создано линий истории: ${createdEntities.length}`,
+        tone: 'success',
+      });
+    } catch {
+      setStorylineExtractionPipeline({
+        message: 'Не удалось записать выбранные линии истории в кодекс.',
+        stage: 'error',
+      });
+    } finally {
+      setIsExtractingStorylines(false);
+    }
+  }
+
+  async function handleRunStoryReadinessAudit(): Promise<void> {
+    if (isRunningReadinessAudit) {
+      return;
+    }
+
+    setIsRunningReadinessAudit(true);
+    setLayerActionStatus(null);
+    setReadinessAuditState({
+      message: 'Проверяю готовность истории к первым сценам.',
+      stage: 'running',
+    });
+
+    try {
+      const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([
+        window.infinity.sessions.list({ projectId: project.id }),
+        window.infinity.projectAiChats.getSettings({
+          projectId: project.id,
+          chatKey: STORY_READINESS_AUDIT_CHAT_KEY,
+        }),
+        window.infinity.storyCodex.listEntities({ projectId: project.id }),
+      ]);
+      const systemPrompt = createStoryReadinessAuditSystemPrompt({ project });
+      const assistantSession = await ensureStoryReadinessAuditSession({
+        projectId: project.id,
+        sessions: assistantSessions,
+        systemPrompt,
+      });
+
+      await window.infinity.sessions.update({
+        id: assistantSession.id,
+        settings: {
+          prompts: {
+            systemPrompt,
+          },
+        },
+      });
+
+      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
+      const result = await sendStoryHubToolMessage({
+        content: createStoryReadinessAuditUserPrompt({
+          entities: currentEntities,
+          project,
+          relations: mapLoadState.relations,
+          storySetup,
+        }),
+        projectId: project.id,
+        sessionId: assistantSession.id,
+        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
+      });
+
+      setReadinessAuditState({
+        content: result.assistantMessage.content.trim(),
+        stage: 'done',
+      });
+    } catch {
+      setReadinessAuditState({
+        message: 'Не удалось выполнить аудит готовности к сценам.',
+        stage: 'error',
+      });
+      setLayerActionStatus({
+        message: 'Не удалось выполнить аудит готовности к сценам.',
+        tone: 'danger',
+      });
+    } finally {
+      setIsRunningReadinessAudit(false);
+    }
+  }
+
   async function handleCreateRelationsFromDraft(toolId: RelationToolId): Promise<void> {
     if (isExtractingRelations) {
       return;
@@ -2743,6 +3292,32 @@ export function StoryProjectHub({
     });
   }
 
+  function handleStorylineCandidateSelectionChange(candidateId: string, selected: boolean): void {
+    setStorylineExtractionPipeline((current) => {
+      if (current?.stage !== 'selecting') {
+        return current;
+      }
+
+      return {
+        ...current,
+        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
+      };
+    });
+  }
+
+  function handleStorylineProfileSelectionChange(candidateId: string, selected: boolean): void {
+    setStorylineExtractionPipeline((current) => {
+      if (current?.stage !== 'review') {
+        return current;
+      }
+
+      return {
+        ...current,
+        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
+      };
+    });
+  }
+
   function handleRelationCandidateSelectionChange(candidateId: string, selected: boolean): void {
     setRelationExtractionPipeline((current) => {
       if (current?.stage !== 'selecting') {
@@ -2787,6 +3362,11 @@ export function StoryProjectHub({
   function handleCanonExtractionClose(): void {
     setCanonExtractionPipeline(null);
     setIsExtractingCanon(false);
+  }
+
+  function handleStorylineExtractionClose(): void {
+    setStorylineExtractionPipeline(null);
+    setIsExtractingStorylines(false);
   }
 
   function handleRelationExtractionClose(): void {
@@ -2999,7 +3579,11 @@ export function StoryProjectHub({
           <span>{activeLayer.summary}</span>
         </div>
 
-        <div className={styles.mapStage} data-testid="story-hub-flow-canvas">
+        <div
+          className={styles.mapStage}
+          data-testid="story-hub-flow-canvas"
+          ref={mapStageRef}
+        >
           <ReactFlow
             className={styles.reactFlow}
             edgeTypes={storyFlowEdgeTypes}
@@ -3012,6 +3596,9 @@ export function StoryProjectHub({
             nodes={flowNodes}
             nodeTypes={storyFlowNodeTypes}
             nodesConnectable={false}
+            onInit={(instance) => {
+              flowInstanceRef.current = instance;
+            }}
             onNodesChange={handleNodesChange}
             onPaneClick={() => {
               setSelectedNodeId(null);
@@ -3058,16 +3645,21 @@ export function StoryProjectHub({
           onDraftOpen={handleDraftOpen}
           onGroupOpen={handleGroupOpen}
           onLocationOpen={handleLocationOpen}
+          onSceneOpen={handleSceneOpen}
+          onStorylineOpen={handleStorylineOpen}
         />
       ) : null}
       {layerSidebarMode ? (
         <StoryLayerToolsSidebar
           actionStatus={layerActionStatus}
-          canCreateEntity={getStoryLayerProfileKindId(activeLayer.id) !== null}
+          canCreateEntity={
+            activeLayer.id === 'scenes' || getStoryLayerProfileKindId(activeLayer.id) !== null
+          }
           canExtractCanon={activeLayer.id === 'canon'}
           canExtractCharacters={activeLayer.id === 'characters'}
           canExtractGroups={activeLayer.id === 'groups'}
           canExtractLocations={activeLayer.id === 'locations'}
+          canExtractStorylines={activeLayer.id === 'storylines'}
           canOpenProfileFields={getStoryLayerProfileKindId(activeLayer.id) !== null}
           createEntityLabel={getStoryLayerCreateEntityLabel(activeLayer.id)}
           isCreatingEntity={isCreatingEntity}
@@ -3075,6 +3667,8 @@ export function StoryProjectHub({
           isExtractingCharacters={isExtractingCharacters}
           isExtractingGroups={isExtractingGroups}
           isExtractingLocations={isExtractingLocations}
+          isExtractingStorylines={isExtractingStorylines}
+          isRunningReadinessAudit={isRunningReadinessAudit}
           layer={activeLayer}
           mode={layerSidebarMode}
           onCreateCanonFromDraft={() => void handleCreateCanonFromDraft()}
@@ -3082,9 +3676,11 @@ export function StoryProjectHub({
           onCreateEntity={() => void handleCreateEntity(activeLayer.id)}
           onCreateGroupsFromDraft={() => void handleCreateGroupsFromDraft()}
           onCreateLocationsFromDraft={() => void handleCreateLocationsFromDraft()}
+          onCreateStorylinesFromDraft={() => void handleCreateStorylinesFromDraft()}
           onClose={() => setLayerSidebarMode(null)}
           onModeChange={setLayerSidebarMode}
           onProfileFieldsOpen={() => handleProfileFieldsOpen(activeLayer.id)}
+          onRunReadinessAudit={() => void handleRunStoryReadinessAudit()}
           profileFieldsLabel={getStoryLayerProfileFieldsLabel(activeLayer.id)}
         />
       ) : null}
@@ -3166,6 +3762,21 @@ export function StoryProjectHub({
           titleId="canon-extraction-title"
         />
       ) : null}
+      {storylineExtractionPipeline ? (
+        <ExtractionDialog
+          entityNoun="линии истории"
+          entityProfileNoun="линии истории"
+          isBusy={isExtractingStorylines}
+          onCandidateSelectionChange={handleStorylineCandidateSelectionChange}
+          onClose={handleStorylineExtractionClose}
+          onContinue={() => void handleContinueStorylineExtraction()}
+          onCreateSelected={() => void handleCreateSelectedStorylineProfiles()}
+          onProfileSelectionChange={handleStorylineProfileSelectionChange}
+          state={storylineExtractionPipeline}
+          title="Создание линий истории из черновика"
+          titleId="storyline-extraction-title"
+        />
+      ) : null}
       {relationExtractionPipeline ? (
         <ExtractionDialog
           entityNoun="связей"
@@ -3179,6 +3790,12 @@ export function StoryProjectHub({
           state={relationExtractionPipeline}
           title="Создание связей из черновика"
           titleId="relation-extraction-title"
+        />
+      ) : null}
+      {readinessAuditState ? (
+        <StoryReadinessAuditDialog
+          onClose={() => setReadinessAuditState(null)}
+          state={readinessAuditState}
         />
       ) : null}
     </div>
@@ -3376,6 +3993,8 @@ function StoryNodeInspector({
   onDraftOpen,
   onGroupOpen,
   onLocationOpen,
+  onSceneOpen,
+  onStorylineOpen,
 }: {
   readonly node: StoryMapNode;
   readonly onCharacterOpen: (characterId: string) => void;
@@ -3383,6 +4002,8 @@ function StoryNodeInspector({
   readonly onDraftOpen: () => void;
   readonly onGroupOpen: (groupId: string) => void;
   readonly onLocationOpen: (locationId: string) => void;
+  readonly onSceneOpen: (sceneId: string) => void;
+  readonly onStorylineOpen: (storylineId: string) => void;
 }): JSX.Element {
   const openNode =
     node.id === 'story-draft'
@@ -3393,7 +4014,11 @@ function StoryNodeInspector({
           ? () => onGroupOpen(node.id)
           : node.layerId === 'locations'
             ? () => onLocationOpen(node.id)
-            : undefined;
+            : node.layerId === 'storylines'
+              ? () => onStorylineOpen(node.id)
+              : node.layerId === 'scenes'
+                ? () => onSceneOpen(node.id)
+                : undefined;
 
   return (
     <aside aria-label="Быстрый просмотр ноды" className={styles.nodeInspector} role="complementary">
@@ -3596,6 +4221,55 @@ function DeleteHubRelationDialog({
   );
 }
 
+function StoryReadinessAuditDialog({
+  onClose,
+  state,
+}: {
+  readonly onClose: () => void;
+  readonly state: ReadinessAuditState;
+}): JSX.Element {
+  const contentLines =
+    state.stage === 'done'
+      ? state.content
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+      : [];
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy="story-readiness-audit-title">
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onClose}
+          title="Аудит готовности к сценам"
+          titleId="story-readiness-audit-title"
+        />
+        <ModalBody>
+          {state.stage === 'running' ? <p>{state.message}</p> : null}
+          {state.stage === 'error' ? (
+            <p className={styles.dialogError} role="alert">
+              {state.message}
+            </p>
+          ) : null}
+          {state.stage === 'done' ? (
+            <div className={styles.auditResult}>
+              {contentLines.map((line, index) => (
+                <p key={`${index}-${line}`}>{line}</p>
+              ))}
+            </div>
+          ) : null}
+        </ModalBody>
+        <ModalFooter>
+          <Button disabled={state.stage === 'running'} onClick={onClose} variant="primary">
+            Закрыть
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
 function createRelationDeleteTarget({
   entities,
   relation,
@@ -3636,6 +4310,7 @@ function StoryLayerToolsSidebar({
   canExtractCharacters,
   canExtractGroups,
   canExtractLocations,
+  canExtractStorylines,
   canOpenProfileFields,
   createEntityLabel,
   isCreatingEntity,
@@ -3643,6 +4318,8 @@ function StoryLayerToolsSidebar({
   isExtractingCharacters,
   isExtractingGroups,
   isExtractingLocations,
+  isExtractingStorylines,
+  isRunningReadinessAudit,
   layer,
   mode,
   onCreateCanonFromDraft,
@@ -3650,9 +4327,11 @@ function StoryLayerToolsSidebar({
   onCreateEntity,
   onCreateGroupsFromDraft,
   onCreateLocationsFromDraft,
+  onCreateStorylinesFromDraft,
   onClose,
   onModeChange,
   onProfileFieldsOpen,
+  onRunReadinessAudit,
   profileFieldsLabel,
 }: {
   readonly actionStatus: StoryLayerActionStatus | null;
@@ -3661,6 +4340,7 @@ function StoryLayerToolsSidebar({
   readonly canExtractCharacters: boolean;
   readonly canExtractGroups: boolean;
   readonly canExtractLocations: boolean;
+  readonly canExtractStorylines: boolean;
   readonly canOpenProfileFields: boolean;
   readonly createEntityLabel: string;
   readonly isCreatingEntity: boolean;
@@ -3668,6 +4348,8 @@ function StoryLayerToolsSidebar({
   readonly isExtractingCharacters: boolean;
   readonly isExtractingGroups: boolean;
   readonly isExtractingLocations: boolean;
+  readonly isExtractingStorylines: boolean;
+  readonly isRunningReadinessAudit: boolean;
   readonly layer: StoryHubLayer;
   readonly mode: StoryLayerSidebarMode;
   readonly onCreateCanonFromDraft: () => void;
@@ -3675,9 +4357,11 @@ function StoryLayerToolsSidebar({
   readonly onCreateEntity: () => void;
   readonly onCreateGroupsFromDraft: () => void;
   readonly onCreateLocationsFromDraft: () => void;
+  readonly onCreateStorylinesFromDraft: () => void;
   readonly onClose: () => void;
   readonly onModeChange: (mode: StoryLayerSidebarMode) => void;
   readonly onProfileFieldsOpen: () => void;
+  readonly onRunReadinessAudit: () => void;
   readonly profileFieldsLabel: string;
 }): JSX.Element {
   const isToolsMode = mode === 'tools';
@@ -3740,6 +4424,21 @@ function StoryLayerToolsSidebar({
               <Button disabled={!canCreateEntity || isCreatingEntity} onClick={onCreateEntity}>
                 <Plus size={16} aria-hidden="true" />
                 {isCreatingEntity ? 'Создаю...' : createEntityLabel}
+              </Button>
+            </section>
+            <section className={styles.inspectorBlock}>
+              <h3>Перед сценами</h3>
+              <p>
+                AI-аудит проверяет, хватает ли черновика, сущностей, связей и линий истории для
+                первых сцен.
+              </p>
+              <Button
+                disabled={isRunningReadinessAudit}
+                onClick={onRunReadinessAudit}
+                variant="secondary"
+              >
+                <WandSparkles size={16} aria-hidden="true" />
+                {isRunningReadinessAudit ? 'Проверяю...' : 'Проверить готовность к сценам'}
               </Button>
             </section>
             {canExtractCharacters ? (
@@ -3807,6 +4506,23 @@ function StoryLayerToolsSidebar({
                 >
                   <WandSparkles size={16} aria-hidden="true" />
                   {isExtractingCanon ? 'Создаю...' : 'Создать факты канона из черновика'}
+                </Button>
+              </section>
+            ) : null}
+            {canExtractStorylines ? (
+              <section className={styles.inspectorBlock}>
+                <h3>Черновик</h3>
+                <p>
+                  AI-тул слоя: модель читает черновик, отделяет сюжетные линии от сущностей и
+                  создает выбранные линии истории в кодексе.
+                </p>
+                <Button
+                  disabled={isExtractingStorylines}
+                  onClick={onCreateStorylinesFromDraft}
+                  variant="primary"
+                >
+                  <WandSparkles size={16} aria-hidden="true" />
+                  {isExtractingStorylines ? 'Создаю...' : 'Создать линии из черновика'}
                 </Button>
               </section>
             ) : null}
@@ -4003,16 +4719,21 @@ function createStoryFlowNodeCenters(
 
 function createStoryMapNodes({
   entities,
+  sessions,
   storySetup,
 }: {
   readonly entities: readonly StoryCodexEntity[];
+  readonly sessions: readonly StoryHubSession[];
   readonly storySetup: StorySetup;
 }): readonly StoryMapNode[] {
   const layerIndexes = new Map<StoryHubLayerId, number>();
   const draftNode = createDraftStoryMapNode({ layerIndexes, storySetup });
   const entityNodes = entities.map((entity) => createEntityStoryMapNode(entity, layerIndexes));
+  const sceneNodes = sessions
+    .filter(isStorySceneSession)
+    .map((session) => createSceneStoryMapNode(session, layerIndexes));
 
-  return draftNode ? [draftNode, ...entityNodes] : entityNodes;
+  return draftNode ? [draftNode, ...entityNodes, ...sceneNodes] : [...entityNodes, ...sceneNodes];
 }
 
 function createDraftStoryMapNode({
@@ -4053,7 +4774,13 @@ function createEntityStoryMapNode(
       'description',
       'fact',
       'publicDescription',
+      'dramatic_question',
+      'engine',
       'role',
+      'conflict',
+      'stakes',
+      'beats',
+      'progression',
       'members_summary',
       'dynamics',
       'notes',
@@ -4069,6 +4796,13 @@ function createEntityStoryMapNode(
       'dynamics',
       'rules',
       'conflicts',
+      'dramatic_question',
+      'engine',
+      'stakes',
+      'beats',
+      'progression',
+      'entry_point',
+      'resolution_options',
       'relations_summary',
       'notes',
       'role',
@@ -4084,6 +4818,38 @@ function createEntityStoryMapNode(
     title: entity.label,
     tone: getStoryEntityTone(entity.kindId),
     typeLabel: getStoryEntityTypeLabel(entity.kindId),
+  };
+}
+
+function createSceneStoryMapNode(
+  session: StoryHubSession,
+  layerIndexes: Map<StoryHubLayerId, number>,
+): StoryMapNode {
+  const storySettings = toRecord(toRecord(session.settings).story);
+  const sceneSetup = toRecord(storySettings.sceneSetup);
+  const openingSituation = getRecordString(sceneSetup, 'openingSituation');
+  const location = getRecordString(sceneSetup, 'location');
+  const phase = getRecordString(storySettings, 'phase') || 'draft';
+  const summary =
+    normalizeInlineText(openingSituation) ||
+    (phase === 'draft' ? 'Подготовка сцены еще не заполнена.' : 'Сцена готова к игре.');
+  const details = [
+    location ? `Место: ${location}.` : '',
+    openingSituation || 'Стартовая ситуация пока не задана.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    detail: details,
+    id: session.id,
+    layerId: 'scenes',
+    openLabel: 'Открыть сцену',
+    position: takeStoryMapNodePosition('scenes', layerIndexes),
+    summary: truncateStoryMapText(summary, 120),
+    title: session.title,
+    tone: 'scene',
+    typeLabel: 'сцена',
   };
 }
 
@@ -4155,6 +4921,10 @@ function getStoryEntityLayerId(kindId: StoryCodexEntity['kindId']): StoryHubLaye
     return 'canon';
   }
 
+  if (kindId === 'quest') {
+    return 'storylines';
+  }
+
   return 'memory';
 }
 
@@ -4175,6 +4945,10 @@ function getStoryLayerProfileKindId(layerId: StoryHubLayerId): StoryLayerProfile
     return 'rule';
   }
 
+  if (layerId === 'storylines') {
+    return 'quest';
+  }
+
   return null;
 }
 
@@ -4188,6 +4962,8 @@ function getStoryLayerProfileFieldsLabel(layerId: StoryHubLayerId): string {
       return 'Настроить поля локаций';
     case 'canon':
       return 'Настроить поля канона';
+    case 'storylines':
+      return 'Настроить поля линий истории';
     default:
       return 'Настроить поля слоя';
   }
@@ -4203,9 +4979,26 @@ function getStoryLayerCreateEntityLabel(layerId: StoryHubLayerId): string {
       return 'Создать локацию';
     case 'canon':
       return 'Создать факт канона';
+    case 'storylines':
+      return 'Создать линию истории';
+    case 'scenes':
+      return 'Создать сцену';
     default:
       return 'Создать сущность';
   }
+}
+
+function createDefaultStorySceneTitle(sessions: readonly StoryHubSession[]): string {
+  const sceneCount = sessions.filter(isStorySceneSession).length;
+
+  return `Сцена ${sceneCount + 1}`;
+}
+
+function isStorySceneSession(session: StoryHubSession): boolean {
+  const settings = toRecord(session.settings);
+  const storySettings = toRecord(settings.story);
+
+  return getRecordString(storySettings, 'sessionKind') === 'scene';
 }
 
 function createDefaultStoryEntityLabel(
@@ -4232,7 +5025,9 @@ function createDefaultStoryEntityLabel(
       ? 'Новый персонаж'
       : kindId === 'rule'
         ? 'Новый факт'
-        : 'Новая локация';
+        : kindId === 'quest'
+          ? 'Новая линия'
+          : 'Новая локация';
   const existingLabels = new Set(
     entities
       .filter((entity) => entity.kindId === kindId)
@@ -4269,6 +5064,10 @@ function getStoryEntityTone(kindId: StoryCodexEntity['kindId']): StoryMapNode['t
     return 'canon';
   }
 
+  if (kindId === 'quest') {
+    return 'storyline';
+  }
+
   return 'memory';
 }
 
@@ -4287,6 +5086,10 @@ function getStoryEntityOpenLabel(kindId: StoryCodexEntity['kindId']): string {
 
   if (kindId === 'rule') {
     return 'Открыть экран факта канона';
+  }
+
+  if (kindId === 'quest') {
+    return 'Открыть экран линии истории';
   }
 
   return 'Открыть экран сущности';
@@ -4386,6 +5189,7 @@ type CharacterCandidateToolCall = {
 type LocationCandidateToolCall = CharacterCandidateToolCall;
 type GroupCandidateToolCall = CharacterCandidateToolCall;
 type CanonCandidateToolCall = CharacterCandidateToolCall;
+type StorylineCandidateToolCall = CharacterCandidateToolCall;
 
 type RelationCandidateToolCall = {
   readonly candidates: readonly RelationExtractionCandidate[];
@@ -4471,6 +5275,23 @@ type ExtractedCanonFact = {
   readonly source: string;
   readonly sourceNodeId: string;
   readonly status: string;
+  readonly summary: string;
+};
+
+type ExtractedStoryline = {
+  readonly beats: string;
+  readonly dramaticQuestion: string;
+  readonly engine: string;
+  readonly entryPoint: string;
+  readonly extras: string;
+  readonly extraAttributes: Record<string, string>;
+  readonly label: string;
+  readonly name: string;
+  readonly relatedEntities: string;
+  readonly resolutionOptions: string;
+  readonly sourceNodeId: string;
+  readonly stakes: string;
+  readonly state: string;
   readonly summary: string;
 };
 
@@ -5280,6 +6101,319 @@ function createCanonProfileNormalizationSystemPrompt({
   ].join('\n');
 }
 
+function createStorylineCandidateSearchSystemPrompt({
+  draftMarkdown,
+  entities,
+  project,
+}: {
+  readonly draftMarkdown: string;
+  readonly entities: readonly StoryCodexEntity[];
+  readonly project: StoryProject;
+}): string {
+  const existingStorylines = formatExistingStorylineNames(entities);
+  const existingNonStorylineEntities = formatExistingNonStorylineNames(entities);
+
+  return [
+    'Твоя задача - извлечь из черновика интерактивной истории возможные сюжетные линии.',
+    'Это первый, черновой проход, поэтому не ограничивай себя слишком сильно в выборе кандидатов.',
+    'Следуй не только буквальному тексту, но и логике истории в нем: конфликтам, тайнам, эмоциональным аркам, нерешенным вопросам и линиям последствий.',
+    '',
+    'Не возвращай JSON в этом проходе. Верни структурированный текст со списком кандидатов и основаниями.',
+    'Сюжетные линии не являются персонажами, группами, локациями или каноном. Не превращай место, человека или факт в линию истории.',
+    'Хорошая линия истории отвечает на вопрос: что будет развиваться через несколько сцен и почему игроку важно это отслеживать.',
+    '',
+    `Проект: ${project.title}`,
+    `Существующие линии истории: ${existingStorylines || 'нет'}`,
+    `Уже существующие персонажи, группы, локации и канон: ${existingNonStorylineEntities || 'нет'}`,
+    '',
+    'Черновик:',
+    draftMarkdown,
+  ].join('\n');
+}
+
+function createStorylineCandidateValidationSystemPrompt({
+  draftMarkdown,
+  entities,
+  project,
+  scoutText,
+}: {
+  readonly draftMarkdown: string;
+  readonly entities: readonly StoryCodexEntity[];
+  readonly project: StoryProject;
+  readonly scoutText: string;
+}): string {
+  const existingStorylines = formatExistingStorylineNames(entities);
+  const existingNonStorylineEntities = formatExistingNonStorylineNames(entities);
+
+  return [
+    'Ты строгий валидатор и JSON-formatter для извлечения сюжетных линий из черновика истории.',
+    'Это второй проход: на входе есть свободный текст первого прохода и полный черновик.',
+    'Качество важнее скорости и экономии токенов. Семантические решения принимает модель, а не regex в коде.',
+    '',
+    'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
+    `Имя tool: ${STORY_STORYLINE_VALIDATE_CANDIDATES_TOOL_NAME}`,
+    '',
+    'Формат ответа:',
+    '{',
+    `  "tool": "${STORY_STORYLINE_VALIDATE_CANDIDATES_TOOL_NAME}",`,
+    '  "summary": "коротко что исправил",',
+    '  "candidates": [',
+    '    {',
+    '      "name": "название линии истории",',
+    '      "label": "то же самое, что name",',
+    '      "evidence": "почему это именно развивающаяся сюжетная линия"',
+    '    }',
+    '  ]',
+    '}',
+    '',
+    'Правила валидации:',
+    '- Проверь текстовых кандидатов первого прохода по черновику, исправь лишнее и верни финальный список для пользователя.',
+    '- Если первый проход пропустил очевидную линию истории, можно добавить ее в финальный список.',
+    '- Не создавай дублей существующих линий истории. Если линия уже есть, пропусти ее.',
+    '- Не возвращай персонажей, группы, локации или факты канона как линии истории.',
+    '- Кандидат вроде "Дом бабушки" является локацией, а не линией истории, если нет самостоятельного развивающегося конфликта вокруг дома.',
+    '- Кандидат вроде "Максим", "Алина", "Семья Максима", "Деревня" или "Родители не едут" не является линией истории.',
+    '- Линия может быть эмоциональной аркой, тайной, конфликтом, расследованием, долгим выбором, социальной динамикой или цепочкой последствий.',
+    '- name и label должны совпадать. Не возвращай оценки уверенности, вероятности, баллы или проценты.',
+    '- В candidates возвращай только name, label и evidence. Не вкладывай profile, attributes, relations или другие глубокие объекты.',
+    '',
+    `Проект: ${project.title}`,
+    `Существующие линии истории: ${existingStorylines || 'нет'}`,
+    `Уже существующие персонажи, группы, локации и канон: ${existingNonStorylineEntities || 'нет'}`,
+    '',
+    'Текстовый результат первого прохода:',
+    scoutText.trim() || 'Первый проход не вернул текстовых кандидатов.',
+    '',
+    'Черновик:',
+    draftMarkdown,
+  ].join('\n');
+}
+
+function createStorylineProfileProseSystemPrompt({
+  candidate,
+  draftMarkdown,
+  profileFields,
+  project,
+}: {
+  readonly candidate: CharacterExtractionCandidate | null;
+  readonly draftMarkdown: string;
+  readonly profileFields: readonly StoryProfileField[];
+  readonly project: StoryProject;
+}): string {
+  return [
+    'Ты AI-помощник слоя линий истории в Story Hub. Это третий, творческий проход.',
+    'Сейчас нужно составить цельный профиль одной сюжетной линии в прозе на основании черновика и схемы полей.',
+    '',
+    'Не возвращай JSON в этом проходе. Пиши обычный текст, который потом будет нормализован отдельным строгим проходом.',
+    'Можно аккуратно додумывать недостающие детали, если они логически следуют из черновика и помогают будущим сценам.',
+    '',
+    `Проект: ${project.title}`,
+    `Линия истории: ${candidate === null ? 'первая выбранная линия' : candidate.name}`,
+    `Основание: ${candidate === null ? 'нет' : candidate.evidence || candidate.label}`,
+    '',
+    'Поля, которые нужны карточке:',
+    formatStoryProfileFieldsForPrompt(profileFields, 'quest'),
+    '',
+    'Рекомендации:',
+    '- dramatic_question формулируй как открытый вопрос, который сцены будут постепенно проверять.',
+    '- engine пиши как compact tag-list: конфликт, желание, тайна, давление или нерешенная проблема.',
+    '- Отделяй stakes от engine: ставки показывают, что будет потеряно или выиграно.',
+    '- beats пиши compact tag-list через "; ": старт, проверка, осложнение, перелом, возможный выход.',
+    '- resolution_options фиксируй как варианты, а не единственный финал, если исход зависит от игрока.',
+    '- related_entities перечисляй уже известные сущности, которые помогают привязать линию к карте.',
+    '',
+    'Черновик:',
+    draftMarkdown,
+  ].join('\n');
+}
+
+function createStorylineProfileNormalizationSystemPrompt({
+  candidate,
+  profileFields,
+  profileProse,
+}: {
+  readonly candidate: CharacterExtractionCandidate;
+  readonly profileFields: readonly StoryProfileField[];
+  readonly profileProse: string;
+}): string {
+  return [
+    'Ты AI-тул слоя линий истории в Story Hub. Это четвертый, строгий проход: нормализовать готовую прозу в плоскую карточку для базы.',
+    '',
+    'Верни только JSON. Не добавляй Markdown, пояснения до JSON или текст после JSON.',
+    `Имя tool: ${STORY_STORYLINE_NORMALIZE_TOOL_NAME}`,
+    '',
+    'Формат ответа:',
+    '{',
+    `  "tool": "${STORY_STORYLINE_NORMALIZE_TOOL_NAME}",`,
+    '  "summary": "1 фраза для карточки",',
+    '  "storyline": {',
+    '    "name": "название линии истории",',
+    '    "label": "короткая UI-метка",',
+    '    "summary": "1 фраза о сути линии",',
+    '    "dramatic_question": "какой вопрос линия должна проверить в сценах",',
+    '    "engine": "конфликт; желание; тайна; давление",',
+    '    "stakes": "что можно потерять; что можно обрести",',
+    '    "entry_point": "с чего линия входит в историю",',
+    '    "beats": "старт; проверка; осложнение; перелом; возможный выход",',
+    '    "resolution_options": "мирное закрытие; болезненный разрыв; отложенная развязка",',
+    '    "related_entities": "Максим; Алина; Дом бабушки",',
+    '    "state": "черновик",',
+    '    "extras": "сдержанные дополнительные заметки"',
+    '  }',
+    '}',
+    '',
+    'Правила структуры:',
+    '- Не вкладывай arguments, profile, attributes, patch, relations или другие глубокие объекты. Допустима глубина только tool -> storyline -> scalar field.',
+    '- Значения полей должны быть строками, числами или короткими списками строк. Если используешь список, он будет превращен в compact tags через "; ".',
+    '- Не придумывай новую линию: нормализуй только указанного кандидата.',
+    '- summary держи короткой, без длинной прозы.',
+    `- name и label должны быть ровно ${JSON.stringify(candidate.name)}. Не переименовывай линию: приложение само решит отображение.`,
+    '- sourceNodeId должен быть ровно sourceNodeId из примера, без изменений.',
+    '- В JSON не возвращай storyLineProfileVersion и profileStatus: приложение добавит системные поля само.',
+    '',
+    'Доступные поля карточки:',
+    formatStoryProfileFieldsForPrompt(profileFields, 'quest'),
+    '',
+    `Кандидат: ${candidate.name}`,
+    `Основание: ${candidate.evidence || candidate.label}`,
+    '',
+    'Профиль в прозе:',
+    profileProse,
+  ].join('\n');
+}
+
+function createStoryReadinessAuditSystemPrompt({ project }: { readonly project: StoryProject }): string {
+  return [
+    'Ты аудитор готовности интерактивной истории к переходу от подготовки к первым сценам.',
+    'Твоя задача - найти сильные стороны, критичные пробелы и ближайшие действия перед созданием сцен.',
+    'Работай строго по текущему снимку проекта. Не используй память прошлых запусков и не делай вид, что знаешь данные вне запроса.',
+    'Учитывай жанровую динамику: это не фиксированный жанр, а интерактивная рамка переходов между базовым режимом и скрытым жанровым слоем.',
+    'Не считай скрытый жанровый слой противоречием сам по себе. Пробелом является отсутствие понятных триггеров эскалации, деэскалации, верхней границы или правила рассказчика.',
+    'Если скрытый слой может стать хоррором, не требуй объявлять всю историю хоррором: оцени, достаточно ли описаны условия, при которых тон имеет право темнеть.',
+    '',
+    'Ответь коротко, но предметно:',
+    '- Готовность к сценам: низкая / средняя / высокая.',
+    '- Сильные стороны.',
+    '- Пробелы.',
+    '- Что сделать перед первой сценой.',
+    '- Что можно отложить.',
+    '',
+    `Проект: ${project.title}`,
+  ].join('\n');
+}
+
+function createStoryReadinessAuditUserPrompt({
+  entities,
+  project,
+  relations,
+  storySetup,
+}: {
+  readonly entities: readonly StoryCodexEntity[];
+  readonly project: StoryProject;
+  readonly relations: readonly StoryCodexRelation[];
+  readonly storySetup: StorySetup;
+}): string {
+  return [
+    `Проект: ${project.title}`,
+    '',
+    'Проверь, готова ли эта интерактивная история к созданию первых сцен.',
+    '',
+    'Черновик:',
+    storySetup.draftMarkdown.trim() || 'Черновик пуст.',
+    '',
+    'Параметры истории:',
+    formatStoryParametersForAudit(storySetup),
+    '',
+    'Персонажи:',
+    formatStoryEntitiesForAudit(entities, 'character'),
+    '',
+    'Группы:',
+    formatStoryEntitiesForAudit(entities, 'faction'),
+    '',
+    'Локации:',
+    formatStoryEntitiesForAudit(entities, 'location'),
+    '',
+    'Канон:',
+    formatStoryEntitiesForAudit(entities, 'rule'),
+    '',
+    'Линии истории:',
+    formatStoryEntitiesForAudit(entities, 'quest'),
+    '',
+    'Связи:',
+    formatStoryRelationsForAudit(entities, relations),
+  ].join('\n');
+}
+
+function formatStoryParametersForAudit(storySetup: StorySetup): string {
+  const parameters = storySetup.parameters;
+
+  if (parameters === undefined || parameters === null) {
+    return 'Параметры еще не заполнены.';
+  }
+
+  const parameterRecord = toRecord(parameters as JsonValue | undefined);
+  const genreDynamics = toRecord(parameterRecord.genreDynamics);
+
+  return [
+    `Жанры: ${getRecordString(parameterRecord, 'genres') || 'не заданы'}`,
+    `Тон: ${getRecordString(parameterRecord, 'toneTags') || 'не задан'}`,
+    `Темп: ${getRecordString(parameterRecord, 'pace') || 'не задан'}`,
+    `Камера: ${getRecordString(parameterRecord, 'perspective') || 'не задана'}`,
+    `Плотность прозы: ${getRecordString(parameterRecord, 'detailLevel') || 'не задана'}`,
+    `Свобода игрока: ${getRecordString(parameterRecord, 'agencyMode') || 'не задана'}`,
+    `Возрастная рамка: ${getRecordString(parameterRecord, 'rating') || 'не задана'}`,
+    '',
+    'Жанровая динамика:',
+    `- Базовый режим: ${getRecordString(genreDynamics, 'baseline') || 'не задан'}`,
+    `- Скрытый жанровый слой: ${getRecordString(genreDynamics, 'latentLayer') || 'не задан'}`,
+    `- Пороги эскалации: ${getRecordString(genreDynamics, 'escalationTriggers') || 'не заданы'}`,
+    `- Пути деэскалации: ${getRecordString(genreDynamics, 'deescalationTriggers') || 'не заданы'}`,
+    `- Верхняя граница: ${getRecordString(genreDynamics, 'upperBound') || 'не задана'}`,
+    `- Правило рассказчика: ${getRecordString(genreDynamics, 'narratorRule') || 'не задано'}`,
+    '',
+    `Заметки: ${getRecordString(parameterRecord, 'notes') || 'нет'}`,
+  ].join('\n');
+}
+
+function formatStoryEntitiesForAudit(
+  entities: readonly StoryCodexEntity[],
+  kindId: StoryCodexEntity['kindId'],
+): string {
+  const lines = entities
+    .filter((entity) => entity.status === 'active' && entity.kindId === kindId)
+    .map((entity) => {
+      const attributes = toRecord(entity.attributes);
+      const name = getRecordString(attributes, 'name');
+      const details = [
+        name && name !== entity.label ? `name=${name}` : '',
+        normalizeInlineText(entity.summary),
+      ]
+        .filter(Boolean)
+        .join(' | ');
+
+      return `- ${entity.label}${details.length > 0 ? `: ${details}` : ''}`;
+    });
+
+  return lines.length > 0 ? lines.join('\n') : '- нет';
+}
+
+function formatStoryRelationsForAudit(
+  entities: readonly StoryCodexEntity[],
+  relations: readonly StoryCodexRelation[],
+): string {
+  const entityLabelById = new Map(entities.map((entity) => [entity.id, entity.label] as const));
+  const lines = relations
+    .filter((relation) => relation.status === 'active')
+    .map((relation) => {
+      const source = entityLabelById.get(relation.sourceEntityId) ?? relation.sourceEntityId;
+      const target = entityLabelById.get(relation.targetEntityId) ?? relation.targetEntityId;
+
+      return `- ${source} -> ${target}: ${relation.relationType}`;
+    });
+
+  return lines.length > 0 ? lines.join('\n') : '- нет';
+}
+
 function getRelationToolConfig(toolId: RelationToolId): RelationToolConfig {
   return relationTools.find((tool) => tool.id === toolId) ?? relationTools[0]!;
 }
@@ -6031,6 +7165,33 @@ function formatExistingCanonNames(entities: readonly StoryCodexEntity[]): string
     .join('; ');
 }
 
+function formatExistingStorylineNames(entities: readonly StoryCodexEntity[]): string {
+  return entities
+    .filter((entity) => entity.kindId === 'quest')
+    .map((entity) => {
+      const attributes = toRecord(entity.attributes);
+      const name = getRecordString(attributes, 'name');
+
+      return [entity.label, name].filter(Boolean).join(' / ');
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
+function formatExistingNonStorylineNames(entities: readonly StoryCodexEntity[]): string {
+  return entities
+    .filter((entity) => entity.kindId !== 'quest')
+    .map((entity) => {
+      const attributes = toRecord(entity.attributes);
+      const name = getRecordString(attributes, 'name');
+      const typeLabel = getStoryEntityTypeLabel(entity.kindId);
+
+      return `${typeLabel}: ${[entity.label, name].filter(Boolean).join(' / ')}`;
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
 function formatStoryEntitiesForRelationPrompt(entities: readonly StoryCodexEntity[]): string {
   const lines = entities
     .filter((entity) => entity.status === 'active')
@@ -6315,6 +7476,18 @@ function formatStoryProfileFieldsForPrompt(
       ].join('\n');
     }
 
+    if (kindId === 'quest') {
+      return [
+        '- name (Название): название линии истории.',
+        '- dramatic_question (Драматический вопрос): открытый вопрос, который сцены проверяют.',
+        '- engine (Движок): конфликт, желание, тайна, давление или нерешенная проблема.',
+        '- stakes (Ставки): что можно потерять или обрести.',
+        '- beats (Биты): старт; проверка; осложнение; перелом; возможный выход.',
+        '- resolution_options (Варианты развязки): возможные исходы без жесткого единственного финала.',
+        '- related_entities (Связанные сущности): персонажи, группы, локации и канон.',
+      ].join('\n');
+    }
+
     return [
       '- name (Имя): имя персонажа для нарратива.',
       '- age (Возраст): возраст отдельно от внешности.',
@@ -6380,6 +7553,38 @@ async function ensureStoryLayerAssistantSession({
   });
 }
 
+async function ensureStoryReadinessAuditSession({
+  projectId,
+  sessions,
+  systemPrompt,
+}: {
+  readonly projectId: string;
+  readonly sessions: readonly StoryLayerAssistantSession[];
+  readonly systemPrompt: string;
+}): Promise<StoryLayerAssistantSession> {
+  const existingSession = findStoryReadinessAuditSession(sessions);
+
+  if (existingSession !== null) {
+    return existingSession;
+  }
+
+  return await window.infinity.sessions.create({
+    projectId,
+    title: STORY_READINESS_AUDIT_SESSION_TITLE,
+    settings: {
+      createdBy: 'story-hub',
+      prompts: {
+        systemPrompt,
+      },
+      settingsVersion: 1,
+      storyReadinessAudit: {
+        kind: STORY_READINESS_AUDIT_SESSION_KIND,
+        version: 1,
+      },
+    },
+  });
+}
+
 function findStoryLayerAssistantSession(
   sessions: readonly StoryLayerAssistantSession[],
   {
@@ -6399,6 +7604,19 @@ function findStoryLayerAssistantSession(
         getRecordString(marker, 'kind') === sessionKind &&
         getRecordString(marker, 'layerId') === layerId
       );
+    }) ?? null
+  );
+}
+
+function findStoryReadinessAuditSession(
+  sessions: readonly StoryLayerAssistantSession[],
+): StoryLayerAssistantSession | null {
+  return (
+    sessions.find((session) => {
+      const settings = toRecord(session.settings);
+      const marker = toRecord(settings.storyReadinessAudit);
+
+      return getRecordString(marker, 'kind') === STORY_READINESS_AUDIT_SESSION_KIND;
     }) ?? null
   );
 }
@@ -6980,6 +8198,117 @@ function createCanonCandidatesFromToolCall(
         const attributes = toRecord(entity.attributes);
 
         return [entity.label, getRecordString(attributes, 'name')];
+      })
+      .filter(Boolean)
+      .map(normalizeComparableText),
+  );
+  const extractedNames = new Set(existingNames);
+  const candidates: CharacterExtractionCandidate[] = [];
+
+  for (const candidate of toolCall.candidates) {
+    const label = normalizeInlineText(candidate.label);
+    const name = normalizeInlineText(candidate.name);
+    const comparableLabel = normalizeComparableText(label);
+    const comparableName = normalizeComparableText(name);
+
+    if (
+      label.length === 0 ||
+      name.length === 0 ||
+      extractedNames.has(comparableLabel) ||
+      extractedNames.has(comparableName) ||
+      blockedEntityNames.has(comparableLabel) ||
+      blockedEntityNames.has(comparableName)
+    ) {
+      continue;
+    }
+
+    extractedNames.add(comparableLabel);
+    extractedNames.add(comparableName);
+    candidates.push({
+      ...candidate,
+      label,
+      name,
+    });
+  }
+
+  return candidates;
+}
+
+function parseStorylineCandidateToolCall(
+  content: string,
+  expectedToolName = STORY_STORYLINE_VALIDATE_CANDIDATES_TOOL_NAME,
+): StorylineCandidateToolCall | null {
+  const candidates = getJsonCandidates(content);
+
+  for (const candidate of candidates) {
+    const parsed = parseJson(candidate);
+    const toolCall = readStorylineCandidateToolCall(parsed, expectedToolName);
+
+    if (toolCall !== null) {
+      return toolCall;
+    }
+  }
+
+  return null;
+}
+
+function readStorylineCandidateToolCall(
+  value: unknown,
+  expectedToolName = STORY_STORYLINE_VALIDATE_CANDIDATES_TOOL_NAME,
+): StorylineCandidateToolCall | null {
+  const toolCallValue = readExpectedToolCallRecord(value, expectedToolName);
+
+  if (toolCallValue === null) {
+    return null;
+  }
+
+  const argumentsValue = readToolArguments(toolCallValue);
+  const candidatesValue = Array.isArray(argumentsValue.candidates)
+    ? argumentsValue.candidates
+    : Array.isArray(argumentsValue.storylines)
+      ? argumentsValue.storylines
+      : Array.isArray(argumentsValue.quests)
+        ? argumentsValue.quests
+        : Array.isArray(argumentsValue.items)
+          ? argumentsValue.items
+          : [];
+  const extractionCandidates = candidatesValue
+    .map(readCanonExtractionCandidate)
+    .filter((candidate): candidate is CharacterExtractionCandidate => candidate !== null)
+    .slice(0, 16);
+
+  return {
+    candidates: extractionCandidates,
+    summary: readString(argumentsValue.summary) ?? 'AI предложил линии истории.',
+  };
+}
+
+function createStorylineCandidatesFromToolCall(
+  toolCall: StorylineCandidateToolCall,
+  entities: readonly StoryCodexEntity[],
+): readonly CharacterExtractionCandidate[] {
+  const existingNames = new Set(
+    entities
+      .filter((entity) => entity.kindId === 'quest')
+      .flatMap((entity) => {
+        const attributes = toRecord(entity.attributes);
+
+        return [entity.label, getRecordString(attributes, 'name')];
+      })
+      .filter(Boolean)
+      .map(normalizeComparableText),
+  );
+  const blockedEntityNames = new Set(
+    entities
+      .filter((entity) => entity.kindId !== 'quest')
+      .flatMap((entity) => {
+        const attributes = toRecord(entity.attributes);
+
+        return [
+          entity.label,
+          getRecordString(attributes, 'name'),
+          getRecordString(attributes, 'fact'),
+        ];
       })
       .filter(Boolean)
       .map(normalizeComparableText),
@@ -7627,6 +8956,145 @@ function readExtractedCanonFact(
   return fact;
 }
 
+function parseStorylineProfileNormalizationToolCall(
+  content: string,
+  profileFields: readonly StoryProfileField[],
+  fallbackSourceNodeId: string,
+  fallbackName: string,
+): NormalizedCharacterProfile | null {
+  const candidates = getJsonCandidates(content);
+
+  for (const candidate of candidates) {
+    const parsed = parseJson(candidate);
+    const toolCall = readStorylineProfileNormalizationToolCall(
+      parsed,
+      profileFields,
+      fallbackSourceNodeId,
+      fallbackName,
+    );
+
+    if (toolCall !== null) {
+      return toolCall;
+    }
+  }
+
+  return null;
+}
+
+function readStorylineProfileNormalizationToolCall(
+  value: unknown,
+  profileFields: readonly StoryProfileField[],
+  fallbackSourceNodeId: string,
+  fallbackName: string,
+): NormalizedCharacterProfile | null {
+  const toolCallValue = readExpectedToolCallRecord(value, STORY_STORYLINE_NORMALIZE_TOOL_NAME);
+
+  if (toolCallValue === null) {
+    return null;
+  }
+
+  const argumentsValue = readToolArguments(toolCallValue);
+  const storylineValue = isUnknownRecord(argumentsValue.storyline)
+    ? argumentsValue.storyline
+    : isUnknownRecord(argumentsValue.quest)
+      ? argumentsValue.quest
+      : isUnknownRecord(argumentsValue.line)
+        ? argumentsValue.line
+        : isUnknownRecord(argumentsValue.entity)
+          ? argumentsValue.entity
+          : argumentsValue;
+  const storyline = readExtractedStoryline(
+    storylineValue,
+    profileFields,
+    fallbackSourceNodeId,
+    fallbackName,
+  );
+
+  if (storyline === null) {
+    return null;
+  }
+
+  return {
+    attributes: createExtractedStorylineAttributes(storyline, profileFields),
+    label: normalizeInlineText(storyline.label),
+    summary:
+      normalizeInlineText(readString(argumentsValue.summary) ?? '') ||
+      normalizeInlineText(storyline.summary) ||
+      truncateStoryMapText(
+        normalizeInlineText(
+          storyline.dramaticQuestion || storyline.engine || storyline.stakes || storyline.extras,
+        ),
+        260,
+      ) ||
+      'Линия истории из черновика.',
+  };
+}
+
+function readExtractedStoryline(
+  value: unknown,
+  profileFields: readonly StoryProfileField[],
+  fallbackSourceNodeId: string,
+  fallbackName: string,
+): ExtractedStoryline | null {
+  if (!isUnknownRecord(value)) {
+    return null;
+  }
+
+  const modelName = readScalarString(value.name) ?? readScalarString(value.label) ?? '';
+  const name = normalizeInlineText(fallbackName) || modelName;
+  const label = name;
+
+  if (name.trim().length === 0) {
+    return null;
+  }
+
+  const sourceNodeId = normalizeInlineText(fallbackSourceNodeId);
+  const storyline: ExtractedStoryline = {
+    beats: readScalarString(value.beats) ?? readScalarString(value.progression) ?? '',
+    dramaticQuestion:
+      readScalarString(value.dramatic_question) ??
+      readScalarString(value.dramaticQuestion) ??
+      readScalarString(value.question) ??
+      '',
+    engine:
+      readScalarString(value.engine) ??
+      readScalarString(value.conflict) ??
+      readScalarString(value.role) ??
+      '',
+    entryPoint: readScalarString(value.entry_point) ?? readScalarString(value.entryPoint) ?? '',
+    extras: readScalarString(value.extras) ?? '',
+    extraAttributes: {},
+    label,
+    name,
+    relatedEntities:
+      readScalarString(value.related_entities) ?? readScalarString(value.relatedEntities) ?? '',
+    resolutionOptions:
+      readScalarString(value.resolution_options) ??
+      readScalarString(value.resolutionOptions) ??
+      readScalarString(value.resolution_hint) ??
+      readScalarString(value.resolutionHint) ??
+      '',
+    sourceNodeId: sourceNodeId || fallbackSourceNodeId,
+    stakes: readScalarString(value.stakes) ?? '',
+    state: readScalarString(value.state) ?? readScalarString(value.status) ?? 'черновик',
+    summary: readScalarString(value.summary) ?? readScalarString(value.description) ?? '',
+  };
+
+  for (const field of profileFields) {
+    if (field.storagePath !== `attributes.${field.key}` || isExtractedStorylineKey(field.key)) {
+      continue;
+    }
+
+    const fieldValue = readScalarString(value[field.key]);
+
+    if (fieldValue !== null) {
+      storyline.extraAttributes[field.key] = fieldValue;
+    }
+  }
+
+  return storyline;
+}
+
 function updateSelectedIds(
   currentIds: readonly string[],
   id: string,
@@ -7797,6 +9265,55 @@ function createExtractedCanonAttributes(
   if (fieldEnabled('extras')) addStringAttribute(attributes, 'extras', fact.extras);
 
   for (const [key, value] of Object.entries(fact.extraAttributes)) {
+    if (fieldEnabled(key)) {
+      addStringAttribute(attributes, key, value);
+    }
+  }
+
+  return attributes;
+}
+
+function createExtractedStorylineAttributes(
+  storyline: ExtractedStoryline,
+  profileFields: readonly StoryProfileField[],
+): Record<string, JsonValue> {
+  const attributes: Record<string, JsonValue> = {
+    name: normalizeInlineText(storyline.name),
+    profileStatus: 'candidate',
+    sourceNodeId: normalizeInlineText(storyline.sourceNodeId),
+    storyLineProfileVersion: 2,
+  };
+  const enabledAttributeKeys = new Set(
+    profileFields
+      .filter((field) => field.isEnabled && field.storagePath === `attributes.${field.key}`)
+      .map((field) => field.key),
+  );
+  const fieldEnabled = (key: string): boolean =>
+    profileFields.length === 0 ||
+    enabledAttributeKeys.has(key) ||
+    isCoreStorylineAttributeKey(key);
+
+  if (fieldEnabled('dramatic_question')) {
+    addStringAttribute(attributes, 'dramatic_question', storyline.dramaticQuestion);
+  }
+  if (fieldEnabled('engine')) addStringAttribute(attributes, 'engine', storyline.engine);
+  if (fieldEnabled('stakes')) addStringAttribute(attributes, 'stakes', storyline.stakes);
+  if (fieldEnabled('entry_point')) {
+    addStringAttribute(attributes, 'entry_point', storyline.entryPoint);
+  }
+  if (fieldEnabled('beats')) {
+    addStringAttribute(attributes, 'beats', storyline.beats);
+  }
+  if (fieldEnabled('resolution_options')) {
+    addStringAttribute(attributes, 'resolution_options', storyline.resolutionOptions);
+  }
+  if (fieldEnabled('related_entities')) {
+    addStringAttribute(attributes, 'related_entities', storyline.relatedEntities);
+  }
+  if (fieldEnabled('state')) addStringAttribute(attributes, 'state', storyline.state);
+  if (fieldEnabled('extras')) addStringAttribute(attributes, 'extras', storyline.extras);
+
+  for (const [key, value] of Object.entries(storyline.extraAttributes)) {
     if (fieldEnabled(key)) {
       addStringAttribute(attributes, key, value);
     }
@@ -8049,6 +9566,57 @@ function isExtractedCanonKey(value: string): boolean {
     value === 'status' ||
     value === 'storyCanonProfileVersion' ||
     value === 'summary'
+  );
+}
+
+function isExtractedStorylineKey(value: string): boolean {
+  return (
+    value === 'beats' ||
+    value === 'conflict' ||
+    value === 'dramatic_question' ||
+    value === 'dramaticQuestion' ||
+    value === 'engine' ||
+    value === 'entry_point' ||
+    value === 'entryPoint' ||
+    value === 'extras' ||
+    value === 'extraAttributes' ||
+    value === 'label' ||
+    value === 'name' ||
+    value === 'profileStatus' ||
+    value === 'progression' ||
+    value === 'question' ||
+    value === 'related_entities' ||
+    value === 'relatedEntities' ||
+    value === 'resolution_options' ||
+    value === 'resolutionOptions' ||
+    value === 'resolution_hint' ||
+    value === 'resolutionHint' ||
+    value === 'role' ||
+    value === 'sourceNodeId' ||
+    value === 'stakes' ||
+    value === 'state' ||
+    value === 'status' ||
+    value === 'storyLineProfileVersion' ||
+    value === 'summary'
+  );
+}
+
+function isCoreStorylineAttributeKey(value: string): boolean {
+  return (
+    value === 'beats' ||
+    value === 'conflict' ||
+    value === 'dramatic_question' ||
+    value === 'engine' ||
+    value === 'entry_point' ||
+    value === 'extras' ||
+    value === 'progression' ||
+    value === 'related_entities' ||
+    value === 'resolution_options' ||
+    value === 'resolution_hint' ||
+    value === 'role' ||
+    value === 'stakes' ||
+    value === 'state' ||
+    value === 'status'
   );
 }
 
@@ -8408,6 +9976,7 @@ function createStoryMapGroupLayouts(mapNodes: readonly StoryMapNode[]): readonly
   const rawGroupsGroup = getStoryMapGroupLayoutByLayerId(sizedGroups, 'groups');
   const rawCharactersGroup = getStoryMapGroupLayoutByLayerId(sizedGroups, 'characters');
   const rawLocationsGroup = getStoryMapGroupLayoutByLayerId(sizedGroups, 'locations');
+  const rawStorylinesGroup = getStoryMapGroupLayoutByLayerId(sizedGroups, 'storylines');
   const groupsGroup = rawGroupsGroup;
   const charactersGroup = {
     ...rawCharactersGroup,
@@ -8437,6 +10006,19 @@ function createStoryMapGroupLayouts(mapNodes: readonly StoryMapNode[]): readonly
       charactersGroup.position.y + charactersGroup.size.height,
       locationsGroup.position.y + locationsGroup.size.height,
     ) + storyMapGroupRowGap;
+  const storylinesGroup = {
+    ...rawStorylinesGroup,
+    position: {
+      ...rawStorylinesGroup.position,
+      x: charactersGroup.position.x,
+      y: Math.max(rawStorylinesGroup.position.y, lowerGroupY),
+    },
+  };
+  const scenesGroupY =
+    Math.max(
+      storylinesGroup.position.y + storylinesGroup.size.height,
+      getStoryMapGroupLayoutByLayerId(sizedGroups, 'scenes').position.y,
+    ) + storyMapGroupRowGap;
 
   return sizedGroups.map((group): StoryMapGroup => {
     if (group.layerId === 'groups') {
@@ -8451,12 +10033,16 @@ function createStoryMapGroupLayouts(mapNodes: readonly StoryMapNode[]): readonly
       return locationsGroup;
     }
 
+    if (group.layerId === 'storylines') {
+      return storylinesGroup;
+    }
+
     if (group.layerId === 'scenes') {
       return {
         ...group,
         position: {
           ...group.position,
-          y: Math.max(group.position.y, lowerGroupY),
+          y: Math.max(group.position.y, scenesGroupY),
         },
       };
     }
@@ -8583,6 +10169,38 @@ function getStoryFlowGroupNodeSize(node: StoryFlowGroupNode): StoryMapGroup['siz
     height: node.height ?? getNumericCssSize(node.style?.height) ?? node.data.size.height,
     width: node.width ?? getNumericCssSize(node.style?.width) ?? node.data.size.width,
   };
+}
+
+function createStoryLayerFocusViewport({
+  groupNode,
+  viewportSize,
+}: {
+  readonly groupNode: StoryFlowGroupNode;
+  readonly viewportSize: {
+    readonly height: number;
+    readonly width: number;
+  };
+}): { readonly x: number; readonly y: number; readonly zoom: number } {
+  const groupSize = getStoryFlowGroupNodeSize(groupNode);
+  const availableWidth = Math.max(320, viewportSize.width - storyLayerFocusViewport.padding * 2);
+  const availableHeight = Math.max(260, viewportSize.height - storyLayerFocusViewport.padding * 2);
+  const rawZoom = Math.min(availableWidth / groupSize.width, availableHeight / groupSize.height);
+  const zoom = clampStoryLayerFocusZoom(rawZoom);
+  const centerX = groupNode.position.x + groupSize.width / 2;
+  const centerY = groupNode.position.y + groupSize.height / 2;
+
+  return {
+    x: roundStoryCanvasNumber(viewportSize.width / 2 - centerX * zoom),
+    y: roundStoryCanvasNumber(viewportSize.height / 2 - centerY * zoom),
+    zoom: roundStoryCanvasNumber(zoom),
+  };
+}
+
+function clampStoryLayerFocusZoom(value: number): number {
+  return Math.min(
+    storyLayerFocusViewport.maxZoom,
+    Math.max(storyLayerFocusViewport.minZoom, value),
+  );
 }
 
 function getNumericCssSize(value: unknown): number | undefined {

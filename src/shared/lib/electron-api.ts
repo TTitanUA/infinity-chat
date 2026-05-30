@@ -106,6 +106,9 @@ export type StoryScenesBridge = {
   readonly updatePreparation: (
     input: IpcRequest<'storyScenes:updatePreparation'>,
   ) => Promise<IpcResponse<'storyScenes:updatePreparation'>>;
+  readonly updatePlayerRole: (
+    input: IpcRequest<'storyScenes:updatePlayerRole'>,
+  ) => Promise<IpcResponse<'storyScenes:updatePlayerRole'>>;
   readonly confirmPreparation: (
     input: IpcRequest<'storyScenes:confirmPreparation'>,
   ) => Promise<IpcResponse<'storyScenes:confirmPreparation'>>;
