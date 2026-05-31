@@ -65,6 +65,10 @@ async function requireStoryProject(repositories: Repositories, projectId: string
 function mapAgentListRow(
   row: StoryCharacterAgentListRow,
 ): IpcResponse<'storyCharacterAgents:list'>[number] {
+  if (row.ref_slug === null || row.ref_slug.trim().length === 0) {
+    throw new RangeError(`Story character entity is missing ref_slug: ${row.entity_id}.`);
+  }
+
   const goals = parseStringList(row.goals_json);
   const boundaries = parseStringList(row.boundaries_json);
 
@@ -72,6 +76,7 @@ function mapAgentListRow(
     id: row.id,
     projectId: row.project_id,
     entityId: row.entity_id,
+    refSlug: row.ref_slug,
     characterName: row.character_name,
     characterSummary: row.character_summary,
     enabled: row.enabled,

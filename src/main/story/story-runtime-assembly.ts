@@ -19,7 +19,11 @@ import type { MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
 import type { ProviderChatMessage } from '@main/providers/types';
 import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
 import type { StoryMechanicsState } from '@shared/story-state';
-import { buildStoryRuntimeContext, type StoryRuntimeContext } from './story-runtime-context';
+import {
+  buildStoryRuntimeContext,
+  type StoryRuntimeContext,
+  type StoryRuntimeEntityRef,
+} from './story-runtime-context';
 
 export type AssembleStoryRuntimeContextWithReportInput = {
   readonly project: ProjectRow;
@@ -31,6 +35,7 @@ export type AssembleStoryRuntimeContextWithReportInput = {
   readonly tokenizerProfile?: TokenizerProfile;
   readonly state?: StoryMechanicsState;
   readonly characterAgentIntents?: readonly StoryCharacterAgentIntent[];
+  readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
   readonly storyCanonContextMessage?: ProviderChatMessage | null;
   readonly transientInstructionMessage?: ProviderChatMessage | null;
 };

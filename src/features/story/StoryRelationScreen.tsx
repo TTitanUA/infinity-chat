@@ -59,7 +59,7 @@ export function StoryRelationScreen({
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const entityNameById = useMemo(
-    () => new Map(entities.map((entity) => [entity.id, entity.label] as const)),
+    () => new Map(entities.map((entity) => [entity.id, formatStoryEntityRef(entity)] as const)),
     [entities],
   );
   const title = relation?.relationType.trim() || form?.relationType.trim() || 'Связь';
@@ -324,7 +324,7 @@ export function StoryRelationScreen({
               >
                 {entities.map((entity) => (
                   <option key={entity.id} value={entity.id}>
-                    {entity.label}
+                    {formatStoryEntityRef(entity)}
                   </option>
                 ))}
               </select>
@@ -346,7 +346,7 @@ export function StoryRelationScreen({
               >
                 {entities.map((entity) => (
                   <option key={entity.id} value={entity.id}>
-                    {entity.label}
+                    {formatStoryEntityRef(entity)}
                   </option>
                 ))}
               </select>
@@ -537,6 +537,10 @@ function SummaryRow({ label, value }: { readonly label: string; readonly value: 
       <dd>{value}</dd>
     </div>
   );
+}
+
+function formatStoryEntityRef(entity: StoryEntity): string {
+  return `${entity.label} (${entity.refSlug})`;
 }
 
 function createRelationForm(relation: StoryRelation): RelationForm {

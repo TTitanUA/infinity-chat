@@ -5,7 +5,6 @@ import { createPostgresKysely } from '@main/db/postgres';
 import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
 import { postgresMigrations } from '@main/db/postgres-migrations';
 import { createRepositories } from '@main/db/repositories';
-import { createStoryRepositories } from '@main/story/story-repositories';
 import { createPostgresTestDb } from './postgres-test-db';
 
 describe('story character agents repository', () => {
@@ -16,7 +15,6 @@ describe('story character agents repository', () => {
     try {
       await runPostgresMigrations(fixture.pool, postgresMigrations);
       const repos = createRepositories(db);
-      const storyRepos = createStoryRepositories(db);
       const project = await repos.projects.createProject({
         title: 'Тихий двор',
         type: 'interactive-story',
@@ -26,17 +24,17 @@ describe('story character agents repository', () => {
         projectId: project.id,
         title: 'Утро',
       });
-      const anna = await storyRepos.entities.create({
+      const anna = await repos.storyCodex.createEntity({
         projectId: project.id,
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
         summary: 'Соседка, которая замечает слишком многое.',
         visibility: 'assistant-visible',
       });
-      const yard = await storyRepos.entities.create({
+      const yard = await repos.storyCodex.createEntity({
         projectId: project.id,
         kindId: 'location',
-        name: 'Двор',
+        label: 'Двор',
       });
       const userMessage = await repos.messages.appendMessage({
         projectId: project.id,
@@ -109,6 +107,7 @@ describe('story character agents repository', () => {
       expect(listed).toEqual([
         expect.objectContaining({
           entity_id: anna.id,
+          ref_slug: 'CH_ANNA_1',
           character_name: 'Анна',
           character_summary: 'Соседка, которая замечает слишком многое.',
           enabled: true,
@@ -147,7 +146,6 @@ describe('story character agents repository', () => {
     try {
       await runPostgresMigrations(fixture.pool, postgresMigrations);
       const repos = createRepositories(db);
-      const storyRepos = createStoryRepositories(db);
       const projectA = await repos.projects.createProject({
         title: 'Мир A',
         type: 'interactive-story',
@@ -158,15 +156,15 @@ describe('story character agents repository', () => {
         type: 'interactive-story',
         tags: [],
       });
-      const location = await storyRepos.entities.create({
+      const location = await repos.storyCodex.createEntity({
         projectId: projectA.id,
         kindId: 'location',
-        name: 'Кухня',
+        label: 'Кухня',
       });
-      const otherCharacter = await storyRepos.entities.create({
+      const otherCharacter = await repos.storyCodex.createEntity({
         projectId: projectB.id,
         kindId: 'character',
-        name: 'Мира',
+        label: 'Мира',
       });
 
       await expect(
@@ -197,7 +195,6 @@ describe('story character agents repository', () => {
     try {
       await runPostgresMigrations(fixture.pool, postgresMigrations);
       const repos = createRepositories(db);
-      const storyRepos = createStoryRepositories(db);
       const project = await repos.projects.createProject({
         title: 'Тихий двор',
         type: 'interactive-story',
@@ -211,10 +208,10 @@ describe('story character agents repository', () => {
         projectId: project.id,
         title: 'Сцена B',
       });
-      const anna = await storyRepos.entities.create({
+      const anna = await repos.storyCodex.createEntity({
         projectId: project.id,
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
       });
       const config = await repos.storyCharacterAgents.upsertConfig({
         projectId: project.id,

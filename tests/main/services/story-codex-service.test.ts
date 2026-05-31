@@ -127,6 +127,7 @@ describe('story codex service', () => {
       expect(anna).toMatchObject({
         projectId: project.id,
         kindId: 'character',
+        refSlug: 'CH_ANNA_1',
         label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
         visibility: 'assistant-visible',
@@ -177,6 +178,29 @@ describe('story codex service', () => {
           includeArchived: true,
         }),
       ).resolves.toEqual([expect.objectContaining({ id: relation.id, status: 'archived' })]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('creates entities with 300-character labels without exceeding the refSlug DTO max', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      const entity = await fixture.backend.services.storyCodex.createEntity({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'А'.repeat(300),
+      });
+
+      expect(entity.label).toHaveLength(300);
+      expect(entity.refSlug).toHaveLength(160);
     } finally {
       await fixture.cleanup();
     }
@@ -286,6 +310,40 @@ describe('story codex service', () => {
           sourceMessageId: messageB.id,
         }),
       ).rejects.toThrow(/Сообщение недоступно/i);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects legacy story entities without ref slugs at the DTO boundary', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'Старая история',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      await fixture.backend.db
+        .insertInto('story_entities')
+        .values({
+          id: 'legacy-character',
+          project_id: project.id,
+          kind_id: 'character',
+          label: 'Старый персонаж',
+          summary: '',
+          visibility: 'assistant-visible',
+          status: 'active',
+          attributes_json: {},
+          created_at: '2026-05-25T10:00:00.000Z',
+          updated_at: '2026-05-25T10:00:00.000Z',
+        })
+        .execute();
+
+      await expect(
+        fixture.backend.services.storyCodex.listEntities({ projectId: project.id }),
+      ).rejects.toThrow(/ref_slug/i);
     } finally {
       await fixture.cleanup();
     }

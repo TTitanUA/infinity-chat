@@ -9,14 +9,33 @@ import {
   parseStorySceneTextList,
   validateStoryScenePreparationDraft,
 } from '@features/projects/story-scene-preparation-model';
+import {
+  buildSceneAssistantPrompt,
+  type StorySceneAssistantProfile,
+} from '@features/story/story-scene-assistant-prompt';
+import {
+  applySceneProposalChange,
+  createSceneProfileProposal,
+} from '@features/story/story-scene-proposals';
+import { StorySceneScreen } from '@features/story/StorySceneScreen';
+import {
+  parseSceneProfilePatchToolCall,
+  SCENE_PROFILE_PATCH_TOOL_NAME,
+} from '@features/story/story-scene-assistant-tools';
 import { StoryScenePreparationScreen } from '@features/projects/StoryScenePreparationScreen';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 
 type FileDto = IpcResponse<'files:listProjectFiles'>[number];
+type Project = NonNullable<IpcResponse<'projects:get'>>;
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
 type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
+type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
+type Deferred<T> = {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+};
 
 function session(overrides: Partial<Session> = {}): Session {
   return {
@@ -34,6 +53,30 @@ function session(overrides: Partial<Session> = {}): Session {
     status: 'active',
     title: 'Сцена 1',
     updatedAt: '2026-05-18T07:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function project(overrides: Partial<Project> = {}): Project {
+  return {
+    chatModelId: 'model-chat',
+    createdAt: '2026-05-18T07:00:00.000Z',
+    embeddingModelId: null,
+    id: 'project-1',
+    language: 'ru',
+    lastOpenedAt: '2026-05-18T07:00:00.000Z',
+    nsfw: false,
+    providerId: 'provider-local',
+    status: 'active',
+    tags: [],
+    title: 'История',
+    type: 'interactive-story',
+    updatedAt: '2026-05-18T07:00:00.000Z',
+    storySetup: {
+      setupPhase: 'drafting',
+      templateId: 'slice-of-life',
+      draftMarkdown: '',
+    },
     ...overrides,
   };
 }
@@ -61,6 +104,7 @@ function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent
     id: 'agent-mila',
     projectId: 'project-1',
     entityId: 'mila',
+    refSlug: 'CH_MILA_1',
     characterName: 'Мила',
     characterSummary: 'Соседка с утренним кофе.',
     enabled: true,
@@ -68,6 +112,23 @@ function characterAgent(overrides: Partial<CharacterAgent> = {}): CharacterAgent
     publicPersona: 'Теплая и немного неловкая.',
     goals: ['поддержать разговор'],
     boundaries: ['не давить на игрока'],
+    createdAt: '2026-05-18T07:00:00.000Z',
+    updatedAt: '2026-05-18T07:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function storyEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntity {
+  return {
+    id: 'mila',
+    projectId: 'project-1',
+    kindId: 'character',
+    refSlug: 'CH_MILA_1',
+    label: 'Мила',
+    summary: 'Соседка с утренним кофе.',
+    visibility: 'assistant-visible',
+    status: 'active',
+    attributes: {},
     createdAt: '2026-05-18T07:00:00.000Z',
     updatedAt: '2026-05-18T07:00:00.000Z',
     ...overrides,
@@ -88,18 +149,107 @@ function renderPreparation(
   return { ...view, queryClient };
 }
 
+function renderStoryScene(): ReturnType<typeof render> {
+  return render(
+    <StorySceneScreen
+      onBackToProject={vi.fn()}
+      projectId="project-1"
+      sceneId="session-1"
+    />,
+  );
+}
+
+async function waitForPreparationReady(): Promise<void> {
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Начать сцену' })).toBeEnabled();
+  });
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve: ((value: T) => void) | undefined;
+  const promise = new Promise<T>((promiseResolve) => {
+    resolve = promiseResolve;
+  });
+
+  return {
+    promise,
+    resolve: (value: T) => resolve?.(value),
+  };
+}
+
 function mockBridge({
   characterAgents = [],
+  characterEntities = [storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' })],
   files = [],
   loadedSession = session(),
 }: {
   readonly characterAgents?: CharacterAgent[];
+  readonly characterEntities?: StoryCodexEntity[];
   readonly files?: FileDto[];
   readonly loadedSession?: Session;
 } = {}): void {
   Object.defineProperty(window, 'infinity', {
     configurable: true,
     value: {
+      projects: {
+        get: vi.fn(async () => project()),
+      },
+      projectAiChats: {
+        getSettings: vi.fn(async () => ({
+          chatKey: 'story-scene-session-1',
+          chatModelId: 'model-chat',
+          createdAt: '2026-05-18T07:00:00.000Z',
+          id: 'project-ai-chat-settings-1',
+          projectId: 'project-1',
+          providerId: 'provider-local',
+          settings: {},
+          temperature: 0.7,
+          topP: 1,
+          updatedAt: '2026-05-18T07:00:00.000Z',
+        })),
+        updateSettings: vi.fn(),
+      },
+      providers: {
+        list: vi.fn(async () => [
+          {
+            baseUrl: 'http://127.0.0.1:1234/v1',
+            createdAt: '2026-05-18T07:00:00.000Z',
+            enabled: true,
+            id: 'provider-local',
+            kind: 'openai-compatible',
+            name: 'Local Provider',
+            settings: {},
+            updatedAt: '2026-05-18T07:00:00.000Z',
+          },
+        ]),
+      },
+      models: {
+        getProviderSelections: vi.fn(async () => ({
+          providerId: 'provider-local',
+          selectedModels: [
+            {
+              contextWindow: 8192,
+              createdAt: '2026-05-18T07:00:00.000Z',
+              displayName: 'Local Chat',
+              id: 'model-chat',
+              modelType: 'chat',
+              name: 'Local Chat',
+              providerId: 'provider-local',
+              providerModelId: 'local-chat',
+              supportsEmbeddings: false,
+              supportsStreaming: true,
+              supportsVision: false,
+              tokenizerProfile: { kind: 'estimated' },
+              updatedAt: '2026-05-18T07:00:00.000Z',
+            },
+          ],
+        })),
+      },
+      chatRuntime: {
+        onStreamEvent: vi.fn(() => vi.fn()),
+        regenerateAssistantMessage: vi.fn(),
+        sendMessage: vi.fn(),
+      },
       files: {
         listProjectFiles: vi.fn(async () => files),
       },
@@ -109,7 +259,23 @@ function mockBridge({
         getAround: vi.fn(),
       },
       sessions: {
+        create: vi.fn(async (input: IpcRequest<'sessions:create'>) =>
+          session({
+            id: 'scene-assistant-session',
+            title: input.title,
+            settings: input.settings,
+          }),
+        ),
+        delete: vi.fn(),
         get: vi.fn(async () => loadedSession),
+        list: vi.fn(async () => []),
+        update: vi.fn(async (input: IpcRequest<'sessions:update'>) =>
+          session({
+            id: input.id,
+            settings: input.settings ?? loadedSession.settings,
+            title: input.title ?? loadedSession.title,
+          }),
+        ),
       },
       storyScenes: {
         create: vi.fn(),
@@ -147,6 +313,9 @@ function mockBridge({
         list: vi.fn(async () => characterAgents),
         update: vi.fn(),
       },
+      storyCodex: {
+        listEntities: vi.fn(async () => characterEntities),
+      },
     } satisfies Partial<ElectronBridge>,
   });
 }
@@ -179,18 +348,60 @@ describe('story scene preparation model', () => {
           },
         },
       }),
+      [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
     );
 
     expect(draft).toMatchObject({
       location: 'Кухня',
-      participantsText: 'player\nmila',
-      npcAgentsText: 'mila',
+      participantsText: 'CH_PLAYER_1\nCH_MILA_1',
+      npcAgentsText: 'CH_MILA_1',
       openingSituation: 'Утренний чай уже остыл.',
       possibleDevelopmentsText: 'звонок\nгость',
       softLengthValue: '6',
       softLengthNote: 'спокойный темп',
       referenceFileIds: ['file-1'],
     });
+  });
+
+  it('derives non-id placeholders for missing persisted story entity references', () => {
+    const draft = deriveStoryScenePreparationDraft(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+            sceneSetup: {
+              confirmed: false,
+              confirmedAt: null,
+              location: 'Кухня',
+              participants: ['player', 'stale-internal-participant'],
+              npcAgents: [
+                { entityId: 'stale-internal-agent', enabled: true, agentMode: 'manual' },
+              ],
+              openingSituation: 'Утренний чай уже остыл.',
+              possibleDevelopments: [],
+              softLengthTarget: { unit: 'turns', value: null, note: '' },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
+          },
+        },
+      }),
+      [storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' })],
+    );
+
+    expect(draft.participantsText).toBe('CH_PLAYER_1\nНеизвестная сущность');
+    expect(draft.npcAgentsText).toBe('Неизвестная сущность');
+    expect(draft.participantsText).not.toContain('stale-internal-participant');
+    expect(draft.npcAgentsText).not.toContain('stale-internal-agent');
   });
 
   it('parses comma and newline separated lists and builds an update payload', () => {
@@ -200,16 +411,23 @@ describe('story scene preparation model', () => {
       'guest',
     ]);
 
-    const payload = buildStoryScenePreparationPayload({
+    const payload = buildStoryScenePreparationPayload(
+      {
       location: ' Кухня ',
-      participantsText: 'player, mila',
-      npcAgentsText: 'mila\nnpc-cook',
+      participantsText: 'CH_PLAYER_1, CH_MILA_1',
+      npcAgentsText: 'CH_MILA_1\nCH_COOK_1',
       openingSituation: ' Чайник свистит. ',
       possibleDevelopmentsText: 'разговор, звонок',
       softLengthValue: '8',
       softLengthNote: 'коротко',
       referenceFileIds: ['file-1'],
-    });
+      },
+      [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+        storyEntity({ id: 'npc-cook', label: 'Повар', refSlug: 'CH_COOK_1' }),
+      ],
+    );
 
     expect(payload).toEqual({
       location: 'Кухня',
@@ -281,6 +499,339 @@ describe('story scene preparation model', () => {
       openingSituation: 'openingSituationRequired',
     });
   });
+
+  it('reports unresolved story entity references before building a payload', () => {
+    expect(
+      validateStoryScenePreparationDraft(
+        {
+          location: 'Кухня',
+          participantsText: 'CH_UNKNOWN_1',
+          npcAgentsText: 'CH_MILA_1',
+          openingSituation: 'Чайник свистит.',
+          possibleDevelopmentsText: '',
+          softLengthValue: '',
+          softLengthNote: '',
+          referenceFileIds: [],
+        },
+        [storyEntity()],
+      ),
+    ).toEqual({
+      participantsText: 'participantsUnknownReference',
+    });
+  });
+
+  it('reports slug references as unresolved when the entity reference directory is unavailable', () => {
+    expect(
+      validateStoryScenePreparationDraft({
+        location: 'Кухня',
+        participantsText: 'CH_MILA_1',
+        npcAgentsText: 'CH_UNKNOWN_1',
+        openingSituation: 'Чайник свистит.',
+        possibleDevelopmentsText: '',
+        softLengthValue: '',
+        softLengthNote: '',
+        referenceFileIds: [],
+      }),
+    ).toEqual({
+      participantsText: 'storyEntityReferencesUnavailable',
+      npcAgentsText: 'storyEntityReferencesUnavailable',
+    });
+
+    expect(() =>
+      buildStoryScenePreparationPayload({
+        location: 'Кухня',
+        participantsText: 'CH_MILA_1',
+        npcAgentsText: '',
+        openingSituation: 'Чайник свистит.',
+        possibleDevelopmentsText: '',
+        softLengthValue: '',
+        softLengthNote: '',
+        referenceFileIds: [],
+      }),
+    ).toThrow('Story entity references are required');
+  });
+
+  it('rejects slug-like player role ids unless they resolve through the entity directory', () => {
+    const draft = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      participantsText: 'CH_MILA_1',
+      npcAgentsText: '',
+      openingSituation: 'Чайник свистит.',
+      playerRoleEntityId: 'CH_MILA_1',
+    };
+
+    expect(() => buildStoryScenePreparationPayload(draft)).toThrow(
+      'Story entity references are required',
+    );
+
+    expect(buildStoryScenePreparationPayload(draft, [storyEntity()]).playerRoleEntityId).toBe(
+      'mila',
+    );
+
+    expect(() =>
+      buildStoryScenePreparationPayload(
+        {
+          ...draft,
+          playerRoleEntityId: 'CH_UNKNOWN_1',
+        },
+        [storyEntity()],
+      ),
+    ).toThrow('Unknown story entity reference');
+  });
+
+  it('keeps known internal player role ids while resolving typed role references', () => {
+    const baseDraft = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      participantsText: 'CH_MILA_1',
+      npcAgentsText: '',
+      openingSituation: 'Чайник свистит.',
+      playerRoleMode: 'character' as const,
+    };
+    const entities = [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })];
+
+    expect(
+      buildStoryScenePreparationPayload(
+        {
+          ...baseDraft,
+          playerRoleEntityId: 'mila',
+        },
+        entities,
+      ).playerRoleEntityId,
+    ).toBe('mila');
+    expect(
+      buildStoryScenePreparationPayload(
+        {
+          ...baseDraft,
+          playerRoleEntityId: 'Мила',
+        },
+        entities,
+      ).playerRoleEntityId,
+    ).toBe('mila');
+    expect(
+      buildStoryScenePreparationPayload(
+        {
+          ...baseDraft,
+          playerRoleEntityId: 'CH_MILA_1',
+        },
+        entities,
+      ).playerRoleEntityId,
+    ).toBe('mila');
+  });
+});
+
+describe('story scene assistant tools', () => {
+  it('parses playerRoleRefSlug and keeps legacy playerRoleEntityId as a fallback alias', () => {
+    expect(
+      parseSceneProfilePatchToolCall(
+        JSON.stringify({
+          tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+          summary: 'Меняем роль.',
+          playerRoleRefSlug: 'CH_MILA_1',
+        }),
+      )?.patch.playerRoleRefSlug,
+    ).toBe('CH_MILA_1');
+
+    expect(
+      parseSceneProfilePatchToolCall(
+        JSON.stringify({
+          tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+          playerRoleEntityId: 'legacy-character-id',
+        }),
+      )?.patch.playerRoleRefSlug,
+    ).toBe('legacy-character-id');
+  });
+
+  it('prompts the scene assistant with a reference directory and slug-only examples', () => {
+    const prompt = buildSceneAssistantPrompt(
+      {
+        id: 'project-1',
+        title: 'История',
+        type: 'interactive-story',
+        createdAt: '2026-05-18T07:00:00.000Z',
+        updatedAt: '2026-05-18T07:00:00.000Z',
+        settings: {},
+        storySetup: null,
+      },
+      {
+        entityReferenceDirectory: 'Мила (CH_MILA_1) - character',
+        location: 'Кухня',
+        npcAgentsText: 'CH_MILA_1',
+        openingSituation: 'Чайник свистит.',
+        participantsText: 'CH_PLAYER_1\nCH_MILA_1',
+        playerRoleInstructions: 'Игрок действует через Милу.',
+        playerRoleLabel: 'Мила',
+        playerRoleMode: 'character',
+        playerRoleRefSlug: 'CH_MILA_1',
+        possibleDevelopmentsText: '',
+        projectTitle: 'История',
+        sceneId: 'scene-1',
+        softLengthNote: '',
+        softLengthValue: '',
+        title: 'Сцена 1',
+      } satisfies StorySceneAssistantProfile,
+    );
+
+    expect(prompt).toContain('Мила (CH_MILA_1) - character');
+    expect(prompt).toContain('"playerRoleRefSlug":"CH_MAKSIM_1"');
+    expect(prompt).not.toContain('playerRoleEntityId');
+    expect(prompt).not.toContain('id-1');
+  });
+
+  it('applies playerRoleRefSlug proposals as internal player role ids with friendly diff labels', () => {
+    const toolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Меняем роль.',
+        playerRoleMode: 'character',
+        playerRoleRefSlug: 'CH_MILA_1',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      openingSituation: 'Чайник свистит.',
+      participantsText: 'CH_MILA_1',
+      title: 'Сцена 1',
+    };
+    const proposal = createSceneProfileProposal(toolCall!, form, [storyEntity()]);
+
+    expect(proposal?.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'playerRoleEntityId',
+          nextValue: 'mila',
+          displayNextValue: 'Мила (CH_MILA_1)',
+        }),
+      ]),
+    );
+
+    const roleChange = proposal?.changes.find((change) => change.field === 'playerRoleEntityId');
+
+    expect(roleChange).toBeDefined();
+    expect(applySceneProposalChange(form, roleChange!)).toMatchObject({
+      playerRoleEntityId: 'mila',
+    });
+  });
+
+  it('keeps unknown playerRoleRefSlug proposals visible and invalid', () => {
+    const toolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Меняем роль.',
+        playerRoleMode: 'character',
+        playerRoleRefSlug: 'CH_UNKNOWN_1',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      openingSituation: 'Чайник свистит.',
+      participantsText: 'CH_MILA_1',
+      title: 'Сцена 1',
+    };
+    const proposal = createSceneProfileProposal(toolCall!, form, [storyEntity()]);
+    const roleChange = proposal?.changes.find((change) => change.field === 'playerRoleEntityId');
+
+    expect(roleChange).toMatchObject({
+      displayNextValue: 'Неизвестная сущность',
+      validationError: 'Неизвестная ссылка на сущность истории.',
+    });
+    expect(applySceneProposalChange(form, roleChange!)).toMatchObject({
+      playerRoleEntityId: null,
+    });
+  });
+
+  it('keeps unknown participant and NPC ref slug proposals visible and invalid', () => {
+    const toolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Меняем участников.',
+        participantsText: 'CH_MILA_1\nCH_UNKNOWN_1',
+        npcAgentsText: 'CH_GHOST_1',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      openingSituation: 'Чайник свистит.',
+      participantsText: 'CH_MILA_1',
+      npcAgentsText: '',
+      title: 'Сцена 1',
+    };
+    const proposal = createSceneProfileProposal(toolCall!, form, [storyEntity()]);
+    const participantsChange = proposal?.changes.find(
+      (change) => change.field === 'participantsText',
+    );
+    const npcAgentsChange = proposal?.changes.find((change) => change.field === 'npcAgentsText');
+
+    expect(participantsChange).toMatchObject({
+      displayNextValue: 'Мила (CH_MILA_1)\nНеизвестная сущность',
+      nextValue: 'CH_MILA_1\nCH_UNKNOWN_1',
+      validationError: 'Неизвестная ссылка на сущность истории.',
+    });
+    expect(npcAgentsChange).toMatchObject({
+      displayNextValue: 'Неизвестная сущность',
+      nextValue: 'CH_GHOST_1',
+      validationError: 'Неизвестная ссылка на сущность истории.',
+    });
+    expect(applySceneProposalChange(form, participantsChange!)).toMatchObject({
+      participantsText: 'CH_MILA_1',
+    });
+    expect(applySceneProposalChange(form, npcAgentsChange!)).toMatchObject({
+      npcAgentsText: '',
+    });
+  });
+
+  it('sanitizes unresolved internal ids in scene proposal diff display values', () => {
+    const toolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Меняем участников.',
+        participantsText: 'CH_MILA_1\nlegacy-internal-participant',
+        npcAgentsText: 'legacy-internal-agent',
+        playerRoleEntityId: 'legacy-character-id',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      openingSituation: 'Чайник свистит.',
+      participantsText: 'CH_MILA_1',
+      npcAgentsText: '',
+      playerRoleEntityId: 'stale-player-role-id',
+      title: 'Сцена 1',
+    };
+    const proposal = createSceneProfileProposal(toolCall!, form, [storyEntity()]);
+    const visibleValues = proposal?.changes.flatMap((change) => [
+      change.displayPreviousValue ?? '',
+      change.displayNextValue ?? '',
+    ]);
+
+    expect(visibleValues).toEqual(
+      expect.arrayContaining([
+        'Мила (CH_MILA_1)\nНеизвестная сущность',
+        'Неизвестная сущность',
+      ]),
+    );
+    expect(visibleValues?.join('\n')).not.toContain('legacy-internal-participant');
+    expect(visibleValues?.join('\n')).not.toContain('legacy-internal-agent');
+    expect(visibleValues?.join('\n')).not.toContain('legacy-character-id');
+    expect(visibleValues?.join('\n')).not.toContain('stale-player-role-id');
+  });
 });
 
 describe('StoryScenePreparationScreen', () => {
@@ -291,6 +842,7 @@ describe('StoryScenePreparationScreen', () => {
   it('shows validation and does not persist when required fields are missing', async () => {
     renderPreparation();
 
+    await waitForPreparationReady();
     fireEvent.click(await screen.findByRole('button', { name: 'Начать сцену' }));
 
     expect(await screen.findByText('Укажите локацию сцены.')).toBeInTheDocument();
@@ -303,6 +855,7 @@ describe('StoryScenePreparationScreen', () => {
   it('clears stale validation errors when edited fields change', async () => {
     renderPreparation();
 
+    await waitForPreparationReady();
     fireEvent.click(await screen.findByRole('button', { name: 'Начать сцену' }));
 
     expect(await screen.findByText('Укажите локацию сцены.')).toBeInTheDocument();
@@ -317,8 +870,9 @@ describe('StoryScenePreparationScreen', () => {
   it('opens a confirmation modal and cancel does not call story scene persistence', async () => {
     renderPreparation();
 
+    await waitForPreparationReady();
     fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
-    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'player' } });
+    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'CH_PLAYER_1' } });
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });
@@ -342,8 +896,9 @@ describe('StoryScenePreparationScreen', () => {
 
     renderPreparation();
 
+    await waitForPreparationReady();
     fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
-    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'player' } });
+    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'CH_PLAYER_1' } });
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });
@@ -414,11 +969,12 @@ describe('StoryScenePreparationScreen', () => {
       </QueryClientProvider>,
     );
 
+    await waitForPreparationReady();
     fireEvent.click(await screen.findByRole('button', { name: 'Начать сцену' }));
     expect(await screen.findByText('Укажите локацию сцены.')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Локация'), { target: { value: 'Кухня A' } });
-    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'player' } });
+    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'CH_PLAYER_1' } });
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Сцена A начинается.' },
     });
@@ -443,8 +999,9 @@ describe('StoryScenePreparationScreen', () => {
 
     renderPreparation();
 
+    await waitForPreparationReady();
     fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
-    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'player' } });
+    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'CH_PLAYER_1' } });
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });
@@ -463,6 +1020,10 @@ describe('StoryScenePreparationScreen', () => {
 
   it('confirms preparation, persists selected file references, and renders ready placeholder', async () => {
     mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
       files: [
         file({ id: 'file-1', originalName: 'notes.md' }),
         file({ id: 'file-2', originalName: 'photo.png' }),
@@ -471,11 +1032,14 @@ describe('StoryScenePreparationScreen', () => {
 
     renderPreparation();
 
+    await waitForPreparationReady();
     fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
     fireEvent.change(screen.getByLabelText('Участники'), {
-      target: { value: 'player, mila' },
+      target: { value: 'CH_PLAYER_1, CH_MILA_1' },
     });
-    fireEvent.change(screen.getByLabelText('Агенты персонажей'), { target: { value: 'mila' } });
+    fireEvent.change(screen.getByLabelText('Агенты персонажей'), {
+      target: { value: 'CH_MILA_1' },
+    });
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });
@@ -507,13 +1071,357 @@ describe('StoryScenePreparationScreen', () => {
     expect(await screen.findByText('Сцена готова')).toBeInTheDocument();
   });
 
+  it('persists internal ids when scene text fields contain ref slugs', async () => {
+    mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+    });
+
+    renderPreparation();
+
+    await waitForPreparationReady();
+    fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
+    fireEvent.change(screen.getByLabelText('Участники'), {
+      target: { value: 'CH_PLAYER_1\nCH_MILA_1' },
+    });
+    fireEvent.change(screen.getByLabelText('Агенты персонажей'), {
+      target: { value: 'CH_MILA_1' },
+    });
+    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
+      target: { value: 'Чайник свистит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Начать сцену' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          participants: ['player', 'mila'],
+          npcAgents: [{ entityId: 'mila', enabled: true, agentMode: 'manual' }],
+        }),
+      });
+    });
+  });
+
+  it('does not render raw internal ids and blocks start before entity references load', async () => {
+    const pendingEntities = deferred<StoryCodexEntity[]>();
+
+    mockBridge({
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+            sceneSetup: {
+              confirmed: false,
+              confirmedAt: null,
+              location: 'Кухня',
+              participants: ['player', 'mila'],
+              npcAgents: [{ entityId: 'mila', enabled: true, agentMode: 'manual' }],
+              openingSituation: 'Чайник свистит.',
+              possibleDevelopments: [],
+              softLengthTarget: { unit: 'turns', value: null, note: '' },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
+          },
+        },
+      }),
+    });
+    vi.mocked(window.infinity.storyCodex.listEntities).mockImplementationOnce(
+      async () => pendingEntities.promise,
+    );
+
+    renderPreparation();
+
+    const participants = await screen.findByLabelText('Участники');
+    const npcAgents = screen.getByRole('textbox', { name: 'Агенты персонажей' });
+
+    expect(
+      await screen.findByText('Справочник сущностей истории еще загружается.'),
+    ).toBeInTheDocument();
+    expect(participants).toBeDisabled();
+    expect(participants).not.toHaveValue(expect.stringContaining('mila'));
+    expect(npcAgents).toBeDisabled();
+    expect(npcAgents).not.toHaveValue(expect.stringContaining('mila'));
+    expect(screen.getByRole('button', { name: 'Начать сцену' })).toBeDisabled();
+    expect(screen.queryByRole('dialog', { name: 'Начать сцену?' })).not.toBeInTheDocument();
+    expect(window.infinity.storyScenes.updatePreparation).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pendingEntities.resolve([
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ]);
+      await pendingEntities.promise;
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Участники')).toHaveValue('CH_PLAYER_1\nCH_MILA_1');
+    });
+    expect(screen.getByRole('button', { name: 'Начать сцену' })).toBeEnabled();
+  });
+
+  it('shows a specific directory unavailable message when entity references fail to load', async () => {
+    mockBridge();
+    vi.mocked(window.infinity.storyCodex.listEntities).mockRejectedValue(
+      new Error('directory unavailable'),
+    );
+
+    renderPreparation();
+
+    expect(
+      await screen.findByText('Справочник сущностей истории недоступен.', {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Участники')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Начать сцену' })).toBeDisabled();
+    expect(screen.queryByText('Неизвестная ссылка на сущность истории.')).not.toBeInTheDocument();
+  });
+
+  it('shows validation and does not persist unknown participant ref slugs', async () => {
+    mockBridge({
+      characterEntities: [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
+    });
+
+    renderPreparation();
+
+    await waitForPreparationReady();
+    fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
+    fireEvent.change(screen.getByLabelText('Участники'), {
+      target: { value: 'CH_UNKNOWN_1' },
+    });
+    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
+      target: { value: 'Чайник свистит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Начать сцену' }));
+
+    expect(await screen.findByText('Неизвестная ссылка на сущность истории.')).toBeInTheDocument();
+    expect(window.infinity.storyScenes.updatePreparation).not.toHaveBeenCalled();
+    expect(window.infinity.storyScenes.confirmPreparation).not.toHaveBeenCalled();
+  });
+
+  it('shows visible validation for unknown NPC ref slugs on the story scene edit screen', async () => {
+    mockBridge({
+      characterEntities: [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    });
+
+    renderStoryScene();
+
+    fireEvent.change(await screen.findByLabelText('Место сцены'), {
+      target: { value: 'Кухня' },
+    });
+    fireEvent.change(screen.getByLabelText('Участники сцены'), {
+      target: { value: 'CH_MILA_1' },
+    });
+    fireEvent.change(screen.getByLabelText('AI-агенты NPC'), {
+      target: { value: 'CH_UNKNOWN_1' },
+    });
+    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
+      target: { value: 'Чайник свистит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
+
+    expect(await screen.findByText('Неизвестная ссылка на сущность истории.')).toBeInTheDocument();
+    expect(window.infinity.storyScenes.updatePreparation).not.toHaveBeenCalled();
+  });
+
+  it('starts a scene after selecting an internal player character id', async () => {
+    mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    });
+
+    renderStoryScene();
+
+    fireEvent.change(await screen.findByLabelText('Место сцены'), {
+      target: { value: 'Кухня' },
+    });
+    fireEvent.change(screen.getByLabelText('Участники сцены'), {
+      target: { value: 'CH_PLAYER_1\nCH_MILA_1' },
+    });
+    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
+      target: { value: 'Чайник свистит.' },
+    });
+    fireEvent.change(screen.getByLabelText('Режим роли игрока'), {
+      target: { value: 'character' },
+    });
+    fireEvent.change(screen.getByLabelText('Персонаж игрока'), {
+      target: { value: 'mila' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          participants: ['player', 'mila'],
+          playerRoleEntityId: 'mila',
+          playerRoleLabel: 'Мила',
+          playerRoleMode: 'character',
+        }),
+      });
+    });
+    expect(window.infinity.storyScenes.confirmPreparation).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+    });
+  });
+
+  it('saves unchanged persisted internal player role ids', async () => {
+    mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+            sceneSetup: {
+              confirmed: false,
+              confirmedAt: null,
+              location: 'Кухня',
+              participants: ['player', 'mila'],
+              npcAgents: [],
+              openingSituation: 'Чайник свистит.',
+              possibleDevelopments: [],
+              playerRoleEntityId: 'mila',
+              playerRoleInstructions: 'Игрок действует через Милу.',
+              playerRoleLabel: 'Мила',
+              playerRoleMode: 'character',
+              softLengthTarget: { unit: 'turns', value: null, note: '' },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
+          },
+        },
+      }),
+    });
+
+    renderStoryScene();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Сохранить сцену' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          playerRoleEntityId: 'mila',
+          playerRoleLabel: 'Мила',
+          playerRoleMode: 'character',
+        }),
+      });
+    });
+  });
+
+  it('renders story scene participant summary with ref slugs and without raw unknown ids', async () => {
+    mockBridge({
+      characterEntities: [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    });
+
+    renderStoryScene();
+
+    fireEvent.change(await screen.findByLabelText('Участники сцены'), {
+      target: { value: 'mila\nlegacy-internal-participant' },
+    });
+
+    const summary = screen.getByRole('complementary', { name: 'Сводка сцены' });
+
+    expect(
+      await within(summary).findByText('Мила (CH_MILA_1), Неизвестная сущность'),
+    ).toBeInTheDocument();
+    expect(within(summary).queryByText(/legacy-internal-participant/)).not.toBeInTheDocument();
+  });
+
+  it('shows specific directory unavailable validation on the story scene edit screen', async () => {
+    mockBridge({
+      characterEntities: [],
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    });
+
+    renderStoryScene();
+
+    fireEvent.change(await screen.findByLabelText('Место сцены'), {
+      target: { value: 'Кухня' },
+    });
+    fireEvent.change(screen.getByLabelText('Участники сцены'), {
+      target: { value: 'CH_MILA_1' },
+    });
+    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
+      target: { value: 'Чайник свистит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
+
+    expect(
+      await screen.findByText('Справочник сущностей истории недоступен.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Неизвестная ссылка на сущность истории.')).not.toBeInTheDocument();
+    expect(window.infinity.storyScenes.updatePreparation).not.toHaveBeenCalled();
+  });
+
   it('renders configured character agents as manual scene agent selectors', async () => {
     mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+        storyEntity({ id: 'guest', label: 'Гость', refSlug: 'CH_GUEST_1' }),
+      ],
       characterAgents: [
         characterAgent({ entityId: 'mila', characterName: 'Мила', displayName: 'Мила' }),
         characterAgent({
           id: null,
           entityId: 'guest',
+          refSlug: 'CH_GUEST_1',
           characterName: 'Гость',
           displayName: 'Гость',
           enabled: false,
@@ -523,12 +1431,14 @@ describe('StoryScenePreparationScreen', () => {
 
     renderPreparation();
 
+    await waitForPreparationReady();
     fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
     fireEvent.change(screen.getByLabelText('Участники'), {
-      target: { value: 'player, mila, guest' },
+      target: { value: 'CH_PLAYER_1, CH_MILA_1, CH_GUEST_1' },
     });
-    fireEvent.click(await screen.findByLabelText('Подключить агента Мила'));
-    fireEvent.click(screen.getByLabelText('Подключить агента Гость'));
+    expect(await screen.findByLabelText('Подключить агента Мила (CH_MILA_1)')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Подключить агента Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByLabelText('Подключить агента Гость (CH_GUEST_1)'));
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });

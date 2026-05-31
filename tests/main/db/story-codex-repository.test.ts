@@ -79,6 +79,7 @@ describe('story codex repository', () => {
 
       expect(updatedEntity).toMatchObject({
         id: anna.id,
+        ref_slug: 'CH_ANNA_1',
         summary: 'Соседка, которая замечает детали.',
         attributes_json: { voice: 'warm' },
       });
@@ -158,6 +159,99 @@ describe('story codex repository', () => {
           relationType: 'knows',
         }),
       ).rejects.toThrow(/story_relations\.target_entity_id project mismatch/i);
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
+  it('generates project-scoped ref slugs and keeps them stable on rename', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const projectA = await repos.projects.createProject({
+        title: 'Мир A',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Мир B',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      const firstAnna = await repos.storyCodex.createEntity({
+        projectId: projectA.id,
+        kindId: 'character',
+        label: 'Анна',
+      });
+      const secondAnna = await repos.storyCodex.createEntity({
+        projectId: projectA.id,
+        kindId: 'character',
+        label: 'Анна!',
+      });
+      const otherProjectAnna = await repos.storyCodex.createEntity({
+        projectId: projectB.id,
+        kindId: 'character',
+        label: 'Анна',
+      });
+      const renamed = await repos.storyCodex.updateEntity({
+        projectId: projectA.id,
+        id: firstAnna.id,
+        label: 'Мария',
+      });
+
+      expect(firstAnna.ref_slug).toBe('CH_ANNA_1');
+      expect(secondAnna.ref_slug).toBe('CH_ANNA_2');
+      expect(otherProjectAnna.ref_slug).toBe('CH_ANNA_1');
+      expect(renamed.ref_slug).toBe('CH_ANNA_1');
+      await expect(repos.storyCodex.listEntities({ projectId: projectA.id })).resolves.toEqual([
+        expect.objectContaining({ id: secondAnna.id, ref_slug: 'CH_ANNA_2' }),
+        expect.objectContaining({ id: firstAnna.id, label: 'Мария', ref_slug: 'CH_ANNA_1' }),
+      ]);
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
+  it('retries ref slug allocation when concurrent entity creates collide', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Мир гонок',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      const entities = await Promise.all(
+        Array.from({ length: 8 }, () =>
+          repos.storyCodex.createEntity({
+            projectId: project.id,
+            kindId: 'character',
+            label: 'Анна',
+          }),
+        ),
+      );
+
+      expect(new Set(entities.map((entity) => entity.ref_slug)).size).toBe(entities.length);
+      expect(entities.map((entity) => entity.ref_slug).sort()).toEqual([
+        'CH_ANNA_1',
+        'CH_ANNA_2',
+        'CH_ANNA_3',
+        'CH_ANNA_4',
+        'CH_ANNA_5',
+        'CH_ANNA_6',
+        'CH_ANNA_7',
+        'CH_ANNA_8',
+      ]);
     } finally {
       await db.destroy();
       await fixture.cleanup();

@@ -330,6 +330,34 @@ describe('StorySessionScreen', () => {
             promotedMemory: [],
             approvedCanonEvents: [],
           })),
+          updatePlayerRole: vi.fn(async () =>
+            session({
+              settings: {
+                story: {
+                  sessionKind: 'scene',
+                  phase: 'playing',
+                  preparationRequired: false,
+                },
+              },
+            }),
+          ),
+        },
+        storyCodex: {
+          listEntities: vi.fn(async () => [
+            {
+              id: 'anna',
+              projectId: 'project-1',
+              kindId: 'character',
+              refSlug: 'CH_ANNA_1',
+              label: 'Анна',
+              summary: 'Ставит чашку на стол.',
+              visibility: 'assistant-visible',
+              status: 'active',
+              attributes: {},
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            },
+          ]),
         },
         storyRuntime: {
           generateChoices: vi.fn(async () => ({
@@ -496,6 +524,7 @@ describe('StorySessionScreen', () => {
                   {
                     runId: 'agent-run-1',
                     entityId: 'character-anna',
+                    refSlug: 'CH_ANNA_1',
                     displayName: 'Анна',
                     status: 'ok',
                     publicIntent: 'Offer tea without explaining why.',
@@ -523,9 +552,59 @@ describe('StorySessionScreen', () => {
     expect(screen.getByText(/Я тихо стучу в дверь/u)).toBeInTheDocument();
     expect(screen.getByText(/snapshot-choice/u)).toBeInTheDocument();
     expect(screen.getByText(/raw-choice-json/u)).toBeInTheDocument();
+    expect(screen.getByText(/CH_ANNA_1/u)).toBeInTheDocument();
     expect(screen.getByText(/careful/u)).toBeInTheDocument();
     expect(screen.getByText(/Offer tea without explaining why/u)).toBeInTheDocument();
+    expect(screen.queryByText(/character-anna/u)).not.toBeInTheDocument();
     expect(screen.queryByText(/SECRET_AGENT_NOTE/u)).not.toBeInTheDocument();
+  });
+
+  it('preserves non-story entity ids in mechanics and choice debug details', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([
+        message({
+          id: 'assistant-debug',
+          metadata: {
+            story: {
+              mechanics: {
+                physics: {
+                  entityId: 'physics-body-17',
+                  label: 'falling cup',
+                },
+                storyReference: {
+                  entityId: 'character-anna',
+                  refSlug: 'CH_ANNA_1',
+                },
+              },
+              choices: {
+                sourceAssistantMessageId: 'assistant-debug',
+                stateSnapshotId: 'snapshot-choice',
+                generatedAt: timestamp,
+                rawText: 'raw-choice-json',
+                choices: [
+                  choice({
+                    mechanicHooks: {
+                      uiRoute: {
+                        entityId: 'choice-route-7',
+                      },
+                    },
+                  }),
+                ],
+              },
+            },
+          },
+        }),
+      ]),
+    );
+
+    renderStory();
+    fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
+
+    expect(screen.getByRole('dialog', { name: 'Детали хода' })).toBeInTheDocument();
+    expect(screen.getByText(/physics-body-17/u)).toBeInTheDocument();
+    expect(screen.getByText(/choice-route-7/u)).toBeInTheDocument();
+    expect(screen.getByText(/CH_ANNA_1/u)).toBeInTheDocument();
+    expect(screen.queryByText(/character-anna/u)).not.toBeInTheDocument();
   });
 
   it('renders completed scenes as read-only', async () => {
@@ -650,6 +729,20 @@ describe('StorySessionScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Открыть кодекс' }));
 
     expect(useUiStore.getState().activeOverlay).toBe('storyCodex');
+  });
+
+  it('shows character ref slugs in the scene player role selector while keeping internal option values', async () => {
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Роль:/u }));
+
+    const characterSelect = await screen.findByRole('combobox', { name: 'Персонаж игрока' });
+    const annaOption = await within(characterSelect).findByRole('option', {
+      name: 'Анна (CH_ANNA_1)',
+    });
+
+    expect(annaOption).toHaveValue('anna');
+    expect(within(characterSelect).queryByRole('option', { name: 'Анна' })).not.toBeInTheDocument();
   });
 
   it('opens story context and trace diagnostics without touching chat context state', async () => {

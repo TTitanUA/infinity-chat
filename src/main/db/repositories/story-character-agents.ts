@@ -48,6 +48,7 @@ export type StoryCharacterAgentListRow = {
   readonly id: string | null;
   readonly project_id: string;
   readonly entity_id: string;
+  readonly ref_slug: string | null;
   readonly character_name: string;
   readonly character_summary: string;
   readonly enabled: boolean;
@@ -158,6 +159,7 @@ export function createStoryCharacterAgentsRepository(
           'story_character_agents.id as id',
           'story_entities.project_id as project_id',
           'story_entities.id as entity_id',
+          'story_entities.ref_slug as ref_slug',
           'story_entities.label as character_name',
           'story_entities.summary as character_summary',
           sql<boolean>`COALESCE(story_character_agents.enabled, false)`.as('enabled'),
@@ -184,6 +186,7 @@ export function createStoryCharacterAgentsRepository(
         id: row.id,
         project_id: row.project_id,
         entity_id: row.entity_id,
+        ref_slug: row.ref_slug,
         character_name: row.character_name,
         character_summary: row.character_summary,
         enabled: row.enabled,

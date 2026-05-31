@@ -10,13 +10,23 @@ import {
   type StoryScenePreparationValidationErrors,
 } from '@features/projects/story-scene-preparation-model';
 import type { IpcResponse } from '@shared/ipc';
-import { Button, IconButton, StatusChip, TextInput } from '@shared/ui';
 import {
-  StorySceneAssistantDrawer,
-  type StorySceneAssistantProfile,
-} from './StorySceneAssistantDrawer';
+  formatStoryEntityRef,
+  formatStoryEntityReferenceDirectory,
+} from '@shared/story-entity-refs';
+import { Button, IconButton, StatusChip, TextInput } from '@shared/ui';
+import { StorySceneAssistantDrawer } from './StorySceneAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type { SceneProfilePatchToolCall } from './story-scene-assistant-tools';
+import type { StorySceneAssistantProfile } from './story-scene-assistant-prompt';
+import {
+  applySceneProposalChange,
+  createSceneProfileProposal,
+  type SceneProfileProposal,
+  type SceneProfileProposalChange,
+  type SceneProposalField,
+  type StorySceneForm,
+} from './story-scene-proposals';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type StorySceneSession = NonNullable<IpcResponse<'sessions:get'>>;
@@ -33,37 +43,6 @@ type StorySceneScreenProps = {
   readonly projectId: string;
   readonly sceneId: string;
 };
-
-type StorySceneForm = StoryScenePreparationDraft & {
-  readonly title: string;
-};
-
-type SceneProfileProposal = {
-  readonly changes: readonly SceneProfileProposalChange[];
-  readonly summary: string;
-};
-
-type SceneProfileProposalChange = {
-  readonly field: SceneProposalField;
-  readonly id: string;
-  readonly label: string;
-  readonly nextValue: string | null;
-  readonly previousValue: string | null;
-};
-
-type SceneProposalField =
-  | 'location'
-  | 'npcAgentsText'
-  | 'openingSituation'
-  | 'participantsText'
-  | 'playerRoleEntityId'
-  | 'playerRoleInstructions'
-  | 'playerRoleLabel'
-  | 'playerRoleMode'
-  | 'possibleDevelopmentsText'
-  | 'softLengthNote'
-  | 'softLengthValue'
-  | 'title';
 
 const roleModeOptions = [
   {
@@ -91,6 +70,7 @@ const roleModeOptions = [
   readonly label: string;
   readonly summary: string;
 }[];
+const unknownStoryEntityReferenceLabel = 'Неизвестная сущность';
 
 export function StorySceneScreen({
   onBackToProject,
@@ -190,7 +170,7 @@ export function StorySceneScreen({
         setProject(loadedProject);
         setProposal(null);
         setSession(loadedSession);
-        setForm(createSceneForm(loadedSession));
+        setForm(createSceneForm(loadedSession, loadedCharacters));
         setLoadStatus('loaded');
       } catch {
         if (!cancelled) {
@@ -294,9 +274,11 @@ export function StorySceneScreen({
       await ensureSelectedCharacterAgentsEnabled({
         agents,
         projectId,
-        selectedEntityIds: (buildStoryScenePreparationPayload(form).npcAgents ?? []).map(
-          (agent) => agent.entityId,
-        ),
+        selectedEntityIds: (
+          buildStoryScenePreparationPayload(form, characters, {
+            storyEntityReferencesLoaded: true,
+          }).npcAgents ?? []
+        ).map((agent) => agent.entityId),
       });
       const confirmedSession = await window.infinity.storyScenes.confirmPreparation({
         sessionId: sceneId,
@@ -320,7 +302,9 @@ export function StorySceneScreen({
       return null;
     }
 
-    const nextErrors = requireValid ? validateStoryScenePreparationDraft(form) : {};
+    const nextErrors = validateStoryScenePreparationDraft(form, characters, {
+      requireCoreFields: requireValid,
+    });
 
     setValidationErrors(nextErrors);
 
@@ -334,7 +318,9 @@ export function StorySceneScreen({
     setSaveStatus('saving');
 
     try {
-      const preparation = buildStoryScenePreparationPayload(form);
+      const preparation = buildStoryScenePreparationPayload(form, characters, {
+        storyEntityReferencesLoaded: true,
+      });
       const preparedSession = await window.infinity.storyScenes.updatePreparation({
         preparation,
         sessionId: sceneId,
@@ -349,7 +335,7 @@ export function StorySceneScreen({
             });
 
       setSession(savedSession);
-      setForm(createSceneForm(savedSession));
+      setForm(createSceneForm(savedSession, characters));
       setProposal(null);
       setSaveStatus('saved');
       return savedSession;
@@ -365,7 +351,7 @@ export function StorySceneScreen({
       return;
     }
 
-    const nextProposal = createSceneProfileProposal(toolCall, form);
+    const nextProposal = createSceneProfileProposal(toolCall, form, characters);
 
     if (nextProposal !== null) {
       setProposal(nextProposal);
@@ -380,7 +366,7 @@ export function StorySceneScreen({
 
       const change = currentProposal.changes.find((item) => item.id === changeId);
 
-      if (change !== undefined && accepted) {
+      if (change !== undefined && accepted && change.validationError === undefined) {
         setForm((currentForm) =>
           currentForm === null ? currentForm : applySceneProposalChange(currentForm, change),
         );
@@ -401,13 +387,25 @@ export function StorySceneScreen({
       }
 
       if (accepted) {
+        const acceptedChanges = currentProposal.changes.filter(
+          (change) => change.validationError === undefined,
+        );
+
         setForm((currentForm) =>
           currentForm === null
             ? currentForm
-            : currentProposal.changes.reduce(applySceneProposalChange, currentForm),
+            : acceptedChanges.reduce(applySceneProposalChange, currentForm),
         );
         setSaveErrorMessage('');
         setSaveStatus('idle');
+
+        const invalidChanges = currentProposal.changes.filter(
+          (change) => change.validationError !== undefined,
+        );
+
+        return invalidChanges.length > 0
+          ? { ...currentProposal, changes: invalidChanges }
+          : null;
       }
 
       return null;
@@ -631,10 +629,14 @@ export function StorySceneScreen({
               <span>AI-агенты NPC</span>
               <textarea
                 aria-label="AI-агенты NPC"
-                onChange={(event) => updateForm({ npcAgentsText: event.currentTarget.value })}
+                onChange={(event) => {
+                  updateForm({ npcAgentsText: event.currentTarget.value });
+                  clearValidationError('npcAgentsText');
+                }}
                 rows={3}
                 value={form.npcAgentsText}
               />
+              {renderValidationError(validationErrors.npcAgentsText)}
               {renderInlineProposal('npcAgentsText')}
             </label>
             <label className={styles.field}>
@@ -700,7 +702,7 @@ export function StorySceneScreen({
                   <option value="">Без привязки</option>
                   {characters.map((character) => (
                     <option key={character.id} value={character.id}>
-                      {character.label}
+                      {formatStoryEntityRef(character)}
                     </option>
                   ))}
                 </select>
@@ -749,7 +751,7 @@ export function StorySceneScreen({
             <h2>Ассистент сцены</h2>
             <p>
               {selectedRoleCharacter
-                ? `Игрок сейчас привязан к персонажу: ${selectedRoleCharacter.label}.`
+                ? `Игрок сейчас привязан к персонажу: ${formatStoryEntityRef(selectedRoleCharacter)}.`
                 : selectedRoleMode.summary}
             </p>
           </section>
@@ -831,7 +833,12 @@ function SceneInlineProposal({
     <div className={styles.inlineProposal}>
       <div>
         <strong>AI предлагает</strong>
-        <p>{change.nextValue ?? 'пусто'}</p>
+        <p>{change.displayNextValue ?? change.nextValue ?? 'пусто'}</p>
+        {change.validationError ? (
+          <StatusChip dotLabel={change.validationError} role="alert" tone="warning">
+            {change.validationError}
+          </StatusChip>
+        ) : null}
       </div>
       <div className={styles.inlineProposalActions}>
         <Button
@@ -845,6 +852,7 @@ function SceneInlineProposal({
         </Button>
         <Button
           aria-label={`Принять поле ${change.label}`}
+          disabled={change.validationError !== undefined}
           onClick={() => onChangeStatus(change.id, true)}
           type="button"
           variant="primary"
@@ -866,6 +874,10 @@ function SceneProfileProposalPreview({
   readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
   readonly proposal: SceneProfileProposal;
 }): JSX.Element {
+  const hasApplicableChanges = proposal.changes.some(
+    (change) => change.validationError === undefined,
+  );
+
   return (
     <section aria-label="Предложенные правки сцены" className={styles.proposal} role="region">
       <header className={styles.proposalHeader}>
@@ -878,7 +890,12 @@ function SceneProfileProposalPreview({
             <X size={16} aria-hidden="true" />
             Отклонить все
           </Button>
-          <Button onClick={() => onAllChangesStatus(true)} type="button" variant="primary">
+          <Button
+            disabled={!hasApplicableChanges}
+            onClick={() => onAllChangesStatus(true)}
+            type="button"
+            variant="primary"
+          >
             <Check size={16} aria-hidden="true" />
             Принять все
           </Button>
@@ -901,6 +918,7 @@ function SceneProfileProposalPreview({
                 </Button>
                 <Button
                   aria-label={`Принять поле ${change.label}`}
+                  disabled={change.validationError !== undefined}
                   onClick={() => onChangeStatus(change.id, true)}
                   type="button"
                   variant="primary"
@@ -913,13 +931,18 @@ function SceneProfileProposalPreview({
             <div className={styles.proposalDiff}>
               <p className={styles.proposalBefore}>
                 <span>Было</span>
-                {change.previousValue ?? 'пусто'}
+                {change.displayPreviousValue ?? change.previousValue ?? 'пусто'}
               </p>
               <p className={styles.proposalAfter}>
                 <span>Стало</span>
-                {change.nextValue ?? 'пусто'}
+                {change.displayNextValue ?? change.nextValue ?? 'пусто'}
               </p>
             </div>
+            {change.validationError ? (
+              <StatusChip dotLabel={change.validationError} role="alert" tone="warning">
+                {change.validationError}
+              </StatusChip>
+            ) : null}
           </article>
         ))}
       </div>
@@ -927,9 +950,12 @@ function SceneProfileProposalPreview({
   );
 }
 
-function createSceneForm(session: StorySceneSession): StorySceneForm {
+function createSceneForm(
+  session: StorySceneSession,
+  characters: readonly CharacterEntity[] = [],
+): StorySceneForm {
   return {
-    ...deriveStoryScenePreparationDraft(session),
+    ...deriveStoryScenePreparationDraft(session, characters),
     title: session.title,
   };
 }
@@ -947,12 +973,18 @@ function createAssistantProfile({
   readonly project: StoryProject;
   readonly sceneId: string;
 }): StorySceneAssistantProfile {
+  const playerRoleCharacter =
+    form.playerRoleEntityId === null
+      ? null
+      : (characters.find((character) => character.id === form.playerRoleEntityId) ?? null);
+
   return {
+    entityReferenceDirectory: formatStoryEntityReferenceDirectory([...characters, ...locations]),
     location: form.location,
     npcAgentsText: form.npcAgentsText,
     openingSituation: form.openingSituation,
     participantsText: form.participantsText,
-    playerRoleEntityId: form.playerRoleEntityId,
+    playerRoleRefSlug: playerRoleCharacter?.refSlug ?? null,
     playerRoleInstructions: form.playerRoleInstructions,
     playerRoleLabel: form.playerRoleLabel,
     playerRoleMode: form.playerRoleMode,
@@ -963,171 +995,16 @@ function createAssistantProfile({
     softLengthValue: form.softLengthValue,
     title: form.title,
     availableCharacters: characters.map((character) => ({
-      id: character.id,
       label: character.label,
+      refSlug: character.refSlug,
       summary: character.summary,
     })),
     availableLocations: locations.map((location) => ({
-      id: location.id,
       label: location.label,
+      refSlug: location.refSlug,
       summary: location.summary,
     })),
   };
-}
-
-function createSceneProfileProposal(
-  toolCall: SceneProfilePatchToolCall,
-  form: StorySceneForm,
-): SceneProfileProposal | null {
-  const changes: SceneProfileProposalChange[] = [];
-  const patch = toolCall.patch;
-
-  addProposalChange(changes, {
-    field: 'title',
-    label: 'Название',
-    nextValue: patch.title,
-    previousValue: form.title,
-  });
-  addProposalChange(changes, {
-    field: 'location',
-    label: 'Место',
-    nextValue: patch.location,
-    previousValue: form.location,
-  });
-  addProposalChange(changes, {
-    field: 'participantsText',
-    label: 'Участники',
-    nextValue: patch.participantsText,
-    previousValue: form.participantsText,
-  });
-  addProposalChange(changes, {
-    field: 'npcAgentsText',
-    label: 'AI-агенты NPC',
-    nextValue: patch.npcAgentsText,
-    previousValue: form.npcAgentsText,
-  });
-  addProposalChange(changes, {
-    field: 'openingSituation',
-    label: 'Стартовая ситуация',
-    nextValue: patch.openingSituation,
-    previousValue: form.openingSituation,
-  });
-  addProposalChange(changes, {
-    field: 'possibleDevelopmentsText',
-    label: 'Возможные развития',
-    nextValue: patch.possibleDevelopmentsText,
-    previousValue: form.possibleDevelopmentsText,
-  });
-  addProposalChange(changes, {
-    field: 'softLengthValue',
-    label: 'Мягкая длина',
-    nextValue: patch.softLengthValue,
-    previousValue: form.softLengthValue,
-  });
-  addProposalChange(changes, {
-    field: 'softLengthNote',
-    label: 'Заметка по длине',
-    nextValue: patch.softLengthNote,
-    previousValue: form.softLengthNote,
-  });
-  addProposalChange(changes, {
-    field: 'playerRoleMode',
-    label: 'Режим роли',
-    nextValue: patch.playerRoleMode,
-    previousValue: form.playerRoleMode,
-  });
-  addProposalChange(changes, {
-    field: 'playerRoleEntityId',
-    label: 'Персонаж игрока',
-    nextValue: patch.playerRoleEntityId,
-    previousValue: form.playerRoleEntityId,
-  });
-  addProposalChange(changes, {
-    field: 'playerRoleLabel',
-    label: 'Название роли',
-    nextValue: patch.playerRoleLabel,
-    previousValue: form.playerRoleLabel,
-  });
-  addProposalChange(changes, {
-    field: 'playerRoleInstructions',
-    label: 'Инструкции роли',
-    nextValue: patch.playerRoleInstructions,
-    previousValue: form.playerRoleInstructions,
-  });
-
-  if (changes.length === 0) {
-    return null;
-  }
-
-  return {
-    changes,
-    summary: toolCall.summary,
-  };
-}
-
-function addProposalChange(
-  changes: SceneProfileProposalChange[],
-  {
-    field,
-    label,
-    nextValue,
-    previousValue,
-  }: {
-    readonly field: SceneProposalField;
-    readonly label: string;
-    readonly nextValue: string | null | undefined;
-    readonly previousValue: string | null;
-  },
-): void {
-  if (nextValue === undefined) {
-    return;
-  }
-
-  const normalizedNext = nextValue === null ? null : nextValue.trim();
-  const normalizedPrevious = previousValue === null ? null : previousValue.trim();
-
-  if (normalizedNext === normalizedPrevious) {
-    return;
-  }
-
-  changes.push({
-    field,
-    id: `${field}-${changes.length}`,
-    label,
-    nextValue: normalizedNext,
-    previousValue: normalizedPrevious,
-  });
-}
-
-function applySceneProposalChange(
-  form: StorySceneForm,
-  change: SceneProfileProposalChange,
-): StorySceneForm {
-  if (change.field === 'playerRoleEntityId') {
-    return {
-      ...form,
-      playerRoleEntityId: change.nextValue === null || change.nextValue === '' ? null : change.nextValue,
-    };
-  }
-
-  if (change.field === 'playerRoleMode') {
-    const nextMode = normalizeRoleMode(change.nextValue);
-
-    return nextMode === null ? form : { ...form, playerRoleMode: nextMode };
-  }
-
-  return {
-    ...form,
-    [change.field]: change.nextValue ?? '',
-  };
-}
-
-function normalizeRoleMode(value: string | null): SceneRoleMode | null {
-  if (value === 'character' || value === 'custom' || value === 'director' || value === 'observer') {
-    return value;
-  }
-
-  return null;
 }
 
 function renderValidationError(code: string | undefined): JSX.Element | null {
@@ -1140,7 +1017,11 @@ function renderValidationError(code: string | undefined): JSX.Element | null {
       ? 'Укажите место сцены.'
       : code === 'participantsRequired'
         ? 'Укажите хотя бы одного участника.'
-        : 'Опишите стартовую ситуацию.';
+        : code === 'openingSituationRequired'
+          ? 'Опишите стартовую ситуацию.'
+          : code === 'storyEntityReferencesUnavailable'
+            ? 'Справочник сущностей истории недоступен.'
+            : 'Неизвестная ссылка на сущность истории.';
 
   return (
     <StatusChip dotLabel={message} role="alert" tone="warning">
@@ -1181,9 +1062,14 @@ function describeParticipantText(
   participantsText: string,
   characters: readonly CharacterEntity[],
 ): string {
-  const namesById = new Map(characters.map((character) => [character.id, character.label]));
+  const namesById = new Map(
+    characters.map((character) => [character.id, formatStoryEntityRef(character)]),
+  );
+  const namesByRefSlug = new Map(
+    characters.map((character) => [character.refSlug, formatStoryEntityRef(character)]),
+  );
   const participants = parseStorySceneTextList(participantsText).map(
-    (item) => namesById.get(item) ?? item,
+    (item) => namesByRefSlug.get(item) ?? namesById.get(item) ?? unknownStoryEntityReferenceLabel,
   );
 
   return participants.length > 0 ? participants.join(', ') : 'Участники пока не заданы.';

@@ -14,6 +14,9 @@ import { createStoryRepositories } from '@main/story/story-repositories';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
 import { createPostgresTestDb } from '../db/postgres-test-db';
 
+const LEGACY_CHARACTER_ID = '00000000-0000-4000-8000-000000000099';
+let currentDefaultParticipantId = '00000000-0000-4000-8000-000000000001';
+
 async function createBackendFixture(providerAdapters?: ProviderAdapterRegistry) {
   const userDataPath = join(tmpdir(), `infinity-story-runtime-${crypto.randomUUID()}`);
   await mkdir(userDataPath, { recursive: true });
@@ -92,6 +95,24 @@ async function createMockStoryProject(
     projectId: created.project.id,
     title: 'Сцена 1',
   });
+  const defaultParticipantId = crypto.randomUUID();
+  currentDefaultParticipantId = defaultParticipantId;
+  await backend.db
+    .insertInto('story_entities')
+    .values({
+      id: defaultParticipantId,
+      project_id: created.project.id,
+      kind_id: 'character',
+      label: 'Игрок-сосед',
+      summary: 'Базовый участник тестовой сцены.',
+      visibility: 'assistant-visible',
+      status: 'active',
+      attributes_json: {},
+      ref_slug: 'CH_DEFAULT_PARTICIPANT_1',
+      created_at: '2026-05-25T10:00:00.000Z',
+      updated_at: '2026-05-25T10:00:00.000Z',
+    })
+    .execute();
 
   return { defaultSession, project: project!, storySettings };
 }
@@ -107,11 +128,8 @@ function readySceneSettings(
       confirmed: true,
       confirmedAt: '2026-05-25T10:00:00.000Z',
       location: 'DISTINCTIVE_LOCATION коммунальный двор у фонтана',
-      participants: ['player-neighbor', 'npc-anna'],
-      npcAgents: [
-        { entityId: 'npc-anna', enabled: true, agentMode: 'manual' },
-        { entityId: 'npc-guard', enabled: false, agentMode: 'manual' },
-      ],
+      participants: [currentDefaultParticipantId],
+      npcAgents: [],
       openingSituation: 'DISTINCTIVE_OPENING игрок замечает свет в пустой квартире.',
       possibleDevelopments: [
         'DISTINCTIVE_DEVELOPMENT соседка признается, что слышала шаги.',
@@ -121,7 +139,7 @@ function readySceneSettings(
       references: {
         fileIds: ['file-ref-1'],
         memoryItemIds: ['memory-ref-1'],
-        storyEntityIds: ['entity-ref-1'],
+        storyEntityIds: [],
         storyEventIds: ['event-ref-1'],
       },
     },
@@ -755,7 +773,43 @@ describe('story runtime service', () => {
 
     try {
       const project = await createMockStoryProject(fixture.backend);
-      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const anna = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Анна',
+        summary: 'Соседка с теплой чашкой.',
+      });
+      const guard = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Сторож',
+        summary: 'Сторожит пустую квартиру.',
+      });
+      const reference = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'item',
+        label: 'Письмо',
+        summary: 'Старое письмо из почтового ящика.',
+      });
+      const sceneSetup = readySceneSettings().sceneSetup!;
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: [anna.id],
+            npcAgents: [
+              { entityId: anna.id, enabled: true, agentMode: 'manual' },
+              { entityId: guard.id, enabled: false, agentMode: 'manual' },
+            ],
+            references: {
+              ...sceneSetup.references,
+              storyEntityIds: [reference.id],
+            },
+          },
+        }),
+      );
 
       await fixture.backend.services.storyRuntime.sendTurn(
         {
@@ -778,18 +832,366 @@ describe('story runtime service', () => {
       expect(systemText).toContain('showChoicesByDefault: true');
       expect(systemText).toContain('DISTINCTIVE_STAT Curious');
       expect(systemText).toContain('DISTINCTIVE_LOCATION');
-      expect(systemText).toContain('player-neighbor, npc-anna');
-      expect(systemText).toContain('npc-anna: enabled=true');
+      expect(systemText).toContain(`participants: Анна (${anna.ref_slug})`);
+      expect(systemText).toContain(`Анна (${anna.ref_slug}): enabled=true`);
       expect(systemText).toContain('DISTINCTIVE_OPENING');
       expect(systemText).toContain('DISTINCTIVE_DEVELOPMENT');
       expect(systemText).toContain('DISTINCTIVE_LENGTH');
       expect(systemText).toContain('file-ref-1');
       expect(systemText).toContain('memory-ref-1');
-      expect(systemText).toContain('entity-ref-1');
+      expect(systemText).toContain(`storyEntityRefs=[${reference.ref_slug}]`);
       expect(systemText).toContain('event-ref-1');
+      expect(systemText).not.toContain(anna.id);
+      expect(systemText).not.toContain(guard.id);
+      expect(systemText).not.toContain(reference.id);
       expect(systemText).toContain('не печатай choices/mechanics/debug metadata');
       expect(systemText).toContain('Choices генерируются отдельным служебным запросом');
       expect(capturedMessages[0]).toContainEqual({ role: 'user', content: 'Я говорю с Анной.' });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('renders story entity refs instead of internal ids in narrator and choice prompts', async () => {
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        const text = JSON.stringify(input.messages);
+
+        if (text.includes('Сгенерируй варианты следующего действия')) {
+          yield {
+            type: 'delta',
+            delta:
+              '{"choices":[{"label":"Спросить Анну","actionText":"Я спрашиваю Анну, что она заметила.","tags":["social"]}]}',
+          };
+        } else if (text.includes('mechanics extraction pass')) {
+          yield {
+            type: 'delta',
+            delta:
+              '{"version":1,"stats":[],"flags":[],"scene":{},"debug":{"mechanicsUsed":[],"rationale":"No mechanics change."}}',
+          };
+        } else {
+          yield { type: 'delta', delta: 'Анна и Борис переглядываются.' };
+        }
+
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const anna = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Анна',
+        summary: 'Соседка с теплой чашкой.',
+      });
+      const boris = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Борис',
+        summary: 'Сосед, который редко говорит.',
+      });
+      const sceneSetup = readySceneSettings().sceneSetup!;
+
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: [anna.id, boris.id],
+            npcAgents: [
+              { entityId: anna.id, enabled: true, agentMode: 'manual' },
+            ],
+            playerRoleMode: 'character',
+            playerRoleEntityId: anna.id,
+            playerRoleLabel: 'Анна',
+            references: {
+              ...sceneSetup.references,
+              storyEntityIds: [anna.id, boris.id],
+            },
+          },
+        }),
+      );
+
+      const result = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я спрашиваю Анну про Бориса.',
+        },
+        vi.fn(),
+      );
+      await fixture.backend.services.storyRuntime.generateChoices({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        assistantMessageId: result.assistantMessage.id,
+      });
+
+      const narratorRequest = capturedMessages.find((messages) => {
+        const text = JSON.stringify(messages);
+
+        return (
+          text.includes('Story project setup') &&
+          !text.includes('mechanics extraction pass') &&
+          !text.includes('Сгенерируй варианты следующего действия')
+        );
+      });
+      const choiceRequest = capturedMessages.find((messages) =>
+        JSON.stringify(messages).includes('Сгенерируй варианты следующего действия'),
+      );
+      const mechanicsRequest = capturedMessages.find((messages) =>
+        JSON.stringify(messages).includes('mechanics extraction pass'),
+      );
+
+      for (const request of [narratorRequest, choiceRequest, mechanicsRequest]) {
+        const text = JSON.stringify(request);
+
+        expect(text).toContain(`Анна (${anna.ref_slug})`);
+        expect(text).toContain(`Борис (${boris.ref_slug})`);
+        if (request !== mechanicsRequest) {
+          expect(text).toContain(`playerRole.refSlug: ${anna.ref_slug}`);
+        }
+        expect(text).not.toContain('unresolved-story-entity');
+        expect(text).not.toContain(anna.id);
+        expect(text).not.toContain(boris.id);
+      }
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects unknown story entity ids in prepared scene setup before narrator provider calls', async () => {
+    const streamChat = vi.fn(async function* () {
+      yield { type: 'delta' as const, delta: 'Не должно быть вызвано.' };
+      yield { type: 'completed' as const, finishReason: 'stop' as const };
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      streamChat,
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const anna = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Анна',
+        summary: 'Соседка с теплой чашкой.',
+      });
+      const sceneSetup = readySceneSettings().sceneSetup!;
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: [anna.id, 'missing-story-entity-id'],
+            npcAgents: [{ entityId: anna.id, enabled: true, agentMode: 'manual' }],
+          },
+        }),
+      );
+
+      await expect(
+        fixture.backend.services.storyRuntime.sendTurn(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Я спрашиваю Анну.',
+          },
+          vi.fn(),
+        ),
+      ).rejects.toThrow(/Unknown story entity id.*participants.*missing-story-entity-id/i);
+      expect(streamChat).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects unknown story entity ids in prepared scene references before choice provider calls', async () => {
+    const streamChat = vi.fn(async function* () {
+      yield { type: 'delta' as const, delta: '{"choices":[]}' };
+      yield { type: 'completed' as const, finishReason: 'stop' as const };
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      streamChat,
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const anna = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Анна',
+        summary: 'Соседка с теплой чашкой.',
+      });
+      const sceneSetup = readySceneSettings().sceneSetup!;
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: [anna.id],
+            references: {
+              ...sceneSetup.references,
+              storyEntityIds: ['missing-story-entity-id'],
+            },
+          },
+        }),
+      );
+      const assistant = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Анна ждет ответа.',
+      });
+
+      await expect(
+        fixture.backend.services.storyRuntime.generateChoices({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: assistant.id,
+        }),
+      ).rejects.toThrow(/Unknown story entity id.*references\.storyEntityIds.*missing-story-entity-id/i);
+      expect(streamChat).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects legacy story entities without ref_slug before runtime provider calls', async () => {
+    const streamChat = vi.fn(async function* () {
+      yield { type: 'delta' as const, delta: 'Не должно быть вызвано.' };
+      yield { type: 'completed' as const, finishReason: 'stop' as const };
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      streamChat,
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await fixture.backend.db
+        .insertInto('story_entities')
+        .values({
+          id: LEGACY_CHARACTER_ID,
+          project_id: project.project.id,
+          kind_id: 'character',
+          label: 'Старый персонаж',
+          summary: '',
+          visibility: 'assistant-visible',
+          status: 'active',
+          attributes_json: {},
+          ref_slug: null,
+          created_at: '2026-05-25T10:00:00.000Z',
+          updated_at: '2026-05-25T10:00:00.000Z',
+        })
+        .execute();
+      const sceneSetup = readySceneSettings().sceneSetup!;
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: [LEGACY_CHARACTER_ID],
+          },
+        }),
+      );
+
+      await expect(
+        fixture.backend.services.storyRuntime.sendTurn(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Я обращаюсь к старому персонажу.',
+          },
+          vi.fn(),
+        ),
+      ).rejects.toThrow(new RegExp(`missing ref_slug.*${LEGACY_CHARACTER_ID}`, 'i'));
+      expect(streamChat).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('reuses loaded story entities for narrator refs and canon context', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        const text = JSON.stringify(input.messages);
+
+        if (text.includes('mechanics extraction pass')) {
+          yield {
+            type: 'delta',
+            delta:
+              '{"version":1,"stats":[],"flags":[],"scene":{},"debug":{"mechanicsUsed":[],"rationale":"No mechanics change."}}',
+          };
+        } else {
+          yield { type: 'delta', delta: 'Анна смотрит на старое письмо.' };
+        }
+
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const anna = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Анна',
+        summary: 'Соседка с теплой чашкой.',
+      });
+      const letter = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'item',
+        label: 'Письмо',
+        summary: 'Старое письмо из почтового ящика.',
+      });
+      const sceneSetup = readySceneSettings().sceneSetup!;
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: [anna.id],
+            references: {
+              ...sceneSetup.references,
+              storyEntityIds: [letter.id],
+            },
+          },
+        }),
+      );
+      const listEntitiesSpy = vi.spyOn(fixture.backend.repositories.storyCodex, 'listEntities');
+      const runtime = createStoryRuntimeService(fixture.backend.repositories, { get: () => fakeAdapter });
+
+      await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я показываю Анне письмо.',
+        },
+        vi.fn(),
+      );
+
+      expect(listEntitiesSpy).toHaveBeenCalledTimes(1);
     } finally {
       await fixture.cleanup();
     }
@@ -955,7 +1357,6 @@ describe('story runtime service', () => {
         projectId: project.project.id,
         kindId: 'character',
         label: 'CANON_ANNA',
-        name: 'CANON_ANNA',
         summary: 'CANON_ANNA_SUMMARY remembers the courtyard fountain.',
         visibility: 'assistant-visible',
       });
@@ -963,7 +1364,6 @@ describe('story runtime service', () => {
         projectId: project.project.id,
         kindId: 'location',
         label: 'CANON_COURTYARD',
-        name: 'CANON_COURTYARD',
         summary: 'CANON_COURTYARD_SUMMARY has the old dry fountain.',
         visibility: 'user-visible',
       });
@@ -971,7 +1371,6 @@ describe('story runtime service', () => {
         projectId: project.project.id,
         kindId: 'character',
         label: 'PRIVATE_ENTITY_SECRET',
-        name: 'PRIVATE_ENTITY_SECRET',
         summary: 'PRIVATE_ENTITY_SECRET summary must stay out.',
         visibility: 'private',
       });
@@ -979,7 +1378,6 @@ describe('story runtime service', () => {
         projectId: project.project.id,
         kindId: 'item',
         label: 'ARCHIVED_ENTITY_SECRET',
-        name: 'ARCHIVED_ENTITY_SECRET',
         summary: 'ARCHIVED_ENTITY_SECRET summary must stay out.',
         visibility: 'assistant-visible',
       });
@@ -992,7 +1390,6 @@ describe('story runtime service', () => {
         projectId: otherProject.project.id,
         kindId: 'character',
         label: 'OTHER_PROJECT_ENTITY_SECRET',
-        name: 'OTHER_PROJECT_ENTITY_SECRET',
         summary: 'OTHER_PROJECT_ENTITY_SECRET summary must stay out.',
         visibility: 'assistant-visible',
       });
@@ -1076,11 +1473,18 @@ describe('story runtime service', () => {
 
       for (const text of [narratorText, choiceText]) {
         expect(text).toContain('Story canon context');
-        expect(text).toContain('CANON_ANNA');
-        expect(text).toContain('CANON_COURTYARD');
+        expect(text).toContain(`CANON_ANNA (${anna.ref_slug})`);
+        expect(text).toContain(`CANON_COURTYARD (${courtyard.ref_slug})`);
         expect(text).toContain('CANON_PROJECT_EVENT');
         expect(text).toContain('CANON_CURRENT_EVENT');
+        expect(text).toContain(`place=CANON_COURTYARD (${courtyard.ref_slug})`);
+        expect(text).toContain(`witness=CANON_ANNA (${anna.ref_slug})`);
+        expect(text).toContain(
+          `CANON_ANNA (${anna.ref_slug}) -> CANON_COURTYARD (${courtyard.ref_slug})`,
+        );
         expect(text).toContain('CANON_RELATION_GUARDS');
+        expect(text).not.toContain(anna.id);
+        expect(text).not.toContain(courtyard.id);
         expect(text).not.toContain('PRIVATE_ENTITY_SECRET');
         expect(text).not.toContain('ARCHIVED_ENTITY_SECRET');
         expect(text).not.toContain('OTHER_PROJECT_ENTITY_SECRET');
@@ -1176,7 +1580,6 @@ describe('story runtime service', () => {
         projectId: project.project.id,
         kindId: 'character',
         label: 'ZZZ_SEMANTIC_RELEVANT_ENTITY',
-        name: 'ZZZ_SEMANTIC_RELEVANT_ENTITY',
         summary: 'Эта запись должна попасть в story canon через semantic hit.',
         visibility: 'assistant-visible',
       });
@@ -1270,14 +1673,12 @@ describe('story runtime service', () => {
         projectId: project.project.id,
         kindId: 'character',
         label: 'Анна',
-        name: 'Анна',
         summary: 'Соседка с теплой чашкой.',
       });
       const boris = await storyRepos.entities.create({
         projectId: project.project.id,
         kindId: 'character',
         label: 'Борис',
-        name: 'Борис',
         summary: 'Сосед, который редко говорит.',
       });
 
@@ -1313,7 +1714,7 @@ describe('story runtime service', () => {
         readySceneSettings({
           sceneSetup: {
             ...sceneSetup,
-            participants: ['player-neighbor', anna.id, boris.id],
+            participants: [anna.id, boris.id],
             npcAgents: [
               { entityId: anna.id, enabled: true, agentMode: 'manual' },
               { entityId: boris.id, enabled: true, agentMode: 'manual' },
@@ -1346,10 +1747,22 @@ describe('story runtime service', () => {
       expect(agentCalls).toHaveLength(2);
       expect(agentCalls[0]).toContain('PRIVATE_ANNA_SECRET');
       expect(agentCalls[0]).not.toContain('PRIVATE_BORIS_SECRET');
+      expect(agentCalls[0]).toContain(`Анна (${anna.ref_slug})`);
+      expect(agentCalls[0]).toContain(`Борис (${boris.ref_slug})`);
+      expect(agentCalls[0]).not.toContain(anna.id);
+      expect(agentCalls[0]).not.toContain(boris.id);
       expect(agentCalls[1]).toContain('PRIVATE_BORIS_SECRET');
       expect(agentCalls[1]).not.toContain('PRIVATE_ANNA_SECRET');
+      expect(agentCalls[1]).toContain(`Анна (${anna.ref_slug})`);
+      expect(agentCalls[1]).toContain(`Борис (${boris.ref_slug})`);
+      expect(agentCalls[1]).not.toContain(anna.id);
+      expect(agentCalls[1]).not.toContain(boris.id);
       expect(narratorCall).toContain('Offer tea without explaining why.');
       expect(narratorCall).toContain('Watch the player from the doorway.');
+      expect(narratorCall).toContain(`Анна (${anna.ref_slug})`);
+      expect(narratorCall).toContain(`Борис (${boris.ref_slug})`);
+      expect(narratorCall).not.toContain(anna.id);
+      expect(narratorCall).not.toContain(boris.id);
       expect(narratorCall).not.toContain('PRIVATE_ANNA_SECRET');
       expect(narratorCall).not.toContain('PRIVATE_BORIS_SECRET');
       expect(storedRuns).toHaveLength(2);
@@ -1369,6 +1782,16 @@ describe('story runtime service', () => {
           }),
         ]),
       );
+      expect(result.assistantMessage.metadata).toMatchObject({
+        story: {
+          characterAgents: {
+            runs: expect.arrayContaining([
+              expect.objectContaining({ entityId: anna.id, refSlug: anna.ref_slug }),
+              expect.objectContaining({ entityId: boris.id, refSlug: boris.ref_slug }),
+            ]),
+          },
+        },
+      });
       expect(serializedMetadata).toContain('characterAgents');
       expect(serializedMetadata).toContain('Offer tea without explaining why.');
       expect(serializedMetadata).not.toContain('PRIVATE_ANNA_SECRET');

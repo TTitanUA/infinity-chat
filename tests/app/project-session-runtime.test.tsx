@@ -5,13 +5,14 @@ import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
 import { useChatUiStore } from '@features/chat/state';
 import { ProjectSessionScreen } from '@features/projects/ProjectSessionScreen';
-import type { IpcResponse } from '@shared/ipc';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
 type ChatMessage = IpcResponse<'messages:listRecent'>[number];
 type ChatMessagePage = IpcResponse<'messages:listPage'>;
 type Project = NonNullable<IpcResponse<'projects:get'>>;
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
+type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 
 function project(overrides: Partial<Project> = {}): Project {
   return {
@@ -63,12 +64,44 @@ function session(overrides: Partial<Session> = {}): Session {
   };
 }
 
+function draftStorySceneSession(overrides: Partial<Session> = {}): Session {
+  return session({
+    settings: {
+      story: {
+        sessionKind: 'scene',
+        phase: 'draft',
+        preparationRequired: true,
+      },
+    },
+    ...overrides,
+  });
+}
+
+function storyEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntity {
+  return {
+    attributes: {},
+    createdAt: '2026-05-18T07:00:00.000Z',
+    id: 'player',
+    kindId: 'character',
+    label: 'Игрок',
+    projectId: 'project-1',
+    refSlug: 'CH_PLAYER_1',
+    status: 'active',
+    summary: 'Главный участник сцены.',
+    updatedAt: '2026-05-18T07:00:00.000Z',
+    visibility: 'assistant-visible',
+    ...overrides,
+  };
+}
+
 function renderSession({
   highlightedMessageId = null,
+  onOpenScene,
   onBackToProject,
 }: {
   readonly highlightedMessageId?: string | null;
   readonly onBackToProject?: (() => Promise<void> | void) | undefined;
+  readonly onOpenScene?: ((sceneId: string) => Promise<void> | void) | undefined;
 } = {}): ReturnType<typeof render> {
   const queryClient = createInfinityQueryClient();
 
@@ -77,6 +110,7 @@ function renderSession({
       <ProjectSessionScreen
         highlightedMessageId={highlightedMessageId}
         onBackToProject={onBackToProject}
+        onOpenScene={onOpenScene}
         projectId="project-1"
         sessionId="session-1"
       />
@@ -152,11 +186,36 @@ describe('ProjectSessionScreen runtime proof', () => {
         },
         sessions: {
           get: vi.fn(async () => session()),
+          update: vi.fn(async (input: IpcRequest<'sessions:update'>) =>
+            session({
+              id: input.id,
+              settings: input.settings ?? {},
+              title: input.title ?? 'Сцена 1',
+            }),
+          ),
         },
         storyScenes: {
           create: vi.fn(),
           updatePreparation: vi.fn(),
           confirmPreparation: vi.fn(),
+        },
+        storyCharacterAgents: {
+          list: vi.fn(async () => []),
+          update: vi.fn(),
+        },
+        storyCodex: {
+          listEntities: vi.fn(async (input: IpcRequest<'storyCodex:listEntities'>) =>
+            input.kindId === 'location'
+              ? [
+                  storyEntity({
+                    id: 'kitchen',
+                    kindId: 'location',
+                    label: 'Кухня',
+                    refSlug: 'LC_KITCHEN_1',
+                  }),
+                ]
+              : [storyEntity()],
+          ),
         },
       } satisfies Partial<ElectronBridge>,
     });
@@ -235,20 +294,29 @@ describe('ProjectSessionScreen runtime proof', () => {
   });
 
   it('routes draft story sessions to the preparation form without loading chat runtime data', async () => {
-    vi.mocked(window.infinity.projects.get).mockResolvedValueOnce(
+    vi.mocked(window.infinity.projects.get).mockResolvedValue(
       project({
         title: 'Тихий двор',
         type: 'interactive-story',
       }),
     );
+    vi.mocked(window.infinity.sessions.get).mockResolvedValue(draftStorySceneSession());
 
     renderSession();
 
-    expect(await screen.findByRole('heading', { name: 'Подготовка сцены' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Локация')).toBeInTheDocument();
-    expect(screen.getByLabelText('Участники')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Начать сцену' })).toBeInTheDocument();
-    expect(window.infinity.files.listProjectFiles).toHaveBeenCalledWith({
+    expect(await screen.findByRole('heading', { name: 'Сцена 1' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Место сцены')).toBeInTheDocument();
+    expect(screen.getByLabelText('Участники сцены')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Запустить сцену' })).toBeInTheDocument();
+    expect(window.infinity.storyCodex.listEntities).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      kindId: 'character',
+    });
+    expect(window.infinity.storyCodex.listEntities).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      kindId: 'location',
+    });
+    expect(window.infinity.storyCharacterAgents.list).toHaveBeenCalledWith({
       projectId: 'project-1',
     });
     expect(window.infinity.messages.listPage).not.toHaveBeenCalled();
@@ -312,15 +380,18 @@ describe('ProjectSessionScreen runtime proof', () => {
     expect(window.infinity.storyRuntime.onStreamEvent).toHaveBeenCalledTimes(1);
   });
 
-  it('routes a confirmed draft story scene into the story play surface', async () => {
-    vi.mocked(window.infinity.projects.get).mockResolvedValueOnce(
+  it('confirms a draft story scene and asks the parent route to open it', async () => {
+    const onOpenScene = vi.fn();
+
+    vi.mocked(window.infinity.projects.get).mockResolvedValue(
       project({
         title: 'Тихий двор',
         type: 'interactive-story',
       }),
     );
+    vi.mocked(window.infinity.sessions.get).mockResolvedValue(draftStorySceneSession());
     vi.mocked(window.infinity.storyScenes.updatePreparation).mockResolvedValueOnce(
-      session({
+      draftStorySceneSession({
         settings: {
           story: {
             sessionKind: 'scene',
@@ -342,19 +413,33 @@ describe('ProjectSessionScreen runtime proof', () => {
       }),
     );
 
-    renderSession();
+    renderSession({ onOpenScene });
 
-    fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
-    fireEvent.change(screen.getByLabelText('Участники'), { target: { value: 'player' } });
+    fireEvent.change(await screen.findByLabelText('Место сцены'), { target: { value: 'Кухня' } });
+    fireEvent.change(screen.getByLabelText('Участники сцены'), {
+      target: { value: 'CH_PLAYER_1' },
+    });
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Начать сцену' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
 
-    expect(await screen.findByRole('heading', { name: 'Сцена 1' })).toBeInTheDocument();
-    expect(screen.queryByText('Сцена готова')).not.toBeInTheDocument();
-    expect(window.infinity.storyRuntime.onStreamEvent).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          location: 'Кухня',
+          participants: ['player'],
+          openingSituation: 'Чайник свистит.',
+        }),
+      });
+    });
+    expect(window.infinity.storyScenes.confirmPreparation).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+    });
+    expect(onOpenScene).toHaveBeenCalledWith('session-1');
+    expect(await screen.findByText('Сцена уже запущена')).toBeInTheDocument();
+    expect(window.infinity.storyRuntime.onStreamEvent).not.toHaveBeenCalled();
   });
 
   it('routes roleplay sessions to an unsupported placeholder instead of chat runtime', async () => {

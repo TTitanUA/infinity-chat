@@ -1778,6 +1778,13 @@ describe('backend services', () => {
         },
       });
 
+      const playerNeighbor = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Новый сосед',
+        summary: 'Игрок в тестовой сцене.',
+      });
+
       await fixture.backend.repositories.sessions.updateSession({
         id: project.defaultSession.id,
         settings: {
@@ -1792,7 +1799,7 @@ describe('backend services', () => {
               confirmed: true,
               confirmedAt: '2026-05-25T10:00:00.000Z',
               location: 'Коммунальный двор',
-              participants: ['player-neighbor'],
+              participants: [playerNeighbor.id],
               npcAgents: [],
               openingSituation: 'Игрок замечает свет в пустой квартире.',
               possibleDevelopments: [],

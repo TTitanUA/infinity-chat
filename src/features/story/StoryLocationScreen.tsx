@@ -222,8 +222,13 @@ export function StoryLocationScreen({
     () =>
       form === null
         ? null
-        : createAssistantProfile(form, sourceNodeId, activeProfileFieldDefinitions),
-    [activeProfileFieldDefinitions, form, sourceNodeId],
+        : createAssistantProfile(
+            form,
+            sourceNodeId,
+            entity?.refSlug ?? 'UNRESOLVED_REF',
+            activeProfileFieldDefinitions,
+          ),
+    [activeProfileFieldDefinitions, entity?.refSlug, form, sourceNodeId],
   );
 
   useEffect(() => {
@@ -1009,10 +1014,14 @@ function createActiveProfileFieldDefinitions(
 function createAssistantProfile(
   form: LocationForm,
   profileId: string,
+  refSlug: string,
   profileDefinitions: readonly LocationProfileFieldDefinition[],
 ): StoryCharacterAssistantProfile {
+  const displayName = `${form.label} (${refSlug})`;
+
   return {
     description: form.summary,
+    displayName,
     fields: profileDefinitions.map((field) => ({
       aiEditable: field.aiEditable !== false,
       description: field.description,
@@ -1028,6 +1037,7 @@ function createAssistantProfile(
         .filter((field) => field.includeInContext !== false)
         .map((field) => [field.key, form.attributes[field.key]]),
     ),
+    refSlug,
     status: form.attributes.status,
     visibility: form.visibility,
   };

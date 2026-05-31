@@ -7,7 +7,7 @@ export type SceneProfilePatchToolCall = {
     readonly npcAgentsText?: string;
     readonly openingSituation?: string;
     readonly participantsText?: string;
-    readonly playerRoleEntityId?: string | null;
+    readonly playerRoleRefSlug?: string | null;
     readonly playerRoleInstructions?: string;
     readonly playerRoleLabel?: string;
     readonly playerRoleMode?: 'character' | 'custom' | 'director' | 'observer';
@@ -37,10 +37,17 @@ export function parseSceneProfilePatchToolCall(content: string): SceneProfilePat
     assignStringPatch(patch, 'npcAgentsText', parsed.npcAgentsText);
     assignStringPatch(patch, 'openingSituation', parsed.openingSituation);
     assignStringPatch(patch, 'participantsText', parsed.participantsText);
-    if (parsed.playerRoleEntityId === null) {
-      patch.playerRoleEntityId = null;
+    if (parsed.playerRoleRefSlug === null) {
+      patch.playerRoleRefSlug = null;
     } else {
-      assignStringPatch(patch, 'playerRoleEntityId', parsed.playerRoleEntityId);
+      assignStringPatch(patch, 'playerRoleRefSlug', parsed.playerRoleRefSlug);
+    }
+    if (patch.playerRoleRefSlug === undefined) {
+      if (parsed.playerRoleEntityId === null) {
+        patch.playerRoleRefSlug = null;
+      } else {
+        assignStringPatch(patch, 'playerRoleRefSlug', parsed.playerRoleEntityId);
+      }
     }
     assignStringPatch(patch, 'playerRoleInstructions', parsed.playerRoleInstructions);
     assignStringPatch(patch, 'playerRoleLabel', parsed.playerRoleLabel);

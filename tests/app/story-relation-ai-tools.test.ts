@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest';
+import type { JsonValue } from '@shared/ipc';
+import {
+  createRelationCandidatesFromToolCall,
+  parseRelationCandidateToolCall,
+  formatStoryEntitiesForRelationPrompt,
+  type RelationToolConfigForAi,
+  type StoryRelationAiEntity,
+} from '@features/story/story-relation-ai-tools';
+
+function entity(overrides: Partial<StoryRelationAiEntity> = {}): StoryRelationAiEntity {
+  return {
+    attributes: {},
+    id: 'character-maxim',
+    kindId: 'character',
+    label: 'Максим',
+    refSlug: 'CH_MAKSIM_1',
+    status: 'active',
+    summary: '',
+    ...overrides,
+  };
+}
+
+function tool(overrides: Partial<RelationToolConfigForAi> = {}): RelationToolConfigForAi {
+  return {
+    id: 'characters',
+    ...overrides,
+  };
+}
+
+describe('story relation AI tools', () => {
+  it('parses sourceRefSlug and targetRefSlug and resolves them to internal ids', () => {
+    const maxim = entity();
+    const alina = entity({
+      attributes: { name: 'Алина' } satisfies Record<string, JsonValue>,
+      id: 'character-alina',
+      label: 'Алина',
+      refSlug: 'CH_ALINA_1',
+    });
+    const toolCall = parseRelationCandidateToolCall(
+      JSON.stringify({
+        candidates: [
+          {
+            evidence: 'Максим обижен на Алину.',
+            relationType: 'брат/сестра',
+            sourceRefSlug: 'CH_MAKSIM_1',
+            strength: 90,
+            targetRefSlug: 'CH_ALINA_1',
+          },
+        ],
+        summary: 'ok',
+        tool: 'relations.validate_candidates',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+    expect(toolCall!.candidates[0]).toEqual(
+      expect.not.objectContaining({
+        sourceEntityId: expect.any(String),
+        targetEntityId: expect.any(String),
+      }),
+    );
+    const candidates = createRelationCandidatesFromToolCall({
+      entities: [maxim, alina],
+      relationTool: tool(),
+      relations: [],
+      toolCall: toolCall!,
+    });
+
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      label: 'Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1): брат/сестра',
+      sourceEntityId: 'character-maxim',
+      sourceRefSlug: 'CH_MAKSIM_1',
+      targetEntityId: 'character-alina',
+      targetRefSlug: 'CH_ALINA_1',
+    });
+  });
+
+  it('rejects ambiguous legacy labels and names', () => {
+    const maxim = entity();
+    const firstShadow = entity({
+      attributes: { name: 'Тень' } satisfies Record<string, JsonValue>,
+      id: 'character-shadow-1',
+      label: 'Тень',
+      refSlug: 'CH_SHADOW_1',
+    });
+    const secondShadow = entity({
+      attributes: { name: 'Тень' } satisfies Record<string, JsonValue>,
+      id: 'character-shadow-2',
+      label: 'Тень',
+      refSlug: 'CH_SHADOW_2',
+    });
+    const toolCall = parseRelationCandidateToolCall(
+      JSON.stringify({
+        candidates: [
+          {
+            evidence: 'Максим видит Тень.',
+            relationType: 'преследует',
+            sourceEntityId: 'Максим',
+            strength: -30,
+            targetEntityId: 'Тень',
+          },
+        ],
+        tool: 'relations.validate_candidates',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+    expect(
+      createRelationCandidatesFromToolCall({
+        entities: [maxim, firstShadow, secondShadow],
+        relationTool: tool(),
+        relations: [],
+        toolCall: toolCall!,
+      }),
+    ).toEqual([]);
+  });
+
+  it('dedupes duplicate tool candidates and existing relations after resolution', () => {
+    const maxim = entity();
+    const alina = entity({
+      id: 'character-alina',
+      label: 'Алина',
+      refSlug: 'CH_ALINA_1',
+    });
+    const den = entity({
+      id: 'character-den',
+      label: 'Дэн',
+      refSlug: 'CH_DEN_1',
+    });
+    const toolCall = parseRelationCandidateToolCall(
+      JSON.stringify({
+        candidates: [
+          {
+            evidence: 'Максим спорит с Алиной.',
+            relationType: 'конфликт',
+            sourceRefSlug: 'CH_MAKSIM_1',
+            strength: -50,
+            targetRefSlug: 'CH_ALINA_1',
+          },
+          {
+            evidence: 'Алина спорит с Максимом.',
+            relationType: 'конфликт',
+            sourceRefSlug: 'CH_ALINA_1',
+            strength: -40,
+            targetRefSlug: 'CH_MAKSIM_1',
+          },
+          {
+            evidence: 'Максим дружит с Дэном.',
+            relationType: 'дружба',
+            sourceRefSlug: 'CH_MAKSIM_1',
+            strength: 60,
+            targetRefSlug: 'CH_DEN_1',
+          },
+        ],
+        tool: 'relations.validate_candidates',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+    const candidates = createRelationCandidatesFromToolCall({
+      entities: [maxim, alina, den],
+      relationTool: tool(),
+      relations: [
+        {
+          relationType: 'дружба',
+          sourceEntityId: 'character-den',
+          status: 'active',
+          targetEntityId: 'character-maxim',
+        },
+      ],
+      toolCall: toolCall!,
+    });
+
+    expect(candidates.map((candidate) => candidate.label)).toEqual([
+      'Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1): конфликт',
+    ]);
+  });
+
+  it('does not resolve model-returned internal ids', () => {
+    const maxim = entity();
+    const alina = entity({
+      id: 'character-alina',
+      label: 'Алина',
+      refSlug: 'CH_ALINA_1',
+    });
+    const toolCall = parseRelationCandidateToolCall(
+      JSON.stringify({
+        candidates: [
+          {
+            evidence: 'Максим обижен на Алину.',
+            relationType: 'брат/сестра',
+            sourceRefSlug: 'character-maxim',
+            strength: 90,
+            targetRefSlug: 'character-alina',
+          },
+        ],
+        tool: 'relations.validate_candidates',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+    expect(
+      createRelationCandidatesFromToolCall({
+        entities: [maxim, alina],
+        relationTool: tool(),
+        relations: [],
+        toolCall: toolCall!,
+      }),
+    ).toEqual([]);
+  });
+
+  it('formats the model directory with labels and refSlugs but without internal ids', () => {
+    const directory = formatStoryEntitiesForRelationPrompt([
+      entity({
+        attributes: { name: 'Макс' } satisfies Record<string, JsonValue>,
+        summary: 'младший брат',
+      }),
+    ]);
+
+    expect(directory).toContain('Максим (CH_MAKSIM_1)');
+    expect(directory).toContain('refSlug=CH_MAKSIM_1');
+    expect(directory).not.toContain('id=character-maxim');
+  });
+});

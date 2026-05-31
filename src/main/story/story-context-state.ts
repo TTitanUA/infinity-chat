@@ -7,6 +7,7 @@ import type { ProviderChatMessage } from '@main/providers/types';
 import type { IpcResponse } from '@shared/ipc';
 import type { StoryMechanicsState } from '@shared/story-state';
 import { assembleStoryRuntimeContextWithReport } from './story-runtime-assembly';
+import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
 export type StoryContextStateInput = {
   readonly modelSelection: RuntimeChatModelSelection;
@@ -16,6 +17,7 @@ export type StoryContextStateInput = {
   readonly tokenizerRuntime: TokenizerRuntime;
   readonly tokenizerProfile: TokenizerProfile;
   readonly state?: StoryMechanicsState;
+  readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
   readonly storyCanonContextMessage?: ProviderChatMessage | null;
   readonly latestAssemblyReport?: ChatContextAssemblyReport | null;
 };
@@ -34,6 +36,7 @@ export async function buildStoryContextState(
     tokenizerRuntime: input.tokenizerRuntime,
     tokenizerProfile: input.tokenizerProfile,
     ...(input.state === undefined ? {} : { state: input.state }),
+    ...(input.storyEntityRefs === undefined ? {} : { storyEntityRefs: input.storyEntityRefs }),
     ...(input.storyCanonContextMessage === undefined
       ? {}
       : { storyCanonContextMessage: input.storyCanonContextMessage }),

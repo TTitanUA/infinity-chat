@@ -16,7 +16,13 @@ import {
 import { createId, nowIso } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
-import type { MessageRow, ProjectRow, ProviderModelRow, SessionRow } from '@main/db/schema';
+import type {
+  MessageRow,
+  ProjectRow,
+  ProviderModelRow,
+  SessionRow,
+  StoryEntityRow,
+} from '@main/db/schema';
 import type { MemoryExtractionPolicy } from '@main/memory/memory-extraction-policy';
 import type { JournalService } from '@main/observability/journal-service';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
@@ -37,8 +43,10 @@ import {
   type JsonValue,
 } from '@shared/ipc';
 import {
+  validatePreparedStorySceneEntityRefs,
   validatePreparedStoryScene,
   validateStorySceneContext,
+  type StoryRuntimeEntityRef,
 } from '@main/story/story-runtime-context';
 import { buildStoryCanonContext, type StoryCanonContext } from '@main/story/story-canon-context';
 import type { StoryCanonSemanticRetriever } from '@main/story/story-canon-semantic-retriever';
@@ -145,6 +153,12 @@ export function createStoryRuntimeService(
       const adapter = adapterRegistry.get(provider.kind);
       const providerSettings = decodeJson<JsonValue>(provider.settings_json);
       const preparedSceneContext = validatePreparedStoryScene({ project, session });
+      const storyEntities = await loadProjectStoryEntities(repositories, project);
+      const storyEntityRefs = mapStoryEntityRefs(storyEntities);
+      validatePreparedStorySceneEntityRefs({
+        sceneSetup: preparedSceneContext.sceneSetup,
+        storyEntityRefs,
+      });
       const stateSnapshot = await loadOrCreateCurrentStoryStateSnapshot({
         repositories,
         project,
@@ -159,6 +173,7 @@ export function createStoryRuntimeService(
         repositories,
         project,
         session,
+        entities: storyEntities,
         semanticQuery: buildChoiceStoryCanonSemanticQuery(recentMessages, assistantMessage),
         ...(contextDependencies.storyCanonSemanticRetriever === undefined
           ? {}
@@ -179,6 +194,7 @@ export function createStoryRuntimeService(
         tokenizerRuntime,
         tokenizerProfile,
         state,
+        storyEntityRefs,
         storyCanonContextMessage: storyCanonContext.message,
         transientInstructionMessage: choicePromptMessage,
       });
@@ -242,10 +258,17 @@ export function createStoryRuntimeService(
           session,
           stateContext: preparedSceneContext,
         });
+        const storyEntities = await loadProjectStoryEntities(repositories, project);
+        const storyEntityRefs = mapStoryEntityRefs(storyEntities);
+        validatePreparedStorySceneEntityRefs({
+          sceneSetup: preparedSceneContext.sceneSetup,
+          storyEntityRefs,
+        });
         const storyCanonContext = await buildStoryCanonContext({
           repositories,
           project,
           session,
+          entities: storyEntities,
         });
         const latestAssemblyReport = await loadLatestStoryContextAssemblyReport(journal, {
           projectId: project.id,
@@ -260,10 +283,15 @@ export function createStoryRuntimeService(
           tokenizerRuntime,
           tokenizerProfile,
           state,
+          storyEntityRefs,
           storyCanonContextMessage: storyCanonContext.message,
           latestAssemblyReport,
         });
       } catch (error) {
+        if (isStoryEntityReferenceRuntimeError(error)) {
+          throw error;
+        }
+
         if (!(error instanceof RangeError)) {
           throw error;
         }
@@ -284,6 +312,13 @@ export function createStoryRuntimeService(
       const { project, session } = await loadPreparedStoryScene(repositories, {
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
+      });
+      const preparedSceneContext = validatePreparedStoryScene({ project, session });
+      const storyEntities = await loadProjectStoryEntities(repositories, project);
+      const storyEntityRefs = mapStoryEntityRefs(storyEntities);
+      validatePreparedStorySceneEntityRefs({
+        sceneSetup: preparedSceneContext.sceneSetup,
+        storyEntityRefs,
       });
       const responsePlan = await resolveStoryResponsePlan(repositories, project, session);
       const tokenizerRuntime =
@@ -324,6 +359,8 @@ export function createStoryRuntimeService(
         emit,
         responsePlan,
         runId,
+        storyEntities,
+        storyEntityRefs,
         ...(journal === undefined ? {} : { journal }),
       });
     },
@@ -451,6 +488,8 @@ async function createNarratorResponse(input: {
   readonly runId?: string;
   readonly journal?: StoryRuntimeJournal;
   readonly transientInstruction?: string;
+  readonly storyEntities?: readonly StoryEntityRow[];
+  readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
 }): Promise<IpcResponse<'storyRuntime:sendTurn'>> {
   const responsePlan =
     input.responsePlan ??
@@ -514,6 +553,7 @@ async function createNarratorResponse(input: {
   let tokenizerProfile: TokenizerProfile;
   let providerSettings: JsonValue;
   let assistantMessageForRunner = assistantStreamingMessage;
+  let storyEntityRefs: readonly StoryRuntimeEntityRef[];
 
   try {
     adapter = input.adapterRegistry.get(provider.kind);
@@ -525,6 +565,13 @@ async function createNarratorResponse(input: {
     tokenizerRuntime =
       input.contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
     tokenizerProfile = resolveTokenizerProfile(chatModel);
+    const storyEntities =
+      input.storyEntities ?? (await loadProjectStoryEntities(input.repositories, input.project));
+    storyEntityRefs = input.storyEntityRefs ?? mapStoryEntityRefs(storyEntities);
+    validatePreparedStorySceneEntityRefs({
+      sceneSetup: preparedSceneContext.sceneSetup,
+      storyEntityRefs,
+    });
     const characterAgents = preparedSceneContext.projectSettings.characterAgentsEnabled
       ? await runStoryCharacterAgents({
           repositories: input.repositories,
@@ -542,6 +589,7 @@ async function createNarratorResponse(input: {
           ),
           sceneSetup: preparedSceneContext.sceneSetup,
           state: stateBefore,
+          storyEntityRefs,
         })
       : { intents: [], debugRuns: [] };
     if (characterAgents.debugRuns.length > 0) {
@@ -557,6 +605,7 @@ async function createNarratorResponse(input: {
       repositories: input.repositories,
       project: input.project,
       session: input.session,
+      entities: storyEntities,
       semanticQuery: buildTurnStoryCanonSemanticQuery(input.userMessage),
       ...(input.contextDependencies.storyCanonSemanticRetriever === undefined
         ? {}
@@ -578,6 +627,7 @@ async function createNarratorResponse(input: {
       tokenizerProfile,
       state: stateBefore,
       characterAgentIntents: characterAgents.intents,
+      storyEntityRefs,
       storyCanonContextMessage: storyCanonContext.message,
       ...(transientInstructionMessage === null ? {} : { transientInstructionMessage }),
     });
@@ -685,6 +735,7 @@ async function createNarratorResponse(input: {
     assistantMessage: completedAssistantMessage,
     stateBefore,
     stateBeforeSnapshotId: stateBeforeSnapshot.id,
+    storyEntityRefs,
     providerId: provider.id,
     model: chatModel.provider_model_id,
     settings: providerSettings,
@@ -1204,6 +1255,40 @@ async function loadOrCreateCurrentStoryStateSnapshot(input: {
   });
 }
 
+async function loadProjectStoryEntities(
+  repositories: Repositories,
+  project: ProjectRow,
+): Promise<StoryEntityRow[]> {
+  return repositories.storyCodex.listEntities({ projectId: project.id });
+}
+
+function mapStoryEntityRefs(rows: readonly StoryEntityRow[]): StoryRuntimeEntityRef[] {
+  return rows.map(mapStoryEntityRef);
+}
+
+function mapStoryEntityRef(row: StoryEntityRow): StoryRuntimeEntityRef {
+  const refSlug = row.ref_slug?.trim();
+
+  if (refSlug === undefined || refSlug.length === 0) {
+    throw new RangeError(`Story entity is missing ref_slug: ${row.id}.`);
+  }
+
+  return {
+    id: row.id,
+    kindId: row.kind_id,
+    label: row.label,
+    refSlug,
+  };
+}
+
+function isStoryEntityReferenceRuntimeError(error: unknown): boolean {
+  return (
+    error instanceof RangeError &&
+    /story entity/i.test(error.message) &&
+    (/\bref_slug\b/i.test(error.message) || /\bid\b/i.test(error.message))
+  );
+}
+
 async function loadCurrentOrInitialStoryStatePreview(input: {
   readonly repositories: Repositories;
   readonly project: ProjectRow;
@@ -1237,6 +1322,7 @@ async function updateAssistantMechanicsMetadata(input: {
   readonly assistantMessage: MessageRow;
   readonly stateBefore: StoryMechanicsState;
   readonly stateBeforeSnapshotId: string;
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
   readonly providerId: string;
   readonly model: string;
   readonly settings: JsonValue;
@@ -1250,6 +1336,7 @@ async function updateAssistantMechanicsMetadata(input: {
     model: input.model,
     settings: input.settings,
     currentState: input.stateBefore,
+    storyEntityRefs: input.storyEntityRefs,
     userAction: input.userMessage.content,
     narratorProse: input.assistantMessage.content,
   });

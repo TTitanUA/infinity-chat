@@ -666,8 +666,13 @@ export const resources = {
           locationRequired: 'Укажите локацию сцены.',
           participants: 'Добавьте хотя бы одного участника.',
           participantsRequired: 'Добавьте хотя бы одного участника.',
+          unknownStoryEntityReference: 'Неизвестная ссылка на сущность истории.',
+          storyEntityReferencesUnavailable: 'Справочник сущностей истории еще загружается.',
           openingSituation: 'Опишите стартовую ситуацию.',
           openingSituationRequired: 'Опишите стартовую ситуацию.',
+        },
+        entityReferences: {
+          error: 'Справочник сущностей истории недоступен.',
         },
         confirm: {
           title: 'Начать сцену?',

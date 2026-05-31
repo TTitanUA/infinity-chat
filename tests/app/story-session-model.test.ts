@@ -235,6 +235,7 @@ describe('story session model', () => {
                 {
                   runId: 'agent-run-1',
                   entityId: 'character-anna',
+                  refSlug: 'CH_ANNA_1',
                   displayName: 'Анна',
                   status: 'ok',
                   publicIntent: 'Offer tea without explaining why.',
@@ -254,6 +255,7 @@ describe('story session model', () => {
       runs: [
         expect.objectContaining({
           runId: 'agent-run-1',
+          refSlug: 'CH_ANNA_1',
           publicIntent: 'Offer tea without explaining why.',
         }),
       ],

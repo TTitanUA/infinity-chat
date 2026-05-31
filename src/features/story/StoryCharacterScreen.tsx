@@ -121,6 +121,8 @@ type RelationRow = {
   readonly meta: string;
 };
 
+const unknownStoryEntityLabel = 'Неизвестная сущность';
+
 const profileStatusOptions = [
   { id: 'draft', label: 'Черновик' },
   { id: 'candidate', label: 'Кандидат' },
@@ -255,8 +257,13 @@ export function StoryCharacterScreen({
     () =>
       form === null
         ? null
-        : createAssistantProfile(form, sourceNodeId, activeProfileFieldDefinitions),
-    [activeProfileFieldDefinitions, form, sourceNodeId],
+        : createAssistantProfile(
+            form,
+            sourceNodeId,
+            entity?.refSlug ?? 'UNRESOLVED_REF',
+            activeProfileFieldDefinitions,
+          ),
+    [activeProfileFieldDefinitions, entity?.refSlug, form, sourceNodeId],
   );
 
   useEffect(() => {
@@ -1172,10 +1179,14 @@ function createActiveProfileFieldDefinitions(
 function createAssistantProfile(
   form: CharacterForm,
   profileId: string,
+  refSlug: string,
   profileDefinitions: readonly CharacterProfileFieldDefinition[],
 ): StoryCharacterAssistantProfile {
+  const displayName = `${form.label} (${refSlug})`;
+
   return {
     description: form.summary,
+    displayName,
     id: profileId,
     importance: form.attributes.importance,
     name: form.name,
@@ -1191,6 +1202,7 @@ function createAssistantProfile(
         .filter((field) => field.includeInContext !== false)
         .map((field) => [field.key, form.attributes[field.key]]),
     ),
+    refSlug,
     status: form.attributes.status,
     visibility: form.visibility,
   };
@@ -1451,7 +1463,9 @@ function createRelationRows({
   readonly characters: readonly CharacterEntity[];
   readonly relations: readonly StoryRelation[];
 }): readonly RelationRow[] {
-  const namesById = new Map(characters.map((character) => [character.id, character.label]));
+  const namesById = new Map(
+    characters.map((character) => [character.id, formatStoryEntityRef(character)]),
+  );
   return relations
     .filter(
       (relation) =>
@@ -1460,10 +1474,14 @@ function createRelationRows({
     .map((relation) => ({
       id: relation.id,
       label: relation.relationType,
-      meta: `${namesById.get(relation.sourceEntityId) ?? relation.sourceEntityId} -> ${
-        namesById.get(relation.targetEntityId) ?? relation.targetEntityId
+      meta: `${namesById.get(relation.sourceEntityId) ?? unknownStoryEntityLabel} -> ${
+        namesById.get(relation.targetEntityId) ?? unknownStoryEntityLabel
       }`,
     }));
+}
+
+function formatStoryEntityRef(entity: CharacterEntity): string {
+  return `${entity.label} (${entity.refSlug})`;
 }
 
 function findCharacterEntity(

@@ -59,10 +59,12 @@ type EntityProfilePatchToolCall =
 export type StoryCharacterAssistantProfile = {
   readonly description: string;
   readonly fields: readonly StoryCharacterAssistantProfileField[];
+  readonly displayName: string;
   readonly id: string;
   readonly importance: string;
   readonly name: string;
   readonly profile: Readonly<Record<string, string>>;
+  readonly refSlug: string;
   readonly status: string;
   readonly visibility: string;
 };
@@ -667,7 +669,7 @@ function createCharacterAssistantSession({
 
   return window.infinity.sessions.create({
     projectId: project.id,
-    title: `${copy.title}: ${profile.name || characterId}`,
+    title: `${copy.title}: ${getAssistantSessionEntityLabel(profile)}`,
     settings: {
       createdBy: getAssistantCreatedBy(assistantKind),
       prompts: {
@@ -677,6 +679,24 @@ function createCharacterAssistantSession({
       ...createAssistantSessionMarker(assistantKind, characterId),
     },
   });
+}
+
+function getAssistantSessionEntityLabel(profile: StoryCharacterAssistantProfile): string {
+  const displayName = profile.displayName.trim();
+
+  if (displayName.length > 0) {
+    return displayName;
+  }
+
+  const refSlug = profile.refSlug.trim();
+
+  if (refSlug.length > 0) {
+    return refSlug;
+  }
+
+  const name = profile.name.trim();
+
+  return name || 'Сущность';
 }
 
 function isCharacterAssistantSession(
@@ -921,7 +941,8 @@ function buildLocationAssistantPrompt(
 
 function flattenProfileForPrompt(profile: StoryCharacterAssistantProfile): Record<string, string> {
   return {
-    id: profile.id,
+    displayName: profile.displayName,
+    refSlug: profile.refSlug,
     name: profile.name,
     description: profile.description,
     status: profile.status,

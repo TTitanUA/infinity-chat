@@ -30,9 +30,12 @@ import {
 } from './story-assistant-model-settings';
 import {
   parseSceneProfilePatchToolCall,
-  SCENE_PROFILE_PATCH_TOOL_NAME,
   type SceneProfilePatchToolCall,
 } from './story-scene-assistant-tools';
+import {
+  buildSceneAssistantPrompt,
+  type StorySceneAssistantProfile,
+} from './story-scene-assistant-prompt';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type SceneAssistantSession = IpcResponse<'sessions:list'>[number];
@@ -41,33 +44,6 @@ type ProjectAiChatSettings = IpcResponse<'projectAiChats:getSettings'>;
 type Provider = IpcResponse<'providers:list'>[number];
 type ProviderModel = IpcResponse<'models:getProviderSelections'>['selectedModels'][number];
 type LoadStatus = 'loading' | 'loaded' | 'error';
-
-export type StorySceneAssistantProfile = {
-  readonly availableCharacters?: readonly {
-    readonly id: string;
-    readonly label: string;
-    readonly summary: string;
-  }[];
-  readonly availableLocations?: readonly {
-    readonly id: string;
-    readonly label: string;
-    readonly summary: string;
-  }[];
-  readonly location: string;
-  readonly npcAgentsText: string;
-  readonly openingSituation: string;
-  readonly participantsText: string;
-  readonly playerRoleEntityId: string | null;
-  readonly playerRoleInstructions: string;
-  readonly playerRoleLabel: string;
-  readonly playerRoleMode: string;
-  readonly possibleDevelopmentsText: string;
-  readonly projectTitle: string;
-  readonly sceneId: string;
-  readonly softLengthNote: string;
-  readonly softLengthValue: string;
-  readonly title: string;
-};
 
 type StorySceneAssistantDrawerProps = {
   readonly chatKey: string;
@@ -80,7 +56,6 @@ type StorySceneAssistantDrawerProps = {
 };
 
 const SCENE_ASSISTANT_KIND = 'story-scene-assistant';
-const SCENE_ASSISTANT_PROMPT_LIMIT = 18000;
 
 export function StorySceneAssistantDrawer({
   chatKey,
@@ -649,52 +624,6 @@ function isSceneAssistantSession(session: SceneAssistantSession, sceneId: string
 
   return settings.storySceneAssistant.kind === SCENE_ASSISTANT_KIND &&
     settings.storySceneAssistant.sceneId === sceneId;
-}
-
-function buildSceneAssistantPrompt(project: StoryProject, profile: StorySceneAssistantProfile): string {
-  return [
-    'Ты AI ассистент редактора сцены интерактивной истории.',
-    'Работай в одном чате: можешь обсуждать сцену обычным текстом или предлагать структурные правки через tool.',
-    `Если пользователь просит совет, анализ, вопросы, варианты или данных недостаточно для изменения сцены - отвечай обычным текстом и не вызывай ${SCENE_PROFILE_PATCH_TOOL_NAME}.`,
-    `Если пользователь явно просит изменить, заполнить, обновить, переписать или дополнить поля сцены - предлагай правку только через tool ${SCENE_PROFILE_PATCH_TOOL_NAME}.`,
-    `Не вызывай ${SCENE_PROFILE_PATCH_TOOL_NAME} по умолчанию. Tool нужен только для конкретного изменения полей сцены.`,
-    `Tool ${SCENE_PROFILE_PATCH_TOOL_NAME} принимает только плоский JSON: ${createSceneToolExample()}.`,
-    'Не используй вложенные arguments, patch, sceneSetup или fields. Неизмененные поля просто не включай в JSON.',
-    'Когда предлагаешь правку через tool, возвращай только этот JSON tool-call без Markdown-заборов, без поясняющего текста и без второй обычной версии ответа.',
-    'Сцена - это подготовка будущего игрового эпизода: место, участники, стартовая ситуация, возможные ходы, мягкая длина и роль игрока.',
-    'Роль игрока настраивается на уровне сцены и может меняться по ходу игры. Не делай ее глобальной настройкой проекта.',
-    'playerRoleMode: character - игрок управляет персонажем; observer - наблюдатель/влияние без тела; director - режиссерская роль; custom - особое правило.',
-    `Проект: ${JSON.stringify(project.title)}.`,
-    'Текущая сцена:',
-    truncateForPrompt(JSON.stringify(profile, null, 2)),
-  ].join('\n\n');
-}
-
-function createSceneToolExample(): string {
-  return JSON.stringify({
-    tool: SCENE_PROFILE_PATCH_TOOL_NAME,
-    summary: 'короткое описание',
-    title: '...',
-    location: '...',
-    participantsText: 'id-1\\nid-2',
-    npcAgentsText: 'id-2',
-    openingSituation: '...',
-    possibleDevelopmentsText: 'вариант 1\\nвариант 2',
-    softLengthValue: '8',
-    softLengthNote: 'примерно 8 ходов',
-    playerRoleMode: 'character|observer|director|custom',
-    playerRoleEntityId: 'character-id-or-null',
-    playerRoleLabel: '...',
-    playerRoleInstructions: '...',
-  });
-}
-
-function truncateForPrompt(profileJson: string): string {
-  if (profileJson.length <= SCENE_ASSISTANT_PROMPT_LIMIT) {
-    return profileJson;
-  }
-
-  return `${profileJson.slice(0, SCENE_ASSISTANT_PROMPT_LIMIT)}\n\n[сцена обрезана для системного промпта]`;
 }
 
 function getMessageRoleLabel(role: SceneAssistantMessage['role']): string {

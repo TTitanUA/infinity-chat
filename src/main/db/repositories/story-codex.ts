@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import { createId, nowIso } from '@main/db/ids';
 import { jsonb } from '@main/db/json';
+import { isPostgresUniqueViolation } from '@main/db/postgres-errors';
 import type {
   InfinityDatabase,
   StoryEntityKindRow,
@@ -9,6 +10,10 @@ import type {
   StoryEventRow,
   StoryRelationRow,
 } from '@main/db/schema';
+import { createNextStoryEntityRefSlug } from '@main/story/story-entity-ref-slugs';
+
+const storyEntityRefSlugUniqueIndex = 'idx_story_entities_project_ref_slug';
+const storyEntityRefSlugInsertMaxAttempts = 20;
 
 export type ListStoryCodexEntitiesInput = {
   readonly projectId: string;
@@ -145,25 +150,53 @@ export function createStoryCodexRepository(db: Kysely<InfinityDatabase>): StoryC
         .execute();
     },
 
-    createEntity(input) {
-      const timestamp = nowIso();
-
-      return db
-        .insertInto('story_entities')
-        .values({
-          id: createId(),
-          project_id: input.projectId,
-          kind_id: input.kindId,
+    async createEntity(input) {
+      for (let attempt = 1; attempt <= storyEntityRefSlugInsertMaxAttempts; attempt += 1) {
+        const timestamp = nowIso();
+        const existingRefSlugs = await db
+          .selectFrom('story_entities')
+          .select('ref_slug')
+          .where('project_id', '=', input.projectId)
+          .where('ref_slug', 'is not', null)
+          .execute();
+        const refSlug = createNextStoryEntityRefSlug({
+          projectId: input.projectId,
+          kindId: input.kindId,
           label: input.label,
-          summary: input.summary ?? '',
-          visibility: input.visibility ?? 'assistant-visible',
-          status: 'active',
-          attributes_json: jsonb(input.attributes ?? {}),
-          created_at: timestamp,
-          updated_at: timestamp,
-        })
-        .returningAll()
-        .executeTakeFirstOrThrow();
+          existingSlugs: existingRefSlugs.map((row) => row.ref_slug),
+        });
+
+        try {
+          return await db
+            .insertInto('story_entities')
+            .values({
+              id: createId(),
+              project_id: input.projectId,
+              kind_id: input.kindId,
+              label: input.label,
+              ref_slug: refSlug,
+              summary: input.summary ?? '',
+              visibility: input.visibility ?? 'assistant-visible',
+              status: 'active',
+              attributes_json: jsonb(input.attributes ?? {}),
+              created_at: timestamp,
+              updated_at: timestamp,
+            })
+            .returningAll()
+            .executeTakeFirstOrThrow();
+        } catch (error) {
+          if (
+            attempt < storyEntityRefSlugInsertMaxAttempts &&
+            isPostgresUniqueViolation(error, storyEntityRefSlugUniqueIndex)
+          ) {
+            continue;
+          }
+
+          throw error;
+        }
+      }
+
+      throw new RangeError('Unable to allocate story entity ref_slug after retries.');
     },
 
     updateEntity(input) {

@@ -556,10 +556,15 @@ function mapEntityKind(row: StoryEntityKindRow): IpcResponse<'storyCodex:listEnt
 }
 
 function mapEntity(row: StoryEntityRow): IpcResponse<'storyCodex:listEntities'>[number] {
+  if (row.ref_slug === null || row.ref_slug.trim().length === 0) {
+    throw new RangeError(`Story entity is missing ref_slug: ${row.id}.`);
+  }
+
   return {
     id: row.id,
     projectId: row.project_id,
     kindId: row.kind_id,
+    refSlug: row.ref_slug,
     label: row.label,
     summary: row.summary,
     visibility: row.visibility,

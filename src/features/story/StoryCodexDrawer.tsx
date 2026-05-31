@@ -18,6 +18,7 @@ import {
   TextInput,
 } from '@shared/ui';
 import type { StoryEntityVisibility, StoryEventStatus } from '@shared/story-codex';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { storyCodexQueryKeys } from './story-codex-query-keys';
 import styles from './StoryCodexDrawer.module.css';
 
@@ -667,7 +668,7 @@ function RelationList({
   readonly relations: readonly StoryRelation[];
 }): JSX.Element {
   const characterNames = useMemo(
-    () => new Map(characters.map((character) => [character.id, character.label])),
+    () => new Map(characters.map((character) => [character.id, formatStoryEntityRef(character)])),
     [characters],
   );
 
@@ -689,9 +690,9 @@ function RelationList({
               <Badge tone="info">{relation.strength}</Badge>
             </div>
             <span className={styles.meta}>
-              {characterNames.get(relation.sourceEntityId) ?? relation.sourceEntityId}
+              {characterNames.get(relation.sourceEntityId) ?? 'Неизвестная сущность'}
               {' -> '}
-              {characterNames.get(relation.targetEntityId) ?? relation.targetEntityId}
+              {characterNames.get(relation.targetEntityId) ?? 'Неизвестная сущность'}
             </span>
           </div>
           <div className={styles.rowActions}>
@@ -891,16 +892,16 @@ function EventLinksField({
           <div className={styles.linkRow} key={entity.id}>
             <label className={styles.checkField}>
               <input
-                aria-label={`Связать ${entity.label}`}
+                aria-label={`Связать ${formatStoryEntityRef(entity)}`}
                 checked={isLinked}
                 disabled={disabled}
                 onChange={(event) => setLinked(entity.id, event.currentTarget.checked)}
                 type="checkbox"
               />
-              <span>{entity.label}</span>
+              <span>{formatStoryEntityRef(entity)}</span>
             </label>
             <TextInput
-              aria-label={`Роль ${entity.label}`}
+              aria-label={`Роль ${formatStoryEntityRef(entity)}`}
               disabled={disabled || !isLinked}
               onChange={(event) => setRole(entity.id, event.currentTarget.value)}
               value={link?.role ?? ''}
@@ -1013,7 +1014,7 @@ function EntitySelect({
       >
         {options.map((entity) => (
           <option key={entity.id} value={entity.id}>
-            {entity.label}
+            {formatStoryEntityRef(entity)}
           </option>
         ))}
       </select>

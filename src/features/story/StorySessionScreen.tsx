@@ -32,6 +32,7 @@ import { MessageTraceDialog } from '@features/chat/MessageTraceDialog';
 import { memoryQueryKeys } from '@features/memory/memory-query-keys';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import type { IpcRequest, IpcResponse, StoryStreamEvent, UserFacingError } from '@shared/ipc';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   Badge,
   Button,
@@ -726,7 +727,7 @@ function ScenePlayerRoleDialog({
                 <option value="">Без привязки</option>
                 {characters.map((character) => (
                   <option key={character.id} value={character.id}>
-                    {character.label}
+                    {formatStoryEntityRef(character)}
                   </option>
                 ))}
               </select>
@@ -833,7 +834,76 @@ function formatDebugValue(value: unknown): string {
     return value;
   }
 
-  return JSON.stringify(value, null, 2);
+  return JSON.stringify(sanitizeDebugValueForDisplay(value), null, 2) ?? '';
+}
+
+const storyEntityIdDebugFields = new Set([
+  'entityId',
+  'sourceEntityId',
+  'targetEntityId',
+  'playerRoleEntityId',
+]);
+
+const storyEntityRefSlugDebugFields: Readonly<Record<string, readonly string[]>> = {
+  entityId: ['refSlug'],
+  sourceEntityId: ['sourceRefSlug', 'refSlug'],
+  targetEntityId: ['targetRefSlug', 'refSlug'],
+  playerRoleEntityId: ['playerRoleRefSlug', 'refSlug'],
+};
+
+function sanitizeDebugValueForDisplay(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeDebugValueForDisplay(item));
+  }
+
+  if (!isRecord(value)) {
+    return value;
+  }
+
+  const sanitized: Record<string, unknown> = {};
+
+  Object.entries(value).forEach(([key, item]) => {
+    if (storyEntityIdDebugFields.has(key) && shouldRedactDebugStoryEntityId(value, key)) {
+      sanitized[key] = readDebugStoryEntityRefSlug(value, key) ?? '[internal story entity id]';
+      return;
+    }
+
+    sanitized[key] = sanitizeDebugValueForDisplay(item);
+  });
+
+  return sanitized;
+}
+
+function shouldRedactDebugStoryEntityId(record: Record<string, unknown>, field: string): boolean {
+  return hasDebugStoryEntityRefSlugSibling(record, field) || isDebugStoryEntityReferenceShape(record);
+}
+
+function hasDebugStoryEntityRefSlugSibling(record: Record<string, unknown>, field: string): boolean {
+  const refSlugFields = storyEntityRefSlugDebugFields[field] ?? [];
+
+  return refSlugFields.some((refSlugField) => refSlugField in record);
+}
+
+function isDebugStoryEntityReferenceShape(record: Record<string, unknown>): boolean {
+  return (
+    'entityId' in record &&
+    'kindId' in record &&
+    ('label' in record || 'name' in record || 'summary' in record)
+  );
+}
+
+function readDebugStoryEntityRefSlug(record: Record<string, unknown>, field: string): string | null {
+  const refSlugFields = storyEntityRefSlugDebugFields[field] ?? [];
+
+  for (const refSlugField of refSlugFields) {
+    const refSlug = record[refSlugField];
+
+    if (typeof refSlug === 'string' && refSlug.trim().length > 0) {
+      return refSlug;
+    }
+  }
+
+  return null;
 }
 
 function getScenePlayerRole(session: StorySession): ScenePlayerRoleDraft {

@@ -1,0 +1,86 @@
+import type { IpcResponse } from '@shared/ipc';
+import { SCENE_PROFILE_PATCH_TOOL_NAME } from './story-scene-assistant-tools';
+
+type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
+
+const SCENE_ASSISTANT_PROMPT_LIMIT = 18000;
+
+export type StorySceneAssistantProfile = {
+  readonly availableCharacters?: readonly {
+    readonly label: string;
+    readonly refSlug: string;
+    readonly summary: string;
+  }[];
+  readonly availableLocations?: readonly {
+    readonly label: string;
+    readonly refSlug: string;
+    readonly summary: string;
+  }[];
+  readonly entityReferenceDirectory: string;
+  readonly location: string;
+  readonly npcAgentsText: string;
+  readonly openingSituation: string;
+  readonly participantsText: string;
+  readonly playerRoleRefSlug: string | null;
+  readonly playerRoleInstructions: string;
+  readonly playerRoleLabel: string;
+  readonly playerRoleMode: string;
+  readonly possibleDevelopmentsText: string;
+  readonly projectTitle: string;
+  readonly sceneId: string;
+  readonly softLengthNote: string;
+  readonly softLengthValue: string;
+  readonly title: string;
+};
+
+export function buildSceneAssistantPrompt(
+  project: StoryProject,
+  profile: StorySceneAssistantProfile,
+): string {
+  return [
+    'Ты AI ассистент редактора сцены интерактивной истории.',
+    'Работай в одном чате: можешь обсуждать сцену обычным текстом или предлагать структурные правки через tool.',
+    `Если пользователь просит совет, анализ, вопросы, варианты или данных недостаточно для изменения сцены - отвечай обычным текстом и не вызывай ${SCENE_PROFILE_PATCH_TOOL_NAME}.`,
+    `Если пользователь явно просит изменить, заполнить, обновить, переписать или дополнить поля сцены - предлагай правку только через tool ${SCENE_PROFILE_PATCH_TOOL_NAME}.`,
+    `Не вызывай ${SCENE_PROFILE_PATCH_TOOL_NAME} по умолчанию. Tool нужен только для конкретного изменения полей сцены.`,
+    `Tool ${SCENE_PROFILE_PATCH_TOOL_NAME} принимает только плоский JSON: ${createSceneToolExample()}.`,
+    'Не используй вложенные arguments, patch, sceneSetup или fields. Неизмененные поля просто не включай в JSON.',
+    'Когда предлагаешь правку через tool, возвращай только этот JSON tool-call без Markdown-заборов, без поясняющего текста и без второй обычной версии ответа.',
+    'Сцена - это подготовка будущего игрового эпизода: место, участники, стартовая ситуация, возможные ходы, мягкая длина и роль игрока.',
+    'Роль игрока настраивается на уровне сцены и может меняться по ходу игры. Не делай ее глобальной настройкой проекта.',
+    'Для ссылок на персонажей используй только refSlug из справочника сущностей, например CH_MAKSIM_1. Не используй UUID.',
+    'playerRoleMode: character - игрок управляет персонажем; observer - наблюдатель/влияние без тела; director - режиссерская роль; custom - особое правило.',
+    `Проект: ${JSON.stringify(project.title)}.`,
+    'Справочник сущностей:',
+    profile.entityReferenceDirectory || 'Нет доступных сущностей.',
+    'Текущая сцена:',
+    truncateForPrompt(JSON.stringify(profile, null, 2)),
+  ].join('\n\n');
+}
+
+function createSceneToolExample(): string {
+  return JSON.stringify({
+    tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+    summary: 'короткое описание',
+    title: '...',
+    location: '...',
+    participantsText: 'CH_MAKSIM_1\\nCH_ALINA_1',
+    npcAgentsText: 'CH_ALINA_1',
+    openingSituation: '...',
+    possibleDevelopmentsText: 'вариант 1\\nвариант 2',
+    softLengthValue: '8',
+    softLengthNote: 'примерно 8 ходов',
+    playerRoleMode: 'character|observer|director|custom',
+    playerRoleRefSlug: 'CH_MAKSIM_1',
+    playerRoleLabel: '...',
+    playerRoleInstructions: '...',
+  });
+}
+
+function truncateForPrompt(profileJson: string): string {
+  if (profileJson.length <= SCENE_ASSISTANT_PROMPT_LIMIT) {
+    return profileJson;
+  }
+
+  return `${profileJson.slice(0, SCENE_ASSISTANT_PROMPT_LIMIT)}\n\n[сцена обрезана для системного промпта]`;
+}

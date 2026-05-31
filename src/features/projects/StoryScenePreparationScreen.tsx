@@ -38,8 +38,11 @@ type ConfirmPreparationSnapshot = {
 
 const validationTranslationKeys: Record<StoryScenePreparationValidationCode, string> = {
   locationRequired: 'storySession.validation.locationRequired',
+  npcAgentsUnknownReference: 'storySession.validation.unknownStoryEntityReference',
   openingSituationRequired: 'storySession.validation.openingSituationRequired',
   participantsRequired: 'storySession.validation.participantsRequired',
+  participantsUnknownReference: 'storySession.validation.unknownStoryEntityReference',
+  storyEntityReferencesUnavailable: 'storySession.validation.storyEntityReferencesUnavailable',
 };
 
 type StoryScenePreparationScreenProps = {
@@ -90,6 +93,11 @@ function StoryScenePreparationSession({
     queryFn: () => window.infinity.storyCharacterAgents.list({ projectId }),
     queryKey: ['story-character-agents', projectId],
   });
+  const characterEntitiesQuery = useQuery({
+    enabled: sessionQuery.isSuccess && !isNonEditable,
+    queryFn: () => window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
+    queryKey: ['story-scene-preparation-character-entities', projectId],
+  });
   const confirmMutation = useMutation({
     mutationFn: async (snapshot: ConfirmPreparationSnapshot) => {
       await ensureSelectedCharacterAgentsEnabled({
@@ -109,11 +117,18 @@ function StoryScenePreparationSession({
       setConfirmSnapshot(null);
     },
   });
-  const serverDraft = deriveStoryScenePreparationDraft(sessionQuery.data ?? null);
+  const storyEntityReferencesLoaded = characterEntitiesQuery.isSuccess;
+  const isPreparationFormBlocked = !storyEntityReferencesLoaded;
+  const entityReferences = characterEntitiesQuery.data ?? [];
+  const serverDraft = storyEntityReferencesLoaded
+    ? deriveStoryScenePreparationDraft(sessionQuery.data ?? null, entityReferences)
+    : maskStoryEntityReferenceDraft(
+        deriveStoryScenePreparationDraft(sessionQuery.data ?? null, entityReferences),
+      );
   const draft = draftOverride ?? serverDraft;
 
   const fileIds = useMemo(() => new Set(draft.referenceFileIds), [draft.referenceFileIds]);
-  const selectedAgentIds = useMemo(
+  const selectedAgentRefs = useMemo(
     () => new Set(parseStorySceneTextList(draft.npcAgentsText)),
     [draft.npcAgentsText],
   );
@@ -167,7 +182,18 @@ function StoryScenePreparationSession({
   };
 
   const handleSubmit = (): void => {
-    const nextErrors = validateStoryScenePreparationDraft(draft);
+    if (!storyEntityReferencesLoaded) {
+      setErrors({
+        npcAgentsText: 'storyEntityReferencesUnavailable',
+        participantsText: 'storyEntityReferencesUnavailable',
+      });
+      confirmMutation.reset();
+      return;
+    }
+
+    const nextErrors = validateStoryScenePreparationDraft(draft, entityReferences, {
+      storyEntityReferencesLoaded,
+    });
 
     setErrors(nextErrors);
     confirmMutation.reset();
@@ -177,7 +203,9 @@ function StoryScenePreparationSession({
     }
 
     setConfirmSnapshot({
-      preparation: buildStoryScenePreparationPayload(draft),
+      preparation: buildStoryScenePreparationPayload(draft, entityReferences, {
+        storyEntityReferencesLoaded,
+      }),
       sessionId,
     });
     setConfirmOpen(true);
@@ -195,16 +223,16 @@ function StoryScenePreparationSession({
     updateDraft({ referenceFileIds: [...nextFileIds] });
   };
 
-  const handleCharacterAgentToggle = (entityId: string, checked: boolean): void => {
-    const nextAgentIds = new Set(parseStorySceneTextList(draft.npcAgentsText));
+  const handleCharacterAgentToggle = (entityRef: string, checked: boolean): void => {
+    const nextAgentRefs = new Set(parseStorySceneTextList(draft.npcAgentsText));
 
     if (checked) {
-      nextAgentIds.add(entityId);
+      nextAgentRefs.add(entityRef);
     } else {
-      nextAgentIds.delete(entityId);
+      nextAgentRefs.delete(entityRef);
     }
 
-    updateDraft({ npcAgentsText: [...nextAgentIds].join('\n') });
+    updateDraft({ npcAgentsText: [...nextAgentRefs].join('\n') });
   };
 
   return (
@@ -221,6 +249,21 @@ function StoryScenePreparationSession({
             handleSubmit();
           }}
         >
+          {!storyEntityReferencesLoaded ? (
+            <StatusChip
+              dotLabel={
+                characterEntitiesQuery.isError
+                  ? t('storySession.entityReferences.error')
+                  : t('storySession.validation.storyEntityReferencesUnavailable')
+              }
+              role="alert"
+              tone="warning"
+            >
+              {characterEntitiesQuery.isError
+                ? t('storySession.entityReferences.error')
+                : t('storySession.validation.storyEntityReferencesUnavailable')}
+            </StatusChip>
+          ) : null}
           <div className={styles.grid}>
             <Field
               error={translateValidationError(t, errors.location)}
@@ -228,6 +271,7 @@ function StoryScenePreparationSession({
             >
               <TextInput
                 aria-label={t('storySession.fields.location')}
+                disabled={isPreparationFormBlocked}
                 onChange={(event: ChangeEvent<HTMLInputElement>) =>
                   updateDraft({ location: event.target.value }, 'location')
                 }
@@ -241,18 +285,23 @@ function StoryScenePreparationSession({
               <textarea
                 aria-label={t('storySession.fields.participants')}
                 className={styles.textarea}
+                disabled={isPreparationFormBlocked}
                 onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
                   updateDraft({ participantsText: event.target.value }, 'participantsText')
                 }
                 value={draft.participantsText}
               />
             </Field>
-            <Field label={t('storySession.fields.npcAgents')}>
+            <Field
+              error={translateValidationError(t, errors.npcAgentsText)}
+              label={t('storySession.fields.npcAgents')}
+            >
               <textarea
                 aria-label={t('storySession.fields.npcAgents')}
                 className={styles.textarea}
+                disabled={isPreparationFormBlocked}
                 onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
-                  updateDraft({ npcAgentsText: event.target.value })
+                  updateDraft({ npcAgentsText: event.target.value }, 'npcAgentsText')
                 }
                 value={draft.npcAgentsText}
               />
@@ -265,6 +314,7 @@ function StoryScenePreparationSession({
               <textarea
                 aria-label={t('storySession.fields.openingSituation')}
                 className={styles.textarea}
+                disabled={isPreparationFormBlocked}
                 onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
                   updateDraft({ openingSituation: event.target.value }, 'openingSituation')
                 }
@@ -278,6 +328,7 @@ function StoryScenePreparationSession({
               <textarea
                 aria-label={t('storySession.fields.possibleDevelopments')}
                 className={styles.textarea}
+                disabled={isPreparationFormBlocked}
                 onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
                   updateDraft({ possibleDevelopmentsText: event.target.value })
                 }
@@ -287,6 +338,7 @@ function StoryScenePreparationSession({
             <Field label={t('storySession.fields.softLengthTarget')}>
               <TextInput
                 aria-label={t('storySession.fields.softLengthTarget')}
+                disabled={isPreparationFormBlocked}
                 min={0}
                 onChange={(event: ChangeEvent<HTMLInputElement>) =>
                   updateDraft({ softLengthValue: event.target.value })
@@ -298,6 +350,7 @@ function StoryScenePreparationSession({
             <Field label={t('storySession.fields.softLengthNote')}>
               <TextInput
                 aria-label={t('storySession.fields.softLengthNote')}
+                disabled={isPreparationFormBlocked}
                 onChange={(event: ChangeEvent<HTMLInputElement>) =>
                   updateDraft({ softLengthNote: event.target.value })
                 }
@@ -307,12 +360,14 @@ function StoryScenePreparationSession({
           </div>
           <CharacterAgentSelector
             agents={characterAgentsQuery.data ?? []}
+            disabled={isPreparationFormBlocked}
             isError={characterAgentsQuery.isError}
             isPending={characterAgentsQuery.isPending}
             onToggle={handleCharacterAgentToggle}
-            selectedAgentIds={selectedAgentIds}
+            selectedAgentRefs={selectedAgentRefs}
           />
           <FileReferenceSelector
+            disabled={isPreparationFormBlocked}
             files={filesQuery.data ?? []}
             isError={filesQuery.isError}
             isPending={filesQuery.isPending}
@@ -320,7 +375,11 @@ function StoryScenePreparationSession({
             selectedFileIds={fileIds}
           />
           <FormActions className={styles.actions}>
-            <Button disabled={confirmMutation.isPending} type="submit" variant="primary">
+            <Button
+              disabled={confirmMutation.isPending || isPreparationFormBlocked}
+              type="submit"
+              variant="primary"
+            >
               {t('storySession.startAction')}
             </Button>
           </FormActions>
@@ -377,6 +436,7 @@ function ReadyPlaceholder(): JSX.Element {
 }
 
 type FileReferenceSelectorProps = {
+  readonly disabled: boolean;
   readonly files: readonly FileDto[];
   readonly isError: boolean;
   readonly isPending: boolean;
@@ -386,18 +446,20 @@ type FileReferenceSelectorProps = {
 
 type CharacterAgentSelectorProps = {
   readonly agents: readonly CharacterAgent[];
+  readonly disabled: boolean;
   readonly isError: boolean;
   readonly isPending: boolean;
-  readonly onToggle: (entityId: string, checked: boolean) => void;
-  readonly selectedAgentIds: ReadonlySet<string>;
+  readonly onToggle: (entityRef: string, checked: boolean) => void;
+  readonly selectedAgentRefs: ReadonlySet<string>;
 };
 
 function CharacterAgentSelector({
   agents,
+  disabled,
   isError,
   isPending,
   onToggle,
-  selectedAgentIds,
+  selectedAgentRefs,
 }: CharacterAgentSelectorProps): JSX.Element | null {
   if (!isPending && !isError && agents.length === 0) {
     return null;
@@ -416,18 +478,19 @@ function CharacterAgentSelector({
         <div className={styles.agentList}>
           {agents.map((agent) => {
             const label = agent.displayName || agent.characterName;
+            const formattedLabel = `${label} (${agent.refSlug})`;
             const canSelect = agent.enabled || agent.id === null;
 
             return (
               <label className={styles.agentOption} key={agent.entityId}>
                 <input
-                  aria-label={`Подключить агента ${label}`}
-                  checked={selectedAgentIds.has(agent.entityId)}
-                  disabled={!canSelect}
-                  onChange={(event) => onToggle(agent.entityId, event.target.checked)}
+                  aria-label={`Подключить агента ${formattedLabel}`}
+                  checked={selectedAgentRefs.has(agent.refSlug)}
+                  disabled={disabled || !canSelect}
+                  onChange={(event) => onToggle(agent.refSlug, event.target.checked)}
                   type="checkbox"
                 />
-                <span className={styles.agentName}>{label}</span>
+                <span className={styles.agentName}>{formattedLabel}</span>
                 {agent.publicPersona ? (
                   <span className={styles.agentPersona}>{agent.publicPersona}</span>
                 ) : null}
@@ -446,6 +509,7 @@ function CharacterAgentSelector({
 }
 
 function FileReferenceSelector({
+  disabled,
   files,
   isError,
   isPending,
@@ -477,6 +541,7 @@ function FileReferenceSelector({
                   name: file.originalName,
                 })}
                 checked={selectedFileIds.has(file.id)}
+                disabled={disabled}
                 onChange={(event) => onToggle(file.id, event.target.checked)}
                 type="checkbox"
               />
@@ -540,6 +605,17 @@ function translateValidationError(
   code: StoryScenePreparationValidationCode | undefined,
 ): string | undefined {
   return code ? t(validationTranslationKeys[code]) : undefined;
+}
+
+function maskStoryEntityReferenceDraft(
+  draft: StoryScenePreparationDraft,
+): StoryScenePreparationDraft {
+  return {
+    ...draft,
+    npcAgentsText: '',
+    participantsText: '',
+    playerRoleEntityId: null,
+  };
 }
 
 async function ensureSelectedCharacterAgentsEnabled(input: {

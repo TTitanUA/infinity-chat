@@ -19,7 +19,8 @@ function entity(overrides: Partial<Entity> = {}): Entity {
     id: 'character-anna',
     projectId: 'story-project-1',
     kindId: 'character',
-    name: 'Анна',
+    refSlug: 'CH_ANNA_1',
+    label: 'Анна',
     summary: 'Соседка из квартиры напротив.',
     visibility: 'assistant-visible',
     status: 'active',
@@ -69,6 +70,7 @@ function agent(overrides: Partial<CharacterAgent> = {}): CharacterAgent {
     id: 'agent-anna',
     projectId: 'story-project-1',
     entityId: 'character-anna',
+    refSlug: 'CH_ANNA_1',
     characterName: 'Анна',
     characterSummary: 'Соседка из квартиры напротив.',
     enabled: true,
@@ -108,7 +110,15 @@ describe('StoryCodexDrawer', () => {
           createRelation: vi.fn().mockResolvedValue(relation({ id: 'relation-new' })),
           listEntities: vi.fn(async (input: { readonly kindId?: string }) =>
             input.kindId === 'character'
-              ? [entity(), entity({ id: 'character-player', name: 'Игрок', summary: '' })]
+              ? [
+                  entity(),
+                  entity({
+                    id: 'character-player',
+                    label: 'Игрок',
+                    refSlug: 'CH_PLAYER_1',
+                    summary: '',
+                  }),
+                ]
               : [],
           ),
           listEntityKinds: vi.fn().mockResolvedValue([
@@ -146,7 +156,7 @@ describe('StoryCodexDrawer', () => {
       expect(window.infinity.storyCodex.updateEntity).toHaveBeenCalledWith({
         projectId: 'story-project-1',
         id: 'character-anna',
-        name: 'Анна',
+        label: 'Анна',
         summary: 'Соседка, которая замечает детали.',
         visibility: 'assistant-visible',
       });
@@ -184,7 +194,10 @@ describe('StoryCodexDrawer', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Связи' }));
     expect(await screen.findByText('neighbor')).toBeInTheDocument();
+    expect(screen.getByText('Анна (CH_ANNA_1) -> Игрок (CH_PLAYER_1)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Добавить связь' }));
+    expect(screen.getAllByRole('option', { name: 'Анна (CH_ANNA_1)' })).toHaveLength(2);
+    expect(screen.getAllByRole('option', { name: 'Игрок (CH_PLAYER_1)' })).toHaveLength(2);
     fireEvent.change(screen.getByLabelText('Тип связи'), {
       target: { value: 'trust' },
     });

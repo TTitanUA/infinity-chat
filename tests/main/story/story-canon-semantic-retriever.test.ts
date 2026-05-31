@@ -34,7 +34,8 @@ function entityRow(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
     id: randomUUID(),
     project_id: 'project-1',
     kind_id: 'character',
-    name: 'Анна',
+    label: 'Анна',
+    ref_slug: 'CH_ANNA_1',
     summary: 'Соседка у фонтана.',
     visibility: 'assistant-visible',
     status: 'active',
@@ -64,11 +65,20 @@ function eventRow(overrides: Partial<StoryCodexEventWithLinks> = {}): StoryCodex
 
 describe('story canon semantic retriever', () => {
   it('hydrates semantic hits and rechecks story canon visibility from Postgres', async () => {
-    const visibleEntity = entityRow({ name: 'VISIBLE_ENTITY' });
-    const privateEntity = entityRow({ name: 'PRIVATE_ENTITY_SECRET', visibility: 'private' });
-    const archivedEntity = entityRow({ name: 'ARCHIVED_ENTITY_SECRET', status: 'archived' });
+    const visibleEntity = entityRow({ label: 'VISIBLE_ENTITY', ref_slug: 'CH_VISIBLE_ENTITY_1' });
+    const privateEntity = entityRow({
+      label: 'PRIVATE_ENTITY_SECRET',
+      ref_slug: 'CH_PRIVATE_ENTITY_SECRET_1',
+      visibility: 'private',
+    });
+    const archivedEntity = entityRow({
+      label: 'ARCHIVED_ENTITY_SECRET',
+      ref_slug: 'CH_ARCHIVED_ENTITY_SECRET_1',
+      status: 'archived',
+    });
     const otherProjectEntity = entityRow({
-      name: 'OTHER_PROJECT_ENTITY_SECRET',
+      label: 'OTHER_PROJECT_ENTITY_SECRET',
+      ref_slug: 'CH_OTHER_PROJECT_ENTITY_SECRET_1',
       project_id: 'project-2',
     });
     const projectEvent = eventRow({ summary: 'VISIBLE_PROJECT_EVENT', session_id: null });
@@ -152,7 +162,10 @@ describe('story canon semantic retriever', () => {
   });
 
   it('runs a project reindex retry once even when some story canon rows already have semantic hits', async () => {
-    const visibleEntity = entityRow({ name: 'VISIBLE_REINDEXED_ENTITY' });
+    const visibleEntity = entityRow({
+      label: 'VISIBLE_REINDEXED_ENTITY',
+      ref_slug: 'CH_VISIBLE_REINDEXED_ENTITY_1',
+    });
     const visibleEvent = eventRow({ summary: 'VISIBLE_REINDEXED_EVENT', session_id: null });
     const repositories = {
       storyCodex: {

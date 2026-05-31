@@ -32,6 +32,7 @@ export const storyCharacterAgentListItemSchema = storyCharacterAgentPublicConfig
     id: storyIdSchema.nullable(),
     projectId: storyIdSchema,
     entityId: storyIdSchema,
+    refSlug: storyIdSchema,
     characterName: trimmedStringSchema.min(1).max(300),
     characterSummary: trimmedStringSchema.max(5000),
     createdAt: isoTimestampSchema.nullable(),
@@ -44,6 +45,7 @@ export const storyCharacterAgentDtoSchema = storyCharacterAgentConfigSchema
     id: storyIdSchema.nullable(),
     projectId: storyIdSchema,
     entityId: storyIdSchema,
+    refSlug: storyIdSchema,
     characterName: trimmedStringSchema.min(1).max(300),
     characterSummary: trimmedStringSchema.max(5000),
     createdAt: isoTimestampSchema.nullable(),
@@ -70,6 +72,7 @@ export const storyCharacterAgentDebugSchema = z
     runs: z.array(
       storyCharacterAgentIntentSchema.extend({
         runId: storyIdSchema,
+        refSlug: storyIdSchema,
       }),
     ),
   })

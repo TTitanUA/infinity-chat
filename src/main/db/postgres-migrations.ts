@@ -17,6 +17,7 @@ import storyCharacterAgentsSql from '../../../migrations/postgres/0015_story_cha
 import projectAiChatSettingsSql from '../../../migrations/postgres/0016_project_ai_chat_settings.sql?raw';
 import storyProfileFieldsSql from '../../../migrations/postgres/0017_story_profile_fields.sql?raw';
 import storyEntitiesLabelGuardSql from '../../../migrations/postgres/0018_story_entities_label_guard.sql?raw';
+import storyEntityRefSlugSql from '../../../migrations/postgres/0019_story_entity_ref_slug.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -108,5 +109,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0018_story_entities_label_guard',
     name: 'story entities label guard',
     sql: storyEntitiesLabelGuardSql,
+  },
+  {
+    id: '0019_story_entity_ref_slug',
+    name: 'story entity ref slug',
+    sql: storyEntityRefSlugSql,
   },
 ];

@@ -14,8 +14,15 @@ export type ExtractStoryStateDeltaInput = {
   readonly model: string;
   readonly settings: JsonValue;
   readonly currentState: StoryMechanicsState;
+  readonly storyEntityRefs?: readonly StoryMechanicsEntityRef[];
   readonly userAction: string;
   readonly narratorProse: string;
+};
+
+type StoryMechanicsEntityRef = {
+  readonly id: string;
+  readonly label: string;
+  readonly refSlug: string;
 };
 
 export type ExtractStoryStateDeltaResult =
@@ -104,7 +111,7 @@ function buildMechanicsPrompt(input: ExtractStoryStateDeltaInput): ProviderChatM
         `sessionId: ${input.sessionId}`,
         '',
         'Current state before turn JSON:',
-        JSON.stringify(input.currentState),
+        JSON.stringify(createProviderMechanicsState(input.currentState, input.storyEntityRefs)),
         '',
         'User action:',
         input.userAction,
@@ -114,6 +121,31 @@ function buildMechanicsPrompt(input: ExtractStoryStateDeltaInput): ProviderChatM
       ].join('\n'),
     },
   ];
+}
+
+function createProviderMechanicsState(
+  state: StoryMechanicsState,
+  storyEntityRefs: readonly StoryMechanicsEntityRef[] | undefined,
+): StoryMechanicsState {
+  if (storyEntityRefs === undefined) {
+    return state;
+  }
+
+  const entityRefsById = new Map(storyEntityRefs.map((entity) => [entity.id, entity]));
+
+  return {
+    ...state,
+    scene: {
+      ...state.scene,
+      participants: state.scene.participants.map((participantId) => {
+        const entityRef = entityRefsById.get(participantId);
+
+        return entityRef === undefined
+          ? '[unknown story entity]'
+          : `${entityRef.label} (${entityRef.refSlug})`;
+      }),
+    },
+  };
 }
 
 function formatErrorMessage(error: unknown): string {

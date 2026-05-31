@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createMainBackend } from '@main/backend';
-import { createStoryRepositories } from '@main/story/story-repositories';
 import { createPostgresTestDb } from '../db/postgres-test-db';
 
 async function createBackendFixture() {
@@ -37,11 +36,10 @@ describe('story character agents service', () => {
         type: 'interactive-story',
         tags: [],
       });
-      const storyRepos = createStoryRepositories(fixture.backend.db);
-      const anna = await storyRepos.entities.create({
+      const anna = await fixture.backend.repositories.storyCodex.createEntity({
         projectId: project.id,
         kindId: 'character',
-        name: 'Анна',
+        label: 'Анна',
         summary: 'Соседка из квартиры напротив.',
       });
 
@@ -54,6 +52,7 @@ describe('story character agents service', () => {
           id: null,
           projectId: project.id,
           entityId: anna.id,
+          refSlug: 'CH_ANNA_1',
           characterName: 'Анна',
           enabled: false,
           displayName: 'Анна',
@@ -84,6 +83,7 @@ describe('story character agents service', () => {
       expect(updated).toMatchObject({
         projectId: project.id,
         entityId: anna.id,
+        refSlug: 'CH_ANNA_1',
         characterName: 'Анна',
         enabled: true,
         displayName: 'Анна',
@@ -99,6 +99,7 @@ describe('story character agents service', () => {
       ).resolves.toEqual([
         expect.objectContaining({
           id: updated.id,
+          refSlug: 'CH_ANNA_1',
           enabled: true,
           publicPersona: 'Мягкая, но внимательная.',
         }),
@@ -108,6 +109,42 @@ describe('story character agents service', () => {
           projectId: project.id,
         }),
       ).resolves.toEqual([expect.not.objectContaining({ privateNotes: expect.any(String) })]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects legacy character entities without ref slugs', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await fixture.backend.repositories.projects.createProject({
+        title: 'Старая история',
+        type: 'interactive-story',
+        tags: [],
+      });
+
+      await fixture.backend.db
+        .insertInto('story_entities')
+        .values({
+          id: 'legacy-character',
+          project_id: project.id,
+          kind_id: 'character',
+          label: 'Старый персонаж',
+          summary: '',
+          visibility: 'assistant-visible',
+          status: 'active',
+          attributes_json: {},
+          created_at: '2026-05-25T10:00:00.000Z',
+          updated_at: '2026-05-25T10:00:00.000Z',
+        })
+        .execute();
+
+      await expect(
+        fixture.backend.services.storyCharacterAgents.listCharacterAgents({
+          projectId: project.id,
+        }),
+      ).rejects.toThrow(/ref_slug/i);
     } finally {
       await fixture.cleanup();
     }

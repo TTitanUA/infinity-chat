@@ -1,4 +1,9 @@
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import {
+  createStoryEntityReferenceIndex,
+  resolveStoryEntityReference,
+  type StoryEntityRefLike,
+} from '@shared/story-entity-refs';
 
 type Session = NonNullable<IpcResponse<'sessions:get'>>;
 type PreparationPayload = IpcRequest<'storyScenes:updatePreparation'>['preparation'];
@@ -21,11 +26,26 @@ export type StoryScenePreparationDraft = {
 export type StoryScenePreparationValidationCode =
   | 'locationRequired'
   | 'participantsRequired'
-  | 'openingSituationRequired';
+  | 'openingSituationRequired'
+  | 'participantsUnknownReference'
+  | 'npcAgentsUnknownReference'
+  | 'storyEntityReferencesUnavailable';
 
 export type StoryScenePreparationValidationErrors = Partial<
-  Record<'location' | 'participantsText' | 'openingSituation', StoryScenePreparationValidationCode>
+  Record<
+    'location' | 'participantsText' | 'npcAgentsText' | 'openingSituation',
+    StoryScenePreparationValidationCode
+  >
 >;
+
+export type StoryScenePreparationValidationOptions = {
+  readonly requireCoreFields?: boolean;
+  readonly storyEntityReferencesLoaded?: boolean;
+};
+
+export type StoryScenePreparationPayloadOptions = {
+  readonly storyEntityReferencesLoaded?: boolean;
+};
 
 export const emptyStoryScenePreparationDraft: StoryScenePreparationDraft = {
   location: '',
@@ -43,8 +63,11 @@ export const emptyStoryScenePreparationDraft: StoryScenePreparationDraft = {
   referenceFileIds: [],
 };
 
+const unknownStoryEntityReferenceLabel = 'Неизвестная сущность';
+
 export function deriveStoryScenePreparationDraft(
   session: Session | null,
+  entityReferences: readonly StoryEntityRefLike[] = [],
 ): StoryScenePreparationDraft {
   const setup = getSceneSetup(session);
 
@@ -52,10 +75,16 @@ export function deriveStoryScenePreparationDraft(
     return emptyStoryScenePreparationDraft;
   }
 
+  const referenceById = createStoryEntityReferenceIdMap(entityReferences);
+
   return {
     location: getString(setup.location),
-    participantsText: getStringArray(setup.participants).join('\n'),
-    npcAgentsText: getNpcAgentIds(setup.npcAgents).join('\n'),
+    participantsText: getStringArray(setup.participants)
+      .map((entityId) => formatStoryEntityReferenceForDraft(entityId, referenceById))
+      .join('\n'),
+    npcAgentsText: getNpcAgentIds(setup.npcAgents)
+      .map((entityId) => formatStoryEntityReferenceForDraft(entityId, referenceById))
+      .join('\n'),
     openingSituation: getString(setup.openingSituation),
     possibleDevelopmentsText: getStringArray(setup.possibleDevelopments).join('\n'),
     playerRoleEntityId: getNullableString(setup.playerRoleEntityId),
@@ -90,19 +119,45 @@ export function parseStorySceneTextList(value: string): string[] {
 
 export function validateStoryScenePreparationDraft(
   draft: StoryScenePreparationDraft,
+  entityReferences: readonly StoryEntityRefLike[] = [],
+  options: StoryScenePreparationValidationOptions = {},
 ): StoryScenePreparationValidationErrors {
   const errors: StoryScenePreparationValidationErrors = {};
+  const requireCoreFields = options.requireCoreFields ?? true;
 
-  if (!draft.location.trim()) {
+  if (requireCoreFields && !draft.location.trim()) {
     errors.location = 'locationRequired';
   }
 
-  if (parseStorySceneTextList(draft.participantsText).length === 0) {
+  if (requireCoreFields && parseStorySceneTextList(draft.participantsText).length === 0) {
     errors.participantsText = 'participantsRequired';
   }
 
-  if (!draft.openingSituation.trim()) {
+  if (requireCoreFields && !draft.openingSituation.trim()) {
     errors.openingSituation = 'openingSituationRequired';
+  }
+
+  const referenceIndex = createStoryEntityReferenceIndexOrNull(
+    entityReferences,
+    options.storyEntityReferencesLoaded,
+  );
+
+  if (referenceIndex === null) {
+    if (hasStoryEntityRefSlug(draft.participantsText)) {
+      errors.participantsText = 'storyEntityReferencesUnavailable';
+    }
+
+    if (hasStoryEntityRefSlug(draft.npcAgentsText)) {
+      errors.npcAgentsText = 'storyEntityReferencesUnavailable';
+    }
+  } else {
+    if (hasUnknownStoryEntityReference(draft.participantsText, referenceIndex)) {
+      errors.participantsText = 'participantsUnknownReference';
+    }
+
+    if (hasUnknownStoryEntityReference(draft.npcAgentsText, referenceIndex)) {
+      errors.npcAgentsText = 'npcAgentsUnknownReference';
+    }
   }
 
   return errors;
@@ -110,7 +165,13 @@ export function validateStoryScenePreparationDraft(
 
 export function buildStoryScenePreparationPayload(
   draft: StoryScenePreparationDraft,
+  entityReferences: readonly StoryEntityRefLike[] = [],
+  options: StoryScenePreparationPayloadOptions = {},
 ): PreparationPayload {
+  const referenceIndex = createStoryEntityReferenceIndexOrNull(
+    entityReferences,
+    options.storyEntityReferencesLoaded,
+  );
   const playerRoleInstructions =
     draft.playerRoleInstructions ?? emptyStoryScenePreparationDraft.playerRoleInstructions;
   const playerRoleLabel = draft.playerRoleLabel ?? emptyStoryScenePreparationDraft.playerRoleLabel;
@@ -118,15 +179,19 @@ export function buildStoryScenePreparationPayload(
 
   return {
     location: draft.location.trim(),
-    participants: parseStorySceneTextList(draft.participantsText),
-    npcAgents: parseStorySceneTextList(draft.npcAgentsText).map((entityId) => ({
+    participants: resolveStorySceneReferenceList(draft.participantsText, referenceIndex),
+    npcAgents: resolveStorySceneReferenceList(draft.npcAgentsText, referenceIndex).map((entityId) => ({
       agentMode: 'manual',
       enabled: true,
       entityId,
     })),
     openingSituation: draft.openingSituation.trim(),
     possibleDevelopments: parseStorySceneTextList(draft.possibleDevelopmentsText),
-    playerRoleEntityId: draft.playerRoleEntityId ?? null,
+    playerRoleEntityId: resolveStoryScenePlayerRoleValue(
+      draft.playerRoleEntityId,
+      entityReferences,
+      referenceIndex,
+    ),
     playerRoleInstructions: playerRoleInstructions.trim(),
     playerRoleLabel: playerRoleLabel.trim() || emptyStoryScenePreparationDraft.playerRoleLabel,
     playerRoleMode,
@@ -142,6 +207,113 @@ export function buildStoryScenePreparationPayload(
       storyEventIds: [],
     },
   };
+}
+
+function createStoryEntityReferenceIdMap(
+  entityReferences: readonly StoryEntityRefLike[],
+): ReadonlyMap<string, StoryEntityRefLike> {
+  return new Map(entityReferences.map((entity) => [entity.id, entity]));
+}
+
+function formatStoryEntityReferenceForDraft(
+  entityId: string,
+  referenceById: ReadonlyMap<string, StoryEntityRefLike>,
+): string {
+  return referenceById.get(entityId)?.refSlug ?? unknownStoryEntityReferenceLabel;
+}
+
+function createStoryEntityReferenceIndexOrNull(
+  entityReferences: readonly StoryEntityRefLike[],
+  storyEntityReferencesLoaded: boolean | undefined,
+): ReturnType<typeof createStoryEntityReferenceIndex> | null {
+  const isLoaded = storyEntityReferencesLoaded ?? entityReferences.length > 0;
+
+  return isLoaded ? createStoryEntityReferenceIndex(entityReferences) : null;
+}
+
+function resolveStorySceneReferenceValue(
+  value: string | null,
+  referenceIndex: ReturnType<typeof createStoryEntityReferenceIndex> | null,
+): string | null {
+  const reference = value?.trim() ?? '';
+
+  if (!reference) {
+    return null;
+  }
+
+  if (referenceIndex === null) {
+    if (isStoryEntityRefSlug(reference)) {
+      throw new Error(`Story entity references are required to resolve refSlug: ${reference}`);
+    }
+
+    return reference;
+  }
+
+  const entity = resolveStoryEntityReference(reference, referenceIndex);
+
+  if (entity === null) {
+    throw new Error(`Unknown story entity reference: ${reference}`);
+  }
+
+  return entity.id;
+}
+
+function resolveStoryScenePlayerRoleValue(
+  value: string | null,
+  entityReferences: readonly StoryEntityRefLike[],
+  referenceIndex: ReturnType<typeof createStoryEntityReferenceIndex> | null,
+): string | null {
+  const reference = value?.trim() ?? '';
+
+  if (!reference) {
+    return null;
+  }
+
+  if (referenceIndex === null) {
+    if (isStoryEntityRefSlug(reference)) {
+      throw new Error(`Story entity references are required to resolve refSlug: ${reference}`);
+    }
+
+    return reference;
+  }
+
+  if (entityReferences.some((entity) => entity.id === reference)) {
+    return reference;
+  }
+
+  const entity = resolveStoryEntityReference(reference, referenceIndex);
+
+  if (entity === null) {
+    throw new Error(`Unknown story entity reference: ${reference}`);
+  }
+
+  return entity.id;
+}
+
+function resolveStorySceneReferenceList(
+  value: string,
+  referenceIndex: ReturnType<typeof createStoryEntityReferenceIndex> | null,
+): string[] {
+  return parseStorySceneTextList(value).map((reference) =>
+    resolveStorySceneReferenceValue(reference, referenceIndex),
+  ).filter((entityId): entityId is string => entityId !== null);
+}
+
+function hasUnknownStoryEntityReference(
+  value: string,
+  referenceIndex: ReturnType<typeof createStoryEntityReferenceIndex>,
+): boolean {
+  return parseStorySceneTextList(value).some(
+    (reference) => resolveStoryEntityReference(reference, referenceIndex) === null,
+  );
+}
+
+function hasStoryEntityRefSlug(value: string): boolean {
+  return parseStorySceneTextList(value).some(isStoryEntityRefSlug);
+}
+
+function isStoryEntityRefSlug(value: string): boolean {
+  return /^[A-Z]{2,}_[A-Z0-9_]+_\d+$/.test(value.trim());
 }
 
 function parseSoftLengthValue(value: string): number | null {

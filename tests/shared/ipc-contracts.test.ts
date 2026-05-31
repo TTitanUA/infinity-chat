@@ -2085,6 +2085,7 @@ describe('shared IPC contracts', () => {
       id: 'agent-1',
       projectId: 'project-1',
       entityId: 'character-anna',
+      refSlug: 'CH_ANNA_1',
       characterName: 'Анна',
       characterSummary: 'Соседка из квартиры напротив.',
       enabled: true,
@@ -2100,6 +2101,7 @@ describe('shared IPC contracts', () => {
       id: 'agent-1',
       projectId: 'project-1',
       entityId: 'character-anna',
+      refSlug: 'CH_ANNA_1',
       characterName: 'Анна',
       characterSummary: 'Соседка из квартиры напротив.',
       enabled: true,
@@ -2163,6 +2165,7 @@ describe('shared IPC contracts', () => {
       id: 'entity-anna',
       projectId: 'project-1',
       kindId: 'character',
+      refSlug: 'CH_ANNA_1',
       label: 'Анна из деревни',
       summary: 'Соседка из квартиры напротив.',
       visibility: 'assistant-visible',
@@ -2241,6 +2244,14 @@ describe('shared IPC contracts', () => {
       ]),
     ).toEqual([{ id: 'character', label: 'Character', createdAt: timestamp }]);
     expect(ipcContracts['storyCodex:listEntities'].output.parse([entity])).toEqual([entity]);
+    expect(
+      ipcContracts['storyCodex:listEntities'].output.safeParse([
+        {
+          ...entity,
+          refSlug: undefined,
+        },
+      ]).success,
+    ).toBe(false);
     expect(ipcContracts['storyCodex:listProfileFields'].output.parse([profileField])).toEqual([
       profileField,
     ]);

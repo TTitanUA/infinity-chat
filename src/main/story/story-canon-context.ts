@@ -2,6 +2,7 @@ import type { Repositories } from '@main/db/repositories';
 import type { ProjectRow, SessionRow, StoryEntityRow, StoryRelationRow } from '@main/db/schema';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories/story-codex';
 import type { ProviderChatMessage } from '@main/providers/types';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
 
 export type StoryCanonContext = {
@@ -19,11 +20,14 @@ export async function buildStoryCanonContext(input: {
   readonly repositories: Repositories;
   readonly project: ProjectRow;
   readonly session: SessionRow;
+  readonly entities?: readonly StoryEntityRow[];
   readonly semanticQuery?: string;
   readonly semanticRetriever?: StoryCanonSemanticRetriever;
 }): Promise<StoryCanonContext> {
   const [entities, projectEvents, sessionEvents, relations] = await Promise.all([
-    input.repositories.storyCodex.listEntities({ projectId: input.project.id }),
+    input.entities === undefined
+      ? input.repositories.storyCodex.listEntities({ projectId: input.project.id })
+      : Promise.resolve(input.entities),
     input.repositories.storyCodex.listEvents({
       projectId: input.project.id,
       sessionId: null,
@@ -168,7 +172,7 @@ function formatEntities(entities: readonly StoryEntityRow[]): string[] {
     'Entities:',
     ...entities.map(
       (entity) =>
-        `- [${entity.kind_id}] ${normalizeInlineText(entity.label)}${formatOptionalSummary(
+        `- [${entity.kind_id}] ${formatCanonEntityRef(entity)}${formatOptionalSummary(
           entity.summary,
         )}`,
     ),
@@ -197,6 +201,25 @@ function formatEvents(
   ];
 }
 
+function formatCanonEntityRef(entity: StoryEntityRow): string {
+  return formatStoryEntityRef({
+    id: entity.id,
+    kindId: entity.kind_id,
+    label: normalizeInlineText(entity.label),
+    refSlug: requireStoryEntityRefSlug(entity),
+  });
+}
+
+function requireStoryEntityRefSlug(entity: StoryEntityRow): string {
+  const refSlug = entity.ref_slug?.trim();
+
+  if (refSlug === undefined || refSlug.length === 0) {
+    throw new RangeError(`Story entity is missing ref_slug: ${entity.id}.`);
+  }
+
+  return refSlug;
+}
+
 function formatRelations(
   relations: readonly StoryRelationRow[],
   entityMap: ReadonlyMap<string, StoryEntityRow>,
@@ -205,16 +228,28 @@ function formatRelations(
     return [];
   }
 
-  return [
-    'Relations:',
-    ...relations.map((relation) => {
+  const relationLines = relations
+    .map((relation) => {
       const source = entityMap.get(relation.source_entity_id);
       const target = entityMap.get(relation.target_entity_id);
 
-      return `- ${normalizeInlineText(source?.label ?? relation.source_entity_id)} -> ${normalizeInlineText(
-        target?.label ?? relation.target_entity_id,
+      if (source === undefined || target === undefined) {
+        return null;
+      }
+
+      return `- ${formatCanonEntityRef(source)} -> ${formatCanonEntityRef(
+        target,
       )}: ${normalizeInlineText(relation.relation_type)} (strength ${relation.strength})`;
-    }),
+    })
+    .filter((line): line is string => line !== null);
+
+  if (relationLines.length === 0) {
+    return [];
+  }
+
+  return [
+    'Relations:',
+    ...relationLines,
     '',
   ];
 }
@@ -229,7 +264,7 @@ function formatEventLinks(
 
       return entity === undefined
         ? null
-        : `${normalizeInlineText(link.role)}=${normalizeInlineText(entity.label)}`;
+        : `${normalizeInlineText(link.role)}=${formatCanonEntityRef(entity)}`;
     })
     .filter((link): link is string => link !== null);
 

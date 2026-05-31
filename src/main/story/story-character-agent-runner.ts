@@ -8,10 +8,13 @@ import {
   storyCharacterAgentIntentSchema,
   type StoryCharacterAgentIntent,
 } from '@shared/story-character-agents';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import type { JsonValue } from '@shared/ipc';
+import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
 export type StoryCharacterAgentRunDebug = StoryCharacterAgentIntent & {
   readonly runId: string;
+  readonly refSlug: string;
 };
 
 export type RunStoryCharacterAgentsResult = {
@@ -33,6 +36,7 @@ export type RunStoryCharacterAgentsInput = {
   readonly recentMessages: readonly MessageRow[];
   readonly sceneSetup: StoryScenePreparation;
   readonly state: StoryMechanicsState;
+  readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
 };
 
 const generatedIntentSchema = z.object({
@@ -63,6 +67,7 @@ export async function runStoryCharacterAgents(
     entityIds: selectedAgentIds,
   });
   const order = new Map(selectedAgentIds.map((entityId, index) => [entityId, index]));
+  const entityRefIndex = createStoryEntityRefIdIndex(input.storyEntityRefs ?? []);
   const orderedAgents = [...agents].sort(
     (left, right) => (order.get(left.entity_id) ?? 0) - (order.get(right.entity_id) ?? 0),
   );
@@ -70,7 +75,12 @@ export async function runStoryCharacterAgents(
   const debugRuns: StoryCharacterAgentRunDebug[] = [];
 
   for (const agent of orderedAgents) {
-    const displayName = agent.display_name || agent.entity_id;
+    const agentEntityRef = entityRefIndex.get(agent.entity_id);
+    if (agentEntityRef === undefined) {
+      throw new RangeError(`Unknown story entity id in character agent runtime: ${agent.entity_id}.`);
+    }
+
+    const displayName = agent.display_name || agentEntityRef.label;
 
     try {
       const rawText = await collectProviderText({
@@ -80,6 +90,7 @@ export async function runStoryCharacterAgents(
         settings: input.settings,
         messages: buildAgentMessages({
           agent: {
+            entityRef: agentEntityRef,
             displayName,
             publicPersona: agent.public_persona,
             privateNotes: agent.private_notes,
@@ -92,6 +103,7 @@ export async function runStoryCharacterAgents(
           recentMessages: input.recentMessages,
           sceneSetup: input.sceneSetup,
           state: input.state,
+          entityRefIndex,
         }),
       });
       const intent = parseAgentIntent(rawText, {
@@ -114,7 +126,7 @@ export async function runStoryCharacterAgents(
       });
 
       intents.push(intent);
-      debugRuns.push({ runId: run.id, ...intent });
+      debugRuns.push({ runId: run.id, refSlug: agentEntityRef.refSlug, ...intent });
     } catch (error) {
       const safeError = formatSafeErrorMessage(error);
       const intent = storyCharacterAgentIntentSchema.parse({
@@ -138,7 +150,7 @@ export async function runStoryCharacterAgents(
         error: { message: safeError },
       });
 
-      debugRuns.push({ runId: run.id, ...intent });
+      debugRuns.push({ runId: run.id, refSlug: agentEntityRef.refSlug, ...intent });
     }
   }
 
@@ -171,6 +183,7 @@ async function collectProviderText(input: {
 
 function buildAgentMessages(input: {
   readonly agent: {
+    readonly entityRef: StoryRuntimeEntityRef | null;
     readonly displayName: string;
     readonly publicPersona: string;
     readonly privateNotes: string;
@@ -183,6 +196,7 @@ function buildAgentMessages(input: {
   readonly recentMessages: readonly MessageRow[];
   readonly sceneSetup: StoryScenePreparation;
   readonly state: StoryMechanicsState;
+  readonly entityRefIndex: ReadonlyMap<string, StoryRuntimeEntityRef>;
 }): ProviderChatMessage[] {
   return [
     {
@@ -192,6 +206,7 @@ function buildAgentMessages(input: {
         'Ты приватный агент отдельного персонажа. Верни только намерение персонажа для следующего хода нарратора.',
         'Не пиши прозу сцены. Не раскрывай private notes в ответе. Ответ строго JSON без markdown.',
         `agent.displayName: ${input.agent.displayName}`,
+        `agent.entity: ${formatNullableStoryEntityRef(input.agent.entityRef)}`,
         `agent.publicPersona: ${input.agent.publicPersona || 'none'}`,
         `agent.privateNotes: ${input.agent.privateNotes || 'none'}`,
         `agent.goals: ${formatList(input.agent.goals)}`,
@@ -201,7 +216,10 @@ function buildAgentMessages(input: {
         `projectId: ${input.project.id}`,
         `sessionId: ${input.session.id}`,
         `location: ${input.sceneSetup.location}`,
-        `participants: ${input.sceneSetup.participants.join(', ')}`,
+        `participants: ${formatStoryEntityIdList(
+          input.sceneSetup.participants,
+          input.entityRefIndex,
+        )}`,
         `openingSituation: ${input.sceneSetup.openingSituation}`,
         `currentStats: ${input.state.stats.map((stat) => `${stat.id}=${stat.value}`).join('; ')}`,
       ].join('\n'),
@@ -352,6 +370,39 @@ function formatRecentMessages(messages: readonly MessageRow[]): string {
 
 function formatList(values: readonly string[]): string {
   return values.length === 0 ? 'none' : values.join(' | ');
+}
+
+function createStoryEntityRefIdIndex(
+  refs: readonly StoryRuntimeEntityRef[],
+): ReadonlyMap<string, StoryRuntimeEntityRef> {
+  return new Map(refs.map((ref) => [ref.id, ref]));
+}
+
+function formatNullableStoryEntityRef(ref: StoryRuntimeEntityRef | null): string {
+  if (ref === null) {
+    throw new RangeError('Missing story entity ref in character agent prompt.');
+  }
+
+  return formatStoryEntityRef(ref);
+}
+
+function formatStoryEntityIdList(
+  ids: readonly string[],
+  entityRefIndex: ReadonlyMap<string, StoryRuntimeEntityRef>,
+): string {
+  return ids.length === 0
+    ? 'none'
+    : ids
+        .map((id) => {
+          const ref = entityRefIndex.get(id);
+
+          if (ref === undefined) {
+            throw new RangeError(`Unknown story entity id in character agent prompt: ${id}.`);
+          }
+
+          return formatStoryEntityRef(ref);
+        })
+        .join(', ');
 }
 
 function formatSafeErrorMessage(error: unknown): string {

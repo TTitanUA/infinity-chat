@@ -332,6 +332,7 @@ function storyCodexEntity(overrides: Partial<StoryCodexEntity> = {}): StoryCodex
     kindId: 'character',
     label: 'Максим',
     projectId: 'project-1',
+    refSlug: 'CH_MAKSIM_1',
     status: 'active',
     summary: '12 лет, прячет обиду за иронией.',
     updatedAt: '2026-05-18T07:50:00.000Z',
@@ -391,6 +392,7 @@ function storyCharacterAgent(overrides: Partial<StoryCharacterAgent> = {}): Stor
     displayName: 'Максим',
     enabled: false,
     entityId: 'character-maxim',
+    refSlug: 'CH_MAKSIM_1',
     goals: [],
     id: null,
     projectId: 'project-1',
@@ -4442,6 +4444,12 @@ describe('ProjectScreen', () => {
       sourceEntityId: 'character-maxim',
       targetEntityId: 'location-house',
     });
+    const relationWithMissingEndpoint = storyCodexRelation({
+      id: 'relation-missing-endpoint',
+      relationType: 'архивная зацепка',
+      sourceEntityId: 'character-maxim',
+      targetEntityId: 'missing-internal-location',
+    });
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
       renderProjectRoute({
         projectValue: project({
@@ -4473,7 +4481,7 @@ describe('ProjectScreen', () => {
         }),
         sessionsValue: [],
         storyCodexEntitiesValue: [maxim, house, storyline, canon],
-        storyCodexRelationsValue: [relation],
+        storyCodexRelationsValue: [relation, relationWithMissingEndpoint],
         chatRuntimeSendMessage: async (input) => ({
           assistantMessage: message({
             content: [
@@ -4546,6 +4554,9 @@ describe('ProjectScreen', () => {
         content: expect.stringContaining('Связи'),
       }),
     );
+    const auditUserPrompt = chatRuntimeSendMessage.mock.calls[0]?.[0].content ?? '';
+    expect(auditUserPrompt).toMatch(/Персонажи:\n- Максим \(CH_MAKSIM_1\): 12 лет, протагонист\./iu);
+    expect(auditUserPrompt).not.toContain('missing-internal-location');
   });
 
   it('opens a relation settings screen from Story Hub and saves relation details', async () => {
@@ -4563,6 +4574,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Алина',
       projectId: 'project-1',
+      refSlug: 'CH_ALINA_1',
       summary: '14 лет.',
     });
     const siblingRelation = storyCodexRelation({
@@ -4601,6 +4613,16 @@ describe('ProjectScreen', () => {
       expect(router.state.location.pathname).toBe('/projects/project-1/story/relations/relation-siblings');
     });
     expect(await screen.findByRole('heading', { name: 'Редактор связи' })).toBeInTheDocument();
+    expect(screen.getAllByRole('option', { name: 'Максим (CH_MAKSIM_1)' })).toHaveLength(2);
+    expect(screen.getAllByRole('option', { name: 'Максим (CH_MAKSIM_1)' })[0]).toHaveValue(
+      'character-maxim',
+    );
+    expect(screen.getAllByRole('option', { name: 'Алина (CH_ALINA_1)' })).toHaveLength(2);
+    expect(screen.getAllByRole('option', { name: 'Алина (CH_ALINA_1)' })[0]).toHaveValue(
+      'character-alina',
+    );
+    expect(screen.getAllByText('Максим (CH_MAKSIM_1)')).toHaveLength(3);
+    expect(screen.getAllByText('Алина (CH_ALINA_1)')).toHaveLength(3);
 
     fireEvent.change(screen.getByLabelText('Тип связи'), {
       target: { value: 'старший конфликт' },
@@ -4656,6 +4678,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Алина',
       projectId: 'project-1',
+      refSlug: 'CH_ALINA_1',
     });
     const siblingRelation = storyCodexRelation({
       id: 'relation-siblings',
@@ -4688,12 +4711,14 @@ describe('ProjectScreen', () => {
     expect(within(sidebar).getByText('брат/сестра')).toBeInTheDocument();
     fireEvent.click(
       within(sidebar).getByRole('button', {
-        name: 'Удалить связь брат/сестра: Максим -> Алина',
+        name: 'Удалить связь брат/сестра: Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1)',
       }),
     );
 
     const dialog = await screen.findByRole('dialog', { name: 'Удалить связь?' });
-    expect(within(dialog).getByText(/Максим -> Алина/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Максим \(CH_MAKSIM_1\) -> Алина \(CH_ALINA_1\)/),
+    ).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
 
     await waitFor(() => {
@@ -4741,6 +4766,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Максим',
       projectId: 'project-1',
+      refSlug: 'CH_MAKSIM_1',
       summary: '12 лет, младший брат.',
     });
     const alina = storyCodexEntity({
@@ -4749,6 +4775,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Алина',
       projectId: 'project-1',
+      refSlug: 'CH_ALINA_1',
       summary: '14 лет, старшая сестра.',
     });
     const house = storyCodexEntity({
@@ -4757,6 +4784,7 @@ describe('ProjectScreen', () => {
       kindId: 'location',
       label: 'Дом бабушки',
       projectId: 'project-1',
+      refSlug: 'LOC_HOUSE_1',
       summary: 'База летних каникул.',
     });
     const grandma = storyCodexEntity({
@@ -4765,6 +4793,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Бабушка',
       projectId: 'project-1',
+      refSlug: 'CH_GRANDMA_1',
       summary: 'Хозяйка дома, у которой дети проводят лето.',
     });
     const grandpa = storyCodexEntity({
@@ -4773,6 +4802,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Дедушка',
       projectId: 'project-1',
+      refSlug: 'CH_GRANDPA_1',
       summary: 'Хозяин дома, у которого дети проводят лето.',
     });
     const family = storyCodexEntity({
@@ -4781,7 +4811,14 @@ describe('ProjectScreen', () => {
       kindId: 'faction',
       label: 'Семья',
       projectId: 'project-1',
+      refSlug: 'GR_FAMILY_1',
       summary: 'Семейная система летних каникул.',
+    });
+    const relationWithMissingEndpoint = storyCodexRelation({
+      id: 'relation-missing-endpoint',
+      relationType: 'черновая связь',
+      sourceEntityId: 'character-maxim',
+      targetEntityId: 'missing-internal-location',
     });
     const normalizedRelations = [
       {
@@ -4789,9 +4826,11 @@ describe('ProjectScreen', () => {
         evidence: 'Дети каждый год ездят в деревню к бабушке с дедушкой.',
         relationType: 'супруги и хозяева дома',
         sourceEntityId: 'character-grandma',
+        sourceRefSlug: 'CH_GRANDMA_1',
         strength: 85,
         summary: 'Бабушка и дедушка связаны как хозяева общего дома.',
         targetEntityId: 'character-grandpa',
+        targetRefSlug: 'CH_GRANDPA_1',
         tension: '',
       },
       {
@@ -4799,9 +4838,11 @@ describe('ProjectScreen', () => {
         evidence: 'Максим обижен на Алину, а Алина хочет вернуть прежнюю близость.',
         relationType: 'брат/сестра',
         sourceEntityId: 'character-maxim',
+        sourceRefSlug: 'CH_MAKSIM_1',
         strength: 90,
         summary: 'Максим и Алина связаны как брат и сестра с напряженной близостью.',
         targetEntityId: 'character-alina',
+        targetRefSlug: 'CH_ALINA_1',
         tension: 'Максим чувствует обиду из-за родительского внимания к Алине',
       },
       {
@@ -4809,9 +4850,11 @@ describe('ProjectScreen', () => {
         evidence: 'Максим каждый год ездит в деревню к бабушке с дедушкой.',
         relationType: 'бабушка/внук',
         sourceEntityId: 'character-grandma',
+        sourceRefSlug: 'CH_GRANDMA_1',
         strength: 80,
         summary: 'Бабушка принимает Максима как внука на летние каникулы.',
         targetEntityId: 'character-maxim',
+        targetRefSlug: 'CH_MAKSIM_1',
         tension: '',
       },
       {
@@ -4819,9 +4862,11 @@ describe('ProjectScreen', () => {
         evidence: 'Алина каждый год ездит в деревню к бабушке с дедушкой.',
         relationType: 'бабушка/внучка',
         sourceEntityId: 'character-grandma',
+        sourceRefSlug: 'CH_GRANDMA_1',
         strength: 80,
         summary: 'Бабушка принимает Алину как внучку на летние каникулы.',
         targetEntityId: 'character-alina',
+        targetRefSlug: 'CH_ALINA_1',
         tension: '',
       },
       {
@@ -4829,9 +4874,11 @@ describe('ProjectScreen', () => {
         evidence: 'Максим каждый год ездит в деревню к бабушке с дедушкой.',
         relationType: 'дедушка/внук',
         sourceEntityId: 'character-grandpa',
+        sourceRefSlug: 'CH_GRANDPA_1',
         strength: 80,
         summary: 'Дедушка принимает Максима как внука на летние каникулы.',
         targetEntityId: 'character-maxim',
+        targetRefSlug: 'CH_MAKSIM_1',
         tension: '',
       },
       {
@@ -4839,9 +4886,11 @@ describe('ProjectScreen', () => {
         evidence: 'Алина каждый год ездит в деревню к бабушке с дедушкой.',
         relationType: 'дедушка/внучка',
         sourceEntityId: 'character-grandpa',
+        sourceRefSlug: 'CH_GRANDPA_1',
         strength: 80,
         summary: 'Дедушка принимает Алину как внучку на летние каникулы.',
         targetEntityId: 'character-alina',
+        targetRefSlug: 'CH_ALINA_1',
         tension: '',
       },
     ] as const;
@@ -4884,6 +4933,7 @@ describe('ProjectScreen', () => {
       sessionsValue: [],
       storyCodexCreateRelation,
       storyCodexEntitiesValue: [maxim, alina, grandma, grandpa, family, house],
+      storyCodexRelationsValue: [relationWithMissingEndpoint],
       chatRuntimeSendMessage: async (input) => {
         sendIndex += 1;
         let content = '{}';
@@ -4919,43 +4969,43 @@ describe('ProjectScreen', () => {
               ...normalizedRelations.map((relation) => ({
                 evidence: relation.evidence,
                 relationType: relation.relationType,
-                sourceEntityId: relation.sourceEntityId,
+                sourceRefSlug: relation.sourceRefSlug,
                 strength: relation.strength,
-                targetEntityId: relation.targetEntityId,
+                targetRefSlug: relation.targetRefSlug,
               })),
               {
                 dynamics: 'дом принадлежит семейной системе; место общего быта и каникул',
                 evidence: 'Бабушка с дедушкой принимают детей в деревне каждый год.',
                 relationType: 'семейный дом',
-                sourceEntityId: 'group-family',
+                sourceRefSlug: 'GR_FAMILY_1',
                 strength: 70,
                 summary: 'Дом бабушки является семейной базой каникул.',
-                targetEntityId: 'location-house',
+                targetRefSlug: 'LOC_HOUSE_1',
                 tension: 'внутри уютного дома скрывается деревенский секрет',
               },
               {
                 dynamics: 'родственная принадлежность; летняя опека; зависимость детей от взрослых',
                 evidence: 'Максим и Алина каждый год ездят к бабушке с дедушкой.',
                 relationType: 'член семьи',
-                sourceEntityId: 'character-maxim',
+                sourceRefSlug: 'CH_MAKSIM_1',
                 strength: 75,
                 summary: 'Максим принадлежит к семейной системе каникул.',
-                targetEntityId: 'group-family',
+                targetRefSlug: 'GR_FAMILY_1',
                 tension: 'родительское внимание к Алине отражается на семье',
               },
               {
                 dynamics: 'летняя база; зависимость от быта бабушкиного дома; старт истории',
                 evidence: 'Дети каждый год ездят в деревню к бабушке с дедушкой.',
                 relationType: 'живет летом',
-                sourceEntityId: 'character-maxim',
+                sourceRefSlug: 'CH_MAKSIM_1',
                 strength: 55,
                 summary: 'Максим живет летом в доме бабушки.',
-                targetEntityId: 'location-house',
+                targetRefSlug: 'LOC_HOUSE_1',
                 tension: 'дом становится местом конфликта и тайны',
               },
               {
-                sourceEntityId: 'location-house',
-                targetEntityId: 'missing-village',
+                sourceRefSlug: 'location-house',
+                targetRefSlug: 'missing-village',
                 relationType: 'находится в деревне',
                 evidence: 'Деревня не заведена как сущность.',
                 strength: 20,
@@ -5018,13 +5068,25 @@ describe('ProjectScreen', () => {
 
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(
-      within(dialog).getByLabelText('Добавить Бабушка -> Дедушка: супруги и хозяева дома'),
+      within(dialog).getByLabelText(
+        'Добавить Бабушка (CH_GRANDMA_1) -> Дедушка (CH_GRANDPA_1): супруги и хозяева дома',
+      ),
     ).toBeChecked();
-    expect(within(dialog).getByLabelText('Добавить Максим -> Алина: брат/сестра')).toBeChecked();
-    expect(within(dialog).getByLabelText('Добавить Бабушка -> Максим: бабушка/внук')).toBeChecked();
-    expect(within(dialog).getByLabelText('Добавить Бабушка -> Алина: бабушка/внучка')).toBeChecked();
-    expect(within(dialog).getByLabelText('Добавить Дедушка -> Максим: дедушка/внук')).toBeChecked();
-    expect(within(dialog).getByLabelText('Добавить Дедушка -> Алина: дедушка/внучка')).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1): брат/сестра'),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Бабушка (CH_GRANDMA_1) -> Максим (CH_MAKSIM_1): бабушка/внук'),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Бабушка (CH_GRANDMA_1) -> Алина (CH_ALINA_1): бабушка/внучка'),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Дедушка (CH_GRANDPA_1) -> Максим (CH_MAKSIM_1): дедушка/внук'),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить Дедушка (CH_GRANDPA_1) -> Алина (CH_ALINA_1): дедушка/внучка'),
+    ).toBeChecked();
     expect(within(dialog).queryByText('Максим -> Семья')).not.toBeInTheDocument();
     expect(within(dialog).queryByText('Максим -> Дом бабушки')).not.toBeInTheDocument();
     expect(within(dialog).queryByText('Семья -> Дом бабушки')).not.toBeInTheDocument();
@@ -5064,6 +5126,10 @@ describe('ProjectScreen', () => {
     expect(candidateSearchPrompt).toMatch(/не возвращай JSON/iu);
     expect(candidateSearchPrompt).toMatch(/только персонаж ↔ персонаж/iu);
     expect(candidateSearchPrompt).toMatch(/Не возвращай связи персонаж ↔ группа/iu);
+    expect(candidateSearchPrompt).toContain(
+      '- Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1): брат/сестра',
+    );
+    expect(candidateSearchPrompt).not.toContain('- Сущность A -> Сущность B: тип связи');
     const firstRelationToolInput = chatRuntimeSendMessage.mock.calls[0]?.[0];
 
     expect(firstRelationToolInput).toEqual(
@@ -5082,6 +5148,10 @@ describe('ProjectScreen', () => {
     expect(familyKinshipAuditPrompt).toMatch(/только персонаж ↔ персонаж/iu);
     expect(familyKinshipAuditPrompt).toMatch(/Бабушка.*Максим|Максим.*Бабушка/iu);
     expect(familyKinshipAuditPrompt).toMatch(/Дедушка.*Алина|Алина.*Дедушка/iu);
+    expect(familyKinshipAuditPrompt).toContain(
+      'KEEP Бабушка (CH_GRANDMA_1) -> Максим (CH_MAKSIM_1): бабушка/внук.',
+    );
+    expect(familyKinshipAuditPrompt).not.toContain('KEEP Бабушка -> Максим');
     const characterPairAuditPrompt =
       relationToolPromptTexts.find((systemPrompt) =>
         systemPrompt.includes('Категория прохода: character_pair_audit'),
@@ -5108,7 +5178,14 @@ describe('ProjectScreen', () => {
         systemPrompt.includes('relations.validate_candidates'),
       ) ?? '';
 
-    expect(candidateValidationPrompt).toMatch(/sourceEntityId/iu);
+    expect(candidateValidationPrompt).toMatch(/sourceRefSlug/iu);
+    expect(candidateValidationPrompt).toMatch(/Максим \(CH_MAKSIM_1\)/iu);
+    expect(candidateValidationPrompt).toMatch(/refSlug=CH_MAKSIM_1/iu);
+    expect(candidateValidationPrompt).toMatch(/sourceRefSlug.*точн[а-яё]+ refSlug/iu);
+    expect(candidateValidationPrompt).toMatch(/targetRefSlug.*точн[а-яё]+ refSlug/iu);
+    expect(candidateValidationPrompt).not.toMatch(/sourceEntityId|targetEntityId|id=character-maxim/iu);
+    expect(candidateValidationPrompt).not.toMatch(/sourceRefSlug.*метк[а-яё]+|targetRefSlug.*метк[а-яё]+/iu);
+    expect(candidateValidationPrompt).not.toContain('missing-internal-location');
     expect(candidateValidationPrompt).toMatch(/Не придумывай сущности/iu);
     expect(candidateValidationPrompt).toMatch(/Режим тула связей: characters/iu);
     expect(candidateValidationPrompt).toMatch(/social_relations/iu);
@@ -5122,6 +5199,15 @@ describe('ProjectScreen', () => {
     await waitFor(() => {
       expect(storyCodexCreateRelation).toHaveBeenCalledTimes(normalizedRelations.length);
     });
+    const relationProfileNormalizationPrompt =
+      collectStoryHubToolPromptTexts({
+        chatRuntimeSendMessage,
+        sessionsUpdate,
+      }).find((systemPrompt) => systemPrompt.includes('relations.normalize_profile')) ?? '';
+
+    expect(relationProfileNormalizationPrompt).toMatch(/sourceRefSlug.*CH_GRANDMA_1/iu);
+    expect(relationProfileNormalizationPrompt).toMatch(/targetRefSlug.*CH_GRANDPA_1/iu);
+    expect(relationProfileNormalizationPrompt).not.toMatch(/или используй человеческ[а-яё]+ метк/iu);
     expect(storyCodexCreateRelation.mock.calls.map(([input]) => input)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -5182,6 +5268,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Максим',
       projectId: 'project-1',
+      refSlug: 'CH_MAKSIM_1',
       summary: '12 лет, младший брат.',
     });
     const alina = storyCodexEntity({
@@ -5190,6 +5277,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Алина',
       projectId: 'project-1',
+      refSlug: 'CH_ALINA_1',
       summary: '14 лет, старшая сестра.',
     });
     const den = storyCodexEntity({
@@ -5198,6 +5286,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Дэн',
       projectId: 'project-1',
+      refSlug: 'CH_DEN_1',
       summary: 'негласный лидер местной компании.',
     });
     const tema = storyCodexEntity({
@@ -5206,6 +5295,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Тёма',
       projectId: 'project-1',
+      refSlug: 'CH_TEMA_1',
       summary: 'местный друг Максима.',
     });
     const sasha = storyCodexEntity({
@@ -5214,6 +5304,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Сашка',
       projectId: 'project-1',
+      refSlug: 'CH_SASHKA_1',
       summary: 'местный друг Максима.',
     });
     const family = storyCodexEntity({
@@ -5222,6 +5313,7 @@ describe('ProjectScreen', () => {
       kindId: 'faction',
       label: 'Семья Максима',
       projectId: 'project-1',
+      refSlug: 'GR_FAMILY_1',
       summary: 'приезжие дети и их семейный круг.',
     });
     const localFriends = storyCodexEntity({
@@ -5230,6 +5322,7 @@ describe('ProjectScreen', () => {
       kindId: 'faction',
       label: 'Компания местных друзей',
       projectId: 'project-1',
+      refSlug: 'GR_LOCAL_FRIENDS_1',
       summary: 'местные дети, зовущие Максима к секретной базе.',
     });
     const house = storyCodexEntity({
@@ -5238,6 +5331,7 @@ describe('ProjectScreen', () => {
       kindId: 'location',
       label: 'Дом бабушки',
       projectId: 'project-1',
+      refSlug: 'LOC_HOUSE_1',
       summary: 'база летних каникул.',
     });
     const normalizedRelations = [
@@ -5302,6 +5396,16 @@ describe('ProjectScreen', () => {
         tension: 'местные знают деревню лучше и задают правила вылазок',
       },
     ] as const;
+    const relationRefSlugById = new Map([
+      ['character-maxim', 'CH_MAKSIM_1'],
+      ['character-alina', 'CH_ALINA_1'],
+      ['character-den', 'CH_DEN_1'],
+      ['character-tema', 'CH_TEMA_1'],
+      ['character-sasha', 'CH_SASHKA_1'],
+      ['group-family', 'GR_FAMILY_1'],
+      ['group-local-friends', 'GR_LOCAL_FRIENDS_1'],
+      ['location-house', 'LOC_HOUSE_1'],
+    ]);
     let createdRelationIndex = 0;
     const storyCodexCreateRelation = vi.fn(
       async (
@@ -5368,23 +5472,25 @@ describe('ProjectScreen', () => {
               ...normalizedRelations.map((relation) => ({
                 evidence: relation.evidence,
                 relationType: relation.relationType,
-                sourceEntityId: relation.sourceEntityId,
+                sourceRefSlug:
+                  relationRefSlugById.get(relation.sourceEntityId) ?? relation.sourceEntityId,
                 strength: relation.strength,
-                targetEntityId: relation.targetEntityId,
+                targetRefSlug:
+                  relationRefSlugById.get(relation.targetEntityId) ?? relation.targetEntityId,
               })),
               {
                 evidence: 'Дом бабушки - база каникул.',
                 relationType: 'летняя база',
-                sourceEntityId: 'group-family',
+                sourceRefSlug: 'GR_FAMILY_1',
                 strength: 70,
-                targetEntityId: 'location-house',
+                targetRefSlug: 'LOC_HOUSE_1',
               },
               {
                 evidence: 'Максим и Алина брат и сестра.',
                 relationType: 'брат/сестра',
-                sourceEntityId: 'character-maxim',
+                sourceRefSlug: 'CH_MAKSIM_1',
                 strength: 60,
-                targetEntityId: 'character-alina',
+                targetRefSlug: 'CH_ALINA_1',
               },
             ],
           });
@@ -5443,13 +5549,21 @@ describe('ProjectScreen', () => {
     });
 
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Добавить Максим -> Семья Максима: член семьи')).toBeChecked();
-    expect(within(dialog).getByLabelText('Добавить Алина -> Семья Максима: член семьи')).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Дэн -> Компания местных друзей: лидер компании'),
+      within(dialog).getByLabelText('Добавить Максим (CH_MAKSIM_1) -> Семья Максима (GR_FAMILY_1): член семьи'),
     ).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Семья Максима -> Компания местных друзей: приезжие и местные дети'),
+      within(dialog).getByLabelText('Добавить Алина (CH_ALINA_1) -> Семья Максима (GR_FAMILY_1): член семьи'),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText(
+        'Добавить Дэн (CH_DEN_1) -> Компания местных друзей (GR_LOCAL_FRIENDS_1): лидер компании',
+      ),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText(
+        'Добавить Семья Максима (GR_FAMILY_1) -> Компания местных друзей (GR_LOCAL_FRIENDS_1): приезжие и местные дети',
+      ),
     ).toBeChecked();
     expect(within(dialog).queryByText('Дом бабушки')).not.toBeInTheDocument();
     expect(within(dialog).queryByText('Максим -> Алина')).not.toBeInTheDocument();
@@ -5483,6 +5597,8 @@ describe('ProjectScreen', () => {
     expect(groupToGroupPrompt).toMatch(/Матрица групп/iu);
     expect(groupToGroupPrompt).toMatch(/Семья Максима.*Компания местных друзей/iu);
     expect(candidateValidationPrompt).toMatch(/Режим тула связей: groups/iu);
+    expect(candidateValidationPrompt).toMatch(/sourceRefSlug/iu);
+    expect(candidateValidationPrompt).not.toMatch(/sourceEntityId|targetEntityId/iu);
     expect(candidateValidationPrompt).toMatch(/group_membership_audit/iu);
     expect(candidateValidationPrompt).toMatch(/group_to_group_audit/iu);
     expect(candidateValidationPrompt).not.toMatch(/social_relations/iu);
@@ -5530,6 +5646,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Максим',
       projectId: 'project-1',
+      refSlug: 'CH_MAKSIM_1',
       summary: '12 лет, приезжает на лето к бабушке с дедушкой.',
     });
     const alina = storyCodexEntity({
@@ -5538,6 +5655,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Алина',
       projectId: 'project-1',
+      refSlug: 'CH_ALINA_1',
       summary: '14 лет, старшая сестра Максима.',
     });
     const grandma = storyCodexEntity({
@@ -5546,6 +5664,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Бабушка',
       projectId: 'project-1',
+      refSlug: 'CH_GRANDMA_1',
       summary: 'хозяйка дома, где дети проводят лето.',
     });
     const family = storyCodexEntity({
@@ -5554,6 +5673,7 @@ describe('ProjectScreen', () => {
       kindId: 'faction',
       label: 'Семья Максима',
       projectId: 'project-1',
+      refSlug: 'GR_FAMILY_1',
       summary: 'приезжие дети и старшие родственники.',
     });
     const house = storyCodexEntity({
@@ -5562,6 +5682,7 @@ describe('ProjectScreen', () => {
       kindId: 'location',
       label: 'Дом бабушки и дедушки',
       projectId: 'project-1',
+      refSlug: 'LOC_HOUSE_1',
       summary: 'главная летняя база Максима и Алины.',
     });
     const village = storyCodexEntity({
@@ -5570,6 +5691,7 @@ describe('ProjectScreen', () => {
       kindId: 'location',
       label: 'Деревня',
       projectId: 'project-1',
+      refSlug: 'LOC_VILLAGE_1',
       summary: 'небольшая деревня летних каникул.',
     });
     const forest = storyCodexEntity({
@@ -5578,6 +5700,7 @@ describe('ProjectScreen', () => {
       kindId: 'location',
       label: 'Лес',
       projectId: 'project-1',
+      refSlug: 'LOC_FOREST_1',
       summary: 'лес за околицей, где скрыта старая тайна.',
     });
     const meadow = storyCodexEntity({
@@ -5586,6 +5709,7 @@ describe('ProjectScreen', () => {
       kindId: 'location',
       label: 'Поляна',
       projectId: 'project-1',
+      refSlug: 'LOC_MEADOW_1',
       summary: 'поляна в лесу рядом с тайной.',
     });
     const secretCanon = storyCodexEntity({
@@ -5594,6 +5718,7 @@ describe('ProjectScreen', () => {
       kindId: 'rule',
       label: 'Секрет деревни',
       projectId: 'project-1',
+      refSlug: 'RULE_SECRET_1',
       summary: 'старый секрет связан с лесом.',
     });
     const normalizedRelations = [
@@ -5659,15 +5784,15 @@ describe('ProjectScreen', () => {
       },
     ] as const;
     const relationReferenceById = new Map([
-      ['character-maxim', 'Максим'],
-      ['character-alina', 'Алина'],
-      ['character-grandma', 'Бабушка'],
-      ['group-family', 'Семья Максима'],
-      ['location-house', 'Дом бабушки и дедушки'],
-      ['location-village', 'Деревня'],
-      ['location-forest', 'Лес'],
-      ['location-meadow', 'Поляна'],
-      ['rule-secret', 'Секрет деревни'],
+      ['character-maxim', 'CH_MAKSIM_1'],
+      ['character-alina', 'CH_ALINA_1'],
+      ['character-grandma', 'CH_GRANDMA_1'],
+      ['group-family', 'GR_FAMILY_1'],
+      ['location-house', 'LOC_HOUSE_1'],
+      ['location-village', 'LOC_VILLAGE_1'],
+      ['location-forest', 'LOC_FOREST_1'],
+      ['location-meadow', 'LOC_MEADOW_1'],
+      ['rule-secret', 'RULE_SECRET_1'],
     ]);
     let createdRelationIndex = 0;
     const storyCodexCreateRelation = vi.fn(
@@ -5742,25 +5867,25 @@ describe('ProjectScreen', () => {
               ...normalizedRelations.map((relation) => ({
                 evidence: relation.evidence,
                 relationType: relation.relationType,
-                sourceEntityId:
+                sourceRefSlug:
                   relationReferenceById.get(relation.sourceEntityId) ?? relation.sourceEntityId,
                 strength: relation.strength,
-                targetEntityId:
+                targetRefSlug:
                   relationReferenceById.get(relation.targetEntityId) ?? relation.targetEntityId,
               })),
               {
                 evidence: 'Секрет деревни связан с лесом.',
                 relationType: 'объясняет локацию',
-                sourceEntityId: 'Секрет деревни',
+                sourceRefSlug: 'RULE_SECRET_1',
                 strength: 45,
-                targetEntityId: 'Лес',
+                targetRefSlug: 'LOC_FOREST_1',
               },
               {
                 evidence: 'Максим и Алина брат и сестра.',
                 relationType: 'брат/сестра',
-                sourceEntityId: 'Максим',
+                sourceRefSlug: 'CH_MAKSIM_1',
                 strength: 60,
-                targetEntityId: 'Алина',
+                targetRefSlug: 'CH_ALINA_1',
               },
             ],
           });
@@ -5821,10 +5946,14 @@ describe('ProjectScreen', () => {
 
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(
-      within(dialog).getByLabelText('Добавить Максим -> Дом бабушки и дедушки: живет летом'),
+      within(dialog).getByLabelText(
+        'Добавить Максим (CH_MAKSIM_1) -> Дом бабушки и дедушки (LOC_HOUSE_1): живет летом',
+      ),
     ).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Дом бабушки и дедушки -> Деревня: находится в деревне'),
+      within(dialog).getByLabelText(
+        'Добавить Дом бабушки и дедушки (LOC_HOUSE_1) -> Деревня (LOC_VILLAGE_1): находится в деревне',
+      ),
     ).toBeChecked();
     expect(within(dialog).queryByText('Секрет деревни -> Лес')).not.toBeInTheDocument();
     expect(within(dialog).queryByText('Максим -> Алина')).not.toBeInTheDocument();
@@ -5906,6 +6035,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Максим',
       projectId: 'project-1',
+      refSlug: 'CH_MAKSIM_1',
       summary: '12 лет, главный герой летних каникул.',
     });
     const alina = storyCodexEntity({
@@ -5914,6 +6044,7 @@ describe('ProjectScreen', () => {
       kindId: 'character',
       label: 'Алина',
       projectId: 'project-1',
+      refSlug: 'CH_ALINA_1',
       summary: 'старшая сестра Максима.',
     });
     const locals = storyCodexEntity({
@@ -5922,6 +6053,7 @@ describe('ProjectScreen', () => {
       kindId: 'faction',
       label: 'Коренные жители',
       projectId: 'project-1',
+      refSlug: 'GR_LOCALS_1',
       summary: 'жители деревни, знающие старую традицию.',
     });
     const forest = storyCodexEntity({
@@ -5930,6 +6062,7 @@ describe('ProjectScreen', () => {
       kindId: 'location',
       label: 'Лес',
       projectId: 'project-1',
+      refSlug: 'LOC_FOREST_1',
       summary: 'лес за околицей, где скрыта старая тайна.',
     });
     const meadow = storyCodexEntity({
@@ -5938,6 +6071,7 @@ describe('ProjectScreen', () => {
       kindId: 'location',
       label: 'Поляна',
       projectId: 'project-1',
+      refSlug: 'LOC_MEADOW_1',
       summary: 'место старого обряда.',
     });
     const secretCanon = storyCodexEntity({
@@ -5946,6 +6080,7 @@ describe('ProjectScreen', () => {
       kindId: 'rule',
       label: 'Секрет деревни',
       projectId: 'project-1',
+      refSlug: 'RULE_SECRET_1',
       summary: 'в деревне существует тайная традиция жертвоприношения древнему богу.',
     });
     const parentsStayCanon = storyCodexEntity({
@@ -5954,6 +6089,7 @@ describe('ProjectScreen', () => {
       kindId: 'rule',
       label: 'Родители остаются в городе',
       projectId: 'project-1',
+      refSlug: 'RULE_PARENTS_STAY_1',
       summary: 'родители Максима и Алины не едут в деревню.',
     });
     const normalizedRelations = [
@@ -5989,13 +6125,13 @@ describe('ProjectScreen', () => {
       },
     ] as const;
     const relationReferenceById = new Map([
-      ['character-maxim', 'Максим'],
-      ['character-alina', 'Алина'],
-      ['group-locals', 'Коренные жители'],
-      ['location-forest', 'Лес'],
-      ['location-meadow', 'Поляна'],
-      ['rule-secret', 'Секрет деревни'],
-      ['rule-parents-stay', 'Родители остаются в городе'],
+      ['character-maxim', 'CH_MAKSIM_1'],
+      ['character-alina', 'CH_ALINA_1'],
+      ['group-locals', 'GR_LOCALS_1'],
+      ['location-forest', 'LOC_FOREST_1'],
+      ['location-meadow', 'LOC_MEADOW_1'],
+      ['rule-secret', 'RULE_SECRET_1'],
+      ['rule-parents-stay', 'RULE_PARENTS_STAY_1'],
     ]);
     let createdRelationIndex = 0;
     const storyCodexCreateRelation = vi.fn(
@@ -6064,18 +6200,18 @@ describe('ProjectScreen', () => {
               ...normalizedRelations.map((relation) => ({
                 evidence: relation.evidence,
                 relationType: relation.relationType,
-                sourceEntityId:
+                sourceRefSlug:
                   relationReferenceById.get(relation.sourceEntityId) ?? relation.sourceEntityId,
                 strength: relation.strength,
-                targetEntityId:
+                targetRefSlug:
                   relationReferenceById.get(relation.targetEntityId) ?? relation.targetEntityId,
               })),
               {
                 evidence: 'Максим и Алина брат и сестра.',
                 relationType: 'брат/сестра',
-                sourceEntityId: 'Максим',
+                sourceRefSlug: 'CH_MAKSIM_1',
                 strength: 80,
-                targetEntityId: 'Алина',
+                targetRefSlug: 'CH_ALINA_1',
               },
             ],
           });
@@ -6134,12 +6270,20 @@ describe('ProjectScreen', () => {
     });
 
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Добавить Секрет деревни -> Лес: объясняет тайну локации')).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Секрет деревни -> Коренные жители: знают тайную традицию'),
+      within(dialog).getByLabelText(
+        'Добавить Секрет деревни (RULE_SECRET_1) -> Лес (LOC_FOREST_1): объясняет тайну локации',
+      ),
     ).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Максим -> Родители остаются в городе: фиксирует самостоятельность героя'),
+      within(dialog).getByLabelText(
+        'Добавить Секрет деревни (RULE_SECRET_1) -> Коренные жители (GR_LOCALS_1): знают тайную традицию',
+      ),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByLabelText(
+        'Добавить Максим (CH_MAKSIM_1) -> Родители остаются в городе (RULE_PARENTS_STAY_1): фиксирует самостоятельность героя',
+      ),
     ).toBeChecked();
     expect(within(dialog).queryByText('Максим -> Алина')).not.toBeInTheDocument();
 
@@ -6166,7 +6310,8 @@ describe('ProjectScreen', () => {
     expect(canonPrompt).toMatch(/Родители остаются в городе.*Максим|Максим.*Родители остаются в городе/iu);
     expect(candidateValidationPrompt).toMatch(/Режим тула связей: canon/iu);
     expect(candidateValidationPrompt).toMatch(/canon_relations/iu);
-    expect(candidateValidationPrompt).toMatch(/sourceEntityId или targetEntityId.*канон/iu);
+    expect(candidateValidationPrompt).toMatch(/sourceRefSlug или targetRefSlug.*канон/iu);
+    expect(candidateValidationPrompt).not.toMatch(/sourceEntityId|targetEntityId/iu);
     expect(
       chatRuntimeSendMessage.mock.calls.every(([input]) => input.contextMode === 'stateless'),
     ).toBe(true);
@@ -6319,6 +6464,9 @@ describe('ProjectScreen', () => {
     });
 
     expect(Math.max(...sessionPromptLengths)).toBeLessThanOrEqual(30000);
+    expect(Math.max(...chatRuntimeSendMessage.mock.calls.map(([input]) => input.content.length))).toBeLessThanOrEqual(
+      30000,
+    );
     expect(promptTexts.some((text) => text.includes('Матрица канон ↔ сущность'))).toBe(true);
     expect(promptTexts.some((text) => text.includes('Канон 14'))).toBe(true);
   });
@@ -6359,7 +6507,7 @@ describe('ProjectScreen', () => {
       }),
     );
     let sendIndex = 0;
-    const { sessionsUpdate } = renderProjectRoute({
+    const { chatRuntimeSendMessage, sessionsUpdate } = renderProjectRoute({
       projectValue: project({
         title: 'Большая карта',
         type: 'interactive-story',
@@ -6424,6 +6572,9 @@ describe('ProjectScreen', () => {
       .filter((length) => length > 0);
 
     expect(Math.max(...promptLengths)).toBeLessThanOrEqual(30000);
+    expect(Math.max(...chatRuntimeSendMessage.mock.calls.map(([input]) => input.content.length))).toBeLessThanOrEqual(
+      30000,
+    );
   });
 
   it('focuses inactive Story Hub nodes by switching to their layer first', async () => {
@@ -6537,6 +6688,13 @@ describe('ProjectScreen', () => {
       label: 'Максим',
       summary: '12 лет, прячет обиду за иронией.',
     });
+    const alina = storyCodexEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-alina',
+      label: 'Алина',
+      refSlug: 'CH_ALINA_1',
+      summary: 'Старшая сестра Максима.',
+    });
     const { router, storyCodexCreateEntity, storyCodexUpdateEntity } = renderProjectRoute({
       projectValue: project({
         title: 'Тихий город',
@@ -6548,7 +6706,21 @@ describe('ProjectScreen', () => {
         },
       }),
       sessionsValue: [],
-      storyCodexEntitiesValue: [maxim],
+      storyCodexEntitiesValue: [maxim, alina],
+      storyCodexRelationsValue: [
+        storyCodexRelation({
+          id: 'relation-siblings',
+          relationType: 'брат/сестра',
+          sourceEntityId: 'character-maxim',
+          targetEntityId: 'character-alina',
+        }),
+        storyCodexRelation({
+          id: 'relation-missing-target',
+          relationType: 'архивная зацепка',
+          sourceEntityId: 'character-maxim',
+          targetEntityId: 'missing-internal-location',
+        }),
+      ],
     });
 
     const maximNode = await screen.findByRole('button', { name: 'Максим' });
@@ -6569,6 +6741,13 @@ describe('ProjectScreen', () => {
       );
     });
     expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
+    expect(
+      await screen.findByText('Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1)'),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText('Максим (CH_MAKSIM_1) -> Неизвестная сущность'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('missing-internal-location')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'goals' }), {
       target: { value: 'помириться с сестрой; не признавать это напрямую' },
@@ -7050,7 +7229,7 @@ describe('ProjectScreen', () => {
       expect(sessionsCreate).toHaveBeenCalledWith(
         expect.objectContaining({
           projectId: 'project-1',
-          title: 'Ассистент персонажа: Максим',
+          title: 'Ассистент персонажа: Максим (CH_MAKSIM_1)',
           settings: expect.objectContaining({
             storyCharacterAssistant: expect.objectContaining({
               characterId: 'character-maxim',
@@ -7154,6 +7333,14 @@ describe('ProjectScreen', () => {
         },
       },
     });
+    const characterAssistantPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt ?? '')
+        .find((systemPrompt) => systemPrompt.includes('Текущая карточка персонажа:')) ?? '';
+
+    expect(characterAssistantPrompt).toContain('"displayName": "Максим (CH_MAKSIM_1)"');
+    expect(characterAssistantPrompt).toContain('"refSlug": "CH_MAKSIM_1"');
+    expect(characterAssistantPrompt).not.toContain('"id": "character-maxim"');
     expect(chatRuntimeSendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Уточни внешность и цель Максима',
@@ -7188,6 +7375,52 @@ describe('ProjectScreen', () => {
     expect(screen.getByRole('textbox', { name: 'age' })).toHaveValue('12 лет');
   });
 
+  it('uses the entity ref label instead of a source id for blank character assistant titles', async () => {
+    const { sessionsCreate } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/characters/character-maxim'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик про Максима, Алину и дом бабушки.',
+        },
+      }),
+      sessionsValue: [],
+      storyCodexEntitiesValue: [
+        storyCodexEntity({
+          attributes: {
+            name: '',
+            sourceNodeId: 'character-maxim-source',
+          },
+        }),
+      ],
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+
+    await waitFor(() => {
+      expect(sessionsCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          title: 'Ассистент персонажа: Максим (CH_MAKSIM_1)',
+          settings: expect.objectContaining({
+            storyCharacterAssistant: expect.objectContaining({
+              characterId: 'character-maxim-source',
+            }),
+          }),
+        }),
+      );
+    });
+    expect(sessionsCreate).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: expect.stringContaining('character-maxim-source'),
+      }),
+    );
+  });
+
   it('lets the location assistant propose profile changes through flat tool calls', async () => {
     const { chatRuntimeSendMessage, projectAiChatsGetSettings, sessionsCreate, sessionsUpdate } =
       renderProjectRoute({
@@ -7220,6 +7453,7 @@ describe('ProjectScreen', () => {
             id: 'location-house',
             kindId: 'location',
             label: 'Дом бабушки',
+            refSlug: 'LC_DOM_BABUSHKI_1',
             summary: 'Деревянный дом с верандой.',
           }),
         ],
@@ -7286,7 +7520,7 @@ describe('ProjectScreen', () => {
       expect(sessionsCreate).toHaveBeenCalledWith(
         expect.objectContaining({
           projectId: 'project-1',
-          title: 'Ассистент локации: Дом бабушки',
+          title: 'Ассистент локации: Дом бабушки (LC_DOM_BABUSHKI_1)',
           settings: expect.objectContaining({
             storyLocationAssistant: expect.objectContaining({
               kind: 'location-assistant',
@@ -7333,6 +7567,14 @@ describe('ProjectScreen', () => {
         },
       },
     });
+    const locationAssistantPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt ?? '')
+        .find((systemPrompt) => systemPrompt.includes('Текущая карточка локации:')) ?? '';
+
+    expect(locationAssistantPrompt).toContain('"displayName": "Дом бабушки (LC_DOM_BABUSHKI_1)"');
+    expect(locationAssistantPrompt).toContain('"refSlug": "LC_DOM_BABUSHKI_1"');
+    expect(locationAssistantPrompt).not.toContain('"id": "location-house"');
     expect(chatRuntimeSendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Сделай визуал дома пригодным для SD',
@@ -7388,6 +7630,7 @@ describe('ProjectScreen', () => {
             id: 'faction-family',
             kindId: 'faction',
             label: 'Семья Максимовых',
+            refSlug: 'GR_SEMYA_1',
             summary: 'Семья, вокруг которой собирается летняя история.',
           }),
         ],
@@ -7454,7 +7697,7 @@ describe('ProjectScreen', () => {
       expect(sessionsCreate).toHaveBeenCalledWith(
         expect.objectContaining({
           projectId: 'project-1',
-          title: 'Ассистент группы: Семья Максимовых',
+          title: 'Ассистент группы: Семья Максимовых (GR_SEMYA_1)',
           settings: expect.objectContaining({
             storyGroupAssistant: expect.objectContaining({
               groupId: 'faction-family',
@@ -7509,6 +7752,14 @@ describe('ProjectScreen', () => {
         },
       },
     });
+    const groupAssistantPrompt =
+      sessionsUpdate.mock.calls
+        .map(([input]) => input.settings.prompts?.systemPrompt ?? '')
+        .find((systemPrompt) => systemPrompt.includes('Текущая карточка группы:')) ?? '';
+
+    expect(groupAssistantPrompt).toContain('"displayName": "Семья Максимовых (GR_SEMYA_1)"');
+    expect(groupAssistantPrompt).toContain('"refSlug": "GR_SEMYA_1"');
+    expect(groupAssistantPrompt).not.toContain('"id": "faction-family"');
     expect(chatRuntimeSendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Заполни динамику и конфликты семьи',

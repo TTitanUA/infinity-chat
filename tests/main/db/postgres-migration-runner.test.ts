@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(18);
+    expect(postgresMigrations).toHaveLength(19);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -240,6 +240,14 @@ describe('Postgres migration runner', () => {
       name: 'story entities label guard',
     });
     expect(postgresMigrations[17]?.sql).toContain('table_schema = current_schema()');
+    expect(postgresMigrations[18]).toMatchObject({
+      id: '0019_story_entity_ref_slug',
+      name: 'story entity ref slug',
+    });
+    expect(postgresMigrations[18]?.sql).toContain(
+      'ALTER TABLE story_entities ADD COLUMN IF NOT EXISTS ref_slug text',
+    );
+    expect(postgresMigrations[18]?.sql).toContain('WHERE ref_slug IS NOT NULL');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -281,9 +289,10 @@ describe('Postgres migration runner', () => {
         '0016_project_ai_chat_settings',
         '0017_story_profile_fields',
         '0018_story_entities_label_guard',
+        '0019_story_entity_ref_slug',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(18);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(19);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -581,6 +590,7 @@ describe('Postgres migration runner', () => {
         '0016_project_ai_chat_settings',
         '0017_story_profile_fields',
         '0018_story_entities_label_guard',
+        '0019_story_entity_ref_slug',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

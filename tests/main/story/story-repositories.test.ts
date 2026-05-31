@@ -33,7 +33,7 @@ describe('Story repositories', () => {
       const alice = await storyRepos.entities.create({
         projectId: project.id,
         kindId: 'character',
-        name: 'Алиса',
+        label: 'Алиса',
         summary: 'Следопытка, которая ищет пропавший караван.',
         visibility: 'assistant-visible',
         attributes: { origin: 'Север' },
@@ -41,7 +41,7 @@ describe('Story repositories', () => {
       const order = await storyRepos.entities.create({
         projectId: project.id,
         kindId: 'faction',
-        name: 'Орден стекла',
+        label: 'Орден стекла',
         summary: 'Тайная фракция архивистов.',
       });
       const event = await storyRepos.events.create({
@@ -78,14 +78,16 @@ describe('Story repositories', () => {
           id: alice.id,
           project_id: project.id,
           kind_id: 'character',
-          name: 'Алиса',
+          label: 'Алиса',
+          ref_slug: 'CH_ALISA_1',
           attributes_json: { origin: 'Север' },
         }),
         expect.objectContaining({
           id: order.id,
           project_id: project.id,
           kind_id: 'faction',
-          name: 'Орден стекла',
+          label: 'Орден стекла',
+          ref_slug: 'GR_ORDEN_STEKLA_1',
         }),
       ]);
       await expect(storyRepos.events.listByProject(project.id)).resolves.toEqual([
@@ -150,12 +152,12 @@ describe('Story repositories', () => {
       const entityA = await storyRepos.entities.create({
         projectId: projectA.id,
         kindId: 'character',
-        name: 'Мира',
+        label: 'Мира',
       });
       const entityB = await storyRepos.entities.create({
         projectId: projectB.id,
         kindId: 'location',
-        name: 'Башня',
+        label: 'Башня',
       });
 
       await expect(
@@ -199,6 +201,80 @@ describe('Story repositories', () => {
           relationType: 'knows',
         }),
       ).rejects.toThrow(/story_relations\.source_entity_id project mismatch/i);
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
+  it('allocates collision-safe ref slugs for entities created through the legacy repository', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const storyRepos = createStoryRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Мир повторов',
+        type: 'roleplay',
+        tags: [],
+      });
+
+      const first = await storyRepos.entities.create({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Алиса',
+      });
+      const second = await storyRepos.entities.create({
+        projectId: project.id,
+        kindId: 'character',
+        label: 'Алиса',
+      });
+
+      expect(first.ref_slug).toBe('CH_ALISA_1');
+      expect(second.ref_slug).toBe('CH_ALISA_2');
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
+  it('retries ref slug allocation when concurrent legacy entity creates collide', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const storyRepos = createStoryRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Мир старых гонок',
+        type: 'roleplay',
+        tags: [],
+      });
+
+      const entities = await Promise.all(
+        Array.from({ length: 8 }, () =>
+          storyRepos.entities.create({
+            projectId: project.id,
+            kindId: 'character',
+            label: 'Алиса',
+          }),
+        ),
+      );
+
+      expect(new Set(entities.map((entity) => entity.ref_slug)).size).toBe(entities.length);
+      expect(entities.map((entity) => entity.ref_slug).sort()).toEqual([
+        'CH_ALISA_1',
+        'CH_ALISA_2',
+        'CH_ALISA_3',
+        'CH_ALISA_4',
+        'CH_ALISA_5',
+        'CH_ALISA_6',
+        'CH_ALISA_7',
+        'CH_ALISA_8',
+      ]);
     } finally {
       await db.destroy();
       await fixture.cleanup();
