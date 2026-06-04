@@ -211,6 +211,118 @@ describe('story relation AI tools', () => {
     ).toEqual([]);
   });
 
+  it('keeps entity-location candidates out of location topology', () => {
+    const maxim = entity();
+    const family = entity({
+      id: 'group-family',
+      kindId: 'faction',
+      label: 'Семья Максима',
+      refSlug: 'GR_FAMILY_1',
+    });
+    const house = entity({
+      id: 'location-house',
+      kindId: 'location',
+      label: 'Дом бабушки',
+      refSlug: 'LOC_HOUSE_1',
+    });
+    const village = entity({
+      id: 'location-village',
+      kindId: 'location',
+      label: 'Деревня',
+      refSlug: 'LOC_VILLAGE_1',
+    });
+    const toolCall = parseRelationCandidateToolCall(
+      JSON.stringify({
+        candidates: [
+          {
+            evidence: 'Максим живет летом в доме бабушки.',
+            relationType: 'живет летом',
+            sourceRefSlug: 'CH_MAKSIM_1',
+            strength: 70,
+            targetRefSlug: 'LOC_HOUSE_1',
+          },
+          {
+            evidence: 'Семья использует дом как летнюю базу.',
+            relationType: 'летняя база',
+            sourceRefSlug: 'GR_FAMILY_1',
+            strength: 65,
+            targetRefSlug: 'LOC_HOUSE_1',
+          },
+          {
+            evidence: 'Дом бабушки находится в деревне.',
+            relationType: 'находится в деревне',
+            sourceRefSlug: 'LOC_HOUSE_1',
+            strength: 40,
+            targetRefSlug: 'LOC_VILLAGE_1',
+          },
+        ],
+        tool: 'relations.validate_candidates',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+    const candidates = createRelationCandidatesFromToolCall({
+      entities: [maxim, family, house, village],
+      relationTool: tool({ id: 'entity-locations' }),
+      relations: [],
+      toolCall: toolCall!,
+    });
+
+    expect(candidates.map((candidate) => candidate.label)).toEqual([
+      'Максим (CH_MAKSIM_1) -> Дом бабушки (LOC_HOUSE_1): живет летом',
+      'Семья Максима (GR_FAMILY_1) -> Дом бабушки (LOC_HOUSE_1): летняя база',
+    ]);
+  });
+
+  it('keeps location topology candidates out of entity-location bindings', () => {
+    const maxim = entity();
+    const house = entity({
+      id: 'location-house',
+      kindId: 'location',
+      label: 'Дом бабушки',
+      refSlug: 'LOC_HOUSE_1',
+    });
+    const village = entity({
+      id: 'location-village',
+      kindId: 'location',
+      label: 'Деревня',
+      refSlug: 'LOC_VILLAGE_1',
+    });
+    const toolCall = parseRelationCandidateToolCall(
+      JSON.stringify({
+        candidates: [
+          {
+            evidence: 'Дом бабушки находится в деревне.',
+            relationType: 'находится в деревне',
+            sourceRefSlug: 'LOC_HOUSE_1',
+            strength: 40,
+            targetRefSlug: 'LOC_VILLAGE_1',
+          },
+          {
+            evidence: 'Максим живет летом в доме бабушки.',
+            relationType: 'живет летом',
+            sourceRefSlug: 'CH_MAKSIM_1',
+            strength: 70,
+            targetRefSlug: 'LOC_HOUSE_1',
+          },
+        ],
+        tool: 'relations.validate_candidates',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+    const candidates = createRelationCandidatesFromToolCall({
+      entities: [maxim, house, village],
+      relationTool: tool({ id: 'location-topology' }),
+      relations: [],
+      toolCall: toolCall!,
+    });
+
+    expect(candidates.map((candidate) => candidate.label)).toEqual([
+      'Дом бабушки (LOC_HOUSE_1) -> Деревня (LOC_VILLAGE_1): находится в деревне',
+    ]);
+  });
+
   it('formats the model directory with labels and refSlugs but without internal ids', () => {
     const directory = formatStoryEntitiesForRelationPrompt([
       entity({

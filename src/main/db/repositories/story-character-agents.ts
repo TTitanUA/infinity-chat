@@ -48,7 +48,7 @@ export type StoryCharacterAgentListRow = {
   readonly id: string | null;
   readonly project_id: string;
   readonly entity_id: string;
-  readonly ref_slug: string | null;
+  readonly ref_slug: string;
   readonly character_name: string;
   readonly character_summary: string;
   readonly enabled: boolean;

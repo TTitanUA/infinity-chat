@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type JSX, type ReactNode } from 'react';
-import { ArrowLeft, Check, Gauge, Save, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, Bot, Check, Gauge, Save, SlidersHorizontal, X } from 'lucide-react';
+import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import {
   createDefaultStoryParameters,
@@ -12,6 +13,11 @@ import {
   type StoryParameters,
 } from '@shared/story-settings';
 import { Button, IconButton, StatusChip } from '@shared/ui';
+import { StoryParametersAssistantDrawer } from './StoryParametersAssistantDrawer';
+import {
+  applyStoryParametersPatch,
+  type StoryParametersPatchToolCall,
+} from './story-parameters-assistant-tools';
 import styles from './StoryParametersScreen.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
@@ -21,6 +27,18 @@ type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 type StoryParametersScreenProps = {
   readonly onBackToProject: () => Promise<void> | void;
   readonly projectId: string;
+};
+
+type ParametersProposal = {
+  readonly rows: readonly ParametersProposalRow[];
+  readonly summary: string;
+  readonly nextParameters: StoryParameters;
+};
+
+type ParametersProposalRow = {
+  readonly after: string;
+  readonly before: string;
+  readonly label: string;
 };
 
 type ParameterOption<T extends string> = {
@@ -101,13 +119,18 @@ export function StoryParametersScreen({
   onBackToProject,
   projectId,
 }: StoryParametersScreenProps): JSX.Element {
+  const activeOverlay = useUiStore(selectActiveOverlay);
+  const closeOverlay = useUiStore((state) => state.closeOverlay);
+  const openOverlay = useUiStore((state) => state.openOverlay);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [parameters, setParameters] = useState<StoryParameters>(() =>
     createDefaultStoryParameters(),
   );
+  const [parametersProposal, setParametersProposal] = useState<ParametersProposal | null>(null);
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const assistantOpen = activeOverlay === 'storyParametersAssistant';
   const isNsfwProject = project?.nsfw === true;
   const availableGenreOptions = useMemo(
     () => filterOptionsForProject(genreOptions, isNsfwProject),
@@ -184,6 +207,7 @@ export function StoryParametersScreen({
         };
 
         setProject(loadedProject);
+        setParametersProposal(null);
         setParameters(
           normalizeParametersForProject(
             storySetup.parameters ?? createDefaultStoryParameters(),
@@ -210,6 +234,20 @@ export function StoryParametersScreen({
       cancelled = true;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    return () => {
+      if (useUiStore.getState().activeOverlay === 'storyParametersAssistant') {
+        useUiStore.getState().closeOverlay();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if ((loadStatus === 'template-required' || loadStatus === 'error') && assistantOpen) {
+      closeOverlay();
+    }
+  }, [assistantOpen, closeOverlay, loadStatus]);
 
   async function handleSaveParameters(): Promise<void> {
     if (loadStatus !== 'loaded' || saveStatus === 'saving') {
@@ -241,11 +279,46 @@ export function StoryParametersScreen({
   }
 
   function handleBack(): void {
+    if (assistantOpen) {
+      closeOverlay();
+    }
+
     void onBackToProject();
+  }
+
+  function handleAssistantToggle(): void {
+    if (assistantOpen) {
+      closeOverlay();
+      return;
+    }
+
+    openOverlay('storyParametersAssistant');
+  }
+
+  function handleParametersProposal(toolCall: StoryParametersPatchToolCall): void {
+    const nextParameters = applyStoryParametersPatch(parameters, toolCall.patch, isNsfwProject);
+
+    setParametersProposal({
+      nextParameters,
+      rows: createParametersProposalRows(parameters, nextParameters),
+      summary: toolCall.summary,
+    });
+  }
+
+  function handleAcceptParametersProposal(): void {
+    if (parametersProposal === null) {
+      return;
+    }
+
+    setParameters(parametersProposal.nextParameters);
+    setParametersProposal(null);
+    setSaveErrorMessage('');
+    setSaveStatus('idle');
   }
 
   function updateParameters(patch: Partial<StoryParameters>): void {
     setParameters((current) => ({ ...current, ...patch }));
+    setParametersProposal(null);
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -261,6 +334,7 @@ export function StoryParametersScreen({
         [key]: value,
       },
     }));
+    setParametersProposal(null);
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -280,6 +354,7 @@ export function StoryParametersScreen({
           : [...current.genres, genre],
       };
     });
+    setParametersProposal(null);
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -299,6 +374,7 @@ export function StoryParametersScreen({
           : [...current.toneTags, tone],
       };
     });
+    setParametersProposal(null);
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
@@ -317,6 +393,14 @@ export function StoryParametersScreen({
         <div className={styles.actions}>
           <IconButton label="Назад к пульту" onClick={handleBack}>
             <ArrowLeft size={17} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            aria-expanded={assistantOpen}
+            disabled={loadStatus !== 'loaded'}
+            label="AI ассистент"
+            onClick={handleAssistantToggle}
+          >
+            <Bot size={17} aria-hidden="true" />
           </IconButton>
           {saveStatus === 'saved' ? (
             <StatusChip
@@ -356,6 +440,17 @@ export function StoryParametersScreen({
       ) : null}
 
       {renderContent()}
+      {assistantOpen && loadStatus === 'loaded' && project !== null ? (
+        <StoryParametersAssistantDrawer
+          draftMarkdown={project.storySetup?.draftMarkdown ?? ''}
+          isNsfwProject={isNsfwProject}
+          onClose={closeOverlay}
+          onParametersProposal={handleParametersProposal}
+          parameters={parameters}
+          project={project}
+          projectId={projectId}
+        />
+      ) : null}
     </section>
   );
 
@@ -381,6 +476,14 @@ export function StoryParametersScreen({
             void handleSaveParameters();
           }}
         >
+          {parametersProposal !== null ? (
+            <ParametersProposalPreview
+              onAccept={handleAcceptParametersProposal}
+              onReject={() => setParametersProposal(null)}
+              proposal={parametersProposal}
+            />
+          ) : null}
+
           <ParameterBlock
             description="Что история обещает игроку на уровне жанровой рамки."
             title="Жанры"
@@ -618,6 +721,54 @@ function FieldSet({
   );
 }
 
+function ParametersProposalPreview({
+  onAccept,
+  onReject,
+  proposal,
+}: {
+  readonly onAccept: () => void;
+  readonly onReject: () => void;
+  readonly proposal: ParametersProposal;
+}): JSX.Element {
+  return (
+    <section aria-label="Предложенные параметры истории" className={styles.proposal} role="region">
+      <header className={styles.proposalHeader}>
+        <div>
+          <strong>{proposal.summary}</strong>
+          <span>{proposal.rows.length} полей ожидают решения</span>
+        </div>
+        <div className={styles.proposalActions}>
+          <Button onClick={onReject} type="button" variant="ghost">
+            <X size={16} aria-hidden="true" />
+            Отклонить
+          </Button>
+          <Button onClick={onAccept} type="button" variant="primary">
+            <Check size={16} aria-hidden="true" />
+            Принять все
+          </Button>
+        </div>
+      </header>
+      <div className={styles.proposalRows}>
+        {proposal.rows.map((row) => (
+          <article className={styles.proposalRow} key={row.label}>
+            <strong>{row.label}</strong>
+            <div>
+              <p>
+                <span>Было</span>
+                {row.before}
+              </p>
+              <p>
+                <span>Стало</span>
+                {row.after}
+              </p>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function selectedLabels<T extends string>(
   options: readonly ParameterOption<T>[],
   selectedIds: readonly T[],
@@ -645,6 +796,73 @@ function formatGenreDynamicsSummary(genreDynamics: StoryParameters['genreDynamic
   }
 
   return `${baseline} / ${latentLayer}`;
+}
+
+function createParametersProposalRows(
+  previous: StoryParameters,
+  next: StoryParameters,
+): readonly ParametersProposalRow[] {
+  const rows = [
+    createParametersProposalRow(
+      'Жанры',
+      selectedLabels(genreOptions, previous.genres).join(', '),
+      selectedLabels(genreOptions, next.genres).join(', '),
+    ),
+    createParametersProposalRow(
+      'Тон',
+      selectedLabels(toneOptions, previous.toneTags).join(', '),
+      selectedLabels(toneOptions, next.toneTags).join(', '),
+    ),
+    createParametersProposalRow(
+      'Темп',
+      findOptionLabel(paceOptions, previous.pace),
+      findOptionLabel(paceOptions, next.pace),
+    ),
+    createParametersProposalRow(
+      'Камера',
+      findOptionLabel(perspectiveOptions, previous.perspective),
+      findOptionLabel(perspectiveOptions, next.perspective),
+    ),
+    createParametersProposalRow(
+      'Плотность',
+      findOptionLabel(detailLevelOptions, previous.detailLevel),
+      findOptionLabel(detailLevelOptions, next.detailLevel),
+    ),
+    createParametersProposalRow(
+      'Свобода игрока',
+      findOptionLabel(agencyModeOptions, previous.agencyMode),
+      findOptionLabel(agencyModeOptions, next.agencyMode),
+    ),
+    createParametersProposalRow(
+      'Возрастная рамка',
+      findOptionLabel(ratingOptions, previous.rating),
+      findOptionLabel(ratingOptions, next.rating),
+    ),
+    createParametersProposalRow(
+      'Жанровая динамика',
+      formatGenreDynamicsSummary(previous.genreDynamics),
+      formatGenreDynamicsSummary(next.genreDynamics),
+    ),
+    createParametersProposalRow('Заметки', previous.notes || 'Пусто', next.notes || 'Пусто'),
+  ].filter((row): row is ParametersProposalRow => row !== null);
+
+  return rows.length > 0
+    ? rows
+    : [
+        {
+          after: 'Без изменений',
+          before: 'Без изменений',
+          label: 'Параметры',
+        },
+      ];
+}
+
+function createParametersProposalRow(
+  label: string,
+  before: string,
+  after: string,
+): ParametersProposalRow | null {
+  return before === after ? null : { after, before, label };
 }
 
 function createVocabularyOptions<T extends string>(

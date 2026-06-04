@@ -114,37 +114,34 @@ describe('story character agents service', () => {
     }
   });
 
-  it('rejects legacy character entities without ref slugs', async () => {
+  it('rejects blank character entity ref slugs at the database boundary', async () => {
     const fixture = await createBackendFixture();
 
     try {
       const project = await fixture.backend.repositories.projects.createProject({
-        title: 'Старая история',
+        title: 'История',
         type: 'interactive-story',
         tags: [],
       });
 
-      await fixture.backend.db
-        .insertInto('story_entities')
-        .values({
-          id: 'legacy-character',
-          project_id: project.id,
-          kind_id: 'character',
-          label: 'Старый персонаж',
-          summary: '',
-          visibility: 'assistant-visible',
-          status: 'active',
-          attributes_json: {},
-          created_at: '2026-05-25T10:00:00.000Z',
-          updated_at: '2026-05-25T10:00:00.000Z',
-        })
-        .execute();
-
       await expect(
-        fixture.backend.services.storyCharacterAgents.listCharacterAgents({
-          projectId: project.id,
-        }),
-      ).rejects.toThrow(/ref_slug/i);
+        fixture.backend.db
+          .insertInto('story_entities')
+          .values({
+            id: 'entity-blank-ref-slug',
+            project_id: project.id,
+            kind_id: 'character',
+            label: 'Персонаж с пустым slug',
+            ref_slug: '',
+            summary: '',
+            visibility: 'assistant-visible',
+            status: 'active',
+            attributes_json: {},
+            created_at: '2026-05-25T10:00:00.000Z',
+            updated_at: '2026-05-25T10:00:00.000Z',
+          })
+          .execute(),
+      ).rejects.toThrow(/story_entities_ref_slug_not_blank/i);
     } finally {
       await fixture.cleanup();
     }

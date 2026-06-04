@@ -17,6 +17,7 @@ export function AppShell({ children }: AppShellProps): JSX.Element {
     activeOverlay === 'storyCharacterAssistant' ||
     activeOverlay === 'storyDraftAssistant' ||
     activeOverlay === 'storyLocationAssistant' ||
+    activeOverlay === 'storyParametersAssistant' ||
     activeOverlay === 'storySceneAssistant';
 
   return (

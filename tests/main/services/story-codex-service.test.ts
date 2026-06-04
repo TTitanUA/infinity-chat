@@ -315,34 +315,32 @@ describe('story codex service', () => {
     }
   });
 
-  it('rejects legacy story entities without ref slugs at the DTO boundary', async () => {
+  it('rejects story entity rows without ref slugs at the database boundary', async () => {
     const fixture = await createBackendFixture();
 
     try {
       const project = await fixture.backend.repositories.projects.createProject({
-        title: 'Старая история',
+        title: 'История',
         type: 'interactive-story',
         tags: [],
       });
 
-      await fixture.backend.db
-        .insertInto('story_entities')
-        .values({
-          id: 'legacy-character',
-          project_id: project.id,
-          kind_id: 'character',
-          label: 'Старый персонаж',
-          summary: '',
-          visibility: 'assistant-visible',
-          status: 'active',
-          attributes_json: {},
-          created_at: '2026-05-25T10:00:00.000Z',
-          updated_at: '2026-05-25T10:00:00.000Z',
-        })
-        .execute();
-
       await expect(
-        fixture.backend.services.storyCodex.listEntities({ projectId: project.id }),
+        fixture.backend.db
+          .insertInto('story_entities')
+          .values({
+            id: 'entity-without-ref-slug',
+            project_id: project.id,
+            kind_id: 'character',
+            label: 'Персонаж без slug',
+            summary: '',
+            visibility: 'assistant-visible',
+            status: 'active',
+            attributes_json: {},
+            created_at: '2026-05-25T10:00:00.000Z',
+            updated_at: '2026-05-25T10:00:00.000Z',
+          })
+          .execute(),
       ).rejects.toThrow(/ref_slug/i);
     } finally {
       await fixture.cleanup();

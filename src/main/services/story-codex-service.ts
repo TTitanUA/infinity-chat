@@ -556,7 +556,7 @@ function mapEntityKind(row: StoryEntityKindRow): IpcResponse<'storyCodex:listEnt
 }
 
 function mapEntity(row: StoryEntityRow): IpcResponse<'storyCodex:listEntities'>[number] {
-  if (row.ref_slug === null || row.ref_slug.trim().length === 0) {
+  if (row.ref_slug.trim().length === 0) {
     throw new RangeError(`Story entity is missing ref_slug: ${row.id}.`);
   }
 

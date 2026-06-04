@@ -18,6 +18,7 @@ import projectAiChatSettingsSql from '../../../migrations/postgres/0016_project_
 import storyProfileFieldsSql from '../../../migrations/postgres/0017_story_profile_fields.sql?raw';
 import storyEntitiesLabelGuardSql from '../../../migrations/postgres/0018_story_entities_label_guard.sql?raw';
 import storyEntityRefSlugSql from '../../../migrations/postgres/0019_story_entity_ref_slug.sql?raw';
+import storyEntityRefSlugRequiredSql from '../../../migrations/postgres/0020_story_entity_ref_slug_required.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -114,5 +115,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0019_story_entity_ref_slug',
     name: 'story entity ref slug',
     sql: storyEntityRefSlugSql,
+  },
+  {
+    id: '0020_story_entity_ref_slug_required',
+    name: 'story entity ref slug required',
+    sql: storyEntityRefSlugRequiredSql,
   },
 ];

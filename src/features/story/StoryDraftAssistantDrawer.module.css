@@ -83,6 +83,40 @@
   background-color: color-mix(in srgb, var(--color-text-muted) 34%, transparent);
 }
 
+.quickActions {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 34%, var(--color-border));
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface-muted));
+}
+
+.quickActions > span {
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+  font-weight: 750;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.quickActionGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.quickActionGrid button {
+  justify-content: flex-start;
+  min-width: 0;
+  white-space: normal;
+}
+
+.quickActionGrid svg {
+  flex: 0 0 auto;
+}
+
 .emptyAssistant {
   align-self: center;
   margin: 0;
@@ -437,6 +471,10 @@
 @media (max-width: 760px) {
   .drawer {
     width: 100vw;
+  }
+
+  .quickActionGrid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .settingsGrid,

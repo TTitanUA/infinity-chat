@@ -11,6 +11,7 @@ import {
 import type { SceneProfilePatchToolCall } from './story-scene-assistant-tools';
 
 type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
+type LocationEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type SceneRoleMode = StoryScenePreparationDraft['playerRoleMode'];
 
 export type StorySceneForm = StoryScenePreparationDraft & {
@@ -53,10 +54,12 @@ export function createSceneProfileProposal(
   toolCall: SceneProfilePatchToolCall,
   form: StorySceneForm,
   characters: readonly CharacterEntity[] = [],
+  locations: readonly LocationEntity[] = [],
 ): SceneProfileProposal | null {
   const changes: SceneProfileProposalChange[] = [];
   const patch = toolCall.patch;
   const characterIndex = createStoryEntityReferenceIndex(characters);
+  const locationIndex = createStoryEntityReferenceIndex(locations);
   const currentRoleCharacter =
     form.playerRoleEntityId === null
       ? null
@@ -66,11 +69,20 @@ export function createSceneProfileProposal(
     characterIndex,
     form.playerRoleEntityId,
   );
+  const locationProposal = createLocationProposalValue(
+    patch.locationRefSlug,
+    patch.location,
+    locationIndex,
+    form.location,
+  );
   const participantsProposal = createReferenceTextProposalValue(
-    patch.participantsText,
+    patch.participantRefSlugs ?? patch.participantsText,
     characterIndex,
   );
-  const npcAgentsProposal = createReferenceTextProposalValue(patch.npcAgentsText, characterIndex);
+  const npcAgentsProposal = createReferenceTextProposalValue(
+    patch.npcAgentRefSlugs ?? patch.npcAgentsText,
+    characterIndex,
+  );
 
   addProposalChange(changes, {
     field: 'title',
@@ -81,8 +93,10 @@ export function createSceneProfileProposal(
   addProposalChange(changes, {
     field: 'location',
     label: 'Место',
-    nextValue: patch.location,
+    displayNextValue: locationProposal?.displayNextValue,
+    nextValue: locationProposal?.nextValue,
     previousValue: form.location,
+    validationError: locationProposal?.validationError,
   });
   addProposalChange(changes, {
     field: 'participantsText',
@@ -278,8 +292,58 @@ function createPlayerRoleProposalValue(
   };
 }
 
+function createLocationProposalValue(
+  locationRefSlug: string | undefined,
+  location: string | undefined,
+  locationIndex: ReturnType<typeof createStoryEntityReferenceIndex<LocationEntity>>,
+  previousValue: string,
+):
+  | {
+      readonly displayNextValue?: string | null;
+      readonly nextValue: string;
+      readonly validationError?: string;
+    }
+  | undefined {
+  const explicitReference = locationRefSlug?.trim();
+
+  if (explicitReference !== undefined && explicitReference.length > 0) {
+    const entity = resolveStoryEntityReference(explicitReference, locationIndex);
+
+    if (entity === null) {
+      return {
+        displayNextValue: unknownStoryEntityReferenceLabel,
+        nextValue: previousValue,
+        validationError: 'Неизвестная ссылка на сущность истории.',
+      };
+    }
+
+    return {
+      displayNextValue: formatStoryEntityRef(entity),
+      nextValue: entity.label,
+    };
+  }
+
+  if (location === undefined) {
+    return undefined;
+  }
+
+  const trimmedLocation = location.trim();
+  const entity = resolveStoryEntityReference(trimmedLocation, locationIndex);
+
+  if (entity !== null) {
+    return {
+      displayNextValue: formatStoryEntityRef(entity),
+      nextValue: entity.label,
+    };
+  }
+
+  return {
+    nextValue: location,
+  };
+}
+
 function createReferenceTextProposalValue(
-  value: string | undefined,
+  value: readonly string[] | string | undefined,
   characterIndex: ReturnType<typeof createStoryEntityReferenceIndex<CharacterEntity>>,
 ):
   | {
@@ -292,15 +356,20 @@ function createReferenceTextProposalValue(
     return undefined;
   }
 
-  const hasUnknownReference = parseStorySceneTextList(value).some(
+  const referenceText = normalizeReferenceTextInput(value);
+  const hasUnknownReference = parseStorySceneTextList(referenceText).some(
     (reference) => resolveStoryEntityReference(reference, characterIndex) === null,
   );
 
   return {
-    displayNextValue: createReferenceTextDisplayValue(value, characterIndex),
-    nextValue: value,
+    displayNextValue: createReferenceTextDisplayValue(referenceText, characterIndex),
+    nextValue: referenceText,
     ...(hasUnknownReference ? { validationError: 'Неизвестная ссылка на сущность истории.' } : {}),
   };
+}
+
+function normalizeReferenceTextInput(value: readonly string[] | string): string {
+  return typeof value === 'string' ? value : value.join('\n');
 }
 
 function createReferenceTextDisplayValue(

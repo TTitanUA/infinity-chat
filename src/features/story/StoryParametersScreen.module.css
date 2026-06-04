@@ -130,6 +130,93 @@
   min-width: 0;
 }
 
+.proposal {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 42%, var(--color-border));
+  border-radius: 8px;
+  padding: 14px;
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+}
+
+.proposalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.proposalHeader > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.proposalHeader strong {
+  color: var(--color-text);
+  line-height: 1.3;
+}
+
+.proposalHeader span {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.proposalActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.proposalRows {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
+.proposalRow {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
+  padding-top: 10px;
+}
+
+.proposalRow strong {
+  color: var(--color-text);
+  font-size: 0.9rem;
+  line-height: 1.3;
+}
+
+.proposalRow > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.proposalRow p {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid color-mix(in srgb, var(--color-border) 78%, transparent);
+  border-radius: 8px;
+  padding: 8px;
+  color: var(--color-text);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.proposalRow p span {
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+
 .choiceGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -402,6 +489,19 @@
 
   .actions {
     justify-content: flex-start;
+  }
+
+  .proposalHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .proposalActions {
+    justify-content: flex-start;
+  }
+
+  .proposalRow > div {
+    grid-template-columns: 1fr;
   }
 
   .choiceGrid {

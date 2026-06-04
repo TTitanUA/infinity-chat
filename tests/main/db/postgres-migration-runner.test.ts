@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(19);
+    expect(postgresMigrations).toHaveLength(20);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -248,6 +248,14 @@ describe('Postgres migration runner', () => {
       'ALTER TABLE story_entities ADD COLUMN IF NOT EXISTS ref_slug text',
     );
     expect(postgresMigrations[18]?.sql).toContain('WHERE ref_slug IS NOT NULL');
+    expect(postgresMigrations[19]).toMatchObject({
+      id: '0020_story_entity_ref_slug_required',
+      name: 'story entity ref slug required',
+    });
+    expect(postgresMigrations[19]?.sql).toContain(
+      'ALTER COLUMN ref_slug SET NOT NULL',
+    );
+    expect(postgresMigrations[19]?.sql).toContain('story_entities_ref_slug_not_blank');
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -290,9 +298,10 @@ describe('Postgres migration runner', () => {
         '0017_story_profile_fields',
         '0018_story_entities_label_guard',
         '0019_story_entity_ref_slug',
+        '0020_story_entity_ref_slug_required',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(19);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(20);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -324,6 +333,158 @@ describe('Postgres migration runner', () => {
           'schema_migrations',
         ]),
       );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('requires non-empty ref slugs for story entities', async () => {
+    const fixture = await createPostgresTestDb();
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      await fixture.pool.query(`
+        INSERT INTO projects (id, type, title)
+        VALUES ('story-project', 'interactive-story', 'Story Project')
+      `);
+
+      await expect(
+        fixture.pool.query(`
+          INSERT INTO story_entities (
+            id,
+            project_id,
+            kind_id,
+            label,
+            summary,
+            visibility,
+            status,
+            attributes_json,
+            created_at,
+            updated_at
+          )
+          VALUES (
+            'story-entity-without-ref',
+            'story-project',
+            'character',
+            'Анна',
+            '',
+            'assistant-visible',
+            'active',
+            '{}'::jsonb,
+            now(),
+            now()
+          )
+        `),
+      ).rejects.toThrow(/ref_slug/i);
+
+      await expect(
+        fixture.pool.query(`
+          INSERT INTO story_entities (
+            id,
+            project_id,
+            kind_id,
+            label,
+            ref_slug,
+            summary,
+            visibility,
+            status,
+            attributes_json,
+            created_at,
+            updated_at
+          )
+          VALUES (
+            'story-entity-empty-ref',
+            'story-project',
+            'character',
+            'Анна',
+            '',
+            '',
+            'assistant-visible',
+            'active',
+            '{}'::jsonb,
+            now(),
+            now()
+          )
+        `),
+      ).rejects.toThrow(/story_entities_ref_slug_not_blank/i);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('drops incompatible story entities before requiring ref slugs', async () => {
+    const fixture = await createPostgresTestDb();
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations.slice(0, 19));
+      await fixture.pool.query(`
+        INSERT INTO projects (id, type, title)
+        VALUES ('story-project', 'interactive-story', 'Story Project')
+      `);
+      await fixture.pool.query(`
+        INSERT INTO story_entities (
+          id,
+          project_id,
+          kind_id,
+          label,
+          summary,
+          visibility,
+          status,
+          attributes_json,
+          created_at,
+          updated_at
+        )
+        VALUES (
+          'story-entity-without-ref',
+          'story-project',
+          'character',
+          'Анна',
+          '',
+          'assistant-visible',
+          'active',
+          '{}'::jsonb,
+          now(),
+          now()
+        )
+      `);
+      await fixture.pool.query(`
+        INSERT INTO story_entities (
+          id,
+          project_id,
+          kind_id,
+          label,
+          ref_slug,
+          summary,
+          visibility,
+          status,
+          attributes_json,
+          created_at,
+          updated_at
+        )
+        VALUES (
+          'story-entity-with-ref',
+          'story-project',
+          'character',
+          'Борис',
+          'CH_BORIS_1',
+          '',
+          'assistant-visible',
+          'active',
+          '{}'::jsonb,
+          now(),
+          now()
+        )
+      `);
+
+      const upgrade = await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const entities = await fixture.pool.query<{ id: string; ref_slug: string }>(`
+        SELECT id, ref_slug
+        FROM story_entities
+        ORDER BY id
+      `);
+
+      expect(upgrade.appliedMigrationIds).toEqual(['0020_story_entity_ref_slug_required']);
+      expect(entities.rows).toEqual([{ id: 'story-entity-with-ref', ref_slug: 'CH_BORIS_1' }]);
     } finally {
       await fixture.cleanup();
     }
@@ -591,6 +752,7 @@ describe('Postgres migration runner', () => {
         '0017_story_profile_fields',
         '0018_story_entities_label_guard',
         '0019_story_entity_ref_slug',
+        '0020_story_entity_ref_slug_required',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

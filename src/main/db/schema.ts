@@ -301,7 +301,7 @@ export interface StoryEntitiesTable {
     | 'species'
     | 'magic-system';
   label: string;
-  ref_slug: string | null;
+  ref_slug: string;
   summary: string;
   visibility: 'private' | 'assistant-visible' | 'user-visible';
   status: 'active' | 'archived' | 'deleted';

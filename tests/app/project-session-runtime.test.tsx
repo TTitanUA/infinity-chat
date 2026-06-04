@@ -416,9 +416,7 @@ describe('ProjectSessionScreen runtime proof', () => {
     renderSession({ onOpenScene });
 
     fireEvent.change(await screen.findByLabelText('Место сцены'), { target: { value: 'Кухня' } });
-    fireEvent.change(screen.getByLabelText('Участники сцены'), {
-      target: { value: 'CH_PLAYER_1' },
-    });
+    fireEvent.click(screen.getByLabelText('Участник Игрок (CH_PLAYER_1)'));
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });

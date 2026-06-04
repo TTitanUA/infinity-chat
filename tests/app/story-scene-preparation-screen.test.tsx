@@ -149,12 +149,15 @@ function renderPreparation(
   return { ...view, queryClient };
 }
 
-function renderStoryScene(): ReturnType<typeof render> {
+function renderStoryScene(
+  props: Partial<React.ComponentProps<typeof StorySceneScreen>> = {},
+): ReturnType<typeof render> {
   return render(
     <StorySceneScreen
       onBackToProject={vi.fn()}
       projectId="project-1"
       sceneId="session-1"
+      {...props}
     />,
   );
 }
@@ -182,11 +185,20 @@ function mockBridge({
   characterEntities = [storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' })],
   files = [],
   loadedSession = session(),
+  locationEntities = [
+    storyEntity({
+      id: 'location-kitchen',
+      kindId: 'location',
+      label: 'Кухня',
+      refSlug: 'LC_KITCHEN_1',
+    }),
+  ],
 }: {
   readonly characterAgents?: CharacterAgent[];
   readonly characterEntities?: StoryCodexEntity[];
   readonly files?: FileDto[];
   readonly loadedSession?: Session;
+  readonly locationEntities?: StoryCodexEntity[];
 } = {}): void {
   Object.defineProperty(window, 'infinity', {
     configurable: true,
@@ -314,7 +326,9 @@ function mockBridge({
         update: vi.fn(),
       },
       storyCodex: {
-        listEntities: vi.fn(async () => characterEntities),
+        listEntities: vi.fn(async (input: IpcRequest<'storyCodex:listEntities'>) =>
+          input.kindId === 'location' ? locationEntities : characterEntities,
+        ),
       },
     } satisfies Partial<ElectronBridge>,
   });
@@ -623,15 +637,23 @@ describe('story scene preparation model', () => {
 
 describe('story scene assistant tools', () => {
   it('parses playerRoleRefSlug and keeps legacy playerRoleEntityId as a fallback alias', () => {
-    expect(
-      parseSceneProfilePatchToolCall(
-        JSON.stringify({
-          tool: SCENE_PROFILE_PATCH_TOOL_NAME,
-          summary: 'Меняем роль.',
-          playerRoleRefSlug: 'CH_MILA_1',
-        }),
-      )?.patch.playerRoleRefSlug,
-    ).toBe('CH_MILA_1');
+    const parsed = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Меняем сцену.',
+        locationRefSlug: 'LC_TRAIN_1',
+        participantRefSlugs: ['CH_PLAYER_1', 'CH_MILA_1'],
+        npcAgentRefSlugs: ['CH_MILA_1'],
+        playerRoleRefSlug: 'CH_MILA_1',
+      }),
+    );
+
+    expect(parsed?.patch).toMatchObject({
+      locationRefSlug: 'LC_TRAIN_1',
+      npcAgentRefSlugs: ['CH_MILA_1'],
+      participantRefSlugs: ['CH_PLAYER_1', 'CH_MILA_1'],
+      playerRoleRefSlug: 'CH_MILA_1',
+    });
 
     expect(
       parseSceneProfilePatchToolCall(
@@ -657,6 +679,13 @@ describe('story scene assistant tools', () => {
       {
         entityReferenceDirectory: 'Мила (CH_MILA_1) - character',
         location: 'Кухня',
+        availableLocations: [
+          {
+            label: 'Поезд',
+            refSlug: 'LC_TRAIN_1',
+            summary: 'Вагон по пути в деревню.',
+          },
+        ],
         npcAgentsText: 'CH_MILA_1',
         openingSituation: 'Чайник свистит.',
         participantsText: 'CH_PLAYER_1\nCH_MILA_1',
@@ -674,6 +703,10 @@ describe('story scene assistant tools', () => {
     );
 
     expect(prompt).toContain('Мила (CH_MILA_1) - character');
+    expect(prompt).toContain('"locationRefSlug":"LC_POEZD_1"');
+    expect(prompt).toContain('"participantRefSlugs":["CH_MAKSIM_1","CH_ALINA_1"]');
+    expect(prompt).toContain('"npcAgentRefSlugs":["CH_ALINA_1"]');
+    expect(prompt).toContain('заполни все поля карточки сцены');
     expect(prompt).toContain('"playerRoleRefSlug":"CH_MAKSIM_1"');
     expect(prompt).not.toContain('playerRoleEntityId');
     expect(prompt).not.toContain('id-1');
@@ -716,6 +749,64 @@ describe('story scene assistant tools', () => {
     expect(applySceneProposalChange(form, roleChange!)).toMatchObject({
       playerRoleEntityId: 'mila',
     });
+  });
+
+  it('applies location and participant ref slug proposals with friendly diff labels', () => {
+    const toolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Создаем сцену.',
+        locationRefSlug: 'LC_TRAIN_1',
+        participantRefSlugs: ['CH_PLAYER_1', 'CH_MILA_1'],
+        npcAgentRefSlugs: ['CH_MILA_1'],
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: '',
+      openingSituation: 'Чайник свистит.',
+      participantsText: 'CH_PLAYER_1',
+      title: 'Сцена 1',
+    };
+    const proposal = createSceneProfileProposal(
+      toolCall!,
+      form,
+      [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+      [
+        storyEntity({
+          id: 'location-train',
+          kindId: 'location',
+          label: 'Поезд',
+          refSlug: 'LC_TRAIN_1',
+        }),
+      ],
+    );
+
+    expect(proposal?.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          displayNextValue: 'Поезд (LC_TRAIN_1)',
+          field: 'location',
+          nextValue: 'Поезд',
+        }),
+        expect.objectContaining({
+          displayNextValue: 'Игрок (CH_PLAYER_1)\nМила (CH_MILA_1)',
+          field: 'participantsText',
+          nextValue: 'CH_PLAYER_1\nCH_MILA_1',
+        }),
+        expect.objectContaining({
+          displayNextValue: 'Мила (CH_MILA_1)',
+          field: 'npcAgentsText',
+          nextValue: 'CH_MILA_1',
+        }),
+      ]),
+    );
   });
 
   it('keeps unknown playerRoleRefSlug proposals visible and invalid', () => {
@@ -1208,7 +1299,7 @@ describe('StoryScenePreparationScreen', () => {
     expect(window.infinity.storyScenes.confirmPreparation).not.toHaveBeenCalled();
   });
 
-  it('shows visible validation for unknown NPC ref slugs on the story scene edit screen', async () => {
+  it('shows visible validation for persisted unknown NPC references on the story scene edit screen', async () => {
     mockBridge({
       characterEntities: [storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' })],
       loadedSession: session({
@@ -1217,6 +1308,24 @@ describe('StoryScenePreparationScreen', () => {
             sessionKind: 'scene',
             phase: 'draft',
             preparationRequired: true,
+            sceneSetup: {
+              confirmed: false,
+              confirmedAt: null,
+              location: 'Кухня',
+              participants: ['mila'],
+              npcAgents: [
+                { entityId: 'stale-internal-agent', enabled: true, agentMode: 'manual' },
+              ],
+              openingSituation: 'Чайник свистит.',
+              possibleDevelopments: [],
+              softLengthTarget: { unit: 'turns', value: null, note: '' },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
           },
         },
       }),
@@ -1224,19 +1333,7 @@ describe('StoryScenePreparationScreen', () => {
 
     renderStoryScene();
 
-    fireEvent.change(await screen.findByLabelText('Место сцены'), {
-      target: { value: 'Кухня' },
-    });
-    fireEvent.change(screen.getByLabelText('Участники сцены'), {
-      target: { value: 'CH_MILA_1' },
-    });
-    fireEvent.change(screen.getByLabelText('AI-агенты NPC'), {
-      target: { value: 'CH_UNKNOWN_1' },
-    });
-    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
-      target: { value: 'Чайник свистит.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Запустить сцену' }));
 
     expect(await screen.findByText('Неизвестная ссылка на сущность истории.')).toBeInTheDocument();
     expect(window.infinity.storyScenes.updatePreparation).not.toHaveBeenCalled();
@@ -1247,6 +1344,14 @@ describe('StoryScenePreparationScreen', () => {
       characterEntities: [
         storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
         storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+      locationEntities: [
+        storyEntity({
+          id: 'location-kitchen',
+          kindId: 'location',
+          label: 'Кухня',
+          refSlug: 'LC_KITCHEN_1',
+        }),
       ],
       loadedSession: session({
         settings: {
@@ -1261,12 +1366,13 @@ describe('StoryScenePreparationScreen', () => {
 
     renderStoryScene();
 
-    fireEvent.change(await screen.findByLabelText('Место сцены'), {
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Место сцены' }), {
       target: { value: 'Кухня' },
     });
-    fireEvent.change(screen.getByLabelText('Участники сцены'), {
-      target: { value: 'CH_PLAYER_1\nCH_MILA_1' },
-    });
+    expect(screen.queryByRole('textbox', { name: 'Участники сцены' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Участник Игрок (CH_PLAYER_1)'));
+    fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByLabelText('AI-агент Мила (CH_MILA_1)'));
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });
@@ -1282,6 +1388,8 @@ describe('StoryScenePreparationScreen', () => {
       expect(window.infinity.storyScenes.updatePreparation).toHaveBeenCalledWith({
         sessionId: 'session-1',
         preparation: expect.objectContaining({
+          location: 'Кухня',
+          npcAgents: [{ entityId: 'mila', enabled: true, agentMode: 'manual' }],
           participants: ['player', 'mila'],
           playerRoleEntityId: 'mila',
           playerRoleLabel: 'Мила',
@@ -1356,6 +1464,22 @@ describe('StoryScenePreparationScreen', () => {
             sessionKind: 'scene',
             phase: 'draft',
             preparationRequired: true,
+            sceneSetup: {
+              confirmed: false,
+              confirmedAt: null,
+              location: 'Кухня',
+              participants: ['mila', 'legacy-internal-participant'],
+              npcAgents: [],
+              openingSituation: 'Чайник свистит.',
+              possibleDevelopments: [],
+              softLengthTarget: { unit: 'turns', value: null, note: '' },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
           },
         },
       }),
@@ -1363,10 +1487,7 @@ describe('StoryScenePreparationScreen', () => {
 
     renderStoryScene();
 
-    fireEvent.change(await screen.findByLabelText('Участники сцены'), {
-      target: { value: 'mila\nlegacy-internal-participant' },
-    });
-
+    expect(await screen.findByLabelText('Участники сцены')).toBeInTheDocument();
     const summary = screen.getByRole('complementary', { name: 'Сводка сцены' });
 
     expect(
@@ -1375,7 +1496,43 @@ describe('StoryScenePreparationScreen', () => {
     expect(within(summary).queryByText(/legacy-internal-participant/)).not.toBeInTheDocument();
   });
 
-  it('shows specific directory unavailable validation on the story scene edit screen', async () => {
+  it('deletes a draft story scene after confirmation and returns to the project hub', async () => {
+    const onBackToProject = vi.fn();
+
+    mockBridge({
+      loadedSession: session({
+        title: 'Сцена у реки',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    });
+    vi.mocked(window.infinity.sessions.delete).mockResolvedValueOnce({
+      id: 'session-1',
+      projectId: 'project-1',
+    });
+
+    renderStoryScene({ onBackToProject });
+
+    expect(await screen.findByRole('heading', { name: 'Сцена у реки' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить сцену' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить сцену?' });
+
+    expect(within(dialog).getByText(/Сцена у реки/u)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.sessions.delete).toHaveBeenCalledWith({ id: 'session-1' });
+    });
+    expect(onBackToProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders participant selectors without exposing slug text entry on the story scene edit screen', async () => {
     mockBridge({
       characterEntities: [],
       loadedSession: session({
@@ -1391,22 +1548,9 @@ describe('StoryScenePreparationScreen', () => {
 
     renderStoryScene();
 
-    fireEvent.change(await screen.findByLabelText('Место сцены'), {
-      target: { value: 'Кухня' },
-    });
-    fireEvent.change(screen.getByLabelText('Участники сцены'), {
-      target: { value: 'CH_MILA_1' },
-    });
-    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
-      target: { value: 'Чайник свистит.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
-
-    expect(
-      await screen.findByText('Справочник сущностей истории недоступен.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText('Неизвестная ссылка на сущность истории.')).not.toBeInTheDocument();
-    expect(window.infinity.storyScenes.updatePreparation).not.toHaveBeenCalled();
+    expect(await screen.findByLabelText('Участники сцены')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Участники сцены' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Сначала добавьте персонажей в проект.').length).toBeGreaterThan(0);
   });
 
   it('renders configured character agents as manual scene agent selectors', async () => {

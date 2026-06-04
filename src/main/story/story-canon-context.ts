@@ -211,9 +211,9 @@ function formatCanonEntityRef(entity: StoryEntityRow): string {
 }
 
 function requireStoryEntityRefSlug(entity: StoryEntityRow): string {
-  const refSlug = entity.ref_slug?.trim();
+  const refSlug = entity.ref_slug.trim();
 
-  if (refSlug === undefined || refSlug.length === 0) {
+  if (refSlug.length === 0) {
     throw new RangeError(`Story entity is missing ref_slug: ${entity.id}.`);
   }
 

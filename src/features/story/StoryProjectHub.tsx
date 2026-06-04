@@ -229,7 +229,12 @@ type RelationScoutPassId =
   | 'group_to_group_audit'
   | 'location_topology'
   | 'social_relations';
-type RelationToolId = 'canon' | 'characters' | 'groups' | 'locations';
+type RelationToolId =
+  | 'canon'
+  | 'characters'
+  | 'entity-locations'
+  | 'groups'
+  | 'location-topology';
 
 type RelationScoutPass = {
   readonly id: RelationScoutPassId;
@@ -458,11 +463,18 @@ const relationTools: readonly RelationToolConfig[] = [
     passIds: ['group_membership_audit', 'group_to_group_audit'],
   },
   {
-    buttonLabel: 'Создать связи локаций',
-    description: 'Маршруты, вложенность, близость мест и привязки сущностей к локациям.',
+    buttonLabel: 'Создать связи персонажей/групп с локациями',
+    description: 'Где персонажи и группы живут, бывают, работают, чем владеют и что используют как базу.',
+    focusKindIds: ['character', 'faction', 'location'],
+    id: 'entity-locations',
+    passIds: ['entity_location_relations'],
+  },
+  {
+    buttonLabel: 'Создать связи между локациями',
+    description: 'Маршруты, вложенность, близость мест и переходы между локациями.',
     focusKindIds: ['location'],
-    id: 'locations',
-    passIds: ['entity_location_relations', 'location_topology'],
+    id: 'location-topology',
+    passIds: ['location_topology'],
   },
   {
     buttonLabel: 'Создать связи канона',
@@ -2822,9 +2834,6 @@ export function StoryProjectHub({
     }
 
     const activeEntities = mapLoadState.entities.filter((entity) => entity.status === 'active');
-    const hasFocusedEntity = activeEntities.some((entity) =>
-      isEntityInRelationToolFocus(entity, relationTool),
-    );
 
     if (activeEntities.length < 2) {
       setRelationActionStatus({
@@ -2834,9 +2843,11 @@ export function StoryProjectHub({
       return;
     }
 
-    if (!hasFocusedEntity) {
+    const missingEntitiesMessage = getRelationToolMissingEntitiesMessage(activeEntities, relationTool);
+
+    if (missingEntitiesMessage !== null) {
       setRelationActionStatus({
-        message: `Для тула "${relationTool.buttonLabel}" нужна хотя бы одна сущность нужного типа.`,
+        message: missingEntitiesMessage,
         tone: 'warning',
       });
       return;
@@ -6483,16 +6494,56 @@ function isEntityInRelationToolFocus(
   return relationTool.focusKindIds.includes(entity.kindId as StoryLayerProfileKindId);
 }
 
+function getRelationToolMissingEntitiesMessage(
+  activeEntities: readonly StoryCodexEntity[],
+  relationTool: RelationToolConfig,
+): string | null {
+  const countByKind = (kindId: StoryLayerProfileKindId): number =>
+    activeEntities.filter((entity) => entity.kindId === kindId).length;
+
+  switch (relationTool.id) {
+    case 'canon':
+      return countByKind('rule') >= 1 &&
+        activeEntities.filter((entity) =>
+          ['character', 'faction', 'location', 'rule'].includes(entity.kindId),
+        ).length >= 2
+        ? null
+        : 'Для связей канона нужен хотя бы один факт канона и еще одна сущность кодекса.';
+    case 'characters':
+      return countByKind('character') >= 2
+        ? null
+        : 'Для связей персонажей нужно хотя бы два персонажа.';
+    case 'entity-locations':
+      return (countByKind('character') >= 1 || countByKind('faction') >= 1) &&
+        countByKind('location') >= 1
+        ? null
+        : 'Для связей с локациями нужен хотя бы один персонаж или группа и хотя бы одна локация.';
+    case 'groups':
+      return countByKind('faction') >= 1 &&
+        activeEntities.filter(
+          (entity) => entity.kindId === 'character' || entity.kindId === 'faction',
+        ).length >= 2
+        ? null
+        : 'Для связей групп нужна хотя бы одна группа и персонаж или вторая группа.';
+    case 'location-topology':
+      return countByKind('location') >= 2
+        ? null
+        : 'Для связей между локациями нужно хотя бы две локации.';
+  }
+}
+
 function formatRelationToolAllowedScope(relationTool: RelationToolConfig): string {
   switch (relationTool.id) {
     case 'canon':
       return 'канон ↔ персонаж, канон ↔ группа, канон ↔ локация или канон ↔ канон';
     case 'characters':
       return 'только персонаж ↔ персонаж';
+    case 'entity-locations':
+      return 'только персонаж/группа ↔ локация';
     case 'groups':
       return 'персонаж ↔ группа или группа ↔ группа, без локаций';
-    case 'locations':
-      return 'персонаж ↔ локация, группа ↔ локация или локация ↔ локация';
+    case 'location-topology':
+      return 'только локация ↔ локация';
   }
 }
 
@@ -6918,6 +6969,21 @@ function findRelationExampleEntities(
   entities: readonly StoryCodexEntity[],
   relationTool: RelationToolConfig,
 ): readonly [StoryCodexEntity | undefined, StoryCodexEntity | undefined] {
+  if (relationTool.id === 'entity-locations') {
+    const actor = entities.find(
+      (entity) => entity.kindId === 'character' || entity.kindId === 'faction',
+    );
+    const location = entities.find((entity) => entity.kindId === 'location');
+
+    return [actor, location];
+  }
+
+  if (relationTool.id === 'location-topology') {
+    const locations = entities.filter((entity) => entity.kindId === 'location');
+
+    return [locations[0], locations.find((entity) => entity.id !== locations[0]?.id)];
+  }
+
   const focusedEntities = entities.filter((entity) => isEntityInRelationToolFocus(entity, relationTool));
 
   return [focusedEntities[0], focusedEntities.find((entity) => entity.id !== focusedEntities[0]?.id)];

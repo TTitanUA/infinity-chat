@@ -6,7 +6,12 @@ import {
 
 export const STORY_RELATIONS_VALIDATE_CANDIDATES_TOOL_NAME = 'relations.validate_candidates';
 
-export type RelationToolIdForAi = 'canon' | 'characters' | 'groups' | 'locations';
+export type RelationToolIdForAi =
+  | 'canon'
+  | 'characters'
+  | 'entity-locations'
+  | 'groups'
+  | 'location-topology';
 
 export type RelationToolConfigForAi = {
   readonly id: RelationToolIdForAi;
@@ -307,16 +312,14 @@ function isRelationCandidateInToolScope({
         source.kindId !== 'rule' &&
         target.kindId !== 'rule'
       );
-    case 'locations':
-      return isLocationRelationScopePair(source.kindId, target.kindId);
+    case 'entity-locations':
+      return isEntityLocationRelationScopePair(source.kindId, target.kindId);
+    case 'location-topology':
+      return source.kindId === 'location' && target.kindId === 'location';
   }
 }
 
-function isLocationRelationScopePair(sourceKindId: string, targetKindId: string): boolean {
-  if (sourceKindId === 'location' && targetKindId === 'location') {
-    return true;
-  }
-
+function isEntityLocationRelationScopePair(sourceKindId: string, targetKindId: string): boolean {
   return (
     (sourceKindId === 'character' || sourceKindId === 'faction') && targetKindId === 'location'
   );

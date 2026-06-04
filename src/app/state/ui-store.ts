@@ -17,6 +17,7 @@ export type UiOverlay =
   | 'storyCharacterAssistant'
   | 'storyDraftAssistant'
   | 'storyLocationAssistant'
+  | 'storyParametersAssistant'
   | 'storySceneAssistant';
 
 export type UiStoreState = {

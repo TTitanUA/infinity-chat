@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { ArrowLeft, Bot, Check, Eye, Play, Save, ScrollText, X } from 'lucide-react';
+import { ArrowLeft, Bot, Check, Eye, Play, Save, ScrollText, Trash2, X } from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import {
   buildStoryScenePreparationPayload,
@@ -14,7 +14,17 @@ import {
   formatStoryEntityRef,
   formatStoryEntityReferenceDirectory,
 } from '@shared/story-entity-refs';
-import { Button, IconButton, StatusChip, TextInput } from '@shared/ui';
+import {
+  Button,
+  IconButton,
+  ModalBackdrop,
+  ModalBody,
+  ModalDialog,
+  ModalFooter,
+  ModalHeader,
+  StatusChip,
+  TextInput,
+} from '@shared/ui';
 import { StorySceneAssistantDrawer } from './StorySceneAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type { SceneProfilePatchToolCall } from './story-scene-assistant-tools';
@@ -34,6 +44,7 @@ type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type LocationEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 type LoadStatus = 'error' | 'loaded' | 'loading' | 'not-found' | 'template-required';
+type DeleteStatus = 'deleting' | 'error' | 'idle';
 type SaveStatus = 'error' | 'idle' | 'saved' | 'saving';
 type SceneRoleMode = StoryScenePreparationDraft['playerRoleMode'];
 
@@ -83,6 +94,9 @@ export function StorySceneScreen({
   const openOverlay = useUiStore((state) => state.openOverlay);
   const [agents, setAgents] = useState<readonly CharacterAgent[]>([]);
   const [characters, setCharacters] = useState<readonly CharacterEntity[]>([]);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteErrorMessage, setDeleteErrorMessage] = useState('');
+  const [deleteStatus, setDeleteStatus] = useState<DeleteStatus>('idle');
   const [form, setForm] = useState<StorySceneForm | null>(null);
   const [locations, setLocations] = useState<readonly LocationEntity[]>([]);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
@@ -222,6 +236,50 @@ export function StorySceneScreen({
     openOverlay('storySceneAssistant');
   }
 
+  function handleDeleteRequest(): void {
+    if (loadStatus !== 'loaded' || session === null) {
+      return;
+    }
+
+    setDeleteErrorMessage('');
+    setDeleteStatus('idle');
+    setDeleteConfirmOpen(true);
+  }
+
+  function handleDeleteCancel(): void {
+    if (deleteStatus === 'deleting') {
+      return;
+    }
+
+    setDeleteConfirmOpen(false);
+    setDeleteErrorMessage('');
+    setDeleteStatus('idle');
+  }
+
+  async function handleDeleteConfirm(): Promise<void> {
+    if (session === null || deleteStatus === 'deleting') {
+      return;
+    }
+
+    setDeleteErrorMessage('');
+    setDeleteStatus('deleting');
+
+    try {
+      await window.infinity.sessions.delete({ id: sceneId });
+
+      if (assistantOpen) {
+        closeOverlay();
+      }
+
+      setDeleteConfirmOpen(false);
+      setDeleteStatus('idle');
+      await onBackToProject();
+    } catch (error) {
+      setDeleteErrorMessage(getErrorMessage(error, 'Не удалось удалить сцену.'));
+      setDeleteStatus('error');
+    }
+  }
+
   function updateForm(patch: Partial<StorySceneForm>): void {
     setForm((current) => (current === null ? current : { ...current, ...patch }));
     setSaveErrorMessage('');
@@ -253,6 +311,42 @@ export function StorySceneScreen({
       playerRoleEntityId: characterId || null,
       playerRoleLabel: character?.label ?? form?.playerRoleLabel ?? '',
     });
+  }
+
+  function updateParticipantReference(refSlug: string, selected: boolean): void {
+    if (form === null) {
+      return;
+    }
+
+    updateForm({
+      npcAgentsText: selected
+        ? form.npcAgentsText
+        : updateSceneReferenceText(form.npcAgentsText, refSlug, false),
+      participantsText: updateSceneReferenceText(form.participantsText, refSlug, selected),
+    });
+    clearValidationError('participantsText');
+
+    if (!selected) {
+      clearValidationError('npcAgentsText');
+    }
+  }
+
+  function updateNpcAgentReference(refSlug: string, selected: boolean): void {
+    if (form === null) {
+      return;
+    }
+
+    updateForm({
+      npcAgentsText: updateSceneReferenceText(form.npcAgentsText, refSlug, selected),
+      participantsText: selected
+        ? updateSceneReferenceText(form.participantsText, refSlug, true)
+        : form.participantsText,
+    });
+    clearValidationError('npcAgentsText');
+
+    if (selected) {
+      clearValidationError('participantsText');
+    }
   }
 
   async function handleSaveScene(): Promise<StorySceneSession | null> {
@@ -351,7 +445,7 @@ export function StorySceneScreen({
       return;
     }
 
-    const nextProposal = createSceneProfileProposal(toolCall, form, characters);
+    const nextProposal = createSceneProfileProposal(toolCall, form, characters, locations);
 
     if (nextProposal !== null) {
       setProposal(nextProposal);
@@ -445,6 +539,13 @@ export function StorySceneScreen({
           >
             <Bot size={17} aria-hidden="true" />
           </IconButton>
+          <IconButton
+            disabled={loadStatus !== 'loaded' || session === null || deleteStatus === 'deleting'}
+            label="Удалить сцену"
+            onClick={handleDeleteRequest}
+          >
+            <Trash2 size={17} aria-hidden="true" />
+          </IconButton>
           {saveStatus === 'saved' ? (
             <StatusChip
               className={styles.actionStatus}
@@ -504,6 +605,15 @@ export function StorySceneScreen({
           sceneId={sceneId}
         />
       ) : null}
+      {deleteConfirmOpen ? (
+        <DeleteSceneDialog
+          errorMessage={deleteErrorMessage}
+          isDeleting={deleteStatus === 'deleting'}
+          onCancel={handleDeleteCancel}
+          onConfirm={() => void handleDeleteConfirm()}
+          sceneTitle={title}
+        />
+      ) : null}
     </section>
   );
 
@@ -545,6 +655,10 @@ export function StorySceneScreen({
       );
     }
 
+    const hasCurrentLocationOption =
+      form.location.trim().length > 0 &&
+      !locations.some((location) => location.label === form.location);
+
     return (
       <main className={styles.layout}>
         <form className={styles.form} onSubmit={handleFormSubmit}>
@@ -573,20 +687,24 @@ export function StorySceneScreen({
             <div className={styles.twoColumns}>
               <label className={styles.field}>
                 <span>Место</span>
-                <TextInput
+                <select
                   aria-label="Место сцены"
-                  list="story-scene-locations"
                   onChange={(event) => {
                     updateForm({ location: event.currentTarget.value });
                     clearValidationError('location');
                   }}
                   value={form.location}
-                />
-                <datalist id="story-scene-locations">
+                >
+                  <option value="">Не выбрано</option>
                   {locations.map((location) => (
-                    <option key={location.id} value={location.label} />
+                    <option key={location.id} value={location.label}>
+                      {formatStoryEntityRef(location)}
+                    </option>
                   ))}
-                </datalist>
+                  {hasCurrentLocationOption ? (
+                    <option value={form.location}>{form.location}</option>
+                  ) : null}
+                </select>
                 {renderValidationError(validationErrors.location)}
                 {renderInlineProposal('location')}
               </label>
@@ -611,34 +729,32 @@ export function StorySceneScreen({
               />
               {renderInlineProposal('softLengthNote')}
             </label>
-            <label className={styles.field}>
+            <div className={styles.field}>
               <span>Участники</span>
-              <textarea
+              <SceneReferenceChecklist
                 aria-label="Участники сцены"
-                onChange={(event) => {
-                  updateForm({ participantsText: event.currentTarget.value });
-                  clearValidationError('participantsText');
-                }}
-                rows={4}
-                value={form.participantsText}
+                emptyLabel="Сначала добавьте персонажей в проект."
+                items={characters}
+                labelPrefix="Участник"
+                onToggle={updateParticipantReference}
+                selectedText={form.participantsText}
               />
               {renderValidationError(validationErrors.participantsText)}
               {renderInlineProposal('participantsText')}
-            </label>
-            <label className={styles.field}>
+            </div>
+            <div className={styles.field}>
               <span>AI-агенты NPC</span>
-              <textarea
+              <SceneReferenceChecklist
                 aria-label="AI-агенты NPC"
-                onChange={(event) => {
-                  updateForm({ npcAgentsText: event.currentTarget.value });
-                  clearValidationError('npcAgentsText');
-                }}
-                rows={3}
-                value={form.npcAgentsText}
+                emptyLabel="Сначала добавьте персонажей в проект."
+                items={characters}
+                labelPrefix="AI-агент"
+                onToggle={updateNpcAgentReference}
+                selectedText={form.npcAgentsText}
               />
               {renderValidationError(validationErrors.npcAgentsText)}
               {renderInlineProposal('npcAgentsText')}
-            </label>
+            </div>
             <label className={styles.field}>
               <span>Стартовая ситуация</span>
               <textarea
@@ -777,6 +893,99 @@ export function StorySceneScreen({
       return nextErrors;
     });
   }
+}
+
+function DeleteSceneDialog({
+  errorMessage,
+  isDeleting,
+  onCancel,
+  onConfirm,
+  sceneTitle,
+}: {
+  readonly errorMessage: string;
+  readonly isDeleting: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+  readonly sceneTitle: string;
+}): JSX.Element {
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy="delete-scene-title">
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onCancel}
+          title="Удалить сцену?"
+          titleId="delete-scene-title"
+        />
+        <ModalBody>
+          <p>
+            Сцена <strong>{sceneTitle}</strong> будет удалена и исчезнет из карты истории.
+          </p>
+          {errorMessage.length > 0 ? (
+            <p role="alert" className={styles.saveError}>
+              {errorMessage}
+            </p>
+          ) : null}
+        </ModalBody>
+        <ModalFooter>
+          <Button disabled={isDeleting} onClick={onCancel} variant="ghost">
+            Отмена
+          </Button>
+          <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
+            <Trash2 size={16} aria-hidden="true" />
+            {isDeleting ? 'Удаляю...' : 'Удалить'}
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
+function SceneReferenceChecklist({
+  'aria-label': ariaLabel,
+  emptyLabel,
+  items,
+  labelPrefix,
+  onToggle,
+  selectedText,
+}: {
+  readonly 'aria-label': string;
+  readonly emptyLabel: string;
+  readonly items: readonly CharacterEntity[];
+  readonly labelPrefix: string;
+  readonly onToggle: (refSlug: string, selected: boolean) => void;
+  readonly selectedText: string;
+}): JSX.Element {
+  if (items.length === 0) {
+    return (
+      <div aria-label={ariaLabel} className={styles.entityChecklist} role="group">
+        <p className={styles.entityChecklistEmpty}>{emptyLabel}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div aria-label={ariaLabel} className={styles.entityChecklist} role="group">
+      {items.map((item) => {
+        const formattedRef = formatStoryEntityRef(item);
+
+        return (
+          <label className={styles.entityChecklistItem} key={item.id}>
+            <input
+              aria-label={`${labelPrefix} ${formattedRef}`}
+              checked={isSceneReferenceSelected(selectedText, item)}
+              onChange={(event) => onToggle(item.refSlug, event.currentTarget.checked)}
+              type="checkbox"
+            />
+            <span>
+              <strong>{formattedRef}</strong>
+              {item.summary.trim().length > 0 ? <small>{item.summary}</small> : null}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
 }
 
 function SceneSummary({
@@ -1055,6 +1264,26 @@ async function ensureSelectedCharacterAgentsEnabled(input: {
         },
       }),
     ),
+  );
+}
+
+function updateSceneReferenceText(value: string, refSlug: string, selected: boolean): string {
+  const references = parseStorySceneTextList(value).filter((item) => item !== refSlug);
+
+  if (!selected) {
+    return references.join('\n');
+  }
+
+  return [...references, refSlug].join('\n');
+}
+
+function isSceneReferenceSelected(value: string, entity: CharacterEntity): boolean {
+  const references = parseStorySceneTextList(value);
+
+  return (
+    references.includes(entity.refSlug) ||
+    references.includes(entity.id) ||
+    references.includes(entity.label)
   );
 }
 
