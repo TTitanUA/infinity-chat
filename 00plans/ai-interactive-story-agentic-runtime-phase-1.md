@@ -87,7 +87,7 @@ Legacy `participants` and `npcAgents` remain readable during this slice so exist
   - personal agents run before composer;
   - writer receives event frame;
   - OOC affects planner/composer but not writer as a character action.
-- [ ] Add a dedicated rollback/regenerate assertion that replacement branches rerun the agentic stages.
+- [x] Add a dedicated rollback/regenerate assertion that replacement branches rerun the agentic stages.
 
 ### 4. Debug UI/model
 
