@@ -784,7 +784,50 @@ describe('story scene assistant tools', () => {
     ).toBe('legacy-character-id');
   });
 
-  it('prompts the scene assistant with a reference directory and slug-only examples', () => {
+  it('parses playerActorRefSlug and aiActorRefSlugs compatibility aliases', () => {
+    const parsed = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Контроллеры сцены.',
+        playerActorRefSlug: ' CH_MAKSIM_1 ',
+        aiActorRefSlugs: ['CH_ALINA_1', ' CH_ALINA_1 ', 42, true, 'CH_GUEST_1', ''],
+      }),
+    );
+
+    expect(parsed?.patch).toMatchObject({
+      playerActorRefSlug: 'CH_MAKSIM_1',
+      playerRoleMode: 'character',
+      playerRoleRefSlug: 'CH_MAKSIM_1',
+      aiActorRefSlugs: ['CH_ALINA_1', 'CH_GUEST_1'],
+    });
+  });
+
+  it('parses actorControllers aliases', () => {
+    const parsed = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Контроллеры сцены.',
+        actorControllers: [
+          { refSlug: ' CH_MAKSIM_1 ', controller: 'player' },
+          { refSlug: 'CH_ALINA_1', controller: 'ai-personal' },
+          { refSlug: 'CH_ALINA_1', controller: 'player' },
+          { refSlug: '', controller: 'ai-personal' },
+          { refSlug: 'CH_BAD_1', controller: 'director' },
+        ],
+      }),
+    );
+
+    expect(parsed?.patch).toMatchObject({
+      playerRoleMode: 'character',
+      playerRoleRefSlug: 'CH_MAKSIM_1',
+      actorControllers: [
+        { refSlug: 'CH_MAKSIM_1', controller: 'player' },
+        { refSlug: 'CH_ALINA_1', controller: 'ai-personal' },
+      ],
+    });
+  });
+
+  it('prompts the Scene assistant with actor controller aliases and slug-only examples', () => {
     const prompt = buildSceneAssistantPrompt(
       {
         id: 'project-1',
@@ -825,8 +868,15 @@ describe('story scene assistant tools', () => {
     expect(prompt).toContain('"locationRefSlug":"LC_POEZD_1"');
     expect(prompt).toContain('"participantRefSlugs":["CH_MAKSIM_1","CH_ALINA_1"]');
     expect(prompt).toContain('"npcAgentRefSlugs":["CH_ALINA_1"]');
+    expect(prompt).toContain('"playerActorRefSlug":"CH_MAKSIM_1"');
+    expect(prompt).toContain('"aiActorRefSlugs":["CH_ALINA_1"]');
+    expect(prompt).toContain('"actorControllers"');
+    expect(prompt).toContain('"controller":"player"');
+    expect(prompt).toContain('"controller":"ai-personal"');
     expect(prompt).toContain('заполни все поля карточки сцены');
     expect(prompt).toContain('"playerRoleRefSlug":"CH_MAKSIM_1"');
+    expect(prompt).toContain('Не используй UUID');
+    expect(prompt).toContain('внутренние id');
     expect(prompt).not.toContain('playerRoleEntityId');
     expect(prompt).not.toContain('id-1');
   });
@@ -868,6 +918,186 @@ describe('story scene assistant tools', () => {
     expect(applySceneProposalChange(form, roleChange!)).toMatchObject({
       playerRoleEntityId: 'mila',
     });
+  });
+
+  it('applies actorControllers proposals through participant and player role fields', () => {
+    const toolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Назначаем контроллеров.',
+        actorControllers: [
+          { refSlug: 'CH_MAKSIM_1', controller: 'player' },
+          { refSlug: 'CH_ALINA_1', controller: 'ai-personal' },
+        ],
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      openingSituation: 'Чайник свистит.',
+      title: 'Сцена 1',
+    };
+    const proposal = createSceneProfileProposal(toolCall!, form, [
+      storyEntity({ id: 'maksim', label: 'Максим', refSlug: 'CH_MAKSIM_1' }),
+      storyEntity({ id: 'alina', label: 'Алина', refSlug: 'CH_ALINA_1' }),
+    ]);
+
+    expect(proposal?.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          displayNextValue: 'Максим (CH_MAKSIM_1)\nАлина (CH_ALINA_1)',
+          field: 'participantsText',
+          nextValue: 'CH_MAKSIM_1\nCH_ALINA_1',
+        }),
+        expect.objectContaining({
+          field: 'playerRoleMode',
+          nextValue: 'character',
+        }),
+        expect.objectContaining({
+          displayNextValue: 'Максим (CH_MAKSIM_1)',
+          field: 'playerRoleEntityId',
+          nextValue: 'maksim',
+        }),
+        expect.objectContaining({
+          field: 'playerRoleLabel',
+          nextValue: 'Максим',
+        }),
+        expect.objectContaining({
+          field: 'playerRoleInstructions',
+          nextValue: 'Игрок действует через выбранного персонажа сцены.',
+        }),
+      ]),
+    );
+
+    const nextForm = proposal!.changes.reduce(applySceneProposalChange, form);
+
+    expect(nextForm).toMatchObject({
+      participantsText: 'CH_MAKSIM_1\nCH_ALINA_1',
+      playerRoleMode: 'character',
+      playerRoleEntityId: 'maksim',
+      playerRoleLabel: 'Максим',
+      playerRoleInstructions: 'Игрок действует через выбранного персонажа сцены.',
+    });
+    expect(nextForm.npcAgentsText).toBe('');
+  });
+
+  it('applies playerActorRefSlug and aiActorRefSlugs through scene form fields', () => {
+    const toolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Назначаем роли.',
+        playerActorRefSlug: 'CH_MAKSIM_1',
+        aiActorRefSlugs: ['CH_ALINA_1', 'CH_MAKSIM_1'],
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      openingSituation: 'Чайник свистит.',
+      title: 'Сцена 1',
+    };
+    const proposal = createSceneProfileProposal(toolCall!, form, [
+      storyEntity({ id: 'maksim', label: 'Максим', refSlug: 'CH_MAKSIM_1' }),
+      storyEntity({ id: 'alina', label: 'Алина', refSlug: 'CH_ALINA_1' }),
+    ]);
+    const nextForm = proposal!.changes.reduce(applySceneProposalChange, form);
+
+    expect(nextForm).toMatchObject({
+      participantsText: 'CH_MAKSIM_1\nCH_ALINA_1',
+      playerRoleMode: 'character',
+      playerRoleEntityId: 'maksim',
+      playerRoleLabel: 'Максим',
+    });
+    expect(nextForm.npcAgentsText).toBe('');
+  });
+
+  it('unions actorControllers refs with current participants unless participants are explicit', () => {
+    const characters = [
+      storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      storyEntity({ id: 'maksim', label: 'Максим', refSlug: 'CH_MAKSIM_1' }),
+      storyEntity({ id: 'alina', label: 'Алина', refSlug: 'CH_ALINA_1' }),
+    ];
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      openingSituation: 'Чайник свистит.',
+      participantsText: 'CH_MILA_1',
+      title: 'Сцена 1',
+    };
+    const aliasToolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Добавляем контроллера.',
+        actorControllers: [{ refSlug: 'CH_MAKSIM_1', controller: 'player' }],
+      }),
+    );
+    const explicitToolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Явный список участников.',
+        participantRefSlugs: ['CH_ALINA_1'],
+        actorControllers: [{ refSlug: 'CH_MAKSIM_1', controller: 'player' }],
+      }),
+    );
+
+    expect(aliasToolCall).not.toBeNull();
+    expect(explicitToolCall).not.toBeNull();
+
+    const aliasNextForm = createSceneProfileProposal(
+      aliasToolCall!,
+      form,
+      characters,
+    )!.changes.reduce(applySceneProposalChange, form);
+    const explicitNextForm = createSceneProfileProposal(
+      explicitToolCall!,
+      form,
+      characters,
+    )!.changes.reduce(applySceneProposalChange, form);
+
+    expect(aliasNextForm.participantsText).toBe('CH_MILA_1\nCH_MAKSIM_1');
+    expect(explicitNextForm.participantsText).toBe('CH_ALINA_1');
+  });
+
+  it('treats actorControllers as authoritative over compatibility actor aliases', () => {
+    const toolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Контроллеры сцены.',
+        actorControllers: [{ refSlug: 'CH_ALINA_1', controller: 'ai-personal' }],
+        playerActorRefSlug: 'CH_MAKSIM_1',
+        playerRoleRefSlug: 'CH_MAKSIM_1',
+        aiActorRefSlugs: ['CH_MILA_1'],
+      }),
+    );
+
+    expect(toolCall?.patch).toMatchObject({
+      actorControllers: [{ refSlug: 'CH_ALINA_1', controller: 'ai-personal' }],
+    });
+    expect(toolCall?.patch.playerActorRefSlug).toBeUndefined();
+    expect(toolCall?.patch.playerRoleRefSlug).toBeUndefined();
+
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      openingSituation: 'Чайник свистит.',
+      title: 'Сцена 1',
+    };
+    const proposal = createSceneProfileProposal(toolCall!, form, [
+      storyEntity({ id: 'maksim', label: 'Максим', refSlug: 'CH_MAKSIM_1' }),
+      storyEntity({ id: 'alina', label: 'Алина', refSlug: 'CH_ALINA_1' }),
+      storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+    ]);
+    const nextForm = proposal!.changes.reduce(applySceneProposalChange, form);
+
+    expect(nextForm.participantsText).toBe('CH_ALINA_1');
+    expect(nextForm.playerRoleEntityId).toBeNull();
+    expect(nextForm.playerRoleMode).toBe('observer');
   });
 
   it('applies location and participant ref slug proposals with friendly diff labels', () => {
@@ -953,6 +1183,48 @@ describe('story scene assistant tools', () => {
     expect(roleChange).toMatchObject({
       displayNextValue: 'Неизвестная сущность',
       validationError: 'Неизвестная ссылка на сущность истории.',
+    });
+    expect(applySceneProposalChange(form, roleChange!)).toMatchObject({
+      playerRoleEntityId: null,
+    });
+  });
+
+  it('keeps unknown playerActorRefSlug and aiActorRefSlugs visible and invalid', () => {
+    const toolCall = parseSceneProfilePatchToolCall(
+      JSON.stringify({
+        tool: SCENE_PROFILE_PATCH_TOOL_NAME,
+        summary: 'Назначаем неизвестного.',
+        playerActorRefSlug: 'CH_UNKNOWN_1',
+        aiActorRefSlugs: ['CH_MILA_1'],
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+
+    const form = {
+      ...deriveStoryScenePreparationDraft(null),
+      location: 'Кухня',
+      openingSituation: 'Чайник свистит.',
+      participantsText: 'CH_MILA_1',
+      title: 'Сцена 1',
+    };
+    const proposal = createSceneProfileProposal(toolCall!, form, [storyEntity()]);
+    const participantsChange = proposal?.changes.find(
+      (change) => change.field === 'participantsText',
+    );
+    const roleChange = proposal?.changes.find((change) => change.field === 'playerRoleEntityId');
+
+    expect(participantsChange).toMatchObject({
+      displayNextValue: 'Мила (CH_MILA_1)\nНеизвестная сущность',
+      nextValue: 'CH_MILA_1\nCH_UNKNOWN_1',
+      validationError: 'Неизвестная ссылка на сущность истории.',
+    });
+    expect(roleChange).toMatchObject({
+      displayNextValue: 'Неизвестная сущность',
+      validationError: 'Неизвестная ссылка на сущность истории.',
+    });
+    expect(applySceneProposalChange(form, participantsChange!)).toMatchObject({
+      participantsText: 'CH_MILA_1',
     });
     expect(applySceneProposalChange(form, roleChange!)).toMatchObject({
       playerRoleEntityId: null,
@@ -1522,6 +1794,197 @@ describe('StoryScenePreparationScreen', () => {
     });
     expect(window.infinity.storyScenes.confirmPreparation).toHaveBeenCalledWith({
       sessionId: 'session-1',
+    });
+  });
+
+  it('shows explicit actor controller controls and saves player assignment from them', async () => {
+    mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    });
+
+    renderStoryScene();
+
+    fireEvent.click(await screen.findByLabelText('Участник Игрок (CH_PLAYER_1)'));
+    fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
+    expect(screen.getByLabelText('AI управляет Игрок (CH_PLAYER_1)')).toBeChecked();
+    fireEvent.click(screen.getByLabelText('Игрок управляет Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить сцену' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenLastCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          participants: ['player', 'mila'],
+          actors: [
+            { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
+            {
+              controller: 'player',
+              entityId: 'mila',
+              instructions: 'Игрок действует через выбранного персонажа сцены.',
+              roleLabel: 'Мила',
+            },
+          ],
+          playerRoleEntityId: 'mila',
+          playerRoleInstructions: 'Игрок действует через выбранного персонажа сцены.',
+          playerRoleLabel: 'Мила',
+          playerRoleMode: 'character',
+        }),
+      });
+    });
+
+    vi.mocked(window.infinity.storyScenes.updatePreparation).mockClear();
+    fireEvent.click(screen.getByLabelText('AI управляет Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить сцену' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenLastCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          actors: [
+            { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
+            { controller: 'ai-personal', entityId: 'mila', instructions: '', roleLabel: '' },
+          ],
+          playerRoleEntityId: null,
+          playerRoleInstructions:
+            'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.',
+          playerRoleLabel: 'Наблюдатель сцены',
+          playerRoleMode: 'observer',
+        }),
+      });
+    });
+  });
+
+  it('starts a scene after enabling agents for ai-personal actors from controller assignments', async () => {
+    mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+      characterAgents: [
+        characterAgent({
+          id: null,
+          entityId: 'player',
+          refSlug: 'CH_PLAYER_1',
+          characterName: 'Игрок',
+          displayName: 'Игрок',
+          enabled: false,
+        }),
+        characterAgent({
+          id: null,
+          entityId: 'mila',
+          refSlug: 'CH_MILA_1',
+          characterName: 'Мила',
+          displayName: 'Мила',
+          enabled: false,
+        }),
+      ],
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    });
+
+    renderStoryScene();
+
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Место сцены' }), {
+      target: { value: 'Кухня' },
+    });
+    fireEvent.click(screen.getByLabelText('Участник Игрок (CH_PLAYER_1)'));
+    fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByLabelText('Игрок управляет Мила (CH_MILA_1)'));
+    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
+      target: { value: 'Чайник свистит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          actors: [
+            { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
+            {
+              controller: 'player',
+              entityId: 'mila',
+              instructions: 'Игрок действует через выбранного персонажа сцены.',
+              roleLabel: 'Мила',
+            },
+          ],
+          npcAgents: [],
+          playerRoleEntityId: 'mila',
+          playerRoleMode: 'character',
+        }),
+      });
+    });
+    expect(window.infinity.storyCharacterAgents.update).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      entityId: 'player',
+      config: expect.objectContaining({ enabled: true, displayName: 'Игрок' }),
+    });
+    expect(window.infinity.storyCharacterAgents.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityId: 'mila',
+      }),
+    );
+    expect(window.infinity.storyScenes.confirmPreparation).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+    });
+  });
+
+  it('clears the player controller when removing that participant', async () => {
+    mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    });
+
+    renderStoryScene();
+
+    fireEvent.click(await screen.findByLabelText('Участник Игрок (CH_PLAYER_1)'));
+    fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByLabelText('Игрок управляет Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить сцену' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenLastCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          actors: [
+            { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
+          ],
+          participants: ['player'],
+          playerRoleEntityId: null,
+          playerRoleMode: 'observer',
+        }),
+      });
     });
   });
 

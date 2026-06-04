@@ -3,6 +3,8 @@ export const SCENE_PROFILE_PATCH_TOOL_NAME = 'scene.propose_patch';
 export type SceneProfilePatchToolCall = {
   readonly summary: string;
   readonly patch: {
+    readonly actorControllers?: readonly SceneActorControllerAlias[];
+    readonly aiActorRefSlugs?: readonly string[];
     readonly location?: string;
     readonly locationRefSlug?: string;
     readonly npcAgentRefSlugs?: readonly string[];
@@ -10,6 +12,7 @@ export type SceneProfilePatchToolCall = {
     readonly openingSituation?: string;
     readonly participantRefSlugs?: readonly string[];
     readonly participantsText?: string;
+    readonly playerActorRefSlug?: string | null;
     readonly playerRoleRefSlug?: string | null;
     readonly playerRoleInstructions?: string;
     readonly playerRoleLabel?: string;
@@ -19,6 +22,11 @@ export type SceneProfilePatchToolCall = {
     readonly softLengthValue?: string;
     readonly title?: string;
   };
+};
+
+export type SceneActorControllerAlias = {
+  readonly controller: 'ai-personal' | 'player';
+  readonly refSlug: string;
 };
 
 type MutableSceneProfilePatch = {
@@ -55,6 +63,9 @@ export function parseSceneProfilePatchToolCall(content: string): SceneProfilePat
         assignStringPatch(patch, 'playerRoleRefSlug', parsed.playerRoleEntityId);
       }
     }
+    assignPlayerActorRefSlugPatch(patch, parsed.playerActorRefSlug);
+    assignRefSlugArrayPatch(patch, 'aiActorRefSlugs', parsed.aiActorRefSlugs);
+    assignActorControllersPatch(patch, parsed.actorControllers);
     assignStringPatch(patch, 'playerRoleInstructions', parsed.playerRoleInstructions);
     assignStringPatch(patch, 'playerRoleLabel', parsed.playerRoleLabel);
     assignRoleModePatch(patch, parsed.playerRoleMode);
@@ -69,9 +80,7 @@ export function parseSceneProfilePatchToolCall(content: string): SceneProfilePat
   return null;
 }
 
-function readPlayerRoleMode(
-  value: unknown,
-): SceneProfilePatchToolCall['patch']['playerRoleMode'] {
+function readPlayerRoleMode(value: unknown): SceneProfilePatchToolCall['patch']['playerRoleMode'] {
   if (value === 'character' || value === 'custom' || value === 'director' || value === 'observer') {
     return value;
   }
@@ -103,15 +112,76 @@ function assignStringArrayPatch<Key extends keyof SceneProfilePatchToolCall['pat
   }
 }
 
-function assignRoleModePatch(
+function assignRefSlugArrayPatch<Key extends keyof SceneProfilePatchToolCall['patch']>(
   patch: MutableSceneProfilePatch,
+  key: Key,
   value: unknown,
 ): void {
+  const refSlugs = readRefSlugArray(value);
+
+  if (refSlugs !== null) {
+    patch[key] = refSlugs as SceneProfilePatchToolCall['patch'][Key];
+  }
+}
+
+function assignRoleModePatch(patch: MutableSceneProfilePatch, value: unknown): void {
   const playerRoleMode = readPlayerRoleMode(value);
 
   if (playerRoleMode !== undefined) {
     patch.playerRoleMode = playerRoleMode;
   }
+}
+
+function assignPlayerActorRefSlugPatch(patch: MutableSceneProfilePatch, value: unknown): void {
+  if (value === null) {
+    patch.playerActorRefSlug = null;
+    patch.playerRoleRefSlug = null;
+    return;
+  }
+
+  const refSlug = readString(value)?.trim();
+
+  if (refSlug === undefined || refSlug.length === 0) {
+    return;
+  }
+
+  patch.playerActorRefSlug = refSlug;
+  patch.playerRoleRefSlug = refSlug;
+
+  if (patch.playerRoleMode === undefined) {
+    patch.playerRoleMode = 'character';
+  }
+}
+
+function assignActorControllersPatch(patch: MutableSceneProfilePatch, value: unknown): void {
+  const actorControllers = readActorControllers(value);
+
+  if (actorControllers === null) {
+    return;
+  }
+
+  patch.actorControllers = actorControllers;
+  delete patch.aiActorRefSlugs;
+  delete patch.playerActorRefSlug;
+  delete patch.playerRoleRefSlug;
+
+  const playerController = actorControllers.find(
+    (controller) => controller.controller === 'player',
+  );
+
+  if (playerController !== undefined) {
+    patch.playerActorRefSlug = playerController.refSlug;
+    patch.playerRoleRefSlug = playerController.refSlug;
+
+    if (patch.playerRoleMode === undefined) {
+      patch.playerRoleMode = 'character';
+    }
+    return;
+  }
+
+  delete patch.playerRoleInstructions;
+  delete patch.playerRoleLabel;
+  patch.playerRoleMode = 'observer';
 }
 
 function getJsonCandidates(content: string): string[] {
@@ -148,6 +218,50 @@ function parseJson(candidate: string): unknown {
   }
 }
 
+function readActorControllers(value: unknown): readonly SceneActorControllerAlias[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const controllers: SceneActorControllerAlias[] = [];
+
+  for (const item of value) {
+    if (!isRecord(item)) {
+      continue;
+    }
+
+    const refSlug = readString(item.refSlug)?.trim();
+    const controller = readActorController(item.controller);
+
+    if (
+      refSlug === undefined ||
+      refSlug.length === 0 ||
+      controller === null ||
+      controllers.some((existing) => existing.refSlug === refSlug)
+    ) {
+      continue;
+    }
+
+    controllers.push({ controller, refSlug });
+  }
+
+  return controllers;
+}
+
+function readActorController(value: unknown): SceneActorControllerAlias['controller'] | null {
+  return value === 'player' || value === 'ai-personal' ? value : null;
+}
+
+function readRefSlugArray(value: unknown): readonly string[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  return value
+    .flatMap((item) => (typeof item === 'string' ? [item.trim()] : []))
+    .filter((item, index, items) => item.length > 0 && items.indexOf(item) === index);
+}
+
 function readString(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
@@ -171,11 +285,7 @@ function readStringArray(value: unknown): readonly string[] | null {
 }
 
 function readStringArrayItem(value: unknown): readonly string[] {
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
-  ) {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
     return [String(value)];
   }
 

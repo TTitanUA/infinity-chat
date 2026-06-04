@@ -49,6 +49,7 @@ export type SceneProposalField =
   | 'title';
 
 const unknownStoryEntityReferenceLabel = 'Неизвестная сущность';
+const selectedCharacterPlayerInstructions = 'Игрок действует через выбранного персонажа сцены.';
 
 export function createSceneProfileProposal(
   toolCall: SceneProfilePatchToolCall,
@@ -64,8 +65,14 @@ export function createSceneProfileProposal(
     form.playerRoleEntityId === null
       ? null
       : (characters.find((character) => character.id === form.playerRoleEntityId) ?? null);
+  const actorAliasParticipantRefSlugs = getActorAliasParticipantRefSlugs(patch);
+  const actorAliasPlayerRefSlug = getActorAliasPlayerRefSlug(patch);
+  const playerRoleRefSlug =
+    patch.actorControllers === undefined
+      ? (patch.playerRoleRefSlug ?? actorAliasPlayerRefSlug)
+      : actorAliasPlayerRefSlug;
   const playerRoleProposal = createPlayerRoleProposalValue(
-    patch.playerRoleRefSlug,
+    playerRoleRefSlug,
     characterIndex,
     form.playerRoleEntityId,
   );
@@ -76,13 +83,25 @@ export function createSceneProfileProposal(
     form.location,
   );
   const participantsProposal = createReferenceTextProposalValue(
-    patch.participantRefSlugs ?? patch.participantsText,
+    createParticipantsProposalInput(patch, form.participantsText, actorAliasParticipantRefSlugs),
     characterIndex,
   );
   const npcAgentsProposal = createReferenceTextProposalValue(
     patch.npcAgentRefSlugs ?? patch.npcAgentsText,
     characterIndex,
   );
+  const actorAliasPlayerCharacter =
+    actorAliasPlayerRefSlug === undefined || actorAliasPlayerRefSlug === null
+      ? null
+      : resolveStoryEntityReference(actorAliasPlayerRefSlug, characterIndex);
+  const actorAliasPlayerLabel =
+    actorAliasPlayerRefSlug === undefined ||
+    actorAliasPlayerRefSlug === null ||
+    actorAliasPlayerCharacter === null
+      ? undefined
+      : actorAliasPlayerCharacter.label;
+  const actorAliasPlayerInstructions =
+    actorAliasPlayerLabel === undefined ? undefined : selectedCharacterPlayerInstructions;
 
   addProposalChange(changes, {
     field: 'title',
@@ -163,13 +182,13 @@ export function createSceneProfileProposal(
   addProposalChange(changes, {
     field: 'playerRoleLabel',
     label: 'Название роли',
-    nextValue: patch.playerRoleLabel,
+    nextValue: patch.playerRoleLabel ?? actorAliasPlayerLabel,
     previousValue: form.playerRoleLabel,
   });
   addProposalChange(changes, {
     field: 'playerRoleInstructions',
     label: 'Инструкции роли',
-    nextValue: patch.playerRoleInstructions,
+    nextValue: patch.playerRoleInstructions ?? actorAliasPlayerInstructions,
     previousValue: form.playerRoleInstructions,
   });
 
@@ -194,7 +213,8 @@ export function applySceneProposalChange(
   if (change.field === 'playerRoleEntityId') {
     return {
       ...form,
-      playerRoleEntityId: change.nextValue === null || change.nextValue === '' ? null : change.nextValue,
+      playerRoleEntityId:
+        change.nextValue === null || change.nextValue === '' ? null : change.nextValue,
     };
   }
 
@@ -208,6 +228,60 @@ export function applySceneProposalChange(
     ...form,
     [change.field]: change.nextValue ?? '',
   };
+}
+
+function getActorAliasPlayerRefSlug(
+  patch: SceneProfilePatchToolCall['patch'],
+): string | null | undefined {
+  if (patch.actorControllers !== undefined) {
+    return patch.actorControllers.find((controller) => controller.controller === 'player')?.refSlug;
+  }
+
+  return patch.playerActorRefSlug;
+}
+
+function getActorAliasParticipantRefSlugs(
+  patch: SceneProfilePatchToolCall['patch'],
+): readonly string[] {
+  if (patch.actorControllers !== undefined) {
+    return patch.actorControllers.map((controller) => controller.refSlug);
+  }
+
+  return [
+    ...(patch.playerActorRefSlug === undefined || patch.playerActorRefSlug === null
+      ? []
+      : [patch.playerActorRefSlug]),
+    ...(patch.aiActorRefSlugs ?? []),
+  ].filter((refSlug, index, items) => items.indexOf(refSlug) === index);
+}
+
+function createParticipantsProposalInput(
+  patch: SceneProfilePatchToolCall['patch'],
+  currentParticipantsText: string,
+  actorAliasRefSlugs: readonly string[],
+): readonly string[] | string | undefined {
+  if (patch.participantRefSlugs !== undefined) {
+    return patch.participantRefSlugs;
+  }
+
+  if (patch.participantsText !== undefined) {
+    return patch.participantsText;
+  }
+
+  if (actorAliasRefSlugs.length === 0) {
+    return undefined;
+  }
+
+  return mergeReferenceTextWithRefSlugs(currentParticipantsText, actorAliasRefSlugs);
+}
+
+function mergeReferenceTextWithRefSlugs(
+  referenceText: string,
+  refSlugs: readonly string[],
+): readonly string[] {
+  return [...parseStorySceneTextList(referenceText), ...refSlugs].filter(
+    (refSlug, index, items) => refSlug.length > 0 && items.indexOf(refSlug) === index,
+  );
 }
 
 function addProposalChange(

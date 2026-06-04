@@ -4,6 +4,7 @@ import { selectActiveOverlay, useUiStore } from '@app/state';
 import {
   buildStoryScenePreparationPayload,
   deriveStoryScenePreparationDraft,
+  emptyStoryScenePreparationDraft,
   parseStorySceneTextList,
   validateStoryScenePreparationDraft,
   type StoryScenePreparationDraft,
@@ -81,6 +82,7 @@ const roleModeOptions = [
   readonly label: string;
   readonly summary: string;
 }[];
+const playerCharacterRoleInstructions = 'Игрок действует через выбранного персонажа сцены.';
 const unknownStoryEntityReferenceLabel = 'Неизвестная сущность';
 
 export function StorySceneScreen({
@@ -105,8 +107,9 @@ export function StorySceneScreen({
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [session, setSession] = useState<StorySceneSession | null>(null);
-  const [validationErrors, setValidationErrors] =
-    useState<StoryScenePreparationValidationErrors>({});
+  const [validationErrors, setValidationErrors] = useState<StoryScenePreparationValidationErrors>(
+    {},
+  );
   const assistantOpen = activeOverlay === 'storySceneAssistant';
   const scenePhase = getStoryScenePhase(session);
   const isEditable = scenePhase === 'draft';
@@ -131,6 +134,11 @@ export function StorySceneScreen({
     form?.playerRoleEntityId === null
       ? null
       : (characters.find((character) => character.id === form?.playerRoleEntityId) ?? null);
+  const selectedParticipantCharacters = useMemo(
+    () =>
+      form === null ? [] : getSelectedParticipantCharacters(form.participantsText, characters),
+    [characters, form],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -287,7 +295,8 @@ export function StorySceneScreen({
   }
 
   function updateRoleMode(playerRoleMode: SceneRoleMode): void {
-    const option = roleModeOptions.find((item) => item.id === playerRoleMode) ?? roleModeOptions[0]!;
+    const option =
+      roleModeOptions.find((item) => item.id === playerRoleMode) ?? roleModeOptions[0]!;
 
     updateForm({
       playerRoleMode,
@@ -313,17 +322,62 @@ export function StorySceneScreen({
     });
   }
 
+  function updateActorController(
+    character: CharacterEntity,
+    controller: 'ai-personal' | 'player',
+  ): void {
+    if (controller === 'player') {
+      updateForm({
+        playerRoleEntityId: character.id,
+        playerRoleInstructions: playerCharacterRoleInstructions,
+        playerRoleLabel: character.label,
+        playerRoleMode: 'character',
+      });
+      return;
+    }
+
+    if (
+      form?.playerRoleMode === 'character' &&
+      form.playerRoleEntityId !== null &&
+      form.playerRoleEntityId === character.id
+    ) {
+      updateForm({
+        playerRoleEntityId: null,
+        playerRoleInstructions: emptyStoryScenePreparationDraft.playerRoleInstructions,
+        playerRoleLabel: emptyStoryScenePreparationDraft.playerRoleLabel,
+        playerRoleMode: 'observer',
+      });
+    }
+  }
+
   function updateParticipantReference(refSlug: string, selected: boolean): void {
     if (form === null) {
       return;
     }
 
-    updateForm({
+    const removedCharacter = characters.find((character) => character.refSlug === refSlug);
+    const nextPatch: Partial<StorySceneForm> = {
       npcAgentsText: selected
         ? form.npcAgentsText
         : updateSceneReferenceText(form.npcAgentsText, refSlug, false),
       participantsText: updateSceneReferenceText(form.participantsText, refSlug, selected),
-    });
+    };
+
+    if (
+      !selected &&
+      removedCharacter !== undefined &&
+      form.playerRoleMode === 'character' &&
+      form.playerRoleEntityId === removedCharacter.id
+    ) {
+      Object.assign(nextPatch, {
+        playerRoleEntityId: null,
+        playerRoleInstructions: emptyStoryScenePreparationDraft.playerRoleInstructions,
+        playerRoleLabel: emptyStoryScenePreparationDraft.playerRoleLabel,
+        playerRoleMode: 'observer',
+      });
+    }
+
+    updateForm(nextPatch);
     clearValidationError('participantsText');
 
     if (!selected) {
@@ -365,14 +419,25 @@ export function StorySceneScreen({
     }
 
     try {
+      const preparation = buildStoryScenePreparationPayload(form, characters, {
+        storyEntityReferencesLoaded: true,
+      });
+      const selectedEntityIds = new Set<string>();
+
+      for (const actor of preparation.actors ?? []) {
+        if (actor.controller === 'ai-personal') {
+          selectedEntityIds.add(actor.entityId);
+        }
+      }
+
+      for (const agent of preparation.npcAgents ?? []) {
+        selectedEntityIds.add(agent.entityId);
+      }
+
       await ensureSelectedCharacterAgentsEnabled({
         agents,
         projectId,
-        selectedEntityIds: (
-          buildStoryScenePreparationPayload(form, characters, {
-            storyEntityReferencesLoaded: true,
-          }).npcAgents ?? []
-        ).map((agent) => agent.entityId),
+        selectedEntityIds: [...selectedEntityIds],
       });
       const confirmedSession = await window.infinity.storyScenes.confirmPreparation({
         sessionId: sceneId,
@@ -497,9 +562,7 @@ export function StorySceneScreen({
           (change) => change.validationError !== undefined,
         );
 
-        return invalidChanges.length > 0
-          ? { ...currentProposal, changes: invalidChanges }
-          : null;
+        return invalidChanges.length > 0 ? { ...currentProposal, changes: invalidChanges } : null;
       }
 
       return null;
@@ -641,8 +704,7 @@ export function StorySceneScreen({
             <header>
               <h2>Сцена уже запущена</h2>
               <p>
-                Подготовка сцены закрыта. Роль игрока во время сцены меняется на экране самой
-                сцены.
+                Подготовка сцены закрыта. Роль игрока во время сцены меняется на экране самой сцены.
               </p>
             </header>
             <Button onClick={() => void onOpenScene?.(sceneId)} variant="primary">
@@ -742,6 +804,12 @@ export function StorySceneScreen({
               {renderValidationError(validationErrors.participantsText)}
               {renderInlineProposal('participantsText')}
             </div>
+            <ActorControllerControls
+              characters={selectedParticipantCharacters}
+              onChange={updateActorController}
+              playerRoleEntityId={form.playerRoleEntityId}
+              playerRoleMode={form.playerRoleMode}
+            />
             <div className={styles.field}>
               <span>AI-агенты NPC</span>
               <SceneReferenceChecklist
@@ -787,9 +855,7 @@ export function StorySceneScreen({
           <section className={styles.block}>
             <header>
               <h2>Роль игрока</h2>
-              <p>
-                Роль задается для этой сцены. Ее можно будет изменить позже уже по ходу сцены.
-              </p>
+              <p>Роль задается для этой сцены. Ее можно будет изменить позже уже по ходу сцены.</p>
             </header>
             <div className={styles.twoColumns}>
               <label className={styles.field}>
@@ -982,6 +1048,60 @@ function SceneReferenceChecklist({
               {item.summary.trim().length > 0 ? <small>{item.summary}</small> : null}
             </span>
           </label>
+        );
+      })}
+    </div>
+  );
+}
+
+function ActorControllerControls({
+  characters,
+  onChange,
+  playerRoleEntityId,
+  playerRoleMode,
+}: {
+  readonly characters: readonly CharacterEntity[];
+  readonly onChange: (character: CharacterEntity, controller: 'ai-personal' | 'player') => void;
+  readonly playerRoleEntityId: string | null;
+  readonly playerRoleMode: SceneRoleMode;
+}): JSX.Element | null {
+  if (characters.length === 0) {
+    return null;
+  }
+
+  return (
+    <div aria-label="Контроллеры участников" className={styles.actorControllers} role="group">
+      {characters.map((character) => {
+        const formattedRef = formatStoryEntityRef(character);
+        const isPlayerControlled =
+          playerRoleMode === 'character' && playerRoleEntityId === character.id;
+
+        return (
+          <div className={styles.actorControllerRow} key={character.id}>
+            <strong>{formattedRef}</strong>
+            <div className={styles.actorControllerOptions}>
+              <label>
+                <input
+                  aria-label={`AI управляет ${formattedRef}`}
+                  checked={!isPlayerControlled}
+                  name={`actor-controller-${character.id}`}
+                  onChange={() => onChange(character, 'ai-personal')}
+                  type="radio"
+                />
+                <span>AI</span>
+              </label>
+              <label>
+                <input
+                  aria-label={`Игрок управляет ${formattedRef}`}
+                  checked={isPlayerControlled}
+                  name={`actor-controller-${character.id}`}
+                  onChange={() => onChange(character, 'player')}
+                  type="radio"
+                />
+                <span>Игрок</span>
+              </label>
+            </div>
+          </div>
         );
       })}
     </div>
@@ -1285,6 +1405,35 @@ function isSceneReferenceSelected(value: string, entity: CharacterEntity): boole
     references.includes(entity.id) ||
     references.includes(entity.label)
   );
+}
+
+function getSelectedParticipantCharacters(
+  participantsText: string,
+  characters: readonly CharacterEntity[],
+): CharacterEntity[] {
+  const charactersById = new Map(characters.map((character) => [character.id, character]));
+  const charactersByRefSlug = new Map(
+    characters.map((character) => [character.refSlug, character]),
+  );
+  const charactersByLabel = new Map(characters.map((character) => [character.label, character]));
+  const selectedCharacters: CharacterEntity[] = [];
+  const selectedIds = new Set<string>();
+
+  for (const reference of parseStorySceneTextList(participantsText)) {
+    const character =
+      charactersByRefSlug.get(reference) ??
+      charactersById.get(reference) ??
+      charactersByLabel.get(reference);
+
+    if (character === undefined || selectedIds.has(character.id)) {
+      continue;
+    }
+
+    selectedIds.add(character.id);
+    selectedCharacters.push(character);
+  }
+
+  return selectedCharacters;
 }
 
 function describeParticipantText(
