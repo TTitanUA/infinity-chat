@@ -925,6 +925,22 @@ describe('shared IPC contracts', () => {
         preparation: {
           location: '  Кухня общежития  ',
           participants: ['  hero  ', '', 'npc-1', 'hero'],
+          actors: [
+            {
+              entityId: ' hero ',
+              controller: 'player',
+              roleLabel: '  Главная героиня  ',
+              instructions: '  Игрок действует через нее.  ',
+            },
+            {
+              entityId: ' npc-1 ',
+              controller: 'ai-personal',
+            },
+            {
+              entityId: 'hero',
+              controller: 'ai-personal',
+            },
+          ],
           npcAgents: [
             {
               entityId: ' npc-1 ',
@@ -954,6 +970,20 @@ describe('shared IPC contracts', () => {
         confirmedAt: null,
         location: 'Кухня общежития',
         participants: ['hero', 'npc-1'],
+        actors: [
+          {
+            entityId: 'hero',
+            controller: 'player',
+            roleLabel: 'Главная героиня',
+            instructions: 'Игрок действует через нее.',
+          },
+          {
+            entityId: 'npc-1',
+            controller: 'ai-personal',
+            roleLabel: '',
+            instructions: '',
+          },
+        ],
         npcAgents: [
           {
             entityId: 'npc-1',

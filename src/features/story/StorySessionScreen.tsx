@@ -49,6 +49,7 @@ import {
 import {
   getSceneLengthSignals,
   getStoryCompletionReviewFromSession,
+  getStoryAgenticDebug,
   getStoryCharacterAgentsDebug,
   getStoryChoiceGenerationDebug,
   getStoryChoicesFromMessage,
@@ -780,6 +781,7 @@ function StoryDebugDialog({
   readonly onClose: () => void;
 }): JSX.Element {
   const mechanics = getStoryMechanicsDebug(message);
+  const agentic = getStoryAgenticDebug(message);
   const characterAgents = getStoryCharacterAgentsDebug(message);
   const choiceGeneration = getStoryChoiceGenerationDebug(message);
   const titleId = 'story-debug-title';
@@ -800,6 +802,7 @@ function StoryDebugDialog({
             {choiceGeneration ? (
               <DebugRow label="choiceGeneration" value={choiceGeneration} />
             ) : null}
+            {agentic ? <DebugRow label="agentic" value={agentic} /> : null}
             {characterAgents ? <DebugRow label="characterAgents" value={characterAgents} /> : null}
           </div>
         </ModalBody>
@@ -875,10 +878,15 @@ function sanitizeDebugValueForDisplay(value: unknown): unknown {
 }
 
 function shouldRedactDebugStoryEntityId(record: Record<string, unknown>, field: string): boolean {
-  return hasDebugStoryEntityRefSlugSibling(record, field) || isDebugStoryEntityReferenceShape(record);
+  return (
+    hasDebugStoryEntityRefSlugSibling(record, field) || isDebugStoryEntityReferenceShape(record)
+  );
 }
 
-function hasDebugStoryEntityRefSlugSibling(record: Record<string, unknown>, field: string): boolean {
+function hasDebugStoryEntityRefSlugSibling(
+  record: Record<string, unknown>,
+  field: string,
+): boolean {
   const refSlugFields = storyEntityRefSlugDebugFields[field] ?? [];
 
   return refSlugFields.some((refSlugField) => refSlugField in record);
@@ -892,7 +900,10 @@ function isDebugStoryEntityReferenceShape(record: Record<string, unknown>): bool
   );
 }
 
-function readDebugStoryEntityRefSlug(record: Record<string, unknown>, field: string): string | null {
+function readDebugStoryEntityRefSlug(
+  record: Record<string, unknown>,
+  field: string,
+): string | null {
   const refSlugFields = storyEntityRefSlugDebugFields[field] ?? [];
 
   for (const refSlugField of refSlugFields) {
@@ -909,7 +920,8 @@ function readDebugStoryEntityRefSlug(record: Record<string, unknown>, field: str
 function getScenePlayerRole(session: StorySession): ScenePlayerRoleDraft {
   const sceneSetup = getSceneSetup(session);
   const playerRoleMode = normalizeSceneRoleMode(sceneSetup.playerRoleMode);
-  const playerRoleLabel = readString(sceneSetup.playerRoleLabel) || getSceneRoleModeLabel(playerRoleMode);
+  const playerRoleLabel =
+    readString(sceneSetup.playerRoleLabel) || getSceneRoleModeLabel(playerRoleMode);
 
   return {
     playerRoleEntityId: readNullableString(sceneSetup.playerRoleEntityId),

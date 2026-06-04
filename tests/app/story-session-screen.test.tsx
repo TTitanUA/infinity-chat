@@ -607,6 +607,62 @@ describe('StorySessionScreen', () => {
     expect(screen.queryByText(/character-anna/u)).not.toBeInTheDocument();
   });
 
+  it('renders agentic story debug metadata with planner composer and writer details', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([
+        message({
+          id: 'assistant-agentic-debug',
+          metadata: {
+            story: {
+              agentic: {
+                inputSplit: {
+                  playerAction: 'Я ставлю чашку на стол.',
+                  oocDirective: 'Удержать напряжение.',
+                },
+                planner: {
+                  beat: 'Анна проверяет реакцию героя.',
+                  focusActors: ['CH_ANNA_1'],
+                  tone: 'quiet tension',
+                },
+                personalAgents: [
+                  {
+                    runId: 'agent-run-1',
+                    entityId: 'character-anna',
+                    refSlug: 'CH_ANNA_1',
+                    intent: 'Понять, заметил ли герой паузу.',
+                    line: 'Ты давно здесь?',
+                  },
+                ],
+                composer: {
+                  eventFrame: {
+                    outcome: 'разговор становится осторожнее',
+                  },
+                },
+                writer: {
+                  finalText: 'Анна тихо спрашивает героя, давно ли он здесь.',
+                },
+              },
+            },
+          },
+        }),
+      ]),
+    );
+
+    renderStory();
+    fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
+
+    expect(within(dialog).getByText('agentic')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Анна проверяет реакцию героя/u)).toBeInTheDocument();
+    expect(within(dialog).getByText(/разговор становится осторожнее/u)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Анна тихо спрашивает героя, давно ли он здесь/u),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/CH_ANNA_1/u)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/character-anna/u)).not.toBeInTheDocument();
+  });
+
   it('renders completed scenes as read-only', async () => {
     renderStory(
       session({

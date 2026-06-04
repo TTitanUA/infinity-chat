@@ -53,11 +53,25 @@ export const storyCharacterAgentDtoSchema = storyCharacterAgentConfigSchema
   })
   .strict();
 
+export const storyCharacterAgentImageIntentSchema = z
+  .object({
+    audience: trimmedStringSchema.max(500).default(''),
+    about: trimmedStringSchema.max(500).default('self'),
+    desiredShift: trimmedStringSchema.max(1200).default(''),
+    method: trimmedStringSchema.max(1200).default(''),
+  })
+  .strict();
+
 export const storyCharacterAgentIntentSchema = z
   .object({
     entityId: storyIdSchema,
     displayName: trimmedStringSchema.min(1).max(120),
     status: z.enum(['ok', 'error', 'skipped']).default('ok'),
+    intent: trimmedStringSchema.max(2000).default(''),
+    line: trimmedStringSchema.max(1200).nullable().default(null),
+    feeling: trimmedStringSchema.max(500).nullable().default(null),
+    noticed: trimmedStringSchema.max(1000).nullable().default(null),
+    imageIntent: storyCharacterAgentImageIntentSchema.nullable().default(null),
     publicIntent: trimmedStringSchema.max(2000).default(''),
     speech: trimmedStringSchema.max(1200).nullable().default(null),
     action: trimmedStringSchema.max(1200).nullable().default(null),
@@ -84,5 +98,6 @@ export type StoryCharacterAgentPublicConfig = z.output<
 >;
 export type StoryCharacterAgentListItem = z.output<typeof storyCharacterAgentListItemSchema>;
 export type StoryCharacterAgentDto = z.output<typeof storyCharacterAgentDtoSchema>;
+export type StoryCharacterAgentImageIntent = z.output<typeof storyCharacterAgentImageIntentSchema>;
 export type StoryCharacterAgentIntent = z.output<typeof storyCharacterAgentIntentSchema>;
 export type StoryCharacterAgentDebug = z.output<typeof storyCharacterAgentDebugSchema>;

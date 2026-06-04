@@ -1,0 +1,413 @@
+import type { ProjectRow, SessionRow } from '@main/db/schema';
+import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import type { JsonValue } from '@shared/ipc';
+import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import type { StoryMechanicsState } from '@shared/story-state';
+import type { StoryScenePreparation } from '@shared/story-settings';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
+import { z } from 'zod';
+import type { StoryRuntimeEntityRef } from './story-runtime-context';
+
+export type StoryAgenticInputSplit = {
+  readonly rawInput: string;
+  readonly playerAction: string;
+  readonly oocDirective: string;
+};
+
+export type StoryAgenticActor = {
+  readonly entityId: string;
+  readonly controller: 'player' | 'ai-personal';
+  readonly roleLabel: string;
+  readonly instructions: string;
+};
+
+export type StoryAgenticPlannerFrame = z.output<typeof storyAgenticPlannerFrameSchema>;
+export type StoryAgenticComposerFrame = z.output<typeof storyAgenticComposerFrameSchema>;
+
+export type StoryAgenticPipelineFrame = {
+  readonly input: StoryAgenticInputSplit;
+  readonly actors: readonly StoryAgenticActor[];
+  readonly planner: StoryAgenticPlannerFrame;
+  readonly composer: StoryAgenticComposerFrame;
+};
+
+export const storyAgenticPlannerFrameSchema = z
+  .object({
+    beat: z.string().trim().max(1200).default(''),
+    focusActors: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
+    constraints: z.array(z.string().trim().min(1).max(500)).max(20).default([]),
+    tone: z.string().trim().max(500).default(''),
+    orderHints: z.array(z.string().trim().min(1).max(500)).max(20).default([]),
+    rationale: z.string().trim().max(1200).nullable().default(null),
+  })
+  .strict();
+
+export const storyAgenticComposerCharacterBeatSchema = z
+  .object({
+    actor: z.string().trim().min(1).max(160),
+    outcome: z.string().trim().max(1000).default(''),
+    line: z.string().trim().max(1200).nullable().default(null),
+    visibleEmotion: z.string().trim().max(500).nullable().default(null),
+  })
+  .strict();
+
+export const storyAgenticComposerFrameSchema = z
+  .object({
+    eventSummary: z.string().trim().max(2000).default(''),
+    orderedEvents: z.array(z.string().trim().min(1).max(1000)).max(24).default([]),
+    characterBeats: z.array(storyAgenticComposerCharacterBeatSchema).max(30).default([]),
+    writerInstructions: z.array(z.string().trim().min(1).max(800)).max(20).default([]),
+    unresolvedConflicts: z.array(z.string().trim().min(1).max(800)).max(12).default([]),
+  })
+  .strict();
+
+export function hasStoryAgenticActors(sceneSetup: StoryScenePreparation): boolean {
+  return readStoryAgenticActors(sceneSetup).length > 0;
+}
+
+export function readStoryAgenticActors(sceneSetup: StoryScenePreparation): StoryAgenticActor[] {
+  const actors = (sceneSetup as { readonly actors?: unknown }).actors;
+
+  if (!Array.isArray(actors)) {
+    return [];
+  }
+
+  return actors
+    .map((actor) => normalizeStoryAgenticActor(actor))
+    .filter((actor): actor is StoryAgenticActor => actor !== null);
+}
+
+export async function runStoryAgenticPlanner(input: {
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly sceneSetup: StoryScenePreparation;
+  readonly state: StoryMechanicsState;
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly inputSplit: StoryAgenticInputSplit;
+  readonly actors: readonly StoryAgenticActor[];
+}): Promise<StoryAgenticPlannerFrame> {
+  const rawText = await collectProviderText({
+    adapter: input.adapter,
+    providerId: input.providerId,
+    model: input.model,
+    settings: input.settings,
+    messages: buildPlannerMessages(input),
+  });
+
+  return parsePlannerFrame(rawText, input);
+}
+
+export async function runStoryAgenticComposer(input: {
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly sceneSetup: StoryScenePreparation;
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly inputSplit: StoryAgenticInputSplit;
+  readonly actors: readonly StoryAgenticActor[];
+  readonly planner: StoryAgenticPlannerFrame;
+  readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
+}): Promise<StoryAgenticComposerFrame> {
+  const rawText = await collectProviderText({
+    adapter: input.adapter,
+    providerId: input.providerId,
+    model: input.model,
+    settings: input.settings,
+    messages: buildComposerMessages(input),
+  });
+
+  return parseComposerFrame(rawText, input);
+}
+
+export function buildStoryAgenticWriterInstruction(frame: StoryAgenticPipelineFrame): string {
+  return [
+    'Agentic scene event frame. Use this as the source of truth for the next story beat.',
+    'Do not invent hidden motivations or major facts beyond this frame.',
+    'Do not render OOC/director notes as character speech or character action.',
+    '',
+    `playerAction: ${frame.input.playerAction || 'none'}`,
+    `oocDirective: ${frame.input.oocDirective || 'none'}`,
+    '',
+    'Actors:',
+    ...frame.actors.map(formatAgenticActorLine),
+    '',
+    'Planner:',
+    `beat: ${frame.planner.beat || 'none'}`,
+    `focusActors: ${formatList(frame.planner.focusActors)}`,
+    `tone: ${frame.planner.tone || 'none'}`,
+    `constraints: ${formatList(frame.planner.constraints)}`,
+    `orderHints: ${formatList(frame.planner.orderHints)}`,
+    '',
+    'Composer:',
+    `eventSummary: ${frame.composer.eventSummary || 'none'}`,
+    `orderedEvents: ${formatList(frame.composer.orderedEvents)}`,
+    `characterBeats: ${formatCharacterBeats(frame.composer.characterBeats)}`,
+    `writerInstructions: ${formatList(frame.composer.writerInstructions)}`,
+    `unresolvedConflicts: ${formatList(frame.composer.unresolvedConflicts)}`,
+  ].join('\n');
+}
+
+async function collectProviderText(input: {
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly messages: readonly ProviderChatMessage[];
+  readonly settings: JsonValue;
+}): Promise<string> {
+  let content = '';
+
+  for await (const event of input.adapter.streamChat({
+    providerId: input.providerId,
+    model: input.model,
+    messages: input.messages,
+    settings: input.settings,
+    signal: new AbortController().signal,
+  })) {
+    if (event.type === 'delta') {
+      content += event.delta;
+    }
+  }
+
+  return content;
+}
+
+function buildPlannerMessages(input: {
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly sceneSetup: StoryScenePreparation;
+  readonly state: StoryMechanicsState;
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly inputSplit: StoryAgenticInputSplit;
+  readonly actors: readonly StoryAgenticActor[];
+}): ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'story agentic planner request',
+        'Ты планировщик интерактивной сцены. Не пиши прозу и не играй за персонажей.',
+        'Сформируй короткий beat/focus/constraints/order frame для персональных агентов.',
+        'Верни строго JSON без markdown.',
+        'JSON shape: {"beat":"...","focusActors":["..."],"constraints":["..."],"tone":"...","orderHints":["..."],"rationale":null}',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: [
+        `projectId: ${input.project.id}`,
+        `sessionId: ${input.session.id}`,
+        `location: ${input.sceneSetup.location}`,
+        `openingSituation: ${input.sceneSetup.openingSituation}`,
+        `possibleDevelopments: ${formatList(input.sceneSetup.possibleDevelopments)}`,
+        `actors: ${formatActors(input.actors, input.storyEntityRefs)}`,
+        `currentStats: ${input.state.stats.map((stat) => `${stat.id}=${stat.value}`).join('; ')}`,
+        '',
+        `playerAction: ${input.inputSplit.playerAction || 'none'}`,
+        `oocDirective: ${input.inputSplit.oocDirective || 'none'}`,
+      ].join('\n'),
+    },
+  ];
+}
+
+function buildComposerMessages(input: {
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly sceneSetup: StoryScenePreparation;
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly inputSplit: StoryAgenticInputSplit;
+  readonly actors: readonly StoryAgenticActor[];
+  readonly planner: StoryAgenticPlannerFrame;
+  readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
+}): ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'story agentic composer request',
+        'Ты компоновщик событий интерактивной сцены. Не пиши финальную прозу.',
+        'Сведи действие игрока, OOC-директиву, план и outputs персональных агентов в event frame.',
+        'OOC влияет на направление сцены, но не является действием персонажа.',
+        'Верни строго JSON без markdown.',
+        'JSON shape: {"eventSummary":"...","orderedEvents":["..."],"characterBeats":[{"actor":"...","outcome":"...","line":null,"visibleEmotion":null}],"writerInstructions":["..."],"unresolvedConflicts":[]}',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: [
+        `projectId: ${input.project.id}`,
+        `sessionId: ${input.session.id}`,
+        `location: ${input.sceneSetup.location}`,
+        `actors: ${formatActors(input.actors, input.storyEntityRefs)}`,
+        '',
+        `playerAction: ${input.inputSplit.playerAction || 'none'}`,
+        `oocDirective: ${input.inputSplit.oocDirective || 'none'}`,
+        '',
+        'Planner frame:',
+        JSON.stringify(input.planner),
+        '',
+        'Personal agent outputs:',
+        JSON.stringify(input.characterAgentIntents),
+      ].join('\n'),
+    },
+  ];
+}
+
+function parsePlannerFrame(
+  rawText: string,
+  input: { readonly inputSplit: StoryAgenticInputSplit },
+): StoryAgenticPlannerFrame {
+  const parsed = storyAgenticPlannerFrameSchema.safeParse(parseJsonObjectFromProviderText(rawText));
+
+  if (parsed.success) {
+    return parsed.data;
+  }
+
+  return storyAgenticPlannerFrameSchema.parse({
+    beat: input.inputSplit.playerAction || input.inputSplit.oocDirective || 'continue scene',
+    constraints: ['planner JSON parse failed; keep scene consistent'],
+    tone: '',
+    orderHints: [],
+    focusActors: [],
+    rationale: null,
+  });
+}
+
+function parseComposerFrame(
+  rawText: string,
+  input: {
+    readonly inputSplit: StoryAgenticInputSplit;
+    readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
+  },
+): StoryAgenticComposerFrame {
+  const parsed = storyAgenticComposerFrameSchema.safeParse(
+    parseJsonObjectFromProviderText(rawText),
+  );
+
+  if (parsed.success) {
+    return parsed.data;
+  }
+
+  return storyAgenticComposerFrameSchema.parse({
+    eventSummary: input.inputSplit.playerAction || 'The scene continues from the player action.',
+    orderedEvents: [
+      input.inputSplit.playerAction,
+      ...input.characterAgentIntents.map((intent) => intent.publicIntent || intent.action || ''),
+    ].filter((entry) => entry.trim().length > 0),
+    characterBeats: input.characterAgentIntents.map((intent) => ({
+      actor: intent.displayName,
+      outcome: intent.publicIntent || intent.action || '',
+      line: intent.speech,
+      visibleEmotion: intent.visibleEmotion,
+    })),
+    writerInstructions: ['composer JSON parse failed; render only observable events'],
+    unresolvedConflicts: [],
+  });
+}
+
+function parseJsonObjectFromProviderText(rawText: string): unknown {
+  const trimmed = rawText.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/iu)?.[1]?.trim();
+  const firstBraceIndex = trimmed.indexOf('{');
+  const lastBraceIndex = trimmed.lastIndexOf('}');
+  const braced =
+    firstBraceIndex >= 0 && lastBraceIndex > firstBraceIndex
+      ? trimmed.slice(firstBraceIndex, lastBraceIndex + 1)
+      : undefined;
+  const candidates = [fenced, trimmed, braced].filter(
+    (candidate): candidate is string => candidate !== undefined && candidate.length > 0,
+  );
+
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Try the next extraction strategy.
+    }
+  }
+
+  return {};
+}
+
+function normalizeStoryAgenticActor(value: unknown): StoryAgenticActor | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const entityId = getString(value.entityId);
+  const controller = value.controller;
+
+  if (entityId.length === 0 || (controller !== 'player' && controller !== 'ai-personal')) {
+    return null;
+  }
+
+  return {
+    entityId,
+    controller,
+    roleLabel: getString(value.roleLabel),
+    instructions: getString(value.instructions),
+  };
+}
+
+function formatActors(
+  actors: readonly StoryAgenticActor[],
+  storyEntityRefs: readonly StoryRuntimeEntityRef[],
+): string {
+  if (actors.length === 0) {
+    return 'none';
+  }
+
+  const refIndex = new Map(storyEntityRefs.map((ref) => [ref.id, ref]));
+
+  return actors
+    .map((actor) => {
+      const ref = refIndex.get(actor.entityId);
+      const label = ref === undefined ? actor.entityId : formatStoryEntityRef(ref);
+
+      return `${label}: controller=${actor.controller}${
+        actor.roleLabel ? `, role=${actor.roleLabel}` : ''
+      }${actor.instructions ? `, instructions=${actor.instructions}` : ''}`;
+    })
+    .join('; ');
+}
+
+function formatAgenticActorLine(actor: StoryAgenticActor): string {
+  return `${actor.entityId}: controller=${actor.controller}${
+    actor.roleLabel ? `, role=${actor.roleLabel}` : ''
+  }${actor.instructions ? `, instructions=${actor.instructions}` : ''}`;
+}
+
+function formatList(values: readonly string[]): string {
+  return values.length === 0 ? 'none' : values.join(' | ');
+}
+
+function formatCharacterBeats(
+  beats: readonly z.output<typeof storyAgenticComposerCharacterBeatSchema>[],
+): string {
+  if (beats.length === 0) {
+    return 'none';
+  }
+
+  return beats
+    .map(
+      (beat) =>
+        `${beat.actor}: ${beat.outcome || 'no explicit outcome'}${
+          beat.line ? `; line=${beat.line}` : ''
+        }${beat.visibleEmotion ? `; visibleEmotion=${beat.visibleEmotion}` : ''}`,
+    )
+    .join(' | ');
+}
+
+function getString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

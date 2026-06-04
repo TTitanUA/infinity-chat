@@ -632,11 +632,7 @@ export const storyParameterGenreDynamicsSchema = z
       .trim()
       .max(2000)
       .default(defaultStoryParameterGenreDynamics.deescalationTriggers),
-    upperBound: z
-      .string()
-      .trim()
-      .max(2000)
-      .default(defaultStoryParameterGenreDynamics.upperBound),
+    upperBound: z.string().trim().max(2000).default(defaultStoryParameterGenreDynamics.upperBound),
     narratorRule: z
       .string()
       .trim()
@@ -838,10 +834,7 @@ function parseStoryParametersLenient(
   const candidate = {
     agencyMode: value.agencyMode ?? defaults.agencyMode,
     detailLevel: value.detailLevel ?? defaults.detailLevel,
-    genreDynamics: coerceStoryParameterGenreDynamics(
-      value.genreDynamics,
-      defaults.genreDynamics,
-    ),
+    genreDynamics: coerceStoryParameterGenreDynamics(value.genreDynamics, defaults.genreDynamics),
     genres: coerceStoryParameterList(value.genres, defaults.genres, coerceStoryParameterGenre),
     notes: value.notes ?? defaults.notes,
     pace: coerceStoryParameterValue(value.pace, defaults.pace, coerceStoryParameterPace),
@@ -997,12 +990,28 @@ export const storySceneNpcAgentSchema = z
   })
   .strict();
 
+export const storySceneActorControllerSchema = z.enum(['player', 'ai-personal']);
+
+export const storySceneActorSchema = z
+  .object({
+    entityId: storyIdSchema,
+    controller: storySceneActorControllerSchema,
+    roleLabel: trimmedStringSchema.max(240).default(''),
+    instructions: trimmedStringSchema.max(2000).default(''),
+  })
+  .strict();
+
 const storyScenePreparationBaseSchema = z
   .object({
     confirmed: z.boolean().default(false),
     confirmedAt: trimmedStringSchema.nullable().default(null),
     location: trimmedStringSchema.max(500).default(''),
     participants: storyIdListSchema(50),
+    actors: z
+      .array(storySceneActorSchema)
+      .max(50)
+      .default([])
+      .transform((actors) => uniqueStorySceneActors(actors)),
     npcAgents: z
       .array(storySceneNpcAgentSchema)
       .max(50)
@@ -1017,9 +1026,9 @@ const storyScenePreparationBaseSchema = z
     playerRoleMode: storyScenePlayerRoleModeSchema.default(
       defaultStoryScenePlayerRole.playerRoleMode,
     ),
-    playerRoleEntityId: storyIdSchema.nullable().default(
-      defaultStoryScenePlayerRole.playerRoleEntityId,
-    ),
+    playerRoleEntityId: storyIdSchema
+      .nullable()
+      .default(defaultStoryScenePlayerRole.playerRoleEntityId),
     playerRoleLabel: trimmedStringSchema
       .max(240)
       .default(defaultStoryScenePlayerRole.playerRoleLabel),
@@ -1087,6 +1096,8 @@ export const storySceneSessionSettingsSchema = z
 
 export type StoryScenePreparation = z.output<typeof storyScenePreparationSchema>;
 export type StorySceneSessionSettings = z.output<typeof storySceneSessionSettingsSchema>;
+export type StorySceneActor = z.output<typeof storySceneActorSchema>;
+export type StorySceneActorController = z.output<typeof storySceneActorControllerSchema>;
 export type StoryScenePlayerRoleMode = z.output<typeof storyScenePlayerRoleModeSchema>;
 
 export function createDefaultStorySceneSettings(): StorySceneSessionSettings {
@@ -1117,6 +1128,24 @@ function uniqueNpcAgents(
   }
 
   return uniqueAgents;
+}
+
+function uniqueStorySceneActors(
+  actors: readonly z.output<typeof storySceneActorSchema>[],
+): z.output<typeof storySceneActorSchema>[] {
+  const seen = new Set<string>();
+  const uniqueActors: z.output<typeof storySceneActorSchema>[] = [];
+
+  for (const actor of actors) {
+    if (seen.has(actor.entityId)) {
+      continue;
+    }
+
+    seen.add(actor.entityId);
+    uniqueActors.push(actor);
+  }
+
+  return uniqueActors;
 }
 
 function addConfirmedPreparationIssues(

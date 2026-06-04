@@ -5,6 +5,7 @@ import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types
 import type { StoryMechanicsState } from '@shared/story-state';
 import type { StoryScenePreparation } from '@shared/story-settings';
 import {
+  storyCharacterAgentImageIntentSchema,
   storyCharacterAgentIntentSchema,
   type StoryCharacterAgentIntent,
 } from '@shared/story-character-agents';
@@ -40,6 +41,11 @@ export type RunStoryCharacterAgentsInput = {
 };
 
 const generatedIntentSchema = z.object({
+  intent: z.string().trim().max(2000).default(''),
+  line: z.string().trim().max(1200).nullable().default(null),
+  feeling: z.string().trim().max(500).nullable().default(null),
+  noticed: z.string().trim().max(1000).nullable().default(null),
+  imageIntent: storyCharacterAgentImageIntentSchema.strip().nullable().default(null),
   publicIntent: z.string().trim().max(2000).default(''),
   speech: z.string().trim().max(1200).nullable().default(null),
   action: z.string().trim().max(1200).nullable().default(null),
@@ -77,7 +83,9 @@ export async function runStoryCharacterAgents(
   for (const agent of orderedAgents) {
     const agentEntityRef = entityRefIndex.get(agent.entity_id);
     if (agentEntityRef === undefined) {
-      throw new RangeError(`Unknown story entity id in character agent runtime: ${agent.entity_id}.`);
+      throw new RangeError(
+        `Unknown story entity id in character agent runtime: ${agent.entity_id}.`,
+      );
     }
 
     const displayName = agent.display_name || agentEntityRef.label;
@@ -233,7 +241,7 @@ function buildAgentMessages(input: {
         formatRecentMessages(input.recentMessages),
         '',
         'Return JSON shape:',
-        '{"publicIntent":"...","speech":null,"action":null,"visibleEmotion":null,"publicConstraints":[]}',
+        '{"intent":"...","line":null,"action":null,"feeling":null,"noticed":null,"imageIntent":null,"publicIntent":"...","speech":null,"visibleEmotion":null,"publicConstraints":[]}',
       ].join('\n'),
     },
   ];
@@ -249,6 +257,9 @@ function parseAgentIntent(
 ): StoryCharacterAgentIntent {
   const json = parseJsonObjectFromProviderText(rawText);
   const generated = generatedIntentSchema.parse(json);
+  const publicIntent = generated.publicIntent || generated.intent;
+  const speech = generated.speech ?? generated.line;
+  const visibleEmotion = generated.visibleEmotion ?? generated.feeling;
 
   return redactIntentPrivateFragments(
     storyCharacterAgentIntentSchema.parse({
@@ -256,6 +267,12 @@ function parseAgentIntent(
       displayName: input.displayName,
       status: 'ok',
       ...generated,
+      intent: generated.intent || publicIntent,
+      line: generated.line ?? speech,
+      feeling: generated.feeling ?? visibleEmotion,
+      publicIntent,
+      speech,
+      visibleEmotion,
     }),
     input.privateNotes,
   );
@@ -273,6 +290,11 @@ function redactIntentPrivateFragments(
 
   return storyCharacterAgentIntentSchema.parse({
     ...intent,
+    intent: redactText(intent.intent, fragments),
+    line: redactNullableText(intent.line, fragments),
+    feeling: redactNullableText(intent.feeling, fragments),
+    noticed: redactNullableText(intent.noticed, fragments),
+    imageIntent: redactImageIntent(intent.imageIntent, fragments),
     publicIntent: redactText(intent.publicIntent, fragments),
     speech: redactNullableText(intent.speech, fragments),
     action: redactNullableText(intent.action, fragments),
@@ -281,6 +303,22 @@ function redactIntentPrivateFragments(
       redactText(constraint, fragments),
     ),
   });
+}
+
+function redactImageIntent(
+  imageIntent: StoryCharacterAgentIntent['imageIntent'],
+  fragments: readonly string[],
+): StoryCharacterAgentIntent['imageIntent'] {
+  if (imageIntent === null) {
+    return null;
+  }
+
+  return {
+    audience: redactText(imageIntent.audience, fragments),
+    about: redactText(imageIntent.about, fragments),
+    desiredShift: redactText(imageIntent.desiredShift, fragments),
+    method: redactText(imageIntent.method, fragments),
+  };
 }
 
 function collectPrivateFragments(privateNotes: string): string[] {

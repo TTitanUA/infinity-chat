@@ -122,6 +122,11 @@ export function validatePreparedStorySceneEntityRefs(input: {
 
   assertKnownStoryEntityIds('participants', input.sceneSetup.participants, entityRefIndex);
   assertKnownStoryEntityIds(
+    'actors[].entityId',
+    input.sceneSetup.actors.map((actor) => actor.entityId),
+    entityRefIndex,
+  );
+  assertKnownStoryEntityIds(
     'npcAgents[].entityId',
     input.sceneSetup.npcAgents.map((agent) => agent.entityId),
     entityRefIndex,
@@ -252,6 +257,7 @@ function buildStoryNarratorSystemPrompt(input: {
     `sceneSetup.confirmed: ${sceneSetup.confirmed}`,
     `location: ${sceneSetup.location}`,
     `participants: ${formatStoryEntityIdList(sceneSetup.participants, entityRefIndex, ', ')}`,
+    `actors: ${formatStorySceneActors(sceneSetup, entityRefIndex)}`,
     `npcAgents: ${formatNpcAgents(sceneSetup, entityRefIndex)}`,
     `openingSituation: ${sceneSetup.openingSituation}`,
     `possibleDevelopments: ${formatList(sceneSetup.possibleDevelopments)}`,
@@ -275,6 +281,24 @@ function formatMechanicsStats(settings: StoryProjectSettings): string {
 
   return settings.mechanics.stats
     .map((stat) => `${stat.id} (${stat.label})=${stat.value} range[${stat.min},${stat.max}]`)
+    .join('; ');
+}
+
+function formatStorySceneActors(
+  sceneSetup: StoryScenePreparation,
+  entityRefIndex: ReadonlyMap<string, StoryRuntimeEntityRef>,
+): string {
+  if (sceneSetup.actors.length === 0) {
+    return 'none';
+  }
+
+  return sceneSetup.actors
+    .map(
+      (actor) =>
+        `${formatStoryEntityId(actor.entityId, entityRefIndex)}: controller=${actor.controller}${
+          actor.roleLabel ? `, roleLabel=${actor.roleLabel}` : ''
+        }${actor.instructions ? `, instructions=${actor.instructions}` : ''}`,
+    )
     .join('; ');
 }
 

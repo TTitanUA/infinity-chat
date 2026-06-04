@@ -25,6 +25,7 @@ export type StorySessionState = {
 export type StoryMechanicsDebug = Record<string, unknown>;
 export type StoryChoiceGenerationDebug = Record<string, unknown>;
 export type StoryCharacterAgentsDebug = StoryCharacterAgentDebug;
+export type StoryAgenticDebug = Record<string, unknown>;
 
 export type SceneLengthSignals = {
   readonly assistantCharCount: number;
@@ -103,6 +104,17 @@ export function getStoryCharacterAgentsDebug(
   const parsed = storyCharacterAgentDebugSchema.safeParse(characterAgents);
 
   return parsed.success ? parsed.data : null;
+}
+
+export function getStoryAgenticDebug(message: StoryMessage): StoryAgenticDebug | null {
+  const story = readRecord(readRecord(message.metadata).story);
+  const agentic = story.agentic;
+
+  if (!isRecord(agentic) || containsForbiddenPrivateFields(agentic)) {
+    return null;
+  }
+
+  return agentic;
 }
 
 export function getSceneLengthSignals(
@@ -190,12 +202,7 @@ function containsForbiddenPrivateFields(value: unknown): boolean {
   }
 
   for (const [key, entry] of Object.entries(value)) {
-    if (
-      key === 'privateNotes' ||
-      key === 'privatePrompt' ||
-      key === 'privateReasoning' ||
-      key === 'rawText'
-    ) {
+    if (isForbiddenPrivateDebugField(key)) {
       return true;
     }
 
@@ -205,6 +212,20 @@ function containsForbiddenPrivateFields(value: unknown): boolean {
   }
 
   return false;
+}
+
+function isForbiddenPrivateDebugField(key: string): boolean {
+  const normalized = key.toLowerCase();
+
+  return (
+    normalized === 'private' ||
+    normalized === 'privatenotes' ||
+    normalized === 'privateprompt' ||
+    normalized === 'privatereasoning' ||
+    normalized === 'rawtext' ||
+    normalized === 'rawprompt' ||
+    /^raw.*prompt$/u.test(normalized)
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

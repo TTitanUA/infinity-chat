@@ -129,6 +129,7 @@ function readySceneSettings(
       confirmedAt: '2026-05-25T10:00:00.000Z',
       location: 'DISTINCTIVE_LOCATION коммунальный двор у фонтана',
       participants: [currentDefaultParticipantId],
+      actors: [],
       npcAgents: [],
       openingSituation: 'DISTINCTIVE_OPENING игрок замечает свет в пустой квартире.',
       possibleDevelopments: [
@@ -905,9 +906,7 @@ describe('story runtime service', () => {
           sceneSetup: {
             ...sceneSetup,
             participants: [anna.id, boris.id],
-            npcAgents: [
-              { entityId: anna.id, enabled: true, agentMode: 'manual' },
-            ],
+            npcAgents: [{ entityId: anna.id, enabled: true, agentMode: 'manual' }],
             playerRoleMode: 'character',
             playerRoleEntityId: anna.id,
             playerRoleLabel: 'Анна',
@@ -1063,14 +1062,16 @@ describe('story runtime service', () => {
           sessionId: project.defaultSession.id,
           assistantMessageId: assistant.id,
         }),
-      ).rejects.toThrow(/Unknown story entity id.*references\.storyEntityIds.*missing-story-entity-id/i);
+      ).rejects.toThrow(
+        /Unknown story entity id.*references\.storyEntityIds.*missing-story-entity-id/i,
+      );
       expect(streamChat).not.toHaveBeenCalled();
     } finally {
       await fixture.cleanup();
     }
   });
 
-  it('rejects legacy story entities without ref_slug before runtime provider calls', async () => {
+  it('rejects story entity rows without ref_slug before runtime can load them', async () => {
     const streamChat = vi.fn(async function* () {
       yield { type: 'delta' as const, delta: 'Не должно быть вызвано.' };
       yield { type: 'completed' as const, finishReason: 'stop' as const };
@@ -1084,44 +1085,24 @@ describe('story runtime service', () => {
 
     try {
       const project = await createMockStoryProject(fixture.backend);
-      await fixture.backend.db
-        .insertInto('story_entities')
-        .values({
-          id: LEGACY_CHARACTER_ID,
-          project_id: project.project.id,
-          kind_id: 'character',
-          label: 'Старый персонаж',
-          summary: '',
-          visibility: 'assistant-visible',
-          status: 'active',
-          attributes_json: {},
-          ref_slug: null,
-          created_at: '2026-05-25T10:00:00.000Z',
-          updated_at: '2026-05-25T10:00:00.000Z',
-        })
-        .execute();
-      const sceneSetup = readySceneSettings().sceneSetup!;
-      await setStorySettings(
-        fixture.backend,
-        project.defaultSession.id,
-        readySceneSettings({
-          sceneSetup: {
-            ...sceneSetup,
-            participants: [LEGACY_CHARACTER_ID],
-          },
-        }),
-      );
 
       await expect(
-        fixture.backend.services.storyRuntime.sendTurn(
-          {
-            projectId: project.project.id,
-            sessionId: project.defaultSession.id,
-            content: 'Я обращаюсь к старому персонажу.',
-          },
-          vi.fn(),
-        ),
-      ).rejects.toThrow(new RegExp(`missing ref_slug.*${LEGACY_CHARACTER_ID}`, 'i'));
+        fixture.backend.db
+          .insertInto('story_entities')
+          .values({
+            id: LEGACY_CHARACTER_ID,
+            project_id: project.project.id,
+            kind_id: 'character',
+            label: 'Персонаж без slug',
+            summary: '',
+            visibility: 'assistant-visible',
+            status: 'active',
+            attributes_json: {},
+            created_at: '2026-05-25T10:00:00.000Z',
+            updated_at: '2026-05-25T10:00:00.000Z',
+          })
+          .execute(),
+      ).rejects.toThrow(/ref_slug/i);
       expect(streamChat).not.toHaveBeenCalled();
     } finally {
       await fixture.cleanup();
@@ -1180,7 +1161,9 @@ describe('story runtime service', () => {
         }),
       );
       const listEntitiesSpy = vi.spyOn(fixture.backend.repositories.storyCodex, 'listEntities');
-      const runtime = createStoryRuntimeService(fixture.backend.repositories, { get: () => fakeAdapter });
+      const runtime = createStoryRuntimeService(fixture.backend.repositories, {
+        get: () => fakeAdapter,
+      });
 
       await runtime.sendTurn(
         {
@@ -1638,8 +1621,22 @@ describe('story runtime service', () => {
           if (text.includes('PRIVATE_ANNA_SECRET')) {
             yield {
               type: 'delta',
-              delta:
-                '{"publicIntent":"Offer tea without explaining why.","speech":"Хочешь чаю? PRIVATE_ANNA_SECRET","action":"подвигает чашку ближе","visibleEmotion":"осторожная забота","publicConstraints":["не раскрывать письмо","PRIVATE_ANNA_SECRET"],"privateReasoning":"PRIVATE_ANNA_SECRET should stay hidden"}',
+              delta: JSON.stringify({
+                intent: 'Offer tea without explaining why.',
+                line: 'Хочешь чаю? PRIVATE_ANNA_SECRET',
+                action: 'подвигает чашку ближе PRIVATE_ANNA_SECRET',
+                feeling: 'осторожная забота PRIVATE_ANNA_SECRET',
+                noticed: 'PRIVATE_ANNA_SECRET на столе',
+                imageIntent: {
+                  audience: 'игрок PRIVATE_ANNA_SECRET',
+                  about: 'self',
+                  desiredShift: 'казаться спокойной PRIVATE_ANNA_SECRET',
+                  method: 'чай без объяснений PRIVATE_ANNA_SECRET',
+                  privateReasoning: 'PRIVATE_ANNA_SECRET should stay hidden',
+                },
+                publicConstraints: ['не раскрывать письмо', 'PRIVATE_ANNA_SECRET'],
+                privateReasoning: 'PRIVATE_ANNA_SECRET should stay hidden',
+              }),
             };
           } else {
             yield {
@@ -1772,12 +1769,29 @@ describe('story runtime service', () => {
             status: 'ok',
             sanitized_intent_json: expect.objectContaining({
               publicIntent: 'Offer tea without explaining why.',
+              intent: 'Offer tea without explaining why.',
+              speech: 'Хочешь чаю? [redacted]',
+              line: 'Хочешь чаю? [redacted]',
+              action: 'подвигает чашку ближе [redacted]',
+              visibleEmotion: 'осторожная забота [redacted]',
+              feeling: 'осторожная забота [redacted]',
+              noticed: '[redacted] на столе',
+              imageIntent: {
+                audience: 'игрок [redacted]',
+                about: 'self',
+                desiredShift: 'казаться спокойной [redacted]',
+                method: 'чай без объяснений [redacted]',
+              },
             }),
           }),
           expect.objectContaining({
             status: 'ok',
             sanitized_intent_json: expect.objectContaining({
               publicIntent: 'Watch the player from the doorway.',
+              intent: 'Watch the player from the doorway.',
+              line: null,
+              visibleEmotion: 'настороженность',
+              feeling: 'настороженность',
             }),
           }),
         ]),
@@ -1796,6 +1810,195 @@ describe('story runtime service', () => {
       expect(serializedMetadata).toContain('Offer tea without explaining why.');
       expect(serializedMetadata).not.toContain('PRIVATE_ANNA_SECRET');
       expect(serializedMetadata).not.toContain('PRIVATE_BORIS_SECRET');
+      expect(serializedMetadata).not.toContain('privateNotes');
+      expect(serializedMetadata).not.toContain('privateReasoning');
+      expect(serializedMetadata).not.toContain('story character agent intent request');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('runs agentic actor scenes through planner agents composer and final writer', async () => {
+    const capturedCalls: string[] = [];
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        const text = JSON.stringify(input.messages);
+
+        if (text.includes('story agentic planner request')) {
+          capturedCalls.push('planner');
+          yield {
+            type: 'delta',
+            delta: JSON.stringify({
+              beat: 'Макс проверяет, насколько героиня спокойна.',
+              focusActors: ['CH_MAX_1'],
+              constraints: ['не выводить OOC как реплику'],
+              tone: 'quiet tension',
+              orderHints: ['player before max'],
+            }),
+          };
+        } else if (text.includes('story character agent intent request')) {
+          capturedCalls.push('agent');
+          yield {
+            type: 'delta',
+            delta: JSON.stringify({
+              intent: 'сделать вид, что он не ждал вопроса',
+              line: 'Ты поздно.',
+              feeling: 'нервничает',
+              noticed: 'героиня улыбается слишком спокойно',
+              imageIntent: {
+                audience: 'hero',
+                about: 'self',
+                desiredShift: 'казаться равнодушным',
+                method: 'короткая реплика',
+              },
+            }),
+          };
+        } else if (text.includes('story agentic composer request')) {
+          capturedCalls.push('composer');
+          yield {
+            type: 'delta',
+            delta: JSON.stringify({
+              eventSummary: 'Героиня улыбается, Макс отвечает коротко и скрывает нервозность.',
+              orderedEvents: ['player smiles', 'max answers'],
+              characterBeats: [
+                {
+                  actor: 'Макс',
+                  outcome: 'скрывает нервозность',
+                  line: 'Ты поздно.',
+                  visibleEmotion: 'сдержанность',
+                },
+              ],
+              writerInstructions: ['держать OOC как режиссерскую поправку'],
+              unresolvedConflicts: [],
+            }),
+          };
+        } else if (text.includes('mechanics extraction pass')) {
+          capturedCalls.push('mechanics');
+          yield {
+            type: 'delta',
+            delta:
+              '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
+          };
+        } else {
+          capturedCalls.push('writer');
+          yield {
+            type: 'delta',
+            delta: 'Ты улыбаешься Максу, и он отвечает коротко, будто это ничего не значит.',
+          };
+        }
+
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const storyRepos = createStoryRepositories(fixture.backend.db);
+      const max = await storyRepos.entities.create({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Макс',
+        summary: 'Сдержанный сосед.',
+      });
+      await fixture.backend.services.storyCharacterAgents.updateCharacterAgent({
+        projectId: project.project.id,
+        entityId: max.id,
+        config: {
+          enabled: true,
+          displayName: 'Макс',
+          publicPersona: 'Сдержанный и резкий.',
+          privateNotes: 'PRIVATE_MAX_SECRET ждал героиню.',
+          goals: ['скрыть ожидание'],
+          boundaries: ['не признаться прямо'],
+        },
+      });
+      const sceneSetup = readySceneSettings().sceneSetup!;
+
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: [currentDefaultParticipantId, max.id],
+            actors: [
+              {
+                entityId: currentDefaultParticipantId,
+                controller: 'player',
+                roleLabel: 'Героиня',
+                instructions: 'Игрок действует через героиню.',
+              },
+              {
+                entityId: max.id,
+                controller: 'ai-personal',
+                roleLabel: 'Макс',
+                instructions: '',
+              },
+            ],
+            npcAgents: [],
+          },
+        }),
+      );
+
+      const result = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я улыбаюсь Максу.\n(OOC: Сделай сцену напряженнее, но без ссоры.)',
+        },
+        vi.fn(),
+      );
+      const writerCall = capturedMessages.find((messages) =>
+        JSON.stringify(messages).includes('Agentic scene event frame'),
+      );
+      const plannerCall = capturedMessages.find((messages) =>
+        JSON.stringify(messages).includes('story agentic planner request'),
+      );
+      const composerCall = capturedMessages.find((messages) =>
+        JSON.stringify(messages).includes('story agentic composer request'),
+      );
+
+      expect(capturedCalls).toEqual(['planner', 'agent', 'composer', 'writer', 'mechanics']);
+      expect(JSON.stringify(plannerCall)).toContain('Сделай сцену напряженнее');
+      expect(JSON.stringify(composerCall)).toContain('Сделай сцену напряженнее');
+      expect(JSON.stringify(writerCall)).toContain('playerAction: Я улыбаюсь Максу.');
+      expect(JSON.stringify(writerCall)).toContain('oocDirective: Сделай сцену напряженнее');
+      expect(JSON.stringify(writerCall)).not.toContain('playerAction: Я улыбаюсь Максу.\\n(OOC:');
+      expect(result.userMessage.metadata).toMatchObject({
+        story: {
+          inputSplit: {
+            playerAction: 'Я улыбаюсь Максу.',
+            oocDirective: 'Сделай сцену напряженнее, но без ссоры.',
+          },
+        },
+      });
+      expect(result.assistantMessage.metadata).toMatchObject({
+        story: {
+          agentic: {
+            inputSplit: {
+              playerAction: 'Я улыбаюсь Максу.',
+              oocDirective: 'Сделай сцену напряженнее, но без ссоры.',
+            },
+            planner: {
+              beat: 'Макс проверяет, насколько героиня спокойна.',
+            },
+            composer: {
+              eventSummary: 'Героиня улыбается, Макс отвечает коротко и скрывает нервозность.',
+            },
+            writer: {
+              status: 'complete',
+              contentLength: expect.any(Number),
+            },
+          },
+        },
+      });
+      expect(JSON.stringify(result.assistantMessage.metadata)).toContain('казаться равнодушным');
+      expect(JSON.stringify(result.assistantMessage.metadata)).not.toContain('PRIVATE_MAX_SECRET');
     } finally {
       await fixture.cleanup();
     }

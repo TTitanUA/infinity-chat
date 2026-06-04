@@ -3,6 +3,7 @@ import type { IpcResponse } from '@shared/ipc';
 import {
   getSceneLengthSignals,
   getStoryCompletionReviewFromSession,
+  getStoryAgenticDebug,
   getStoryCharacterAgentsDebug,
   getStoryChoiceGenerationDebug,
   getStoryChoicesFromMessage,
@@ -284,6 +285,90 @@ describe('story session model', () => {
     ).toBeNull();
     expect(
       getStoryCharacterAgentsDebug(message({ metadata: { story: { characterAgents: [] } } })),
+    ).toBeNull();
+  });
+
+  it('reads sanitized agentic debug metadata without requiring a fixed schema', () => {
+    const agenticDebug = getStoryAgenticDebug(
+      message({
+        metadata: {
+          story: {
+            agentic: {
+              inputSplit: {
+                playerAction: 'Я ставлю чашку на стол.',
+                oocDirective: 'Удержать напряжение.',
+              },
+              planner: {
+                beat: 'Анна проверяет реакцию героя.',
+                focusActors: ['CH_ANNA_1'],
+                tone: 'quiet tension',
+              },
+              personalAgents: [
+                {
+                  runId: 'agent-run-1',
+                  entityId: 'character-anna',
+                  refSlug: 'CH_ANNA_1',
+                  intent: 'Понять, заметил ли герой паузу.',
+                  line: 'Ты давно здесь?',
+                  feeling: 'настороженность',
+                  noticed: 'герой избегает взгляда',
+                },
+              ],
+              composer: {
+                eventFrame: {
+                  order: ['player', 'CH_ANNA_1'],
+                  outcome: 'разговор становится осторожнее',
+                },
+              },
+              writer: {
+                finalText: 'Анна тихо спрашивает героя, давно ли он здесь.',
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    expect(agenticDebug).toMatchObject({
+      planner: {
+        beat: 'Анна проверяет реакцию героя.',
+        focusActors: ['CH_ANNA_1'],
+      },
+      personalAgents: [
+        expect.objectContaining({
+          refSlug: 'CH_ANNA_1',
+          intent: 'Понять, заметил ли герой паузу.',
+          line: 'Ты давно здесь?',
+        }),
+      ],
+      composer: {
+        eventFrame: {
+          outcome: 'разговор становится осторожнее',
+        },
+      },
+      writer: {
+        finalText: 'Анна тихо спрашивает героя, давно ли он здесь.',
+      },
+    });
+    expect(getStoryAgenticDebug(message({ metadata: { story: { agentic: [] } } }))).toBeNull();
+  });
+
+  it.each([
+    ['private', { private: { notes: 'SECRET_AGENTIC_NOTE' } }],
+    ['privateNotes', { planner: { privateNotes: 'SECRET_AGENTIC_NOTE' } }],
+    ['privateReasoning', { composer: { privateReasoning: 'SECRET_AGENTIC_NOTE' } }],
+    ['rawPrompt-like', { writer: { rawPlannerPrompt: 'SECRET_AGENTIC_PROMPT' } }],
+  ])('rejects agentic debug metadata containing %s fields', (_label, agentic) => {
+    expect(
+      getStoryAgenticDebug(
+        message({
+          metadata: {
+            story: {
+              agentic,
+            },
+          },
+        }),
+      ),
     ).toBeNull();
   });
 
