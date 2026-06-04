@@ -182,6 +182,7 @@ describe('story scenes service', () => {
             confirmedAt: null,
             location: 'Кухня',
             participants: ['hero', 'npc-1'],
+            actors: [],
             npcAgents: [],
             openingSituation: 'Чайник свистит.',
             possibleDevelopments: [],

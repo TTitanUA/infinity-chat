@@ -1321,6 +1321,7 @@ describe('registerIpcHandlers', () => {
         confirmedAt: null,
         location: 'Кухня',
         participants: ['hero'],
+        actors: [],
         npcAgents: [],
         openingSituation: 'Чайник свистит.',
         possibleDevelopments: [],

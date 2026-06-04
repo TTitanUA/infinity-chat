@@ -393,9 +393,7 @@ describe('story scene preparation model', () => {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['player', 'stale-internal-participant'],
-              npcAgents: [
-                { entityId: 'stale-internal-agent', enabled: true, agentMode: 'manual' },
-              ],
+              npcAgents: [{ entityId: 'stale-internal-agent', enabled: true, agentMode: 'manual' }],
               openingSituation: 'Утренний чай уже остыл.',
               possibleDevelopments: [],
               softLengthTarget: { unit: 'turns', value: null, note: '' },
@@ -427,14 +425,15 @@ describe('story scene preparation model', () => {
 
     const payload = buildStoryScenePreparationPayload(
       {
-      location: ' Кухня ',
-      participantsText: 'CH_PLAYER_1, CH_MILA_1',
-      npcAgentsText: 'CH_MILA_1\nCH_COOK_1',
-      openingSituation: ' Чайник свистит. ',
-      possibleDevelopmentsText: 'разговор, звонок',
-      softLengthValue: '8',
-      softLengthNote: 'коротко',
-      referenceFileIds: ['file-1'],
+        ...deriveStoryScenePreparationDraft(null),
+        location: ' Кухня ',
+        participantsText: 'CH_PLAYER_1, CH_MILA_1',
+        npcAgentsText: 'CH_MILA_1\nCH_COOK_1',
+        openingSituation: ' Чайник свистит. ',
+        possibleDevelopmentsText: 'разговор, звонок',
+        softLengthValue: '8',
+        softLengthNote: 'коротко',
+        referenceFileIds: ['file-1'],
       },
       [
         storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
@@ -450,6 +449,11 @@ describe('story scene preparation model', () => {
         { entityId: 'mila', enabled: true, agentMode: 'manual' },
         { entityId: 'npc-cook', enabled: true, agentMode: 'manual' },
       ],
+      actors: [
+        { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
+        { controller: 'ai-personal', entityId: 'mila', instructions: '', roleLabel: '' },
+        { controller: 'ai-personal', entityId: 'npc-cook', instructions: '', roleLabel: '' },
+      ],
       openingSituation: 'Чайник свистит.',
       possibleDevelopments: ['разговор', 'звонок'],
       softLengthTarget: { unit: 'turns', value: 8, note: 'коротко' },
@@ -463,6 +467,121 @@ describe('story scene preparation model', () => {
     });
     expect(payload).not.toHaveProperty('confirmed');
     expect(payload).not.toHaveProperty('confirmedAt');
+  });
+
+  it('builds agentic actors while preserving legacy participants and npc agents', () => {
+    const payload = buildStoryScenePreparationPayload(
+      {
+        ...deriveStoryScenePreparationDraft(null),
+        location: 'Кухня',
+        participantsText: 'CH_PLAYER_1, CH_MILA_1, CH_COOK_1',
+        npcAgentsText: 'CH_MILA_1, CH_PLAYER_1',
+        openingSituation: 'Чайник свистит.',
+        playerRoleEntityId: 'CH_PLAYER_1',
+        playerRoleInstructions: '  Игрок действует через персонажа.  ',
+        playerRoleLabel: '  Игрок  ',
+        playerRoleMode: 'character',
+      },
+      [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+        storyEntity({ id: 'npc-cook', label: 'Повар', refSlug: 'CH_COOK_1' }),
+      ],
+    );
+
+    expect(payload.participants).toEqual(['player', 'mila', 'npc-cook']);
+    expect(payload.npcAgents).toEqual([
+      { entityId: 'mila', enabled: true, agentMode: 'manual' },
+      { entityId: 'player', enabled: true, agentMode: 'manual' },
+    ]);
+    expect(payload.actors).toEqual([
+      {
+        controller: 'player',
+        entityId: 'player',
+        instructions: 'Игрок действует через персонажа.',
+        roleLabel: 'Игрок',
+      },
+      { controller: 'ai-personal', entityId: 'mila', instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'npc-cook', instructions: '', roleLabel: '' },
+    ]);
+  });
+
+  it('appends npc-only agentic actors without duplicating participant actors', () => {
+    const payload = buildStoryScenePreparationPayload(
+      {
+        ...deriveStoryScenePreparationDraft(null),
+        location: 'Кухня',
+        participantsText: 'CH_PLAYER_1, CH_MILA_1',
+        npcAgentsText: 'CH_MILA_1\nCH_COOK_1\nCH_COOK_1',
+        openingSituation: 'Чайник свистит.',
+      },
+      [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+        storyEntity({ id: 'npc-cook', label: 'Повар', refSlug: 'CH_COOK_1' }),
+      ],
+    );
+
+    expect(payload.participants).toEqual(['player', 'mila']);
+    expect(payload.npcAgents).toEqual([
+      { entityId: 'mila', enabled: true, agentMode: 'manual' },
+      { entityId: 'npc-cook', enabled: true, agentMode: 'manual' },
+    ]);
+    expect(payload.actors).toEqual([
+      { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'mila', instructions: '', roleLabel: '' },
+      { controller: 'ai-personal', entityId: 'npc-cook', instructions: '', roleLabel: '' },
+    ]);
+  });
+
+  it('derives legacy draft lists from persisted actors when old fields are absent', () => {
+    const draft = deriveStoryScenePreparationDraft(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+            sceneSetup: {
+              confirmed: false,
+              confirmedAt: null,
+              location: 'Кухня',
+              participants: [],
+              actors: [
+                {
+                  controller: 'player',
+                  entityId: 'player',
+                  instructions: '',
+                  roleLabel: 'Игрок',
+                },
+                {
+                  controller: 'ai-personal',
+                  entityId: 'mila',
+                  instructions: '',
+                  roleLabel: '',
+                },
+              ],
+              npcAgents: [],
+              openingSituation: 'Чайник свистит.',
+              possibleDevelopments: [],
+              playerRoleEntityId: 'player',
+              playerRoleLabel: 'Игрок',
+              playerRoleMode: 'character',
+              playerRoleInstructions: 'Игрок действует через персонажа.',
+              softLengthTarget: { unit: 'turns', value: null, note: '' },
+              references: { fileIds: [], memoryItemIds: [], storyEntityIds: [], storyEventIds: [] },
+            },
+          },
+        },
+      }),
+      [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+    );
+
+    expect(draft.participantsText).toBe('CH_PLAYER_1\nCH_MILA_1');
+    expect(draft.npcAgentsText).toBe('CH_MILA_1');
   });
 
   it('only accepts whole-number soft length targets', () => {
@@ -913,10 +1032,7 @@ describe('story scene assistant tools', () => {
     ]);
 
     expect(visibleValues).toEqual(
-      expect.arrayContaining([
-        'Мила (CH_MILA_1)\nНеизвестная сущность',
-        'Неизвестная сущность',
-      ]),
+      expect.arrayContaining(['Мила (CH_MILA_1)\nНеизвестная сущность', 'Неизвестная сущность']),
     );
     expect(visibleValues?.join('\n')).not.toContain('legacy-internal-participant');
     expect(visibleValues?.join('\n')).not.toContain('legacy-internal-agent');
@@ -1313,9 +1429,7 @@ describe('StoryScenePreparationScreen', () => {
               confirmedAt: null,
               location: 'Кухня',
               participants: ['mila'],
-              npcAgents: [
-                { entityId: 'stale-internal-agent', enabled: true, agentMode: 'manual' },
-              ],
+              npcAgents: [{ entityId: 'stale-internal-agent', enabled: true, agentMode: 'manual' }],
               openingSituation: 'Чайник свистит.',
               possibleDevelopments: [],
               softLengthTarget: { unit: 'turns', value: null, note: '' },
@@ -1391,6 +1505,15 @@ describe('StoryScenePreparationScreen', () => {
           location: 'Кухня',
           npcAgents: [{ entityId: 'mila', enabled: true, agentMode: 'manual' }],
           participants: ['player', 'mila'],
+          actors: [
+            { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
+            {
+              controller: 'player',
+              entityId: 'mila',
+              instructions: 'Игрок действует через выбранного персонажа сцены.',
+              roleLabel: 'Мила',
+            },
+          ],
           playerRoleEntityId: 'mila',
           playerRoleLabel: 'Мила',
           playerRoleMode: 'character',
@@ -1614,6 +1737,69 @@ describe('StoryScenePreparationScreen', () => {
     });
     expect(window.infinity.storyCharacterAgents.list).toHaveBeenCalledWith({
       projectId: 'project-1',
+    });
+  });
+
+  it('enables character agents for ai-personal actors derived from participants', async () => {
+    mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+      ],
+      characterAgents: [
+        characterAgent({
+          id: null,
+          entityId: 'player',
+          refSlug: 'CH_PLAYER_1',
+          characterName: 'Игрок',
+          displayName: 'Игрок',
+          enabled: false,
+        }),
+        characterAgent({
+          id: null,
+          entityId: 'mila',
+          refSlug: 'CH_MILA_1',
+          characterName: 'Мила',
+          displayName: 'Мила',
+          enabled: false,
+        }),
+      ],
+    });
+
+    renderPreparation();
+
+    await waitForPreparationReady();
+    fireEvent.change(await screen.findByLabelText('Локация'), { target: { value: 'Кухня' } });
+    fireEvent.change(screen.getByLabelText('Участники'), {
+      target: { value: 'CH_PLAYER_1, CH_MILA_1' },
+    });
+    fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
+      target: { value: 'Чайник свистит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Начать сцену' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Подтвердить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updatePreparation).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        preparation: expect.objectContaining({
+          actors: [
+            { controller: 'ai-personal', entityId: 'player', instructions: '', roleLabel: '' },
+            { controller: 'ai-personal', entityId: 'mila', instructions: '', roleLabel: '' },
+          ],
+          npcAgents: [],
+        }),
+      });
+    });
+    expect(window.infinity.storyCharacterAgents.update).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      entityId: 'player',
+      config: expect.objectContaining({ enabled: true, displayName: 'Игрок' }),
+    });
+    expect(window.infinity.storyCharacterAgents.update).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      entityId: 'mila',
+      config: expect.objectContaining({ enabled: true, displayName: 'Мила' }),
     });
   });
 

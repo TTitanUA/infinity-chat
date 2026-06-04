@@ -103,7 +103,7 @@ function StoryScenePreparationSession({
       await ensureSelectedCharacterAgentsEnabled({
         agents: characterAgentsQuery.data ?? [],
         projectId,
-        selectedEntityIds: (snapshot.preparation.npcAgents ?? []).map((agent) => agent.entityId),
+        selectedEntityIds: getSelectedCharacterAgentEntityIds(snapshot.preparation),
       });
       await window.infinity.storyScenes.updatePreparation(snapshot);
       return window.infinity.storyScenes.confirmPreparation({ sessionId: snapshot.sessionId });
@@ -644,6 +644,26 @@ async function ensureSelectedCharacterAgentsEnabled(input: {
       }),
     ),
   );
+}
+
+function getSelectedCharacterAgentEntityIds(
+  preparation: ConfirmPreparationSnapshot['preparation'],
+): string[] {
+  const selectedEntityIds = new Set<string>();
+
+  for (const actor of preparation.actors ?? []) {
+    if (actor.controller === 'ai-personal') {
+      selectedEntityIds.add(actor.entityId);
+    }
+  }
+
+  for (const agent of preparation.npcAgents ?? []) {
+    if (agent.enabled) {
+      selectedEntityIds.add(agent.entityId);
+    }
+  }
+
+  return [...selectedEntityIds];
 }
 
 function isNonEditableStoryScene(session: Session | null): boolean {

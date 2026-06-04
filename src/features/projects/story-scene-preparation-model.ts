@@ -76,13 +76,17 @@ export function deriveStoryScenePreparationDraft(
   }
 
   const referenceById = createStoryEntityReferenceIdMap(entityReferences);
+  const participants = getStringArray(setup.participants);
+  const actorIds = getActorIds(setup.actors);
+  const npcAgentIds = getNpcAgentIds(setup.npcAgents);
+  const aiPersonalActorIds = getAiPersonalActorIds(setup.actors);
 
   return {
     location: getString(setup.location),
-    participantsText: getStringArray(setup.participants)
+    participantsText: (participants.length > 0 ? participants : actorIds)
       .map((entityId) => formatStoryEntityReferenceForDraft(entityId, referenceById))
       .join('\n'),
-    npcAgentsText: getNpcAgentIds(setup.npcAgents)
+    npcAgentsText: (npcAgentIds.length > 0 ? npcAgentIds : aiPersonalActorIds)
       .map((entityId) => formatStoryEntityReferenceForDraft(entityId, referenceById))
       .join('\n'),
     openingSituation: getString(setup.openingSituation),
@@ -91,7 +95,8 @@ export function deriveStoryScenePreparationDraft(
     playerRoleInstructions:
       getString(setup.playerRoleInstructions) ||
       emptyStoryScenePreparationDraft.playerRoleInstructions,
-    playerRoleLabel: getString(setup.playerRoleLabel) || emptyStoryScenePreparationDraft.playerRoleLabel,
+    playerRoleLabel:
+      getString(setup.playerRoleLabel) || emptyStoryScenePreparationDraft.playerRoleLabel,
     playerRoleMode: getPlayerRoleMode(setup.playerRoleMode),
     softLengthValue: getSoftLengthValue(setup.softLengthTarget),
     softLengthNote: getSoftLengthNote(setup.softLengthTarget),
@@ -172,28 +177,42 @@ export function buildStoryScenePreparationPayload(
     entityReferences,
     options.storyEntityReferencesLoaded,
   );
-  const playerRoleInstructions =
-    draft.playerRoleInstructions ?? emptyStoryScenePreparationDraft.playerRoleInstructions;
-  const playerRoleLabel = draft.playerRoleLabel ?? emptyStoryScenePreparationDraft.playerRoleLabel;
+  const playerRoleInstructions = (
+    draft.playerRoleInstructions ?? emptyStoryScenePreparationDraft.playerRoleInstructions
+  ).trim();
+  const playerRoleLabel =
+    (draft.playerRoleLabel ?? emptyStoryScenePreparationDraft.playerRoleLabel).trim() ||
+    emptyStoryScenePreparationDraft.playerRoleLabel;
   const playerRoleMode = draft.playerRoleMode ?? emptyStoryScenePreparationDraft.playerRoleMode;
+  const participants = resolveStorySceneReferenceList(draft.participantsText, referenceIndex);
+  const npcAgentIds = resolveStorySceneReferenceList(draft.npcAgentsText, referenceIndex);
+  const playerRoleEntityId = resolveStoryScenePlayerRoleValue(
+    draft.playerRoleEntityId,
+    entityReferences,
+    referenceIndex,
+  );
 
   return {
     location: draft.location.trim(),
-    participants: resolveStorySceneReferenceList(draft.participantsText, referenceIndex),
-    npcAgents: resolveStorySceneReferenceList(draft.npcAgentsText, referenceIndex).map((entityId) => ({
+    participants,
+    actors: buildStorySceneActors({
+      npcAgentIds,
+      participants,
+      playerRoleEntityId,
+      playerRoleInstructions,
+      playerRoleLabel,
+      playerRoleMode,
+    }),
+    npcAgents: npcAgentIds.map((entityId) => ({
       agentMode: 'manual',
       enabled: true,
       entityId,
     })),
     openingSituation: draft.openingSituation.trim(),
     possibleDevelopments: parseStorySceneTextList(draft.possibleDevelopmentsText),
-    playerRoleEntityId: resolveStoryScenePlayerRoleValue(
-      draft.playerRoleEntityId,
-      entityReferences,
-      referenceIndex,
-    ),
-    playerRoleInstructions: playerRoleInstructions.trim(),
-    playerRoleLabel: playerRoleLabel.trim() || emptyStoryScenePreparationDraft.playerRoleLabel,
+    playerRoleEntityId,
+    playerRoleInstructions,
+    playerRoleLabel,
     playerRoleMode,
     softLengthTarget: {
       unit: 'turns',
@@ -207,6 +226,36 @@ export function buildStoryScenePreparationPayload(
       storyEventIds: [],
     },
   };
+}
+
+function buildStorySceneActors(input: {
+  readonly npcAgentIds: readonly string[];
+  readonly participants: readonly string[];
+  readonly playerRoleEntityId: string | null;
+  readonly playerRoleInstructions: string;
+  readonly playerRoleLabel: string;
+  readonly playerRoleMode: StoryScenePreparationDraft['playerRoleMode'];
+}): NonNullable<PreparationPayload['actors']> {
+  const remainingNpcAgentIds = new Set(input.npcAgentIds);
+  const actors: NonNullable<PreparationPayload['actors']> = [];
+
+  for (const entityId of input.participants) {
+    const isPlayer = input.playerRoleMode === 'character' && input.playerRoleEntityId === entityId;
+
+    actors.push({
+      controller: isPlayer ? 'player' : 'ai-personal',
+      entityId,
+      instructions: isPlayer ? input.playerRoleInstructions : '',
+      roleLabel: isPlayer ? input.playerRoleLabel : '',
+    });
+    remainingNpcAgentIds.delete(entityId);
+  }
+
+  for (const entityId of remainingNpcAgentIds) {
+    actors.push({ controller: 'ai-personal', entityId, instructions: '', roleLabel: '' });
+  }
+
+  return actors;
 }
 
 function createStoryEntityReferenceIdMap(
@@ -294,9 +343,9 @@ function resolveStorySceneReferenceList(
   value: string,
   referenceIndex: ReturnType<typeof createStoryEntityReferenceIndex> | null,
 ): string[] {
-  return parseStorySceneTextList(value).map((reference) =>
-    resolveStorySceneReferenceValue(reference, referenceIndex),
-  ).filter((entityId): entityId is string => entityId !== null);
+  return parseStorySceneTextList(value)
+    .map((reference) => resolveStorySceneReferenceValue(reference, referenceIndex))
+    .filter((entityId): entityId is string => entityId !== null);
 }
 
 function hasUnknownStoryEntityReference(
@@ -369,6 +418,27 @@ function getNpcAgentIds(value: unknown): string[] {
 
   return value
     .map((item) => (isRecord(item) ? item.entityId : null))
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+function getActorIds(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .map((item) => (isRecord(item) ? item.entityId : null))
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+function getAiPersonalActorIds(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .filter((item) => isRecord(item) && item.controller === 'ai-personal')
+    .map((item) => item.entityId)
     .filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
 }
 
