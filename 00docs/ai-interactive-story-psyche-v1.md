@@ -37,7 +37,7 @@ extractor и ручное apply/reject. Stage 6 добавляет более ж
 - `drive` как новый persisted kind;
 - world tick, sleep reflection cadence, schedules, ranks, groups;
 - deterministic image leak contests;
-- dedicated psyche editor/inbox;
+- dedicated psyche editor, bulk operations, or auto-resolution;
 - автоматическое применение self-report в durable state без review loop.
 
 ## Подходы
@@ -160,10 +160,26 @@ same approve/apply/reject controls used by extractor proposals.
 Обычный subjective extractor остается fallback для дыр, но его proposals exact-key dedupe against manual
 player self-report и NPC `psycheSignals`.
 
+## Stage 6.4: Review Inbox
+
+Pending subjective proposals are no longer only hidden behind per-turn debug details. Stage 6.4 adds a
+scene-level review inbox:
+
+- `storyRuntime:listPendingSubjectiveProposals` returns all pending proposals for the active
+  project/session;
+- the story scene header exposes a compact pending count and opens the inbox;
+- the inbox shows source provenance (`manual`, `agent`, `extractor`), holder/target, kind/key, summary,
+  confidence, and rationale;
+- apply/reject still use the existing single-proposal review actions;
+- `apply` refreshes story context because durable subjective state changes future NPC prompts;
+- `reject` refreshes proposal/message state without writing subjective state.
+
+This is still review-first. Stage 6.4 does not add migrations, batch actions, auto-apply, private prompt
+inspection, or a full psyche editor.
+
 ## Stage 6.2+ Backlog
 
 - optional `drive` kind and current-thought/drives read path once storage semantics are proven;
-- better review inbox for all pending proposals, not only debug modal;
 - image leak/poise mechanics later, only after basic self-report quality is good.
 
 ## Acceptance For Stage 6.1
