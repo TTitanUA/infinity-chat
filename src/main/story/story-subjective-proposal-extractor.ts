@@ -1,0 +1,259 @@
+import { z } from 'zod';
+import type { StorySubjectiveStateRow } from '@main/db/schema';
+import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import type { JsonValue } from '@shared/ipc';
+import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import {
+  storySubjectiveKindSchema,
+  storySubjectiveKindValues,
+  storySubjectiveValueSchema,
+  type StorySubjectiveKind,
+  type StorySubjectiveValue,
+} from '@shared/story-subjective';
+import type { StoryAgenticPipelineFrame } from './story-agentic-runtime';
+import type { StoryRuntimeEntityRef } from './story-runtime-context';
+
+export type StorySubjectiveProposalDraft = {
+  readonly holderEntityId: string;
+  readonly targetEntityId: string | null;
+  readonly kind: StorySubjectiveKind;
+  readonly stateKey: string;
+  readonly proposedValue: StorySubjectiveValue;
+  readonly rationale: string;
+};
+
+export type ParseStorySubjectiveProposalExtractionInput = {
+  readonly knownEntityIds: readonly string[];
+};
+
+export type RunStorySubjectiveProposalExtractorInput = {
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly frame: StoryAgenticPipelineFrame;
+  readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
+  readonly finalAssistantText: string;
+  readonly currentSubjectiveRows?: readonly StorySubjectiveStateRow[];
+};
+
+const generatedProposalSchema = z
+  .object({
+    holderEntityId: z.string().trim().min(1),
+    targetEntityId: z.string().trim().min(1).nullable().default(null),
+    kind: storySubjectiveKindSchema,
+    stateKey: z.string().trim().min(1).max(160),
+    proposedValue: storySubjectiveValueSchema,
+    rationale: z.string().trim().max(2000).default(''),
+  })
+  .strip();
+
+export async function runStorySubjectiveProposalExtractor(
+  input: RunStorySubjectiveProposalExtractorInput,
+): Promise<StorySubjectiveProposalDraft[]> {
+  const completion = await input.adapter.completeChat({
+    providerId: input.providerId,
+    model: input.model,
+    settings: input.settings,
+    messages: buildSubjectiveProposalExtractorMessages(input),
+    signal: new AbortController().signal,
+  });
+
+  return parseStorySubjectiveProposalExtraction(completion.content, {
+    knownEntityIds: collectKnownEntityIds(input),
+  });
+}
+
+export function parseStorySubjectiveProposalExtraction(
+  rawText: string,
+  input: ParseStorySubjectiveProposalExtractionInput,
+): StorySubjectiveProposalDraft[] {
+  const knownEntityIds = new Set(input.knownEntityIds);
+  const json = parseJsonObjectFromProviderText(rawText);
+  const proposals = readProposalCandidates(json);
+  const drafts: StorySubjectiveProposalDraft[] = [];
+
+  for (const proposal of proposals) {
+    const parsed = generatedProposalSchema.safeParse(proposal);
+
+    if (!parsed.success) {
+      continue;
+    }
+
+    if (!knownEntityIds.has(parsed.data.holderEntityId)) {
+      continue;
+    }
+
+    if (parsed.data.targetEntityId !== null && !knownEntityIds.has(parsed.data.targetEntityId)) {
+      continue;
+    }
+
+    drafts.push(parsed.data);
+  }
+
+  return drafts;
+}
+
+function buildSubjectiveProposalExtractorMessages(
+  input: RunStorySubjectiveProposalExtractorInput,
+): ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'You extract subjective state proposals only.',
+        'Return strict JSON without markdown.',
+        'Do not create durable canon.',
+        'Do not infer private facts unless the holder directly expressed or noticed them.',
+        'NPCs understand image management and can try to shape phantoms.',
+        `Allowed subjective kinds: ${storySubjectiveKindValues.join(', ')}.`,
+        'Return shape: {"proposals":[{"holderEntityId":"...","targetEntityId":null,"kind":"sentiment","stateKey":"...","proposedValue":{"summary":"...","evidence":["..."],"confidence":0.5,"polarity":0,"band":null,"details":{}},"rationale":"..."}]}.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: [
+        `projectId: ${input.projectId}`,
+        `sessionId: ${input.sessionId}`,
+        '',
+        'Known scene entity refs JSON:',
+        JSON.stringify(sanitizeEntityRefs(input.storyEntityRefs)),
+        '',
+        'Agentic input split JSON:',
+        JSON.stringify({
+          playerAction: input.frame.input.playerAction,
+          oocDirective: input.frame.input.oocDirective,
+        }),
+        '',
+        'Actors JSON:',
+        JSON.stringify(sanitizeActors(input.frame.actors)),
+        '',
+        'Planner frame JSON:',
+        JSON.stringify(input.frame.planner),
+        '',
+        'Composer frame JSON:',
+        JSON.stringify(input.frame.composer),
+        '',
+        'Character agent sanitized intents JSON:',
+        JSON.stringify(input.characterAgentIntents.map(sanitizeCharacterAgentIntent)),
+        '',
+        'Current subjective rows JSON:',
+        JSON.stringify(sanitizeSubjectiveRows(input.currentSubjectiveRows ?? [])),
+        '',
+        'Final assistant text:',
+        input.finalAssistantText,
+      ].join('\n'),
+    },
+  ];
+}
+
+function collectKnownEntityIds(input: RunStorySubjectiveProposalExtractorInput): string[] {
+  return [
+    ...new Set([
+      ...input.storyEntityRefs.map((ref) => ref.id),
+      ...input.frame.actors.map((actor) => actor.entityId),
+    ]),
+  ];
+}
+
+function sanitizeEntityRefs(refs: readonly StoryRuntimeEntityRef[]) {
+  return refs.map((ref) => ({
+    id: ref.id,
+    kindId: ref.kindId,
+    label: ref.label,
+    refSlug: ref.refSlug,
+  }));
+}
+
+function sanitizeActors(actors: StoryAgenticPipelineFrame['actors']) {
+  return actors.map((actor) => ({
+    entityId: actor.entityId,
+    controller: actor.controller,
+    roleLabel: actor.roleLabel,
+  }));
+}
+
+function sanitizeCharacterAgentIntent(intent: StoryCharacterAgentIntent) {
+  return {
+    entityId: intent.entityId,
+    displayName: intent.displayName,
+    status: intent.status,
+    feeling: intent.feeling,
+    noticed: intent.noticed,
+    imageIntent: intent.imageIntent,
+    publicIntent: intent.publicIntent,
+    speech: intent.speech,
+    action: intent.action,
+    visibleEmotion: intent.visibleEmotion,
+    publicConstraints: intent.publicConstraints,
+    error: intent.error,
+  };
+}
+
+function sanitizeSubjectiveRows(rows: readonly StorySubjectiveStateRow[]) {
+  return rows
+    .map((row) => {
+      const value = storySubjectiveValueSchema.safeParse(row.value_json);
+
+      if (!value.success) {
+        return null;
+      }
+
+      return {
+        holderEntityId: row.holder_entity_id,
+        targetEntityId: row.target_entity_id,
+        kind: row.kind,
+        stateKey: row.state_key,
+        value: {
+          summary: value.data.summary,
+          confidence: value.data.confidence,
+          polarity: value.data.polarity,
+          band: value.data.band,
+        },
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => row !== null);
+}
+
+function readProposalCandidates(json: unknown): readonly unknown[] {
+  if (Array.isArray(json)) {
+    return json;
+  }
+
+  if (isRecord(json) && Array.isArray(json.proposals)) {
+    return json.proposals;
+  }
+
+  return [];
+}
+
+function parseJsonObjectFromProviderText(rawText: string): unknown {
+  const trimmed = rawText.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/iu)?.[1]?.trim();
+  const firstBraceIndex = trimmed.indexOf('{');
+  const lastBraceIndex = trimmed.lastIndexOf('}');
+  const braced =
+    firstBraceIndex >= 0 && lastBraceIndex > firstBraceIndex
+      ? trimmed.slice(firstBraceIndex, lastBraceIndex + 1)
+      : undefined;
+  const candidates = [fenced, trimmed, braced].filter(
+    (candidate): candidate is string => candidate !== undefined && candidate.length > 0,
+  );
+
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Try the next extraction strategy.
+    }
+  }
+
+  return {};
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

@@ -64,8 +64,13 @@ import { parseMemorySettings } from '@shared/memory-settings';
 import { splitStoryAgenticInput } from '@shared/story-agentic-input';
 import {
   runStoryCharacterAgents,
+  type RunStoryCharacterAgentsResult,
   type StoryCharacterAgentRunDebug,
 } from '@main/story/story-character-agent-runner';
+import {
+  runStorySubjectiveProposalExtractor,
+  type StorySubjectiveProposalDraft,
+} from '@main/story/story-subjective-proposal-extractor';
 import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
 import {
   createInitialStoryMechanicsState,
@@ -575,6 +580,7 @@ async function createNarratorResponse(input: {
   let assistantMessageForRunner = assistantStreamingMessage;
   let storyEntityRefs: readonly StoryRuntimeEntityRef[];
   let agenticFrame: StoryAgenticPipelineFrame | null = null;
+  let characterAgentIntents: RunStoryCharacterAgentsResult['intents'];
 
   try {
     adapter = input.adapterRegistry.get(provider.kind);
@@ -641,6 +647,7 @@ async function createNarratorResponse(input: {
             storyEntityRefs,
           })
         : { intents: [], debugRuns: [] };
+    characterAgentIntents = characterAgents.intents;
     if (agenticPlanner !== null) {
       const composer = await runStoryAgenticComposer({
         adapter,
@@ -852,13 +859,32 @@ async function createNarratorResponse(input: {
       }),
     });
   }
-  const assistantMessage = await updateAssistantMechanicsMetadata({
+  const assistantMessageWithSubjectiveProposals = await updateAssistantSubjectiveProposalMetadata({
     repositories: input.repositories,
     adapter,
     project: input.project,
     session: input.session,
     userMessage: runtimeUserMessage,
     assistantMessage: completedAssistantMessage,
+    turnRunId: runId,
+    storyEntityRefs: selectSceneStoryEntityRefs({
+      sceneSetup: preparedSceneContext.sceneSetup,
+      storyEntityRefs,
+      agenticFrame,
+    }),
+    agenticFrame,
+    characterAgentIntents,
+    providerId: provider.id,
+    model: chatModel.provider_model_id,
+    settings: providerSettings,
+  });
+  const assistantMessage = await updateAssistantMechanicsMetadata({
+    repositories: input.repositories,
+    adapter,
+    project: input.project,
+    session: input.session,
+    userMessage: runtimeUserMessage,
+    assistantMessage: assistantMessageWithSubjectiveProposals,
     stateBefore,
     stateBeforeSnapshotId: stateBeforeSnapshot.id,
     storyEntityRefs,
@@ -1450,6 +1476,134 @@ async function loadCurrentOrInitialStoryStatePreview(input: {
     projectSettings: input.stateContext.projectSettings,
     sceneSetup: input.stateContext.sceneSetup,
   });
+}
+
+async function updateAssistantSubjectiveProposalMetadata(input: {
+  readonly repositories: Repositories;
+  readonly adapter: ProviderAdapter;
+  readonly project: ProjectRow;
+  readonly session: SessionRow;
+  readonly userMessage: MessageRow;
+  readonly assistantMessage: MessageRow;
+  readonly turnRunId: string;
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly agenticFrame: StoryAgenticPipelineFrame | null;
+  readonly characterAgentIntents: RunStoryCharacterAgentsResult['intents'];
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+}): Promise<MessageRow> {
+  if (input.agenticFrame === null) {
+    return input.repositories.messages.updateMessage({
+      id: input.assistantMessage.id,
+      metadata: mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
+        status: 'skipped',
+        items: [],
+      }),
+    });
+  }
+
+  try {
+    const holderEntityIds = collectAgenticHolderEntityIds(input.agenticFrame);
+    const currentSubjectiveRows = await input.repositories.storySubjective.listStatesForHolders({
+      projectId: input.project.id,
+      sessionId: input.session.id,
+      holderEntityIds,
+    });
+    const drafts = await runStorySubjectiveProposalExtractor({
+      adapter: input.adapter,
+      providerId: input.providerId,
+      model: input.model,
+      settings: input.settings,
+      projectId: input.project.id,
+      sessionId: input.session.id,
+      storyEntityRefs: input.storyEntityRefs,
+      frame: input.agenticFrame,
+      characterAgentIntents: input.characterAgentIntents,
+      finalAssistantText: input.assistantMessage.content,
+      currentSubjectiveRows,
+    });
+
+    for (const draft of drafts) {
+      await input.repositories.storySubjective.createProposal({
+        projectId: input.project.id,
+        sessionId: input.session.id,
+        holderEntityId: draft.holderEntityId,
+        targetEntityId: draft.targetEntityId,
+        kind: draft.kind,
+        stateKey: draft.stateKey,
+        proposedValue: draft.proposedValue,
+        turnRunId: input.turnRunId,
+        userMessageId: input.userMessage.id,
+        assistantMessageId: input.assistantMessage.id,
+        source: 'extractor',
+        rationale: draft.rationale,
+      });
+    }
+
+    return input.repositories.messages.updateMessage({
+      id: input.assistantMessage.id,
+      metadata: mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
+        status: 'ok',
+        items: drafts.map(toSubjectiveProposalMetadataItem),
+      }),
+    });
+  } catch {
+    return input.repositories.messages.updateMessage({
+      id: input.assistantMessage.id,
+      metadata: mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
+        status: 'error',
+        items: [],
+        error: 'Subjective proposal extraction failed.',
+      }),
+    });
+  }
+}
+
+function collectAgenticHolderEntityIds(frame: StoryAgenticPipelineFrame): string[] {
+  return [...new Set(frame.actors.map((actor) => actor.entityId))];
+}
+
+function toSubjectiveProposalMetadataItem(draft: StorySubjectiveProposalDraft) {
+  return {
+    holderEntityId: draft.holderEntityId,
+    targetEntityId: draft.targetEntityId,
+    kind: draft.kind,
+    stateKey: draft.stateKey,
+    summary: draft.proposedValue.summary,
+    confidence: draft.proposedValue.confidence,
+    ...(draft.rationale.length === 0 ? {} : { rationale: draft.rationale }),
+  };
+}
+
+function selectSceneStoryEntityRefs(input: {
+  readonly sceneSetup: ReturnType<typeof validatePreparedStoryScene>['sceneSetup'];
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly agenticFrame: StoryAgenticPipelineFrame | null;
+}): StoryRuntimeEntityRef[] {
+  const sceneEntityIds = new Set([
+    ...input.sceneSetup.participants,
+    ...input.sceneSetup.npcAgents.map((agent) => agent.entityId),
+    ...input.sceneSetup.references.storyEntityIds,
+    ...(input.agenticFrame?.actors.map((actor) => actor.entityId) ?? []),
+  ]);
+
+  return input.storyEntityRefs.filter((ref) => sceneEntityIds.has(ref.id));
+}
+
+function mergeStorySubjectiveProposalsMetadata(
+  metadata: Record<string, unknown>,
+  subjectiveProposals: Record<string, unknown>,
+): Record<string, unknown> {
+  const story = isRecord(metadata.story) ? metadata.story : {};
+
+  return {
+    ...metadata,
+    story: {
+      ...story,
+      subjectiveProposals,
+    },
+  };
 }
 
 async function updateAssistantMechanicsMetadata(input: {

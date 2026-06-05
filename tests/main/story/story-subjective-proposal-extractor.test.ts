@@ -1,0 +1,259 @@
+// @vitest-environment node
+
+import { describe, expect, it, vi } from 'vitest';
+import {
+  parseStorySubjectiveProposalExtraction,
+  runStorySubjectiveProposalExtractor,
+  type ParseStorySubjectiveProposalExtractionInput,
+  type RunStorySubjectiveProposalExtractorInput,
+} from '@main/story/story-subjective-proposal-extractor';
+import type { ProviderAdapter } from '@main/providers/types';
+import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+
+const baseParseInput: ParseStorySubjectiveProposalExtractionInput = {
+  knownEntityIds: ['actor-player', 'actor-max', 'entity-sign'],
+};
+
+function validProposal(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    holderEntityId: 'actor-max',
+    targetEntityId: 'actor-player',
+    kind: 'sentiment',
+    stateKey: 'toward-player',
+    proposedValue: {
+      summary: 'Max is wary of the player after the direct question.',
+      evidence: ['Max answers shortly after the player presses him.'],
+      confidence: 0.74,
+      polarity: -0.35,
+      band: -1,
+      details: { source: 'agentic-turn' },
+    },
+    rationale: 'The final prose and agent intent both show guarded behavior.',
+    ...overrides,
+  };
+}
+
+describe('parseStorySubjectiveProposalExtraction', () => {
+  it('parses fenced JSON proposals into valid drafts', () => {
+    const rawText = [
+      '```json',
+      JSON.stringify({ proposals: [validProposal()] }),
+      '```',
+    ].join('\n');
+
+    const drafts = parseStorySubjectiveProposalExtraction(rawText, baseParseInput);
+
+    expect(drafts).toEqual([
+      {
+        holderEntityId: 'actor-max',
+        targetEntityId: 'actor-player',
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        proposedValue: {
+          summary: 'Max is wary of the player after the direct question.',
+          evidence: ['Max answers shortly after the player presses him.'],
+          confidence: 0.74,
+          polarity: -0.35,
+          band: -1,
+          details: { source: 'agentic-turn' },
+        },
+        rationale: 'The final prose and agent intent both show guarded behavior.',
+      },
+    ]);
+  });
+
+  it('skips unknown subjective kinds without throwing', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({ kind: 'mood-ring' }),
+        validProposal({ stateKey: 'valid-after-invalid' }),
+      ],
+    });
+
+    expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([
+      expect.objectContaining({ stateKey: 'valid-after-invalid' }),
+    ]);
+  });
+
+  it('skips proposals whose holder is not a known scene actor or entity', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({ holderEntityId: 'actor-unknown' }),
+        validProposal({ stateKey: 'known-holder' }),
+      ],
+    });
+
+    expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([
+      expect.objectContaining({ stateKey: 'known-holder' }),
+    ]);
+  });
+
+  it('skips proposals whose target is not a known scene actor or entity', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({ targetEntityId: 'entity-unknown' }),
+        validProposal({ targetEntityId: null, stateKey: 'self-image' }),
+      ],
+    });
+
+    expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([
+      expect.objectContaining({ targetEntityId: null, stateKey: 'self-image' }),
+    ]);
+  });
+
+  it('skips proposals with confidence outside the shared schema range', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({
+          proposedValue: {
+            summary: 'Too certain.',
+            evidence: ['Unsupported certainty.'],
+            confidence: 1.2,
+            polarity: 0,
+            band: null,
+            details: {},
+          },
+        }),
+        validProposal({ stateKey: 'valid-confidence' }),
+      ],
+    });
+
+    expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([
+      expect.objectContaining({ stateKey: 'valid-confidence' }),
+    ]);
+  });
+
+  it('returns an empty array when no valid proposals are present', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({ holderEntityId: 'missing-holder' }),
+        validProposal({
+          proposedValue: {
+            summary: '',
+            evidence: [],
+            confidence: 0.5,
+            polarity: 0,
+            band: null,
+            details: {},
+          },
+        }),
+      ],
+    });
+
+    expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([]);
+  });
+});
+
+describe('runStorySubjectiveProposalExtractor', () => {
+  it('uses completeChat, never streamChat, and sends only sanitized prompt artifacts', async () => {
+    const completeChat = vi.fn(async () => ({
+      content: JSON.stringify({ proposals: [validProposal()] }),
+      finishReason: 'stop',
+    }));
+    const streamChat = vi.fn((): AsyncIterable<never> => {
+      throw new Error('Subjective proposal extraction must not use streamChat.');
+    });
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat,
+      streamChat,
+    };
+    const characterIntent = {
+      entityId: 'actor-max',
+      displayName: 'Max',
+      status: 'ok',
+      intent: 'Hide his nerves.',
+      line: 'You are late.',
+      feeling: 'nervous but controlled',
+      noticed: 'the player smiles too calmly',
+      imageIntent: {
+        audience: 'player',
+        about: 'self',
+        desiredShift: 'appear indifferent',
+        method: 'short answer',
+      },
+      publicIntent: 'Max tries to look indifferent.',
+      speech: 'You are late.',
+      action: 'leans on the doorframe',
+      visibleEmotion: 'controlled calm',
+      publicConstraints: [],
+      error: null,
+      privateNotes: 'PRIVATE_MAX_SECRET waited for the player.',
+    } satisfies StoryCharacterAgentIntent & { readonly privateNotes: string };
+    const input: RunStorySubjectiveProposalExtractorInput = {
+      adapter,
+      providerId: 'provider-1',
+      model: 'story-model',
+      settings: { temperature: 0.1 },
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      storyEntityRefs: [
+        { id: 'actor-player', kindId: 'character', label: 'Player', refSlug: 'CH_PLAYER_1' },
+        { id: 'actor-max', kindId: 'character', label: 'Max', refSlug: 'CH_MAX_1' },
+        { id: 'entity-sign', kindId: 'object', label: 'Sign', refSlug: 'OBJ_SIGN_1' },
+      ],
+      frame: {
+        input: {
+          rawInput: 'I smile at Max. (OOC: Keep it tense.)',
+          playerAction: 'I smile at Max.',
+          oocDirective: 'Keep it tense.',
+        },
+        actors: [
+          {
+            entityId: 'actor-player',
+            controller: 'player',
+            roleLabel: 'Hero',
+            instructions: 'Player controls Hero.',
+          },
+          {
+            entityId: 'actor-max',
+            controller: 'ai-personal',
+            roleLabel: 'Max',
+            instructions: '',
+          },
+        ],
+        planner: {
+          beat: 'Max tests whether the hero is calm.',
+          focusActors: ['CH_MAX_1'],
+          constraints: ['Keep OOC out of visible dialogue.'],
+          tone: 'quiet tension',
+          orderHints: ['hero then max'],
+          rationale: null,
+        },
+        composer: {
+          eventSummary: 'The hero smiles, and Max hides his nerves behind a short answer.',
+          orderedEvents: ['hero smiles', 'max answers shortly'],
+          characterBeats: [
+            {
+              actor: 'Max',
+              outcome: 'hides his nerves',
+              line: 'You are late.',
+              visibleEmotion: 'controlled calm',
+            },
+          ],
+          writerInstructions: ['Render only observable behavior.'],
+          unresolvedConflicts: [],
+        },
+      },
+      characterAgentIntents: [characterIntent],
+      finalAssistantText:
+        'You smile at Max, and he answers shortly, as if none of this matters.',
+      currentSubjectiveRows: [],
+    };
+
+    const drafts = await runStorySubjectiveProposalExtractor(input);
+    const promptText = JSON.stringify(completeChat.mock.calls[0]?.[0].messages);
+
+    expect(drafts).toEqual([expect.objectContaining({ stateKey: 'toward-player' })]);
+    expect(completeChat).toHaveBeenCalledTimes(1);
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(promptText).toContain('imageIntent');
+    expect(promptText).toContain('nervous but controlled');
+    expect(promptText).toContain('the player smiles too calmly');
+    expect(promptText).toContain('The hero smiles, and Max hides his nerves');
+    expect(promptText).toContain('You smile at Max, and he answers shortly');
+    expect(promptText).not.toContain('PRIVATE_MAX_SECRET');
+    expect(promptText).not.toContain('privateNotes');
+  });
+});

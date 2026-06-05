@@ -251,6 +251,22 @@ function readStoryChoicesMetadata(message: { metadata: unknown }) {
   return story.choices as Record<string, unknown> | undefined;
 }
 
+function readStorySubjectiveProposalsMetadata(message: { metadata: unknown }) {
+  const metadata = message.metadata;
+
+  if (typeof metadata !== 'object' || metadata === null || !('story' in metadata)) {
+    return undefined;
+  }
+
+  const story = metadata.story;
+
+  if (typeof story !== 'object' || story === null || !('subjectiveProposals' in story)) {
+    return undefined;
+  }
+
+  return story.subjectiveProposals as Record<string, unknown> | undefined;
+}
+
 describe('story runtime service', () => {
   it('streams a narrator response and persists story turn metadata', async () => {
     const fakeAdapter: ProviderAdapter = {
@@ -1937,6 +1953,9 @@ describe('story runtime service', () => {
               unresolvedConflicts: [],
             }),
           };
+        } else if (text.includes('subjective state proposals only')) {
+          capturedCalls.push('subjective');
+          yield { type: 'delta', delta: '{"proposals":[]}' };
         } else if (text.includes('mechanics extraction pass')) {
           capturedCalls.push('mechanics');
           yield {
@@ -2024,7 +2043,14 @@ describe('story runtime service', () => {
         JSON.stringify(messages).includes('story agentic composer request'),
       );
 
-      expect(capturedCalls).toEqual(['planner', 'agent', 'composer', 'writer', 'mechanics']);
+      expect(capturedCalls).toEqual([
+        'planner',
+        'agent',
+        'composer',
+        'writer',
+        'subjective',
+        'mechanics',
+      ]);
       expect(JSON.stringify(plannerCall)).toContain('Сделай сцену напряженнее');
       expect(JSON.stringify(composerCall)).toContain('Сделай сцену напряженнее');
       expect(JSON.stringify(writerCall)).toContain('playerAction: Я улыбаюсь Максу.');
@@ -2060,6 +2086,433 @@ describe('story runtime service', () => {
       });
       expect(JSON.stringify(result.assistantMessage.metadata)).toContain('казаться равнодушным');
       expect(JSON.stringify(result.assistantMessage.metadata)).not.toContain('PRIVATE_MAX_SECRET');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('persists pending subjective proposals after an agentic narrator turn', async () => {
+    const callOrder: string[] = [];
+    const completeChat = vi.fn(async (input) => {
+      const text = JSON.stringify(input.messages);
+
+      if (text.includes('story agentic planner request')) {
+        callOrder.push('planner');
+        return {
+          content: JSON.stringify({
+            beat: 'Max tests whether the hero is calm.',
+            focusActors: ['CH_MAX_1'],
+            constraints: ['Keep OOC out of visible dialogue.'],
+            tone: 'quiet tension',
+            orderHints: ['hero then max'],
+          }),
+          finishReason: 'stop',
+        };
+      }
+
+      if (text.includes('story character agent intent request')) {
+        callOrder.push('agent');
+        return {
+          content: JSON.stringify({
+            intent: 'hide his nerves',
+            line: 'You are late.',
+            feeling: 'nervous but controlled',
+            noticed: 'the hero smiles too calmly',
+            imageIntent: {
+              audience: 'hero',
+              about: 'self',
+              desiredShift: 'appear indifferent',
+              method: 'short answer',
+            },
+          }),
+          finishReason: 'stop',
+        };
+      }
+
+      if (text.includes('story agentic composer request')) {
+        callOrder.push('composer');
+        return {
+          content: JSON.stringify({
+            eventSummary: 'The hero smiles, and Max hides his nerves behind a short answer.',
+            orderedEvents: ['hero smiles', 'max answers shortly'],
+            characterBeats: [
+              {
+                actor: 'Max',
+                outcome: 'hides his nerves',
+                line: 'You are late.',
+                visibleEmotion: 'controlled calm',
+              },
+            ],
+            writerInstructions: ['Render only observable behavior.'],
+            unresolvedConflicts: [],
+          }),
+          finishReason: 'stop',
+        };
+      }
+
+      if (text.includes('subjective state proposals only')) {
+        callOrder.push('subjective');
+        expect(text).toContain('nervous but controlled');
+        expect(text).toContain('imageIntent');
+        expect(text).toContain('Visible writer prose.');
+        expect(text).not.toContain('PRIVATE_MAX_SECRET');
+
+        return {
+          content: JSON.stringify({
+            proposals: [
+              {
+                holderEntityId: createdMaxId,
+                targetEntityId: currentDefaultParticipantId,
+                kind: 'sentiment',
+                stateKey: 'toward-hero',
+                proposedValue: {
+                  summary: 'Max is wary of the hero after her calm smile.',
+                  evidence: ['Max answers shortly while hiding his nerves.'],
+                  confidence: 0.82,
+                  polarity: -0.25,
+                  band: -1,
+                  details: { source: 'agentic-extractor-test' },
+                },
+                rationale: 'The agent feeling, image intent, composer frame, and final prose agree.',
+              },
+            ],
+          }),
+          finishReason: 'stop',
+        };
+      }
+
+      if (text.includes('mechanics extraction pass')) {
+        callOrder.push('mechanics');
+        return {
+          content:
+            '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
+          finishReason: 'stop',
+        };
+      }
+
+      throw new Error(`Unexpected hidden story completeChat request: ${text}`);
+    });
+    const streamChat = vi.fn(async function* () {
+      callOrder.push('writer');
+      yield { type: 'delta', delta: 'Visible writer prose.' };
+      yield { type: 'completed', finishReason: 'stop' };
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat,
+      streamChat,
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+    let createdMaxId = '';
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const storyRepos = createStoryRepositories(fixture.backend.db);
+      const max = await storyRepos.entities.create({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Max',
+        summary: 'A guarded neighbor.',
+      });
+      createdMaxId = max.id;
+
+      await fixture.backend.services.storyCharacterAgents.updateCharacterAgent({
+        projectId: project.project.id,
+        entityId: max.id,
+        config: {
+          enabled: true,
+          displayName: 'Max',
+          publicPersona: 'Guarded and sharp.',
+          privateNotes: 'PRIVATE_MAX_SECRET waited for the hero.',
+          goals: ['hide that he waited'],
+          boundaries: ['do not confess directly'],
+        },
+      });
+      const sceneSetup = readySceneSettings().sceneSetup!;
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: [currentDefaultParticipantId, max.id],
+            actors: [
+              {
+                entityId: currentDefaultParticipantId,
+                controller: 'player',
+                roleLabel: 'Hero',
+                instructions: 'Player controls Hero.',
+              },
+              {
+                entityId: max.id,
+                controller: 'ai-personal',
+                roleLabel: 'Max',
+                instructions: '',
+              },
+            ],
+            npcAgents: [],
+          },
+        }),
+      );
+
+      const result = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'I smile at Max. (OOC: Keep it tense.)',
+        },
+        vi.fn(),
+      );
+      const pending = await fixture.backend.repositories.storySubjective.listPendingProposals({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+      const states = await fixture.backend.repositories.storySubjective.listStatesForHolders({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        holderEntityIds: [max.id],
+      });
+
+      expect(callOrder).toEqual(['planner', 'agent', 'composer', 'writer', 'subjective', 'mechanics']);
+      expect(streamChat).toHaveBeenCalledTimes(1);
+      expect(completeChat).toHaveBeenCalledTimes(5);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({
+        project_id: project.project.id,
+        session_id: project.defaultSession.id,
+        holder_entity_id: max.id,
+        target_entity_id: currentDefaultParticipantId,
+        kind: 'sentiment',
+        state_key: 'toward-hero',
+        source: 'extractor',
+        status: 'pending',
+        turn_run_id: result.runId,
+        user_message_id: result.userMessage.id,
+        assistant_message_id: result.assistantMessage.id,
+        proposed_value_json: expect.objectContaining({
+          summary: 'Max is wary of the hero after her calm smile.',
+          confidence: 0.82,
+        }),
+        rationale: 'The agent feeling, image intent, composer frame, and final prose agree.',
+      });
+      expect(states).toEqual([]);
+      expect(readStorySubjectiveProposalsMetadata(result.assistantMessage)).toMatchObject({
+        status: 'ok',
+        items: [
+          {
+            holderEntityId: max.id,
+            targetEntityId: currentDefaultParticipantId,
+            kind: 'sentiment',
+            stateKey: 'toward-hero',
+            summary: 'Max is wary of the hero after her calm smile.',
+            confidence: 0.82,
+            rationale: 'The agent feeling, image intent, composer frame, and final prose agree.',
+          },
+        ],
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('keeps an agentic narrator turn complete when subjective extraction fails', async () => {
+    const completeChat = vi.fn(async (input) => {
+      const text = JSON.stringify(input.messages);
+
+      if (text.includes('story agentic planner request')) {
+        return {
+          content: JSON.stringify({
+            beat: 'Mila watches the room.',
+            focusActors: ['CH_MILA_1'],
+            constraints: [],
+            tone: 'quiet',
+            orderHints: [],
+          }),
+          finishReason: 'stop',
+        };
+      }
+
+      if (text.includes('story character agent intent request')) {
+        return {
+          content: JSON.stringify({
+            intent: 'watch carefully',
+            feeling: 'alert',
+            noticed: 'the player stops at the door',
+          }),
+          finishReason: 'stop',
+        };
+      }
+
+      if (text.includes('story agentic composer request')) {
+        return {
+          content: JSON.stringify({
+            eventSummary: 'Mila notices the player pause.',
+            orderedEvents: ['player pauses', 'mila watches'],
+            characterBeats: [],
+            writerInstructions: [],
+            unresolvedConflicts: [],
+          }),
+          finishReason: 'stop',
+        };
+      }
+
+      if (text.includes('subjective state proposals only')) {
+        throw new Error('PRIVATE_PROVIDER_STACK should not leak');
+      }
+
+      if (text.includes('mechanics extraction pass')) {
+        return {
+          content:
+            '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
+          finishReason: 'stop',
+        };
+      }
+
+      throw new Error(`Unexpected hidden story completeChat request: ${text}`);
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat,
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Visible agentic prose survives.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const storyRepos = createStoryRepositories(fixture.backend.db);
+      const mila = await storyRepos.entities.create({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Mila',
+        summary: 'An observant neighbor.',
+      });
+      await fixture.backend.services.storyCharacterAgents.updateCharacterAgent({
+        projectId: project.project.id,
+        entityId: mila.id,
+        config: {
+          enabled: true,
+          displayName: 'Mila',
+          publicPersona: 'Observant.',
+          privateNotes: 'PRIVATE_MILA_SECRET knows why the door is locked.',
+          goals: ['notice the player'],
+          boundaries: [],
+        },
+      });
+      const sceneSetup = readySceneSettings().sceneSetup!;
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...sceneSetup,
+            participants: [currentDefaultParticipantId, mila.id],
+            actors: [
+              {
+                entityId: currentDefaultParticipantId,
+                controller: 'player',
+                roleLabel: 'Hero',
+                instructions: 'Player controls Hero.',
+              },
+              {
+                entityId: mila.id,
+                controller: 'ai-personal',
+                roleLabel: 'Mila',
+                instructions: '',
+              },
+            ],
+            npcAgents: [],
+          },
+        }),
+      );
+
+      const result = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'I stop at the door.',
+        },
+        vi.fn(),
+      );
+      const pending = await fixture.backend.repositories.storySubjective.listPendingProposals({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+      const serializedMetadata = JSON.stringify(result.assistantMessage.metadata);
+
+      expect(result.assistantMessage).toMatchObject({
+        status: 'complete',
+        content: 'Visible agentic prose survives.',
+      });
+      expect(pending).toEqual([]);
+      expect(readStorySubjectiveProposalsMetadata(result.assistantMessage)).toMatchObject({
+        status: 'error',
+        items: [],
+        error: 'Subjective proposal extraction failed.',
+      });
+      expect(serializedMetadata).not.toContain('PRIVATE_PROVIDER_STACK');
+      expect(serializedMetadata).not.toContain('PRIVATE_MILA_SECRET');
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('skips subjective proposal extraction for legacy non-agentic story turns', async () => {
+    const completeChat = vi.fn(async (input) => {
+      const text = JSON.stringify(input.messages);
+
+      if (text.includes('subjective state proposals only')) {
+        throw new Error('Non-agentic turns must not run subjective proposal extraction.');
+      }
+
+      if (text.includes('mechanics extraction pass')) {
+        return {
+          content:
+            '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
+          finishReason: 'stop',
+        };
+      }
+
+      throw new Error(`Unexpected hidden story completeChat request: ${text}`);
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat,
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Legacy narrator prose.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+
+      const result = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'I look at the fountain.',
+        },
+        vi.fn(),
+      );
+      const pending = await fixture.backend.repositories.storySubjective.listPendingProposals({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(pending).toEqual([]);
+      expect(completeChat).toHaveBeenCalledTimes(1);
+      expect(readStorySubjectiveProposalsMetadata(result.assistantMessage)).toMatchObject({
+        status: 'skipped',
+        items: [],
+      });
     } finally {
       await fixture.cleanup();
     }
@@ -2125,6 +2578,9 @@ describe('story runtime service', () => {
               unresolvedConflicts: [],
             }),
           };
+        } else if (text.includes('subjective state proposals only')) {
+          stageOrder.push(`subjective:${cycle}`);
+          yield { type: 'delta', delta: '{"proposals":[]}' };
         } else if (text.includes('mechanics extraction pass')) {
           stageOrder.push(`mechanics:${cycle}`);
           yield {
@@ -2317,11 +2773,13 @@ describe('story runtime service', () => {
         'agent:1',
         'composer:1',
         'writer:1',
+        'subjective:1',
         'mechanics:1',
         'planner:2',
         'agent:2',
         'composer:2',
         'writer:2',
+        'subjective:2',
         'mechanics:2',
       ]);
     } finally {
