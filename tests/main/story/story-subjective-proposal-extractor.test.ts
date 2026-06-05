@@ -190,7 +190,9 @@ describe('runStorySubjectiveProposalExtractor', () => {
       noticed: 'the player smiles too calmly',
       imageIntent: {
         audience: 'player',
+        targetEntityId: 'actor-player',
         about: 'self',
+        aboutEntityId: null,
         desiredShift: 'appear indifferent',
         method: 'short answer',
       },
@@ -312,6 +314,18 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(promptText).toContain('Self-report from Max.');
     expect(systemPrompt).toContain('Treat frame.input.playerSelfReport as holder self-report');
     expect(systemPrompt).toContain('manual player self-report or NPC psyche signal drafts');
+    expect(systemPrompt).toContain(
+      'Deterministic imageIntent drafts may already cover desiredImage changes.',
+    );
+    expect(systemPrompt).toContain(
+      'Do not create near-duplicate desiredImage proposals for the same holder/audience/image attempt, even with a different stateKey.',
+    );
+    expect(systemPrompt).toContain(
+      'Deterministic image-poise drafts may already cover phantom changes.',
+    );
+    expect(systemPrompt).toContain(
+      'Do not duplicate the same audience/target/image attempt as phantom, even with a different stateKey.',
+    );
     expect(promptText).toContain('playerSelfReport');
     expect(promptText).toContain('I do not show Max that I trust him more.');
     expect(systemPrompt).toContain(

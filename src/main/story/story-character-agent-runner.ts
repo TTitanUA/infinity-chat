@@ -239,6 +239,9 @@ function buildAgentMessages(input: {
         'Subjective context rules:',
         'currentThought is a private intent cue: use it to infer intent, but do not expose it literally in public prose unless the character chooses visible behavior or speech.',
         'desiredImage is image-management toward its target/audience; it may shape imageIntent, public behavior, and psycheSignals.',
+        'imageIntent.targetEntityId must be a known present scene entity id or null.',
+        'imageIntent.aboutEntityId is null for self or a known present scene entity id.',
+        'If imageIntent target/audience is ambiguous, leave imageIntent null rather than guessing.',
         'Never reveal private subjective context, private notes, or hidden cue text directly in public fields.',
         '',
         input.agent.subjectiveContextBlock,
@@ -264,7 +267,7 @@ function buildAgentMessages(input: {
         formatRecentMessages(input.recentMessages),
         '',
         'Return JSON shape:',
-        '{"intent":"...","line":null,"action":null,"feeling":null,"noticed":null,"imageIntent":null,"psycheSignals":[{"targetEntityId":null,"kind":"currentThought","stateKey":"default","summary":"...","evidence":[],"confidence":0.65,"polarity":0,"band":null,"rationale":""}],"publicIntent":"...","speech":null,"visibleEmotion":null,"publicConstraints":[]}',
+        '{"intent":"...","line":null,"action":null,"feeling":null,"noticed":null,"imageIntent":{"audience":"","targetEntityId":null,"about":"self","aboutEntityId":null,"desiredShift":"","method":""},"psycheSignals":[{"targetEntityId":null,"kind":"currentThought","stateKey":"default","summary":"...","evidence":[],"confidence":0.65,"polarity":0,"band":null,"rationale":""}],"publicIntent":"...","speech":null,"visibleEmotion":null,"publicConstraints":[]}',
       ].join('\n'),
     },
   ];
@@ -344,7 +347,9 @@ function redactImageIntent(
 
   return {
     audience: redactText(imageIntent.audience, fragments),
+    targetEntityId: imageIntent.targetEntityId,
     about: redactText(imageIntent.about, fragments),
+    aboutEntityId: imageIntent.aboutEntityId,
     desiredShift: redactText(imageIntent.desiredShift, fragments),
     method: redactText(imageIntent.method, fragments),
   };

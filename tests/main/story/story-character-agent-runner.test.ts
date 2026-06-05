@@ -317,6 +317,97 @@ describe('runStoryCharacterAgents', () => {
     expect(getSystemPrompt(capturedMessages[0])).toContain('psycheSignals');
   });
 
+  it('parses typed image intent entity ids and prompts ambiguity rules', async () => {
+    const createRun = createRunMock();
+    const repositories = {
+      storyCharacterAgents: {
+        listEnabledByEntityIds: vi.fn(async () => [agent]),
+        createRun,
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+      },
+    } as unknown as Repositories;
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat: vi.fn(async (input) => {
+        capturedMessages.push([...input.messages]);
+
+        return {
+          content: JSON.stringify({
+            intent: 'Max tries to seem unaffected.',
+            publicIntent: 'Max keeps his voice clipped.',
+            imageIntent: {
+              audience: 'Hero',
+              targetEntityId: 'actor-player',
+              about: 'self',
+              aboutEntityId: null,
+              desiredShift: 'Hero should read Max as indifferent.',
+              method: 'short answer',
+            },
+          }),
+          finishReason: 'stop',
+        };
+      }),
+      streamChat() {
+        throw new Error('Hidden character agent passes should not use streamChat.');
+      },
+    };
+
+    const result = await runStoryCharacterAgents({
+      repositories,
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      userMessage,
+      narratorAssistantMessageId: 'message-assistant-1',
+      turnRunId: 'turn-run-1',
+      recentMessages,
+      sceneSetup,
+      state,
+      storyEntityRefs,
+    });
+
+    expect(result.intents[0]?.imageIntent).toEqual({
+      audience: 'Hero',
+      targetEntityId: 'actor-player',
+      about: 'self',
+      aboutEntityId: null,
+      desiredShift: 'Hero should read Max as indifferent.',
+      method: 'short answer',
+    });
+    expect(createRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sanitizedIntent: expect.objectContaining({
+          imageIntent: expect.objectContaining({
+            targetEntityId: 'actor-player',
+            aboutEntityId: null,
+          }),
+        }),
+      }),
+    );
+
+    const systemPrompt = getSystemPrompt(capturedMessages[0]);
+    const userPrompt = getUserPrompt(capturedMessages[0]);
+
+    expect(systemPrompt).toContain(
+      'imageIntent.targetEntityId must be a known present scene entity id or null.',
+    );
+    expect(systemPrompt).toContain(
+      'imageIntent.aboutEntityId is null for self or a known present scene entity id.',
+    );
+    expect(systemPrompt).toContain(
+      'If imageIntent target/audience is ambiguous, leave imageIntent null rather than guessing.',
+    );
+    expect(userPrompt).toContain('"targetEntityId":null');
+    expect(userPrompt).toContain('"aboutEntityId":null');
+  });
+
   it('redacts private fragments from structured psyche signals', async () => {
     const createRun = createRunMock();
     const repositories = {
@@ -379,6 +470,68 @@ describe('runStoryCharacterAgents', () => {
       summary: 'Max worries Hero noticed [redacted]',
       evidence: ['Hero looked at [redacted]'],
       rationale: '[redacted] should remain hidden.',
+    });
+    expect(JSON.stringify(createRun.mock.calls[0]?.[0].sanitizedIntent)).not.toContain('spare key');
+  });
+
+  it('redacts private image intent text while preserving entity ids', async () => {
+    const createRun = createRunMock();
+    const repositories = {
+      storyCharacterAgents: {
+        listEnabledByEntityIds: vi.fn(async () => [agent]),
+        createRun,
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+      },
+    } as unknown as Repositories;
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat: vi.fn(async () => ({
+        content: JSON.stringify({
+          intent: 'Max hides the bag.',
+          publicIntent: 'Max keeps things quiet.',
+          imageIntent: {
+            audience: 'Hero who noticed The bag contains the spare key.',
+            targetEntityId: 'actor-player',
+            about: 'self',
+            aboutEntityId: null,
+            desiredShift: 'Hero should forget The bag contains the spare key.',
+            method: 'Deflect from The bag contains the spare key.',
+          },
+        }),
+        finishReason: 'stop',
+      })),
+      streamChat() {
+        throw new Error('Hidden character agent passes should not use streamChat.');
+      },
+    };
+
+    const result = await runStoryCharacterAgents({
+      repositories,
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      userMessage,
+      narratorAssistantMessageId: 'message-assistant-1',
+      turnRunId: 'turn-run-1',
+      recentMessages,
+      sceneSetup,
+      state,
+      storyEntityRefs,
+    });
+
+    expect(result.intents[0]?.imageIntent).toEqual({
+      audience: 'Hero who noticed [redacted]',
+      targetEntityId: 'actor-player',
+      about: 'self',
+      aboutEntityId: null,
+      desiredShift: 'Hero should forget [redacted]',
+      method: 'Deflect from [redacted]',
     });
     expect(JSON.stringify(createRun.mock.calls[0]?.[0].sanitizedIntent)).not.toContain('spare key');
   });
@@ -711,6 +864,10 @@ function createAdapter(capturedMessages: ProviderChatMessage[][] = []): Provider
 
 function getSystemPrompt(messages: readonly ProviderChatMessage[] | undefined): string {
   return messages?.find((message) => message.role === 'system')?.content ?? '';
+}
+
+function getUserPrompt(messages: readonly ProviderChatMessage[] | undefined): string {
+  return messages?.find((message) => message.role === 'user')?.content ?? '';
 }
 
 function createRunMock() {

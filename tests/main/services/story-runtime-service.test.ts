@@ -1876,7 +1876,9 @@ describe('story runtime service', () => {
               noticed: '[redacted] на столе',
               imageIntent: {
                 audience: 'игрок [redacted]',
+                targetEntityId: null,
                 about: 'self',
+                aboutEntityId: null,
                 desiredShift: 'казаться спокойной [redacted]',
                 method: 'чай без объяснений [redacted]',
               },
@@ -2153,9 +2155,11 @@ describe('story runtime service', () => {
             feeling: 'nervous but controlled',
             noticed: 'the hero smiles too calmly',
             imageIntent: {
-              audience: 'hero',
+              audience: 'Nora',
+              targetEntityId: createdObserverId,
               about: 'self',
-              desiredShift: 'appear indifferent',
+              aboutEntityId: null,
+              desiredShift: 'appear indifferent to Nora',
               method: 'short answer',
             },
             psycheSignals: [
@@ -2169,6 +2173,17 @@ describe('story runtime service', () => {
                 polarity: 0.4,
                 band: 1,
                 rationale: 'Self-report from Max.',
+              },
+              {
+                targetEntityId: currentDefaultParticipantId,
+                kind: 'currentThought',
+                stateKey: 'mask-loop',
+                summary: 'Max thinks the hero may notice his nerves.',
+                evidence: ['The hero smiles too calmly.'],
+                confidence: 0.69,
+                polarity: -0.1,
+                band: null,
+                rationale: 'Max self-reports a private current thought.',
               },
             ],
           }),
@@ -2219,6 +2234,21 @@ describe('story runtime service', () => {
                   details: {},
                 },
                 rationale: 'Direct player-character self-report.',
+              },
+              {
+                holderEntityId: currentDefaultParticipantId,
+                targetEntityId: createdMaxId,
+                kind: 'currentThought',
+                stateKey: 'private-mask',
+                proposedValue: {
+                  summary: 'The hero thinks she must keep her growing trust hidden.',
+                  evidence: ['The player self-report says the trust is not shown.'],
+                  confidence: 0.76,
+                  polarity: 0.2,
+                  band: null,
+                  details: {},
+                },
+                rationale: 'Direct player-character current thought.',
               },
             ],
           }),
@@ -2273,11 +2303,41 @@ describe('story runtime service', () => {
               },
               {
                 holderEntityId: createdMaxId,
-                targetEntityId: null,
-                kind: 'currentThought',
-                stateKey: 'surface-focus',
+                targetEntityId: createdObserverId,
+                kind: 'desiredImage',
+                stateKey: 'default',
                 proposedValue: {
-                  summary: 'Max thinks the hero may notice his nerves.',
+                  summary: 'Extractor duplicate of image intent should be ignored.',
+                  evidence: ['The image intent already covers this exact key.'],
+                  confidence: 0.7,
+                  polarity: 0,
+                  band: null,
+                  details: { source: 'agentic-extractor-test' },
+                },
+                rationale: 'Duplicate of deterministic image intent.',
+              },
+              {
+                holderEntityId: createdObserverId,
+                targetEntityId: createdMaxId,
+                kind: 'phantom',
+                stateKey: `image:${createdMaxId}`,
+                proposedValue: {
+                  summary: 'Extractor duplicate of image poise should be ignored.',
+                  evidence: ['The visible image attempt already covers this exact key.'],
+                  confidence: 0.7,
+                  polarity: 0,
+                  band: null,
+                  details: { source: 'agentic-extractor-test' },
+                },
+                rationale: 'Duplicate of deterministic image poise.',
+              },
+              {
+                holderEntityId: createdObserverId,
+                targetEntityId: createdMaxId,
+                kind: 'currentThought',
+                stateKey: 'observer-focus',
+                proposedValue: {
+                  summary: 'The observer wonders why Max sounds so clipped.',
                   evidence: ['Visible writer prose shows Max answering shortly.'],
                   confidence: 0.66,
                   polarity: 0.1,
@@ -2316,6 +2376,7 @@ describe('story runtime service', () => {
     };
     const fixture = await createBackendFixture({ get: () => fakeAdapter });
     let createdMaxId = '';
+    let createdObserverId = '';
 
     try {
       const project = await createMockStoryProject(fixture.backend);
@@ -2326,7 +2387,14 @@ describe('story runtime service', () => {
         label: 'Max',
         summary: 'A guarded neighbor.',
       });
+      const observer = await storyRepos.entities.create({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Nora',
+        summary: 'A quiet neighbor watching from the stairs.',
+      });
       createdMaxId = max.id;
+      createdObserverId = observer.id;
 
       await fixture.backend.services.storyCharacterAgents.updateCharacterAgent({
         projectId: project.project.id,
@@ -2347,7 +2415,7 @@ describe('story runtime service', () => {
         readySceneSettings({
           sceneSetup: {
             ...sceneSetup,
-            participants: [currentDefaultParticipantId, max.id],
+            participants: [currentDefaultParticipantId, max.id, observer.id],
             actors: [
               {
                 entityId: currentDefaultParticipantId,
@@ -2397,11 +2465,35 @@ describe('story runtime service', () => {
       ]);
       expect(streamChat).toHaveBeenCalledTimes(1);
       expect(completeChat).toHaveBeenCalledTimes(6);
-      const manualProposal = pending.find((proposal) => proposal.source === 'manual');
-      const signalProposal = pending.find((proposal) => proposal.source === 'agent');
-      const extractorProposal = pending.find((proposal) => proposal.source === 'extractor');
+      const manualProposal = pending.find(
+        (proposal) => proposal.source === 'manual' && proposal.kind === 'sentiment',
+      );
+      const manualThoughtProposal = pending.find(
+        (proposal) =>
+          proposal.source === 'manual' &&
+          proposal.kind === 'currentThought' &&
+          proposal.holder_entity_id === currentDefaultParticipantId,
+      );
+      const signalProposal = pending.find(
+        (proposal) => proposal.source === 'agent' && proposal.kind === 'sentiment',
+      );
+      const signalThoughtProposal = pending.find(
+        (proposal) =>
+          proposal.source === 'agent' &&
+          proposal.kind === 'currentThought' &&
+          proposal.holder_entity_id === max.id,
+      );
+      const imageIntentProposal = pending.find(
+        (proposal) => proposal.source === 'agent' && proposal.kind === 'desiredImage',
+      );
+      const imagePoiseProposal = pending.find(
+        (proposal) => proposal.source === 'system' && proposal.kind === 'phantom',
+      );
+      const extractorProposal = pending.find(
+        (proposal) => proposal.source === 'extractor' && proposal.kind === 'currentThought',
+      );
 
-      expect(pending).toHaveLength(3);
+      expect(pending).toHaveLength(7);
       expect(manualProposal).toMatchObject({
         project_id: project.project.id,
         session_id: project.defaultSession.id,
@@ -2420,6 +2512,25 @@ describe('story runtime service', () => {
           details: { source: 'playerSelfReport' },
         }),
         rationale: 'Direct player-character self-report.',
+      });
+      expect(manualThoughtProposal).toMatchObject({
+        project_id: project.project.id,
+        session_id: project.defaultSession.id,
+        holder_entity_id: currentDefaultParticipantId,
+        target_entity_id: null,
+        kind: 'currentThought',
+        state_key: 'default',
+        source: 'manual',
+        status: 'pending',
+        turn_run_id: result.runId,
+        user_message_id: result.userMessage.id,
+        assistant_message_id: result.assistantMessage.id,
+        proposed_value_json: expect.objectContaining({
+          summary: 'The hero thinks she must keep her growing trust hidden.',
+          confidence: 0.76,
+          details: { source: 'playerSelfReport' },
+        }),
+        rationale: 'Direct player-character current thought.',
       });
       expect(signalProposal).toMatchObject({
         project_id: project.project.id,
@@ -2440,20 +2551,94 @@ describe('story runtime service', () => {
         }),
         rationale: 'Self-report from Max.',
       });
-      expect(extractorProposal).toMatchObject({
+      expect(signalThoughtProposal).toMatchObject({
         project_id: project.project.id,
         session_id: project.defaultSession.id,
         holder_entity_id: max.id,
         target_entity_id: null,
         kind: 'currentThought',
-        state_key: 'surface-focus',
-        source: 'extractor',
+        state_key: 'default',
+        source: 'agent',
         status: 'pending',
         turn_run_id: result.runId,
         user_message_id: result.userMessage.id,
         assistant_message_id: result.assistantMessage.id,
         proposed_value_json: expect.objectContaining({
           summary: 'Max thinks the hero may notice his nerves.',
+          confidence: 0.69,
+          details: { source: 'psycheSignal' },
+        }),
+        rationale: 'Max self-reports a private current thought.',
+      });
+      expect(imageIntentProposal).toMatchObject({
+        project_id: project.project.id,
+        session_id: project.defaultSession.id,
+        holder_entity_id: max.id,
+        target_entity_id: observer.id,
+        kind: 'desiredImage',
+        state_key: 'default',
+        source: 'agent',
+        status: 'pending',
+        turn_run_id: result.runId,
+        user_message_id: result.userMessage.id,
+        assistant_message_id: result.assistantMessage.id,
+        proposed_value_json: expect.objectContaining({
+          summary: 'appear indifferent to Nora',
+          evidence: ['short answer'],
+          confidence: 0.65,
+          polarity: 0,
+          band: null,
+          details: {
+            source: 'imageIntent',
+            audience: 'Nora',
+            about: 'self',
+            method: 'short answer',
+            aboutEntityId: null,
+          },
+        }),
+        rationale: 'NPC image intent addressed a present scene entity.',
+      });
+      expect(imagePoiseProposal).toMatchObject({
+        project_id: project.project.id,
+        session_id: project.defaultSession.id,
+        holder_entity_id: observer.id,
+        target_entity_id: max.id,
+        kind: 'phantom',
+        state_key: `image:${max.id}`,
+        source: 'system',
+        status: 'pending',
+        turn_run_id: result.runId,
+        user_message_id: result.userMessage.id,
+        assistant_message_id: result.assistantMessage.id,
+        proposed_value_json: expect.objectContaining({
+          summary: 'Nora may read Max as appear indifferent to Nora',
+          evidence: ['short answer'],
+          confidence: 0.55,
+          polarity: 0,
+          band: null,
+          details: {
+            source: 'imagePoise',
+            attemptHolderEntityId: max.id,
+            method: 'short answer',
+            desiredShift: 'appear indifferent to Nora',
+          },
+        }),
+        rationale: 'Visible image management may shape an audience phantom.',
+      });
+      expect(extractorProposal).toMatchObject({
+        project_id: project.project.id,
+        session_id: project.defaultSession.id,
+        holder_entity_id: observer.id,
+        target_entity_id: null,
+        kind: 'currentThought',
+        state_key: 'default',
+        source: 'extractor',
+        status: 'pending',
+        turn_run_id: result.runId,
+        user_message_id: result.userMessage.id,
+        assistant_message_id: result.assistantMessage.id,
+        proposed_value_json: expect.objectContaining({
+          summary: 'The observer wonders why Max sounds so clipped.',
           confidence: 0.66,
         }),
         rationale: 'The extractor infers a separate current thought from the final prose.',
@@ -2466,6 +2651,22 @@ describe('story runtime service', () => {
       expect(
         pending.some(
           (proposal) => proposal.source === 'extractor' && proposal.state_key === 'toward-max',
+        ),
+      ).toBe(false);
+      expect(
+        pending.some(
+          (proposal) =>
+            proposal.source === 'extractor' &&
+            proposal.kind === 'desiredImage' &&
+            proposal.state_key === 'default',
+        ),
+      ).toBe(false);
+      expect(
+        pending.some(
+          (proposal) =>
+            proposal.source === 'extractor' &&
+            proposal.kind === 'phantom' &&
+            proposal.state_key === `image:${max.id}`,
         ),
       ).toBe(false);
       expect(states).toEqual([]);
@@ -2485,6 +2686,18 @@ describe('story runtime service', () => {
             status: 'pending',
           },
           {
+            id: manualThoughtProposal?.id,
+            holderEntityId: currentDefaultParticipantId,
+            targetEntityId: null,
+            kind: 'currentThought',
+            stateKey: 'default',
+            summary: 'The hero thinks she must keep her growing trust hidden.',
+            confidence: 0.76,
+            source: 'manual',
+            rationale: 'Direct player-character current thought.',
+            status: 'pending',
+          },
+          {
             id: signalProposal?.id,
             holderEntityId: max.id,
             targetEntityId: currentDefaultParticipantId,
@@ -2497,12 +2710,48 @@ describe('story runtime service', () => {
             status: 'pending',
           },
           {
-            id: extractorProposal?.id,
+            id: signalThoughtProposal?.id,
             holderEntityId: max.id,
             targetEntityId: null,
             kind: 'currentThought',
-            stateKey: 'surface-focus',
+            stateKey: 'default',
             summary: 'Max thinks the hero may notice his nerves.',
+            confidence: 0.69,
+            source: 'agent',
+            rationale: 'Max self-reports a private current thought.',
+            status: 'pending',
+          },
+          {
+            id: imageIntentProposal?.id,
+            holderEntityId: max.id,
+            targetEntityId: observer.id,
+            kind: 'desiredImage',
+            stateKey: 'default',
+            summary: 'appear indifferent to Nora',
+            confidence: 0.65,
+            source: 'agent',
+            rationale: 'NPC image intent addressed a present scene entity.',
+            status: 'pending',
+          },
+          {
+            id: imagePoiseProposal?.id,
+            holderEntityId: observer.id,
+            targetEntityId: max.id,
+            kind: 'phantom',
+            stateKey: `image:${max.id}`,
+            summary: 'Nora may read Max as appear indifferent to Nora',
+            confidence: 0.55,
+            source: 'system',
+            rationale: 'Visible image management may shape an audience phantom.',
+            status: 'pending',
+          },
+          {
+            id: extractorProposal?.id,
+            holderEntityId: observer.id,
+            targetEntityId: null,
+            kind: 'currentThought',
+            stateKey: 'default',
+            summary: 'The observer wonders why Max sounds so clipped.',
             confidence: 0.66,
             source: 'extractor',
             rationale: 'The extractor infers a separate current thought from the final prose.',

@@ -71,13 +71,17 @@ import {
 } from '@main/story/story-character-agent-runner';
 import {
   createPsycheSignalProposalDrafts,
-  dedupeExtractorDraftsAgainstPsycheSignalDrafts,
+  dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts,
+  dedupeStorySubjectiveProposalDrafts,
 } from '@main/story/story-psyche-signal-proposals';
+import { createImageIntentProposalDrafts } from '@main/story/story-image-intent-proposals';
+import { createImagePoiseProposalDrafts } from '@main/story/story-image-poise-proposals';
 import { runStoryPlayerSelfReportProposalExtractor } from '@main/story/story-player-self-report-proposals';
 import {
   runStorySubjectiveProposalExtractor,
   type StorySubjectiveProposalDraft,
 } from '@main/story/story-subjective-proposal-extractor';
+import { normalizeStorySubjectiveProposalDrafts } from '@main/story/story-subjective-draft-normalization';
 import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
 import {
   createInitialStoryMechanicsState,
@@ -977,6 +981,7 @@ async function createNarratorResponse(input: {
       storyEntityRefs,
       agenticFrame,
     }),
+    sceneSetup: preparedSceneContext.sceneSetup,
     agenticFrame,
     characterAgentIntents,
     providerId: provider.id,
@@ -1697,6 +1702,7 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
   readonly assistantMessage: MessageRow;
   readonly turnRunId: string;
   readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly sceneSetup: ReturnType<typeof validatePreparedStoryScene>['sceneSetup'];
   readonly agenticFrame: StoryAgenticPipelineFrame | null;
   readonly characterAgentIntents: RunStoryCharacterAgentsResult['intents'];
   readonly providerId: string;
@@ -1715,45 +1721,78 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
 
   try {
     const holderEntityIds = collectAgenticHolderEntityIds(input.agenticFrame);
+    const presentEntityIds = collectAgenticPresentEntityIds({
+      frame: input.agenticFrame,
+      sceneSetup: input.sceneSetup,
+    });
     const currentSubjectiveRows = await input.repositories.storySubjective.listStatesForHolders({
       projectId: input.project.id,
       sessionId: input.session.id,
       holderEntityIds,
     });
-    const playerSelfReportDrafts = await runStoryPlayerSelfReportProposalExtractor({
-      adapter: input.adapter,
-      providerId: input.providerId,
-      model: input.model,
-      settings: input.settings,
-      projectId: input.project.id,
-      sessionId: input.session.id,
-      storyEntityRefs: input.storyEntityRefs,
-      frame: input.agenticFrame,
-    });
-    const signalDrafts = createPsycheSignalProposalDrafts({
-      characterAgentIntents: input.characterAgentIntents,
-      storyEntityRefs: input.storyEntityRefs,
-      holderEntityIds,
-    });
-    const extractorDrafts = await runStorySubjectiveProposalExtractor({
-      adapter: input.adapter,
-      providerId: input.providerId,
-      model: input.model,
-      settings: input.settings,
-      projectId: input.project.id,
-      sessionId: input.session.id,
-      storyEntityRefs: input.storyEntityRefs,
-      presentEntityIds: collectAgenticPresentEntityIds(input.agenticFrame),
-      frame: input.agenticFrame,
-      characterAgentIntents: input.characterAgentIntents,
-      finalAssistantText: input.assistantMessage.content,
-      currentSubjectiveRows,
-    });
-    const coveredDrafts = [...playerSelfReportDrafts, ...signalDrafts];
-    const drafts: RuntimeSubjectiveProposalDraft[] = [
+    const playerSelfReportDrafts = normalizeStorySubjectiveProposalDrafts(
+      await runStoryPlayerSelfReportProposalExtractor({
+        adapter: input.adapter,
+        providerId: input.providerId,
+        model: input.model,
+        settings: input.settings,
+        projectId: input.project.id,
+        sessionId: input.session.id,
+        storyEntityRefs: input.storyEntityRefs,
+        frame: input.agenticFrame,
+      }),
+    );
+    const signalDrafts = normalizeStorySubjectiveProposalDrafts(
+      createPsycheSignalProposalDrafts({
+        characterAgentIntents: input.characterAgentIntents,
+        storyEntityRefs: input.storyEntityRefs,
+        holderEntityIds,
+      }),
+    );
+    const imageIntentDrafts = normalizeStorySubjectiveProposalDrafts(
+      createImageIntentProposalDrafts({
+        characterAgentIntents: input.characterAgentIntents,
+        storyEntityRefs: input.storyEntityRefs,
+        holderEntityIds,
+        presentEntityIds,
+      }),
+    );
+    const imagePoiseDrafts = normalizeStorySubjectiveProposalDrafts(
+      createImagePoiseProposalDrafts({
+        characterAgentIntents: input.characterAgentIntents,
+        storyEntityRefs: input.storyEntityRefs,
+        holderEntityIds,
+        presentEntityIds,
+      }),
+    );
+    const extractorDrafts = normalizeStorySubjectiveProposalDrafts(
+      await runStorySubjectiveProposalExtractor({
+        adapter: input.adapter,
+        providerId: input.providerId,
+        model: input.model,
+        settings: input.settings,
+        projectId: input.project.id,
+        sessionId: input.session.id,
+        storyEntityRefs: input.storyEntityRefs,
+        presentEntityIds,
+        frame: input.agenticFrame,
+        characterAgentIntents: input.characterAgentIntents,
+        finalAssistantText: input.assistantMessage.content,
+        currentSubjectiveRows,
+      }),
+    );
+    const deterministicDrafts = dedupeStorySubjectiveProposalDrafts([
       ...playerSelfReportDrafts,
       ...signalDrafts,
-      ...dedupeExtractorDraftsAgainstPsycheSignalDrafts(extractorDrafts, coveredDrafts),
+      ...imageIntentDrafts,
+      ...imagePoiseDrafts,
+    ]);
+    const drafts: RuntimeSubjectiveProposalDraft[] = [
+      ...deterministicDrafts,
+      ...dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts(
+        extractorDrafts,
+        deterministicDrafts,
+      ),
     ];
 
     const result = await input.repositories.storySubjective.createProposalsForAssistantMessage({
@@ -1796,8 +1835,16 @@ function collectAgenticHolderEntityIds(frame: StoryAgenticPipelineFrame): string
   return [...new Set(frame.actors.map((actor) => actor.entityId))];
 }
 
-function collectAgenticPresentEntityIds(frame: StoryAgenticPipelineFrame): string[] {
-  return collectAgenticHolderEntityIds(frame);
+function collectAgenticPresentEntityIds(input: {
+  readonly frame: StoryAgenticPipelineFrame;
+  readonly sceneSetup: ReturnType<typeof validatePreparedStoryScene>['sceneSetup'];
+}): string[] {
+  return [
+    ...new Set([
+      ...input.sceneSetup.participants,
+      ...input.frame.actors.map((actor) => actor.entityId),
+    ]),
+  ];
 }
 
 function getVisibleAgenticUserMessageContent(

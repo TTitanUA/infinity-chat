@@ -5,6 +5,8 @@ import {
   buildStorySubjectiveProposalDraftKey,
   createPsycheSignalProposalDrafts,
   dedupeExtractorDraftsAgainstPsycheSignalDrafts,
+  dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts,
+  dedupeStorySubjectiveProposalDrafts,
 } from '@main/story/story-psyche-signal-proposals';
 import type { StorySubjectiveProposalDraft } from '@main/story/story-subjective-proposal-extractor';
 import type { StoryRuntimeEntityRef } from '@main/story/story-runtime-context';
@@ -167,6 +169,70 @@ describe('dedupeExtractorDraftsAgainstPsycheSignalDrafts', () => {
       dedupeExtractorDraftsAgainstPsycheSignalDrafts(
         [duplicateExtractorDraft, unrelatedExtractorDraft],
         [signalDraft],
+      ),
+    ).toEqual([unrelatedExtractorDraft]);
+  });
+});
+
+describe('generalized subjective proposal draft dedupe helpers', () => {
+  it('dedupes deterministic drafts by exact key while keeping the earliest draft', () => {
+    const first = {
+      ...subjectiveDraft({
+        kind: 'desiredImage',
+        stateKey: 'default',
+        proposedValue: {
+          summary: 'Signal draft wins.',
+          evidence: ['signal'],
+          confidence: 0.8,
+          polarity: 0,
+          band: null,
+          details: { source: 'psycheSignal' },
+        },
+      }),
+      source: 'agent' as const,
+    };
+    const duplicate = {
+      ...subjectiveDraft({
+        kind: 'desiredImage',
+        stateKey: 'default',
+        proposedValue: {
+          summary: 'Image intent duplicate loses.',
+          evidence: ['imageIntent'],
+          confidence: 0.65,
+          polarity: 0,
+          band: null,
+          details: { source: 'imageIntent' },
+        },
+      }),
+      source: 'agent' as const,
+    };
+    const unrelated = {
+      ...subjectiveDraft({ kind: 'belief', stateKey: 'surface-read' }),
+      source: 'extractor' as const,
+    };
+
+    expect(dedupeStorySubjectiveProposalDrafts([first, duplicate, unrelated])).toEqual([
+      first,
+      unrelated,
+    ]);
+  });
+
+  it('dedupes extractor drafts against arbitrary deterministic drafts', () => {
+    const coveredDraft = subjectiveDraft({ kind: 'desiredImage', stateKey: 'default' });
+    const duplicateExtractorDraft = subjectiveDraft({
+      kind: 'desiredImage',
+      stateKey: 'default',
+    });
+    const unrelatedExtractorDraft = subjectiveDraft({
+      kind: 'currentThought',
+      targetEntityId: null,
+      stateKey: 'surface-focus',
+    });
+
+    expect(
+      dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts(
+        [duplicateExtractorDraft, unrelatedExtractorDraft],
+        [coveredDraft],
       ),
     ).toEqual([unrelatedExtractorDraft]);
   });

@@ -1,6 +1,7 @@
 import type { StorySubjectiveStateRow } from '@main/db/schema';
 import { formatStoryEntityRef, type StoryEntityRefLike } from '@shared/story-entity-refs';
 import { storySubjectiveValueSchema, type StorySubjectiveValue } from '@shared/story-subjective';
+import { STORY_CURRENT_THOUGHT_STATE_KEY } from './story-subjective-draft-normalization';
 
 export type BuildStorySubjectiveContextByHolderInput = {
   readonly holderEntityIds: readonly string[];
@@ -46,6 +47,7 @@ export function formatStorySubjectiveContextBlock(
   const presentEntityIds = new Set(input.presentEntityIds);
   const entityRefIndex = createEntityRefIndex(input.storyEntityRefs);
   const sections = createEmptySections();
+  const currentThoughtRows: StorySubjectiveStateRow[] = [];
 
   for (const row of input.rows) {
     if (row.holder_entity_id !== input.holderEntityId) {
@@ -56,6 +58,11 @@ export function formatStorySubjectiveContextBlock(
       continue;
     }
 
+    if (row.kind === 'currentThought') {
+      currentThoughtRows.push(row);
+      continue;
+    }
+
     const line = formatSubjectiveRow(row, entityRefIndex);
 
     if (line === null) {
@@ -63,6 +70,15 @@ export function formatStorySubjectiveContextBlock(
     }
 
     getSectionLines(sections, row.kind).push(line);
+  }
+  const activeCurrentThoughtRow = selectActiveCurrentThoughtRow(currentThoughtRows);
+
+  if (activeCurrentThoughtRow !== null) {
+    const line = formatSubjectiveRow(activeCurrentThoughtRow, entityRefIndex);
+
+    if (line !== null) {
+      sections.currentThought.push(line);
+    }
   }
 
   const lines = formatSubjectiveSections(sections);
@@ -105,6 +121,39 @@ function formatSubjectiveSections(sections: SubjectiveContextSections): string[]
 
 function formatSubjectiveSection(heading: string, lines: readonly string[]): string[] {
   return lines.length === 0 ? [] : [heading, ...lines];
+}
+
+function selectActiveCurrentThoughtRow(
+  rows: readonly StorySubjectiveStateRow[],
+): StorySubjectiveStateRow | null {
+  const [selected] = [...rows].sort(compareCurrentThoughtRows);
+
+  return selected ?? null;
+}
+
+function compareCurrentThoughtRows(
+  left: StorySubjectiveStateRow,
+  right: StorySubjectiveStateRow,
+): number {
+  const leftTier = left.state_key === STORY_CURRENT_THOUGHT_STATE_KEY ? 0 : 1;
+  const rightTier = right.state_key === STORY_CURRENT_THOUGHT_STATE_KEY ? 0 : 1;
+
+  if (leftTier !== rightTier) {
+    return leftTier - rightTier;
+  }
+
+  const leftUpdatedAt = toTimestamp(left.updated_at);
+  const rightUpdatedAt = toTimestamp(right.updated_at);
+
+  if (leftUpdatedAt !== rightUpdatedAt) {
+    return rightUpdatedAt - leftUpdatedAt;
+  }
+
+  return left.id.localeCompare(right.id);
+}
+
+function toTimestamp(value: Date | string): number {
+  return value instanceof Date ? value.getTime() : Date.parse(value);
 }
 
 function isSubjectiveRowPresent(

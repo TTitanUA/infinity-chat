@@ -91,7 +91,7 @@ describe('story subjective context formatting', () => {
     expect(blocks.get('actor-b')).toContain('phantom toward Ari (CH_ARI_1)');
   });
 
-  it('omits absent desired images while allowing null and self current thoughts', () => {
+  it('omits absent desired images while allowing the selected active current thought', () => {
     const block = formatStorySubjectiveContextBlock({
       holderEntityId: 'actor-a',
       presentEntityIds: ['actor-a', 'actor-b'],
@@ -108,6 +108,7 @@ describe('story subjective context formatting', () => {
           targetEntityId: null,
           kind: 'currentThought',
           stateKey: 'quiet-plan',
+          updatedAt: '2026-06-05T10:02:00.000Z',
           summary: 'needs to keep the conversation gentle',
         }),
         stateRow({
@@ -115,6 +116,7 @@ describe('story subjective context formatting', () => {
           targetEntityId: 'actor-a',
           kind: 'currentThought',
           stateKey: 'self-reminder',
+          updatedAt: '2026-06-05T10:03:00.000Z',
           summary: 'must not answer too quickly',
         }),
         stateRow({
@@ -129,11 +131,62 @@ describe('story subjective context formatting', () => {
     });
 
     expect(block).toContain('Current private thought:');
-    expect(block).toContain('needs to keep the conversation gentle');
     expect(block).toContain('must not answer too quickly');
+    expect(block).not.toContain('needs to keep the conversation gentle');
     expect(block).not.toContain('this directed thought should not masquerade');
     expect(block).not.toContain('Desired image / image management:');
     expect(block).not.toContain('wants Dina to think');
+  });
+
+  it('renders only the selected active current thought per holder', () => {
+    const block = formatStorySubjectiveContextBlock({
+      holderEntityId: 'actor-a',
+      presentEntityIds: ['actor-a', 'actor-b'],
+      rows: [
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'surface',
+          updatedAt: '2026-06-05T10:04:00.000Z',
+          summary: 'newer non-canonical thought should lose to default',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-a',
+          kind: 'currentThought',
+          stateKey: 'active-thought',
+          updatedAt: '2026-06-05T10:03:00.000Z',
+          summary: 'old self thought should not render',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'default',
+          updatedAt: '2026-06-05T10:02:00.000Z',
+          summary: 'canonical current thought should render',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-b',
+          kind: 'currentThought',
+          stateKey: 'default',
+          updatedAt: '2026-06-05T10:05:00.000Z',
+          summary: 'directed-to-other thought should not render',
+        }),
+      ],
+      storyEntityRefs,
+    });
+
+    expect(block).toBe(
+      [
+        'Subjective context for this character:',
+        'Current private thought:',
+        '- [default, confidence 0.82, polarity +0.4, band +1]: canonical current thought should render',
+        '  evidence: from prior turn',
+      ].join('\n'),
+    );
   });
 
   it('formats empty holder context as none', () => {
@@ -194,6 +247,7 @@ function stateRow(input: {
   readonly summary: string;
   readonly details?: Record<string, unknown>;
   readonly extraValueJson?: Record<string, unknown>;
+  readonly updatedAt?: string;
 }): StorySubjectiveStateRow {
   const value: StorySubjectiveValue = {
     summary: input.summary,
@@ -219,6 +273,6 @@ function stateRow(input: {
     source_message_id: 'message-1',
     source: 'manual',
     created_at: '2026-06-05T10:00:00.000Z',
-    updated_at: '2026-06-05T10:01:00.000Z',
+    updated_at: input.updatedAt ?? '2026-06-05T10:01:00.000Z',
   };
 }

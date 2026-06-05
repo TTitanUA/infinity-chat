@@ -1,7 +1,57 @@
 import { describe, expect, it } from 'vitest';
-import { storyCharacterAgentIntentSchema } from '@shared/story-character-agents';
+import {
+  storyCharacterAgentImageIntentSchema,
+  storyCharacterAgentIntentSchema,
+} from '@shared/story-character-agents';
 
 describe('story character agent shared schemas', () => {
+  it('parses typed image intent entity ids and defaults them to null', () => {
+    expect(
+      storyCharacterAgentImageIntentSchema.parse({
+        audience: 'Hero',
+        targetEntityId: 'actor-hero',
+        about: 'self',
+        aboutEntityId: null,
+        desiredShift: 'Appear calm.',
+        method: 'Short answer.',
+      }),
+    ).toEqual({
+      audience: 'Hero',
+      targetEntityId: 'actor-hero',
+      about: 'self',
+      aboutEntityId: null,
+      desiredShift: 'Appear calm.',
+      method: 'Short answer.',
+    });
+
+    expect(
+      storyCharacterAgentImageIntentSchema.parse({
+        desiredShift: 'Appear calm.',
+      }),
+    ).toMatchObject({
+      audience: '',
+      targetEntityId: null,
+      about: 'self',
+      aboutEntityId: null,
+      desiredShift: 'Appear calm.',
+      method: '',
+    });
+  });
+
+  it('rejects unknown fields in image intent payloads', () => {
+    expect(
+      storyCharacterAgentImageIntentSchema.safeParse({
+        audience: 'Hero',
+        targetEntityId: 'actor-hero',
+        about: 'self',
+        aboutEntityId: null,
+        desiredShift: 'Appear calm.',
+        method: 'Short answer.',
+        privateReasoning: 'Should not be accepted.',
+      }).success,
+    ).toBe(false);
+  });
+
   it('parses bounded psyche self-report signals', () => {
     const parsed = storyCharacterAgentIntentSchema.parse({
       entityId: 'actor-max',

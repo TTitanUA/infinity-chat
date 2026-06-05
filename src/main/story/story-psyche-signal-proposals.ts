@@ -64,11 +64,42 @@ export function dedupeExtractorDraftsAgainstPsycheSignalDrafts(
   extractorDrafts: readonly StorySubjectiveProposalDraft[],
   signalDrafts: readonly SubjectiveProposalKeyDraftLike[],
 ): StorySubjectiveProposalDraft[] {
-  const signalKeys = new Set(signalDrafts.map(buildStorySubjectiveProposalDraftKey));
+  return dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts(extractorDrafts, signalDrafts);
+}
+
+export function dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts<
+  T extends SubjectiveProposalKeyDraftLike,
+>(
+  extractorDrafts: readonly T[],
+  deterministicDrafts: readonly SubjectiveProposalKeyDraftLike[],
+): T[] {
+  const deterministicKeys = new Set(
+    deterministicDrafts.map(buildStorySubjectiveProposalDraftKey),
+  );
 
   return extractorDrafts.filter(
-    (draft) => !signalKeys.has(buildStorySubjectiveProposalDraftKey(draft)),
+    (draft) => !deterministicKeys.has(buildStorySubjectiveProposalDraftKey(draft)),
   );
+}
+
+export function dedupeStorySubjectiveProposalDrafts<T extends SubjectiveProposalKeyDraftLike>(
+  drafts: readonly T[],
+): T[] {
+  const seenKeys = new Set<string>();
+  const dedupedDrafts: T[] = [];
+
+  for (const draft of drafts) {
+    const key = buildStorySubjectiveProposalDraftKey(draft);
+
+    if (seenKeys.has(key)) {
+      continue;
+    }
+
+    seenKeys.add(key);
+    dedupedDrafts.push(draft);
+  }
+
+  return dedupedDrafts;
 }
 
 export function buildStorySubjectiveProposalDraftKey(

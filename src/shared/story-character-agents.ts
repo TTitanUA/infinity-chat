@@ -56,7 +56,9 @@ export const storyCharacterAgentDtoSchema = storyCharacterAgentConfigSchema
 export const storyCharacterAgentImageIntentSchema = z
   .object({
     audience: trimmedStringSchema.max(500).default(''),
+    targetEntityId: storyIdSchema.nullable().default(null),
     about: trimmedStringSchema.max(500).default('self'),
+    aboutEntityId: storyIdSchema.nullable().default(null),
     desiredShift: trimmedStringSchema.max(1200).default(''),
     method: trimmedStringSchema.max(1200).default(''),
   })
