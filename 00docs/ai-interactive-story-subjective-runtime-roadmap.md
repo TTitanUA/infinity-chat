@@ -263,6 +263,18 @@ Acceptance:
 - review controls can approve/reject pending proposals through typed IPC if backend service is ready;
 - private fields remain blocked by existing debug sanitizer tests.
 
+### Stage 5: Proposal Review Actions
+
+Close the manual proposal loop with typed approve/reject/apply actions.
+
+Acceptance:
+
+- backend exposes non-streaming `storyRuntime` IPC actions for approving, rejecting and applying proposals;
+- applying a proposal writes session-scoped subjective state and marks the proposal `applied`;
+- approving or rejecting a proposal marks it terminal without writing state;
+- source assistant debug metadata is updated to match persisted proposal status;
+- story debug UI can apply/reject pending proposals without exposing private/raw payloads.
+
 ## 11. Commit And KB Discipline
 
 Each stage should be one commit unless a stage reveals a necessary preparatory commit. After each commit:
