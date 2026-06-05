@@ -535,6 +535,20 @@ describe('StorySessionScreen', () => {
                   },
                 ],
               },
+              subjectiveProposals: {
+                status: 'ok',
+                items: [
+                  {
+                    holderEntityId: 'subjective-holder-anna',
+                    targetEntityId: 'subjective-target-max',
+                    kind: 'sentiment',
+                    stateKey: 'trust',
+                    summary: 'Анна доверяет Максу чуть больше.',
+                    confidence: 0.68,
+                    rationale: 'Она приняла чашку без спора.',
+                  },
+                ],
+              },
             },
           },
         }),
@@ -553,10 +567,45 @@ describe('StorySessionScreen', () => {
     expect(screen.getByText(/snapshot-choice/u)).toBeInTheDocument();
     expect(screen.getByText(/raw-choice-json/u)).toBeInTheDocument();
     expect(screen.getByText(/CH_ANNA_1/u)).toBeInTheDocument();
+    expect(screen.getByText('subjectiveProposals')).toBeInTheDocument();
+    expect(screen.getByText(/subjective-holder-anna/u)).toBeInTheDocument();
+    expect(screen.getByText(/subjective-target-max/u)).toBeInTheDocument();
+    expect(screen.getByText(/Анна доверяет Максу чуть больше/u)).toBeInTheDocument();
+    expect(screen.getByText(/sentiment/u)).toBeInTheDocument();
+    expect(screen.getByText(/0.68/u)).toBeInTheDocument();
+    expect(screen.getByText(/Она приняла чашку без спора/u)).toBeInTheDocument();
     expect(screen.getByText(/careful/u)).toBeInTheDocument();
     expect(screen.getByText(/Offer tea without explaining why/u)).toBeInTheDocument();
     expect(screen.queryByText(/character-anna/u)).not.toBeInTheDocument();
     expect(screen.queryByText(/SECRET_AGENT_NOTE/u)).not.toBeInTheDocument();
+  });
+
+  it('renders skipped subjective proposal debug without review controls', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([
+        message({
+          id: 'assistant-subjective-skipped-debug',
+          metadata: {
+            story: {
+              subjectiveProposals: {
+                status: 'skipped',
+                items: [],
+              },
+            },
+          },
+        }),
+      ]),
+    );
+
+    renderStory();
+    fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
+
+    expect(within(dialog).getByText('subjectiveProposals')).toBeInTheDocument();
+    expect(within(dialog).getByText(/"status": "skipped"/u)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /approve|reject|утверд|отклон/i }))
+      .not.toBeInTheDocument();
   });
 
   it('preserves non-story entity ids in mechanics and choice debug details', async () => {

@@ -9,6 +9,7 @@ import {
   getStoryChoicesFromMessage,
   getStoryMechanicsDebug,
   getStorySessionState,
+  getStorySubjectiveProposalsDebug,
 } from '@features/story/story-session-model';
 
 type Message = IpcResponse<'messages:listRecent'>[number];
@@ -351,6 +352,105 @@ describe('story session model', () => {
       },
     });
     expect(getStoryAgenticDebug(message({ metadata: { story: { agentic: [] } } }))).toBeNull();
+  });
+
+  it('reads sanitized subjective proposal debug metadata', () => {
+    expect(
+      getStorySubjectiveProposalsDebug(
+        message({
+          metadata: {
+            story: {
+              subjectiveProposals: {
+                status: 'ok',
+                items: [
+                  {
+                    holderEntityId: 'character-anna',
+                    targetEntityId: 'character-max',
+                    kind: 'sentiment',
+                    stateKey: 'trust',
+                    summary: 'Анна доверяет Максу чуть больше.',
+                    confidence: 0.72,
+                    rationale: 'Она приняла чашку без спора.',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toEqual({
+      status: 'ok',
+      items: [
+        {
+          holderEntityId: 'character-anna',
+          targetEntityId: 'character-max',
+          kind: 'sentiment',
+          stateKey: 'trust',
+          summary: 'Анна доверяет Максу чуть больше.',
+          confidence: 0.72,
+          rationale: 'Она приняла чашку без спора.',
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ['privateNotes', { privateNotes: 'SECRET_SUBJECTIVE_NOTE' }],
+    ['rawPrompt', { rawPrompt: 'SECRET_SUBJECTIVE_PROMPT' }],
+    ['messages', { messages: [{ role: 'system', content: 'SECRET_SUBJECTIVE_CONTEXT' }] }],
+    ['trace', { trace: { raw: 'SECRET_SUBJECTIVE_TRACE' } }],
+  ])('rejects subjective proposal debug metadata containing %s fields', (_label, extra) => {
+    expect(
+      getStorySubjectiveProposalsDebug(
+        message({
+          metadata: {
+            story: {
+              subjectiveProposals: {
+                status: 'ok',
+                items: [
+                  {
+                    holderEntityId: 'character-anna',
+                    targetEntityId: null,
+                    kind: 'currentThought',
+                    stateKey: 'surface-thought',
+                    summary: 'Анна думает о письме.',
+                    confidence: 0.6,
+                    ...extra,
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('rejects malformed subjective proposal debug while preserving legacy messages', () => {
+    expect(
+      getStorySubjectiveProposalsDebug(
+        message({
+          metadata: {
+            story: {
+              subjectiveProposals: {
+                status: 'ok',
+                items: [
+                  {
+                    holderEntityId: 'character-anna',
+                    targetEntityId: null,
+                    kind: 'belief',
+                    stateKey: 'door',
+                    summary: 'Анна считает дверь закрытой.',
+                    confidence: 'high',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
+    expect(getStorySubjectiveProposalsDebug(message())).toBeNull();
   });
 
   it.each([

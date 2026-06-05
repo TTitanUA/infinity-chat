@@ -55,6 +55,7 @@ import {
   getStoryChoicesFromMessage,
   getStoryMechanicsDebug,
   getStorySessionState,
+  getStorySubjectiveProposalsDebug,
   type SceneLengthSignals,
   type StoryChoice,
   type StorySession,
@@ -784,6 +785,7 @@ function StoryDebugDialog({
   const agentic = getStoryAgenticDebug(message);
   const characterAgents = getStoryCharacterAgentsDebug(message);
   const choiceGeneration = getStoryChoiceGenerationDebug(message);
+  const subjectiveProposals = getStorySubjectiveProposalsDebug(message);
   const titleId = 'story-debug-title';
 
   return (
@@ -804,6 +806,9 @@ function StoryDebugDialog({
             ) : null}
             {agentic ? <DebugRow label="agentic" value={agentic} /> : null}
             {characterAgents ? <DebugRow label="characterAgents" value={characterAgents} /> : null}
+            {subjectiveProposals ? (
+              <DebugRow label="subjectiveProposals" value={subjectiveProposals} />
+            ) : null}
           </div>
         </ModalBody>
         <ModalFooter>
@@ -842,6 +847,7 @@ function formatDebugValue(value: unknown): string {
 
 const storyEntityIdDebugFields = new Set([
   'entityId',
+  'holderEntityId',
   'sourceEntityId',
   'targetEntityId',
   'playerRoleEntityId',
@@ -849,6 +855,7 @@ const storyEntityIdDebugFields = new Set([
 
 const storyEntityRefSlugDebugFields: Readonly<Record<string, readonly string[]>> = {
   entityId: ['refSlug'],
+  holderEntityId: ['holderRefSlug', 'refSlug'],
   sourceEntityId: ['sourceRefSlug', 'refSlug'],
   targetEntityId: ['targetRefSlug', 'refSlug'],
   playerRoleEntityId: ['playerRoleRefSlug', 'refSlug'],

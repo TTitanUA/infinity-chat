@@ -1,9 +1,11 @@
+import { z } from 'zod';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { storyChoiceDtoSchema } from '@shared/ipc';
 import {
   storySceneSessionSettingsSchema,
   type StorySceneSessionSettings,
 } from '@shared/story-settings';
+import { storySubjectiveKindSchema } from '@shared/story-subjective';
 import type { StoryCompletionReviewPacket } from '@shared/story-completion';
 import {
   storyCharacterAgentDebugSchema,
@@ -26,6 +28,10 @@ export type StoryMechanicsDebug = Record<string, unknown>;
 export type StoryChoiceGenerationDebug = Record<string, unknown>;
 export type StoryCharacterAgentsDebug = StoryCharacterAgentDebug;
 export type StoryAgenticDebug = Record<string, unknown>;
+export type StorySubjectiveProposalDebugItem = z.output<
+  typeof storySubjectiveProposalDebugItemSchema
+>;
+export type StorySubjectiveProposalsDebug = z.output<typeof storySubjectiveProposalsDebugSchema>;
 
 export type SceneLengthSignals = {
   readonly assistantCharCount: number;
@@ -37,6 +43,28 @@ export type SceneLengthSignals = {
   readonly targetValue: number | null;
   readonly userTurnCount: number;
 };
+
+const trimmedDebugStringSchema = z.string().trim().min(1);
+
+const storySubjectiveProposalDebugItemSchema = z
+  .object({
+    holderEntityId: trimmedDebugStringSchema,
+    targetEntityId: trimmedDebugStringSchema.nullable(),
+    kind: storySubjectiveKindSchema,
+    stateKey: trimmedDebugStringSchema.max(160),
+    summary: trimmedDebugStringSchema,
+    confidence: z.number().min(0).max(1),
+    rationale: trimmedDebugStringSchema.max(2_000).optional(),
+  })
+  .strict();
+
+const storySubjectiveProposalsDebugSchema = z
+  .object({
+    status: z.enum(['ok', 'error', 'skipped']),
+    items: z.array(storySubjectiveProposalDebugItemSchema),
+    error: trimmedDebugStringSchema.max(1_000).optional(),
+  })
+  .strict();
 
 export function getStorySessionState(session: StorySession): StorySessionState {
   const storySettings = parseStorySessionSettings(session.settings);
@@ -115,6 +143,21 @@ export function getStoryAgenticDebug(message: StoryMessage): StoryAgenticDebug |
   }
 
   return agentic;
+}
+
+export function getStorySubjectiveProposalsDebug(
+  message: StoryMessage,
+): StorySubjectiveProposalsDebug | null {
+  const story = readRecord(readRecord(message.metadata).story);
+  const subjectiveProposals = story.subjectiveProposals;
+
+  if (!isRecord(subjectiveProposals) || containsForbiddenPrivateFields(subjectiveProposals)) {
+    return null;
+  }
+
+  const parsed = storySubjectiveProposalsDebugSchema.safeParse(subjectiveProposals);
+
+  return parsed.success ? parsed.data : null;
 }
 
 export function getSceneLengthSignals(
@@ -222,6 +265,8 @@ function isForbiddenPrivateDebugField(key: string): boolean {
     normalized === 'privatenotes' ||
     normalized === 'privateprompt' ||
     normalized === 'privatereasoning' ||
+    normalized === 'messages' ||
+    normalized === 'trace' ||
     normalized === 'rawtext' ||
     normalized === 'rawprompt' ||
     /^raw.*prompt$/u.test(normalized)
