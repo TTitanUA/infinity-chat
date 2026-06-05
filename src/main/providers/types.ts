@@ -27,16 +27,28 @@ export type ProviderChatStreamInput = ProviderRuntimeConfig & {
   readonly signal: AbortSignal;
 };
 
+export type ProviderChatCompletionInput = ProviderRuntimeConfig & {
+  readonly model: string;
+  readonly messages: readonly ProviderChatMessage[];
+  readonly signal: AbortSignal;
+};
+
 export type ProviderChatStreamEvent =
   | { readonly type: 'delta'; readonly delta: string }
   | { readonly type: 'completed'; readonly finishReason: string | null };
+
+export type ProviderChatCompletionResult = {
+  readonly content: string;
+  readonly finishReason: string | null;
+};
 
 export type ProviderAdapter = {
   readonly kind: ProviderKind;
   readonly listModels: (
     config: ProviderRuntimeConfig,
   ) => Promise<readonly ProviderModelDescriptor[]>;
-  readonly streamChat: (
-    input: ProviderChatStreamInput,
-  ) => AsyncIterable<ProviderChatStreamEvent>;
+  readonly completeChat: (
+    input: ProviderChatCompletionInput,
+  ) => Promise<ProviderChatCompletionResult>;
+  readonly streamChat: (input: ProviderChatStreamInput) => AsyncIterable<ProviderChatStreamEvent>;
 };

@@ -8,7 +8,11 @@ import { createMainBackend } from '@main/backend';
 import { createChatContextBudget, estimateMessageTokens } from '@main/chat/context-budget';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { ProviderError } from '@main/providers/provider-errors';
-import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import type {
+  ProviderAdapter,
+  ProviderChatMessage,
+  ProviderChatStreamEvent,
+} from '@main/providers/types';
 import { createStoryRuntimeService } from '@main/services/story-runtime-service';
 import { createStoryRepositories } from '@main/story/story-repositories';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
@@ -17,6 +21,55 @@ import { createPostgresTestDb } from '../db/postgres-test-db';
 const LEGACY_CHARACTER_ID = '00000000-0000-4000-8000-000000000099';
 let currentDefaultParticipantId = '00000000-0000-4000-8000-000000000001';
 
+type LegacyProviderAdapter = Omit<ProviderAdapter, 'completeChat'> &
+  Partial<Pick<ProviderAdapter, 'completeChat'>>;
+
+function withLegacyCompleteChat(adapter: LegacyProviderAdapter): ProviderAdapter {
+  if (adapter.completeChat !== undefined) {
+    return adapter as ProviderAdapter;
+  }
+
+  return {
+    ...adapter,
+    async completeChat(input) {
+      return collectLegacyProviderCompletion(adapter.streamChat(input));
+    },
+  };
+}
+
+async function collectLegacyProviderCompletion(
+  events: AsyncIterable<ProviderChatStreamEvent>,
+): Promise<{ readonly content: string; readonly finishReason: string | null }> {
+  let content = '';
+  let finishReason: string | null = null;
+
+  for await (const event of events) {
+    if (event.type === 'delta') {
+      content += event.delta;
+    } else {
+      finishReason = event.finishReason;
+    }
+  }
+
+  return { content, finishReason };
+}
+
+function withLegacyCompleteChatRegistry(
+  registry: ProviderAdapterRegistry,
+): ProviderAdapterRegistry {
+  return {
+    get(kind) {
+      return withLegacyCompleteChat(registry.get(kind) as LegacyProviderAdapter);
+    },
+  };
+}
+
+function createTestProviderAdapterRegistry(
+  get: ProviderAdapterRegistry['get'],
+): ProviderAdapterRegistry {
+  return withLegacyCompleteChatRegistry({ get });
+}
+
 async function createBackendFixture(providerAdapters?: ProviderAdapterRegistry) {
   const userDataPath = join(tmpdir(), `infinity-story-runtime-${crypto.randomUUID()}`);
   await mkdir(userDataPath, { recursive: true });
@@ -24,7 +77,9 @@ async function createBackendFixture(providerAdapters?: ProviderAdapterRegistry) 
   const backend = await createMainBackend({
     postgresPool: postgres.pool,
     userDataPath,
-    ...(providerAdapters === undefined ? {} : { providerAdapters }),
+    ...(providerAdapters === undefined
+      ? {}
+      : { providerAdapters: withLegacyCompleteChatRegistry(providerAdapters) }),
   });
 
   return {
@@ -279,7 +334,7 @@ describe('story runtime service', () => {
       await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
       const runtime = createStoryRuntimeService(
         fixture.backend.repositories,
-        { get: () => fakeAdapter },
+        createTestProviderAdapterRegistry(() => fakeAdapter),
         undefined,
         { memoryExtractionPolicy },
       );
@@ -331,7 +386,7 @@ describe('story runtime service', () => {
       await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
       const runtime = createStoryRuntimeService(
         fixture.backend.repositories,
-        { get: () => fakeAdapter },
+        createTestProviderAdapterRegistry(() => fakeAdapter),
         undefined,
         { memoryExtractionPolicy },
       );
@@ -385,7 +440,7 @@ describe('story runtime service', () => {
       await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
       const runtime = createStoryRuntimeService(
         fixture.backend.repositories,
-        { get: () => fakeAdapter },
+        createTestProviderAdapterRegistry(() => fakeAdapter),
         undefined,
         { memoryExtractionPolicy },
       );
@@ -438,7 +493,7 @@ describe('story runtime service', () => {
       await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
       const runtime = createStoryRuntimeService(
         fixture.backend.repositories,
-        { get: () => fakeAdapter },
+        createTestProviderAdapterRegistry(() => fakeAdapter),
         undefined,
         { memoryExtractionPolicy },
       );
@@ -503,17 +558,21 @@ describe('story runtime service', () => {
 
   it('generates action choices as separate assistant metadata without changing narrator prose', async () => {
     const capturedMessages: ProviderChatMessage[][] = [];
+    const completeChat = vi.fn(async (input) => {
+      capturedMessages.push([...input.messages]);
+
+      return {
+        content:
+          '```json\n{"choices":[{"label":"Постучать","actionText":"Я тихо стучу в дверь.","tags":["careful"],"risk":null,"tone":"quiet","mechanicHooks":{"trust":1},"rationale":"Мягкий бытовой ход."},{"label":"Позвать Анну","actionText":"Я зову Анну из коридора.","tags":["social"]}]}\n```',
+        finishReason: 'stop',
+      };
+    });
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
-      async *streamChat(input) {
-        capturedMessages.push([...input.messages]);
-        yield {
-          type: 'delta',
-          delta:
-            '```json\n{"choices":[{"label":"Постучать","actionText":"Я тихо стучу в дверь.","tags":["careful"],"risk":null,"tone":"quiet","mechanicHooks":{"trust":1},"rationale":"Мягкий бытовой ход."},{"label":"Позвать Анну","actionText":"Я зову Анну из коридора.","tags":["social"]}]}\n```',
-        };
-        yield { type: 'completed', finishReason: 'stop' };
+      completeChat,
+      streamChat() {
+        throw new Error('Hidden choice generation should not use streamChat.');
       },
     };
     const fixture = await createBackendFixture({ get: () => fakeAdapter });
@@ -579,6 +638,7 @@ describe('story runtime service', () => {
         rawText: expect.stringContaining('"choices"'),
       });
       expect(capturedMessages[0]?.some((message) => message.content.includes('JSON'))).toBe(true);
+      expect(completeChat).toHaveBeenCalledTimes(1);
       expect(updatedAssistant?.content).not.toContain('```json');
     } finally {
       await fixture.cleanup();
@@ -1161,9 +1221,10 @@ describe('story runtime service', () => {
         }),
       );
       const listEntitiesSpy = vi.spyOn(fixture.backend.repositories.storyCodex, 'listEntities');
-      const runtime = createStoryRuntimeService(fixture.backend.repositories, {
-        get: () => fakeAdapter,
-      });
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        createTestProviderAdapterRegistry(() => fakeAdapter),
+      );
 
       await runtime.sendTurn(
         {
@@ -1573,7 +1634,7 @@ describe('story runtime service', () => {
       });
       const runtime = createStoryRuntimeService(
         fixture.backend.repositories,
-        { get: () => fakeAdapter },
+        createTestProviderAdapterRegistry(() => fakeAdapter),
         undefined,
         { storyCanonSemanticRetriever },
       );

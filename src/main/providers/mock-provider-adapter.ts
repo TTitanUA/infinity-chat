@@ -1,10 +1,10 @@
-import type { ProviderAdapter, ProviderChatStreamInput } from './types';
+import type { ProviderAdapter, ProviderChatCompletionInput } from './types';
 
 type MockProviderAdapterOptions = {
   readonly chunkSize?: number;
 };
 
-function buildMockResponse(input: ProviderChatStreamInput): string {
+function buildMockResponse(input: ProviderChatCompletionInput): string {
   const promptText = input.messages.map((message) => message.content).join('\n');
 
   if (promptText.includes('mechanics extraction pass')) {
@@ -115,6 +115,13 @@ export function createMockProviderAdapter(
           supportsEmbeddings: false,
         },
       ];
+    },
+
+    async completeChat(input) {
+      return {
+        content: buildMockResponse(input),
+        finishReason: 'stop',
+      };
     },
 
     async *streamChat(input) {

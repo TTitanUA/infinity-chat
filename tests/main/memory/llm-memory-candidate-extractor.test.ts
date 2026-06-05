@@ -56,17 +56,19 @@ function chatModel(overrides: Partial<ProviderModelRow> = {}): ProviderModelRow 
 }
 
 describe('LLM memory candidate extractor', () => {
-  it('streams an extraction prompt through the selected provider and maps JSON candidates', async () => {
+  it('completes a hidden extraction prompt through the selected provider and maps JSON candidates', async () => {
     const adapter: ProviderAdapter = {
       kind: 'mock',
       listModels: vi.fn(async () => []),
-      streamChat: vi.fn(async function* () {
-        yield {
-          type: 'delta' as const,
-          delta:
+      streamChat: vi.fn(() => {
+        throw new Error('hidden memory extraction must not use streaming');
+      }),
+      completeChat: vi.fn(async () => {
+        return {
+          content:
             '```json\n{"candidates":[{"sourceMessageId":"message-user","type":"fact","content":"сегодня 24.05.2026","confidence":0.91}]}\n```',
+          finishReason: 'stop',
         };
-        yield { type: 'completed' as const, finishReason: 'stop' };
       }),
     };
     const extractor = createLlmMemoryCandidateExtractor({
@@ -122,7 +124,7 @@ describe('LLM memory candidate extractor', () => {
       },
     ]);
 
-    expect(adapter.streamChat).toHaveBeenCalledWith(
+    expect(adapter.completeChat).toHaveBeenCalledWith(
       expect.objectContaining({
         providerId: 'provider-1',
         settings: { apiKey: 'secret' },
@@ -136,8 +138,9 @@ describe('LLM memory candidate extractor', () => {
         ],
       }),
     );
-    expect(JSON.stringify(vi.mocked(adapter.streamChat).mock.calls[0]?.[0].messages)).not.toContain(
-      'message-streaming',
-    );
+    expect(adapter.streamChat).not.toHaveBeenCalled();
+    expect(
+      JSON.stringify(vi.mocked(adapter.completeChat).mock.calls[0]?.[0].messages),
+    ).not.toContain('message-streaming');
   });
 });

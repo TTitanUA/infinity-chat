@@ -62,16 +62,14 @@ export function createLlmMemoryCandidateExtractor(
       }
 
       const adapter = options.adapterRegistry.get(input.provider.kind);
-      const responseText = await collectProviderText(
-        adapter.streamChat({
-          providerId: input.provider.id,
-          settings: input.provider.settings_json,
-          model: input.chatModel.provider_model_id,
-          messages: buildExtractionMessages(sourceMessages),
-          signal: AbortSignal.timeout(timeoutMs),
-        }),
-      );
-      const parsed = parseExtractionResponse(responseText);
+      const response = await adapter.completeChat({
+        providerId: input.provider.id,
+        settings: input.provider.settings_json,
+        model: input.chatModel.provider_model_id,
+        messages: buildExtractionMessages(sourceMessages),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const parsed = parseExtractionResponse(response.content);
       const messagesById = new Map(sourceMessages.map((message) => [message.id, message]));
 
       return parsed.candidates.flatMap((candidate) => {
@@ -138,20 +136,6 @@ function buildExtractionMessages(messages: readonly MessageRow[]): readonly Prov
       }),
     },
   ];
-}
-
-async function collectProviderText(
-  events: AsyncIterable<{ readonly type: 'delta'; readonly delta: string } | { readonly type: 'completed' }>,
-): Promise<string> {
-  let content = '';
-
-  for await (const event of events) {
-    if (event.type === 'delta') {
-      content += event.delta;
-    }
-  }
-
-  return content;
 }
 
 function parseExtractionResponse(content: string): z.output<typeof llmExtractionResponseSchema> {

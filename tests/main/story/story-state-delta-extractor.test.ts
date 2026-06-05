@@ -37,19 +37,23 @@ function createExtractorInput(adapter: ProviderAdapter) {
 }
 
 describe('extractStoryStateDelta', () => {
-  it('calls the provider with a strict JSON-only mechanics prompt', async () => {
+  it('calls the provider completion with a strict JSON-only mechanics prompt', async () => {
     const capturedMessages: ProviderChatMessage[][] = [];
     const adapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
-      async *streamChat(input) {
+      completeChat: async (input) => {
         capturedMessages.push([...input.messages]);
-        yield {
-          type: 'delta',
-          delta:
+
+        return {
+          content:
             '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No visible mechanics change."}}',
+          finishReason: 'stop',
         };
-        yield { type: 'completed', finishReason: 'stop' };
+      },
+      streamChat(input) {
+        void input;
+        throw new Error('Hidden mechanics extraction should not use streamChat.');
       },
     };
 
@@ -69,23 +73,17 @@ describe('extractStoryStateDelta', () => {
     expect(capturedMessages[0]?.[1]?.content).toContain('Анна понижает голос');
   });
 
-  it('accumulates streamed JSON chunks, parses, validates, and returns raw text', async () => {
+  it('parses provider completion JSON, validates, and returns raw text', async () => {
     const adapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
-      async *streamChat() {
-        yield { type: 'delta', delta: '{"version":1,"stats":[{"id":"curiosity",' };
-        yield { type: 'delta', delta: '"delta":1,"reason":"Asked a direct question"}],"flags":[' };
-        yield {
-          type: 'delta',
-          delta: '{"id":"pressedAnna","value":true}],"scene":{"objective":"Understand Anna"}',
-        };
-        yield {
-          type: 'delta',
-          delta:
-            ',"debug":{"mechanicsUsed":["curiosity"],"rationale":"Questioning increases curiosity."}}',
-        };
-        yield { type: 'completed', finishReason: 'stop' };
+      completeChat: async () => ({
+        content:
+          '{"version":1,"stats":[{"id":"curiosity","delta":1,"reason":"Asked a direct question"}],"flags":[{"id":"pressedAnna","value":true}],"scene":{"objective":"Understand Anna"},"debug":{"mechanicsUsed":["curiosity"],"rationale":"Questioning increases curiosity."}}',
+        finishReason: 'stop',
+      }),
+      streamChat() {
+        throw new Error('Hidden mechanics extraction should not use streamChat.');
       },
     };
 
@@ -112,15 +110,20 @@ describe('extractStoryStateDelta', () => {
     const invalidJsonAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
-      async *streamChat() {
-        yield { type: 'delta', delta: '{not json' };
+      completeChat: async () => ({ content: '{not json', finishReason: 'stop' }),
+      streamChat() {
+        throw new Error('Hidden mechanics extraction should not use streamChat.');
       },
     };
     const invalidSchemaAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
-      async *streamChat() {
-        yield { type: 'delta', delta: '{"version":1,"stats":[],"flags":[]}' };
+      completeChat: async () => ({
+        content: '{"version":1,"stats":[],"flags":[]}',
+        finishReason: 'stop',
+      }),
+      streamChat() {
+        throw new Error('Hidden mechanics extraction should not use streamChat.');
       },
     };
 
@@ -151,15 +154,17 @@ describe('extractStoryStateDelta', () => {
     const adapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
-      async *streamChat() {
-        yield { type: 'delta', delta: '{"version":1,' };
+      completeChat: async () => {
         throw providerError;
+      },
+      streamChat() {
+        throw new Error('Hidden mechanics extraction should not use streamChat.');
       },
     };
 
     await expect(extractStoryStateDelta(createExtractorInput(adapter))).resolves.toEqual({
       ok: false,
-      rawText: '{"version":1,',
+      rawText: '',
       error: 'Provider extraction failed: network down',
     });
   });

@@ -11,6 +11,53 @@ function createSseResponse(chunks: readonly string[]): Response {
 }
 
 describe('openai-compatible adapter', () => {
+  it('completes chat with a non-streaming chat completion request', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        choices: [
+          {
+            message: { content: 'Готовый ответ' },
+            finish_reason: 'stop',
+          },
+        ],
+      }),
+    );
+    const adapter = createOpenAiCompatibleAdapter({ fetch: fetchMock });
+
+    const result = await adapter.completeChat({
+      providerId: 'provider-1',
+      model: 'gpt-compatible',
+      messages: [{ role: 'user', content: 'Привет' }],
+      settings: {
+        apiKey: 'secret-key',
+        baseUrl: 'https://api.example.test/v1',
+        timeoutMs: 30000,
+        capabilityOverrides: {},
+      },
+      signal: new AbortController().signal,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.example.test/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer secret-key',
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({
+          model: 'gpt-compatible',
+          messages: [{ role: 'user', content: 'Привет' }],
+          stream: false,
+        }),
+      }),
+    );
+    expect(result).toEqual({
+      content: 'Готовый ответ',
+      finishReason: 'stop',
+    });
+  });
+
   it('streams chat completion delta content from SSE chunks', async () => {
     const fetchMock = vi
       .fn()

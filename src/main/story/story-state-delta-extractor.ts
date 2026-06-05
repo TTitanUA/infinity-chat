@@ -43,17 +43,14 @@ export async function extractStoryStateDelta(
   let rawText = '';
 
   try {
-    for await (const event of input.adapter.streamChat({
+    const completion = await input.adapter.completeChat({
       providerId: input.providerId,
       model: input.model,
       settings: input.settings,
       messages: buildMechanicsPrompt(input),
       signal: new AbortController().signal,
-    })) {
-      if (event.type === 'delta') {
-        rawText += event.delta;
-      }
-    }
+    });
+    rawText = completion.content;
   } catch (error) {
     return {
       ok: false,

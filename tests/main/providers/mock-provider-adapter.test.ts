@@ -24,6 +24,23 @@ async function collectMockText(messages: readonly ProviderChatMessage[]): Promis
 }
 
 describe('mock provider adapter', () => {
+  it('completes chat with the full deterministic mock response', async () => {
+    const adapter = createMockProviderAdapter({ chunkSize: 1 });
+
+    await expect(
+      adapter.completeChat({
+        providerId: 'provider-1',
+        model: 'mock-chat',
+        messages: [{ role: 'user', content: 'Привет' }],
+        settings: {},
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toEqual({
+      content: 'Mock ответ: Привет',
+      finishReason: 'stop',
+    });
+  });
+
   it('lists deterministic mock models', async () => {
     const adapter = createMockProviderAdapter();
 

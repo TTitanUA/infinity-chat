@@ -161,21 +161,15 @@ async function collectProviderText(input: {
   readonly messages: readonly ProviderChatMessage[];
   readonly settings: JsonValue;
 }): Promise<string> {
-  let content = '';
-
-  for await (const event of input.adapter.streamChat({
+  const completion = await input.adapter.completeChat({
     providerId: input.providerId,
     model: input.model,
     messages: input.messages,
     settings: input.settings,
     signal: new AbortController().signal,
-  })) {
-    if (event.type === 'delta') {
-      content += event.delta;
-    }
-  }
+  });
 
-  return content;
+  return completion.content;
 }
 
 function buildPlannerMessages(input: {

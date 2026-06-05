@@ -3,7 +3,12 @@ import {
   inferOpenAiCompatibleModelDescriptor,
   parseOpenAiCompatibleSettings,
 } from './openai-compatible-settings';
-import type { ProviderAdapter, ProviderChatStreamEvent, ProviderModelDescriptor } from './types';
+import type {
+  ProviderAdapter,
+  ProviderChatCompletionResult,
+  ProviderChatStreamEvent,
+  ProviderModelDescriptor,
+} from './types';
 
 type FetchLike = typeof fetch;
 
@@ -14,6 +19,13 @@ type OpenAiCompatibleAdapterOptions = {
 type ChatCompletionChunk = {
   readonly choices?: readonly {
     readonly delta?: { readonly content?: string };
+    readonly finish_reason?: string | null;
+  }[];
+};
+
+type ChatCompletionResponse = {
+  readonly choices?: readonly {
+    readonly message?: { readonly content?: string | null };
     readonly finish_reason?: string | null;
   }[];
 };
@@ -236,6 +248,37 @@ export function createOpenAiCompatibleAdapter(
         .map((model) => model.id)
         .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
         .map((id) => inferOpenAiCompatibleModelDescriptor(id, settings));
+    },
+
+    async completeChat(input): Promise<ProviderChatCompletionResult> {
+      const settings = parseOpenAiCompatibleSettings(input.settings);
+      const response = await providerFetch(
+        fetchImpl,
+        joinBaseUrl(settings.baseUrl, '/chat/completions'),
+        {
+          body: JSON.stringify({
+            model: input.model,
+            messages: input.messages,
+            ...createSamplingBody(settings),
+            stream: false,
+          }),
+          headers: createProviderHeaders(settings.apiKey, {
+            'Content-Type': 'application/json',
+          }),
+          method: 'POST',
+          signal: input.signal,
+        },
+      );
+
+      await throwForProviderResponse(response);
+
+      const payload = (await response.json()) as ChatCompletionResponse;
+      const choice = payload.choices?.[0];
+
+      return {
+        content: choice?.message?.content ?? '',
+        finishReason: choice?.finish_reason ?? null,
+      };
     },
 
     async *streamChat(input) {
