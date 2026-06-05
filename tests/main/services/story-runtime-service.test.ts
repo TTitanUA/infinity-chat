@@ -2212,6 +2212,21 @@ describe('story runtime service', () => {
                 rationale:
                   'The agent feeling, image intent, composer frame, and final prose agree.',
               },
+              {
+                holderEntityId: createdMaxId,
+                targetEntityId: null,
+                kind: 'currentThought',
+                stateKey: 'surface-focus',
+                proposedValue: {
+                  summary: 'Max thinks the hero may notice his nerves.',
+                  evidence: ['Visible writer prose shows Max answering shortly.'],
+                  confidence: 0.66,
+                  polarity: 0.1,
+                  band: null,
+                  details: { source: 'agentic-extractor-test' },
+                },
+                rationale: 'The extractor infers a separate current thought from the final prose.',
+              },
             ],
           }),
           finishReason: 'stop',
@@ -2321,38 +2336,78 @@ describe('story runtime service', () => {
       ]);
       expect(streamChat).toHaveBeenCalledTimes(1);
       expect(completeChat).toHaveBeenCalledTimes(5);
-      expect(pending).toHaveLength(1);
-      expect(pending[0]).toMatchObject({
+      const signalProposal = pending.find((proposal) => proposal.source === 'agent');
+      const extractorProposal = pending.find((proposal) => proposal.source === 'extractor');
+
+      expect(pending).toHaveLength(2);
+      expect(signalProposal).toMatchObject({
         project_id: project.project.id,
         session_id: project.defaultSession.id,
         holder_entity_id: max.id,
         target_entity_id: currentDefaultParticipantId,
         kind: 'sentiment',
         state_key: 'toward-hero',
+        source: 'agent',
+        status: 'pending',
+        turn_run_id: result.runId,
+        user_message_id: result.userMessage.id,
+        assistant_message_id: result.assistantMessage.id,
+        proposed_value_json: expect.objectContaining({
+          summary: 'Max is less hostile toward the hero but hides it.',
+          confidence: 0.82,
+          details: { source: 'psycheSignal' },
+        }),
+        rationale: 'Self-report from Max.',
+      });
+      expect(extractorProposal).toMatchObject({
+        project_id: project.project.id,
+        session_id: project.defaultSession.id,
+        holder_entity_id: max.id,
+        target_entity_id: null,
+        kind: 'currentThought',
+        state_key: 'surface-focus',
         source: 'extractor',
         status: 'pending',
         turn_run_id: result.runId,
         user_message_id: result.userMessage.id,
         assistant_message_id: result.assistantMessage.id,
         proposed_value_json: expect.objectContaining({
-          summary: 'Max is wary of the hero after her calm smile.',
-          confidence: 0.82,
+          summary: 'Max thinks the hero may notice his nerves.',
+          confidence: 0.66,
         }),
-        rationale: 'The agent feeling, image intent, composer frame, and final prose agree.',
+        rationale: 'The extractor infers a separate current thought from the final prose.',
       });
+      expect(
+        pending.some(
+          (proposal) => proposal.source === 'extractor' && proposal.state_key === 'toward-hero',
+        ),
+      ).toBe(false);
       expect(states).toEqual([]);
       expect(readStorySubjectiveProposalsMetadata(result.assistantMessage)).toMatchObject({
         status: 'ok',
         items: [
           {
-            id: pending[0]?.id,
+            id: signalProposal?.id,
             holderEntityId: max.id,
             targetEntityId: currentDefaultParticipantId,
             kind: 'sentiment',
             stateKey: 'toward-hero',
-            summary: 'Max is wary of the hero after her calm smile.',
+            summary: 'Max is less hostile toward the hero but hides it.',
             confidence: 0.82,
-            rationale: 'The agent feeling, image intent, composer frame, and final prose agree.',
+            source: 'agent',
+            rationale: 'Self-report from Max.',
+            status: 'pending',
+          },
+          {
+            id: extractorProposal?.id,
+            holderEntityId: max.id,
+            targetEntityId: null,
+            kind: 'currentThought',
+            stateKey: 'surface-focus',
+            summary: 'Max thinks the hero may notice his nerves.',
+            confidence: 0.66,
+            source: 'extractor',
+            rationale: 'The extractor infers a separate current thought from the final prose.',
             status: 'pending',
           },
         ],

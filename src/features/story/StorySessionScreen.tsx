@@ -32,6 +32,7 @@ import { MessageTraceDialog } from '@features/chat/MessageTraceDialog';
 import { memoryQueryKeys } from '@features/memory/memory-query-keys';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import type { IpcRequest, IpcResponse, StoryStreamEvent, UserFacingError } from '@shared/ipc';
+import type { StoryCharacterAgentPsycheSignal } from '@shared/story-character-agents';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   Badge,
@@ -57,6 +58,7 @@ import {
   getStorySessionState,
   getStorySubjectiveProposalsDebug,
   type SceneLengthSignals,
+  type StoryCharacterAgentsDebug,
   type StoryChoice,
   type StorySession,
   type StorySubjectiveProposalsDebug,
@@ -895,7 +897,12 @@ function StoryDebugDialog({
               <DebugRow label="choiceGeneration" value={choiceGeneration} />
             ) : null}
             {agentic ? <DebugRow label="agentic" value={agentic} /> : null}
-            {characterAgents ? <DebugRow label="characterAgents" value={characterAgents} /> : null}
+            {characterAgents ? (
+              <>
+                <DebugRow label="characterAgents" value={characterAgents} />
+                <CharacterAgentPsycheSignalsDebugBlock value={characterAgents} />
+              </>
+            ) : null}
             {subjectiveProposals ? (
               <SubjectiveProposalsDebugBlock
                 onApply={onApplySubjectiveProposal}
@@ -916,6 +923,49 @@ function StoryDebugDialog({
         </ModalFooter>
       </ModalDialog>
     </ModalBackdrop>
+  );
+}
+
+function CharacterAgentPsycheSignalsDebugBlock({
+  value,
+}: {
+  readonly value: StoryCharacterAgentsDebug;
+}): JSX.Element | null {
+  const rows = value.runs.flatMap((run) =>
+    readCharacterAgentDebugPsycheSignals(run).map((signal, index) => ({
+      actorLabel: run.sanitizedIntent?.displayName || run.displayName || run.refSlug || run.runId,
+      key: `${run.runId}:${index}`,
+      signal,
+    })),
+  );
+
+  if (rows.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className={styles.debugRow}>
+      <span className={styles.debugKey}>characterAgentPsycheSignals</span>
+      <div className={styles.characterAgentPsycheList}>
+        {rows.map((row) => (
+          <div className={styles.characterAgentPsycheItem} key={row.key}>
+            <span className={styles.characterAgentPsycheMeta}>actor: {row.actorLabel}</span>
+            <span className={styles.characterAgentPsycheMeta}>
+              signal: {row.signal.kind} / {row.signal.stateKey}
+            </span>
+            <span>summary: {row.signal.summary}</span>
+            <span className={styles.characterAgentPsycheMeta}>
+              target {row.signal.targetEntityId ?? 'self'} / confidence{' '}
+              {formatDebugNumber(row.signal.confidence)}
+              {row.signal.band === null ? '' : ` / band ${row.signal.band}`}
+            </span>
+            {row.signal.rationale ? (
+              <span className={styles.characterAgentPsycheMeta}>{row.signal.rationale}</span>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -953,6 +1003,7 @@ function SubjectiveProposalsDebugBlock({
               <span className={styles.subjectiveProposalMeta}>
                 {item.id} / {item.status} / {item.kind}
               </span>
+              <span className={styles.subjectiveProposalMeta}>source: {item.source}</span>
               <span>{item.summary}</span>
               <span className={styles.subjectiveProposalMeta}>
                 {item.holderEntityId}
@@ -1017,6 +1068,16 @@ function DebugRow({
   );
 }
 
+function readCharacterAgentDebugPsycheSignals(
+  run: StoryCharacterAgentsDebug['runs'][number],
+): readonly StoryCharacterAgentPsycheSignal[] {
+  if (run.sanitizedIntent?.psycheSignals && run.sanitizedIntent.psycheSignals.length > 0) {
+    return run.sanitizedIntent.psycheSignals;
+  }
+
+  return run.psycheSignals ?? [];
+}
+
 function formatDebugValue(value: unknown): string {
   if (typeof value === 'string') {
     return value;
@@ -1071,6 +1132,7 @@ function sanitizeDebugValueForDisplay(value: unknown): unknown {
 function shouldRedactDebugStoryEntityId(record: Record<string, unknown>, field: string): boolean {
   return (
     hasDebugStoryEntityRefSlugSibling(record, field) || isDebugStoryEntityReferenceShape(record)
+    || isCharacterAgentIntentDebugShape(record)
   );
 }
 
@@ -1088,6 +1150,14 @@ function isDebugStoryEntityReferenceShape(record: Record<string, unknown>): bool
     'entityId' in record &&
     'kindId' in record &&
     ('label' in record || 'name' in record || 'summary' in record)
+  );
+}
+
+function isCharacterAgentIntentDebugShape(record: Record<string, unknown>): boolean {
+  return (
+    'entityId' in record &&
+    'displayName' in record &&
+    ('intent' in record || 'publicIntent' in record || 'psycheSignals' in record)
   );
 }
 

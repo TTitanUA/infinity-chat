@@ -8,11 +8,11 @@ import {
 import {
   storySubjectiveKindSchema,
   storySubjectiveProposalStatusSchema,
+  storySubjectiveSourceSchema,
 } from '@shared/story-subjective';
 import type { StoryCompletionReviewPacket } from '@shared/story-completion';
 import {
-  storyCharacterAgentDebugSchema,
-  type StoryCharacterAgentDebug,
+  storyCharacterAgentIntentSchema,
 } from '@shared/story-character-agents';
 
 export type StoryMessage = IpcResponse<'messages:listRecent'>[number];
@@ -29,7 +29,7 @@ export type StorySessionState = {
 
 export type StoryMechanicsDebug = Record<string, unknown>;
 export type StoryChoiceGenerationDebug = Record<string, unknown>;
-export type StoryCharacterAgentsDebug = StoryCharacterAgentDebug;
+export type StoryCharacterAgentsDebug = z.output<typeof storyCharacterAgentsDebugSchema>;
 export type StoryAgenticDebug = Record<string, unknown>;
 export type StorySubjectiveProposalDebugItem = z.output<
   typeof storySubjectiveProposalDebugItemSchema
@@ -49,6 +49,21 @@ export type SceneLengthSignals = {
 
 const trimmedDebugStringSchema = z.string().trim().min(1);
 
+const storyCharacterAgentDebugRunSchema = storyCharacterAgentIntentSchema
+  .partial()
+  .extend({
+    runId: trimmedDebugStringSchema,
+    refSlug: trimmedDebugStringSchema,
+    sanitizedIntent: storyCharacterAgentIntentSchema.optional(),
+  })
+  .passthrough();
+
+const storyCharacterAgentsDebugSchema = z
+  .object({
+    runs: z.array(storyCharacterAgentDebugRunSchema),
+  })
+  .strict();
+
 const storySubjectiveProposalDebugItemSchema = z
   .object({
     id: trimmedDebugStringSchema,
@@ -59,6 +74,7 @@ const storySubjectiveProposalDebugItemSchema = z
     summary: trimmedDebugStringSchema,
     confidence: z.number().min(0).max(1),
     rationale: trimmedDebugStringSchema.max(2_000).optional(),
+    source: storySubjectiveSourceSchema.default('extractor'),
     status: storySubjectiveProposalStatusSchema,
   })
   .strict();
@@ -134,7 +150,7 @@ export function getStoryCharacterAgentsDebug(
     return null;
   }
 
-  const parsed = storyCharacterAgentDebugSchema.safeParse(characterAgents);
+  const parsed = storyCharacterAgentsDebugSchema.safeParse(characterAgents);
 
   return parsed.success ? parsed.data : null;
 }

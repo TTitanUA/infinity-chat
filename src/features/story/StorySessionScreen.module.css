@@ -282,6 +282,28 @@
   max-width: 100%;
 }
 
+.characterAgentPsycheList {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.characterAgentPsycheItem {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+}
+
+.characterAgentPsycheMeta {
+  color: rgb(238 243 248 / 62%);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.74rem;
+}
+
 @media (max-width: 720px) {
   .header,
   .composer,

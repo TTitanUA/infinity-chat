@@ -625,6 +625,34 @@ describe('StorySessionScreen', () => {
                     action: 'подвигает чашку',
                     visibleEmotion: 'осторожная забота',
                     publicConstraints: ['не раскрывать письмо'],
+                    sanitizedIntent: {
+                      entityId: 'character-anna',
+                      displayName: 'Анна',
+                      status: 'ok',
+                      intent: 'Offer tea without explaining why.',
+                      line: 'Хочешь чаю?',
+                      feeling: 'осторожная забота',
+                      noticed: 'Макс не спорит с ее заботой.',
+                      imageIntent: null,
+                      publicIntent: 'Offer tea without explaining why.',
+                      speech: 'Хочешь чаю?',
+                      action: 'подвигает чашку',
+                      visibleEmotion: 'осторожная забота',
+                      publicConstraints: ['не раскрывать письмо'],
+                      psycheSignals: [
+                        {
+                          targetEntityId: 'subjective-target-max',
+                          kind: 'sentiment',
+                          stateKey: 'trust',
+                          summary: 'Анна признает, что доверяет Максу больше.',
+                          evidence: ['Макс принял чашку спокойно.'],
+                          confidence: 0.82,
+                          polarity: 0.4,
+                          band: 1,
+                          rationale: 'Его спокойствие снижает ее защиту.',
+                        },
+                      ],
+                    },
                   },
                 ],
               },
@@ -640,6 +668,19 @@ describe('StorySessionScreen', () => {
                     summary: 'Анна доверяет Максу чуть больше.',
                     confidence: 0.68,
                     rationale: 'Она приняла чашку без спора.',
+                    source: 'agent',
+                    status: 'pending',
+                  },
+                  {
+                    id: 'proposal-2',
+                    holderEntityId: 'subjective-holder-max',
+                    targetEntityId: null,
+                    kind: 'currentThought',
+                    stateKey: 'surface-thought',
+                    summary: 'Макс думает о недосказанном письме.',
+                    confidence: 0.51,
+                    rationale: 'Он смотрит на стол слишком долго.',
+                    source: 'extractor',
                     status: 'pending',
                   },
                 ],
@@ -671,6 +712,16 @@ describe('StorySessionScreen', () => {
     expect(screen.getAllByText(/sentiment/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/0.68/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Она приняла чашку без спора/u).length).toBeGreaterThan(0);
+    expect(screen.getByText('source: agent')).toBeInTheDocument();
+    expect(screen.getByText('source: extractor')).toBeInTheDocument();
+    expect(screen.getByText('characterAgentPsycheSignals')).toBeInTheDocument();
+    expect(screen.getByText(/signal: sentiment \/ trust/u)).toBeInTheDocument();
+    expect(
+      screen.getByText(/summary: Анна признает, что доверяет Максу больше/u),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/target subjective-target-max \/ confidence 0.82/u),
+    ).toBeInTheDocument();
     expect(screen.getByText(/careful/u)).toBeInTheDocument();
     expect(screen.getByText(/Offer tea without explaining why/u)).toBeInTheDocument();
     expect(screen.queryByText(/character-anna/u)).not.toBeInTheDocument();

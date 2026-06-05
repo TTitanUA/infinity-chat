@@ -69,14 +69,21 @@ import {
   type RunStoryCharacterAgentsResult,
   type StoryCharacterAgentRunDebug,
 } from '@main/story/story-character-agent-runner';
-import { runStorySubjectiveProposalExtractor } from '@main/story/story-subjective-proposal-extractor';
+import {
+  createPsycheSignalProposalDrafts,
+  dedupeExtractorDraftsAgainstPsycheSignalDrafts,
+} from '@main/story/story-psyche-signal-proposals';
+import {
+  runStorySubjectiveProposalExtractor,
+  type StorySubjectiveProposalDraft,
+} from '@main/story/story-subjective-proposal-extractor';
 import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
 import {
   createInitialStoryMechanicsState,
   storyMechanicsStateSchema,
   type StoryMechanicsState,
 } from '@shared/story-state';
-import { storySubjectiveValueSchema } from '@shared/story-subjective';
+import { storySubjectiveValueSchema, type StorySubjectiveSource } from '@shared/story-subjective';
 import { z } from 'zod';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
@@ -122,6 +129,10 @@ type StoryRuntimeJournal = Pick<JournalService, 'record'> & Partial<Pick<Journal
 
 type StoryResponsePlan = {
   readonly modelSelection: NonNullable<Awaited<ReturnType<typeof resolveRuntimeChatModel>>>;
+};
+
+type RuntimeSubjectiveProposalDraft = StorySubjectiveProposalDraft & {
+  readonly source?: StorySubjectiveSource;
 };
 
 const generatedStoryChoiceSchema = z.object({
@@ -1686,12 +1697,17 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
 
   try {
     const holderEntityIds = collectAgenticHolderEntityIds(input.agenticFrame);
+    const signalDrafts = createPsycheSignalProposalDrafts({
+      characterAgentIntents: input.characterAgentIntents,
+      storyEntityRefs: input.storyEntityRefs,
+      holderEntityIds,
+    });
     const currentSubjectiveRows = await input.repositories.storySubjective.listStatesForHolders({
       projectId: input.project.id,
       sessionId: input.session.id,
       holderEntityIds,
     });
-    const drafts = await runStorySubjectiveProposalExtractor({
+    const extractorDrafts = await runStorySubjectiveProposalExtractor({
       adapter: input.adapter,
       providerId: input.providerId,
       model: input.model,
@@ -1705,6 +1721,10 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
       finalAssistantText: input.assistantMessage.content,
       currentSubjectiveRows,
     });
+    const drafts: RuntimeSubjectiveProposalDraft[] = [
+      ...signalDrafts,
+      ...dedupeExtractorDraftsAgainstPsycheSignalDrafts(extractorDrafts, signalDrafts),
+    ];
 
     const result = await input.repositories.storySubjective.createProposalsForAssistantMessage({
       projectId: input.project.id,
@@ -1719,7 +1739,7 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
         turnRunId: input.turnRunId,
         userMessageId: input.userMessage.id,
         assistantMessageId: input.assistantMessage.id,
-        source: 'extractor',
+        source: draft.source ?? 'extractor',
         rationale: draft.rationale,
       })),
       buildAssistantMetadata: (proposals) =>
@@ -1766,6 +1786,7 @@ function toSubjectiveProposalMetadataItem(proposal: StorySubjectiveProposalRow) 
     stateKey: proposal.state_key,
     summary,
     confidence,
+    source: proposal.source,
     status: proposal.status,
     ...(proposal.rationale.length === 0 ? {} : { rationale: proposal.rationale }),
   };

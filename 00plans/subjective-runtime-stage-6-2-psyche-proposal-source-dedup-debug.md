@@ -56,7 +56,7 @@ The comparison is exact and deterministic. Do not fuzzy-match summaries or evide
 
 ## Task 1: Deterministic Psyche Signal Proposal Helper
 
-- [ ] **Step 1: Write RED helper tests**
+- [x] **Step 1: Write RED helper tests**
 
 Create `tests/main/story/story-psyche-signal-proposals.test.ts` covering:
 
@@ -74,7 +74,7 @@ npm test -- tests/main/story/story-psyche-signal-proposals.test.ts
 
 Expected: fail because the helper does not exist.
 
-- [ ] **Step 2: Implement helper**
+- [x] **Step 2: Implement helper**
 
 Add `src/main/story/story-psyche-signal-proposals.ts`:
 
@@ -86,7 +86,7 @@ Add `src/main/story/story-psyche-signal-proposals.ts`:
 - use `signal.rationale || 'NPC psyche self-report.'` for rationale;
 - keep all text sanitized by relying on Stage 6.1 runner redaction; do not add private/raw fields.
 
-- [ ] **Step 3: Run helper tests**
+- [x] **Step 3: Run helper tests**
 
 Run:
 
@@ -98,7 +98,7 @@ Expected: pass.
 
 ## Task 2: Runtime Persistence And Metadata Source
 
-- [ ] **Step 1: Write RED service regression**
+- [x] **Step 1: Write RED service regression**
 
 In `tests/main/services/story-runtime-service.test.ts`, extend the subjective proposal path so character
 agent output includes a `psycheSignals` item and extractor output includes a duplicate proposal for the same
@@ -119,7 +119,7 @@ npm test -- tests/main/services/story-runtime-service.test.ts
 
 Expected: fail before runtime wiring.
 
-- [ ] **Step 2: Wire helper into runtime**
+- [x] **Step 2: Wire helper into runtime**
 
 Modify `updateAssistantSubjectiveProposalMetadata`:
 
@@ -129,7 +129,7 @@ Modify `updateAssistantSubjectiveProposalMetadata`:
 - persist `source: draft.source ?? 'extractor'`;
 - include `source: proposal.source` in `toSubjectiveProposalMetadataItem`.
 
-- [ ] **Step 3: Run service tests**
+- [x] **Step 3: Run service tests**
 
 Run:
 
@@ -141,7 +141,7 @@ Expected: pass.
 
 ## Task 3: Renderer Debug Source And Psyche Signal Block
 
-- [ ] **Step 1: Write RED renderer tests**
+- [x] **Step 1: Write RED renderer tests**
 
 In `tests/app/story-session-model.test.ts`, assert `getStorySubjectiveProposalsDebug` accepts safe proposal
 metadata with `source: 'agent'` and rejects/ignores nothing private.
@@ -161,7 +161,7 @@ npm test -- tests/app/story-session-model.test.ts tests/app/story-session-screen
 
 Expected: fail before UI/schema changes.
 
-- [ ] **Step 2: Update debug model and UI**
+- [x] **Step 2: Update debug model and UI**
 
 Modify `src/features/story/story-session-model.ts`:
 
@@ -176,7 +176,7 @@ Modify `src/features/story/StorySessionScreen.tsx`:
 
 Modify CSS module with small, non-card nested rows that match existing debug surfaces.
 
-- [ ] **Step 3: Run renderer tests**
+- [x] **Step 3: Run renderer tests**
 
 Run:
 
@@ -188,7 +188,7 @@ Expected: pass.
 
 ## Task 4: Verification, KB, Commit
 
-- [ ] **Step 1: Run targeted verification**
+- [x] **Step 1: Run targeted verification**
 
 Run:
 
@@ -200,7 +200,7 @@ npm run build
 git diff --check
 ```
 
-- [ ] **Step 2: Update KB**
+- [x] **Step 2: Update KB**
 
 Remember with `project_id="infinity-chat"`:
 
@@ -209,7 +209,7 @@ Remember with `project_id="infinity-chat"`:
 - proposal metadata/debug exposes `source`;
 - no migration/IPC/auto-apply is added.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 Commit:
 

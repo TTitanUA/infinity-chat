@@ -1,0 +1,244 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest';
+import {
+  buildStorySubjectiveProposalDraftKey,
+  createPsycheSignalProposalDrafts,
+  dedupeExtractorDraftsAgainstPsycheSignalDrafts,
+} from '@main/story/story-psyche-signal-proposals';
+import type { StorySubjectiveProposalDraft } from '@main/story/story-subjective-proposal-extractor';
+import type { StoryRuntimeEntityRef } from '@main/story/story-runtime-context';
+import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+
+const storyEntityRefs: StoryRuntimeEntityRef[] = [
+  { id: 'actor-player', kindId: 'character', label: 'Player', refSlug: 'CH_PLAYER_1' },
+  { id: 'actor-max', kindId: 'character', label: 'Max', refSlug: 'CH_MAX_1' },
+  { id: 'entity-sign', kindId: 'item', label: 'Sign', refSlug: 'ITEM_SIGN_1' },
+];
+
+describe('createPsycheSignalProposalDrafts', () => {
+  it('converts ok character intent psyche signals into agent proposal drafts', () => {
+    const drafts = createPsycheSignalProposalDrafts({
+      characterAgentIntents: [
+        characterIntent({
+          psycheSignals: [
+            {
+              targetEntityId: 'actor-player',
+              kind: 'sentiment',
+              stateKey: 'toward-player',
+              summary: 'Max warms toward the player but keeps it hidden.',
+              evidence: ['The player smiles without escalating.'],
+              confidence: 0.81,
+              polarity: 0.45,
+              band: 1,
+              rationale: 'Self-report from Max.',
+            },
+          ],
+        }),
+      ],
+      storyEntityRefs,
+      holderEntityIds: ['actor-max'],
+    });
+
+    expect(drafts).toEqual([
+      {
+        holderEntityId: 'actor-max',
+        targetEntityId: 'actor-player',
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        proposedValue: {
+          summary: 'Max warms toward the player but keeps it hidden.',
+          evidence: ['The player smiles without escalating.'],
+          confidence: 0.81,
+          polarity: 0.45,
+          band: 1,
+          details: { source: 'psycheSignal' },
+        },
+        rationale: 'Self-report from Max.',
+        source: 'agent',
+      },
+    ]);
+  });
+
+  it('ignores signals with unknown holders or targets', () => {
+    const drafts = createPsycheSignalProposalDrafts({
+      characterAgentIntents: [
+        characterIntent({
+          entityId: 'actor-unknown',
+          psycheSignals: [
+            {
+              targetEntityId: 'actor-player',
+              kind: 'sentiment',
+              stateKey: 'unknown-holder',
+              summary: 'Unknown holder should not persist.',
+              evidence: ['Unknown holder evidence.'],
+              confidence: 0.5,
+              polarity: 0,
+              band: null,
+              rationale: '',
+            },
+          ],
+        }),
+        characterIntent({
+          psycheSignals: [
+            {
+              targetEntityId: 'actor-unknown',
+              kind: 'belief',
+              stateKey: 'unknown-target',
+              summary: 'Unknown target should not persist.',
+              evidence: ['Unknown target evidence.'],
+              confidence: 0.5,
+              polarity: 0,
+              band: null,
+              rationale: '',
+            },
+          ],
+        }),
+      ],
+      storyEntityRefs,
+      holderEntityIds: ['actor-max'],
+    });
+
+    expect(drafts).toEqual([]);
+  });
+
+  it('ignores errored and non-ok character intents', () => {
+    const drafts = createPsycheSignalProposalDrafts({
+      characterAgentIntents: [
+        characterIntent({
+          status: 'error',
+          error: 'Provider failed.',
+          psycheSignals: [validSignal({ stateKey: 'errored' })],
+        }),
+        characterIntent({
+          status: 'skipped',
+          psycheSignals: [validSignal({ stateKey: 'skipped' })],
+        }),
+      ],
+      storyEntityRefs,
+      holderEntityIds: ['actor-max'],
+    });
+
+    expect(drafts).toEqual([]);
+  });
+});
+
+describe('dedupeExtractorDraftsAgainstPsycheSignalDrafts', () => {
+  it('removes exact key duplicates against signal drafts and keeps unrelated extractor drafts', () => {
+    const duplicateExtractorDraft = subjectiveDraft({
+      stateKey: 'toward-player',
+      proposedValue: {
+        summary: 'Extractor duplicate should be ignored.',
+        evidence: ['Extractor duplicate evidence.'],
+        confidence: 0.62,
+        polarity: -0.2,
+        band: -1,
+        details: {},
+      },
+    });
+    const unrelatedExtractorDraft = subjectiveDraft({
+      kind: 'belief',
+      stateKey: 'surface-read',
+      proposedValue: {
+        summary: 'Max believes the player is composed.',
+        evidence: ['The player smiles calmly.'],
+        confidence: 0.66,
+        polarity: 0.1,
+        band: null,
+        details: {},
+      },
+    });
+    const signalDraft = {
+      ...subjectiveDraft({
+        stateKey: 'toward-player',
+        proposedValue: {
+          summary: 'Max is warming toward the player.',
+          evidence: ['The player smiles calmly.'],
+          confidence: 0.8,
+          polarity: 0.4,
+          band: 1,
+          details: { source: 'psycheSignal' },
+        },
+      }),
+      source: 'agent' as const,
+    };
+
+    expect(
+      dedupeExtractorDraftsAgainstPsycheSignalDrafts(
+        [duplicateExtractorDraft, unrelatedExtractorDraft],
+        [signalDraft],
+      ),
+    ).toEqual([unrelatedExtractorDraft]);
+  });
+});
+
+describe('buildStorySubjectiveProposalDraftKey', () => {
+  it('builds the exact holder target kind state key contract', () => {
+    expect(
+      buildStorySubjectiveProposalDraftKey(
+        subjectiveDraft({ targetEntityId: null, kind: 'currentThought', stateKey: 'now' }),
+      ),
+    ).toBe('actor-max\u0000\u0000currentThought\u0000now');
+  });
+});
+
+function characterIntent(
+  overrides: Partial<StoryCharacterAgentIntent> = {},
+): StoryCharacterAgentIntent {
+  return {
+    entityId: 'actor-max',
+    displayName: 'Max',
+    status: 'ok',
+    intent: 'Hide his nerves.',
+    line: 'You are late.',
+    feeling: 'nervous but controlled',
+    noticed: 'the player smiles too calmly',
+    imageIntent: null,
+    publicIntent: 'Max tries to look indifferent.',
+    speech: 'You are late.',
+    action: 'leans on the doorframe',
+    visibleEmotion: 'controlled calm',
+    publicConstraints: [],
+    psycheSignals: [validSignal()],
+    error: null,
+    ...overrides,
+  };
+}
+
+function validSignal(
+  overrides: Partial<StoryCharacterAgentIntent['psycheSignals'][number]> = {},
+): StoryCharacterAgentIntent['psycheSignals'][number] {
+  return {
+    targetEntityId: 'actor-player',
+    kind: 'sentiment',
+    stateKey: 'toward-player',
+    summary: 'Max is warming toward the player.',
+    evidence: ['The player smiles calmly.'],
+    confidence: 0.8,
+    polarity: 0.4,
+    band: 1,
+    rationale: 'Self-report from Max.',
+    ...overrides,
+  };
+}
+
+function subjectiveDraft(
+  overrides: Partial<StorySubjectiveProposalDraft> = {},
+): StorySubjectiveProposalDraft {
+  return {
+    holderEntityId: 'actor-max',
+    targetEntityId: 'actor-player',
+    kind: 'sentiment',
+    stateKey: 'toward-player',
+    proposedValue: {
+      summary: 'Max is warming toward the player.',
+      evidence: ['The player smiles calmly.'],
+      confidence: 0.8,
+      polarity: 0.4,
+      band: 1,
+      details: {},
+    },
+    rationale: 'Extractor rationale.',
+    ...overrides,
+  };
+}

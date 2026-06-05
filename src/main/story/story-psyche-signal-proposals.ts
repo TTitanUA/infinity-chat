@@ -1,0 +1,83 @@
+import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import type { StorySubjectiveProposalDraft } from './story-subjective-proposal-extractor';
+import type { StoryRuntimeEntityRef } from './story-runtime-context';
+
+export type PsycheSignalProposalDraft = StorySubjectiveProposalDraft & {
+  readonly source: 'agent';
+};
+
+export type CreatePsycheSignalProposalDraftsInput = {
+  readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly holderEntityIds: readonly string[];
+};
+
+type SubjectiveProposalKeyDraftLike = Pick<
+  StorySubjectiveProposalDraft,
+  'holderEntityId' | 'targetEntityId' | 'kind' | 'stateKey'
+>;
+
+export function createPsycheSignalProposalDrafts(
+  input: CreatePsycheSignalProposalDraftsInput,
+): PsycheSignalProposalDraft[] {
+  const knownEntityIds = new Set([
+    ...input.storyEntityRefs.map((ref) => ref.id),
+    ...input.holderEntityIds,
+  ]);
+  const holderEntityIds = new Set(input.holderEntityIds);
+  const drafts: PsycheSignalProposalDraft[] = [];
+
+  for (const intent of input.characterAgentIntents) {
+    if (intent.status !== 'ok' || !holderEntityIds.has(intent.entityId)) {
+      continue;
+    }
+
+    for (const signal of intent.psycheSignals) {
+      if (signal.targetEntityId !== null && !knownEntityIds.has(signal.targetEntityId)) {
+        continue;
+      }
+
+      drafts.push({
+        holderEntityId: intent.entityId,
+        targetEntityId: signal.targetEntityId,
+        kind: signal.kind,
+        stateKey: signal.stateKey,
+        proposedValue: {
+          summary: signal.summary,
+          evidence: signal.evidence,
+          confidence: signal.confidence,
+          polarity: signal.polarity,
+          band: signal.band,
+          details: { source: 'psycheSignal' },
+        },
+        rationale:
+          signal.rationale.length === 0 ? 'NPC psyche self-report.' : signal.rationale,
+        source: 'agent',
+      });
+    }
+  }
+
+  return drafts;
+}
+
+export function dedupeExtractorDraftsAgainstPsycheSignalDrafts(
+  extractorDrafts: readonly StorySubjectiveProposalDraft[],
+  signalDrafts: readonly PsycheSignalProposalDraft[],
+): StorySubjectiveProposalDraft[] {
+  const signalKeys = new Set(signalDrafts.map(buildStorySubjectiveProposalDraftKey));
+
+  return extractorDrafts.filter(
+    (draft) => !signalKeys.has(buildStorySubjectiveProposalDraftKey(draft)),
+  );
+}
+
+export function buildStorySubjectiveProposalDraftKey(
+  draftLike: SubjectiveProposalKeyDraftLike,
+): string {
+  return [
+    draftLike.holderEntityId,
+    draftLike.targetEntityId ?? '',
+    draftLike.kind,
+    draftLike.stateKey,
+  ].join('\u0000');
+}
