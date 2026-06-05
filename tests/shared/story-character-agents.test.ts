@@ -84,6 +84,37 @@ describe('story character agent shared schemas', () => {
     ]);
   });
 
+  it('accepts drive psyche self-report signals', () => {
+    const parsed = storyCharacterAgentIntentSchema.parse({
+      entityId: 'actor-max',
+      displayName: 'Max',
+      intent: 'Max restrains his first impulse.',
+      publicIntent: 'Max stays measured.',
+      psycheSignals: [
+        {
+          targetEntityId: 'actor-hero',
+          kind: 'drive',
+          stateKey: 'control-mask',
+          summary: 'Max wants to keep control of the negotiation.',
+          evidence: ['He keeps redirecting the conversation.'],
+          confidence: 0.74,
+          polarity: 0.2,
+          band: null,
+          rationale: 'Persistent private motivation from the agent self-report.',
+        },
+      ],
+    });
+
+    expect(parsed.psycheSignals).toEqual([
+      expect.objectContaining({
+        targetEntityId: 'actor-hero',
+        kind: 'drive',
+        stateKey: 'control-mask',
+        summary: 'Max wants to keep control of the negotiation.',
+      }),
+    ]);
+  });
+
   it('rejects unbounded psyche signal payloads', () => {
     expect(
       storyCharacterAgentIntentSchema.safeParse({
@@ -92,8 +123,8 @@ describe('story character agent shared schemas', () => {
         psycheSignals: [
           {
             targetEntityId: 'actor-hero',
-            kind: 'drive',
-            summary: 'Drive is not a Stage 6.1 persisted kind.',
+            kind: 'mood',
+            summary: 'Mood is not a persisted subjective kind.',
           },
         ],
       }).success,

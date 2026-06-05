@@ -85,6 +85,8 @@ function buildPlayerSelfReportProposalExtractorMessages(
         'Use complete JSON only. Do not stream and do not return markdown.',
         'The holderEntityId must be the provided single player actor id. Do not create proposals for any other holder.',
         'Use null targetEntityId for self/current state, or a known scene entity id for a target.',
+        'A player motivation can become a drive proposal when it describes persistent private motivation.',
+        'drive is private, self-only/default after normalization, useful for intent/restraint, and not public truth or literal prose leakage.',
         `Allowed subjective kinds: ${storySubjectiveKindValues.join(', ')}.`,
         'Return shape: {"proposals":[{"holderEntityId":"...","targetEntityId":null,"kind":"currentThought","stateKey":"...","proposedValue":{"summary":"...","evidence":["..."],"confidence":0.5,"polarity":0,"band":null,"details":{}},"rationale":"..."}]}.',
       ].join('\n'),

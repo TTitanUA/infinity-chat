@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   STORY_CURRENT_THOUGHT_STATE_KEY,
+  STORY_DRIVE_STATE_KEY,
   normalizeStorySubjectiveProposalDrafts,
 } from '@main/story/story-subjective-draft-normalization';
 import type { StorySubjectiveProposalDraft } from '@main/story/story-subjective-proposal-extractor';
@@ -24,6 +25,26 @@ describe('normalizeStorySubjectiveProposalDrafts', () => {
         ...draft,
         targetEntityId: null,
         stateKey: STORY_CURRENT_THOUGHT_STATE_KEY,
+      },
+    ]);
+  });
+
+  it('normalizes drive drafts to the canonical self motivation slot', () => {
+    const draft = {
+      ...subjectiveDraft({
+        targetEntityId: 'actor-player',
+        kind: 'drive',
+        stateKey: 'control-mask',
+        rationale: 'Keep the private motivation bounded.',
+      }),
+      source: 'extractor' as const,
+    };
+
+    expect(normalizeStorySubjectiveProposalDrafts([draft])).toEqual([
+      {
+        ...draft,
+        targetEntityId: null,
+        stateKey: STORY_DRIVE_STATE_KEY,
       },
     ]);
   });

@@ -362,6 +362,13 @@ describe('story session model', () => {
             story: {
               subjectiveProposals: {
                 status: 'ok',
+                quality: {
+                  input: 2,
+                  kept: 1,
+                  suppressed: { confidence: 1, weak: 0, cap: 0 },
+                  bySource: { manual: 0, agent: 1, extractor: 1, system: 0 },
+                  byKind: { sentiment: 1, currentThought: 1 },
+                },
                 items: [
                   {
                     id: 'proposal-1',
@@ -383,6 +390,13 @@ describe('story session model', () => {
       ),
     ).toEqual({
       status: 'ok',
+      quality: {
+        input: 2,
+        kept: 1,
+        suppressed: { confidence: 1, weak: 0, cap: 0 },
+        bySource: { manual: 0, agent: 1, extractor: 1, system: 0 },
+        byKind: { sentiment: 1, currentThought: 1 },
+      },
       items: [
         {
           id: 'proposal-1',
@@ -398,6 +412,57 @@ describe('story session model', () => {
         },
       ],
     });
+  });
+
+  it('rejects subjective proposal quality debug metadata with payload or private fields', () => {
+    expect(
+      getStorySubjectiveProposalsDebug(
+        message({
+          metadata: {
+            story: {
+              subjectiveProposals: {
+                status: 'ok',
+                items: [],
+                quality: {
+                  input: 1,
+                  kept: 0,
+                  suppressed: { confidence: 1, weak: 0, cap: 0 },
+                  bySource: { manual: 0, agent: 0, extractor: 1, system: 0 },
+                  byKind: { sentiment: 1 },
+                  rejectedDrafts: [
+                    {
+                      summary: 'SECRET_SUPPRESSED_SUMMARY',
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      getStorySubjectiveProposalsDebug(
+        message({
+          metadata: {
+            story: {
+              subjectiveProposals: {
+                status: 'ok',
+                items: [],
+                quality: {
+                  input: 1,
+                  kept: 0,
+                  suppressed: { confidence: 1, weak: 0, cap: 0 },
+                  bySource: { manual: 0, agent: 0, extractor: 1, system: 0 },
+                  byKind: { sentiment: 1 },
+                  rawRejectedDraft: 'SECRET_RAW_SUBJECTIVE_PAYLOAD',
+                },
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
   });
 
   it.each([

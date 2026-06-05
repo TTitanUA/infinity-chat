@@ -67,7 +67,7 @@ export const storyCharacterAgentImageIntentSchema = z
 export const storyCharacterAgentPsycheSignalSchema = z
   .object({
     targetEntityId: storyIdSchema.nullable().default(null),
-    kind: z.enum(['sentiment', 'belief', 'phantom', 'desiredImage', 'currentThought']),
+    kind: z.enum(['sentiment', 'belief', 'phantom', 'desiredImage', 'currentThought', 'drive']),
     stateKey: trimmedStringSchema.min(1).max(160).default('default'),
     summary: trimmedStringSchema.min(1).max(500),
     evidence: uniqueTrimmedListSchema(5, 300),

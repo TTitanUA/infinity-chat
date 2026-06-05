@@ -38,6 +38,13 @@ describe('story subjective context formatting', () => {
         }),
         stateRow({
           holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'drive',
+          stateKey: 'default',
+          summary: 'wants to keep control of the negotiation',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
           targetEntityId: 'actor-b',
           kind: 'sentiment',
           stateKey: 'toward-bea',
@@ -74,21 +81,76 @@ describe('story subjective context formatting', () => {
         'Current private thought:',
         '- [active-thought, confidence 0.82, polarity +0.4, band +1]: needs to keep the conversation gentle',
         '  evidence: from prior turn',
+        'Drive / motivation:',
+        '- [default, confidence 0.82, polarity +0.4, band +1]: wants to keep control of the negotiation',
+        '  evidence: from prior turn',
         'Desired image / image management:',
         '- toward Bea (CH_BEA_1) [calm-mask, confidence 0.82, polarity +0.4, band +1]: wants Bea to read her as calm, not relieved',
         '  evidence: from prior turn',
-        'Other subjective overlays:',
-        '- sentiment toward Bea (CH_BEA_1) [toward-bea, confidence 0.82, polarity +0.4, band +1]: trusts Bea with the map',
+        'Phantoms / perceived images:',
+        '- toward Bea (CH_BEA_1) [bea-shadow, confidence 0.82, polarity +0.4, band +1]: imagines Bea is measuring every hesitation',
         '  evidence: from prior turn',
-        '- belief toward Cal (CH_CAL_1) [cal-knows, confidence 0.82, polarity +0.4, band +1]: believes Cal knows where the spare key is hidden',
+        'Beliefs:',
+        '- toward Cal (CH_CAL_1) [cal-knows, confidence 0.82, polarity +0.4, band +1]: believes Cal knows where the spare key is hidden',
         '  evidence: from prior turn',
-        '- phantom toward Bea (CH_BEA_1) [bea-shadow, confidence 0.82, polarity +0.4, band +1]: imagines Bea is measuring every hesitation',
+        'Sentiments:',
+        '- toward Bea (CH_BEA_1) [toward-bea, confidence 0.82, polarity +0.4, band +1]: trusts Bea with the map',
         '  evidence: from prior turn',
       ].join('\n'),
     );
     expect(blocks.get('actor-a')).not.toContain('imagines Ari is judging');
-    expect(blocks.get('actor-b')).toContain('Other subjective overlays:');
-    expect(blocks.get('actor-b')).toContain('phantom toward Ari (CH_ARI_1)');
+    expect(blocks.get('actor-b')).toContain('Phantoms / perceived images:');
+    expect(blocks.get('actor-b')).toContain('toward Ari (CH_ARI_1)');
+  });
+
+  it('renders only self default drive for the holder and rejects directed drive rows', () => {
+    const block = formatStorySubjectiveContextBlock({
+      holderEntityId: 'actor-a',
+      presentEntityIds: ['actor-a', 'actor-b'],
+      rows: [
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'drive',
+          stateKey: 'default',
+          summary: 'wants to keep the truce intact',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-a',
+          kind: 'drive',
+          stateKey: 'self-directed-drive',
+          summary: 'this directed self drive should not appear',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-b',
+          kind: 'drive',
+          stateKey: 'directed-drive',
+          summary: 'this directed drive should not leak',
+        }),
+        stateRow({
+          holderEntityId: 'actor-b',
+          targetEntityId: null,
+          kind: 'drive',
+          stateKey: 'default',
+          summary: 'Bea wants to steer the scene away from Ari',
+        }),
+      ],
+      storyEntityRefs,
+    });
+
+    expect(block).toBe(
+      [
+        'Subjective context for this character:',
+        'Drive / motivation:',
+        '- [default, confidence 0.82, polarity +0.4, band +1]: wants to keep the truce intact',
+        '  evidence: from prior turn',
+      ].join('\n'),
+    );
+    expect(block).not.toContain('directed self drive');
+    expect(block).not.toContain('directed drive should not leak');
+    expect(block).not.toContain('Bea wants to steer');
   });
 
   it('omits absent desired images while allowing the selected active current thought', () => {

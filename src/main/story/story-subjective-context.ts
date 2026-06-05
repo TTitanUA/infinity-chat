@@ -2,7 +2,10 @@ import type { StorySubjectiveStateRow } from '@main/db/schema';
 import { formatStoryEntityRef, type StoryEntityRefLike } from '@shared/story-entity-refs';
 import { storySubjectiveValueSchema, type StorySubjectiveValue } from '@shared/story-subjective';
 import { isCurrentThoughtClearValue } from './story-current-thought-lifecycle';
-import { STORY_CURRENT_THOUGHT_STATE_KEY } from './story-subjective-draft-normalization';
+import {
+  STORY_CURRENT_THOUGHT_STATE_KEY,
+  STORY_DRIVE_STATE_KEY,
+} from './story-subjective-draft-normalization';
 
 export type BuildStorySubjectiveContextByHolderInput = {
   readonly holderEntityIds: readonly string[];
@@ -22,8 +25,11 @@ const promptValueSchema = storySubjectiveValueSchema.strip();
 
 type SubjectiveContextSections = {
   readonly currentThought: string[];
+  readonly drive: string[];
   readonly desiredImage: string[];
-  readonly other: string[];
+  readonly phantom: string[];
+  readonly belief: string[];
+  readonly sentiment: string[];
 };
 
 export function buildStorySubjectiveContextByHolder(
@@ -95,8 +101,11 @@ export function formatStorySubjectiveContextBlock(
 function createEmptySections(): SubjectiveContextSections {
   return {
     currentThought: [],
+    drive: [],
     desiredImage: [],
-    other: [],
+    phantom: [],
+    belief: [],
+    sentiment: [],
   };
 }
 
@@ -112,14 +121,29 @@ function getSectionLines(
     return sections.desiredImage;
   }
 
-  return sections.other;
+  if (kind === 'drive') {
+    return sections.drive;
+  }
+
+  if (kind === 'phantom') {
+    return sections.phantom;
+  }
+
+  if (kind === 'belief') {
+    return sections.belief;
+  }
+
+  return sections.sentiment;
 }
 
 function formatSubjectiveSections(sections: SubjectiveContextSections): string[] {
   return [
     ...formatSubjectiveSection('Current private thought:', sections.currentThought),
+    ...formatSubjectiveSection('Drive / motivation:', sections.drive),
     ...formatSubjectiveSection('Desired image / image management:', sections.desiredImage),
-    ...formatSubjectiveSection('Other subjective overlays:', sections.other),
+    ...formatSubjectiveSection('Phantoms / perceived images:', sections.phantom),
+    ...formatSubjectiveSection('Beliefs:', sections.belief),
+    ...formatSubjectiveSection('Sentiments:', sections.sentiment),
   ];
 }
 
@@ -166,14 +190,17 @@ function isSubjectiveRowPresent(
   presentEntityIds: ReadonlySet<string>,
 ): boolean {
   if (row.target_entity_id === null) {
-    return row.kind === 'currentThought';
+    return (
+      row.kind === 'currentThought' ||
+      (row.kind === 'drive' && row.state_key === STORY_DRIVE_STATE_KEY)
+    );
   }
 
   if (row.kind === 'currentThought' && row.target_entity_id === holderEntityId) {
     return true;
   }
 
-  if (row.kind === 'currentThought') {
+  if (row.kind === 'currentThought' || row.kind === 'drive') {
     return false;
   }
 
@@ -195,15 +222,20 @@ function formatSubjectiveRow(
   const attributes = formatSubjectiveAttributes(row.state_key, value);
   const evidence = formatEvidence(value.evidence);
 
-  if (row.kind === 'currentThought') {
+  if (row.kind === 'currentThought' || row.kind === 'drive') {
     return formatSubjectiveLine(`- ${attributes.trimStart()}: ${value.summary}`, evidence);
   }
 
-  if (row.kind === 'desiredImage') {
+  if (
+    row.kind === 'desiredImage' ||
+    row.kind === 'phantom' ||
+    row.kind === 'belief' ||
+    row.kind === 'sentiment'
+  ) {
     return formatSubjectiveLine(`- ${target.trimStart()}${attributes}: ${value.summary}`, evidence);
   }
 
-  return formatSubjectiveLine(`- ${row.kind}${target}${attributes}: ${value.summary}`, evidence);
+  return null;
 }
 
 function formatSubjectiveLine(line: string, evidence: string | null): string {

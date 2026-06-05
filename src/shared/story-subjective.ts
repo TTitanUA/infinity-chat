@@ -6,6 +6,7 @@ export const storySubjectiveKindValues = [
   'phantom',
   'desiredImage',
   'currentThought',
+  'drive',
 ] as const;
 
 export const storySubjectiveProposalStatusValues = [

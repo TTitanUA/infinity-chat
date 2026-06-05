@@ -675,10 +675,31 @@ describe('runStoryCharacterAgents', () => {
       }),
       subjectiveStateRow({
         holderEntityId: 'actor-max',
+        targetEntityId: null,
+        kind: 'drive',
+        stateKey: 'default',
+        summary: 'Max wants to keep control without starting a fight',
+      }),
+      subjectiveStateRow({
+        holderEntityId: 'actor-max',
         targetEntityId: 'actor-player',
         kind: 'desiredImage',
         stateKey: 'mask',
         summary: 'Max wants Hero to read him as calm, not relieved',
+      }),
+      subjectiveStateRow({
+        holderEntityId: 'actor-max',
+        targetEntityId: 'actor-player',
+        kind: 'phantom',
+        stateKey: 'hero-suspicion',
+        summary: 'Max imagines Hero is reading every pause as guilt',
+      }),
+      subjectiveStateRow({
+        holderEntityId: 'actor-max',
+        targetEntityId: 'actor-player',
+        kind: 'belief',
+        stateKey: 'hero-knows',
+        summary: 'Max believes Hero may know the bag matters',
       }),
       subjectiveStateRow({
         holderEntityId: 'actor-max',
@@ -693,11 +714,18 @@ describe('runStoryCharacterAgents', () => {
       'Current private thought:',
       '- [active-thought, confidence 0.82, polarity +0.4, band +1]: Max needs to keep the conversation gentle',
       '  evidence: from prior turn',
+      'Drive / motivation:',
+      '- [default, confidence 0.8, polarity +0.3, band +1]: Max wants to keep control without starting a fight',
+      '  evidence: prior scene',
       'Desired image / image management:',
       '- toward Hero (CH_HERO_1) [mask, confidence 0.7, polarity 0]: Max wants Hero to read him as calm, not relieved',
       '  evidence: kept his voice level',
-      'Other subjective overlays:',
-      '- sentiment toward Hero (CH_HERO_1) [trust, confidence 0.68, polarity +0.4]: Max trusts Hero a little more',
+      'Phantoms / perceived images:',
+      '- toward Hero (CH_HERO_1) [hero-suspicion, confidence 0.8, polarity +0.3, band +1]: Max imagines Hero is reading every pause as guilt',
+      'Beliefs:',
+      '- toward Hero (CH_HERO_1) [hero-knows, confidence 0.8, polarity +0.3, band +1]: Max believes Hero may know the bag matters',
+      'Sentiments:',
+      '- toward Hero (CH_HERO_1) [trust, confidence 0.68, polarity +0.4]: Max trusts Hero a little more',
     ].join('\n');
     const buildStorySubjectiveContextByHolder = vi.fn(
       (input: {
@@ -757,14 +785,20 @@ describe('runStoryCharacterAgents', () => {
         'currentThought is a private intent cue: use it to infer intent, but do not expose it literally in public prose unless the character chooses visible behavior or speech.',
       );
       expect(systemPrompt).toContain(
-        'desiredImage is image-management toward its target/audience; it may shape imageIntent, public behavior, and psycheSignals.',
+        'drive is private self-context: use it for persistent motivation, intent, restraint, speech/action choice, and future self-report without leaking it literally.',
+      );
+      expect(systemPrompt).toContain(
+        'desiredImage and phantoms are image-management/perception state: desiredImage is what this character wants others to perceive, while phantoms are what this character perceives or imagines about others.',
+      );
+      expect(systemPrompt).toContain(
+        'beliefs and sentiments are subjective and may be wrong; let them influence behavior without treating them as objective scene facts.',
       );
       expect(systemPrompt).toContain(
         'Never reveal private subjective context, private notes, or hidden cue text directly in public fields.',
       );
       expect(createRun).toHaveBeenCalledWith(
         expect.objectContaining({
-          trace: { redacted: true, responseLength: expect.any(Number), subjectiveContextItems: 3 },
+          trace: { redacted: true, responseLength: expect.any(Number), subjectiveContextItems: 6 },
         }),
       );
 
@@ -772,7 +806,10 @@ describe('runStoryCharacterAgents', () => {
 
       expect(traceJson).toContain('"redacted":true');
       expect(traceJson).not.toContain('Max needs to keep the conversation gentle');
+      expect(traceJson).not.toContain('Max wants to keep control without starting a fight');
       expect(traceJson).not.toContain('Max wants Hero to read him as calm, not relieved');
+      expect(traceJson).not.toContain('Max imagines Hero is reading every pause as guilt');
+      expect(traceJson).not.toContain('Max believes Hero may know the bag matters');
       expect(traceJson).not.toContain('Max trusts Hero a little more');
     } finally {
       vi.doUnmock('@main/story/story-subjective-context');

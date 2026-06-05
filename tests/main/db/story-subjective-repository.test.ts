@@ -385,6 +385,78 @@ describe('story subjective repository', () => {
     }
   });
 
+  it('creates and applies self/default drive proposals', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, assistantMessage } = await createStoryFixture(repos);
+      const { proposals } = await repos.storySubjective.createProposalsForAssistantMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistantMessage.id,
+        proposals: [
+          {
+            holderEntityId: anna.id,
+            targetEntityId: null,
+            kind: 'drive',
+            stateKey: 'default',
+            proposedValue: subjectiveValue({
+              summary: 'Anna wants to keep the negotiation under control.',
+              confidence: 0.76,
+              evidence: ['Anna redirects every direct question.'],
+            }),
+            source: 'extractor',
+            rationale: 'Private persistent motivation.',
+          },
+        ],
+        buildAssistantMetadata: (createdProposals) => ({
+          story: {
+            subjectiveProposals: {
+              status: 'ok',
+              items: createdProposals.map((proposal) => ({
+                id: proposal.id,
+                status: proposal.status,
+              })),
+            },
+          },
+        }),
+      });
+      const [proposal] = proposals;
+
+      const applied = await repos.storySubjective.applyProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: proposal.id,
+      });
+      const states = await repos.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityIds: [anna.id],
+      });
+
+      expect(proposal).toMatchObject({
+        target_entity_id: null,
+        kind: 'drive',
+        state_key: 'default',
+        status: 'pending',
+      });
+      expect(applied.status).toBe('applied');
+      expect(states).toEqual([
+        expect.objectContaining({
+          holder_entity_id: anna.id,
+          target_entity_id: null,
+          kind: 'drive',
+          state_key: 'default',
+          value_json: expect.objectContaining({
+            summary: 'Anna wants to keep the negotiation under control.',
+          }),
+        }),
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('approves or rejects pending proposals without creating state and patches assistant metadata', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

@@ -81,6 +81,10 @@ import {
   runStorySubjectiveProposalExtractor,
   type StorySubjectiveProposalDraft,
 } from '@main/story/story-subjective-proposal-extractor';
+import {
+  applyStorySubjectiveProposalQualityPolicy,
+  createEmptyStorySubjectiveProposalQualitySummary,
+} from '@main/story/story-subjective-proposal-quality-policy';
 import { normalizeStorySubjectiveProposalDrafts } from '@main/story/story-subjective-draft-normalization';
 import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
 import {
@@ -1709,12 +1713,15 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
   readonly model: string;
   readonly settings: JsonValue;
 }): Promise<MessageRow> {
+  let subjectiveProposalQuality = createEmptyStorySubjectiveProposalQualitySummary();
+
   if (input.agenticFrame === null) {
     return input.repositories.messages.updateMessage({
       id: input.assistantMessage.id,
       metadata: mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
         status: 'skipped',
         items: [],
+        quality: subjectiveProposalQuality,
       }),
     });
   }
@@ -1774,6 +1781,14 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
         currentSubjectiveRows,
       }),
     );
+    const deterministicDrafts = dedupeStorySubjectiveProposalDrafts([
+      ...playerSelfReportDrafts,
+      ...signalDrafts,
+      ...imageIntentDrafts,
+      ...imagePoiseDrafts,
+    ]);
+    subjectiveProposalQuality =
+      applyStorySubjectiveProposalQualityPolicy(deterministicDrafts).quality;
     const extractorDrafts = normalizeStorySubjectiveProposalDrafts(
       await runStorySubjectiveProposalExtractor({
         adapter: input.adapter,
@@ -1790,12 +1805,6 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
         currentSubjectiveRows: extractorSubjectiveRows,
       }),
     );
-    const deterministicDrafts = dedupeStorySubjectiveProposalDrafts([
-      ...playerSelfReportDrafts,
-      ...signalDrafts,
-      ...imageIntentDrafts,
-      ...imagePoiseDrafts,
-    ]);
     const drafts: RuntimeSubjectiveProposalDraft[] = [
       ...deterministicDrafts,
       ...dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts(
@@ -1803,12 +1812,15 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
         deterministicDrafts,
       ),
     ];
+    const policyResult = applyStorySubjectiveProposalQualityPolicy(drafts);
+    subjectiveProposalQuality = policyResult.quality;
+    const qualityDrafts = policyResult.drafts as RuntimeSubjectiveProposalDraft[];
 
     const result = await input.repositories.storySubjective.createProposalsForAssistantMessage({
       projectId: input.project.id,
       sessionId: input.session.id,
       assistantMessageId: input.assistantMessage.id,
-      proposals: drafts.map((draft) => ({
+      proposals: qualityDrafts.map((draft) => ({
         holderEntityId: draft.holderEntityId,
         targetEntityId: draft.targetEntityId,
         kind: draft.kind,
@@ -1824,6 +1836,7 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
         mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
           status: 'ok',
           items: proposals.map(toSubjectiveProposalMetadataItem),
+          quality: subjectiveProposalQuality,
         }),
     });
 
@@ -1835,6 +1848,7 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
         status: 'error',
         items: [],
         error: 'Subjective proposal extraction failed.',
+        quality: subjectiveProposalQuality,
       }),
     });
   }

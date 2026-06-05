@@ -98,6 +98,35 @@ describe('parseStorySubjectiveProposalExtraction', () => {
     ]);
   });
 
+  it('accepts drive proposals from extractor JSON before common normalization', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({
+          targetEntityId: 'actor-player',
+          kind: 'drive',
+          stateKey: 'control-mask',
+          proposedValue: {
+            summary: 'Max wants to keep control of the negotiation.',
+            evidence: ['Max redirects the question twice.'],
+            confidence: 0.68,
+            polarity: 0.2,
+            band: null,
+            details: {},
+          },
+          rationale: 'Private persistent motivation inferred from repeated choices.',
+        }),
+      ],
+    });
+
+    expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([
+      expect.objectContaining({
+        targetEntityId: 'actor-player',
+        kind: 'drive',
+        stateKey: 'control-mask',
+      }),
+    ]);
+  });
+
   it('skips proposals with confidence outside the shared schema range', () => {
     const rawText = JSON.stringify({
       proposals: [
@@ -289,6 +318,30 @@ describe('runStorySubjectiveProposalExtractor', () => {
           summary: 'Max already distrusts the player.',
         }),
         subjectiveRow({
+          id: 'actor-max-drive-default',
+          holderEntityId: 'actor-max',
+          targetEntityId: null,
+          kind: 'drive',
+          stateKey: 'default',
+          summary: 'Max wants to keep control of the negotiation.',
+        }),
+        subjectiveRow({
+          id: 'actor-max-drive-directed',
+          holderEntityId: 'actor-max',
+          targetEntityId: 'actor-player',
+          kind: 'drive',
+          stateKey: 'directed-drive',
+          summary: 'SECRET_DIRECTED_DRIVE_ROW',
+        }),
+        subjectiveRow({
+          id: 'actor-off-scene-drive-default',
+          holderEntityId: 'actor-off-scene',
+          targetEntityId: null,
+          kind: 'drive',
+          stateKey: 'default',
+          summary: 'SECRET_OFF_SCENE_DRIVE_ROW',
+        }),
+        subjectiveRow({
           holderEntityId: 'actor-max',
           targetEntityId: 'actor-off-scene',
           summary: 'SECRET_OFF_SCENE_SUBJECTIVE_ROW',
@@ -357,6 +410,12 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(systemPrompt).toContain(
       'For currentThought clear, create a currentThought proposal with stateKey "default", targetEntityId null, summary "No active private thought.", and details.currentThoughtLifecycle "cleared".',
     );
+    expect(systemPrompt).toContain(
+      'drive is a private persistent motivation/drive, self-only with stateKey "default"',
+    );
+    expect(systemPrompt).toContain(
+      'Drive may shape intent, restraint, speech/action choice, and future self-report, but it is not public truth or literal prose to leak.',
+    );
     expect(promptText).toContain('playerSelfReport');
     expect(promptText).toContain('I do not show Max that I trust him more.');
     expect(systemPrompt).toContain(
@@ -367,6 +426,11 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(promptText).toContain('The hero smiles, and Max hides his nerves');
     expect(promptText).toContain('You smile at Max, and he answers shortly');
     expect(promptText).toContain('Max already distrusts the player.');
+    expect(currentSubjectiveRowsPrompt).toContain('Max wants to keep control of the negotiation.');
+    expect(currentSubjectiveRowsPrompt).toContain('"kind":"drive"');
+    expect(currentSubjectiveRowsPrompt).toContain('"stateKey":"default"');
+    expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_DIRECTED_DRIVE_ROW');
+    expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_OFF_SCENE_DRIVE_ROW');
     expect(currentSubjectiveRowsPrompt).not.toContain('No active private thought.');
     expect(currentSubjectiveRowsPrompt).not.toContain('currentThoughtLifecycle');
     expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_LEGACY_CURRENT_THOUGHT_ROW');

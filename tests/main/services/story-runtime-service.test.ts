@@ -2334,6 +2334,21 @@ describe('story runtime service', () => {
               {
                 holderEntityId: createdObserverId,
                 targetEntityId: createdMaxId,
+                kind: 'belief',
+                stateKey: 'low-confidence-max',
+                proposedValue: {
+                  summary: 'The observer briefly suspects Max is deflecting from the real issue.',
+                  evidence: ['Visible writer prose shows Max answering shortly.'],
+                  confidence: 0.45,
+                  polarity: -0.1,
+                  band: null,
+                  details: { source: 'agentic-extractor-test' },
+                },
+                rationale: 'Low-confidence extractor-only draft.',
+              },
+              {
+                holderEntityId: createdObserverId,
+                targetEntityId: createdMaxId,
                 kind: 'currentThought',
                 stateKey: 'observer-focus',
                 proposedValue: {
@@ -2682,6 +2697,14 @@ describe('story runtime service', () => {
         pending.some(
           (proposal) =>
             proposal.source === 'extractor' &&
+            proposal.kind === 'belief' &&
+            proposal.state_key === 'low-confidence-max',
+        ),
+      ).toBe(false);
+      expect(
+        pending.some(
+          (proposal) =>
+            proposal.source === 'extractor' &&
             proposal.kind === 'desiredImage' &&
             proposal.state_key === 'default',
         ),
@@ -2697,6 +2720,13 @@ describe('story runtime service', () => {
       expect(states).toEqual([priorDesiredImageState]);
       expect(readStorySubjectiveProposalsMetadata(result.assistantMessage)).toMatchObject({
         status: 'ok',
+        quality: {
+          input: 8,
+          kept: 7,
+          suppressed: { confidence: 1, weak: 0, cap: 0 },
+          bySource: { manual: 2, agent: 3, extractor: 2, system: 1 },
+          byKind: { sentiment: 2, currentThought: 3, desiredImage: 1, phantom: 1, belief: 1 },
+        },
         items: [
           {
             id: manualProposal?.id,
@@ -2903,8 +2933,7 @@ describe('story runtime service', () => {
         kind: 'phantom',
         stateKey: `image:${max.id}`,
         value: subjectiveValue({
-          summary:
-            'SECRET_NON_ACTOR_PHANTOM_ROW: Nora may read Max as appear indifferent to Nora.',
+          summary: 'SECRET_NON_ACTOR_PHANTOM_ROW: Nora may read Max as appear indifferent to Nora.',
           evidence: ['Earlier reviewed image poise.'],
           confidence: 0.6,
           polarity: 0,
@@ -3442,6 +3471,19 @@ describe('story runtime service', () => {
             intent: 'watch carefully',
             feeling: 'alert',
             noticed: 'the player stops at the door',
+            psycheSignals: [
+              {
+                targetEntityId: null,
+                kind: 'currentThought',
+                stateKey: 'default',
+                summary: 'Mila focuses on why the player stopped at the door.',
+                evidence: ['The player stops at the door.'],
+                confidence: 0.71,
+                polarity: 0,
+                band: null,
+                rationale: 'NPC self-report before subjective extractor failure.',
+              },
+            ],
           }),
           finishReason: 'stop',
         };
@@ -3556,6 +3598,13 @@ describe('story runtime service', () => {
         status: 'error',
         items: [],
         error: 'Subjective proposal extraction failed.',
+        quality: {
+          input: 1,
+          kept: 1,
+          suppressed: { confidence: 0, weak: 0, cap: 0 },
+          bySource: { manual: 0, agent: 1, extractor: 0, system: 0 },
+          byKind: { currentThought: 1 },
+        },
       });
       expect(serializedMetadata).not.toContain('PRIVATE_PROVIDER_STACK');
       expect(serializedMetadata).not.toContain('PRIVATE_MILA_SECRET');
@@ -3615,6 +3664,13 @@ describe('story runtime service', () => {
       expect(readStorySubjectiveProposalsMetadata(result.assistantMessage)).toMatchObject({
         status: 'skipped',
         items: [],
+        quality: {
+          input: 0,
+          kept: 0,
+          suppressed: { confidence: 0, weak: 0, cap: 0 },
+          bySource: { manual: 0, agent: 0, extractor: 0, system: 0 },
+          byKind: {},
+        },
       });
     } finally {
       await fixture.cleanup();

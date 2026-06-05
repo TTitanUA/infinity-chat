@@ -62,6 +62,44 @@ describe('createPsycheSignalProposalDrafts', () => {
     ]);
   });
 
+  it('converts drive psyche signals before common self/default normalization', () => {
+    const drafts = createPsycheSignalProposalDrafts({
+      characterAgentIntents: [
+        characterIntent({
+          psycheSignals: [
+            {
+              targetEntityId: 'actor-player',
+              kind: 'drive',
+              stateKey: 'control-mask',
+              summary: 'Max wants to keep control of the negotiation.',
+              evidence: ['Max redirects the question twice.'],
+              confidence: 0.74,
+              polarity: 0.2,
+              band: null,
+              rationale: 'Persistent private motivation.',
+            },
+          ],
+        }),
+      ],
+      storyEntityRefs,
+      holderEntityIds: ['actor-max'],
+    });
+
+    expect(drafts).toEqual([
+      expect.objectContaining({
+        holderEntityId: 'actor-max',
+        targetEntityId: 'actor-player',
+        kind: 'drive',
+        stateKey: 'control-mask',
+        proposedValue: expect.objectContaining({
+          summary: 'Max wants to keep control of the negotiation.',
+          details: { source: 'psycheSignal' },
+        }),
+        source: 'agent',
+      }),
+    ]);
+  });
+
   it('ignores signals with unknown holders or targets', () => {
     const drafts = createPsycheSignalProposalDrafts({
       characterAgentIntents: [

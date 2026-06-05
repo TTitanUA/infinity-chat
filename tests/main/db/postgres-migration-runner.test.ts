@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(21);
+    expect(postgresMigrations).toHaveLength(22);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -264,6 +264,13 @@ describe('Postgres migration runner', () => {
     expect(postgresMigrations[20]?.sql).toContain(
       'CREATE TABLE IF NOT EXISTS story_subjective_proposals',
     );
+    expect(postgresMigrations[21]).toMatchObject({
+      id: '0022_story_subjective_drive',
+      name: 'story subjective drive kind',
+    });
+    expect(postgresMigrations[21]?.sql).toContain('story_subjective_states_kind_check');
+    expect(postgresMigrations[21]?.sql).toContain('story_subjective_proposals_kind_check');
+    expect(postgresMigrations[21]?.sql).toContain("'drive'");
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -308,9 +315,10 @@ describe('Postgres migration runner', () => {
         '0019_story_entity_ref_slug',
         '0020_story_entity_ref_slug_required',
         '0021_story_subjective_state',
+        '0022_story_subjective_drive',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(21);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(22);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -344,6 +352,115 @@ describe('Postgres migration runner', () => {
           'schema_migrations',
         ]),
       );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('adds drive to explicit story subjective kind constraints', async () => {
+    const fixture = await createPostgresTestDb();
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+      const constraints = await fixture.pool.query<{
+        table_name: string;
+        constraint_name: string;
+        definition: string;
+      }>(
+        `
+          SELECT
+            c.relname AS table_name,
+            con.conname AS constraint_name,
+            pg_get_constraintdef(con.oid) AS definition
+          FROM pg_constraint con
+          JOIN pg_class c ON c.oid = con.conrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1
+            AND c.relname IN ('story_subjective_states', 'story_subjective_proposals')
+            AND con.conname IN (
+              'story_subjective_states_kind_check',
+              'story_subjective_proposals_kind_check'
+            )
+          ORDER BY c.relname
+        `,
+        [fixture.schemaName],
+      );
+
+      expect(constraints.rows).toEqual([
+        expect.objectContaining({
+          table_name: 'story_subjective_proposals',
+          constraint_name: 'story_subjective_proposals_kind_check',
+          definition: expect.stringContaining("'drive'::text"),
+        }),
+        expect.objectContaining({
+          table_name: 'story_subjective_states',
+          constraint_name: 'story_subjective_states_kind_check',
+          definition: expect.stringContaining("'drive'::text"),
+        }),
+      ]);
+      await fixture.pool.query(`
+        INSERT INTO projects (id, type, title)
+        VALUES ('story-drive-project', 'interactive-story', 'Drive Project')
+      `);
+      await fixture.pool.query(`
+        INSERT INTO sessions (id, project_id, title)
+        VALUES ('story-drive-session', 'story-drive-project', 'Drive Session')
+      `);
+      await fixture.pool.query(`
+        INSERT INTO story_entities (
+          id,
+          project_id,
+          kind_id,
+          label,
+          ref_slug,
+          summary,
+          visibility,
+          status,
+          attributes_json,
+          created_at,
+          updated_at
+        )
+        VALUES (
+          'story-drive-holder',
+          'story-drive-project',
+          'character',
+          'Anna',
+          'CH_ANNA_1',
+          '',
+          'assistant-visible',
+          'active',
+          '{}'::jsonb,
+          now(),
+          now()
+        )
+      `);
+      await fixture.pool.query(`
+        INSERT INTO story_subjective_states (
+          id,
+          project_id,
+          session_id,
+          holder_entity_id,
+          target_entity_id,
+          kind,
+          state_key,
+          value_json,
+          confidence,
+          evidence_json
+        )
+        VALUES (
+          'state-drive',
+          'story-drive-project',
+          'story-drive-session',
+          'story-drive-holder',
+          NULL,
+          'drive',
+          'default',
+          '{"summary":"Anna wants control.","evidence":["she redirects"],"confidence":0.7,"polarity":0.1,"band":null,"details":{}}'::jsonb,
+          0.7,
+          '["she redirects"]'::jsonb
+        )
+      `);
     } finally {
       await fixture.cleanup();
     }
@@ -497,6 +614,7 @@ describe('Postgres migration runner', () => {
       expect(upgrade.appliedMigrationIds).toEqual([
         '0020_story_entity_ref_slug_required',
         '0021_story_subjective_state',
+        '0022_story_subjective_drive',
       ]);
       expect(entities.rows).toEqual([{ id: 'story-entity-with-ref', ref_slug: 'CH_BORIS_1' }]);
     } finally {
@@ -768,6 +886,7 @@ describe('Postgres migration runner', () => {
         '0019_story_entity_ref_slug',
         '0020_story_entity_ref_slug_required',
         '0021_story_subjective_state',
+        '0022_story_subjective_drive',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

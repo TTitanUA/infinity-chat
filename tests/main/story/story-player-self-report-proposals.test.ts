@@ -85,6 +85,9 @@ describe('runStoryPlayerSelfReportProposalExtractor', () => {
     expect(promptText).toContain('story player self-report proposal extraction request');
     expect(promptText).toContain('actor-player');
     expect(promptText).toContain('I do not show Max that I trust him more.');
+    expect(promptText).toContain(
+      'A player motivation can become a drive proposal when it describes persistent private motivation.',
+    );
     expect(drafts).toEqual([
       {
         holderEntityId: 'actor-player',
@@ -102,6 +105,52 @@ describe('runStoryPlayerSelfReportProposalExtractor', () => {
         rationale: 'Direct player-character self-report.',
         source: 'manual',
       },
+    ]);
+  });
+
+  it('returns manual drive drafts from player self-report provider output', async () => {
+    const completeChat = vi.fn(async () => ({
+      content: JSON.stringify({
+        proposals: [
+          providerProposal({
+            targetEntityId: 'actor-max',
+            kind: 'drive',
+            stateKey: 'stay-in-control',
+            proposedValue: {
+              summary: 'The player character wants to stay in control around Max.',
+              evidence: ['The self-report says control matters more than trust.'],
+              confidence: 0.72,
+              polarity: 0.1,
+              band: null,
+              details: {},
+            },
+          }),
+        ],
+      }),
+      finishReason: 'stop',
+    }));
+
+    await expect(
+      runStoryPlayerSelfReportProposalExtractor({
+        adapter: createAdapter({ completeChat }),
+        providerId: 'provider-1',
+        model: 'story-model',
+        settings: {},
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        storyEntityRefs,
+        frame: baseFrame({
+          playerSelfReport: 'I want to stay in control around Max.',
+        }),
+      }),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        holderEntityId: 'actor-player',
+        targetEntityId: 'actor-max',
+        kind: 'drive',
+        stateKey: 'stay-in-control',
+        source: 'manual',
+      }),
     ]);
   });
 

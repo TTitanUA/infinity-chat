@@ -12,7 +12,10 @@ import {
 } from '@shared/story-subjective';
 import type { StoryAgenticPipelineFrame } from './story-agentic-runtime';
 import { isCurrentThoughtClearValue } from './story-current-thought-lifecycle';
-import { STORY_CURRENT_THOUGHT_STATE_KEY } from './story-subjective-draft-normalization';
+import {
+  STORY_CURRENT_THOUGHT_STATE_KEY,
+  STORY_DRIVE_STATE_KEY,
+} from './story-subjective-draft-normalization';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
 export type StorySubjectiveProposalDraft = {
@@ -120,6 +123,8 @@ function buildSubjectiveProposalExtractorMessages(
         'Deterministic image-poise drafts may already cover phantom changes.',
         'Do not duplicate the same audience/target/image attempt as phantom, even with a different stateKey.',
         'For currentThought clear, create a currentThought proposal with stateKey "default", targetEntityId null, summary "No active private thought.", and details.currentThoughtLifecycle "cleared".',
+        'drive is a private persistent motivation/drive, self-only with stateKey "default"; proposal normalization will force targetEntityId null and stateKey "default".',
+        'Drive may shape intent, restraint, speech/action choice, and future self-report, but it is not public truth or literal prose to leak.',
         `Allowed subjective kinds: ${storySubjectiveKindValues.join(', ')}.`,
         'Return shape: {"proposals":[{"holderEntityId":"...","targetEntityId":null,"kind":"sentiment","stateKey":"...","proposedValue":{"summary":"...","evidence":["..."],"confidence":0.5,"polarity":0,"band":null,"details":{}},"rationale":"..."}]}.',
       ].join('\n'),
@@ -255,6 +260,10 @@ function isSubjectiveRowVisibleInPrompt(
 
   if (row.kind === 'currentThought') {
     return activeCurrentThoughtRowIds.has(row.id);
+  }
+
+  if (row.kind === 'drive') {
+    return row.target_entity_id === null && row.state_key === STORY_DRIVE_STATE_KEY;
   }
 
   if (row.target_entity_id === null) {

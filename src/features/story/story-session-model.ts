@@ -11,9 +11,7 @@ import {
   storySubjectiveSourceSchema,
 } from '@shared/story-subjective';
 import type { StoryCompletionReviewPacket } from '@shared/story-completion';
-import {
-  storyCharacterAgentIntentSchema,
-} from '@shared/story-character-agents';
+import { storyCharacterAgentIntentSchema } from '@shared/story-character-agents';
 
 export type StoryMessage = IpcResponse<'messages:listRecent'>[number];
 export type StorySession = NonNullable<IpcResponse<'sessions:get'>>;
@@ -79,11 +77,37 @@ const storySubjectiveProposalDebugItemSchema = z
   })
   .strict();
 
+const storySubjectiveProposalQualityCountSchema = z.number().int().min(0);
+
+const storySubjectiveProposalQualitySchema = z
+  .object({
+    input: storySubjectiveProposalQualityCountSchema,
+    kept: storySubjectiveProposalQualityCountSchema,
+    suppressed: z
+      .object({
+        confidence: storySubjectiveProposalQualityCountSchema,
+        weak: storySubjectiveProposalQualityCountSchema,
+        cap: storySubjectiveProposalQualityCountSchema,
+      })
+      .strict(),
+    bySource: z
+      .object({
+        manual: storySubjectiveProposalQualityCountSchema,
+        agent: storySubjectiveProposalQualityCountSchema,
+        extractor: storySubjectiveProposalQualityCountSchema,
+        system: storySubjectiveProposalQualityCountSchema,
+      })
+      .strict(),
+    byKind: z.partialRecord(storySubjectiveKindSchema, storySubjectiveProposalQualityCountSchema),
+  })
+  .strict();
+
 const storySubjectiveProposalsDebugSchema = z
   .object({
     status: z.enum(['ok', 'error', 'skipped']),
     items: z.array(storySubjectiveProposalDebugItemSchema),
     error: trimmedDebugStringSchema.max(1_000).optional(),
+    quality: storySubjectiveProposalQualitySchema.optional(),
   })
   .strict();
 

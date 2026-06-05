@@ -3,6 +3,7 @@ import {
   storySubjectiveProposalSchema,
   storySubjectiveStateSchema,
   storySubjectiveValueSchema,
+  type StorySubjectiveValue,
 } from '@shared/story-subjective';
 
 describe('story subjective schemas', () => {
@@ -22,6 +23,35 @@ describe('story subjective schemas', () => {
     });
 
     expect(result.success).toBe(false);
+  });
+
+  it('accepts drive as a persisted subjective kind', () => {
+    expect(
+      storySubjectiveStateSchema.parse({
+        ...subjectiveState(),
+        kind: 'drive',
+        targetEntityId: null,
+        stateKey: 'default',
+      }).kind,
+    ).toBe('drive');
+    expect(
+      storySubjectiveProposalSchema.parse({
+        id: 'proposal-drive-1',
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        holderEntityId: 'holder-1',
+        targetEntityId: null,
+        kind: 'drive',
+        stateKey: 'default',
+        proposedValue: subjectiveValue({
+          summary: 'Wants to keep control of the negotiation.',
+        }),
+        sourceMessageId: null,
+        rationale: 'Direct private motivation.',
+        createdAt: '2026-06-05T10:00:00.000Z',
+        resolvedAt: null,
+      }).kind,
+    ).toBe('drive');
   });
 
   it('bounds confidence through validation without transforming it', () => {
@@ -137,7 +167,7 @@ function subjectiveState() {
   };
 }
 
-function subjectiveValue() {
+function subjectiveValue(overrides: Partial<StorySubjectiveValue> = {}): StorySubjectiveValue {
   return {
     summary: 'Trust is forming.',
     evidence: ['The holder volunteered a private detail.'],
@@ -147,5 +177,6 @@ function subjectiveValue() {
     details: {
       cue: 'softened tone',
     },
+    ...overrides,
   };
 }
