@@ -67,8 +67,11 @@ extractor и ручное apply/reject. Stage 6 добавляет более ж
 Минус: сложнее анти-дубль с extractor, больше UX-шума proposals, раньше времени нужно решать conflict
 policy и confidence semantics.
 
-Решение для Stage 6.1: **B**. Это лучший баланс живости и малой цены. C можно добавить позже как
-hardening, когда увидим реальные паттерны signal quality.
+Решение для Stage 6.1: **B**. Это лучший баланс живости и малой цены.
+
+Решение для Stage 6.2: точечно забираем безопасную часть **C** - deterministic self-report to pending
+proposal conversion - но без auto-apply. `psycheSignals` становятся proposal drafts с `source: 'agent'`,
+а extractor остается добором дыр и не должен дублировать тот же субъективный слот.
 
 ## Stage 6.1: NPC Psyche Self-Report Signals
 
@@ -105,18 +108,35 @@ personal NPC agent
   -> intent/line/feeling/noticed/imageIntent/psycheSignals
   -> sanitized character-agent run metadata
   -> composer/writer event frame
+  -> deterministic psyche signal proposal drafts
+       source='agent', holder=intent.entityId
   -> subjective proposal extractor
        reads psycheSignals as holder self-report
        fills only missing context from feeling/noticed/final prose
+       duplicate keys already covered by signal drafts are dropped
   -> pending story_subjective_proposals
   -> user apply/reject
   -> story_subjective_states
 ```
 
+## Stage 6.2: Proposal Provenance And Dedup
+
+`psycheSignals` now have a stronger runtime role:
+
+- each valid sanitized signal from an `ok` character-agent intent can become a pending proposal directly;
+- proposal source is persisted as `agent` for signal-derived proposals and `extractor` for LLM extraction;
+- exact duplicate keys are suppressed before persistence:
+  `holderEntityId + targetEntityId + kind + stateKey`;
+- debug metadata exposes proposal `source`;
+- character-agent debug UI should show compact psyche signal rows, while keeping the raw sanitized JSON for
+  inspection.
+
+This is still review-first. Signal-derived proposals are not applied automatically and do not bypass the
+same approve/apply/reject controls used by extractor proposals.
+
 ## Stage 6.2+ Backlog
 
 - `(Я: ...)` input split as player-character self-channel, separate from `(OOC: ...)`;
-- deterministic conversion of high-confidence self-report signals to proposals before extractor;
 - optional `drive` kind and current-thought/drives read path once storage semantics are proven;
 - better review inbox for all pending proposals, not only debug modal;
 - image leak/poise mechanics later, only after basic self-report quality is good.
