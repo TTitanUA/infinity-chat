@@ -76,6 +76,11 @@ type SendStoryActionInput = {
   readonly content: string;
   readonly selectedChoiceId?: string;
 };
+type SubjectiveProposalReviewAction = 'apply' | 'reject';
+type SubjectiveProposalReviewInput = {
+  readonly action: SubjectiveProposalReviewAction;
+  readonly proposalId: string;
+};
 type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
 type ScenePlayerRoleMode = 'character' | 'custom' | 'director' | 'observer';
 type ScenePlayerRoleDraft = {
@@ -108,6 +113,9 @@ export function StorySessionScreen({
   const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
+  const [subjectiveProposalError, setSubjectiveProposalError] = useState<UserFacingError | null>(
+    null,
+  );
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
   const [traceMessage, setTraceMessage] = useState<ChatMessage | null>(null);
   const queryKey = useMemo(() => storyQueryKeys.sessionMessagePages(sessionId), [sessionId]);
@@ -302,6 +310,45 @@ export function StorySessionScreen({
       invalidateContextState();
     },
   });
+  const subjectiveProposalReviewMutation = useMutation({
+    mutationFn: (input: SubjectiveProposalReviewInput) => {
+      const payload: IpcRequest<'storyRuntime:applySubjectiveProposal'> = {
+        projectId,
+        sessionId,
+        proposalId: input.proposalId,
+      };
+
+      return input.action === 'apply'
+        ? window.infinity.storyRuntime.applySubjectiveProposal(payload)
+        : window.infinity.storyRuntime.rejectSubjectiveProposal(payload);
+    },
+    onMutate: () => {
+      setSubjectiveProposalError(null);
+    },
+    onError: (error) => {
+      setSubjectiveProposalError(
+        toUserFacingError(error, 'Не удалось обработать субъективное предложение.'),
+      );
+    },
+    onSuccess: (result, input) => {
+      setSubjectiveProposalError(null);
+
+      const assistantMessage = result.assistantMessage;
+
+      if (assistantMessage !== null) {
+        queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+          upsertMessageIntoPages(current, assistantMessage),
+        );
+        setDebugMessage((current) =>
+          current?.id === assistantMessage.id ? assistantMessage : current,
+        );
+      }
+
+      if (input.action === 'apply') {
+        invalidateContextState();
+      }
+    },
+  });
 
   useEffect(() => {
     return window.infinity.storyRuntime.onStreamEvent((event: StoryStreamEvent) => {
@@ -350,6 +397,18 @@ export function StorySessionScreen({
       content: choice.actionText,
       selectedChoiceId: choice.id,
     });
+  }
+
+  function handleDebugOpen(message: ChatMessage): void {
+    subjectiveProposalReviewMutation.reset();
+    setSubjectiveProposalError(null);
+    setDebugMessage(message);
+  }
+
+  function handleDebugClose(): void {
+    subjectiveProposalReviewMutation.reset();
+    setSubjectiveProposalError(null);
+    setDebugMessage(null);
   }
 
   function handleRoleDialogOpen(): void {
@@ -469,7 +528,7 @@ export function StorySessionScreen({
                 latestAssistantId={latestAssistantId}
                 message={message}
                 onGenerateChoices={(target) => choicesMutation.mutate(target)}
-                onOpenDebug={setDebugMessage}
+                onOpenDebug={handleDebugOpen}
                 onOpenTrace={setTraceMessage}
                 onSelectChoice={handleChoiceSelect}
               />
@@ -507,7 +566,27 @@ export function StorySessionScreen({
       </div>
 
       {debugMessage ? (
-        <StoryDebugDialog message={debugMessage} onClose={() => setDebugMessage(null)} />
+        <StoryDebugDialog
+          message={debugMessage}
+          onApplySubjectiveProposal={(proposalId) =>
+            subjectiveProposalReviewMutation.mutate({ action: 'apply', proposalId })
+          }
+          onClose={handleDebugClose}
+          onRejectSubjectiveProposal={(proposalId) =>
+            subjectiveProposalReviewMutation.mutate({ action: 'reject', proposalId })
+          }
+          subjectiveProposalError={subjectiveProposalError}
+          subjectiveProposalPendingAction={
+            subjectiveProposalReviewMutation.isPending
+              ? (subjectiveProposalReviewMutation.variables?.action ?? null)
+              : null
+          }
+          subjectiveProposalPendingProposalId={
+            subjectiveProposalReviewMutation.isPending
+              ? (subjectiveProposalReviewMutation.variables?.proposalId ?? null)
+              : null
+          }
+        />
       ) : null}
       {isContextDialogOpen && contextQuery.data !== undefined ? (
         <ContextUsageDialog
@@ -777,10 +856,20 @@ function ScenePlayerRoleDialog({
 
 function StoryDebugDialog({
   message,
+  onApplySubjectiveProposal,
   onClose,
+  onRejectSubjectiveProposal,
+  subjectiveProposalError,
+  subjectiveProposalPendingAction,
+  subjectiveProposalPendingProposalId,
 }: {
   readonly message: ChatMessage;
+  readonly onApplySubjectiveProposal: (proposalId: string) => void;
   readonly onClose: () => void;
+  readonly onRejectSubjectiveProposal: (proposalId: string) => void;
+  readonly subjectiveProposalError: UserFacingError | null;
+  readonly subjectiveProposalPendingAction: SubjectiveProposalReviewAction | null;
+  readonly subjectiveProposalPendingProposalId: string | null;
 }): JSX.Element {
   const mechanics = getStoryMechanicsDebug(message);
   const agentic = getStoryAgenticDebug(message);
@@ -808,7 +897,14 @@ function StoryDebugDialog({
             {agentic ? <DebugRow label="agentic" value={agentic} /> : null}
             {characterAgents ? <DebugRow label="characterAgents" value={characterAgents} /> : null}
             {subjectiveProposals ? (
-              <SubjectiveProposalsDebugBlock value={subjectiveProposals} />
+              <SubjectiveProposalsDebugBlock
+                onApply={onApplySubjectiveProposal}
+                onReject={onRejectSubjectiveProposal}
+                reviewError={subjectiveProposalError?.message ?? null}
+                reviewPendingAction={subjectiveProposalPendingAction}
+                reviewPendingProposalId={subjectiveProposalPendingProposalId}
+                value={subjectiveProposals}
+              />
             ) : null}
           </div>
         </ModalBody>
@@ -824,8 +920,18 @@ function StoryDebugDialog({
 }
 
 function SubjectiveProposalsDebugBlock({
+  onApply,
+  onReject,
+  reviewError,
+  reviewPendingAction,
+  reviewPendingProposalId,
   value,
 }: {
+  readonly onApply: (proposalId: string) => void;
+  readonly onReject: (proposalId: string) => void;
+  readonly reviewError: string | null;
+  readonly reviewPendingAction: SubjectiveProposalReviewAction | null;
+  readonly reviewPendingProposalId: string | null;
   readonly value: StorySubjectiveProposalsDebug;
 }): JSX.Element {
   return (
@@ -836,22 +942,59 @@ function SubjectiveProposalsDebugBlock({
           <span>{value.status}</span>
           <span>{value.items.length}</span>
         </div>
-        {value.items.map((item) => (
-          <div className={styles.subjectiveProposalItem} key={item.id}>
-            <span className={styles.subjectiveProposalMeta}>
-              {item.id} / {item.status} / {item.kind}
-            </span>
-            <span>{item.summary}</span>
-            <span className={styles.subjectiveProposalMeta}>
-              {item.holderEntityId}
-              {item.targetEntityId === null ? '' : ` -> ${item.targetEntityId}`} / confidence{' '}
-              {formatDebugNumber(item.confidence)}
-            </span>
-            {item.rationale ? (
-              <span className={styles.subjectiveProposalMeta}>{item.rationale}</span>
-            ) : null}
-          </div>
-        ))}
+        {value.items.map((item) => {
+          const isReviewPending = reviewPendingProposalId === item.id;
+          const isAnyReviewPending = reviewPendingProposalId !== null;
+          const isApplying = isReviewPending && reviewPendingAction === 'apply';
+          const isRejecting = isReviewPending && reviewPendingAction === 'reject';
+
+          return (
+            <div className={styles.subjectiveProposalItem} key={item.id}>
+              <span className={styles.subjectiveProposalMeta}>
+                {item.id} / {item.status} / {item.kind}
+              </span>
+              <span>{item.summary}</span>
+              <span className={styles.subjectiveProposalMeta}>
+                {item.holderEntityId}
+                {item.targetEntityId === null ? '' : ` -> ${item.targetEntityId}`} / confidence{' '}
+                {formatDebugNumber(item.confidence)}
+              </span>
+              {item.rationale ? (
+                <span className={styles.subjectiveProposalMeta}>{item.rationale}</span>
+              ) : null}
+              {item.status === 'pending' ? (
+                <div className={styles.subjectiveProposalActions}>
+                  <Button
+                    disabled={isAnyReviewPending}
+                    onClick={() => onApply(item.id)}
+                    variant="secondary"
+                  >
+                    <CheckCircle2 aria-hidden="true" size={16} />
+                    {isApplying ? 'Применяю...' : 'Применить'}
+                  </Button>
+                  <Button
+                    disabled={isAnyReviewPending}
+                    onClick={() => onReject(item.id)}
+                    variant="ghost"
+                  >
+                    <X aria-hidden="true" size={16} />
+                    {isRejecting ? 'Отклоняю...' : 'Отклонить'}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+        {reviewError ? (
+          <StatusChip
+            className={styles.subjectiveProposalError}
+            dotLabel={reviewError}
+            role="alert"
+            tone="warning"
+          >
+            {reviewError}
+          </StatusChip>
+        ) : null}
         {value.error ? <span className={styles.subjectiveProposalMeta}>{value.error}</span> : null}
         <pre className={styles.debugValue}>{formatDebugValue(value)}</pre>
       </div>

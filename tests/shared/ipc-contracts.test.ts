@@ -2534,6 +2534,9 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('storyRuntime:rollbackToMessage')).toBe(true);
     expect(isIpcChannel('storyRuntime:regenerateAssistantMessage')).toBe(true);
     expect(isIpcChannel('storyRuntime:getContextState')).toBe(true);
+    expect(isIpcChannel('storyRuntime:approveSubjectiveProposal')).toBe(true);
+    expect(isIpcChannel('storyRuntime:rejectSubjectiveProposal')).toBe(true);
+    expect(isIpcChannel('storyRuntime:applySubjectiveProposal')).toBe(true);
 
     expect(
       ipcContracts['storyRuntime:sendTurn'].input.parse({
@@ -2613,6 +2616,117 @@ describe('shared IPC contracts', () => {
     expect(ipcContracts['storyRuntime:getContextState'].output.parse(contextState)).toEqual(
       contextState,
     );
+
+    const subjectiveValue = {
+      summary: 'Анна считает, что герой держит слово.',
+      evidence: ['Герой вернул ключ до финальной реплики.'],
+      confidence: 0.74,
+      polarity: 0.6,
+      band: 2,
+      details: {
+        cue: 'спокойная реакция',
+      },
+    };
+    const subjectiveProposal = {
+      id: 'proposal-1',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      holderEntityId: 'character-anna',
+      targetEntityId: 'character-hero',
+      kind: 'belief',
+      stateKey: 'hero-keeps-promises',
+      proposedValue: subjectiveValue,
+      sourceMessageId: null,
+      turnRunId: 'run-1',
+      userMessageId: 'message-user-1',
+      assistantMessageId: 'message-2',
+      source: 'extractor',
+      rationale: 'Нарратор подтвердил возвращение ключа.',
+      status: 'approved',
+      createdAt: timestamp,
+      resolvedAt: timestamp,
+    };
+    const subjectiveState = {
+      id: 'state-1',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      holderEntityId: 'character-anna',
+      targetEntityId: 'character-hero',
+      kind: 'belief',
+      stateKey: 'hero-keeps-promises',
+      value: subjectiveValue,
+      sourceMessageId: 'message-2',
+      source: 'extractor',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const reviewPayload = {
+      projectId: ' project-1 ',
+      sessionId: ' session-1 ',
+      proposalId: ' proposal-1 ',
+    };
+    const reviewResult = {
+      assistantMessage: sendResult.assistantMessage,
+      proposal: subjectiveProposal,
+      state: null,
+    };
+    const applyResult = {
+      assistantMessage: sendResult.assistantMessage,
+      proposal: {
+        ...subjectiveProposal,
+        status: 'applied',
+      },
+      state: subjectiveState,
+    };
+
+    expect(
+      ipcContracts['storyRuntime:approveSubjectiveProposal'].input.parse(reviewPayload),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      proposalId: 'proposal-1',
+    });
+    expect(
+      ipcContracts['storyRuntime:rejectSubjectiveProposal'].input.safeParse({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+        proposalId: '',
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['storyRuntime:approveSubjectiveProposal'].output.parse(reviewResult),
+    ).toEqual(reviewResult);
+    expect(
+      ipcContracts['storyRuntime:rejectSubjectiveProposal'].output.parse({
+        ...reviewResult,
+        proposal: {
+          ...subjectiveProposal,
+          status: 'rejected',
+        },
+      }),
+    ).toMatchObject({
+      proposal: {
+        status: 'rejected',
+      },
+      state: null,
+    });
+    expect(ipcContracts['storyRuntime:applySubjectiveProposal'].output.parse(applyResult)).toEqual(
+      applyResult,
+    );
+    expect(
+      ipcContracts['storyRuntime:applySubjectiveProposal'].output.safeParse({
+        ...applyResult,
+        proposal: {
+          ...applyResult.proposal,
+          proposedValue: {
+            ...subjectiveValue,
+            details: {
+              rawPrompt: 'SECRET_RAW_PROMPT',
+            },
+          },
+        },
+      }).success,
+    ).toBe(false);
     expect(storyStreamEventSchema.parse(streamEvent)).toEqual(
       chatStreamEventSchema.parse(streamEvent),
     );

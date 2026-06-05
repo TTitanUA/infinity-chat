@@ -59,9 +59,7 @@ export type CreateStorySubjectiveProposalsForAssistantMessageInput = {
   readonly sessionId: string;
   readonly assistantMessageId: string;
   readonly proposals: readonly CreateStorySubjectiveProposalForAssistantMessageInput[];
-  readonly buildAssistantMetadata: (
-    proposals: readonly StorySubjectiveProposalRow[],
-  ) => unknown;
+  readonly buildAssistantMetadata: (proposals: readonly StorySubjectiveProposalRow[]) => unknown;
 };
 
 export type CreateStorySubjectiveProposalsForAssistantMessageResult = {
@@ -81,6 +79,19 @@ export type ResolveStorySubjectiveProposalInput = {
   readonly status: Exclude<StorySubjectiveProposalStatus, 'pending'>;
 };
 
+export type ResolveStorySubjectiveProposalAndUpdateAssistantMetadataInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly proposalId: string;
+  readonly status: Extract<StorySubjectiveProposalStatus, 'approved' | 'rejected'>;
+};
+
+export type ApplyStorySubjectiveProposalAndUpdateAssistantMetadataInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly proposalId: string;
+};
+
 export type StorySubjectiveRepository = {
   upsertState(input: UpsertStorySubjectiveStateInput): Promise<StorySubjectiveStateRow>;
   listStatesForHolders(
@@ -94,6 +105,12 @@ export type StorySubjectiveRepository = {
     input: ListPendingStorySubjectiveProposalsInput,
   ): Promise<StorySubjectiveProposalRow[]>;
   resolveProposal(input: ResolveStorySubjectiveProposalInput): Promise<StorySubjectiveProposalRow>;
+  resolveProposalAndUpdateAssistantMetadata(
+    input: ResolveStorySubjectiveProposalAndUpdateAssistantMetadataInput,
+  ): Promise<StorySubjectiveProposalRow>;
+  applyProposalAndUpdateAssistantMetadata(
+    input: ApplyStorySubjectiveProposalAndUpdateAssistantMetadataInput,
+  ): Promise<StorySubjectiveProposalRow>;
 };
 
 const STATE_COLUMNS = [
@@ -288,7 +305,126 @@ export function createStorySubjectiveRepository(
 
       return toProposalRow(row);
     },
+
+    async resolveProposalAndUpdateAssistantMetadata(input) {
+      if ((input.status as StorySubjectiveProposalStatus) === 'pending') {
+        throw new RangeError('Story subjective proposal resolution requires a terminal status.');
+      }
+
+      if (input.status !== 'approved' && input.status !== 'rejected') {
+        throw new RangeError(
+          'Story subjective proposal metadata resolution requires approval or rejection.',
+        );
+      }
+
+      return db.transaction().execute(async (trx) => {
+        const resolved = await markPendingProposalResolved(trx, {
+          projectId: input.projectId,
+          sessionId: input.sessionId,
+          proposalId: input.proposalId,
+          status: input.status,
+        });
+
+        if (resolved.assistant_message_id !== null) {
+          await patchAssistantSubjectiveProposalStatus(trx, {
+            projectId: input.projectId,
+            sessionId: input.sessionId,
+            assistantMessageId: resolved.assistant_message_id,
+            proposalId: resolved.id,
+            status: resolved.status,
+          });
+        }
+
+        return resolved;
+      });
+    },
+
+    async applyProposalAndUpdateAssistantMetadata(input) {
+      return db.transaction().execute(async (trx) => {
+        const proposal = await selectPendingProposalForUpdate(trx, input);
+
+        await upsertStorySubjectiveState(trx, {
+          projectId: input.projectId,
+          sessionId: input.sessionId,
+          holderEntityId: proposal.holder_entity_id,
+          targetEntityId: proposal.target_entity_id,
+          kind: proposal.kind,
+          stateKey: proposal.state_key,
+          value: proposal.proposed_value_json,
+          sourceMessageId: proposal.source_message_id ?? proposal.assistant_message_id,
+          source: proposal.source,
+        });
+
+        const resolved = await markPendingProposalResolved(trx, {
+          projectId: input.projectId,
+          sessionId: input.sessionId,
+          proposalId: input.proposalId,
+          status: 'applied',
+        });
+
+        if (resolved.assistant_message_id !== null) {
+          await patchAssistantSubjectiveProposalStatus(trx, {
+            projectId: input.projectId,
+            sessionId: input.sessionId,
+            assistantMessageId: resolved.assistant_message_id,
+            proposalId: resolved.id,
+            status: resolved.status,
+          });
+        }
+
+        return resolved;
+      });
+    },
   };
+}
+
+async function upsertStorySubjectiveState(
+  db: StorySubjectiveExecutor,
+  input: UpsertStorySubjectiveStateInput,
+): Promise<StorySubjectiveStateRow> {
+  const timestamp = nowIso();
+  const value = storySubjectiveValueSchema.parse(input.value);
+  const row = await db
+    .insertInto('story_subjective_states')
+    .values({
+      id: createId(),
+      project_id: input.projectId,
+      session_id: input.sessionId,
+      holder_entity_id: input.holderEntityId,
+      target_entity_id: input.targetEntityId ?? null,
+      kind: input.kind,
+      state_key: input.stateKey,
+      value_json: jsonb(value),
+      confidence: value.confidence,
+      evidence_json: jsonb(value.evidence),
+      source_message_id: input.sourceMessageId ?? null,
+      source: input.source ?? 'manual',
+      created_at: timestamp,
+      updated_at: timestamp,
+    })
+    .onConflict((oc) =>
+      oc
+        .columns([
+          'project_id',
+          'session_id',
+          'holder_entity_id',
+          'kind',
+          'state_key',
+          'target_entity_identity',
+        ])
+        .doUpdateSet((eb) => ({
+          source_message_id: eb.ref('excluded.source_message_id'),
+          source: eb.ref('excluded.source'),
+          updated_at: eb.ref('excluded.updated_at'),
+          value_json: eb.ref('excluded.value_json'),
+          confidence: eb.ref('excluded.confidence'),
+          evidence_json: eb.ref('excluded.evidence_json'),
+        })),
+    )
+    .returning(STATE_COLUMNS)
+    .executeTakeFirstOrThrow();
+
+  return toStateRow(row);
 }
 
 async function insertStorySubjectiveProposal(
@@ -350,6 +486,126 @@ async function updateAssistantMessageMetadata(
   return row;
 }
 
+async function selectPendingProposalForUpdate(
+  db: Transaction<InfinityDatabase>,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly proposalId: string;
+  },
+): Promise<StorySubjectiveProposalRow> {
+  const row = await db
+    .selectFrom('story_subjective_proposals')
+    .select(PROPOSAL_COLUMNS)
+    .where('project_id', '=', input.projectId)
+    .where('session_id', '=', input.sessionId)
+    .where('id', '=', input.proposalId)
+    .where('status', '=', 'pending')
+    .forUpdate()
+    .executeTakeFirstOrThrow();
+
+  return toProposalRow(row);
+}
+
+async function markPendingProposalResolved(
+  db: StorySubjectiveExecutor,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly proposalId: string;
+    readonly status: Exclude<StorySubjectiveProposalStatus, 'pending'>;
+  },
+): Promise<StorySubjectiveProposalRow> {
+  const row = await db
+    .updateTable('story_subjective_proposals')
+    .set({
+      status: input.status,
+      resolved_at: nowIso(),
+    })
+    .where('project_id', '=', input.projectId)
+    .where('session_id', '=', input.sessionId)
+    .where('id', '=', input.proposalId)
+    .where('status', '=', 'pending')
+    .returning(PROPOSAL_COLUMNS)
+    .executeTakeFirstOrThrow();
+
+  return toProposalRow(row);
+}
+
+async function patchAssistantSubjectiveProposalStatus(
+  db: Transaction<InfinityDatabase>,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly assistantMessageId: string;
+    readonly proposalId: string;
+    readonly status: StorySubjectiveProposalStatus;
+  },
+): Promise<MessageRow> {
+  const message = await db
+    .selectFrom('messages')
+    .select(MESSAGE_COLUMNS)
+    .where('id', '=', input.assistantMessageId)
+    .where('project_id', '=', input.projectId)
+    .where('session_id', '=', input.sessionId)
+    .where('role', '=', 'assistant')
+    .forUpdate()
+    .executeTakeFirstOrThrow();
+
+  return updateAssistantMessageMetadata(db, {
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+    assistantMessageId: input.assistantMessageId,
+    metadata: patchSubjectiveProposalStatusInMetadata(
+      decodeJson<JsonValue>(message.metadata_json),
+      input.proposalId,
+      input.status,
+    ),
+  });
+}
+
+function patchSubjectiveProposalStatusInMetadata(
+  metadata: JsonValue,
+  proposalId: string,
+  status: StorySubjectiveProposalStatus,
+): JsonValue {
+  if (!isJsonRecord(metadata)) {
+    return metadata;
+  }
+
+  const story = metadata.story;
+
+  if (!isJsonRecord(story)) {
+    return metadata;
+  }
+
+  const subjectiveProposals = story.subjectiveProposals;
+
+  if (!isJsonRecord(subjectiveProposals) || !Array.isArray(subjectiveProposals.items)) {
+    return metadata;
+  }
+
+  return {
+    ...metadata,
+    story: {
+      ...story,
+      subjectiveProposals: {
+        ...subjectiveProposals,
+        items: subjectiveProposals.items.map((item) => {
+          if (!isJsonRecord(item) || item.id !== proposalId) {
+            return item;
+          }
+
+          return {
+            ...item,
+            status,
+          };
+        }),
+      },
+    },
+  };
+}
+
 function toStateRow(row: StorySubjectiveStateRow): StorySubjectiveStateRow {
   return {
     ...row,
@@ -364,4 +620,10 @@ function toProposalRow(row: StorySubjectiveProposalRow): StorySubjectiveProposal
     proposed_value_json: decodeJson<JsonValue>(row.proposed_value_json),
     evidence_json: decodeJson<JsonValue>(row.evidence_json),
   };
+}
+
+function isJsonRecord(
+  value: JsonValue | undefined,
+): value is { readonly [key: string]: JsonValue } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

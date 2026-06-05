@@ -109,8 +109,13 @@ const bridge: ElectronBridge = {
     },
   },
   storyRuntime: {
+    applySubjectiveProposal: (input) => invokeDomain('storyRuntime:applySubjectiveProposal', input),
+    approveSubjectiveProposal: (input) =>
+      invokeDomain('storyRuntime:approveSubjectiveProposal', input),
     generateChoices: (input) => invokeDomain('storyRuntime:generateChoices', input),
     getContextState: (input) => invokeDomain('storyRuntime:getContextState', input),
+    rejectSubjectiveProposal: (input) =>
+      invokeDomain('storyRuntime:rejectSubjectiveProposal', input),
     regenerateAssistantMessage: (input) =>
       invokeDomain('storyRuntime:regenerateAssistantMessage', input),
     rollbackToMessage: (input) => invokeDomain('storyRuntime:rollbackToMessage', input),

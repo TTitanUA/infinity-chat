@@ -281,6 +281,224 @@ describe('story subjective repository', () => {
     }
   });
 
+  it('applies a pending proposal into state and patches only its assistant metadata item', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player, assistantMessage } = await createStoryFixture(repos);
+      const { proposals } = await repos.storySubjective.createProposalsForAssistantMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistantMessage.id,
+        proposals: [
+          {
+            holderEntityId: anna.id,
+            targetEntityId: player.id,
+            kind: 'belief',
+            stateKey: 'player-keeps-promises',
+            proposedValue: subjectiveValue({
+              summary: 'Anna believes the player keeps promises.',
+              confidence: 0.84,
+              evidence: ['The player kept the promise.'],
+            }),
+            source: 'extractor',
+          },
+        ],
+        buildAssistantMetadata: (createdProposals) => ({
+          story: {
+            scene: { mood: 'quiet' },
+            subjectiveProposals: {
+              status: 'ok',
+              items: [
+                ...createdProposals.map((proposal) => ({
+                  id: proposal.id,
+                  status: proposal.status,
+                  label: 'candidate',
+                })),
+                { id: 'unrelated-proposal', status: 'pending', label: 'other' },
+              ],
+            },
+          },
+          retained: true,
+        }),
+      });
+      const [proposal] = proposals;
+
+      const applied = await repos.storySubjective.applyProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: proposal.id,
+      });
+      const states = await repos.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityIds: [anna.id],
+      });
+      const pendingAfterApply = await repos.storySubjective.listPendingProposals({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+      const patchedAssistantMessage = await repos.messages.getMessage(assistantMessage.id);
+
+      expect(applied.status).toBe('applied');
+      expect(applied.resolved_at).toBeTruthy();
+      expect(states).toHaveLength(1);
+      expect(states[0]).toMatchObject({
+        project_id: project.id,
+        session_id: session.id,
+        holder_entity_id: anna.id,
+        target_entity_id: player.id,
+        kind: 'belief',
+        state_key: 'player-keeps-promises',
+        source_message_id: assistantMessage.id,
+        source: 'extractor',
+        confidence: 0.84,
+        evidence_json: ['The player kept the promise.'],
+        value_json: {
+          summary: 'Anna believes the player keeps promises.',
+          confidence: 0.84,
+        },
+      });
+      expect(pendingAfterApply).toEqual([]);
+      expect(patchedAssistantMessage?.metadata_json).toMatchObject({
+        story: {
+          scene: { mood: 'quiet' },
+          subjectiveProposals: {
+            status: 'ok',
+            items: [
+              { id: proposal.id, status: 'applied', label: 'candidate' },
+              { id: 'unrelated-proposal', status: 'pending', label: 'other' },
+            ],
+          },
+        },
+        retained: true,
+      });
+      await expect(
+        repos.storySubjective.applyProposalAndUpdateAssistantMetadata({
+          projectId: project.id,
+          sessionId: session.id,
+          proposalId: proposal.id,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('approves or rejects pending proposals without creating state and patches assistant metadata', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player, assistantMessage } = await createStoryFixture(repos);
+      const otherSession = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Other Scene',
+      });
+      const { proposals } = await repos.storySubjective.createProposalsForAssistantMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistantMessage.id,
+        proposals: [
+          {
+            holderEntityId: anna.id,
+            targetEntityId: player.id,
+            kind: 'sentiment',
+            stateKey: 'toward-player',
+            proposedValue: subjectiveValue({ summary: 'Anna warms to the player.' }),
+          },
+          {
+            holderEntityId: anna.id,
+            targetEntityId: null,
+            kind: 'currentThought',
+            stateKey: 'surface',
+            proposedValue: subjectiveValue({ summary: 'Anna wonders what happens next.' }),
+          },
+        ],
+        buildAssistantMetadata: (createdProposals) => ({
+          story: {
+            subjectiveProposals: {
+              status: 'ok',
+              items: createdProposals.map((proposal) => ({
+                id: proposal.id,
+                status: proposal.status,
+                rationale: proposal.rationale,
+              })),
+            },
+            keep: { untouched: true },
+          },
+        }),
+      });
+      const [approvedProposal, rejectedProposal] = proposals;
+
+      await expect(
+        repos.storySubjective.resolveProposalAndUpdateAssistantMetadata({
+          projectId: project.id,
+          sessionId: otherSession.id,
+          proposalId: approvedProposal.id,
+          status: 'approved',
+        }),
+      ).rejects.toThrow();
+
+      const approved = await repos.storySubjective.resolveProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: approvedProposal.id,
+        status: 'approved',
+      });
+      const rejected = await repos.storySubjective.resolveProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: rejectedProposal.id,
+        status: 'rejected',
+      });
+      const states = await repos.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityIds: [anna.id],
+      });
+      const pendingAfterResolve = await repos.storySubjective.listPendingProposals({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+      const patchedAssistantMessage = await repos.messages.getMessage(assistantMessage.id);
+
+      expect(approved.status).toBe('approved');
+      expect(rejected.status).toBe('rejected');
+      expect(states).toEqual([]);
+      expect(pendingAfterResolve).toEqual([]);
+      expect(patchedAssistantMessage?.metadata_json).toMatchObject({
+        story: {
+          subjectiveProposals: {
+            status: 'ok',
+            items: [
+              { id: approvedProposal.id, status: 'approved' },
+              { id: rejectedProposal.id, status: 'rejected' },
+            ],
+          },
+          keep: { untouched: true },
+        },
+      });
+      await expect(
+        repos.storySubjective.resolveProposalAndUpdateAssistantMetadata({
+          projectId: project.id,
+          sessionId: session.id,
+          proposalId: rejectedProposal.id,
+          status: 'approved',
+        }),
+      ).rejects.toThrow();
+      await expect(
+        repos.storySubjective.resolveProposalAndUpdateAssistantMetadata({
+          projectId: project.id,
+          sessionId: session.id,
+          proposalId: approvedProposal.id,
+          status: 'pending' as never,
+        }),
+      ).rejects.toThrow(/terminal status/i);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('validates subjective values before writing state or proposals', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

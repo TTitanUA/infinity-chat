@@ -267,6 +267,27 @@ function readStorySubjectiveProposalsMetadata(message: { metadata: unknown }) {
   return story.subjectiveProposals as Record<string, unknown> | undefined;
 }
 
+function subjectiveValue(
+  overrides: Partial<{
+    readonly summary: string;
+    readonly evidence: string[];
+    readonly confidence: number;
+    readonly polarity: number;
+    readonly band: number | null;
+    readonly details: Record<string, unknown>;
+  }> = {},
+) {
+  return {
+    summary: 'Max quietly updates his image of the hero.',
+    evidence: ['The hero kept the promise in front of Max.'],
+    confidence: 0.72,
+    polarity: 0.4,
+    band: 1,
+    details: {},
+    ...overrides,
+  };
+}
+
 describe('story runtime service', () => {
   it('streams a narrator response and persists story turn metadata', async () => {
     const fakeAdapter: ProviderAdapter = {
@@ -2173,7 +2194,8 @@ describe('story runtime service', () => {
                   band: -1,
                   details: { source: 'agentic-extractor-test' },
                 },
-                rationale: 'The agent feeling, image intent, composer frame, and final prose agree.',
+                rationale:
+                  'The agent feeling, image intent, composer frame, and final prose agree.',
               },
             ],
           }),
@@ -2274,7 +2296,14 @@ describe('story runtime service', () => {
         holderEntityIds: [max.id],
       });
 
-      expect(callOrder).toEqual(['planner', 'agent', 'composer', 'writer', 'subjective', 'mechanics']);
+      expect(callOrder).toEqual([
+        'planner',
+        'agent',
+        'composer',
+        'writer',
+        'subjective',
+        'mechanics',
+      ]);
       expect(streamChat).toHaveBeenCalledTimes(1);
       expect(completeChat).toHaveBeenCalledTimes(5);
       expect(pending).toHaveLength(1);
@@ -2313,6 +2342,258 @@ describe('story runtime service', () => {
           },
         ],
       });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('applies a pending subjective proposal into state and assistant metadata', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const max = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Max',
+        summary: 'A guarded neighbor.',
+      });
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...readySceneSettings().sceneSetup!,
+            participants: [currentDefaultParticipantId, max.id],
+          },
+        }),
+      );
+      const assistantMessage = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Max notices the hero returned the key.',
+        metadata: {
+          story: {
+            scene: { mood: 'watchful' },
+          },
+          retained: true,
+        },
+      });
+      const { proposals } =
+        await fixture.backend.repositories.storySubjective.createProposalsForAssistantMessage({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: assistantMessage.id,
+          proposals: [
+            {
+              holderEntityId: max.id,
+              targetEntityId: currentDefaultParticipantId,
+              kind: 'belief',
+              stateKey: 'hero-keeps-promises',
+              proposedValue: subjectiveValue({
+                summary: 'Max believes the hero keeps promises.',
+                confidence: 0.84,
+                details: { cue: 'returned key' },
+              }),
+              source: 'extractor',
+              rationale: 'The narrated action confirms the promise.',
+            },
+          ],
+          buildAssistantMetadata: (createdProposals) => ({
+            story: {
+              scene: { mood: 'watchful' },
+              subjectiveProposals: {
+                status: 'ok',
+                items: createdProposals.map((proposal) => ({
+                  id: proposal.id,
+                  holderEntityId: proposal.holder_entity_id,
+                  targetEntityId: proposal.target_entity_id,
+                  kind: proposal.kind,
+                  stateKey: proposal.state_key,
+                  summary: 'Max believes the hero keeps promises.',
+                  confidence: 0.84,
+                  rationale: proposal.rationale,
+                  status: proposal.status,
+                })),
+              },
+            },
+            retained: true,
+          }),
+        });
+      const [proposal] = proposals;
+
+      const result = await fixture.backend.services.storyRuntime.applySubjectiveProposal({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        proposalId: proposal.id,
+      });
+      const states = await fixture.backend.repositories.storySubjective.listStatesForHolders({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        holderEntityIds: [max.id],
+      });
+
+      expect(result.proposal).toMatchObject({
+        id: proposal.id,
+        holderEntityId: max.id,
+        targetEntityId: currentDefaultParticipantId,
+        kind: 'belief',
+        stateKey: 'hero-keeps-promises',
+        status: 'applied',
+        proposedValue: expect.objectContaining({
+          summary: 'Max believes the hero keeps promises.',
+          confidence: 0.84,
+          details: { cue: 'returned key' },
+        }),
+      });
+      expect(result.state).toMatchObject({
+        holderEntityId: max.id,
+        targetEntityId: currentDefaultParticipantId,
+        kind: 'belief',
+        stateKey: 'hero-keeps-promises',
+        sourceMessageId: assistantMessage.id,
+        source: 'extractor',
+        value: expect.objectContaining({
+          summary: 'Max believes the hero keeps promises.',
+          confidence: 0.84,
+          details: { cue: 'returned key' },
+        }),
+      });
+      expect(states).toHaveLength(1);
+      expect(result.assistantMessage?.id).toBe(assistantMessage.id);
+      expect(readStorySubjectiveProposalsMetadata(result.assistantMessage!)).toMatchObject({
+        status: 'ok',
+        items: [
+          {
+            id: proposal.id,
+            status: 'applied',
+            summary: 'Max believes the hero keeps promises.',
+          },
+        ],
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('approves and rejects pending subjective proposals without creating state', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      const max = await fixture.backend.repositories.storyCodex.createEntity({
+        projectId: project.project.id,
+        kindId: 'character',
+        label: 'Max',
+        summary: 'A guarded neighbor.',
+      });
+      await setStorySettings(
+        fixture.backend,
+        project.defaultSession.id,
+        readySceneSettings({
+          sceneSetup: {
+            ...readySceneSettings().sceneSetup!,
+            participants: [currentDefaultParticipantId, max.id],
+          },
+        }),
+      );
+      const assistantMessage = await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Max weighs two impressions at once.',
+      });
+      const { proposals } =
+        await fixture.backend.repositories.storySubjective.createProposalsForAssistantMessage({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: assistantMessage.id,
+          proposals: [
+            {
+              holderEntityId: max.id,
+              targetEntityId: currentDefaultParticipantId,
+              kind: 'sentiment',
+              stateKey: 'toward-hero',
+              proposedValue: subjectiveValue({
+                summary: 'Max warms to the hero.',
+                confidence: 0.63,
+              }),
+              rationale: 'Max saw a reassuring gesture.',
+            },
+            {
+              holderEntityId: max.id,
+              targetEntityId: null,
+              kind: 'currentThought',
+              stateKey: 'surface',
+              proposedValue: subjectiveValue({
+                summary: 'Max thinks the hero is hiding something.',
+                confidence: 0.51,
+                polarity: -0.2,
+                band: -1,
+              }),
+              rationale: 'This is only a weak read.',
+            },
+          ],
+          buildAssistantMetadata: (createdProposals) => ({
+            story: {
+              subjectiveProposals: {
+                status: 'ok',
+                items: createdProposals.map((proposal) => ({
+                  id: proposal.id,
+                  holderEntityId: proposal.holder_entity_id,
+                  targetEntityId: proposal.target_entity_id,
+                  kind: proposal.kind,
+                  stateKey: proposal.state_key,
+                  summary:
+                    proposal.state_key === 'toward-hero'
+                      ? 'Max warms to the hero.'
+                      : 'Max thinks the hero is hiding something.',
+                  confidence: proposal.confidence,
+                  rationale: proposal.rationale,
+                  status: proposal.status,
+                })),
+              },
+            },
+          }),
+        });
+      const [approvedProposal, rejectedProposal] = proposals;
+
+      const approved = await fixture.backend.services.storyRuntime.approveSubjectiveProposal({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        proposalId: approvedProposal.id,
+      });
+      const rejected = await fixture.backend.services.storyRuntime.rejectSubjectiveProposal({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        proposalId: rejectedProposal.id,
+      });
+      const states = await fixture.backend.repositories.storySubjective.listStatesForHolders({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        holderEntityIds: [max.id],
+      });
+
+      expect(approved.proposal.status).toBe('approved');
+      expect(approved.state).toBeNull();
+      expect(rejected.proposal.status).toBe('rejected');
+      expect(rejected.state).toBeNull();
+      expect(states).toEqual([]);
+      expect(readStorySubjectiveProposalsMetadata(rejected.assistantMessage!)).toMatchObject({
+        status: 'ok',
+        items: [
+          { id: approvedProposal.id, status: 'approved' },
+          { id: rejectedProposal.id, status: 'rejected' },
+        ],
+      });
+      await expect(
+        fixture.backend.services.storyRuntime.rejectSubjectiveProposal({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          proposalId: approvedProposal.id,
+        }),
+      ).rejects.toThrow();
     } finally {
       await fixture.cleanup();
     }

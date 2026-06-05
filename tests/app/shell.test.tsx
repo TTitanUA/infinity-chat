@@ -248,9 +248,12 @@ describe('TitleBar', () => {
           updateRelation: vi.fn(),
         },
         storyRuntime: {
+          applySubjectiveProposal: vi.fn(),
+          approveSubjectiveProposal: vi.fn(),
           generateChoices: vi.fn(),
           getContextState: vi.fn(),
           onStreamEvent: vi.fn(() => () => undefined),
+          rejectSubjectiveProposal: vi.fn(),
           regenerateAssistantMessage: vi.fn(),
           rollbackToMessage: vi.fn(),
           sendTurn: vi.fn(),

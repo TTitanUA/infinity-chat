@@ -23,6 +23,7 @@ import type {
   SessionRow,
   StoryEntityRow,
   StorySubjectiveProposalRow,
+  StorySubjectiveStateRow,
 } from '@main/db/schema';
 import type { MemoryExtractionPolicy } from '@main/memory/memory-extraction-policy';
 import type { JournalService } from '@main/observability/journal-service';
@@ -68,26 +69,34 @@ import {
   type RunStoryCharacterAgentsResult,
   type StoryCharacterAgentRunDebug,
 } from '@main/story/story-character-agent-runner';
-import {
-  runStorySubjectiveProposalExtractor,
-} from '@main/story/story-subjective-proposal-extractor';
+import { runStorySubjectiveProposalExtractor } from '@main/story/story-subjective-proposal-extractor';
 import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
 import {
   createInitialStoryMechanicsState,
   storyMechanicsStateSchema,
   type StoryMechanicsState,
 } from '@shared/story-state';
+import { storySubjectiveValueSchema } from '@shared/story-subjective';
 import { z } from 'zod';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
 
 export type StoryRuntimeService = {
+  applySubjectiveProposal(
+    input: IpcRequest<'storyRuntime:applySubjectiveProposal'>,
+  ): Promise<IpcResponse<'storyRuntime:applySubjectiveProposal'>>;
+  approveSubjectiveProposal(
+    input: IpcRequest<'storyRuntime:approveSubjectiveProposal'>,
+  ): Promise<IpcResponse<'storyRuntime:approveSubjectiveProposal'>>;
   generateChoices(
     input: IpcRequest<'storyRuntime:generateChoices'>,
   ): Promise<IpcResponse<'storyRuntime:generateChoices'>>;
   getContextState(
     input: IpcRequest<'storyRuntime:getContextState'>,
   ): Promise<IpcResponse<'storyRuntime:getContextState'>>;
+  rejectSubjectiveProposal(
+    input: IpcRequest<'storyRuntime:rejectSubjectiveProposal'>,
+  ): Promise<IpcResponse<'storyRuntime:rejectSubjectiveProposal'>>;
   regenerateAssistantMessage(
     input: IpcRequest<'storyRuntime:regenerateAssistantMessage'>,
     emit: StoryRuntimeEventEmitter,
@@ -136,6 +145,50 @@ export function createStoryRuntimeService(
   contextDependencies: StoryRuntimeContextDependencies = {},
 ): StoryRuntimeService {
   return {
+    async applySubjectiveProposal(input) {
+      const parsed = ipcContracts['storyRuntime:applySubjectiveProposal'].input.parse(input);
+      const { project, session } = await loadStorySceneContext(repositories, {
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+      });
+      const proposal = await repositories.storySubjective.applyProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: parsed.proposalId,
+      });
+      const state = await loadAppliedSubjectiveState(repositories, proposal);
+      const assistantMessage = await loadSubjectiveProposalAssistantMessage(repositories, proposal);
+
+      return {
+        assistantMessage: assistantMessage === null ? null : mapMessage(assistantMessage),
+        proposal: mapStorySubjectiveProposal(proposal),
+        state: mapStorySubjectiveState(state),
+      };
+    },
+
+    async approveSubjectiveProposal(input) {
+      const parsed = ipcContracts['storyRuntime:approveSubjectiveProposal'].input.parse(input);
+      const { project, session } = await loadStorySceneContext(repositories, {
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+      });
+      const proposal = await repositories.storySubjective.resolveProposalAndUpdateAssistantMetadata(
+        {
+          projectId: project.id,
+          sessionId: session.id,
+          proposalId: parsed.proposalId,
+          status: 'approved',
+        },
+      );
+      const assistantMessage = await loadSubjectiveProposalAssistantMessage(repositories, proposal);
+
+      return {
+        assistantMessage: assistantMessage === null ? null : mapMessage(assistantMessage),
+        proposal: mapStorySubjectiveProposal(proposal),
+        state: null,
+      };
+    },
+
     async generateChoices(input) {
       const parsed = ipcContracts['storyRuntime:generateChoices'].input.parse(input);
       const { project, session } = await loadPreparedStoryScene(repositories, {
@@ -319,6 +372,29 @@ export function createStoryRuntimeService(
           tokenizerProfile,
         });
       }
+    },
+
+    async rejectSubjectiveProposal(input) {
+      const parsed = ipcContracts['storyRuntime:rejectSubjectiveProposal'].input.parse(input);
+      const { project, session } = await loadStorySceneContext(repositories, {
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+      });
+      const proposal = await repositories.storySubjective.resolveProposalAndUpdateAssistantMetadata(
+        {
+          projectId: project.id,
+          sessionId: session.id,
+          proposalId: parsed.proposalId,
+          status: 'rejected',
+        },
+      );
+      const assistantMessage = await loadSubjectiveProposalAssistantMessage(repositories, proposal);
+
+      return {
+        assistantMessage: assistantMessage === null ? null : mapMessage(assistantMessage),
+        proposal: mapStorySubjectiveProposal(proposal),
+        state: null,
+      };
     },
 
     async sendTurn(input, emit) {
@@ -1444,6 +1520,111 @@ function mapStoryEntityRef(row: StoryEntityRow): StoryRuntimeEntityRef {
     label: row.label,
     refSlug,
   };
+}
+
+async function loadSubjectiveProposalAssistantMessage(
+  repositories: Repositories,
+  proposal: StorySubjectiveProposalRow,
+): Promise<MessageRow | null> {
+  if (proposal.assistant_message_id === null) {
+    return null;
+  }
+
+  const assistantMessage = await repositories.messages.getMessage(proposal.assistant_message_id);
+
+  if (
+    assistantMessage === null ||
+    assistantMessage.project_id !== proposal.project_id ||
+    assistantMessage.session_id !== proposal.session_id ||
+    assistantMessage.role !== 'assistant'
+  ) {
+    throw new RangeError('Сообщение ассистента для subjective proposal недоступно.');
+  }
+
+  return assistantMessage;
+}
+
+async function loadAppliedSubjectiveState(
+  repositories: Repositories,
+  proposal: StorySubjectiveProposalRow,
+): Promise<StorySubjectiveStateRow> {
+  const states = await repositories.storySubjective.listStatesForHolders({
+    projectId: proposal.project_id,
+    sessionId: proposal.session_id,
+    holderEntityIds: [proposal.holder_entity_id],
+  });
+  const state = states.find((candidate) => isSubjectiveStateForProposal(candidate, proposal));
+
+  if (state === undefined) {
+    throw new RangeError('Applied subjective state is unavailable.');
+  }
+
+  return state;
+}
+
+function isSubjectiveStateForProposal(
+  state: StorySubjectiveStateRow,
+  proposal: StorySubjectiveProposalRow,
+): boolean {
+  return (
+    state.project_id === proposal.project_id &&
+    state.session_id === proposal.session_id &&
+    state.holder_entity_id === proposal.holder_entity_id &&
+    state.target_entity_id === proposal.target_entity_id &&
+    state.kind === proposal.kind &&
+    state.state_key === proposal.state_key
+  );
+}
+
+function mapStorySubjectiveProposal(
+  row: StorySubjectiveProposalRow,
+): IpcResponse<'storyRuntime:applySubjectiveProposal'>['proposal'] {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    sessionId: row.session_id,
+    holderEntityId: row.holder_entity_id,
+    targetEntityId: row.target_entity_id,
+    kind: row.kind,
+    stateKey: row.state_key,
+    proposedValue: storySubjectiveValueSchema.parse(row.proposed_value_json),
+    sourceMessageId: row.source_message_id,
+    turnRunId: row.turn_run_id,
+    userMessageId: row.user_message_id,
+    assistantMessageId: row.assistant_message_id,
+    source: row.source,
+    rationale: row.rationale,
+    status: row.status,
+    createdAt: mapStoryRuntimeTimestamp(row.created_at),
+    resolvedAt: mapNullableStoryRuntimeTimestamp(row.resolved_at),
+  };
+}
+
+function mapStorySubjectiveState(
+  row: StorySubjectiveStateRow,
+): NonNullable<IpcResponse<'storyRuntime:applySubjectiveProposal'>['state']> {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    sessionId: row.session_id,
+    holderEntityId: row.holder_entity_id,
+    targetEntityId: row.target_entity_id,
+    kind: row.kind,
+    stateKey: row.state_key,
+    value: storySubjectiveValueSchema.parse(row.value_json),
+    sourceMessageId: row.source_message_id,
+    source: row.source,
+    createdAt: mapStoryRuntimeTimestamp(row.created_at),
+    updatedAt: mapStoryRuntimeTimestamp(row.updated_at),
+  };
+}
+
+function mapStoryRuntimeTimestamp(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
+
+function mapNullableStoryRuntimeTimestamp(value: Date | string | null): string | null {
+  return value === null ? null : mapStoryRuntimeTimestamp(value);
 }
 
 function isStoryEntityReferenceRuntimeError(error: unknown): boolean {

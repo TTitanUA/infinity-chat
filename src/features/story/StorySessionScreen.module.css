@@ -270,6 +270,18 @@
   font-size: 0.74rem;
 }
 
+.subjectiveProposalActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.subjectiveProposalError {
+  justify-self: start;
+  max-width: 100%;
+}
+
 @media (max-width: 720px) {
   .header,
   .composer,

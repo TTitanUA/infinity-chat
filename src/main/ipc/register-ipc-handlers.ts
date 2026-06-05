@@ -452,6 +452,24 @@ function createHandlers(
           ipcContracts['storyRuntime:getContextState'].input.parse(payload),
         ),
       ),
+    'storyRuntime:approveSubjectiveProposal': async (payload) =>
+      ok(
+        await services.storyRuntime.approveSubjectiveProposal(
+          ipcContracts['storyRuntime:approveSubjectiveProposal'].input.parse(payload),
+        ),
+      ),
+    'storyRuntime:rejectSubjectiveProposal': async (payload) =>
+      ok(
+        await services.storyRuntime.rejectSubjectiveProposal(
+          ipcContracts['storyRuntime:rejectSubjectiveProposal'].input.parse(payload),
+        ),
+      ),
+    'storyRuntime:applySubjectiveProposal': async (payload) =>
+      ok(
+        await services.storyRuntime.applySubjectiveProposal(
+          ipcContracts['storyRuntime:applySubjectiveProposal'].input.parse(payload),
+        ),
+      ),
     'providers:list': async (payload) => {
       ipcContracts['providers:list'].input.parse(payload);
       return ok(await services.providers.list());

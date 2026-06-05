@@ -232,6 +232,27 @@ type GetStoryRuntimeContextStateMock = ReturnType<
     ) => Promise<IpcResponse<'storyRuntime:getContextState'>>
   >
 >;
+type ApproveStorySubjectiveProposalMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:approveSubjectiveProposal'>,
+    ) => Promise<IpcResponse<'storyRuntime:approveSubjectiveProposal'>>
+  >
+>;
+type RejectStorySubjectiveProposalMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:rejectSubjectiveProposal'>,
+    ) => Promise<IpcResponse<'storyRuntime:rejectSubjectiveProposal'>>
+  >
+>;
+type ApplyStorySubjectiveProposalMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:applySubjectiveProposal'>,
+    ) => Promise<IpcResponse<'storyRuntime:applySubjectiveProposal'>>
+  >
+>;
 type GetMessageTraceMock = ReturnType<
   typeof vi.fn<
     (input: IpcRequest<'messageTraces:get'>) => Promise<IpcResponse<'messageTraces:get'>>
@@ -426,8 +447,11 @@ type ServicesMock = Omit<
   };
   storyCodex: BackendServices['storyCodex'];
   storyRuntime: {
+    approveSubjectiveProposal: ApproveStorySubjectiveProposalMock;
+    applySubjectiveProposal: ApplyStorySubjectiveProposalMock;
     generateChoices: GenerateStoryRuntimeChoicesMock;
     getContextState: GetStoryRuntimeContextStateMock;
+    rejectSubjectiveProposal: RejectStorySubjectiveProposalMock;
     regenerateAssistantMessage: RegenerateStoryRuntimeMessageMock;
     rollbackToMessage: RollbackStoryRuntimeMessageMock;
     sendTurn: SendStoryRuntimeTurnMock;
@@ -678,6 +702,18 @@ describe('registerIpcHandlers', () => {
       'storyRuntime:getContextState',
       expect.any(Function),
     );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyRuntime:approveSubjectiveProposal',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyRuntime:rejectSubjectiveProposal',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyRuntime:applySubjectiveProposal',
+      expect.any(Function),
+    );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:listPage', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:getAround', expect.any(Function));
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('messages:search', expect.any(Function));
@@ -789,6 +825,13 @@ describe('registerIpcHandlers', () => {
       'storyRuntime:regenerateAssistantMessage',
     );
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:getContextState');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
+      'storyRuntime:approveSubjectiveProposal',
+    );
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
+      'storyRuntime:rejectSubjectiveProposal',
+    );
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:applySubjectiveProposal');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:listPage');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:getAround');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('messages:search');
@@ -1941,6 +1984,76 @@ describe('registerIpcHandlers', () => {
     });
   });
 
+  it('routes subjective proposal review handlers without stream events', async () => {
+    const mock = createIpcMainMock();
+    const services = createServicesMock();
+    const sender = { send: vi.fn() };
+    registerIpcHandlers(mock.ipcMain, services);
+
+    const approveEnvelope = await mock.handlers.get('storyRuntime:approveSubjectiveProposal')?.(
+      { sender },
+      {
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        proposalId: 'proposal-1',
+      },
+    );
+    const rejectEnvelope = await mock.handlers.get('storyRuntime:rejectSubjectiveProposal')?.(
+      { sender },
+      {
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        proposalId: 'proposal-2',
+      },
+    );
+    const applyEnvelope = await mock.handlers.get('storyRuntime:applySubjectiveProposal')?.(
+      { sender },
+      {
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        proposalId: 'proposal-3',
+      },
+    );
+
+    expect(services.storyRuntime.approveSubjectiveProposal).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      proposalId: 'proposal-1',
+    });
+    expect(services.storyRuntime.rejectSubjectiveProposal).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      proposalId: 'proposal-2',
+    });
+    expect(services.storyRuntime.applySubjectiveProposal).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      proposalId: 'proposal-3',
+    });
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(approveEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        proposal: expect.objectContaining({ id: 'proposal-1', status: 'approved' }),
+        state: null,
+      }),
+    });
+    expect(rejectEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        proposal: expect.objectContaining({ id: 'proposal-2', status: 'rejected' }),
+        state: null,
+      }),
+    });
+    expect(applyEnvelope).toEqual({
+      ok: true,
+      data: expect.objectContaining({
+        proposal: expect.objectContaining({ id: 'proposal-3', status: 'applied' }),
+        state: expect.objectContaining({ id: 'state-1' }),
+      }),
+    });
+  });
+
   it('routes app-level default model selection through typed services', async () => {
     const mock = createIpcMainMock();
     const services = createServicesMock();
@@ -2452,6 +2565,106 @@ const projectAiChatSettingsDto = {
   updatedAt: '2026-05-18T10:00:00.000Z',
 } satisfies IpcResponse<'projectAiChats:getSettings'>;
 
+const subjectiveProposalValue = {
+  summary: 'Анна считает, что герой держит слово.',
+  evidence: ['Герой вернул ключ до финальной реплики.'],
+  confidence: 0.74,
+  polarity: 0.6,
+  band: 2,
+  details: {
+    cue: 'спокойная реакция',
+  },
+} as const;
+
+const subjectiveAssistantMessage = {
+  id: 'story-message-2',
+  projectId: 'story-project-1',
+  sessionId: 'scene-1',
+  orderIndex: 1,
+  role: 'assistant',
+  status: 'complete',
+  content: 'Шторы шевельнулись от прохладного воздуха.',
+  metadata: {
+    story: {
+      subjectiveProposals: {
+        status: 'ok',
+        items: [
+          {
+            id: 'proposal-1',
+            holderEntityId: 'character-anna',
+            targetEntityId: 'character-player',
+            kind: 'belief',
+            stateKey: 'hero-keeps-promises',
+            summary: subjectiveProposalValue.summary,
+            confidence: subjectiveProposalValue.confidence,
+            status: 'approved',
+          },
+        ],
+      },
+    },
+  },
+  tokenCount: null,
+  createdAt: '2026-05-18T10:00:00.000Z',
+  updatedAt: '2026-05-18T10:00:00.000Z',
+} as const;
+
+const approvedSubjectiveProposalResult = {
+  assistantMessage: subjectiveAssistantMessage,
+  proposal: {
+    id: 'proposal-1',
+    projectId: 'story-project-1',
+    sessionId: 'scene-1',
+    holderEntityId: 'character-anna',
+    targetEntityId: 'character-player',
+    kind: 'belief',
+    stateKey: 'hero-keeps-promises',
+    proposedValue: subjectiveProposalValue,
+    sourceMessageId: null,
+    turnRunId: 'story-run-1',
+    userMessageId: 'story-message-1',
+    assistantMessageId: 'story-message-2',
+    source: 'extractor',
+    rationale: 'Нарратор подтвердил возвращение ключа.',
+    status: 'approved',
+    createdAt: '2026-05-18T10:00:00.000Z',
+    resolvedAt: '2026-05-18T10:01:00.000Z',
+  },
+  state: null,
+} satisfies IpcResponse<'storyRuntime:approveSubjectiveProposal'>;
+
+const rejectedSubjectiveProposalResult = {
+  ...approvedSubjectiveProposalResult,
+  proposal: {
+    ...approvedSubjectiveProposalResult.proposal,
+    id: 'proposal-2',
+    status: 'rejected',
+  },
+  state: null,
+} satisfies IpcResponse<'storyRuntime:rejectSubjectiveProposal'>;
+
+const appliedSubjectiveProposalResult = {
+  ...approvedSubjectiveProposalResult,
+  proposal: {
+    ...approvedSubjectiveProposalResult.proposal,
+    id: 'proposal-3',
+    status: 'applied',
+  },
+  state: {
+    id: 'state-1',
+    projectId: 'story-project-1',
+    sessionId: 'scene-1',
+    holderEntityId: 'character-anna',
+    targetEntityId: 'character-player',
+    kind: 'belief',
+    stateKey: 'hero-keeps-promises',
+    value: subjectiveProposalValue,
+    sourceMessageId: 'story-message-2',
+    source: 'extractor',
+    createdAt: '2026-05-18T10:01:00.000Z',
+    updatedAt: '2026-05-18T10:01:00.000Z',
+  },
+} satisfies IpcResponse<'storyRuntime:applySubjectiveProposal'>;
+
 function createServicesMock(): ServicesMock {
   return {
     appSettings: {
@@ -2616,6 +2829,8 @@ function createServicesMock(): ServicesMock {
       }),
     },
     storyRuntime: {
+      approveSubjectiveProposal: vi.fn().mockResolvedValue(approvedSubjectiveProposalResult),
+      applySubjectiveProposal: vi.fn().mockResolvedValue(appliedSubjectiveProposalResult),
       generateChoices: vi.fn().mockResolvedValue({
         assistantMessage: {
           id: 'story-message-2',
@@ -2785,6 +3000,7 @@ function createServicesMock(): ServicesMock {
           updatedAt: '2026-05-18T10:00:00.000Z',
         },
       }),
+      rejectSubjectiveProposal: vi.fn().mockResolvedValue(rejectedSubjectiveProposalResult),
       sendTurn: vi.fn().mockResolvedValue({
         runId: 'story-run-1',
         userMessage: {

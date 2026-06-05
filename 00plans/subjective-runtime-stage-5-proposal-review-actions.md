@@ -55,7 +55,7 @@ The first renderer surface should expose `apply` and `reject` from the debug mod
 
 ## Task 1: Backend Repository Actions
 
-- [ ] **Step 1: Write RED repository tests**
+- [x] **Step 1: Write RED repository tests**
 
 Add tests that prove:
 
@@ -73,7 +73,7 @@ npm test -- tests/main/db/story-subjective-repository.test.ts
 
 Expected: new tests fail because repository methods do not exist.
 
-- [ ] **Step 2: Implement repository transaction methods**
+- [x] **Step 2: Implement repository transaction methods**
 
 Add repository methods with scoped terminal transitions:
 
@@ -89,7 +89,7 @@ Both methods must be transactional. `applyProposalAndUpdateAssistantMetadata` mu
 - mark the proposal `applied`;
 - update the assistant message metadata only when `assistant_message_id` is not null.
 
-- [ ] **Step 3: Run repository tests**
+- [x] **Step 3: Run repository tests**
 
 Run:
 
@@ -101,7 +101,7 @@ Expected: all tests in this file pass.
 
 ## Task 2: IPC And Story Runtime Service
 
-- [ ] **Step 1: Write RED service and IPC tests**
+- [x] **Step 1: Write RED service and IPC tests**
 
 Service tests should call:
 
@@ -131,7 +131,7 @@ npm test -- tests/main/services/story-runtime-service.test.ts tests/shared/ipc-c
 
 Expected: new tests fail because contracts/service methods are missing.
 
-- [ ] **Step 2: Add shared contracts and bridge types**
+- [x] **Step 2: Add shared contracts and bridge types**
 
 In `src/shared/ipc/contracts.ts` add:
 
@@ -147,7 +147,7 @@ In `src/shared/ipc/contracts.ts` add:
 
 Use existing `entityIdSchema`, `messageDtoSchema`, and schemas from `@shared/story-subjective`.
 
-- [ ] **Step 3: Add service methods**
+- [x] **Step 3: Add service methods**
 
 In `src/main/services/story-runtime-service.ts`:
 
@@ -155,11 +155,12 @@ In `src/main/services/story-runtime-service.ts`:
 - parse each input through `ipcContracts`;
 - call the repository transaction method;
 - map rows via `mapMessage`, new local `mapStorySubjectiveProposal`, and new local `mapStorySubjectiveState`;
-- reuse `toSubjectiveProposalMetadataItem` to patch debug metadata.
+- keep metadata patching inside the repository transaction so proposal status and assistant
+  message debug metadata update atomically.
 
 Errors from missing/non-pending proposals should stay backend errors and become normal user-facing IPC envelopes through existing handler error mapping.
 
-- [ ] **Step 4: Add IPC/preload routes**
+- [x] **Step 4: Add IPC/preload routes**
 
 Update:
 
@@ -171,7 +172,7 @@ Update:
 
 These actions are non-streaming and must not require `event.sender`.
 
-- [ ] **Step 5: Run service and IPC tests**
+- [x] **Step 5: Run service and IPC tests**
 
 Run:
 
@@ -183,7 +184,7 @@ Expected: targeted tests pass.
 
 ## Task 3: Renderer Review Controls
 
-- [ ] **Step 1: Write RED renderer tests**
+- [x] **Step 1: Write RED renderer tests**
 
 Add component tests proving:
 
@@ -201,7 +202,7 @@ npm test -- tests/app/story-session-screen.test.tsx
 
 Expected: new tests fail because controls are missing.
 
-- [ ] **Step 2: Implement StoryDebugDialog actions**
+- [x] **Step 2: Implement StoryDebugDialog actions**
 
 Pass `projectId`, `sessionId`, and action callbacks from `StorySessionScreen` into `StoryDebugDialog`.
 
@@ -216,11 +217,11 @@ On success:
 - refresh the open `debugMessage` with the returned assistant message when it matches the modal message id;
 - invalidate `storyRuntime:getContextState` after `apply`, because applied subjective state affects future character prompts.
 
-- [ ] **Step 3: Keep debug data sanitized**
+- [x] **Step 3: Keep debug data sanitized**
 
 Do not render `proposedValue`, `details`, `evidence`, raw model output, prompts, traces, or private notes. The UI should display only fields already accepted by `StorySubjectiveProposalDebugItem`.
 
-- [ ] **Step 4: Run renderer tests**
+- [x] **Step 4: Run renderer tests**
 
 Run:
 
@@ -232,7 +233,7 @@ Expected: targeted renderer/model tests pass.
 
 ## Task 4: Verification, Docs, KB, Commit
 
-- [ ] **Step 1: Run full stage verification**
+- [x] **Step 1: Run full stage verification**
 
 Run:
 
@@ -244,7 +245,7 @@ npm run build
 git diff --check
 ```
 
-- [ ] **Step 2: Update KB**
+- [x] **Step 2: Update KB**
 
 Remember a concise entry with `project_id="infinity-chat"` covering:
 
@@ -253,7 +254,7 @@ Remember a concise entry with `project_id="infinity-chat"` covering:
 - UI debug action surface;
 - verification commands and residual risk.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 Commit the implementation separately from the plan commit:
 

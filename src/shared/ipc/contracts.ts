@@ -19,6 +19,12 @@ import {
   storyCharacterAgentListItemSchema,
 } from '../story-character-agents';
 import {
+  storySubjectiveKindSchema,
+  storySubjectiveProposalStatusSchema,
+  storySubjectiveSourceSchema,
+  storySubjectiveValueSchema,
+} from '../story-subjective';
+import {
   storyCodexEntityDtoSchema,
   storyCodexEntityKindDtoSchema,
   storyCodexEventDtoSchema,
@@ -1243,6 +1249,61 @@ export const generateStoryChoicesResultSchema = z
   })
   .strict();
 
+export const storySubjectiveStateDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    holderEntityId: entityIdSchema,
+    targetEntityId: entityIdSchema.nullable(),
+    kind: storySubjectiveKindSchema,
+    stateKey: z.string().trim().min(1).max(160),
+    value: storySubjectiveValueSchema,
+    sourceMessageId: entityIdSchema.nullable(),
+    source: storySubjectiveSourceSchema,
+    createdAt: isoTimestampSchema,
+    updatedAt: isoTimestampSchema,
+  })
+  .strict();
+
+export const storySubjectiveProposalDtoSchema = z
+  .object({
+    id: entityIdSchema,
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    holderEntityId: entityIdSchema,
+    targetEntityId: entityIdSchema.nullable(),
+    kind: storySubjectiveKindSchema,
+    stateKey: z.string().trim().min(1).max(160),
+    proposedValue: storySubjectiveValueSchema,
+    sourceMessageId: entityIdSchema.nullable(),
+    turnRunId: entityIdSchema.nullable(),
+    userMessageId: entityIdSchema.nullable(),
+    assistantMessageId: entityIdSchema.nullable(),
+    source: storySubjectiveSourceSchema,
+    rationale: z.string().trim().max(2_000),
+    status: storySubjectiveProposalStatusSchema,
+    createdAt: isoTimestampSchema,
+    resolvedAt: isoTimestampSchema.nullable(),
+  })
+  .strict();
+
+export const reviewStorySubjectiveProposalInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sessionId: entityIdSchema,
+    proposalId: entityIdSchema,
+  })
+  .strict();
+
+export const storySubjectiveProposalReviewResultSchema = z
+  .object({
+    assistantMessage: messageDtoSchema.nullable(),
+    proposal: storySubjectiveProposalDtoSchema,
+    state: storySubjectiveStateDtoSchema.nullable(),
+  })
+  .strict();
+
 export const rollbackChatMessageInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -2199,6 +2260,18 @@ export const ipcContracts = {
   'storyRuntime:getContextState': {
     input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
     output: chatContextStateSchema,
+  },
+  'storyRuntime:approveSubjectiveProposal': {
+    input: reviewStorySubjectiveProposalInputSchema,
+    output: storySubjectiveProposalReviewResultSchema,
+  },
+  'storyRuntime:rejectSubjectiveProposal': {
+    input: reviewStorySubjectiveProposalInputSchema,
+    output: storySubjectiveProposalReviewResultSchema,
+  },
+  'storyRuntime:applySubjectiveProposal': {
+    input: reviewStorySubjectiveProposalInputSchema,
+    output: storySubjectiveProposalReviewResultSchema,
   },
   'messageTraces:get': {
     input: getChatMessageTraceInputSchema,

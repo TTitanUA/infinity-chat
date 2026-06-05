@@ -269,12 +269,21 @@ export type ChatRuntimeBridge = {
 };
 
 export type StoryRuntimeBridge = {
+  readonly applySubjectiveProposal: (
+    input: IpcRequest<'storyRuntime:applySubjectiveProposal'>,
+  ) => Promise<IpcResponse<'storyRuntime:applySubjectiveProposal'>>;
+  readonly approveSubjectiveProposal: (
+    input: IpcRequest<'storyRuntime:approveSubjectiveProposal'>,
+  ) => Promise<IpcResponse<'storyRuntime:approveSubjectiveProposal'>>;
   readonly generateChoices: (
     input: IpcRequest<'storyRuntime:generateChoices'>,
   ) => Promise<IpcResponse<'storyRuntime:generateChoices'>>;
   readonly getContextState: (
     input: IpcRequest<'storyRuntime:getContextState'>,
   ) => Promise<IpcResponse<'storyRuntime:getContextState'>>;
+  readonly rejectSubjectiveProposal: (
+    input: IpcRequest<'storyRuntime:rejectSubjectiveProposal'>,
+  ) => Promise<IpcResponse<'storyRuntime:rejectSubjectiveProposal'>>;
   readonly regenerateAssistantMessage: (
     input: IpcRequest<'storyRuntime:regenerateAssistantMessage'>,
   ) => Promise<IpcResponse<'storyRuntime:regenerateAssistantMessage'>>;

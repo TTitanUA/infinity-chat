@@ -15,6 +15,8 @@ type Session = NonNullable<IpcResponse<'sessions:get'>>;
 type Choice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
 type StoryContextState = IpcResponse<'storyRuntime:getContextState'>;
 type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
+type SubjectiveProposalReviewResult = IpcResponse<'storyRuntime:applySubjectiveProposal'>;
+type SubjectiveProposalReviewStatus = SubjectiveProposalReviewResult['proposal']['status'];
 
 const timestamp = '2026-05-25T10:00:00.000Z';
 let storyStreamListener: ((event: StoryStreamEvent) => void) | null = null;
@@ -221,6 +223,94 @@ function completionReview(): CompletionReview {
   };
 }
 
+function subjectiveProposalDebugMessage(
+  status: SubjectiveProposalReviewStatus = 'pending',
+): Message {
+  return message({
+    id: 'assistant-subjective-review-debug',
+    metadata: {
+      story: {
+        subjectiveProposals: {
+          status: 'ok',
+          items: [
+            {
+              id: 'proposal-review-1',
+              holderEntityId: 'subjective-holder-anna',
+              targetEntityId: 'subjective-target-max',
+              kind: 'sentiment',
+              stateKey: 'trust',
+              summary: 'Анна доверяет Максу чуть больше.',
+              confidence: 0.68,
+              rationale: 'Она приняла чашку без спора.',
+              status,
+            },
+          ],
+        },
+      },
+    },
+  });
+}
+
+function subjectiveProposalReviewResult(
+  status: SubjectiveProposalReviewStatus,
+): SubjectiveProposalReviewResult {
+  const assistantMessage = subjectiveProposalDebugMessage(status);
+
+  return {
+    assistantMessage,
+    proposal: {
+      id: 'proposal-review-1',
+      projectId: 'project-1',
+      sessionId: 'scene-1',
+      holderEntityId: 'subjective-holder-anna',
+      targetEntityId: 'subjective-target-max',
+      kind: 'sentiment',
+      stateKey: 'trust',
+      proposedValue: {
+        summary: 'Анна доверяет Максу чуть больше.',
+        evidence: ['Она приняла чашку без спора.'],
+        confidence: 0.68,
+        polarity: 0.4,
+        band: 1,
+        details: {},
+      },
+      sourceMessageId: null,
+      turnRunId: 'story-run-1',
+      userMessageId: 'user-1',
+      assistantMessageId: 'assistant-subjective-review-debug',
+      source: 'extractor',
+      rationale: 'Она приняла чашку без спора.',
+      status,
+      createdAt: timestamp,
+      resolvedAt: status === 'pending' ? null : timestamp,
+    },
+    state:
+      status === 'applied'
+        ? {
+            id: 'subjective-state-1',
+            projectId: 'project-1',
+            sessionId: 'scene-1',
+            holderEntityId: 'subjective-holder-anna',
+            targetEntityId: 'subjective-target-max',
+            kind: 'sentiment',
+            stateKey: 'trust',
+            value: {
+              summary: 'Анна доверяет Максу чуть больше.',
+              evidence: ['Она приняла чашку без спора.'],
+              confidence: 0.68,
+              polarity: 0.4,
+              band: 1,
+              details: {},
+            },
+            sourceMessageId: 'assistant-subjective-review-debug',
+            source: 'extractor',
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          }
+        : null,
+  };
+}
+
 function messageTrace(): MessageTrace {
   return {
     id: 'trace-1',
@@ -360,6 +450,8 @@ describe('StorySessionScreen', () => {
           ]),
         },
         storyRuntime: {
+          applySubjectiveProposal: vi.fn(async () => subjectiveProposalReviewResult('applied')),
+          approveSubjectiveProposal: vi.fn(async () => subjectiveProposalReviewResult('approved')),
           generateChoices: vi.fn(async () => ({
             assistantMessage: message({
               id: 'assistant-1',
@@ -383,6 +475,7 @@ describe('StorySessionScreen', () => {
             return () => undefined;
           }),
           getContextState: vi.fn(async () => storyContextState()),
+          rejectSubjectiveProposal: vi.fn(async () => subjectiveProposalReviewResult('rejected')),
           sendTurn: vi.fn(async (input: IpcResponse<'storyRuntime:sendTurn'>['userMessage']) => ({
             runId: 'run-1',
             userMessage: message({
@@ -608,8 +701,94 @@ describe('StorySessionScreen', () => {
 
     expect(within(dialog).getByText('subjectiveProposals')).toBeInTheDocument();
     expect(within(dialog).getByText(/"status": "skipped"/u)).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: /approve|reject|утверд|отклон/i }))
-      .not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: /approve|reject|утверд|отклон/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('applies a pending subjective proposal from debug details and refreshes the open block', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([subjectiveProposalDebugMessage('pending')]),
+    );
+    vi.mocked(window.infinity.storyRuntime.applySubjectiveProposal).mockResolvedValueOnce(
+      subjectiveProposalReviewResult('applied'),
+    );
+
+    renderStory();
+    fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
+
+    expect(within(dialog).getByRole('button', { name: 'Применить' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Отклонить' })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.applySubjectiveProposal).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        proposalId: 'proposal-review-1',
+      });
+    });
+    await waitFor(() => {
+      expect(within(dialog).getAllByText(/applied/u).length).toBeGreaterThan(0);
+    });
+    expect(within(dialog).queryByRole('button', { name: 'Применить' })).not.toBeInTheDocument();
+  });
+
+  it('rejects a pending subjective proposal from debug details and refreshes the open block', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([subjectiveProposalDebugMessage('pending')]),
+    );
+    vi.mocked(window.infinity.storyRuntime.rejectSubjectiveProposal).mockResolvedValueOnce(
+      subjectiveProposalReviewResult('rejected'),
+    );
+
+    renderStory();
+    fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Отклонить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.rejectSubjectiveProposal).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        proposalId: 'proposal-review-1',
+      });
+    });
+    await waitFor(() => {
+      expect(within(dialog).getAllByText(/rejected/u).length).toBeGreaterThan(0);
+    });
+    expect(window.infinity.storyRuntime.applySubjectiveProposal).not.toHaveBeenCalled();
+    expect(within(dialog).queryByRole('button', { name: 'Отклонить' })).not.toBeInTheDocument();
+  });
+
+  it('disables subjective proposal review actions while pending and shows compact errors', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([subjectiveProposalDebugMessage('pending')]),
+    );
+    vi.mocked(window.infinity.storyRuntime.applySubjectiveProposal).mockRejectedValueOnce({
+      userFacing: {
+        code: 'conflict',
+        message: 'Предложение уже обработано.',
+      },
+    });
+
+    renderStory();
+    fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
+
+    expect(within(dialog).getByRole('button', { name: 'Применяю...' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Отклонить' })).toBeDisabled();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Предложение уже обработано.',
+    );
   });
 
   it('preserves non-story entity ids in mechanics and choice debug details', async () => {
