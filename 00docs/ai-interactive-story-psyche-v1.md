@@ -240,11 +240,68 @@ addressably пытается выглядеть определенным обр�
 Stage 6.8 не добавляет deterministic contest, social stats, dice, trust graph, ranks, groups, migrations,
 IPC, new UI, auto-apply, provider call или raw prompt debug.
 
+## Stage 6.9: Review Inbox Triage
+
+После `psycheSignals`, player self-channel, `imageIntent` и image-poise один ход может создавать сразу
+несколько pending proposals. Stage 6.9 не меняет write path, но делает review surface пригодным для
+регулярной игры:
+
+- inbox показывает человекочитаемые entity labels вместо raw ids, когда story codex entity доступна;
+- raw id остается fallback, чтобы review не ломался на старых/архивных/неизвестных ссылках;
+- proposals можно фильтровать по source (`manual`, `agent`, `system`, `extractor`);
+- список группируется по holder, чтобы пользователь видел, чья психика/фантом сейчас меняется;
+- apply/reject остаются одиночными review-first действиями по исходному proposal id;
+- UI переиспользует shared modal/button/badge/chip компоненты.
+
+Stage 6.9 не добавляет backend filtering, batch apply/reject, auto-apply, psyche editor, migrations,
+new IPC или приватный debug surface.
+
+## Stage 6.10: CurrentThought Clear Marker
+
+Stage 6.7 сделал `currentThought` одним active slot, но не давал явно очистить слот. Stage 6.10 добавляет
+no-migration clear semantics через валидное subjective value:
+
+```ts
+details: { currentThoughtLifecycle: 'cleared' }
+```
+
+Семантика:
+
+- clear marker хранится как обычный applied `currentThought` row в canonical `stateKey: 'default'`;
+- summary остается непустым для совместимости со shared schema, например `No active private thought.`;
+- personal-agent read path не рендерит clear marker как мысль;
+- canonical clear marker подавляет legacy non-canonical current thoughts, потому что active selection уже
+  предпочитает `default`;
+- hidden subjective extractor не получает clear marker как active current subjective row;
+- extractor может предложить clear marker review-first, если текущая мысль больше не должна сохраняться.
+
+Stage 6.10 не добавляет delete API, expiry column, background cleanup, migration, new IPC или nullable
+apply-state response.
+
+## Stage 6.11: Evidence-Based Image Poise
+
+Stage 6.8 создавал мягкие `phantom` proposals с фиксированным confidence. Stage 6.11 оставляет механику
+детерминированной, но требует видимый след image attempt и учитывает уже applied subjective rows:
+
+- poise draft требует non-empty `imageIntent.method`;
+- poise draft требует хотя бы одну public/sanitized surface cue: `action`, `speech`/`line`,
+  `visibleEmotion` или `publicIntent`;
+- confidence считается из method, количества public cues, supporting `desiredImage`, third-party target
+  penalty и existing audience `phantom`;
+- matching existing audience `phantom` может suppress no-op duplicate;
+- strong different existing audience `phantom` может ослабить или отсеять слабую попытку;
+- details хранят только безопасные factor flags, без raw prompt, private notes, provider messages,
+  `feeling`, `noticed` или summary текущих applied rows.
+
+Stage 6.11 не добавляет full contest, dice/social stats, ranks, group audience, auto-apply, migration,
+new IPC, provider call или objective truth rewrite.
+
 ## Stage 6.2+ Backlog
 
 - optional `drive` kind once storage semantics are proven;
-- stronger image leak/poise mechanics later, only after proposal quality is good;
-- currentThought clear/expiry semantics if active-slot overwrite is not enough.
+- richer expiry semantics for `currentThought` if clear marker is not enough;
+- fuller social contest/image leak mechanics after proposal volume and UX stay manageable;
+- dedicated psyche editor or batch operations after the review model is stable.
 
 ## Acceptance For Stage 6.1
 
