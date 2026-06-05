@@ -6,6 +6,7 @@ import type { StoryMechanicsState } from '@shared/story-state';
 import type { StoryScenePreparation } from '@shared/story-settings';
 import {
   storyCharacterAgentImageIntentSchema,
+  storyCharacterAgentPsycheSignalSchema,
   storyCharacterAgentIntentSchema,
   type StoryCharacterAgentIntent,
 } from '@shared/story-character-agents';
@@ -48,6 +49,7 @@ const generatedIntentSchema = z.object({
   feeling: z.string().trim().max(500).nullable().default(null),
   noticed: z.string().trim().max(1000).nullable().default(null),
   imageIntent: storyCharacterAgentImageIntentSchema.strip().nullable().default(null),
+  psycheSignals: z.array(storyCharacterAgentPsycheSignalSchema.strip()).max(8).default([]),
   publicIntent: z.string().trim().max(2000).default(''),
   speech: z.string().trim().max(1200).nullable().default(null),
   action: z.string().trim().max(1200).nullable().default(null),
@@ -102,7 +104,8 @@ export async function runStoryCharacterAgents(
 
     const displayName = agent.display_name || agentEntityRef.label;
     const subjectiveContextBlock =
-      subjectiveContextBlocks.get(agent.entity_id) ?? 'Subjective context for this character:\nnone';
+      subjectiveContextBlocks.get(agent.entity_id) ??
+      'Subjective context for this character:\nnone';
     const subjectiveContextItems = countSubjectiveContextItems(subjectiveContextBlock);
 
     try {
@@ -224,6 +227,8 @@ function buildAgentMessages(input: {
         'story character agent intent request',
         'Ты приватный агент отдельного персонажа. Верни только намерение персонажа для следующего хода нарратора.',
         'Не пиши прозу сцены. Не раскрывай private notes в ответе. Ответ строго JSON без markdown.',
+        'Use psycheSignals only for noticeable private internal shifts. Each signal is this character self-report, not final prose.',
+        'psycheSignals targetEntityId must be a known scene entity id or null. Allowed kinds: sentiment, belief, phantom, desiredImage, currentThought.',
         `agent.displayName: ${input.agent.displayName}`,
         `agent.entity: ${formatNullableStoryEntityRef(input.agent.entityRef)}`,
         `agent.publicPersona: ${input.agent.publicPersona || 'none'}`,
@@ -254,7 +259,7 @@ function buildAgentMessages(input: {
         formatRecentMessages(input.recentMessages),
         '',
         'Return JSON shape:',
-        '{"intent":"...","line":null,"action":null,"feeling":null,"noticed":null,"imageIntent":null,"publicIntent":"...","speech":null,"visibleEmotion":null,"publicConstraints":[]}',
+        '{"intent":"...","line":null,"action":null,"feeling":null,"noticed":null,"imageIntent":null,"psycheSignals":[{"targetEntityId":null,"kind":"currentThought","stateKey":"default","summary":"...","evidence":[],"confidence":0.65,"polarity":0,"band":null,"rationale":""}],"publicIntent":"...","speech":null,"visibleEmotion":null,"publicConstraints":[]}',
       ].join('\n'),
     },
   ];
@@ -308,6 +313,12 @@ function redactIntentPrivateFragments(
     feeling: redactNullableText(intent.feeling, fragments),
     noticed: redactNullableText(intent.noticed, fragments),
     imageIntent: redactImageIntent(intent.imageIntent, fragments),
+    psycheSignals: intent.psycheSignals.map((signal) => ({
+      ...signal,
+      summary: redactText(signal.summary, fragments),
+      evidence: signal.evidence.map((entry) => redactText(entry, fragments)),
+      rationale: redactText(signal.rationale, fragments),
+    })),
     publicIntent: redactText(intent.publicIntent, fragments),
     speech: redactNullableText(intent.speech, fragments),
     action: redactNullableText(intent.action, fragments),

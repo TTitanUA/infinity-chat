@@ -223,6 +223,166 @@ describe('runStoryCharacterAgents', () => {
     expect(systemPrompt).toContain('Subjective context for this character:\nnone');
   });
 
+  it('parses and stores structured psyche self-report signals', async () => {
+    const createRun = createRunMock();
+    const repositories = {
+      storyCharacterAgents: {
+        listEnabledByEntityIds: vi.fn(async () => [agent]),
+        createRun,
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+      },
+    } as unknown as Repositories;
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat: vi.fn(async (input) => {
+        capturedMessages.push([...input.messages]);
+
+        return {
+          content: JSON.stringify({
+            intent: 'Max keeps the relaxed mask while reassessing Hero.',
+            publicIntent: 'Max tries to stay calm.',
+            speech: 'Fine. You remembered.',
+            visibleEmotion: 'controlled relief',
+            psycheSignals: [
+              {
+                targetEntityId: 'actor-player',
+                kind: 'sentiment',
+                stateKey: 'warmth',
+                summary: 'Max warms toward Hero after the returned key.',
+                evidence: ['Hero returned the key.'],
+                confidence: 0.78,
+                polarity: 0.5,
+                band: 1,
+                rationale: 'This is Max reporting his own reaction.',
+              },
+              {
+                targetEntityId: 'actor-player',
+                kind: 'desiredImage',
+                stateKey: 'mask',
+                summary: 'Max wants Hero to see him as calm, not relieved.',
+                evidence: ['Max keeps his relaxed mask.'],
+                confidence: 0.7,
+                polarity: 0,
+                band: null,
+                rationale: 'Image management is intentional.',
+              },
+            ],
+          }),
+          finishReason: 'stop',
+        };
+      }),
+      streamChat() {
+        throw new Error('Hidden character agent passes should not use streamChat.');
+      },
+    };
+
+    const result = await runStoryCharacterAgents({
+      repositories,
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      userMessage,
+      narratorAssistantMessageId: 'message-assistant-1',
+      turnRunId: 'turn-run-1',
+      recentMessages,
+      sceneSetup,
+      state,
+      storyEntityRefs,
+    });
+
+    expect(result.intents[0]?.psycheSignals).toEqual([
+      expect.objectContaining({ kind: 'sentiment', targetEntityId: 'actor-player' }),
+      expect.objectContaining({ kind: 'desiredImage', stateKey: 'mask' }),
+    ]);
+    expect(result.debugRuns[0]?.psycheSignals).toEqual(result.intents[0]?.psycheSignals);
+    expect(createRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sanitizedIntent: expect.objectContaining({
+          psycheSignals: expect.arrayContaining([
+            expect.objectContaining({
+              summary: 'Max warms toward Hero after the returned key.',
+              rationale: 'This is Max reporting his own reaction.',
+            }),
+          ]),
+        }),
+      }),
+    );
+    expect(getSystemPrompt(capturedMessages[0])).toContain('psycheSignals');
+  });
+
+  it('redacts private fragments from structured psyche signals', async () => {
+    const createRun = createRunMock();
+    const repositories = {
+      storyCharacterAgents: {
+        listEnabledByEntityIds: vi.fn(async () => [agent]),
+        createRun,
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+      },
+    } as unknown as Repositories;
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat: vi.fn(async () => ({
+        content: JSON.stringify({
+          intent: 'Max hides the bag.',
+          publicIntent: 'Max keeps things quiet.',
+          psycheSignals: [
+            {
+              targetEntityId: 'actor-player',
+              kind: 'belief',
+              stateKey: 'hero-saw-secret',
+              summary: 'Max worries Hero noticed The bag contains the spare key.',
+              evidence: ['Hero looked at The bag contains the spare key.'],
+              confidence: 0.8,
+              polarity: -0.4,
+              band: -1,
+              rationale: 'The bag contains the spare key. should remain hidden.',
+            },
+          ],
+        }),
+        finishReason: 'stop',
+      })),
+      streamChat() {
+        throw new Error('Hidden character agent passes should not use streamChat.');
+      },
+    };
+
+    const result = await runStoryCharacterAgents({
+      repositories,
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      userMessage,
+      narratorAssistantMessageId: 'message-assistant-1',
+      turnRunId: 'turn-run-1',
+      recentMessages,
+      sceneSetup,
+      state,
+      storyEntityRefs,
+    });
+
+    const signal = result.intents[0]?.psycheSignals[0];
+
+    expect(signal).toMatchObject({
+      summary: 'Max worries Hero noticed [redacted]',
+      evidence: ['Hero looked at [redacted]'],
+      rationale: '[redacted] should remain hidden.',
+    });
+    expect(JSON.stringify(createRun.mock.calls[0]?.[0].sanitizedIntent)).not.toContain('spare key');
+  });
+
   it('selects ai-personal actors in actor order before legacy npc agents', async () => {
     const createRun = createRunMock();
     const repositories = {

@@ -62,6 +62,20 @@ export const storyCharacterAgentImageIntentSchema = z
   })
   .strict();
 
+export const storyCharacterAgentPsycheSignalSchema = z
+  .object({
+    targetEntityId: storyIdSchema.nullable().default(null),
+    kind: z.enum(['sentiment', 'belief', 'phantom', 'desiredImage', 'currentThought']),
+    stateKey: trimmedStringSchema.min(1).max(160).default('default'),
+    summary: trimmedStringSchema.min(1).max(500),
+    evidence: uniqueTrimmedListSchema(5, 300),
+    confidence: z.number().min(0).max(1).default(0.65),
+    polarity: z.number().min(-1).max(1).default(0),
+    band: z.number().int().min(-3).max(3).nullable().default(null),
+    rationale: trimmedStringSchema.max(1000).default(''),
+  })
+  .strict();
+
 export const storyCharacterAgentIntentSchema = z
   .object({
     entityId: storyIdSchema,
@@ -77,6 +91,7 @@ export const storyCharacterAgentIntentSchema = z
     action: trimmedStringSchema.max(1200).nullable().default(null),
     visibleEmotion: trimmedStringSchema.max(500).nullable().default(null),
     publicConstraints: uniqueTrimmedListSchema(20, 500),
+    psycheSignals: z.array(storyCharacterAgentPsycheSignalSchema).max(8).default([]),
     error: trimmedStringSchema.max(1000).nullable().default(null),
   })
   .strict();
@@ -99,5 +114,8 @@ export type StoryCharacterAgentPublicConfig = z.output<
 export type StoryCharacterAgentListItem = z.output<typeof storyCharacterAgentListItemSchema>;
 export type StoryCharacterAgentDto = z.output<typeof storyCharacterAgentDtoSchema>;
 export type StoryCharacterAgentImageIntent = z.output<typeof storyCharacterAgentImageIntentSchema>;
+export type StoryCharacterAgentPsycheSignal = z.output<
+  typeof storyCharacterAgentPsycheSignalSchema
+>;
 export type StoryCharacterAgentIntent = z.output<typeof storyCharacterAgentIntentSchema>;
 export type StoryCharacterAgentDebug = z.output<typeof storyCharacterAgentDebugSchema>;

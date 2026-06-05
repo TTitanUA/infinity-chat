@@ -74,7 +74,7 @@ to `storyCharacterAgentIntentSchema`.
 
 ## Task 1: Shared Contract
 
-- [ ] **Step 1: Write RED shared schema tests**
+- [x] **Step 1: Write RED shared schema tests**
 
 Create `tests/shared/story-character-agents.test.ts`:
 
@@ -141,11 +141,11 @@ npm test -- tests/shared/story-character-agents.test.ts
 
 Expected: fail because `psycheSignals` is stripped or unavailable.
 
-- [ ] **Step 2: Implement shared schemas**
+- [x] **Step 2: Implement shared schemas**
 
 Modify `src/shared/story-character-agents.ts` using the exact signal contract above.
 
-- [ ] **Step 3: Run shared schema tests**
+- [x] **Step 3: Run shared schema tests**
 
 Run:
 
@@ -157,7 +157,7 @@ Expected: pass.
 
 ## Task 2: Character Agent Prompt, Parse, And Redaction
 
-- [ ] **Step 1: Write RED runner tests**
+- [x] **Step 1: Write RED runner tests**
 
 In `tests/main/story/story-character-agent-runner.test.ts`, add a test near
 `uses non-streaming completions for hidden personal NPC agent passes`.
@@ -230,7 +230,7 @@ npm test -- tests/main/story/story-character-agent-runner.test.ts
 
 Expected: fail because runner does not parse or redact `psycheSignals`.
 
-- [ ] **Step 2: Update generated intent schema and prompt**
+- [x] **Step 2: Update generated intent schema and prompt**
 
 Modify `src/main/story/story-character-agent-runner.ts`:
 
@@ -257,7 +257,7 @@ JSON shape line should include:
 "psycheSignals":[{"targetEntityId":null,"kind":"currentThought","stateKey":"default","summary":"...","evidence":[],"confidence":0.65,"polarity":0,"band":null,"rationale":""}]
 ```
 
-- [ ] **Step 3: Redact signal fields**
+- [x] **Step 3: Redact signal fields**
 
 Extend `redactIntentPrivateFragments`:
 
@@ -272,7 +272,7 @@ psycheSignals: intent.psycheSignals.map((signal) => ({
 
 Do not redact `targetEntityId`, `kind`, `stateKey`, numeric fields, or `band`.
 
-- [ ] **Step 4: Run runner tests**
+- [x] **Step 4: Run runner tests**
 
 Run:
 
@@ -284,7 +284,7 @@ Expected: pass.
 
 ## Task 3: Subjective Extractor Handoff
 
-- [ ] **Step 1: Write RED extractor tests**
+- [x] **Step 1: Write RED extractor tests**
 
 In `tests/main/story/story-subjective-proposal-extractor.test.ts`, add or extend the prompt-capture test:
 
@@ -331,7 +331,7 @@ npm test -- tests/main/story/story-subjective-proposal-extractor.test.ts
 
 Expected: fail because extractor sanitizer does not include `psycheSignals` and prompt lacks the rule.
 
-- [ ] **Step 2: Include sanitized psycheSignals**
+- [x] **Step 2: Include sanitized psycheSignals**
 
 Modify `sanitizeCharacterAgentIntent` in `src/main/story/story-subjective-proposal-extractor.ts`:
 
@@ -348,7 +348,7 @@ feeling/noticed text. Do not duplicate the same holder/target/kind/stateKey when
 
 No direct persistence happens here; the provider still returns proposal drafts.
 
-- [ ] **Step 3: Run extractor tests**
+- [x] **Step 3: Run extractor tests**
 
 Run:
 
@@ -360,7 +360,7 @@ Expected: pass.
 
 ## Task 4: Runtime Integration Regression
 
-- [ ] **Step 1: Write RED service regression**
+- [x] **Step 1: Write RED service regression**
 
 In `tests/main/services/story-runtime-service.test.ts`, extend the existing agentic subjective proposal
 test so the mocked character-agent call returns `psycheSignals`, and the subjective extractor mock asserts
@@ -410,12 +410,12 @@ npm test -- tests/main/services/story-runtime-service.test.ts
 
 Expected: fail until Tasks 2-3 are implemented, then pass.
 
-- [ ] **Step 2: Keep existing runtime wiring**
+- [x] **Step 2: Keep existing runtime wiring**
 
 No service production changes should be needed beyond schema/runner/extractor. `createNarratorResponse`
 already passes `characterAgentIntents` into the extractor.
 
-- [ ] **Step 3: Run service regression**
+- [x] **Step 3: Run service regression**
 
 Run:
 
@@ -427,7 +427,7 @@ Expected: pass.
 
 ## Task 5: Verification, KB, Commit
 
-- [ ] **Step 1: Run targeted verification**
+- [x] **Step 1: Run targeted verification**
 
 Run:
 
@@ -439,7 +439,7 @@ npm run build
 git diff --check
 ```
 
-- [ ] **Step 2: Update KB**
+- [x] **Step 2: Update KB**
 
 Remember with `project_id="infinity-chat"`:
 
@@ -448,7 +448,7 @@ Remember with `project_id="infinity-chat"`:
 - extractor treats them as more authoritative than free `feeling`;
 - no DB migration/IPC changes in Stage 6.1.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 Commit separately:
 

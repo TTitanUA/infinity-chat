@@ -36,11 +36,7 @@ function validProposal(overrides: Record<string, unknown> = {}): Record<string, 
 
 describe('parseStorySubjectiveProposalExtraction', () => {
   it('parses fenced JSON proposals into valid drafts', () => {
-    const rawText = [
-      '```json',
-      JSON.stringify({ proposals: [validProposal()] }),
-      '```',
-    ].join('\n');
+    const rawText = ['```json', JSON.stringify({ proposals: [validProposal()] }), '```'].join('\n');
 
     const drafts = parseStorySubjectiveProposalExtraction(rawText, baseParseInput);
 
@@ -198,6 +194,19 @@ describe('runStorySubjectiveProposalExtractor', () => {
         desiredShift: 'appear indifferent',
         method: 'short answer',
       },
+      psycheSignals: [
+        {
+          targetEntityId: 'actor-player',
+          kind: 'sentiment',
+          stateKey: 'warmth',
+          summary: 'Max warms toward the player but keeps it hidden.',
+          evidence: ['The player smiles without escalating.'],
+          confidence: 0.8,
+          polarity: 0.5,
+          band: 1,
+          rationale: 'Self-report from Max.',
+        },
+      ],
       publicIntent: 'Max tries to look indifferent.',
       speech: 'You are late.',
       action: 'leans on the doorframe',
@@ -269,8 +278,7 @@ describe('runStorySubjectiveProposalExtractor', () => {
         },
       },
       characterAgentIntents: [characterIntent],
-      finalAssistantText:
-        'You smile at Max, and he answers shortly, as if none of this matters.',
+      finalAssistantText: 'You smile at Max, and he answers shortly, as if none of this matters.',
       currentSubjectiveRows: [
         subjectiveRow({
           holderEntityId: 'actor-max',
@@ -288,6 +296,7 @@ describe('runStorySubjectiveProposalExtractor', () => {
     const drafts = await runStorySubjectiveProposalExtractor(input);
     const promptMessages = completeChat.mock.calls[0]?.[0].messages ?? [];
     const promptText = JSON.stringify(promptMessages);
+    const systemPrompt = promptMessages.find((message) => message.role === 'system')?.content ?? '';
     const userPrompt = promptMessages.find((message) => message.role === 'user')?.content ?? '';
     const currentSubjectiveRowsPrompt = userPrompt.slice(
       userPrompt.indexOf('Current subjective rows JSON:'),
@@ -297,6 +306,12 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(completeChat).toHaveBeenCalledTimes(1);
     expect(streamChat).not.toHaveBeenCalled();
     expect(promptText).toContain('imageIntent');
+    expect(promptText).toContain('psycheSignals');
+    expect(promptText).toContain('Max warms toward the player but keeps it hidden.');
+    expect(promptText).toContain('Self-report from Max.');
+    expect(systemPrompt).toContain(
+      'Treat characterAgentIntents[].psycheSignals as holder self-reports',
+    );
     expect(promptText).toContain('nervous but controlled');
     expect(promptText).toContain('the player smiles too calmly');
     expect(promptText).toContain('The hero smiles, and Max hides his nerves');

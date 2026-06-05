@@ -2145,6 +2145,19 @@ describe('story runtime service', () => {
               desiredShift: 'appear indifferent',
               method: 'short answer',
             },
+            psycheSignals: [
+              {
+                targetEntityId: currentDefaultParticipantId,
+                kind: 'sentiment',
+                stateKey: 'toward-hero',
+                summary: 'Max is less hostile toward the hero but hides it.',
+                evidence: ['The hero smiled calmly instead of escalating.'],
+                confidence: 0.82,
+                polarity: 0.4,
+                band: 1,
+                rationale: 'Self-report from Max.',
+              },
+            ],
           }),
           finishReason: 'stop',
         };
@@ -2175,6 +2188,8 @@ describe('story runtime service', () => {
         callOrder.push('subjective');
         expect(text).toContain('nervous but controlled');
         expect(text).toContain('imageIntent');
+        expect(text).toContain('psycheSignals');
+        expect(text).toContain('Self-report from Max.');
         expect(text).toContain('Visible writer prose.');
         expect(text).not.toContain('PRIVATE_MAX_SECRET');
 
