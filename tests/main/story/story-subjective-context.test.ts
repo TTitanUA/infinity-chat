@@ -17,17 +17,45 @@ const storyEntityRefs: StoryRuntimeEntityRef[] = [
 ];
 
 describe('story subjective context formatting', () => {
-  it('formats only the requested holder rows for present targets', () => {
+  it('formats only the requested holder rows into subjective sections for present targets', () => {
     const blocks = buildStorySubjectiveContextByHolder({
       holderEntityIds: ['actor-a', 'actor-b'],
       presentEntityIds: ['actor-a', 'actor-b', 'actor-c'],
       rows: [
         stateRow({
           holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'active-thought',
+          summary: 'needs to keep the conversation gentle',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-b',
+          kind: 'desiredImage',
+          stateKey: 'calm-mask',
+          summary: 'wants Bea to read her as calm, not relieved',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
           targetEntityId: 'actor-b',
           kind: 'sentiment',
           stateKey: 'toward-bea',
           summary: 'trusts Bea with the map',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-c',
+          kind: 'belief',
+          stateKey: 'cal-knows',
+          summary: 'believes Cal knows where the spare key is hidden',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-b',
+          kind: 'phantom',
+          stateKey: 'bea-shadow',
+          summary: 'imagines Bea is measuring every hesitation',
         }),
         stateRow({
           holderEntityId: 'actor-b',
@@ -40,15 +68,30 @@ describe('story subjective context formatting', () => {
       storyEntityRefs,
     });
 
-    expect(blocks.get('actor-a')).toContain('Subjective context for this character:');
-    expect(blocks.get('actor-a')).toContain('sentiment toward Bea (CH_BEA_1)');
-    expect(blocks.get('actor-a')).toContain('[toward-bea, confidence 0.82, polarity +0.4, band +1]');
-    expect(blocks.get('actor-a')).toContain('trusts Bea with the map');
+    expect(blocks.get('actor-a')).toBe(
+      [
+        'Subjective context for this character:',
+        'Current private thought:',
+        '- [active-thought, confidence 0.82, polarity +0.4, band +1]: needs to keep the conversation gentle',
+        '  evidence: from prior turn',
+        'Desired image / image management:',
+        '- toward Bea (CH_BEA_1) [calm-mask, confidence 0.82, polarity +0.4, band +1]: wants Bea to read her as calm, not relieved',
+        '  evidence: from prior turn',
+        'Other subjective overlays:',
+        '- sentiment toward Bea (CH_BEA_1) [toward-bea, confidence 0.82, polarity +0.4, band +1]: trusts Bea with the map',
+        '  evidence: from prior turn',
+        '- belief toward Cal (CH_CAL_1) [cal-knows, confidence 0.82, polarity +0.4, band +1]: believes Cal knows where the spare key is hidden',
+        '  evidence: from prior turn',
+        '- phantom toward Bea (CH_BEA_1) [bea-shadow, confidence 0.82, polarity +0.4, band +1]: imagines Bea is measuring every hesitation',
+        '  evidence: from prior turn',
+      ].join('\n'),
+    );
     expect(blocks.get('actor-a')).not.toContain('imagines Ari is judging');
+    expect(blocks.get('actor-b')).toContain('Other subjective overlays:');
     expect(blocks.get('actor-b')).toContain('phantom toward Ari (CH_ARI_1)');
   });
 
-  it('omits absent targets while allowing self-only current thoughts', () => {
+  it('omits absent desired images while allowing null and self current thoughts', () => {
     const block = formatStorySubjectiveContextBlock({
       holderEntityId: 'actor-a',
       presentEntityIds: ['actor-a', 'actor-b'],
@@ -56,25 +99,41 @@ describe('story subjective context formatting', () => {
         stateRow({
           holderEntityId: 'actor-a',
           targetEntityId: 'absent-d',
-          kind: 'belief',
-          stateKey: 'dina-plan',
-          summary: 'Dina has already left the station',
+          kind: 'desiredImage',
+          stateKey: 'dina-mask',
+          summary: 'wants Dina to think the delay was accidental',
         }),
         stateRow({
           holderEntityId: 'actor-a',
           targetEntityId: null,
           kind: 'currentThought',
-          stateKey: 'active-thought',
+          stateKey: 'quiet-plan',
           summary: 'needs to keep the conversation gentle',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-a',
+          kind: 'currentThought',
+          stateKey: 'self-reminder',
+          summary: 'must not answer too quickly',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-b',
+          kind: 'currentThought',
+          stateKey: 'invalid-directed-thought',
+          summary: 'this directed thought should not masquerade as private self-context',
         }),
       ],
       storyEntityRefs,
     });
 
-    expect(block).toContain('Subjective context for this character:');
-    expect(block).toContain('currentThought');
+    expect(block).toContain('Current private thought:');
     expect(block).toContain('needs to keep the conversation gentle');
-    expect(block).not.toContain('Dina has already left');
+    expect(block).toContain('must not answer too quickly');
+    expect(block).not.toContain('this directed thought should not masquerade');
+    expect(block).not.toContain('Desired image / image management:');
+    expect(block).not.toContain('wants Dina to think');
   });
 
   it('formats empty holder context as none', () => {
@@ -88,7 +147,7 @@ describe('story subjective context formatting', () => {
     ).toBe('Subjective context for this character:\nnone');
   });
 
-  it('does not expose raw value_json keys outside the shared value schema', () => {
+  it('strips extra value_json keys and omits rows with forbidden raw details', () => {
     const block = formatStorySubjectiveContextBlock({
       holderEntityId: 'actor-a',
       presentEntityIds: ['actor-a', 'actor-b'],
@@ -99,7 +158,18 @@ describe('story subjective context formatting', () => {
           kind: 'sentiment',
           stateKey: 'toward-bea',
           summary: 'wants Bea to feel included',
-          extraValueJson: { hiddenDiagnosticKey: 'never print this raw field' },
+          extraValueJson: {
+            hiddenDiagnosticKey: 'never print this raw field',
+            rawTopLevelPayload: 'never print this raw top-level payload',
+          },
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-b',
+          kind: 'belief',
+          stateKey: 'invalid-raw-details',
+          summary: 'this invalid row should be omitted',
+          details: { rawProviderPrompt: 'never print this raw nested detail' },
         }),
       ],
       storyEntityRefs,
@@ -108,6 +178,11 @@ describe('story subjective context formatting', () => {
     expect(block).toContain('wants Bea to feel included');
     expect(block).not.toContain('hiddenDiagnosticKey');
     expect(block).not.toContain('never print this raw field');
+    expect(block).not.toContain('rawTopLevelPayload');
+    expect(block).not.toContain('never print this raw top-level payload');
+    expect(block).not.toContain('this invalid row should be omitted');
+    expect(block).not.toContain('rawProviderPrompt');
+    expect(block).not.toContain('never print this raw nested detail');
   });
 });
 
@@ -117,6 +192,7 @@ function stateRow(input: {
   readonly kind: StorySubjectiveKind;
   readonly stateKey: string;
   readonly summary: string;
+  readonly details?: Record<string, unknown>;
   readonly extraValueJson?: Record<string, unknown>;
 }): StorySubjectiveStateRow {
   const value: StorySubjectiveValue = {
@@ -125,7 +201,7 @@ function stateRow(input: {
     confidence: 0.82,
     polarity: 0.4,
     band: 1,
-    details: { visible: true },
+    details: input.details ?? { visible: true },
   };
 
   return {

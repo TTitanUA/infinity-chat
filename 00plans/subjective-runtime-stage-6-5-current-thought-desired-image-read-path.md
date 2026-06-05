@@ -85,7 +85,7 @@ Rules:
 
 ## Task 1: Sectioned Subjective Context Formatter
 
-- [ ] **Step 1: Write RED formatter tests**
+- [x] **Step 1: Write RED formatter tests**
 
 Update `tests/main/story/story-subjective-context.test.ts` with cases that assert:
 
@@ -104,7 +104,7 @@ npm test -- tests/main/story/story-subjective-context.test.ts
 
 Expected: fail before implementation because the section headings do not exist.
 
-- [ ] **Step 2: Implement sectioned formatting**
+- [x] **Step 2: Implement sectioned formatting**
 
 Modify `src/main/story/story-subjective-context.ts`:
 
@@ -118,7 +118,7 @@ Modify `src/main/story/story-subjective-context.ts`:
 - format `desiredImage` with `toward <target>` and the same attributes;
 - keep evidence formatting unchanged.
 
-- [ ] **Step 3: Verify formatter tests**
+- [x] **Step 3: Verify formatter tests**
 
 Run:
 
@@ -130,7 +130,7 @@ Expected: pass.
 
 ## Task 2: Personal Agent Prompt Semantics
 
-- [ ] **Step 1: Write RED runner prompt tests**
+- [x] **Step 1: Write RED runner prompt tests**
 
 Update `tests/main/story/story-character-agent-runner.test.ts` so a captured personal-agent system prompt
 with applied `currentThought`, `desiredImage`, and `sentiment` rows proves:
@@ -150,7 +150,7 @@ npm test -- tests/main/story/story-character-agent-runner.test.ts
 
 Expected: fail before prompt guidance changes.
 
-- [ ] **Step 2: Update character-agent system prompt**
+- [x] **Step 2: Update character-agent system prompt**
 
 Modify `src/main/story/story-character-agent-runner.ts` system prompt:
 
@@ -163,7 +163,7 @@ Modify `src/main/story/story-character-agent-runner.ts` system prompt:
 - keep hidden agent calls on `completeChat`.
 - keep trace redacted/count-only.
 
-- [ ] **Step 3: Verify runner tests**
+- [x] **Step 3: Verify runner tests**
 
 Run:
 
@@ -175,7 +175,7 @@ Expected: pass.
 
 ## Task 3: Docs, Verification, KB, Commit
 
-- [ ] **Step 1: Update docs/wiki**
+- [x] **Step 1: Update docs/wiki**
 
 Update:
 
@@ -184,7 +184,7 @@ Update:
 - `00wiki/ai-interactive-story.md`: mention that applied current thoughts and desired images feed the private
   character-agent read path.
 
-- [ ] **Step 2: Run targeted verification**
+- [x] **Step 2: Run targeted verification**
 
 Run:
 
@@ -197,7 +197,7 @@ npm run build
 git diff --check
 ```
 
-- [ ] **Step 3: Update KB**
+- [x] **Step 3: Update KB**
 
 Remember with `project_id="infinity-chat"`:
 

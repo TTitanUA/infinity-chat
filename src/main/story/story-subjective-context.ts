@@ -18,6 +18,12 @@ export type FormatStorySubjectiveContextBlockInput = {
 
 const promptValueSchema = storySubjectiveValueSchema.strip();
 
+type SubjectiveContextSections = {
+  readonly currentThought: string[];
+  readonly desiredImage: string[];
+  readonly other: string[];
+};
+
 export function buildStorySubjectiveContextByHolder(
   input: BuildStorySubjectiveContextByHolderInput,
 ): Map<string, string> {
@@ -39,15 +45,66 @@ export function formatStorySubjectiveContextBlock(
 ): string {
   const presentEntityIds = new Set(input.presentEntityIds);
   const entityRefIndex = createEntityRefIndex(input.storyEntityRefs);
-  const lines = input.rows
-    .filter((row) => row.holder_entity_id === input.holderEntityId)
-    .filter((row) => isSubjectiveRowPresent(row, input.holderEntityId, presentEntityIds))
-    .map((row) => formatSubjectiveRow(row, entityRefIndex))
-    .filter((line): line is string => line !== null);
+  const sections = createEmptySections();
+
+  for (const row of input.rows) {
+    if (row.holder_entity_id !== input.holderEntityId) {
+      continue;
+    }
+
+    if (!isSubjectiveRowPresent(row, input.holderEntityId, presentEntityIds)) {
+      continue;
+    }
+
+    const line = formatSubjectiveRow(row, entityRefIndex);
+
+    if (line === null) {
+      continue;
+    }
+
+    getSectionLines(sections, row.kind).push(line);
+  }
+
+  const lines = formatSubjectiveSections(sections);
 
   return ['Subjective context for this character:', lines.length === 0 ? 'none' : lines.join('\n')]
     .join('\n')
     .trimEnd();
+}
+
+function createEmptySections(): SubjectiveContextSections {
+  return {
+    currentThought: [],
+    desiredImage: [],
+    other: [],
+  };
+}
+
+function getSectionLines(
+  sections: SubjectiveContextSections,
+  kind: StorySubjectiveStateRow['kind'],
+): string[] {
+  if (kind === 'currentThought') {
+    return sections.currentThought;
+  }
+
+  if (kind === 'desiredImage') {
+    return sections.desiredImage;
+  }
+
+  return sections.other;
+}
+
+function formatSubjectiveSections(sections: SubjectiveContextSections): string[] {
+  return [
+    ...formatSubjectiveSection('Current private thought:', sections.currentThought),
+    ...formatSubjectiveSection('Desired image / image management:', sections.desiredImage),
+    ...formatSubjectiveSection('Other subjective overlays:', sections.other),
+  ];
+}
+
+function formatSubjectiveSection(heading: string, lines: readonly string[]): string[] {
+  return lines.length === 0 ? [] : [heading, ...lines];
 }
 
 function isSubjectiveRowPresent(
@@ -61,6 +118,10 @@ function isSubjectiveRowPresent(
 
   if (row.kind === 'currentThought' && row.target_entity_id === holderEntityId) {
     return true;
+  }
+
+  if (row.kind === 'currentThought') {
+    return false;
   }
 
   return presentEntityIds.has(row.target_entity_id);
@@ -81,8 +142,20 @@ function formatSubjectiveRow(
   const attributes = formatSubjectiveAttributes(row.state_key, value);
   const evidence = formatEvidence(value.evidence);
 
+  if (row.kind === 'currentThought') {
+    return formatSubjectiveLine(`- ${attributes.trimStart()}: ${value.summary}`, evidence);
+  }
+
+  if (row.kind === 'desiredImage') {
+    return formatSubjectiveLine(`- ${target.trimStart()}${attributes}: ${value.summary}`, evidence);
+  }
+
+  return formatSubjectiveLine(`- ${row.kind}${target}${attributes}: ${value.summary}`, evidence);
+}
+
+function formatSubjectiveLine(line: string, evidence: string | null): string {
   return [
-    `- ${row.kind}${target}${attributes}: ${value.summary}`,
+    line,
     evidence === null ? null : `  evidence: ${evidence}`,
   ]
     .filter((line): line is string => line !== null)

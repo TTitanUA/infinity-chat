@@ -511,6 +511,122 @@ describe('runStoryCharacterAgents', () => {
     expect(JSON.stringify(createRun.mock.calls[0]?.[0].trace)).not.toContain('Ari trusts Bea');
   });
 
+  it('passes sectioned subjective read-path context with private prompt semantics and count-only trace', async () => {
+    const subjectiveRows = [
+      subjectiveStateRow({
+        holderEntityId: 'actor-max',
+        targetEntityId: null,
+        kind: 'currentThought',
+        stateKey: 'active-thought',
+        summary: 'Max needs to keep the conversation gentle',
+      }),
+      subjectiveStateRow({
+        holderEntityId: 'actor-max',
+        targetEntityId: 'actor-player',
+        kind: 'desiredImage',
+        stateKey: 'mask',
+        summary: 'Max wants Hero to read him as calm, not relieved',
+      }),
+      subjectiveStateRow({
+        holderEntityId: 'actor-max',
+        targetEntityId: 'actor-player',
+        kind: 'sentiment',
+        stateKey: 'trust',
+        summary: 'Max trusts Hero a little more',
+      }),
+    ];
+    const sectionedSubjectiveBlock = [
+      'Subjective context for this character:',
+      'Current private thought:',
+      '- [active-thought, confidence 0.82, polarity +0.4, band +1]: Max needs to keep the conversation gentle',
+      '  evidence: from prior turn',
+      'Desired image / image management:',
+      '- toward Hero (CH_HERO_1) [mask, confidence 0.7, polarity 0]: Max wants Hero to read him as calm, not relieved',
+      '  evidence: kept his voice level',
+      'Other subjective overlays:',
+      '- sentiment toward Hero (CH_HERO_1) [trust, confidence 0.68, polarity +0.4]: Max trusts Hero a little more',
+    ].join('\n');
+    const buildStorySubjectiveContextByHolder = vi.fn(
+      (input: {
+        readonly holderEntityIds: readonly string[];
+        readonly rows: readonly StorySubjectiveStateRow[];
+      }) => {
+        expect(input.rows).toEqual(subjectiveRows);
+        expect(input.holderEntityIds).toEqual(['actor-max']);
+
+        return new Map([['actor-max', sectionedSubjectiveBlock]]);
+      },
+    );
+
+    vi.resetModules();
+    vi.doMock('@main/story/story-subjective-context', () => ({
+      buildStorySubjectiveContextByHolder,
+    }));
+
+    try {
+      const { runStoryCharacterAgents: runWithMockedSubjectiveContext } = await import(
+        '@main/story/story-character-agent-runner'
+      );
+      const createRun = createRunMock();
+      const repositories = {
+        storyCharacterAgents: {
+          listEnabledByEntityIds: vi.fn(async () => [agent]),
+          createRun,
+        },
+        storySubjective: {
+          listStatesForHolders: vi.fn(async () => subjectiveRows),
+        },
+      } as unknown as Repositories;
+      const capturedMessages: ProviderChatMessage[][] = [];
+      const adapter = createAdapter(capturedMessages);
+
+      await runWithMockedSubjectiveContext({
+        repositories,
+        adapter,
+        providerId: 'provider-1',
+        model: 'model-1',
+        settings: {},
+        project,
+        session,
+        userMessage,
+        narratorAssistantMessageId: 'message-assistant-1',
+        turnRunId: 'turn-run-1',
+        recentMessages,
+        sceneSetup,
+        state,
+        storyEntityRefs,
+      });
+
+      const systemPrompt = getSystemPrompt(capturedMessages[0]);
+
+      expect(systemPrompt).toContain(sectionedSubjectiveBlock);
+      expect(systemPrompt).toContain(
+        'currentThought is a private intent cue: use it to infer intent, but do not expose it literally in public prose unless the character chooses visible behavior or speech.',
+      );
+      expect(systemPrompt).toContain(
+        'desiredImage is image-management toward its target/audience; it may shape imageIntent, public behavior, and psycheSignals.',
+      );
+      expect(systemPrompt).toContain(
+        'Never reveal private subjective context, private notes, or hidden cue text directly in public fields.',
+      );
+      expect(createRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          trace: { redacted: true, responseLength: expect.any(Number), subjectiveContextItems: 3 },
+        }),
+      );
+
+      const traceJson = JSON.stringify(createRun.mock.calls[0]?.[0].trace);
+
+      expect(traceJson).toContain('"redacted":true');
+      expect(traceJson).not.toContain('Max needs to keep the conversation gentle');
+      expect(traceJson).not.toContain('Max wants Hero to read him as calm, not relieved');
+      expect(traceJson).not.toContain('Max trusts Hero a little more');
+    } finally {
+      vi.doUnmock('@main/story/story-subjective-context');
+      vi.resetModules();
+    }
+  });
+
   it('does not load subjective rows when no personal agents are selected', async () => {
     const repositories = {
       storyCharacterAgents: {
