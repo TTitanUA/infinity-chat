@@ -19,6 +19,7 @@ import storyProfileFieldsSql from '../../../migrations/postgres/0017_story_profi
 import storyEntitiesLabelGuardSql from '../../../migrations/postgres/0018_story_entities_label_guard.sql?raw';
 import storyEntityRefSlugSql from '../../../migrations/postgres/0019_story_entity_ref_slug.sql?raw';
 import storyEntityRefSlugRequiredSql from '../../../migrations/postgres/0020_story_entity_ref_slug_required.sql?raw';
+import storySubjectiveStateSql from '../../../migrations/postgres/0021_story_subjective_state.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -120,5 +121,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0020_story_entity_ref_slug_required',
     name: 'story entity ref slug required',
     sql: storyEntityRefSlugRequiredSql,
+  },
+  {
+    id: '0021_story_subjective_state',
+    name: 'story subjective state',
+    sql: storySubjectiveStateSql,
   },
 ];

@@ -1,4 +1,9 @@
 import type { ColumnType, Insertable, Selectable, Updateable } from 'kysely';
+import type {
+  StorySubjectiveKind,
+  StorySubjectiveProposalStatus,
+  StorySubjectiveSource,
+} from '@shared/story-subjective';
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { readonly [key: string]: JsonValue };
@@ -47,6 +52,8 @@ export interface InfinityDatabase {
   story_relations: StoryRelationsTable;
   story_state_snapshots: StoryStateSnapshotsTable;
   story_state_deltas: StoryStateDeltasTable;
+  story_subjective_states: StorySubjectiveStatesTable;
+  story_subjective_proposals: StorySubjectiveProposalsTable;
   story_character_agents: StoryCharacterAgentsTable;
   story_character_agent_runs: StoryCharacterAgentRunsTable;
   app_journal_entries: AppJournalEntriesTable;
@@ -394,6 +401,50 @@ export interface StoryStateDeltasTable {
   created_at: TimestampColumn;
 }
 
+export interface StorySubjectiveStatesTable {
+  id: string;
+  project_id: string;
+  session_id: string;
+  holder_entity_id: string;
+  target_entity_id: string | null;
+  target_entity_identity: ColumnType<string, never, never>;
+  kind: StorySubjectiveKind;
+  state_key: string;
+  value_json: JsonColumn;
+  confidence: number;
+  evidence_json: JsonColumn;
+  source_message_id: string | null;
+  source: StorySubjectiveSource;
+  created_at: TimestampColumn;
+  updated_at: TimestampColumn;
+}
+
+export interface StorySubjectiveProposalsTable {
+  id: string;
+  project_id: string;
+  session_id: string;
+  holder_entity_id: string;
+  target_entity_id: string | null;
+  kind: StorySubjectiveKind;
+  state_key: string;
+  proposed_value_json: JsonColumn;
+  confidence: number;
+  evidence_json: JsonColumn;
+  source_message_id: string | null;
+  turn_run_id: string | null;
+  user_message_id: string | null;
+  assistant_message_id: string | null;
+  source: StorySubjectiveSource;
+  rationale: string;
+  status: ColumnType<
+    StorySubjectiveProposalStatus,
+    StorySubjectiveProposalStatus | undefined,
+    StorySubjectiveProposalStatus
+  >;
+  created_at: TimestampColumn;
+  resolved_at: NullableTimestampColumn;
+}
+
 export interface StoryCharacterAgentsTable {
   id: string;
   project_id: string;
@@ -507,6 +558,10 @@ export type StoryStateSnapshotRow = Selectable<StoryStateSnapshotsTable>;
 export type NewStoryStateSnapshotRow = Insertable<StoryStateSnapshotsTable>;
 export type StoryStateDeltaRow = Selectable<StoryStateDeltasTable>;
 export type NewStoryStateDeltaRow = Insertable<StoryStateDeltasTable>;
+export type StorySubjectiveStateRow = Selectable<StorySubjectiveStatesTable>;
+export type NewStorySubjectiveStateRow = Insertable<StorySubjectiveStatesTable>;
+export type StorySubjectiveProposalRow = Selectable<StorySubjectiveProposalsTable>;
+export type NewStorySubjectiveProposalRow = Insertable<StorySubjectiveProposalsTable>;
 export type StoryCharacterAgentRow = Selectable<StoryCharacterAgentsTable>;
 export type NewStoryCharacterAgentRow = Insertable<StoryCharacterAgentsTable>;
 export type StoryCharacterAgentUpdate = Updateable<StoryCharacterAgentsTable>;

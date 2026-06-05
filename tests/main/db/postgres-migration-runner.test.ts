@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(20);
+    expect(postgresMigrations).toHaveLength(21);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -252,10 +252,18 @@ describe('Postgres migration runner', () => {
       id: '0020_story_entity_ref_slug_required',
       name: 'story entity ref slug required',
     });
-    expect(postgresMigrations[19]?.sql).toContain(
-      'ALTER COLUMN ref_slug SET NOT NULL',
-    );
+    expect(postgresMigrations[19]?.sql).toContain('ALTER COLUMN ref_slug SET NOT NULL');
     expect(postgresMigrations[19]?.sql).toContain('story_entities_ref_slug_not_blank');
+    expect(postgresMigrations[20]).toMatchObject({
+      id: '0021_story_subjective_state',
+      name: 'story subjective state',
+    });
+    expect(postgresMigrations[20]?.sql).toContain(
+      'CREATE TABLE IF NOT EXISTS story_subjective_states',
+    );
+    expect(postgresMigrations[20]?.sql).toContain(
+      'CREATE TABLE IF NOT EXISTS story_subjective_proposals',
+    );
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -299,9 +307,10 @@ describe('Postgres migration runner', () => {
         '0018_story_entities_label_guard',
         '0019_story_entity_ref_slug',
         '0020_story_entity_ref_slug_required',
+        '0021_story_subjective_state',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(20);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(21);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -326,6 +335,8 @@ describe('Postgres migration runner', () => {
           'story_relations',
           'story_state_deltas',
           'story_state_snapshots',
+          'story_subjective_proposals',
+          'story_subjective_states',
           'story_character_agents',
           'story_character_agent_runs',
           'project_ai_chat_settings',
@@ -483,7 +494,10 @@ describe('Postgres migration runner', () => {
         ORDER BY id
       `);
 
-      expect(upgrade.appliedMigrationIds).toEqual(['0020_story_entity_ref_slug_required']);
+      expect(upgrade.appliedMigrationIds).toEqual([
+        '0020_story_entity_ref_slug_required',
+        '0021_story_subjective_state',
+      ]);
       expect(entities.rows).toEqual([{ id: 'story-entity-with-ref', ref_slug: 'CH_BORIS_1' }]);
     } finally {
       await fixture.cleanup();
@@ -753,6 +767,7 @@ describe('Postgres migration runner', () => {
         '0018_story_entities_label_guard',
         '0019_story_entity_ref_slug',
         '0020_story_entity_ref_slug_required',
+        '0021_story_subjective_state',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

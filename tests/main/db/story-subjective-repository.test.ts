@@ -1,0 +1,298 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest';
+import { createPostgresKysely } from '@main/db/postgres';
+import { postgresMigrations } from '@main/db/postgres-migrations';
+import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
+import { createRepositories } from '@main/db/repositories';
+import type { StorySubjectiveValue } from '@shared/story-subjective';
+import { createPostgresTestDb } from './postgres-test-db';
+
+describe('story subjective repository', () => {
+  it('upserts state by identity and lists only requested holders in a session', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, ben, player, assistantMessage } =
+        await createStoryFixture(repos);
+      const otherSession = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Other Scene',
+      });
+
+      const inserted = await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        value: subjectiveValue({
+          summary: 'Anna is cautiously warm toward the player.',
+          band: 1,
+        }),
+        sourceMessageId: assistantMessage.id,
+      });
+      const updated = await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        value: subjectiveValue({
+          summary: 'Anna trusts the player more after the exchange.',
+          confidence: 0.75,
+          band: 2,
+        }),
+        sourceMessageId: assistantMessage.id,
+      });
+      await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: ben.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        value: subjectiveValue({ summary: 'Ben remains unsure.' }),
+      });
+      await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: otherSession.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'sentiment',
+        stateKey: 'toward-player',
+        value: subjectiveValue({ summary: 'Anna feels differently elsewhere.' }),
+      });
+
+      const listed = await repos.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityIds: [anna.id],
+      });
+
+      expect(updated.id).toBe(inserted.id);
+      expect(updated.value_json).toMatchObject({
+        summary: 'Anna trusts the player more after the exchange.',
+        confidence: 0.75,
+        band: 2,
+      });
+      expect(listed).toEqual([
+        expect.objectContaining({
+          id: inserted.id,
+          project_id: project.id,
+          session_id: session.id,
+          holder_entity_id: anna.id,
+          target_entity_id: player.id,
+          kind: 'sentiment',
+          state_key: 'toward-player',
+        }),
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('creates pending proposals, lists pending by session, and resolves them', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player, userMessage, assistantMessage } =
+        await createStoryFixture(repos);
+      const otherProject = await repos.projects.createProject({
+        title: 'Other Story',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const otherSession = await repos.sessions.createSession({
+        projectId: otherProject.id,
+        title: 'Other Scene',
+      });
+      const otherHolder = await repos.storyCodex.createEntity({
+        projectId: otherProject.id,
+        kindId: 'character',
+        label: 'Mira',
+      });
+      await repos.storySubjective.createProposal({
+        projectId: otherProject.id,
+        sessionId: otherSession.id,
+        holderEntityId: otherHolder.id,
+        targetEntityId: null,
+        kind: 'currentThought',
+        stateKey: 'surface',
+        proposedValue: subjectiveValue({ summary: 'Mira is distracted.' }),
+      });
+
+      const proposal = await repos.storySubjective.createProposal({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'belief',
+        stateKey: 'player-keeps-promises',
+        proposedValue: subjectiveValue({
+          summary: 'Anna believes the player may keep promises.',
+          evidence: ['The player kept the promise in the final narration.'],
+          confidence: 0.82,
+          polarity: 0.5,
+        }),
+        source: 'extractor',
+        turnRunId: 'turn-run-subjective-1',
+        userMessageId: userMessage.id,
+        assistantMessageId: assistantMessage.id,
+        rationale: 'The assistant narration highlighted a kept promise.',
+      });
+      const pendingBeforeResolve = await repos.storySubjective.listPendingProposals({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(proposal).toMatchObject({
+        project_id: project.id,
+        session_id: session.id,
+        holder_entity_id: anna.id,
+        target_entity_id: player.id,
+        kind: 'belief',
+        state_key: 'player-keeps-promises',
+        status: 'pending',
+        confidence: 0.82,
+        evidence_json: ['The player kept the promise in the final narration.'],
+        source: 'extractor',
+        turn_run_id: 'turn-run-subjective-1',
+        user_message_id: userMessage.id,
+        assistant_message_id: assistantMessage.id,
+        proposed_value_json: {
+          summary: 'Anna believes the player may keep promises.',
+          confidence: 0.82,
+          polarity: 0.5,
+        },
+        resolved_at: null,
+      });
+      expect(pendingBeforeResolve.map((row) => row.id)).toEqual([proposal.id]);
+
+      const resolved = await repos.storySubjective.resolveProposal({
+        projectId: project.id,
+        proposalId: proposal.id,
+        status: 'approved',
+      });
+      const pendingAfterResolve = await repos.storySubjective.listPendingProposals({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(resolved.status).toBe('approved');
+      expect(resolved.resolved_at).toBeTruthy();
+      expect(pendingAfterResolve).toEqual([]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('validates subjective values before writing state or proposals', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna } = await createStoryFixture(repos);
+
+      await expect(
+        repos.storySubjective.upsertState({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityId: anna.id,
+          kind: 'currentThought',
+          stateKey: 'surface',
+          value: {
+            ...subjectiveValue(),
+            confidence: 1.4,
+          },
+        }),
+      ).rejects.toThrow();
+
+      await expect(
+        repos.storySubjective.createProposal({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityId: anna.id,
+          kind: 'currentThought',
+          stateKey: 'surface',
+          proposedValue: {
+            ...subjectiveValue(),
+            summary: '   ',
+          },
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await cleanup();
+    }
+  });
+});
+
+async function createMigratedRepositories() {
+  const fixture = await createPostgresTestDb();
+  const db = createPostgresKysely(fixture.pool);
+  await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+  return {
+    repos: createRepositories(db),
+    cleanup: async () => {
+      await db.destroy();
+      await fixture.cleanup();
+    },
+  };
+}
+
+async function createStoryFixture(repos: ReturnType<typeof createRepositories>) {
+  const project = await repos.projects.createProject({
+    title: 'Subjective Story',
+    type: 'interactive-story',
+    tags: [],
+  });
+  const session = await repos.sessions.createSession({
+    projectId: project.id,
+    title: 'Kitchen',
+  });
+  const anna = await repos.storyCodex.createEntity({
+    projectId: project.id,
+    kindId: 'character',
+    label: 'Anna',
+  });
+  const ben = await repos.storyCodex.createEntity({
+    projectId: project.id,
+    kindId: 'character',
+    label: 'Ben',
+  });
+  const player = await repos.storyCodex.createEntity({
+    projectId: project.id,
+    kindId: 'character',
+    label: 'Player',
+  });
+  const assistantMessage = await repos.messages.appendMessage({
+    projectId: project.id,
+    sessionId: session.id,
+    role: 'assistant',
+    content: 'Anna notices the promise was kept.',
+  });
+  const userMessage = await repos.messages.appendMessage({
+    projectId: project.id,
+    sessionId: session.id,
+    role: 'user',
+    content: 'I keep the promise.',
+  });
+
+  return { project, session, anna, ben, player, userMessage, assistantMessage };
+}
+
+function subjectiveValue(overrides: Partial<StorySubjectiveValue> = {}): StorySubjectiveValue {
+  return {
+    summary: 'Trust is forming.',
+    evidence: ['The holder volunteered a private detail.'],
+    confidence: 0.6,
+    polarity: 0.4,
+    band: null,
+    details: {
+      cue: 'softened tone',
+    },
+    ...overrides,
+  };
+}

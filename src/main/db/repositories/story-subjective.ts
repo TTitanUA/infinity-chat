@@ -1,0 +1,261 @@
+import type { Kysely } from 'kysely';
+import type {
+  StorySubjectiveKind,
+  StorySubjectiveProposalStatus,
+  StorySubjectiveSource,
+} from '@shared/story-subjective';
+import { storySubjectiveValueSchema } from '@shared/story-subjective';
+import { createId, nowIso } from '../ids';
+import { decodeJson, jsonb } from '../json';
+import type {
+  InfinityDatabase,
+  JsonValue,
+  StorySubjectiveProposalRow,
+  StorySubjectiveStateRow,
+} from '../schema';
+
+export type UpsertStorySubjectiveStateInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly holderEntityId: string;
+  readonly targetEntityId?: string | null;
+  readonly kind: StorySubjectiveKind;
+  readonly stateKey: string;
+  readonly value: unknown;
+  readonly sourceMessageId?: string | null;
+  readonly source?: StorySubjectiveSource;
+};
+
+export type ListStorySubjectiveStatesForHoldersInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly holderEntityIds: readonly string[];
+};
+
+export type CreateStorySubjectiveProposalInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly holderEntityId: string;
+  readonly targetEntityId?: string | null;
+  readonly kind: StorySubjectiveKind;
+  readonly stateKey: string;
+  readonly proposedValue: unknown;
+  readonly sourceMessageId?: string | null;
+  readonly turnRunId?: string | null;
+  readonly userMessageId?: string | null;
+  readonly assistantMessageId?: string | null;
+  readonly source?: StorySubjectiveSource;
+  readonly rationale?: string;
+};
+
+export type ListPendingStorySubjectiveProposalsInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+};
+
+export type ResolveStorySubjectiveProposalInput = {
+  readonly projectId: string;
+  readonly proposalId: string;
+  readonly status: Exclude<StorySubjectiveProposalStatus, 'pending'>;
+};
+
+export type StorySubjectiveRepository = {
+  upsertState(input: UpsertStorySubjectiveStateInput): Promise<StorySubjectiveStateRow>;
+  listStatesForHolders(
+    input: ListStorySubjectiveStatesForHoldersInput,
+  ): Promise<StorySubjectiveStateRow[]>;
+  createProposal(input: CreateStorySubjectiveProposalInput): Promise<StorySubjectiveProposalRow>;
+  listPendingProposals(
+    input: ListPendingStorySubjectiveProposalsInput,
+  ): Promise<StorySubjectiveProposalRow[]>;
+  resolveProposal(input: ResolveStorySubjectiveProposalInput): Promise<StorySubjectiveProposalRow>;
+};
+
+const STATE_COLUMNS = [
+  'id',
+  'project_id',
+  'session_id',
+  'holder_entity_id',
+  'target_entity_id',
+  'target_entity_identity',
+  'kind',
+  'state_key',
+  'value_json',
+  'confidence',
+  'evidence_json',
+  'source_message_id',
+  'source',
+  'created_at',
+  'updated_at',
+] as const;
+
+const PROPOSAL_COLUMNS = [
+  'id',
+  'project_id',
+  'session_id',
+  'holder_entity_id',
+  'target_entity_id',
+  'kind',
+  'state_key',
+  'proposed_value_json',
+  'confidence',
+  'evidence_json',
+  'source_message_id',
+  'turn_run_id',
+  'user_message_id',
+  'assistant_message_id',
+  'source',
+  'rationale',
+  'status',
+  'created_at',
+  'resolved_at',
+] as const;
+
+export function createStorySubjectiveRepository(
+  db: Kysely<InfinityDatabase>,
+): StorySubjectiveRepository {
+  return {
+    async upsertState(input) {
+      const timestamp = nowIso();
+      const value = storySubjectiveValueSchema.parse(input.value);
+      const row = await db
+        .insertInto('story_subjective_states')
+        .values({
+          id: createId(),
+          project_id: input.projectId,
+          session_id: input.sessionId,
+          holder_entity_id: input.holderEntityId,
+          target_entity_id: input.targetEntityId ?? null,
+          kind: input.kind,
+          state_key: input.stateKey,
+          value_json: jsonb(value),
+          confidence: value.confidence,
+          evidence_json: jsonb(value.evidence),
+          source_message_id: input.sourceMessageId ?? null,
+          source: input.source ?? 'manual',
+          created_at: timestamp,
+          updated_at: timestamp,
+        })
+        .onConflict((oc) =>
+          oc
+            .columns([
+              'project_id',
+              'session_id',
+              'holder_entity_id',
+              'kind',
+              'state_key',
+              'target_entity_identity',
+            ])
+            .doUpdateSet((eb) => ({
+              source_message_id: eb.ref('excluded.source_message_id'),
+              source: eb.ref('excluded.source'),
+              updated_at: eb.ref('excluded.updated_at'),
+              value_json: eb.ref('excluded.value_json'),
+              confidence: eb.ref('excluded.confidence'),
+              evidence_json: eb.ref('excluded.evidence_json'),
+            })),
+        )
+        .returning(STATE_COLUMNS)
+        .executeTakeFirstOrThrow();
+
+      return toStateRow(row);
+    },
+
+    async listStatesForHolders(input) {
+      const holderEntityIds = [...new Set(input.holderEntityIds)];
+
+      if (holderEntityIds.length === 0) {
+        return [];
+      }
+
+      const rows = await db
+        .selectFrom('story_subjective_states')
+        .select(STATE_COLUMNS)
+        .where('project_id', '=', input.projectId)
+        .where('session_id', '=', input.sessionId)
+        .where('holder_entity_id', 'in', holderEntityIds)
+        .orderBy('holder_entity_id', 'asc')
+        .orderBy('kind', 'asc')
+        .orderBy('state_key', 'asc')
+        .orderBy('target_entity_identity', 'asc')
+        .execute();
+
+      return rows.map(toStateRow);
+    },
+
+    async createProposal(input) {
+      const proposedValue = storySubjectiveValueSchema.parse(input.proposedValue);
+      const row = await db
+        .insertInto('story_subjective_proposals')
+        .values({
+          id: createId(),
+          project_id: input.projectId,
+          session_id: input.sessionId,
+          holder_entity_id: input.holderEntityId,
+          target_entity_id: input.targetEntityId ?? null,
+          kind: input.kind,
+          state_key: input.stateKey,
+          proposed_value_json: jsonb(proposedValue),
+          confidence: proposedValue.confidence,
+          evidence_json: jsonb(proposedValue.evidence),
+          source_message_id: input.sourceMessageId ?? null,
+          turn_run_id: input.turnRunId ?? null,
+          user_message_id: input.userMessageId ?? null,
+          assistant_message_id: input.assistantMessageId ?? null,
+          source: input.source ?? 'extractor',
+          rationale: input.rationale ?? '',
+          created_at: nowIso(),
+          resolved_at: null,
+        })
+        .returning(PROPOSAL_COLUMNS)
+        .executeTakeFirstOrThrow();
+
+      return toProposalRow(row);
+    },
+
+    async listPendingProposals(input) {
+      const rows = await db
+        .selectFrom('story_subjective_proposals')
+        .select(PROPOSAL_COLUMNS)
+        .where('project_id', '=', input.projectId)
+        .where('session_id', '=', input.sessionId)
+        .where('status', '=', 'pending')
+        .orderBy('created_at', 'asc')
+        .orderBy('id', 'asc')
+        .execute();
+
+      return rows.map(toProposalRow);
+    },
+
+    async resolveProposal(input) {
+      const row = await db
+        .updateTable('story_subjective_proposals')
+        .set({
+          status: input.status,
+          resolved_at: nowIso(),
+        })
+        .where('project_id', '=', input.projectId)
+        .where('id', '=', input.proposalId)
+        .returning(PROPOSAL_COLUMNS)
+        .executeTakeFirstOrThrow();
+
+      return toProposalRow(row);
+    },
+  };
+}
+
+function toStateRow(row: StorySubjectiveStateRow): StorySubjectiveStateRow {
+  return {
+    ...row,
+    value_json: decodeJson<JsonValue>(row.value_json),
+    evidence_json: decodeJson<JsonValue>(row.evidence_json),
+  };
+}
+
+function toProposalRow(row: StorySubjectiveProposalRow): StorySubjectiveProposalRow {
+  return {
+    ...row,
+    proposed_value_json: decodeJson<JsonValue>(row.proposed_value_json),
+    evidence_json: decodeJson<JsonValue>(row.evidence_json),
+  };
+}
