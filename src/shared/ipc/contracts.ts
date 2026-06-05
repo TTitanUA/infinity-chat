@@ -2261,6 +2261,10 @@ export const ipcContracts = {
     input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
     output: chatContextStateSchema,
   },
+  'storyRuntime:listPendingSubjectiveProposals': {
+    input: z.object({ projectId: entityIdSchema, sessionId: entityIdSchema }).strict(),
+    output: z.array(storySubjectiveProposalDtoSchema),
+  },
   'storyRuntime:approveSubjectiveProposal': {
     input: reviewStorySubjectiveProposalInputSchema,
     output: storySubjectiveProposalReviewResultSchema,

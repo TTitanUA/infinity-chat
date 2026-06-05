@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
+  Brain,
   Bug,
   CheckCircle2,
   RefreshCw,
@@ -83,6 +84,13 @@ type SubjectiveProposalReviewInput = {
   readonly action: SubjectiveProposalReviewAction;
   readonly proposalId: string;
 };
+type PendingSubjectiveProposal = IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>[number];
+type PendingSubjectiveProposalsQueryKey = readonly [
+  'storyRuntime',
+  'pendingSubjectiveProposals',
+  string,
+  string,
+];
 type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
 type ScenePlayerRoleMode = 'character' | 'custom' | 'director' | 'observer';
 type ScenePlayerRoleDraft = {
@@ -115,6 +123,7 @@ export function StorySessionScreen({
   const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
+  const [isSubjectiveProposalInboxOpen, setIsSubjectiveProposalInboxOpen] = useState(false);
   const [subjectiveProposalError, setSubjectiveProposalError] = useState<UserFacingError | null>(
     null,
   );
@@ -123,6 +132,10 @@ export function StorySessionScreen({
   const queryKey = useMemo(() => storyQueryKeys.sessionMessagePages(sessionId), [sessionId]);
   const contextQueryKey = useMemo(
     () => storyQueryKeys.contextState(projectId, sessionId),
+    [projectId, sessionId],
+  );
+  const pendingSubjectiveProposalsQueryKey = useMemo(
+    () => getPendingSubjectiveProposalsQueryKey(projectId, sessionId),
     [projectId, sessionId],
   );
   const currentSession = sessionOverride?.id === session.id ? sessionOverride : session;
@@ -162,6 +175,14 @@ export function StorySessionScreen({
     queryKey: contextQueryKey,
     queryFn: () => window.infinity.storyRuntime.getContextState({ projectId, sessionId }),
   });
+  const pendingSubjectiveProposalsQuery = useQuery({
+    queryKey: pendingSubjectiveProposalsQueryKey,
+    queryFn: () =>
+      window.infinity.storyRuntime.listPendingSubjectiveProposals({
+        projectId,
+        sessionId,
+      }),
+  });
   const charactersQuery = useQuery({
     queryKey: ['story-session-role-characters', projectId],
     queryFn: () => window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
@@ -184,6 +205,8 @@ export function StorySessionScreen({
     : contextQuery.isError
       ? 'Контекст сцены: ошибка'
       : `Контекст сцены: ${contextPercent}%`;
+  const pendingSubjectiveProposalCount = pendingSubjectiveProposalsQuery.data?.length ?? 0;
+  const pendingSubjectiveProposalActionLabel = `Ревью психики: ${pendingSubjectiveProposalCount}`;
   const invalidateContextState = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: contextQueryKey });
   }, [contextQueryKey, queryClient]);
@@ -215,6 +238,7 @@ export function StorySessionScreen({
       setRuntimeError(null);
       setDraft('');
       invalidateContextState();
+      void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
         upsertMessageIntoPages(
           upsertMessageIntoPages(current, result.userMessage),
@@ -339,12 +363,16 @@ export function StorySessionScreen({
 
       if (assistantMessage !== null) {
         queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
-          upsertMessageIntoPages(current, assistantMessage),
+          messagePagesContainMessage(current, assistantMessage.id)
+            ? upsertMessageIntoPages(current, assistantMessage)
+            : current,
         );
         setDebugMessage((current) =>
           current?.id === assistantMessage.id ? assistantMessage : current,
         );
       }
+
+      void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
 
       if (input.action === 'apply') {
         invalidateContextState();
@@ -411,6 +439,18 @@ export function StorySessionScreen({
     subjectiveProposalReviewMutation.reset();
     setSubjectiveProposalError(null);
     setDebugMessage(null);
+  }
+
+  function handleSubjectiveProposalInboxOpen(): void {
+    subjectiveProposalReviewMutation.reset();
+    setSubjectiveProposalError(null);
+    setIsSubjectiveProposalInboxOpen(true);
+  }
+
+  function handleSubjectiveProposalInboxClose(): void {
+    subjectiveProposalReviewMutation.reset();
+    setSubjectiveProposalError(null);
+    setIsSubjectiveProposalInboxOpen(false);
   }
 
   function handleRoleDialogOpen(): void {
@@ -483,6 +523,17 @@ export function StorySessionScreen({
           <Button onClick={() => openOverlay('storyCodex')} variant="secondary">
             <BookOpen aria-hidden="true" size={16} />
             Открыть кодекс
+          </Button>
+          <Button
+            aria-label={pendingSubjectiveProposalActionLabel}
+            onClick={handleSubjectiveProposalInboxOpen}
+            variant="secondary"
+          >
+            <Brain aria-hidden="true" size={16} />
+            Ревью психики
+            <Badge className={styles.subjectiveInboxCount} tone="info">
+              {pendingSubjectiveProposalCount}
+            </Badge>
           </Button>
           {!isReadOnly && sessionState.isPlayable ? (
             <Button
@@ -584,6 +635,39 @@ export function StorySessionScreen({
               : null
           }
           subjectiveProposalPendingProposalId={
+            subjectiveProposalReviewMutation.isPending
+              ? (subjectiveProposalReviewMutation.variables?.proposalId ?? null)
+              : null
+          }
+        />
+      ) : null}
+      {isSubjectiveProposalInboxOpen ? (
+        <SubjectiveProposalInboxDialog
+          error={
+            pendingSubjectiveProposalsQuery.isError
+              ? toUserFacingError(
+                  pendingSubjectiveProposalsQuery.error,
+                  'Не удалось загрузить ревью психики.',
+                ).message
+              : null
+          }
+          isLoading={pendingSubjectiveProposalsQuery.isPending}
+          isRefreshing={pendingSubjectiveProposalsQuery.isFetching}
+          onApply={(proposalId) =>
+            subjectiveProposalReviewMutation.mutate({ action: 'apply', proposalId })
+          }
+          onClose={handleSubjectiveProposalInboxClose}
+          onReject={(proposalId) =>
+            subjectiveProposalReviewMutation.mutate({ action: 'reject', proposalId })
+          }
+          proposals={pendingSubjectiveProposalsQuery.data ?? []}
+          reviewError={subjectiveProposalError?.message ?? null}
+          reviewPendingAction={
+            subjectiveProposalReviewMutation.isPending
+              ? (subjectiveProposalReviewMutation.variables?.action ?? null)
+              : null
+          }
+          reviewPendingProposalId={
             subjectiveProposalReviewMutation.isPending
               ? (subjectiveProposalReviewMutation.variables?.proposalId ?? null)
               : null
@@ -749,6 +833,157 @@ function SceneLengthIndicator({ signals }: { readonly signals: SceneLengthSignal
       <span className={styles.lengthMetric}>Слов: {signals.assistantWordCount}</span>
       <span className={styles.lengthMetric}>Дельт: {signals.stateDeltaCount}</span>
     </div>
+  );
+}
+
+function getPendingSubjectiveProposalsQueryKey(
+  projectId: string,
+  sessionId: string,
+): PendingSubjectiveProposalsQueryKey {
+  return ['storyRuntime', 'pendingSubjectiveProposals', projectId, sessionId];
+}
+
+function SubjectiveProposalInboxDialog({
+  error,
+  isLoading,
+  isRefreshing,
+  onApply,
+  onClose,
+  onReject,
+  proposals,
+  reviewError,
+  reviewPendingAction,
+  reviewPendingProposalId,
+}: {
+  readonly error: string | null;
+  readonly isLoading: boolean;
+  readonly isRefreshing: boolean;
+  readonly onApply: (proposalId: string) => void;
+  readonly onClose: () => void;
+  readonly onReject: (proposalId: string) => void;
+  readonly proposals: readonly PendingSubjectiveProposal[];
+  readonly reviewError: string | null;
+  readonly reviewPendingAction: SubjectiveProposalReviewAction | null;
+  readonly reviewPendingProposalId: string | null;
+}): JSX.Element {
+  const titleId = 'story-subjective-proposal-inbox-title';
+  const isAnyReviewPending = reviewPendingProposalId !== null;
+
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy={titleId}>
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onClose}
+          title="Ревью психики сцены"
+          titleId={titleId}
+        />
+        <ModalBody>
+          <div className={styles.subjectiveInbox}>
+            {error ? (
+              <StatusChip dotLabel={error} role="alert" tone="warning">
+                {error}
+              </StatusChip>
+            ) : null}
+            {error ? null : isLoading ? (
+              <EmptyState title="Загрузка ревью" />
+            ) : proposals.length === 0 ? (
+              <EmptyState
+                description="В этой сцене сейчас нет ожидающих субъективных изменений."
+                title="Нет ожидающих ревью"
+              />
+            ) : (
+              <div className={styles.subjectiveInboxList}>
+                {proposals.map((proposal) => {
+                  const isReviewPending = reviewPendingProposalId === proposal.id;
+                  const isApplying = isReviewPending && reviewPendingAction === 'apply';
+                  const isRejecting = isReviewPending && reviewPendingAction === 'reject';
+                  const evidenceCount = proposal.proposedValue.evidence.length;
+
+                  return (
+                    <div className={styles.subjectiveInboxItem} key={proposal.id}>
+                      <div className={styles.subjectiveInboxItemHeader}>
+                        <span className={styles.subjectiveInboxId}>{proposal.id}</span>
+                        <div className={styles.subjectiveInboxBadges}>
+                          <Badge tone="info">{proposal.source}</Badge>
+                          <StatusChip dotLabel={proposal.status} tone="info">
+                            {proposal.status}
+                          </StatusChip>
+                          <Badge>{`${proposal.kind} / ${proposal.stateKey}`}</Badge>
+                        </div>
+                      </div>
+                      <span className={styles.subjectiveInboxRoute}>
+                        {proposal.holderEntityId} -&gt; {proposal.targetEntityId ?? 'self'}
+                      </span>
+                      <p className={styles.subjectiveInboxSummary}>
+                        {proposal.proposedValue.summary}
+                      </p>
+                      <div className={styles.subjectiveInboxMetaLine}>
+                        <span>
+                          confidence {formatDebugNumber(proposal.proposedValue.confidence)}
+                        </span>
+                        <span>evidence {evidenceCount}</span>
+                      </div>
+                      {proposal.rationale.trim().length > 0 ? (
+                        <p className={styles.subjectiveInboxRationale}>{proposal.rationale}</p>
+                      ) : null}
+                      {proposal.status === 'pending' ? (
+                        <div className={styles.subjectiveInboxActions}>
+                          <Button
+                            disabled={isAnyReviewPending}
+                            onClick={() => onApply(proposal.id)}
+                            variant="secondary"
+                          >
+                            <CheckCircle2 aria-hidden="true" size={16} />
+                            {isApplying ? 'Применяю...' : 'Применить'}
+                          </Button>
+                          <Button
+                            disabled={isAnyReviewPending}
+                            onClick={() => onReject(proposal.id)}
+                            variant="ghost"
+                          >
+                            <X aria-hidden="true" size={16} />
+                            {isRejecting ? 'Отклоняю...' : 'Отклонить'}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {reviewError ? (
+              <StatusChip
+                className={styles.subjectiveProposalError}
+                dotLabel={reviewError}
+                role="alert"
+                tone="warning"
+              >
+                {reviewError}
+              </StatusChip>
+            ) : null}
+          </div>
+        </ModalBody>
+        <ModalFooter>
+          {isRefreshing && !isLoading ? (
+            <span className={styles.subjectiveInboxRefresh}>Обновляю...</span>
+          ) : null}
+          <Button onClick={onClose} variant="secondary">
+            <X aria-hidden="true" size={16} />
+            Закрыть
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
+function messagePagesContainMessage(
+  data: MessagePagesData | undefined,
+  messageId: string,
+): boolean {
+  return (
+    data?.pages.some((page) => page.messages.some((message) => message.id === messageId)) ?? false
   );
 }
 

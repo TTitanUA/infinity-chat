@@ -838,6 +838,10 @@ describe('preload domain API bridge', () => {
       projectId: 'project-1',
       sessionId: 'session-1',
     });
+    await bridge.storyRuntime.listPendingSubjectiveProposals({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
     await bridge.storyRuntime.approveSubjectiveProposal({
       projectId: 'project-1',
       sessionId: 'session-1',
@@ -887,6 +891,14 @@ describe('preload domain API bridge', () => {
     });
     expect(electronMock.invoke).toHaveBeenNthCalledWith(
       6,
+      'storyRuntime:listPendingSubjectiveProposals',
+      {
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      },
+    );
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(
+      7,
       'storyRuntime:approveSubjectiveProposal',
       {
         projectId: 'project-1',
@@ -895,7 +907,7 @@ describe('preload domain API bridge', () => {
       },
     );
     expect(electronMock.invoke).toHaveBeenNthCalledWith(
-      7,
+      8,
       'storyRuntime:rejectSubjectiveProposal',
       {
         projectId: 'project-1',
@@ -903,7 +915,7 @@ describe('preload domain API bridge', () => {
         proposalId: 'proposal-2',
       },
     );
-    expect(electronMock.invoke).toHaveBeenNthCalledWith(8, 'storyRuntime:applySubjectiveProposal', {
+    expect(electronMock.invoke).toHaveBeenNthCalledWith(9, 'storyRuntime:applySubjectiveProposal', {
       projectId: 'project-1',
       sessionId: 'session-1',
       proposalId: 'proposal-3',

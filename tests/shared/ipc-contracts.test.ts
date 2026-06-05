@@ -2534,6 +2534,7 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('storyRuntime:rollbackToMessage')).toBe(true);
     expect(isIpcChannel('storyRuntime:regenerateAssistantMessage')).toBe(true);
     expect(isIpcChannel('storyRuntime:getContextState')).toBe(true);
+    expect(isIpcChannel('storyRuntime:listPendingSubjectiveProposals')).toBe(true);
     expect(isIpcChannel('storyRuntime:approveSubjectiveProposal')).toBe(true);
     expect(isIpcChannel('storyRuntime:rejectSubjectiveProposal')).toBe(true);
     expect(isIpcChannel('storyRuntime:applySubjectiveProposal')).toBe(true);
@@ -2665,6 +2666,11 @@ describe('shared IPC contracts', () => {
       sessionId: ' session-1 ',
       proposalId: ' proposal-1 ',
     };
+    const pendingSubjectiveProposal = {
+      ...subjectiveProposal,
+      status: 'pending',
+      resolvedAt: null,
+    };
     const reviewResult = {
       assistantMessage: sendResult.assistantMessage,
       proposal: subjectiveProposal,
@@ -2686,6 +2692,20 @@ describe('shared IPC contracts', () => {
       sessionId: 'session-1',
       proposalId: 'proposal-1',
     });
+    expect(
+      ipcContracts['storyRuntime:listPendingSubjectiveProposals'].input.parse({
+        projectId: ' project-1 ',
+        sessionId: ' session-1 ',
+      }),
+    ).toEqual({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+    });
+    expect(
+      ipcContracts['storyRuntime:listPendingSubjectiveProposals'].output.parse([
+        pendingSubjectiveProposal,
+      ]),
+    ).toEqual([pendingSubjectiveProposal]);
     expect(
       ipcContracts['storyRuntime:rejectSubjectiveProposal'].input.safeParse({
         projectId: 'project-1',

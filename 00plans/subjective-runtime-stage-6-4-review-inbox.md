@@ -73,7 +73,7 @@ Rules:
 
 ## Task 1: Backend And IPC Read Endpoint
 
-- [ ] **Step 1: Write RED contract/preload/IPC tests**
+- [x] **Step 1: Write RED contract/preload/IPC tests**
 
 Update:
 
@@ -91,7 +91,7 @@ npm test -- tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts 
 
 Expected: fail before wiring.
 
-- [ ] **Step 2: Implement contract and bridges**
+- [x] **Step 2: Implement contract and bridges**
 
 Modify:
 
@@ -100,7 +100,7 @@ Modify:
 - `src/preload/index.ts`: expose the method;
 - `src/main/ipc/register-ipc-handlers.ts`: register the handler.
 
-- [ ] **Step 3: Implement service list method**
+- [x] **Step 3: Implement service list method**
 
 Modify `src/main/services/story-runtime-service.ts`:
 
@@ -127,7 +127,7 @@ Expected: pass.
 
 ## Task 2: Renderer Inbox
 
-- [ ] **Step 1: Write RED renderer tests**
+- [x] **Step 1: Write RED renderer tests**
 
 In `tests/app/story-session-screen.test.tsx`, add fixtures for pending proposal DTOs and assert:
 
@@ -148,7 +148,7 @@ npm test -- tests/app/story-session-screen.test.tsx
 
 Expected: fail before UI work.
 
-- [ ] **Step 2: Add React Query list and header action**
+- [x] **Step 2: Add React Query list and header action**
 
 Modify `src/features/story/StorySessionScreen.tsx`:
 
@@ -158,7 +158,7 @@ Modify `src/features/story/StorySessionScreen.tsx`:
 - open a modal inbox from that button;
 - keep the button available in read-only scenes so old pending proposals can still be resolved.
 
-- [ ] **Step 3: Add inbox modal**
+- [x] **Step 3: Add inbox modal**
 
 Add a local `SubjectiveProposalInboxDialog` component or a small extracted feature component if the file gets
 too large. Use existing shared UI primitives:
@@ -176,7 +176,7 @@ Display each proposal with:
 
 Do not show raw provider prompts or private agent notes. Avoid nested card styling.
 
-- [ ] **Step 4: Reuse review mutation safely**
+- [x] **Step 4: Reuse review mutation safely**
 
 Update the existing subjective proposal review mutation:
 
@@ -195,14 +195,14 @@ Expected: pass.
 
 ## Task 3: Docs, Verification, KB, Commit
 
-- [ ] **Step 1: Update docs/wiki**
+- [x] **Step 1: Update docs/wiki**
 
 Update:
 
 - `00docs/ai-interactive-story-psyche-v1.md`: mark Stage 6.4 review inbox semantics;
 - `00wiki/ai-interactive-story.md`: document the user-visible scene-level psyche review inbox.
 
-- [ ] **Step 2: Run targeted verification**
+- [x] **Step 2: Run targeted verification**
 
 Run:
 
@@ -215,7 +215,7 @@ npm run build
 git diff --check
 ```
 
-- [ ] **Step 3: Update KB**
+- [x] **Step 3: Update KB**
 
 Remember with `project_id="infinity-chat"`:
 
@@ -225,7 +225,7 @@ Remember with `project_id="infinity-chat"`:
 - apply invalidates story context, reject only refreshes proposal/message state;
 - no migration, batch mutation, auto-apply, or raw/private debug surface was added.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 Commit implementation separately from the plan commit:
 

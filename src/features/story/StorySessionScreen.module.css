@@ -282,6 +282,80 @@
   max-width: 100%;
 }
 
+.subjectiveInboxCount {
+  min-width: 1.7em;
+  justify-content: center;
+  text-align: center;
+}
+
+.subjectiveInbox {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.subjectiveInboxList {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.subjectiveInboxItem {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 0;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  overflow-wrap: anywhere;
+}
+
+.subjectiveInboxItem:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.subjectiveInboxItemHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.subjectiveInboxId,
+.subjectiveInboxRoute,
+.subjectiveInboxMetaLine,
+.subjectiveInboxRefresh {
+  color: rgb(238 243 248 / 62%);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.76rem;
+}
+
+.subjectiveInboxBadges,
+.subjectiveInboxMetaLine,
+.subjectiveInboxActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.subjectiveInboxSummary,
+.subjectiveInboxRationale {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.subjectiveInboxSummary {
+  font-size: 0.9rem;
+}
+
+.subjectiveInboxRationale {
+  color: rgb(238 243 248 / 72%);
+  font-size: 0.82rem;
+}
+
 .characterAgentPsycheList {
   display: grid;
   gap: 8px;

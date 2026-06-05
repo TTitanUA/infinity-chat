@@ -281,6 +281,9 @@ export type StoryRuntimeBridge = {
   readonly getContextState: (
     input: IpcRequest<'storyRuntime:getContextState'>,
   ) => Promise<IpcResponse<'storyRuntime:getContextState'>>;
+  readonly listPendingSubjectiveProposals: (
+    input: IpcRequest<'storyRuntime:listPendingSubjectiveProposals'>,
+  ) => Promise<IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>>;
   readonly rejectSubjectiveProposal: (
     input: IpcRequest<'storyRuntime:rejectSubjectiveProposal'>,
   ) => Promise<IpcResponse<'storyRuntime:rejectSubjectiveProposal'>>;

@@ -452,6 +452,12 @@ function createHandlers(
           ipcContracts['storyRuntime:getContextState'].input.parse(payload),
         ),
       ),
+    'storyRuntime:listPendingSubjectiveProposals': async (payload) =>
+      ok(
+        await services.storyRuntime.listPendingSubjectiveProposals(
+          ipcContracts['storyRuntime:listPendingSubjectiveProposals'].input.parse(payload),
+        ),
+      ),
     'storyRuntime:approveSubjectiveProposal': async (payload) =>
       ok(
         await services.storyRuntime.approveSubjectiveProposal(

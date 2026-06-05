@@ -102,6 +102,9 @@ export type StoryRuntimeService = {
   getContextState(
     input: IpcRequest<'storyRuntime:getContextState'>,
   ): Promise<IpcResponse<'storyRuntime:getContextState'>>;
+  listPendingSubjectiveProposals(
+    input: IpcRequest<'storyRuntime:listPendingSubjectiveProposals'>,
+  ): Promise<IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>>;
   rejectSubjectiveProposal(
     input: IpcRequest<'storyRuntime:rejectSubjectiveProposal'>,
   ): Promise<IpcResponse<'storyRuntime:rejectSubjectiveProposal'>>;
@@ -407,6 +410,20 @@ export function createStoryRuntimeService(
         proposal: mapStorySubjectiveProposal(proposal),
         state: null,
       };
+    },
+
+    async listPendingSubjectiveProposals(input) {
+      const parsed = ipcContracts['storyRuntime:listPendingSubjectiveProposals'].input.parse(input);
+      const { project, session } = await loadStorySceneContext(repositories, {
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+      });
+      const proposals = await repositories.storySubjective.listPendingProposals({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      return proposals.map(mapStorySubjectiveProposal);
     },
 
     async sendTurn(input, emit) {

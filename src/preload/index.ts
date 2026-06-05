@@ -114,6 +114,8 @@ const bridge: ElectronBridge = {
       invokeDomain('storyRuntime:approveSubjectiveProposal', input),
     generateChoices: (input) => invokeDomain('storyRuntime:generateChoices', input),
     getContextState: (input) => invokeDomain('storyRuntime:getContextState', input),
+    listPendingSubjectiveProposals: (input) =>
+      invokeDomain('storyRuntime:listPendingSubjectiveProposals', input),
     rejectSubjectiveProposal: (input) =>
       invokeDomain('storyRuntime:rejectSubjectiveProposal', input),
     regenerateAssistantMessage: (input) =>

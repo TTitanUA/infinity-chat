@@ -232,6 +232,13 @@ type GetStoryRuntimeContextStateMock = ReturnType<
     ) => Promise<IpcResponse<'storyRuntime:getContextState'>>
   >
 >;
+type ListPendingStorySubjectiveProposalsMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyRuntime:listPendingSubjectiveProposals'>,
+    ) => Promise<IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>>
+  >
+>;
 type ApproveStorySubjectiveProposalMock = ReturnType<
   typeof vi.fn<
     (
@@ -451,6 +458,7 @@ type ServicesMock = Omit<
     applySubjectiveProposal: ApplyStorySubjectiveProposalMock;
     generateChoices: GenerateStoryRuntimeChoicesMock;
     getContextState: GetStoryRuntimeContextStateMock;
+    listPendingSubjectiveProposals: ListPendingStorySubjectiveProposalsMock;
     rejectSubjectiveProposal: RejectStorySubjectiveProposalMock;
     regenerateAssistantMessage: RegenerateStoryRuntimeMessageMock;
     rollbackToMessage: RollbackStoryRuntimeMessageMock;
@@ -703,6 +711,10 @@ describe('registerIpcHandlers', () => {
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyRuntime:listPendingSubjectiveProposals',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyRuntime:approveSubjectiveProposal',
       expect.any(Function),
     );
@@ -825,6 +837,9 @@ describe('registerIpcHandlers', () => {
       'storyRuntime:regenerateAssistantMessage',
     );
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyRuntime:getContextState');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
+      'storyRuntime:listPendingSubjectiveProposals',
+    );
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith(
       'storyRuntime:approveSubjectiveProposal',
     );
@@ -2014,6 +2029,13 @@ describe('registerIpcHandlers', () => {
         proposalId: 'proposal-3',
       },
     );
+    const listEnvelope = await mock.handlers.get('storyRuntime:listPendingSubjectiveProposals')?.(
+      { sender },
+      {
+        projectId: ' story-project-1 ',
+        sessionId: ' scene-1 ',
+      },
+    );
 
     expect(services.storyRuntime.approveSubjectiveProposal).toHaveBeenCalledWith({
       projectId: 'story-project-1',
@@ -2029,6 +2051,10 @@ describe('registerIpcHandlers', () => {
       projectId: 'story-project-1',
       sessionId: 'scene-1',
       proposalId: 'proposal-3',
+    });
+    expect(services.storyRuntime.listPendingSubjectiveProposals).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
     });
     expect(sender.send).not.toHaveBeenCalled();
     expect(approveEnvelope).toEqual({
@@ -2051,6 +2077,10 @@ describe('registerIpcHandlers', () => {
         proposal: expect.objectContaining({ id: 'proposal-3', status: 'applied' }),
         state: expect.objectContaining({ id: 'state-1' }),
       }),
+    });
+    expect(listEnvelope).toEqual({
+      ok: true,
+      data: [expect.objectContaining({ id: 'proposal-pending-1', status: 'pending' })],
     });
   });
 
@@ -2665,6 +2695,15 @@ const appliedSubjectiveProposalResult = {
   },
 } satisfies IpcResponse<'storyRuntime:applySubjectiveProposal'>;
 
+const pendingSubjectiveProposalResult = [
+  {
+    ...approvedSubjectiveProposalResult.proposal,
+    id: 'proposal-pending-1',
+    status: 'pending',
+    resolvedAt: null,
+  },
+] satisfies IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>;
+
 function createServicesMock(): ServicesMock {
   return {
     appSettings: {
@@ -2942,6 +2981,7 @@ function createServicesMock(): ServicesMock {
         },
         lastRun: null,
       }),
+      listPendingSubjectiveProposals: vi.fn().mockResolvedValue(pendingSubjectiveProposalResult),
       regenerateAssistantMessage: vi.fn().mockResolvedValue({
         runId: 'story-run-regenerate',
         userMessage: {

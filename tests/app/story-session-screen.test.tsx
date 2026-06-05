@@ -16,6 +16,7 @@ type Choice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
 type StoryContextState = IpcResponse<'storyRuntime:getContextState'>;
 type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
 type SubjectiveProposalReviewResult = IpcResponse<'storyRuntime:applySubjectiveProposal'>;
+type PendingSubjectiveProposal = IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>[number];
 type SubjectiveProposalReviewStatus = SubjectiveProposalReviewResult['proposal']['status'];
 
 const timestamp = '2026-05-25T10:00:00.000Z';
@@ -311,6 +312,33 @@ function subjectiveProposalReviewResult(
   };
 }
 
+function pendingSubjectiveProposal(
+  overrides: Partial<PendingSubjectiveProposal> = {},
+): PendingSubjectiveProposal {
+  return {
+    ...subjectiveProposalReviewResult('applied').proposal,
+    assistantMessageId: 'assistant-1',
+    id: 'pending-proposal-1',
+    holderEntityId: 'subjective-holder-anna',
+    targetEntityId: 'subjective-target-max',
+    kind: 'sentiment',
+    stateKey: 'trust',
+    proposedValue: {
+      summary: 'Анна доверяет Максу чуть больше.',
+      evidence: ['Она приняла чашку без спора.', 'Она не отвела взгляд.'],
+      confidence: 0.68,
+      polarity: 0.4,
+      band: 1,
+      details: {},
+    },
+    source: 'agent',
+    rationale: 'Она приняла чашку без спора.',
+    status: 'pending',
+    resolvedAt: null,
+    ...overrides,
+  };
+}
+
 function messageTrace(): MessageTrace {
   return {
     id: 'trace-1',
@@ -475,6 +503,7 @@ describe('StorySessionScreen', () => {
             return () => undefined;
           }),
           getContextState: vi.fn(async () => storyContextState()),
+          listPendingSubjectiveProposals: vi.fn(async () => []),
           rejectSubjectiveProposal: vi.fn(async () => subjectiveProposalReviewResult('rejected')),
           sendTurn: vi.fn(async (input: IpcResponse<'storyRuntime:sendTurn'>['userMessage']) => ({
             runId: 'run-1',
@@ -528,6 +557,29 @@ describe('StorySessionScreen', () => {
         content: 'Я спрашиваю, почему Анна не спит.',
       });
     });
+  });
+
+  it('refreshes the subjective proposal inbox count after a story turn', async () => {
+    vi.mocked(window.infinity.storyRuntime.listPendingSubjectiveProposals)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([pendingSubjectiveProposal()]);
+
+    renderStory();
+
+    expect(await screen.findByRole('button', { name: 'Ревью психики: 0' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Действие игрока'), {
+      target: { value: 'Я спрашиваю, почему Анна не спит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить действие' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.sendTurn).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.listPendingSubjectiveProposals).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByRole('button', { name: 'Ревью психики: 1' })).toBeInTheDocument();
   });
 
   it('merges story stream events into the transcript', async () => {
@@ -840,6 +892,207 @@ describe('StorySessionScreen', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Предложение уже обработано.',
     );
+  });
+
+  it('opens a scene-level subjective proposal inbox with pending count and proposal details', async () => {
+    vi.mocked(window.infinity.storyRuntime.listPendingSubjectiveProposals).mockResolvedValueOnce([
+      pendingSubjectiveProposal(),
+      pendingSubjectiveProposal({
+        id: 'pending-proposal-2',
+        holderEntityId: 'subjective-holder-max',
+        targetEntityId: null,
+        kind: 'currentThought',
+        stateKey: 'surface-thought',
+        proposedValue: {
+          summary: 'Макс думает о недосказанном письме.',
+          evidence: [],
+          confidence: 0.51,
+          polarity: 0,
+          band: null,
+          details: {},
+        },
+        source: 'extractor',
+        rationale: '',
+      }),
+    ]);
+
+    renderStory();
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.listPendingSubjectiveProposals).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+      });
+    });
+
+    const inboxButton = await screen.findByRole('button', { name: 'Ревью психики: 2' });
+
+    expect(inboxButton).toBeInTheDocument();
+
+    fireEvent.click(inboxButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
+
+    expect(within(dialog).getByText('pending-proposal-1')).toBeInTheDocument();
+    expect(within(dialog).getByText('agent')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('pending')).toHaveLength(2);
+    expect(within(dialog).getByText('sentiment / trust')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('subjective-holder-anna -> subjective-target-max'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Анна доверяет Максу чуть больше.')).toBeInTheDocument();
+    expect(within(dialog).getByText('confidence 0.68')).toBeInTheDocument();
+    expect(within(dialog).getByText('evidence 2')).toBeInTheDocument();
+    expect(within(dialog).getByText('Она приняла чашку без спора.')).toBeInTheDocument();
+    expect(within(dialog).getByText('pending-proposal-2')).toBeInTheDocument();
+    expect(within(dialog).getByText('extractor')).toBeInTheDocument();
+    expect(within(dialog).getByText('currentThought / surface-thought')).toBeInTheDocument();
+    expect(within(dialog).getByText('subjective-holder-max -> self')).toBeInTheDocument();
+  });
+
+  it('applies a pending subjective proposal from the inbox and refreshes context and list', async () => {
+    vi.mocked(window.infinity.storyRuntime.listPendingSubjectiveProposals)
+      .mockResolvedValueOnce([pendingSubjectiveProposal()])
+      .mockResolvedValueOnce([]);
+    vi.mocked(window.infinity.storyRuntime.applySubjectiveProposal).mockResolvedValueOnce(
+      subjectiveProposalReviewResult('applied'),
+    );
+
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ревью психики: 1' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.applySubjectiveProposal).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        proposalId: 'pending-proposal-1',
+      });
+    });
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.listPendingSubjectiveProposals).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.getContextState).toHaveBeenCalledTimes(2);
+    });
+    expect(await within(dialog).findByText('Нет ожидающих ревью')).toBeInTheDocument();
+  });
+
+  it('does not insert an unloaded source assistant message after inbox review', async () => {
+    vi.mocked(window.infinity.storyRuntime.listPendingSubjectiveProposals)
+      .mockResolvedValueOnce([pendingSubjectiveProposal()])
+      .mockResolvedValueOnce([]);
+    vi.mocked(window.infinity.storyRuntime.applySubjectiveProposal).mockResolvedValueOnce({
+      ...subjectiveProposalReviewResult('applied'),
+      assistantMessage: message({
+        id: 'assistant-old-unloaded',
+        content: 'Старое сообщение не должно попасть в текущий transcript.',
+        orderIndex: -10,
+      }),
+    });
+
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ревью психики: 1' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.applySubjectiveProposal).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.listPendingSubjectiveProposals).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      screen.queryByText('Старое сообщение не должно попасть в текущий transcript.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('rejects a pending subjective proposal from the inbox and refreshes only the list', async () => {
+    vi.mocked(window.infinity.storyRuntime.listPendingSubjectiveProposals)
+      .mockResolvedValueOnce([pendingSubjectiveProposal()])
+      .mockResolvedValueOnce([]);
+    vi.mocked(window.infinity.storyRuntime.rejectSubjectiveProposal).mockResolvedValueOnce(
+      subjectiveProposalReviewResult('rejected'),
+    );
+
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ревью психики: 1' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Отклонить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.rejectSubjectiveProposal).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        proposalId: 'pending-proposal-1',
+      });
+    });
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.listPendingSubjectiveProposals).toHaveBeenCalledTimes(2);
+    });
+    expect(window.infinity.storyRuntime.getContextState).toHaveBeenCalledTimes(1);
+    expect(await within(dialog).findByText('Нет ожидающих ревью')).toBeInTheDocument();
+  });
+
+  it('shows subjective proposal inbox load errors without an empty-state fallback', async () => {
+    vi.mocked(window.infinity.storyRuntime.listPendingSubjectiveProposals)
+      .mockRejectedValueOnce({
+        userFacing: {
+          code: 'internal',
+          message: 'Не удалось прочитать очередь психики.',
+        },
+      })
+      .mockRejectedValueOnce({
+        userFacing: {
+          code: 'internal',
+          message: 'Не удалось прочитать очередь психики.',
+        },
+      });
+
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ревью психики: 0' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Не удалось прочитать очередь психики.',
+    );
+    expect(within(dialog).queryByText('Нет ожидающих ревью')).not.toBeInTheDocument();
+  });
+
+  it('keeps the subjective proposal inbox usable in read-only scenes with an empty state', async () => {
+    renderStory(
+      session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+          },
+        },
+      }),
+    );
+
+    const inboxButton = await screen.findByRole('button', { name: 'Ревью психики: 0' });
+
+    expect(inboxButton).not.toBeDisabled();
+
+    fireEvent.click(inboxButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
+
+    expect(within(dialog).getByText('Нет ожидающих ревью')).toBeInTheDocument();
   });
 
   it('preserves non-story entity ids in mechanics and choice debug details', async () => {
