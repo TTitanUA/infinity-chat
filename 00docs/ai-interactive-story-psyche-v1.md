@@ -177,9 +177,26 @@ scene-level review inbox:
 This is still review-first. Stage 6.4 does not add migrations, batch actions, auto-apply, private prompt
 inspection, or a full psyche editor.
 
+## Stage 6.5: Current Thought And Desired Image Read Path
+
+После review inbox появились реальные applied rows для `currentThought` и `desiredImage`, поэтому personal
+NPC agent должен читать их явно, а не как обычную generic строку subjective context.
+
+Семантика:
+
+- `currentThought` - self-only приватная текущая мысль держателя; она влияет на intent, speech/action
+  choice, visible restraint и новые `psycheSignals`, но не должна выводиться буквально в публичные поля;
+- `desiredImage` - directed image-management: каким держатель пытается выглядеть для цели/аудитории;
+- `desiredImage` может формировать `imageIntent`, публичное поведение и новые proposals, но остается
+  субъективным состоянием держателя, а не объективной правдой;
+- read path продолжает отдавать только rows самого holder и только по присутствующим целям;
+- trace/debug хранит только redacted counts, не raw subjective prompt.
+
+Stage 6.5 не добавляет миграций, IPC, UI, auto-apply, batch review или новый `drive` kind.
+
 ## Stage 6.2+ Backlog
 
-- optional `drive` kind and current-thought/drives read path once storage semantics are proven;
+- optional `drive` kind once storage semantics are proven;
 - image leak/poise mechanics later, only after basic self-report quality is good.
 
 ## Acceptance For Stage 6.1
