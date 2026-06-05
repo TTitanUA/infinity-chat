@@ -110,8 +110,9 @@ function buildSubjectiveProposalExtractorMessages(
         'Do not create durable canon.',
         'Do not infer private facts unless the holder directly expressed or noticed them.',
         'NPCs understand image management and can try to shape phantoms.',
+        'Treat frame.input.playerSelfReport as holder self-report from the player character, but manual drafts may already cover it.',
         'Treat characterAgentIntents[].psycheSignals as holder self-reports with higher authority than free feeling/noticed text.',
-        'Do not duplicate the same holder/target/kind/stateKey when a psyche signal already covers it.',
+        'Do not duplicate the same holder/target/kind/stateKey when manual player self-report or NPC psyche signal drafts already cover it.',
         `Allowed subjective kinds: ${storySubjectiveKindValues.join(', ')}.`,
         'Return shape: {"proposals":[{"holderEntityId":"...","targetEntityId":null,"kind":"sentiment","stateKey":"...","proposedValue":{"summary":"...","evidence":["..."],"confidence":0.5,"polarity":0,"band":null,"details":{}},"rationale":"..."}]}.',
       ].join('\n'),
@@ -128,6 +129,7 @@ function buildSubjectiveProposalExtractorMessages(
         'Agentic input split JSON:',
         JSON.stringify({
           playerAction: input.frame.input.playerAction,
+          playerSelfReport: input.frame.input.playerSelfReport,
           oocDirective: input.frame.input.oocDirective,
         }),
         '',

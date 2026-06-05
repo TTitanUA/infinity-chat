@@ -73,6 +73,7 @@ import {
   createPsycheSignalProposalDrafts,
   dedupeExtractorDraftsAgainstPsycheSignalDrafts,
 } from '@main/story/story-psyche-signal-proposals';
+import { runStoryPlayerSelfReportProposalExtractor } from '@main/story/story-player-self-report-proposals';
 import {
   runStorySubjectiveProposalExtractor,
   type StorySubjectiveProposalDraft,
@@ -817,7 +818,7 @@ async function createNarratorResponse(input: {
     const recentMessagesForContext = isAgenticRuntime
       ? recentMessages.map((message) =>
           message.id === input.userMessage.id
-            ? { ...message, content: inputSplit.playerAction || '[OOC directive only]' }
+            ? { ...message, content: getVisibleAgenticUserMessageContent(inputSplit) }
             : message,
         )
       : recentMessages;
@@ -1697,14 +1698,24 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
 
   try {
     const holderEntityIds = collectAgenticHolderEntityIds(input.agenticFrame);
-    const signalDrafts = createPsycheSignalProposalDrafts({
-      characterAgentIntents: input.characterAgentIntents,
-      storyEntityRefs: input.storyEntityRefs,
-      holderEntityIds,
-    });
     const currentSubjectiveRows = await input.repositories.storySubjective.listStatesForHolders({
       projectId: input.project.id,
       sessionId: input.session.id,
+      holderEntityIds,
+    });
+    const playerSelfReportDrafts = await runStoryPlayerSelfReportProposalExtractor({
+      adapter: input.adapter,
+      providerId: input.providerId,
+      model: input.model,
+      settings: input.settings,
+      projectId: input.project.id,
+      sessionId: input.session.id,
+      storyEntityRefs: input.storyEntityRefs,
+      frame: input.agenticFrame,
+    });
+    const signalDrafts = createPsycheSignalProposalDrafts({
+      characterAgentIntents: input.characterAgentIntents,
+      storyEntityRefs: input.storyEntityRefs,
       holderEntityIds,
     });
     const extractorDrafts = await runStorySubjectiveProposalExtractor({
@@ -1721,9 +1732,11 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
       finalAssistantText: input.assistantMessage.content,
       currentSubjectiveRows,
     });
+    const coveredDrafts = [...playerSelfReportDrafts, ...signalDrafts];
     const drafts: RuntimeSubjectiveProposalDraft[] = [
+      ...playerSelfReportDrafts,
       ...signalDrafts,
-      ...dedupeExtractorDraftsAgainstPsycheSignalDrafts(extractorDrafts, signalDrafts),
+      ...dedupeExtractorDraftsAgainstPsycheSignalDrafts(extractorDrafts, coveredDrafts),
     ];
 
     const result = await input.repositories.storySubjective.createProposalsForAssistantMessage({
@@ -1768,6 +1781,22 @@ function collectAgenticHolderEntityIds(frame: StoryAgenticPipelineFrame): string
 
 function collectAgenticPresentEntityIds(frame: StoryAgenticPipelineFrame): string[] {
   return collectAgenticHolderEntityIds(frame);
+}
+
+function getVisibleAgenticUserMessageContent(
+  inputSplit: StoryAgenticPipelineFrame['input'],
+): string {
+  if (inputSplit.playerAction.trim().length > 0) {
+    return inputSplit.playerAction;
+  }
+
+  if (inputSplit.playerSelfReport.trim().length > 0) {
+    return inputSplit.oocDirective.trim().length > 0
+      ? '[player self-report and OOC directive only]'
+      : '[player self-report only]';
+  }
+
+  return '[OOC directive only]';
 }
 
 function toSubjectiveProposalMetadataItem(proposal: StorySubjectiveProposalRow) {

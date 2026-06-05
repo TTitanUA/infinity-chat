@@ -900,6 +900,7 @@ describe('StorySessionScreen', () => {
               agentic: {
                 inputSplit: {
                   playerAction: 'Я ставлю чашку на стол.',
+                  playerSelfReport: 'Я не показываю Анне, что начинаю ей доверять.',
                   oocDirective: 'Удержать напряжение.',
                 },
                 planner: {
@@ -925,6 +926,23 @@ describe('StorySessionScreen', () => {
                   finalText: 'Анна тихо спрашивает героя, давно ли он здесь.',
                 },
               },
+              subjectiveProposals: {
+                status: 'ok',
+                items: [
+                  {
+                    id: 'proposal-manual-player-self-report',
+                    holderEntityId: 'subjective-holder-hero',
+                    targetEntityId: 'subjective-target-anna',
+                    kind: 'sentiment',
+                    stateKey: 'trust',
+                    summary: 'Герой начинает доверять Анне, но скрывает это.',
+                    confidence: 0.74,
+                    rationale: 'Игрок прямо описал скрытое доверие.',
+                    source: 'manual',
+                    status: 'pending',
+                  },
+                ],
+              },
             },
           },
         }),
@@ -943,6 +961,11 @@ describe('StorySessionScreen', () => {
       within(dialog).getByText(/Анна тихо спрашивает героя, давно ли он здесь/u),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/CH_ANNA_1/u)).toBeInTheDocument();
+    expect(within(dialog).getByText(/playerSelfReport/u)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Я не показываю Анне, что начинаю ей доверять/u),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('source: manual')).toBeInTheDocument();
     expect(within(dialog).queryByText(/character-anna/u)).not.toBeInTheDocument();
   });
 

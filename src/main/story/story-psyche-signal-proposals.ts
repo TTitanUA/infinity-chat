@@ -62,7 +62,7 @@ export function createPsycheSignalProposalDrafts(
 
 export function dedupeExtractorDraftsAgainstPsycheSignalDrafts(
   extractorDrafts: readonly StorySubjectiveProposalDraft[],
-  signalDrafts: readonly PsycheSignalProposalDraft[],
+  signalDrafts: readonly SubjectiveProposalKeyDraftLike[],
 ): StorySubjectiveProposalDraft[] {
   const signalKeys = new Set(signalDrafts.map(buildStorySubjectiveProposalDraftKey));
 

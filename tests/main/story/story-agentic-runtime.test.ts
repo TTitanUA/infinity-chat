@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import {
+  buildStoryAgenticWriterInstruction,
   runStoryAgenticComposer,
   runStoryAgenticPlanner,
   type StoryAgenticActor,
@@ -70,8 +71,10 @@ const storyEntityRefs: StoryRuntimeEntityRef[] = [
   { id: 'actor-max', kindId: 'character', label: 'Max', refSlug: 'CH_MAX_1' },
 ];
 const inputSplit: StoryAgenticInputSplit = {
-  rawInput: 'Hero taps the sign. (OOC: Keep secrets diegetic.)',
+  rawInput:
+    'Hero taps the sign. (Я: Hero trusts Max but hides it.) (OOC: Keep secrets diegetic.)',
   playerAction: 'Hero taps the sign.',
+  playerSelfReport: 'Hero trusts Max but hides it.',
   oocDirective: 'Keep secrets diegetic.',
 };
 const actors: StoryAgenticActor[] = [
@@ -158,7 +161,84 @@ describe('story agentic runtime', () => {
     expect(planner).toMatchObject({ beat: 'Max keeps his mask calm.' });
     expect(composer).toMatchObject({ eventSummary: 'Hero presses Max with a quiet challenge.' });
     expect(completeChat).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(capturedMessages[0])).toContain('story agentic planner request');
-    expect(JSON.stringify(capturedMessages[1])).toContain('story agentic composer request');
+    const plannerContent = (capturedMessages[0] ?? [])
+      .map((message) => message.content)
+      .join('\n');
+    const composerContent = (capturedMessages[1] ?? [])
+      .map((message) => message.content)
+      .join('\n');
+    const writerInstruction = buildStoryAgenticWriterInstruction({
+      input: inputSplit,
+      actors,
+      planner,
+      composer,
+    });
+
+    expect(plannerContent).toContain('story agentic planner request');
+    expect(composerContent).toContain('story agentic composer request');
+    expect(plannerContent).toContain('playerSelfReport: Hero trusts Max but hides it.');
+    expect(composerContent).toContain('playerSelfReport: Hero trusts Max but hides it.');
+    expect(writerInstruction).toContain('playerSelfReport: Hero trusts Max but hides it.');
+    expect(plannerContent).toContain('private player-character self-report');
+    expect(composerContent).toContain('private player-character self-report');
+    expect(writerInstruction).toContain('private player-character self-report');
+    expect(plannerContent).toContain('playerAction: Hero taps the sign.');
+    expect(composerContent).toContain('playerAction: Hero taps the sign.');
+    expect(writerInstruction).toContain('playerAction: Hero taps the sign.');
+    expect(plannerContent).not.toContain('(Я:');
+    expect(composerContent).not.toContain('(Я:');
+    expect(writerInstruction).not.toContain('(Я:');
+  });
+
+  it('uses player self-report before OOC when hidden pass JSON parsing falls back', async () => {
+    const selfReportOnlyInput: StoryAgenticInputSplit = {
+      rawInput: '(Я: Hero realizes she trusts Max.) (OOC: Keep the room quiet.)',
+      playerAction: '',
+      playerSelfReport: 'Hero realizes she trusts Max.',
+      oocDirective: 'Keep the room quiet.',
+    };
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat: vi.fn(async () => ({
+        content: JSON.stringify({ beat: 123 }),
+        finishReason: 'stop',
+      })),
+      streamChat() {
+        throw new Error('Hidden agentic planner/composer passes should not use streamChat.');
+      },
+    };
+
+    const planner = await runStoryAgenticPlanner({
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      sceneSetup,
+      state,
+      storyEntityRefs,
+      inputSplit: selfReportOnlyInput,
+      actors,
+    });
+    const composer = await runStoryAgenticComposer({
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      sceneSetup,
+      storyEntityRefs,
+      inputSplit: selfReportOnlyInput,
+      actors,
+      planner,
+      characterAgentIntents: [],
+    });
+
+    expect(planner.beat).toBe('Hero realizes she trusts Max.');
+    expect(composer.eventSummary).toBe('Hero realizes she trusts Max.');
+    expect(composer.orderedEvents).toEqual(['Hero realizes she trusts Max.']);
   });
 });

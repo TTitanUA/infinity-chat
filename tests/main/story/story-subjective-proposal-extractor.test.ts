@@ -238,6 +238,7 @@ describe('runStorySubjectiveProposalExtractor', () => {
         input: {
           rawInput: 'I smile at Max. (OOC: Keep it tense.)',
           playerAction: 'I smile at Max.',
+          playerSelfReport: 'I do not show Max that I trust him more.',
           oocDirective: 'Keep it tense.',
         },
         actors: [
@@ -309,6 +310,10 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(promptText).toContain('psycheSignals');
     expect(promptText).toContain('Max warms toward the player but keeps it hidden.');
     expect(promptText).toContain('Self-report from Max.');
+    expect(systemPrompt).toContain('Treat frame.input.playerSelfReport as holder self-report');
+    expect(systemPrompt).toContain('manual player self-report or NPC psyche signal drafts');
+    expect(promptText).toContain('playerSelfReport');
+    expect(promptText).toContain('I do not show Max that I trust him more.');
     expect(systemPrompt).toContain(
       'Treat characterAgentIntents[].psycheSignals as holder self-reports',
     );

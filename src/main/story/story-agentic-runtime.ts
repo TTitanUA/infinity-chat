@@ -2,17 +2,14 @@ import type { ProjectRow, SessionRow } from '@main/db/schema';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
 import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import type { StoryMechanicsState } from '@shared/story-state';
 import type { StoryScenePreparation } from '@shared/story-settings';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { z } from 'zod';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
-export type StoryAgenticInputSplit = {
-  readonly rawInput: string;
-  readonly playerAction: string;
-  readonly oocDirective: string;
-};
+export type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 
 export type StoryAgenticActor = {
   readonly entityId: string;
@@ -131,8 +128,10 @@ export function buildStoryAgenticWriterInstruction(frame: StoryAgenticPipelineFr
     'Agentic scene event frame. Use this as the source of truth for the next story beat.',
     'Do not invent hidden motivations or major facts beyond this frame.',
     'Do not render OOC/director notes as character speech or character action.',
+    'Treat playerSelfReport as private player-character self-report, not visible action, speech, narration, or OOC/director notes.',
     '',
     `playerAction: ${frame.input.playerAction || 'none'}`,
+    `playerSelfReport: ${frame.input.playerSelfReport || 'none'}`,
     `oocDirective: ${frame.input.oocDirective || 'none'}`,
     '',
     'Actors:',
@@ -188,6 +187,7 @@ function buildPlannerMessages(input: {
         'story agentic planner request',
         'Ты планировщик интерактивной сцены. Не пиши прозу и не играй за персонажей.',
         'Сформируй короткий beat/focus/constraints/order frame для персональных агентов.',
+        'playerSelfReport is private player-character self-report: use it as internal player-character state, not visible action, speech, narration, or OOC.',
         'Верни строго JSON без markdown.',
         'JSON shape: {"beat":"...","focusActors":["..."],"constraints":["..."],"tone":"...","orderHints":["..."],"rationale":null}',
       ].join('\n'),
@@ -204,6 +204,7 @@ function buildPlannerMessages(input: {
         `currentStats: ${input.state.stats.map((stat) => `${stat.id}=${stat.value}`).join('; ')}`,
         '',
         `playerAction: ${input.inputSplit.playerAction || 'none'}`,
+        `playerSelfReport: ${input.inputSplit.playerSelfReport || 'none'}`,
         `oocDirective: ${input.inputSplit.oocDirective || 'none'}`,
       ].join('\n'),
     },
@@ -226,7 +227,8 @@ function buildComposerMessages(input: {
       content: [
         'story agentic composer request',
         'Ты компоновщик событий интерактивной сцены. Не пиши финальную прозу.',
-        'Сведи действие игрока, OOC-директиву, план и outputs персональных агентов в event frame.',
+        'Сведи действие игрока, private player-character self-report, OOC-директиву, план и outputs персональных агентов в event frame.',
+        'playerSelfReport is private player-character self-report: use it as internal player-character state, not visible action, speech, narration, or OOC.',
         'OOC влияет на направление сцены, но не является действием персонажа.',
         'Верни строго JSON без markdown.',
         'JSON shape: {"eventSummary":"...","orderedEvents":["..."],"characterBeats":[{"actor":"...","outcome":"...","line":null,"visibleEmotion":null}],"writerInstructions":["..."],"unresolvedConflicts":[]}',
@@ -241,6 +243,7 @@ function buildComposerMessages(input: {
         `actors: ${formatActors(input.actors, input.storyEntityRefs)}`,
         '',
         `playerAction: ${input.inputSplit.playerAction || 'none'}`,
+        `playerSelfReport: ${input.inputSplit.playerSelfReport || 'none'}`,
         `oocDirective: ${input.inputSplit.oocDirective || 'none'}`,
         '',
         'Planner frame:',
@@ -264,7 +267,7 @@ function parsePlannerFrame(
   }
 
   return storyAgenticPlannerFrameSchema.parse({
-    beat: input.inputSplit.playerAction || input.inputSplit.oocDirective || 'continue scene',
+    beat: getInputFallback(input.inputSplit) || 'continue scene',
     constraints: ['planner JSON parse failed; keep scene consistent'],
     tone: '',
     orderHints: [],
@@ -289,9 +292,9 @@ function parseComposerFrame(
   }
 
   return storyAgenticComposerFrameSchema.parse({
-    eventSummary: input.inputSplit.playerAction || 'The scene continues from the player action.',
+    eventSummary: getInputFallback(input.inputSplit) || 'The scene continues.',
     orderedEvents: [
-      input.inputSplit.playerAction,
+      getInputFallback(input.inputSplit),
       ...input.characterAgentIntents.map((intent) => intent.publicIntent || intent.action || ''),
     ].filter((entry) => entry.trim().length > 0),
     characterBeats: input.characterAgentIntents.map((intent) => ({
@@ -303,6 +306,10 @@ function parseComposerFrame(
     writerInstructions: ['composer JSON parse failed; render only observable events'],
     unresolvedConflicts: [],
   });
+}
+
+function getInputFallback(inputSplit: StoryAgenticInputSplit): string {
+  return inputSplit.playerAction || inputSplit.playerSelfReport || inputSplit.oocDirective;
 }
 
 function parseJsonObjectFromProviderText(rawText: string): unknown {

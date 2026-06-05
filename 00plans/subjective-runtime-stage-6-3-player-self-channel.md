@@ -76,7 +76,7 @@ Parsing rules:
 
 ## Task 1: Shared Split And Agentic Prompt Handoff
 
-- [ ] **Step 1: Write RED shared splitter tests**
+- [x] **Step 1: Write RED shared splitter tests**
 
 In `tests/shared/story-agentic-input.test.ts`, add tests that:
 
@@ -93,7 +93,7 @@ npm test -- tests/shared/story-agentic-input.test.ts
 
 Expected: fail because `playerSelfReport` does not exist.
 
-- [ ] **Step 2: Implement shared split**
+- [x] **Step 2: Implement shared split**
 
 Modify `src/shared/story-agentic-input.ts`:
 
@@ -102,7 +102,7 @@ Modify `src/shared/story-agentic-input.ts`:
 - remove both OOC and self blocks from the action text;
 - return empty string defaults for missing channels.
 
-- [ ] **Step 3: Update agentic runtime prompts and writer instruction**
+- [x] **Step 3: Update agentic runtime prompts and writer instruction**
 
 Modify `src/main/story/story-agentic-runtime.ts`:
 
@@ -125,7 +125,7 @@ Expected: pass.
 
 ## Task 2: Player Self-Report Proposal Extractor
 
-- [ ] **Step 1: Write RED helper tests**
+- [x] **Step 1: Write RED helper tests**
 
 Create `tests/main/story/story-player-self-report-proposals.test.ts` covering:
 
@@ -145,7 +145,7 @@ npm test -- tests/main/story/story-player-self-report-proposals.test.ts
 
 Expected: fail because the helper does not exist.
 
-- [ ] **Step 2: Implement helper**
+- [x] **Step 2: Implement helper**
 
 Add `src/main/story/story-player-self-report-proposals.ts`:
 
@@ -165,7 +165,7 @@ Add `src/main/story/story-player-self-report-proposals.ts`:
 - use `completeChat` and `AbortController().signal`;
 - do not persist anything directly.
 
-- [ ] **Step 3: Run helper tests**
+- [x] **Step 3: Run helper tests**
 
 Run:
 
@@ -177,7 +177,7 @@ Expected: pass.
 
 ## Task 3: Runtime Proposal Integration
 
-- [ ] **Step 1: Write RED service regressions**
+- [x] **Step 1: Write RED service regressions**
 
 In `tests/main/services/story-runtime-service.test.ts`:
 
@@ -199,7 +199,7 @@ npm test -- tests/main/services/story-runtime-service.test.ts
 
 Expected: fail before runtime wiring.
 
-- [ ] **Step 2: Wire manual drafts into runtime**
+- [x] **Step 2: Wire manual drafts into runtime**
 
 Modify `src/main/services/story-runtime-service.ts`:
 
@@ -217,7 +217,7 @@ Modify `src/main/services/story-runtime-service.ts`:
 Modify `src/main/story/story-psyche-signal-proposals.ts` if needed so the dedupe helper accepts any
 proposal draft-like list, while preserving the existing exported function used by Stage 6.2 tests.
 
-- [ ] **Step 3: Update subjective extractor handoff**
+- [x] **Step 3: Update subjective extractor handoff**
 
 Modify `src/main/story/story-subjective-proposal-extractor.ts`:
 
@@ -227,7 +227,7 @@ Modify `src/main/story/story-subjective-proposal-extractor.ts`:
 
 Update `tests/main/story/story-subjective-proposal-extractor.test.ts` accordingly.
 
-- [ ] **Step 4: Run runtime/extractor tests**
+- [x] **Step 4: Run runtime/extractor tests**
 
 Run:
 
@@ -239,7 +239,7 @@ Expected: pass.
 
 ## Task 4: Debug Surface And Docs
 
-- [ ] **Step 1: Write RED renderer/debug test**
+- [x] **Step 1: Write RED renderer/debug test**
 
 In `tests/app/story-session-screen.test.tsx`, add `playerSelfReport` to an existing agentic debug metadata
 fixture and add a manual subjective proposal item.
@@ -259,7 +259,7 @@ npm test -- tests/app/story-session-screen.test.tsx
 Expected: fail until runtime/model/debug fixtures and source display align, or pass immediately if existing
 debug rendering already covers it. If it passes immediately, keep the test as a regression.
 
-- [ ] **Step 2: Update docs**
+- [x] **Step 2: Update docs**
 
 Modify `00docs/ai-interactive-story-psyche-v1.md`:
 
@@ -268,7 +268,7 @@ Modify `00docs/ai-interactive-story-psyche-v1.md`:
 - state it creates pending proposals with `source: 'manual'` only for a single player actor in this stage;
 - state no auto-apply/migration/new IPC/UI control.
 
-- [ ] **Step 3: Run renderer test**
+- [x] **Step 3: Run renderer test**
 
 Run:
 
@@ -280,7 +280,7 @@ Expected: pass.
 
 ## Task 5: Verification, KB, Commit
 
-- [ ] **Step 1: Run targeted verification**
+- [x] **Step 1: Run targeted verification**
 
 Run:
 
@@ -293,7 +293,7 @@ npm run build
 git diff --check
 ```
 
-- [ ] **Step 2: Update KB**
+- [x] **Step 2: Update KB**
 
 Remember with `project_id="infinity-chat"`:
 
@@ -303,7 +303,7 @@ Remember with `project_id="infinity-chat"`:
 - manual/NPC self-report drafts dedupe regular extractor drafts by exact subjective key;
 - no migration/IPC/auto-apply/UI input control was added.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 Commit:
 

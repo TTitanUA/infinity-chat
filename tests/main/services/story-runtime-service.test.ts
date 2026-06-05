@@ -1974,6 +1974,9 @@ describe('story runtime service', () => {
               unresolvedConflicts: [],
             }),
           };
+        } else if (text.includes('story player self-report proposal extraction request')) {
+          capturedCalls.push('player-self-report');
+          yield { type: 'delta', delta: '{"proposals":[]}' };
         } else if (text.includes('subjective state proposals only')) {
           capturedCalls.push('subjective');
           yield { type: 'delta', delta: '{"proposals":[]}' };
@@ -2050,7 +2053,8 @@ describe('story runtime service', () => {
         {
           projectId: project.project.id,
           sessionId: project.defaultSession.id,
-          content: 'Я улыбаюсь Максу.\n(OOC: Сделай сцену напряженнее, но без ссоры.)',
+          content:
+            'Я улыбаюсь Максу.\n(Я: Я не показываю Максу, что начинаю ему доверять.)\n(OOC: Сделай сцену напряженнее, но без ссоры.)',
         },
         vi.fn(),
       );
@@ -2069,18 +2073,26 @@ describe('story runtime service', () => {
         'agent',
         'composer',
         'writer',
+        'player-self-report',
         'subjective',
         'mechanics',
       ]);
       expect(JSON.stringify(plannerCall)).toContain('Сделай сцену напряженнее');
+      expect(JSON.stringify(plannerCall)).toContain('не показываю Максу');
       expect(JSON.stringify(composerCall)).toContain('Сделай сцену напряженнее');
+      expect(JSON.stringify(composerCall)).toContain('не показываю Максу');
       expect(JSON.stringify(writerCall)).toContain('playerAction: Я улыбаюсь Максу.');
+      expect(JSON.stringify(writerCall)).toContain(
+        'playerSelfReport: Я не показываю Максу, что начинаю ему доверять.',
+      );
       expect(JSON.stringify(writerCall)).toContain('oocDirective: Сделай сцену напряженнее');
       expect(JSON.stringify(writerCall)).not.toContain('playerAction: Я улыбаюсь Максу.\\n(OOC:');
+      expect(JSON.stringify(writerCall)).not.toContain('playerAction: Я улыбаюсь Максу.\\n(Я:');
       expect(result.userMessage.metadata).toMatchObject({
         story: {
           inputSplit: {
             playerAction: 'Я улыбаюсь Максу.',
+            playerSelfReport: 'Я не показываю Максу, что начинаю ему доверять.',
             oocDirective: 'Сделай сцену напряженнее, но без ссоры.',
           },
         },
@@ -2090,6 +2102,7 @@ describe('story runtime service', () => {
           agentic: {
             inputSplit: {
               playerAction: 'Я улыбаюсь Максу.',
+              playerSelfReport: 'Я не показываю Максу, что начинаю ему доверять.',
               oocDirective: 'Сделай сцену напряженнее, но без ссоры.',
             },
             planner: {
@@ -2184,18 +2197,64 @@ describe('story runtime service', () => {
         };
       }
 
+      if (text.includes('story player self-report proposal extraction request')) {
+        callOrder.push('player-self-report');
+        expect(text).toContain(currentDefaultParticipantId);
+        expect(text).toContain('I do not show Max that I trust him more.');
+
+        return {
+          content: JSON.stringify({
+            proposals: [
+              {
+                holderEntityId: currentDefaultParticipantId,
+                targetEntityId: createdMaxId,
+                kind: 'sentiment',
+                stateKey: 'toward-max',
+                proposedValue: {
+                  summary: 'The hero trusts Max more but keeps it hidden.',
+                  evidence: ['The player self-report says trust is growing but not shown.'],
+                  confidence: 0.78,
+                  polarity: 0.45,
+                  band: 1,
+                  details: {},
+                },
+                rationale: 'Direct player-character self-report.',
+              },
+            ],
+          }),
+          finishReason: 'stop',
+        };
+      }
+
       if (text.includes('subjective state proposals only')) {
         callOrder.push('subjective');
         expect(text).toContain('nervous but controlled');
         expect(text).toContain('imageIntent');
         expect(text).toContain('psycheSignals');
         expect(text).toContain('Self-report from Max.');
+        expect(text).toContain('playerSelfReport');
+        expect(text).toContain('I do not show Max that I trust him more.');
         expect(text).toContain('Visible writer prose.');
         expect(text).not.toContain('PRIVATE_MAX_SECRET');
 
         return {
           content: JSON.stringify({
             proposals: [
+              {
+                holderEntityId: currentDefaultParticipantId,
+                targetEntityId: createdMaxId,
+                kind: 'sentiment',
+                stateKey: 'toward-max',
+                proposedValue: {
+                  summary: 'Extractor duplicate of the player self-report should be ignored.',
+                  evidence: ['The player self-report already covers this exact key.'],
+                  confidence: 0.7,
+                  polarity: 0.3,
+                  band: 1,
+                  details: { source: 'agentic-extractor-test' },
+                },
+                rationale: 'Duplicate of manual self-report.',
+              },
               {
                 holderEntityId: createdMaxId,
                 targetEntityId: currentDefaultParticipantId,
@@ -2312,7 +2371,8 @@ describe('story runtime service', () => {
         {
           projectId: project.project.id,
           sessionId: project.defaultSession.id,
-          content: 'I smile at Max. (OOC: Keep it tense.)',
+          content:
+            'I smile at Max. (Я: I do not show Max that I trust him more.) (OOC: Keep it tense.)',
         },
         vi.fn(),
       );
@@ -2331,15 +2391,36 @@ describe('story runtime service', () => {
         'agent',
         'composer',
         'writer',
+        'player-self-report',
         'subjective',
         'mechanics',
       ]);
       expect(streamChat).toHaveBeenCalledTimes(1);
-      expect(completeChat).toHaveBeenCalledTimes(5);
+      expect(completeChat).toHaveBeenCalledTimes(6);
+      const manualProposal = pending.find((proposal) => proposal.source === 'manual');
       const signalProposal = pending.find((proposal) => proposal.source === 'agent');
       const extractorProposal = pending.find((proposal) => proposal.source === 'extractor');
 
-      expect(pending).toHaveLength(2);
+      expect(pending).toHaveLength(3);
+      expect(manualProposal).toMatchObject({
+        project_id: project.project.id,
+        session_id: project.defaultSession.id,
+        holder_entity_id: currentDefaultParticipantId,
+        target_entity_id: max.id,
+        kind: 'sentiment',
+        state_key: 'toward-max',
+        source: 'manual',
+        status: 'pending',
+        turn_run_id: result.runId,
+        user_message_id: result.userMessage.id,
+        assistant_message_id: result.assistantMessage.id,
+        proposed_value_json: expect.objectContaining({
+          summary: 'The hero trusts Max more but keeps it hidden.',
+          confidence: 0.78,
+          details: { source: 'playerSelfReport' },
+        }),
+        rationale: 'Direct player-character self-report.',
+      });
       expect(signalProposal).toMatchObject({
         project_id: project.project.id,
         session_id: project.defaultSession.id,
@@ -2382,10 +2463,27 @@ describe('story runtime service', () => {
           (proposal) => proposal.source === 'extractor' && proposal.state_key === 'toward-hero',
         ),
       ).toBe(false);
+      expect(
+        pending.some(
+          (proposal) => proposal.source === 'extractor' && proposal.state_key === 'toward-max',
+        ),
+      ).toBe(false);
       expect(states).toEqual([]);
       expect(readStorySubjectiveProposalsMetadata(result.assistantMessage)).toMatchObject({
         status: 'ok',
         items: [
+          {
+            id: manualProposal?.id,
+            holderEntityId: currentDefaultParticipantId,
+            targetEntityId: max.id,
+            kind: 'sentiment',
+            stateKey: 'toward-max',
+            summary: 'The hero trusts Max more but keeps it hidden.',
+            confidence: 0.78,
+            source: 'manual',
+            rationale: 'Direct player-character self-report.',
+            status: 'pending',
+          },
           {
             id: signalProposal?.id,
             holderEntityId: max.id,
