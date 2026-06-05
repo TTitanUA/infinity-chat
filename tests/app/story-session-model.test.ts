@@ -364,6 +364,7 @@ describe('story session model', () => {
                 status: 'ok',
                 items: [
                   {
+                    id: 'proposal-1',
                     holderEntityId: 'character-anna',
                     targetEntityId: 'character-max',
                     kind: 'sentiment',
@@ -371,6 +372,7 @@ describe('story session model', () => {
                     summary: 'Анна доверяет Максу чуть больше.',
                     confidence: 0.72,
                     rationale: 'Она приняла чашку без спора.',
+                    status: 'pending',
                   },
                 ],
               },
@@ -382,6 +384,7 @@ describe('story session model', () => {
       status: 'ok',
       items: [
         {
+          id: 'proposal-1',
           holderEntityId: 'character-anna',
           targetEntityId: 'character-max',
           kind: 'sentiment',
@@ -389,6 +392,7 @@ describe('story session model', () => {
           summary: 'Анна доверяет Максу чуть больше.',
           confidence: 0.72,
           rationale: 'Она приняла чашку без спора.',
+          status: 'pending',
         },
       ],
     });
@@ -397,6 +401,8 @@ describe('story session model', () => {
   it.each([
     ['privateNotes', { privateNotes: 'SECRET_SUBJECTIVE_NOTE' }],
     ['rawPrompt', { rawPrompt: 'SECRET_SUBJECTIVE_PROMPT' }],
+    ['rawResponse', { rawResponse: 'SECRET_SUBJECTIVE_RESPONSE' }],
+    ['providerRaw', { providerRaw: 'SECRET_SUBJECTIVE_PROVIDER_RAW' }],
     ['messages', { messages: [{ role: 'system', content: 'SECRET_SUBJECTIVE_CONTEXT' }] }],
     ['trace', { trace: { raw: 'SECRET_SUBJECTIVE_TRACE' } }],
   ])('rejects subjective proposal debug metadata containing %s fields', (_label, extra) => {
@@ -409,12 +415,14 @@ describe('story session model', () => {
                 status: 'ok',
                 items: [
                   {
+                    id: 'proposal-private-field',
                     holderEntityId: 'character-anna',
                     targetEntityId: null,
                     kind: 'currentThought',
                     stateKey: 'surface-thought',
                     summary: 'Анна думает о письме.',
                     confidence: 0.6,
+                    status: 'pending',
                     ...extra,
                   },
                 ],

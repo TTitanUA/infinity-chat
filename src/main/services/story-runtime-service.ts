@@ -22,6 +22,7 @@ import type {
   ProviderModelRow,
   SessionRow,
   StoryEntityRow,
+  StorySubjectiveProposalRow,
 } from '@main/db/schema';
 import type { MemoryExtractionPolicy } from '@main/memory/memory-extraction-policy';
 import type { JournalService } from '@main/observability/journal-service';
@@ -69,7 +70,6 @@ import {
 } from '@main/story/story-character-agent-runner';
 import {
   runStorySubjectiveProposalExtractor,
-  type StorySubjectiveProposalDraft,
 } from '@main/story/story-subjective-proposal-extractor';
 import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
 import {
@@ -1518,16 +1518,18 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
       projectId: input.project.id,
       sessionId: input.session.id,
       storyEntityRefs: input.storyEntityRefs,
+      presentEntityIds: collectAgenticPresentEntityIds(input.agenticFrame),
       frame: input.agenticFrame,
       characterAgentIntents: input.characterAgentIntents,
       finalAssistantText: input.assistantMessage.content,
       currentSubjectiveRows,
     });
 
-    for (const draft of drafts) {
-      await input.repositories.storySubjective.createProposal({
-        projectId: input.project.id,
-        sessionId: input.session.id,
+    const result = await input.repositories.storySubjective.createProposalsForAssistantMessage({
+      projectId: input.project.id,
+      sessionId: input.session.id,
+      assistantMessageId: input.assistantMessage.id,
+      proposals: drafts.map((draft) => ({
         holderEntityId: draft.holderEntityId,
         targetEntityId: draft.targetEntityId,
         kind: draft.kind,
@@ -1538,16 +1540,15 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
         assistantMessageId: input.assistantMessage.id,
         source: 'extractor',
         rationale: draft.rationale,
-      });
-    }
-
-    return input.repositories.messages.updateMessage({
-      id: input.assistantMessage.id,
-      metadata: mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
-        status: 'ok',
-        items: drafts.map(toSubjectiveProposalMetadataItem),
-      }),
+      })),
+      buildAssistantMetadata: (proposals) =>
+        mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
+          status: 'ok',
+          items: proposals.map(toSubjectiveProposalMetadataItem),
+        }),
     });
+
+    return result.assistantMessage;
   } catch {
     return input.repositories.messages.updateMessage({
       id: input.assistantMessage.id,
@@ -1564,15 +1565,28 @@ function collectAgenticHolderEntityIds(frame: StoryAgenticPipelineFrame): string
   return [...new Set(frame.actors.map((actor) => actor.entityId))];
 }
 
-function toSubjectiveProposalMetadataItem(draft: StorySubjectiveProposalDraft) {
+function collectAgenticPresentEntityIds(frame: StoryAgenticPipelineFrame): string[] {
+  return collectAgenticHolderEntityIds(frame);
+}
+
+function toSubjectiveProposalMetadataItem(proposal: StorySubjectiveProposalRow) {
+  const proposedValue = isRecord(proposal.proposed_value_json) ? proposal.proposed_value_json : {};
+  const summary = typeof proposedValue.summary === 'string' ? proposedValue.summary : '';
+  const confidence =
+    typeof proposedValue.confidence === 'number' && Number.isFinite(proposedValue.confidence)
+      ? proposedValue.confidence
+      : proposal.confidence;
+
   return {
-    holderEntityId: draft.holderEntityId,
-    targetEntityId: draft.targetEntityId,
-    kind: draft.kind,
-    stateKey: draft.stateKey,
-    summary: draft.proposedValue.summary,
-    confidence: draft.proposedValue.confidence,
-    ...(draft.rationale.length === 0 ? {} : { rationale: draft.rationale }),
+    id: proposal.id,
+    holderEntityId: proposal.holder_entity_id,
+    targetEntityId: proposal.target_entity_id,
+    kind: proposal.kind,
+    stateKey: proposal.state_key,
+    summary,
+    confidence,
+    status: proposal.status,
+    ...(proposal.rationale.length === 0 ? {} : { rationale: proposal.rationale }),
   };
 }
 

@@ -59,6 +59,7 @@ import {
   type SceneLengthSignals,
   type StoryChoice,
   type StorySession,
+  type StorySubjectiveProposalsDebug,
 } from './story-session-model';
 import { storyCodexQueryKeys } from './story-codex-query-keys';
 import { StorySceneCompletionReviewDialog } from './StorySceneCompletionReviewDialog';
@@ -807,7 +808,7 @@ function StoryDebugDialog({
             {agentic ? <DebugRow label="agentic" value={agentic} /> : null}
             {characterAgents ? <DebugRow label="characterAgents" value={characterAgents} /> : null}
             {subjectiveProposals ? (
-              <DebugRow label="subjectiveProposals" value={subjectiveProposals} />
+              <SubjectiveProposalsDebugBlock value={subjectiveProposals} />
             ) : null}
           </div>
         </ModalBody>
@@ -819,6 +820,42 @@ function StoryDebugDialog({
         </ModalFooter>
       </ModalDialog>
     </ModalBackdrop>
+  );
+}
+
+function SubjectiveProposalsDebugBlock({
+  value,
+}: {
+  readonly value: StorySubjectiveProposalsDebug;
+}): JSX.Element {
+  return (
+    <div className={styles.debugRow}>
+      <span className={styles.debugKey}>subjectiveProposals</span>
+      <div className={styles.subjectiveProposalList}>
+        <div className={styles.subjectiveProposalHeader}>
+          <span>{value.status}</span>
+          <span>{value.items.length}</span>
+        </div>
+        {value.items.map((item) => (
+          <div className={styles.subjectiveProposalItem} key={item.id}>
+            <span className={styles.subjectiveProposalMeta}>
+              {item.id} / {item.status} / {item.kind}
+            </span>
+            <span>{item.summary}</span>
+            <span className={styles.subjectiveProposalMeta}>
+              {item.holderEntityId}
+              {item.targetEntityId === null ? '' : ` -> ${item.targetEntityId}`} / confidence{' '}
+              {formatDebugNumber(item.confidence)}
+            </span>
+            {item.rationale ? (
+              <span className={styles.subjectiveProposalMeta}>{item.rationale}</span>
+            ) : null}
+          </div>
+        ))}
+        {value.error ? <span className={styles.subjectiveProposalMeta}>{value.error}</span> : null}
+        <pre className={styles.debugValue}>{formatDebugValue(value)}</pre>
+      </div>
+    </div>
   );
 }
 
@@ -843,6 +880,10 @@ function formatDebugValue(value: unknown): string {
   }
 
   return JSON.stringify(sanitizeDebugValueForDisplay(value), null, 2) ?? '';
+}
+
+function formatDebugNumber(value: number): string {
+  return Number.isInteger(value) ? value.toFixed(0) : value.toFixed(2).replace(/0+$/u, '');
 }
 
 const storyEntityIdDebugFields = new Set([

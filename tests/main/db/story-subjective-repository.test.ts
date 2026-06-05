@@ -100,6 +100,10 @@ describe('story subjective repository', () => {
     try {
       const { project, session, anna, player, userMessage, assistantMessage } =
         await createStoryFixture(repos);
+      const sameProjectOtherSession = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Same Project Other Scene',
+      });
       const otherProject = await repos.projects.createProject({
         title: 'Other Story',
         type: 'interactive-story',
@@ -171,8 +175,26 @@ describe('story subjective repository', () => {
       });
       expect(pendingBeforeResolve.map((row) => row.id)).toEqual([proposal.id]);
 
+      await expect(
+        repos.storySubjective.resolveProposal({
+          projectId: project.id,
+          sessionId: sameProjectOtherSession.id,
+          proposalId: proposal.id,
+          status: 'approved',
+        }),
+      ).rejects.toThrow();
+      await expect(
+        repos.storySubjective.resolveProposal({
+          projectId: project.id,
+          sessionId: session.id,
+          proposalId: proposal.id,
+          status: 'pending' as never,
+        }),
+      ).rejects.toThrow(/terminal status/i);
+
       const resolved = await repos.storySubjective.resolveProposal({
         projectId: project.id,
+        sessionId: session.id,
         proposalId: proposal.id,
         status: 'approved',
       });
@@ -184,6 +206,76 @@ describe('story subjective repository', () => {
       expect(resolved.status).toBe('approved');
       expect(resolved.resolved_at).toBeTruthy();
       expect(pendingAfterResolve).toEqual([]);
+      await expect(
+        repos.storySubjective.resolveProposal({
+          projectId: project.id,
+          sessionId: session.id,
+          proposalId: proposal.id,
+          status: 'rejected',
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('atomically creates proposals and updates assistant metadata', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player, assistantMessage } = await createStoryFixture(repos);
+      const otherProject = await repos.projects.createProject({
+        title: 'Other Story',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const otherHolder = await repos.storyCodex.createEntity({
+        projectId: otherProject.id,
+        kindId: 'character',
+        label: 'Other Holder',
+      });
+
+      await expect(
+        repos.storySubjective.createProposalsForAssistantMessage({
+          projectId: project.id,
+          sessionId: session.id,
+          assistantMessageId: assistantMessage.id,
+          proposals: [
+            {
+              holderEntityId: anna.id,
+              targetEntityId: player.id,
+              kind: 'belief',
+              stateKey: 'valid-first',
+              proposedValue: subjectiveValue({ summary: 'Anna trusts the player.' }),
+            },
+            {
+              holderEntityId: otherHolder.id,
+              targetEntityId: null,
+              kind: 'currentThought',
+              stateKey: 'cross-project-holder',
+              proposedValue: subjectiveValue({ summary: 'This row must fail scope validation.' }),
+            },
+          ],
+          buildAssistantMetadata: (proposals) => ({
+            story: {
+              subjectiveProposals: {
+                status: 'ok',
+                items: proposals.map((proposal) => ({ id: proposal.id })),
+              },
+            },
+          }),
+        }),
+      ).rejects.toThrow();
+
+      await expect(
+        repos.storySubjective.listPendingProposals({
+          projectId: project.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toEqual([]);
+      await expect(repos.messages.getMessage(assistantMessage.id)).resolves.toMatchObject({
+        metadata_json: {},
+      });
     } finally {
       await cleanup();
     }
@@ -219,6 +311,22 @@ describe('story subjective repository', () => {
           proposedValue: {
             ...subjectiveValue(),
             summary: '   ',
+          },
+        }),
+      ).rejects.toThrow();
+
+      await expect(
+        repos.storySubjective.createProposal({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityId: anna.id,
+          kind: 'currentThought',
+          stateKey: 'raw-details',
+          proposedValue: {
+            ...subjectiveValue(),
+            details: {
+              rawPrompt: 'SECRET_SUBJECTIVE_RAW_PROMPT',
+            },
           },
         }),
       ).rejects.toThrow();

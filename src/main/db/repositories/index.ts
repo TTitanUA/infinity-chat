@@ -140,6 +140,8 @@ export type {
 } from './story-profile-fields';
 export type {
   CreateStorySubjectiveProposalInput,
+  CreateStorySubjectiveProposalsForAssistantMessageInput,
+  CreateStorySubjectiveProposalsForAssistantMessageResult,
   ListPendingStorySubjectiveProposalsInput,
   ListStorySubjectiveStatesForHoldersInput,
   ResolveStorySubjectiveProposalInput,

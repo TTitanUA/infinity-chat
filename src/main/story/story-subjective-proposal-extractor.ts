@@ -34,6 +34,7 @@ export type RunStorySubjectiveProposalExtractorInput = {
   readonly projectId: string;
   readonly sessionId: string;
   readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly presentEntityIds: readonly string[];
   readonly frame: StoryAgenticPipelineFrame;
   readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
   readonly finalAssistantText: string;
@@ -141,7 +142,7 @@ function buildSubjectiveProposalExtractorMessages(
         JSON.stringify(input.characterAgentIntents.map(sanitizeCharacterAgentIntent)),
         '',
         'Current subjective rows JSON:',
-        JSON.stringify(sanitizeSubjectiveRows(input.currentSubjectiveRows ?? [])),
+        JSON.stringify(sanitizeSubjectiveRows(input.currentSubjectiveRows ?? [], input)),
         '',
         'Final assistant text:',
         input.finalAssistantText,
@@ -193,8 +194,14 @@ function sanitizeCharacterAgentIntent(intent: StoryCharacterAgentIntent) {
   };
 }
 
-function sanitizeSubjectiveRows(rows: readonly StorySubjectiveStateRow[]) {
+function sanitizeSubjectiveRows(
+  rows: readonly StorySubjectiveStateRow[],
+  input: RunStorySubjectiveProposalExtractorInput,
+) {
+  const presentEntityIds = new Set(input.presentEntityIds);
+
   return rows
+    .filter((row) => isSubjectiveRowVisibleInPrompt(row, presentEntityIds))
     .map((row) => {
       const value = storySubjectiveValueSchema.safeParse(row.value_json);
 
@@ -216,6 +223,25 @@ function sanitizeSubjectiveRows(rows: readonly StorySubjectiveStateRow[]) {
       };
     })
     .filter((row): row is NonNullable<typeof row> => row !== null);
+}
+
+function isSubjectiveRowVisibleInPrompt(
+  row: StorySubjectiveStateRow,
+  presentEntityIds: ReadonlySet<string>,
+): boolean {
+  if (!presentEntityIds.has(row.holder_entity_id)) {
+    return false;
+  }
+
+  if (row.target_entity_id === null) {
+    return row.kind === 'currentThought';
+  }
+
+  if (row.kind === 'currentThought' && row.target_entity_id === row.holder_entity_id) {
+    return true;
+  }
+
+  return presentEntityIds.has(row.target_entity_id);
 }
 
 function readProposalCandidates(json: unknown): readonly unknown[] {

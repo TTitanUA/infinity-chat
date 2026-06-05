@@ -5,7 +5,10 @@ import {
   storySceneSessionSettingsSchema,
   type StorySceneSessionSettings,
 } from '@shared/story-settings';
-import { storySubjectiveKindSchema } from '@shared/story-subjective';
+import {
+  storySubjectiveKindSchema,
+  storySubjectiveProposalStatusSchema,
+} from '@shared/story-subjective';
 import type { StoryCompletionReviewPacket } from '@shared/story-completion';
 import {
   storyCharacterAgentDebugSchema,
@@ -48,6 +51,7 @@ const trimmedDebugStringSchema = z.string().trim().min(1);
 
 const storySubjectiveProposalDebugItemSchema = z
   .object({
+    id: trimmedDebugStringSchema,
     holderEntityId: trimmedDebugStringSchema,
     targetEntityId: trimmedDebugStringSchema.nullable(),
     kind: storySubjectiveKindSchema,
@@ -55,6 +59,7 @@ const storySubjectiveProposalDebugItemSchema = z
     summary: trimmedDebugStringSchema,
     confidence: z.number().min(0).max(1),
     rationale: trimmedDebugStringSchema.max(2_000).optional(),
+    status: storySubjectiveProposalStatusSchema,
   })
   .strict();
 
@@ -258,7 +263,7 @@ function containsForbiddenPrivateFields(value: unknown): boolean {
 }
 
 function isForbiddenPrivateDebugField(key: string): boolean {
-  const normalized = key.toLowerCase();
+  const normalized = key.toLowerCase().replace(/[^a-z0-9]/gu, '');
 
   return (
     normalized === 'private' ||
@@ -267,8 +272,8 @@ function isForbiddenPrivateDebugField(key: string): boolean {
     normalized === 'privatereasoning' ||
     normalized === 'messages' ||
     normalized === 'trace' ||
-    normalized === 'rawtext' ||
-    normalized === 'rawprompt' ||
+    normalized.startsWith('raw') ||
+    normalized.endsWith('raw') ||
     /^raw.*prompt$/u.test(normalized)
   );
 }

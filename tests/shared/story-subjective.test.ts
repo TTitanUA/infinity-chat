@@ -46,6 +46,35 @@ describe('story subjective schemas', () => {
     expect(parsed.confidence).toBe(0.42);
   });
 
+  it('rejects private or raw provider fields inside value details', () => {
+    expect(
+      storySubjectiveValueSchema.safeParse({
+        ...subjectiveValue(),
+        details: {
+          nested: {
+            privateNotes: 'SECRET_SUBJECTIVE_NOTE',
+          },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      storySubjectiveValueSchema.safeParse({
+        ...subjectiveValue(),
+        details: {
+          rawResponse: 'SECRET_SUBJECTIVE_PROVIDER_RESPONSE',
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      storySubjectiveValueSchema.safeParse({
+        ...subjectiveValue(),
+        details: {
+          providerRaw: 'SECRET_SUBJECTIVE_PROVIDER_RAW',
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it('accepts sentiment bands from -3 through 3', () => {
     for (const band of [-3, -2, -1, 0, 1, 2, 3]) {
       expect(

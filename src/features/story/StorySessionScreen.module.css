@@ -239,6 +239,37 @@
   font-size: 0.78rem;
 }
 
+.subjectiveProposalList {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.subjectiveProposalHeader {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: rgb(238 243 248 / 72%);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.subjectiveProposalItem {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+}
+
+.subjectiveProposalMeta {
+  color: rgb(238 243 248 / 62%);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.74rem;
+}
+
 @media (max-width: 720px) {
   .header,
   .composer,

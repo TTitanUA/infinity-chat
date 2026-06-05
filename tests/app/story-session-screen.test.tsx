@@ -539,6 +539,7 @@ describe('StorySessionScreen', () => {
                 status: 'ok',
                 items: [
                   {
+                    id: 'proposal-1',
                     holderEntityId: 'subjective-holder-anna',
                     targetEntityId: 'subjective-target-max',
                     kind: 'sentiment',
@@ -546,6 +547,7 @@ describe('StorySessionScreen', () => {
                     summary: 'Анна доверяет Максу чуть больше.',
                     confidence: 0.68,
                     rationale: 'Она приняла чашку без спора.',
+                    status: 'pending',
                   },
                 ],
               },
@@ -568,12 +570,14 @@ describe('StorySessionScreen', () => {
     expect(screen.getByText(/raw-choice-json/u)).toBeInTheDocument();
     expect(screen.getByText(/CH_ANNA_1/u)).toBeInTheDocument();
     expect(screen.getByText('subjectiveProposals')).toBeInTheDocument();
-    expect(screen.getByText(/subjective-holder-anna/u)).toBeInTheDocument();
-    expect(screen.getByText(/subjective-target-max/u)).toBeInTheDocument();
-    expect(screen.getByText(/Анна доверяет Максу чуть больше/u)).toBeInTheDocument();
-    expect(screen.getByText(/sentiment/u)).toBeInTheDocument();
-    expect(screen.getByText(/0.68/u)).toBeInTheDocument();
-    expect(screen.getByText(/Она приняла чашку без спора/u)).toBeInTheDocument();
+    expect(screen.getAllByText(/proposal-1/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/subjective-holder-anna/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/subjective-target-max/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/pending/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Анна доверяет Максу чуть больше/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/sentiment/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/0.68/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Она приняла чашку без спора/u).length).toBeGreaterThan(0);
     expect(screen.getByText(/careful/u)).toBeInTheDocument();
     expect(screen.getByText(/Offer tea without explaining why/u)).toBeInTheDocument();
     expect(screen.queryByText(/character-anna/u)).not.toBeInTheDocument();

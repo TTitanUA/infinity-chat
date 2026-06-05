@@ -19,6 +19,18 @@ export const storySubjectiveSourceValues = ['manual', 'agent', 'extractor', 'sys
 
 const idSchema = z.string().trim().min(1);
 const timestampSchema = z.string().datetime();
+const storySubjectiveValueDetailsSchema = z
+  .record(z.string(), z.unknown())
+  .superRefine((value, context) => {
+    if (!containsForbiddenSubjectiveDetailFields(value)) {
+      return;
+    }
+
+    context.addIssue({
+      code: 'custom',
+      message: 'Subjective value details cannot contain private or raw provider fields.',
+    });
+  });
 
 export const storySubjectiveKindSchema = z.enum(storySubjectiveKindValues);
 export const storySubjectiveProposalStatusSchema = z.enum(storySubjectiveProposalStatusValues);
@@ -31,7 +43,7 @@ export const storySubjectiveValueSchema = z
     confidence: z.number().min(0).max(1),
     polarity: z.number().min(-1).max(1),
     band: z.number().int().min(-3).max(3).nullable(),
-    details: z.record(z.string(), z.unknown()),
+    details: storySubjectiveValueDetailsSchema,
   })
   .strict();
 
@@ -80,3 +92,45 @@ export type StorySubjectiveSource = z.output<typeof storySubjectiveSourceSchema>
 export type StorySubjectiveValue = z.output<typeof storySubjectiveValueSchema>;
 export type StorySubjectiveState = z.output<typeof storySubjectiveStateSchema>;
 export type StorySubjectiveProposal = z.output<typeof storySubjectiveProposalSchema>;
+
+function containsForbiddenSubjectiveDetailFields(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(containsForbiddenSubjectiveDetailFields);
+  }
+
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  for (const [key, entry] of Object.entries(value)) {
+    if (isForbiddenSubjectiveDetailField(key)) {
+      return true;
+    }
+
+    if (containsForbiddenSubjectiveDetailFields(entry)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isForbiddenSubjectiveDetailField(key: string): boolean {
+  const normalized = key.toLowerCase().replace(/[^a-z0-9]/gu, '');
+
+  return (
+    normalized === 'private' ||
+    normalized === 'privatenotes' ||
+    normalized === 'privateprompt' ||
+    normalized === 'privatereasoning' ||
+    normalized === 'messages' ||
+    normalized === 'trace' ||
+    normalized.startsWith('raw') ||
+    normalized.endsWith('raw') ||
+    /^raw.*prompt$/u.test(normalized)
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

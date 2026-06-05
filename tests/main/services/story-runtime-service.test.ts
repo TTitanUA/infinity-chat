@@ -2301,6 +2301,7 @@ describe('story runtime service', () => {
         status: 'ok',
         items: [
           {
+            id: pending[0]?.id,
             holderEntityId: max.id,
             targetEntityId: currentDefaultParticipantId,
             kind: 'sentiment',
@@ -2308,6 +2309,7 @@ describe('story runtime service', () => {
             summary: 'Max is wary of the hero after her calm smile.',
             confidence: 0.82,
             rationale: 'The agent feeling, image intent, composer frame, and final prose agree.',
+            status: 'pending',
           },
         ],
       });

@@ -8,6 +8,7 @@ import {
   type RunStorySubjectiveProposalExtractorInput,
 } from '@main/story/story-subjective-proposal-extractor';
 import type { ProviderAdapter } from '@main/providers/types';
+import type { StorySubjectiveStateRow } from '@main/db/schema';
 import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
 
 const baseParseInput: ParseStorySubjectiveProposalExtractionInput = {
@@ -123,6 +124,30 @@ describe('parseStorySubjectiveProposalExtraction', () => {
     ]);
   });
 
+  it('skips proposals with private or raw provider fields nested in details', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({
+          proposedValue: {
+            summary: 'Leaky provider state.',
+            evidence: ['The model tried to store raw internals.'],
+            confidence: 0.5,
+            polarity: 0,
+            band: null,
+            details: {
+              rawProviderOutput: 'SECRET_EXTRACTOR_DETAIL',
+            },
+          },
+        }),
+        validProposal({ stateKey: 'valid-after-private-details' }),
+      ],
+    });
+
+    expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([
+      expect.objectContaining({ stateKey: 'valid-after-private-details' }),
+    ]);
+  });
+
   it('returns an empty array when no valid proposals are present', () => {
     const rawText = JSON.stringify({
       proposals: [
@@ -191,8 +216,15 @@ describe('runStorySubjectiveProposalExtractor', () => {
       storyEntityRefs: [
         { id: 'actor-player', kindId: 'character', label: 'Player', refSlug: 'CH_PLAYER_1' },
         { id: 'actor-max', kindId: 'character', label: 'Max', refSlug: 'CH_MAX_1' },
+        {
+          id: 'actor-off-scene',
+          kindId: 'character',
+          label: 'Off Scene',
+          refSlug: 'CH_OFF_SCENE_1',
+        },
         { id: 'entity-sign', kindId: 'object', label: 'Sign', refSlug: 'OBJ_SIGN_1' },
       ],
+      presentEntityIds: ['actor-player', 'actor-max'],
       frame: {
         input: {
           rawInput: 'I smile at Max. (OOC: Keep it tense.)',
@@ -239,11 +271,27 @@ describe('runStorySubjectiveProposalExtractor', () => {
       characterAgentIntents: [characterIntent],
       finalAssistantText:
         'You smile at Max, and he answers shortly, as if none of this matters.',
-      currentSubjectiveRows: [],
+      currentSubjectiveRows: [
+        subjectiveRow({
+          holderEntityId: 'actor-max',
+          targetEntityId: 'actor-player',
+          summary: 'Max already distrusts the player.',
+        }),
+        subjectiveRow({
+          holderEntityId: 'actor-max',
+          targetEntityId: 'actor-off-scene',
+          summary: 'SECRET_OFF_SCENE_SUBJECTIVE_ROW',
+        }),
+      ],
     };
 
     const drafts = await runStorySubjectiveProposalExtractor(input);
-    const promptText = JSON.stringify(completeChat.mock.calls[0]?.[0].messages);
+    const promptMessages = completeChat.mock.calls[0]?.[0].messages ?? [];
+    const promptText = JSON.stringify(promptMessages);
+    const userPrompt = promptMessages.find((message) => message.role === 'user')?.content ?? '';
+    const currentSubjectiveRowsPrompt = userPrompt.slice(
+      userPrompt.indexOf('Current subjective rows JSON:'),
+    );
 
     expect(drafts).toEqual([expect.objectContaining({ stateKey: 'toward-player' })]);
     expect(completeChat).toHaveBeenCalledTimes(1);
@@ -253,7 +301,41 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(promptText).toContain('the player smiles too calmly');
     expect(promptText).toContain('The hero smiles, and Max hides his nerves');
     expect(promptText).toContain('You smile at Max, and he answers shortly');
+    expect(promptText).toContain('Max already distrusts the player.');
+    expect(promptText).not.toContain('SECRET_OFF_SCENE_SUBJECTIVE_ROW');
+    expect(currentSubjectiveRowsPrompt).not.toContain('actor-off-scene');
     expect(promptText).not.toContain('PRIVATE_MAX_SECRET');
     expect(promptText).not.toContain('privateNotes');
   });
 });
+
+function subjectiveRow(input: {
+  readonly holderEntityId: string;
+  readonly targetEntityId: string | null;
+  readonly summary: string;
+}): StorySubjectiveStateRow {
+  return {
+    id: crypto.randomUUID(),
+    project_id: 'project-1',
+    session_id: 'session-1',
+    holder_entity_id: input.holderEntityId,
+    target_entity_id: input.targetEntityId,
+    target_entity_identity: input.targetEntityId ?? '__none__',
+    kind: 'belief',
+    state_key: 'surface',
+    value_json: {
+      summary: input.summary,
+      evidence: ['prior subjective state'],
+      confidence: 0.6,
+      polarity: 0.1,
+      band: null,
+      details: {},
+    },
+    confidence: 0.6,
+    evidence_json: ['prior subjective state'],
+    source_message_id: null,
+    source: 'extractor',
+    created_at: '2026-06-05T10:00:00.000Z',
+    updated_at: '2026-06-05T10:00:00.000Z',
+  };
+}

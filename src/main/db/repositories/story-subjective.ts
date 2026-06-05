@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import type {
   StorySubjectiveKind,
   StorySubjectiveProposalStatus,
@@ -10,6 +10,7 @@ import { decodeJson, jsonb } from '../json';
 import type {
   InfinityDatabase,
   JsonValue,
+  MessageRow,
   StorySubjectiveProposalRow,
   StorySubjectiveStateRow,
 } from '../schema';
@@ -48,6 +49,26 @@ export type CreateStorySubjectiveProposalInput = {
   readonly rationale?: string;
 };
 
+export type CreateStorySubjectiveProposalForAssistantMessageInput = Omit<
+  CreateStorySubjectiveProposalInput,
+  'projectId' | 'sessionId'
+>;
+
+export type CreateStorySubjectiveProposalsForAssistantMessageInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly assistantMessageId: string;
+  readonly proposals: readonly CreateStorySubjectiveProposalForAssistantMessageInput[];
+  readonly buildAssistantMetadata: (
+    proposals: readonly StorySubjectiveProposalRow[],
+  ) => unknown;
+};
+
+export type CreateStorySubjectiveProposalsForAssistantMessageResult = {
+  readonly assistantMessage: MessageRow;
+  readonly proposals: StorySubjectiveProposalRow[];
+};
+
 export type ListPendingStorySubjectiveProposalsInput = {
   readonly projectId: string;
   readonly sessionId: string;
@@ -55,6 +76,7 @@ export type ListPendingStorySubjectiveProposalsInput = {
 
 export type ResolveStorySubjectiveProposalInput = {
   readonly projectId: string;
+  readonly sessionId: string;
   readonly proposalId: string;
   readonly status: Exclude<StorySubjectiveProposalStatus, 'pending'>;
 };
@@ -65,6 +87,9 @@ export type StorySubjectiveRepository = {
     input: ListStorySubjectiveStatesForHoldersInput,
   ): Promise<StorySubjectiveStateRow[]>;
   createProposal(input: CreateStorySubjectiveProposalInput): Promise<StorySubjectiveProposalRow>;
+  createProposalsForAssistantMessage(
+    input: CreateStorySubjectiveProposalsForAssistantMessageInput,
+  ): Promise<CreateStorySubjectiveProposalsForAssistantMessageResult>;
   listPendingProposals(
     input: ListPendingStorySubjectiveProposalsInput,
   ): Promise<StorySubjectiveProposalRow[]>;
@@ -110,6 +135,22 @@ const PROPOSAL_COLUMNS = [
   'created_at',
   'resolved_at',
 ] as const;
+
+const MESSAGE_COLUMNS = [
+  'id',
+  'project_id',
+  'session_id',
+  'order_index',
+  'role',
+  'status',
+  'content',
+  'metadata_json',
+  'token_count',
+  'created_at',
+  'updated_at',
+] as const;
+
+type StorySubjectiveExecutor = Kysely<InfinityDatabase> | Transaction<InfinityDatabase>;
 
 export function createStorySubjectiveRepository(
   db: Kysely<InfinityDatabase>,
@@ -184,33 +225,33 @@ export function createStorySubjectiveRepository(
     },
 
     async createProposal(input) {
-      const proposedValue = storySubjectiveValueSchema.parse(input.proposedValue);
-      const row = await db
-        .insertInto('story_subjective_proposals')
-        .values({
-          id: createId(),
-          project_id: input.projectId,
-          session_id: input.sessionId,
-          holder_entity_id: input.holderEntityId,
-          target_entity_id: input.targetEntityId ?? null,
-          kind: input.kind,
-          state_key: input.stateKey,
-          proposed_value_json: jsonb(proposedValue),
-          confidence: proposedValue.confidence,
-          evidence_json: jsonb(proposedValue.evidence),
-          source_message_id: input.sourceMessageId ?? null,
-          turn_run_id: input.turnRunId ?? null,
-          user_message_id: input.userMessageId ?? null,
-          assistant_message_id: input.assistantMessageId ?? null,
-          source: input.source ?? 'extractor',
-          rationale: input.rationale ?? '',
-          created_at: nowIso(),
-          resolved_at: null,
-        })
-        .returning(PROPOSAL_COLUMNS)
-        .executeTakeFirstOrThrow();
+      return insertStorySubjectiveProposal(db, input);
+    },
 
-      return toProposalRow(row);
+    async createProposalsForAssistantMessage(input) {
+      return db.transaction().execute(async (trx) => {
+        const proposals: StorySubjectiveProposalRow[] = [];
+
+        for (const proposal of input.proposals) {
+          proposals.push(
+            await insertStorySubjectiveProposal(trx, {
+              ...proposal,
+              projectId: input.projectId,
+              sessionId: input.sessionId,
+              assistantMessageId: input.assistantMessageId,
+            }),
+          );
+        }
+
+        const assistantMessage = await updateAssistantMessageMetadata(trx, {
+          projectId: input.projectId,
+          sessionId: input.sessionId,
+          assistantMessageId: input.assistantMessageId,
+          metadata: input.buildAssistantMetadata(proposals),
+        });
+
+        return { assistantMessage, proposals };
+      });
     },
 
     async listPendingProposals(input) {
@@ -228,6 +269,10 @@ export function createStorySubjectiveRepository(
     },
 
     async resolveProposal(input) {
+      if ((input.status as StorySubjectiveProposalStatus) === 'pending') {
+        throw new RangeError('Story subjective proposal resolution requires a terminal status.');
+      }
+
       const row = await db
         .updateTable('story_subjective_proposals')
         .set({
@@ -235,13 +280,74 @@ export function createStorySubjectiveRepository(
           resolved_at: nowIso(),
         })
         .where('project_id', '=', input.projectId)
+        .where('session_id', '=', input.sessionId)
         .where('id', '=', input.proposalId)
+        .where('status', '=', 'pending')
         .returning(PROPOSAL_COLUMNS)
         .executeTakeFirstOrThrow();
 
       return toProposalRow(row);
     },
   };
+}
+
+async function insertStorySubjectiveProposal(
+  db: StorySubjectiveExecutor,
+  input: CreateStorySubjectiveProposalInput,
+): Promise<StorySubjectiveProposalRow> {
+  const proposedValue = storySubjectiveValueSchema.parse(input.proposedValue);
+  const row = await db
+    .insertInto('story_subjective_proposals')
+    .values({
+      id: createId(),
+      project_id: input.projectId,
+      session_id: input.sessionId,
+      holder_entity_id: input.holderEntityId,
+      target_entity_id: input.targetEntityId ?? null,
+      kind: input.kind,
+      state_key: input.stateKey,
+      proposed_value_json: jsonb(proposedValue),
+      confidence: proposedValue.confidence,
+      evidence_json: jsonb(proposedValue.evidence),
+      source_message_id: input.sourceMessageId ?? null,
+      turn_run_id: input.turnRunId ?? null,
+      user_message_id: input.userMessageId ?? null,
+      assistant_message_id: input.assistantMessageId ?? null,
+      source: input.source ?? 'extractor',
+      rationale: input.rationale ?? '',
+      created_at: nowIso(),
+      resolved_at: null,
+    })
+    .returning(PROPOSAL_COLUMNS)
+    .executeTakeFirstOrThrow();
+
+  return toProposalRow(row);
+}
+
+async function updateAssistantMessageMetadata(
+  db: StorySubjectiveExecutor,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly assistantMessageId: string;
+    readonly metadata: unknown;
+  },
+): Promise<MessageRow> {
+  const timestamp = nowIso();
+  const row = await db
+    .updateTable('messages')
+    .set({
+      metadata_json: jsonb(input.metadata),
+      updated_at: timestamp,
+    })
+    .where('id', '=', input.assistantMessageId)
+    .where('project_id', '=', input.projectId)
+    .where('session_id', '=', input.sessionId)
+    .where('role', '=', 'assistant')
+    .returning(MESSAGE_COLUMNS)
+    .executeTakeFirstOrThrow();
+
+  return row;
 }
 
 function toStateRow(row: StorySubjectiveStateRow): StorySubjectiveStateRow {
