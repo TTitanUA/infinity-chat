@@ -194,10 +194,57 @@ NPC agent должен читать их явно, а не как обычную
 
 Stage 6.5 не добавляет миграций, IPC, UI, auto-apply, batch review или новый `drive` kind.
 
+## Stage 6.6: Image Intent To Desired Image Proposals
+
+После Stage 6.5 `desiredImage` уже влияет на личный read path, но `imageIntent` еще не является надежным
+write-side источником. Stage 6.6 замыкает этот контур детерминированно:
+
+- `imageIntent` получает typed адресацию:
+  - `targetEntityId` - аудитория/получатель image management;
+  - `aboutEntityId` - чей образ управляется, `null` означает самого держателя;
+- текстовые `audience` и `about` остаются prompt/debug-пояснениями, но не используются для угадывания id;
+- addressable `imageIntent` создает pending `desiredImage` proposal с `source: 'agent'`;
+- proposal остается review-first и дедупится против explicit `psycheSignals` и extractor drafts;
+- если target/audience неоднозначен, draft пропускается.
+
+Stage 6.6 не добавляет миграций, IPC, UI, auto-apply, batch review, group audience или social contest.
+
+## Stage 6.7: Current Thought Lifecycle
+
+`currentThought` должен вести себя как активная текущая дума, а не как бесконечный список приватных
+заметок. Stage 6.7 вводит policy без изменения БД:
+
+- все новые `currentThought` drafts нормализуются до `targetEntityId: null` и `stateKey: 'default'`;
+- apply использует существующий upsert и перезаписывает один активный слот;
+- read path показывает только одну активную current thought строку на holder;
+- если в старых данных есть несколько current thoughts, read path предпочитает canonical `default`, затем
+  самый свежий `updated_at`;
+- directed-to-other `currentThought` не попадает в личный prompt.
+
+Stage 6.7 не добавляет delete/clear API, expiry columns, миграции, UI или auto-apply.
+
+## Stage 6.8: Soft Image Leak / Poise Proposals
+
+Stage 6.8 добавляет первый мягкий слой image leak без full immersive-sim mechanics. Если персонаж
+addressably пытается выглядеть определенным образом перед присутствующей аудиторией, runtime может
+создать pending `phantom` proposal у наблюдателя:
+
+- `holderEntityId` = audience/observer;
+- `targetEntityId` = персонаж, чей образ меняется (`aboutEntityId ?? actorEntityId`);
+- `kind` = `phantom`;
+- `source` = `system`, потому что это runtime mechanics, а не self-report наблюдателя;
+- summary формулируется вероятностно: аудитория *может* начать воспринимать цель так-то;
+- evidence/details содержат только публично-безопасные признаки image attempt;
+- proposal всегда pending и идет через обычный review inbox.
+
+Stage 6.8 не добавляет deterministic contest, social stats, dice, trust graph, ranks, groups, migrations,
+IPC, new UI, auto-apply, provider call или raw prompt debug.
+
 ## Stage 6.2+ Backlog
 
 - optional `drive` kind once storage semantics are proven;
-- image leak/poise mechanics later, only after basic self-report quality is good.
+- stronger image leak/poise mechanics later, only after proposal quality is good;
+- currentThought clear/expiry semantics if active-slot overwrite is not enough.
 
 ## Acceptance For Stage 6.1
 
