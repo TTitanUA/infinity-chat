@@ -11,6 +11,8 @@ import {
 } from '@shared/story-character-agents';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import type { JsonValue } from '@shared/ipc';
+import { readStoryAgenticActors } from './story-agentic-runtime';
+import { buildStorySubjectiveContextByHolder } from './story-subjective-context';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
 export type StoryCharacterAgentRunDebug = StoryCharacterAgentIntent & {
@@ -60,20 +62,30 @@ class SafeCharacterAgentError extends Error {}
 export async function runStoryCharacterAgents(
   input: RunStoryCharacterAgentsInput,
 ): Promise<RunStoryCharacterAgentsResult> {
-  const selectedAgentIds = input.sceneSetup.npcAgents
-    .filter((agent) => agent.enabled)
-    .map((agent) => agent.entityId);
+  const selectedAgentIds = selectStoryCharacterAgentEntityIds(input.sceneSetup);
 
   if (selectedAgentIds.length === 0) {
     return { intents: [], debugRuns: [] };
   }
 
+  const storyEntityRefs = input.storyEntityRefs ?? [];
+  const subjectiveRows = await input.repositories.storySubjective.listStatesForHolders({
+    projectId: input.project.id,
+    sessionId: input.session.id,
+    holderEntityIds: selectedAgentIds,
+  });
+  const subjectiveContextBlocks = buildStorySubjectiveContextByHolder({
+    holderEntityIds: selectedAgentIds,
+    presentEntityIds: collectPresentSceneEntityIds(input.sceneSetup),
+    rows: subjectiveRows,
+    storyEntityRefs,
+  });
   const agents = await input.repositories.storyCharacterAgents.listEnabledByEntityIds({
     projectId: input.project.id,
     entityIds: selectedAgentIds,
   });
   const order = new Map(selectedAgentIds.map((entityId, index) => [entityId, index]));
-  const entityRefIndex = createStoryEntityRefIdIndex(input.storyEntityRefs ?? []);
+  const entityRefIndex = createStoryEntityRefIdIndex(storyEntityRefs);
   const orderedAgents = [...agents].sort(
     (left, right) => (order.get(left.entity_id) ?? 0) - (order.get(right.entity_id) ?? 0),
   );
@@ -89,6 +101,9 @@ export async function runStoryCharacterAgents(
     }
 
     const displayName = agent.display_name || agentEntityRef.label;
+    const subjectiveContextBlock =
+      subjectiveContextBlocks.get(agent.entity_id) ?? 'Subjective context for this character:\nnone';
+    const subjectiveContextItems = countSubjectiveContextItems(subjectiveContextBlock);
 
     try {
       const rawText = await collectProviderText({
@@ -104,6 +119,7 @@ export async function runStoryCharacterAgents(
             privateNotes: agent.private_notes,
             goals: stringifyJsonList(agent.goals_json),
             boundaries: stringifyJsonList(agent.boundaries_json),
+            subjectiveContextBlock,
           },
           project: input.project,
           session: input.session,
@@ -129,7 +145,7 @@ export async function runStoryCharacterAgents(
         narratorAssistantMessageId: input.narratorAssistantMessageId,
         status: 'ok',
         sanitizedIntent: intent,
-        trace: { redacted: true, responseLength: rawText.length },
+        trace: { redacted: true, responseLength: rawText.length, subjectiveContextItems },
         error: null,
       });
 
@@ -154,7 +170,7 @@ export async function runStoryCharacterAgents(
         narratorAssistantMessageId: input.narratorAssistantMessageId,
         status: 'error',
         sanitizedIntent: intent,
-        trace: { redacted: true },
+        trace: { redacted: true, subjectiveContextItems },
         error: { message: safeError },
       });
 
@@ -191,6 +207,7 @@ function buildAgentMessages(input: {
     readonly privateNotes: string;
     readonly goals: readonly string[];
     readonly boundaries: readonly string[];
+    readonly subjectiveContextBlock: string;
   };
   readonly project: ProjectRow;
   readonly session: SessionRow;
@@ -213,6 +230,8 @@ function buildAgentMessages(input: {
         `agent.privateNotes: ${input.agent.privateNotes || 'none'}`,
         `agent.goals: ${formatList(input.agent.goals)}`,
         `agent.boundaries: ${formatList(input.agent.boundaries)}`,
+        '',
+        input.agent.subjectiveContextBlock,
         '',
         'Scene:',
         `projectId: ${input.project.id}`,
@@ -402,6 +421,31 @@ function formatRecentMessages(messages: readonly MessageRow[]): string {
 
 function formatList(values: readonly string[]): string {
   return values.length === 0 ? 'none' : values.join(' | ');
+}
+
+function selectStoryCharacterAgentEntityIds(sceneSetup: StoryScenePreparation): string[] {
+  const aiPersonalActors = readStoryAgenticActors(sceneSetup)
+    .filter((actor) => actor.controller === 'ai-personal')
+    .map((actor) => actor.entityId);
+
+  if (aiPersonalActors.length > 0) {
+    return aiPersonalActors;
+  }
+
+  return sceneSetup.npcAgents.filter((agent) => agent.enabled).map((agent) => agent.entityId);
+}
+
+function collectPresentSceneEntityIds(sceneSetup: StoryScenePreparation): string[] {
+  return [
+    ...new Set([
+      ...sceneSetup.participants,
+      ...readStoryAgenticActors(sceneSetup).map((actor) => actor.entityId),
+    ]),
+  ];
+}
+
+function countSubjectiveContextItems(block: string): number {
+  return block.split('\n').filter((line) => line.startsWith('- ')).length;
 }
 
 function createStoryEntityRefIdIndex(

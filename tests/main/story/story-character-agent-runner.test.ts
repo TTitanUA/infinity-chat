@@ -9,11 +9,13 @@ import type {
   SessionRow,
   StoryCharacterAgentRow,
   StoryCharacterAgentRunRow,
+  StorySubjectiveStateRow,
 } from '@main/db/schema';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import type { StoryRuntimeEntityRef } from '@main/story/story-runtime-context';
 import type { StoryMechanicsState } from '@shared/story-state';
 import type { StoryScenePreparation } from '@shared/story-settings';
+import type { StorySubjectiveKind, StorySubjectiveValue } from '@shared/story-subjective';
 
 const project = {
   id: 'project-1',
@@ -70,6 +72,37 @@ const storyEntityRefs: StoryRuntimeEntityRef[] = [
   { id: 'actor-player', kindId: 'character', label: 'Hero', refSlug: 'CH_HERO_1' },
   { id: 'actor-max', kindId: 'character', label: 'Max', refSlug: 'CH_MAX_1' },
 ];
+const actorSceneSetup: StoryScenePreparation = {
+  ...sceneSetup,
+  participants: ['actor-player', 'actor-ari', 'actor-bea'],
+  actors: [
+    {
+      entityId: 'actor-ari',
+      controller: 'ai-personal',
+      roleLabel: 'Ari',
+      instructions: '',
+    },
+    {
+      entityId: 'actor-player',
+      controller: 'player',
+      roleLabel: 'Hero',
+      instructions: '',
+    },
+    {
+      entityId: 'actor-bea',
+      controller: 'ai-personal',
+      roleLabel: 'Bea',
+      instructions: '',
+    },
+  ],
+  npcAgents: [],
+};
+const actorStoryEntityRefs: StoryRuntimeEntityRef[] = [
+  { id: 'actor-player', kindId: 'character', label: 'Hero', refSlug: 'CH_HERO_1' },
+  { id: 'actor-ari', kindId: 'character', label: 'Ari', refSlug: 'CH_ARI_1' },
+  { id: 'actor-bea', kindId: 'character', label: 'Bea', refSlug: 'CH_BEA_1' },
+  { id: 'actor-dina', kindId: 'character', label: 'Dina', refSlug: 'CH_DINA_1' },
+];
 const agent = {
   id: 'agent-1',
   project_id: 'project-1',
@@ -84,6 +117,18 @@ const agent = {
   created_at: '2026-06-05T10:00:00.000Z',
   updated_at: '2026-06-05T10:00:00.000Z',
 } as StoryCharacterAgentRow;
+const ariAgent = makeAgent({
+  id: 'agent-ari',
+  entityId: 'actor-ari',
+  displayName: 'Ari',
+  privateNotes: 'Ari private salt phrase.',
+});
+const beaAgent = makeAgent({
+  id: 'agent-bea',
+  entityId: 'actor-bea',
+  displayName: 'Bea',
+  privateNotes: 'Bea private sugar phrase.',
+});
 
 describe('runStoryCharacterAgents', () => {
   it('uses non-streaming completions for hidden personal NPC agent passes', async () => {
@@ -108,6 +153,9 @@ describe('runStoryCharacterAgents', () => {
       storyCharacterAgents: {
         listEnabledByEntityIds: vi.fn(async () => [agent]),
         createRun,
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
       },
     } as unknown as Repositories;
     const capturedMessages: ProviderChatMessage[][] = [];
@@ -166,10 +214,280 @@ describe('runStoryCharacterAgents', () => {
     expect(createRun).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'ok',
-        trace: { redacted: true, responseLength: expect.any(Number) },
+        trace: { redacted: true, responseLength: expect.any(Number), subjectiveContextItems: 0 },
       }),
     );
-    expect(JSON.stringify(capturedMessages[0])).toContain('story character agent intent request');
-    expect(JSON.stringify(capturedMessages[0])).toContain('CH_MAX_1');
+    const systemPrompt = getSystemPrompt(capturedMessages[0]);
+    expect(systemPrompt).toContain('story character agent intent request');
+    expect(systemPrompt).toContain('CH_MAX_1');
+    expect(systemPrompt).toContain('Subjective context for this character:\nnone');
+  });
+
+  it('selects ai-personal actors in actor order before legacy npc agents', async () => {
+    const createRun = createRunMock();
+    const repositories = {
+      storyCharacterAgents: {
+        listEnabledByEntityIds: vi.fn(async () => [beaAgent, ariAgent]),
+        createRun,
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+      },
+    } as unknown as Repositories;
+    const adapter = createAdapter();
+
+    const result = await runStoryCharacterAgents({
+      repositories,
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      userMessage,
+      narratorAssistantMessageId: 'message-assistant-1',
+      turnRunId: 'turn-run-1',
+      recentMessages,
+      sceneSetup: {
+        ...actorSceneSetup,
+        npcAgents: [{ entityId: 'actor-player', enabled: true, agentMode: 'manual' }],
+      },
+      state,
+      storyEntityRefs: actorStoryEntityRefs,
+    });
+
+    expect(repositories.storyCharacterAgents.listEnabledByEntityIds).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      entityIds: ['actor-ari', 'actor-bea'],
+    });
+    expect(repositories.storySubjective.listStatesForHolders).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      holderEntityIds: ['actor-ari', 'actor-bea'],
+    });
+    expect(result.intents.map((intent) => intent.entityId)).toEqual(['actor-ari', 'actor-bea']);
+    expect(result.intents.map((intent) => intent.displayName)).toEqual(['Ari', 'Bea']);
+    expect(adapter.completeChat).toHaveBeenCalledTimes(2);
+  });
+
+  it('feeds each selected actor only its own subjective context', async () => {
+    const createRun = createRunMock();
+    const subjectiveRows = [
+      subjectiveStateRow({
+        holderEntityId: 'actor-ari',
+        targetEntityId: 'actor-bea',
+        kind: 'sentiment',
+        stateKey: 'toward-bea',
+        summary: 'Ari trusts Bea with the locked bag',
+      }),
+      subjectiveStateRow({
+        holderEntityId: 'actor-bea',
+        targetEntityId: 'actor-ari',
+        kind: 'phantom',
+        stateKey: 'ari-shadow',
+        summary: 'Bea imagines Ari is about to accuse her',
+      }),
+      subjectiveStateRow({
+        holderEntityId: 'actor-bea',
+        targetEntityId: null,
+        kind: 'currentThought',
+        stateKey: 'active-thought',
+        summary: 'Bea wants to leave before questions sharpen',
+      }),
+      subjectiveStateRow({
+        holderEntityId: 'actor-ari',
+        targetEntityId: 'actor-dina',
+        kind: 'belief',
+        stateKey: 'dina-plan',
+        summary: 'Dina already knows the bag is missing',
+      }),
+    ];
+    const repositories = {
+      storyCharacterAgents: {
+        listEnabledByEntityIds: vi.fn(async () => [ariAgent, beaAgent]),
+        createRun,
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => subjectiveRows),
+      },
+    } as unknown as Repositories;
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const adapter = createAdapter(capturedMessages);
+
+    await runStoryCharacterAgents({
+      repositories,
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      userMessage,
+      narratorAssistantMessageId: 'message-assistant-1',
+      turnRunId: 'turn-run-1',
+      recentMessages,
+      sceneSetup: actorSceneSetup,
+      state,
+      storyEntityRefs: actorStoryEntityRefs,
+    });
+
+    const ariPrompt = getSystemPrompt(capturedMessages[0]);
+    const beaPrompt = getSystemPrompt(capturedMessages[1]);
+
+    expect(ariPrompt).toContain('Subjective context for this character:');
+    expect(ariPrompt).toContain('Ari trusts Bea with the locked bag');
+    expect(ariPrompt).not.toContain('Bea imagines Ari is about to accuse her');
+    expect(ariPrompt).not.toContain('Bea wants to leave before questions sharpen');
+    expect(ariPrompt).not.toContain('Dina already knows the bag is missing');
+    expect(beaPrompt).toContain('Bea imagines Ari is about to accuse her');
+    expect(beaPrompt).toContain('Bea wants to leave before questions sharpen');
+    expect(createRun).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        entityId: 'actor-ari',
+        trace: { redacted: true, responseLength: expect.any(Number), subjectiveContextItems: 1 },
+      }),
+    );
+    expect(JSON.stringify(createRun.mock.calls[0]?.[0].trace)).not.toContain('Ari trusts Bea');
+  });
+
+  it('does not load subjective rows when no personal agents are selected', async () => {
+    const repositories = {
+      storyCharacterAgents: {
+        listEnabledByEntityIds: vi.fn(async () => []),
+        createRun: createRunMock(),
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+      },
+    } as unknown as Repositories;
+    const adapter = createAdapter();
+
+    const result = await runStoryCharacterAgents({
+      repositories,
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      userMessage,
+      narratorAssistantMessageId: 'message-assistant-1',
+      turnRunId: 'turn-run-1',
+      recentMessages,
+      sceneSetup: { ...sceneSetup, npcAgents: [] },
+      state,
+      storyEntityRefs,
+    });
+
+    expect(result).toEqual({ intents: [], debugRuns: [] });
+    expect(repositories.storySubjective.listStatesForHolders).not.toHaveBeenCalled();
+    expect(adapter.completeChat).not.toHaveBeenCalled();
   });
 });
+
+function makeAgent(input: {
+  readonly id: string;
+  readonly entityId: string;
+  readonly displayName: string;
+  readonly privateNotes: string;
+}): StoryCharacterAgentRow {
+  return {
+    id: input.id,
+    project_id: 'project-1',
+    entity_id: input.entityId,
+    enabled: true,
+    display_name: input.displayName,
+    public_persona: `${input.displayName} watches carefully.`,
+    private_notes: input.privateNotes,
+    goals_json: [`keep ${input.displayName} consistent`],
+    boundaries_json: ['do not reveal private notes'],
+    settings_json: {},
+    created_at: '2026-06-05T10:00:00.000Z',
+    updated_at: '2026-06-05T10:00:00.000Z',
+  } as StoryCharacterAgentRow;
+}
+
+function createAdapter(capturedMessages: ProviderChatMessage[][] = []): ProviderAdapter {
+  return {
+    kind: 'mock',
+    listModels: async () => [],
+    completeChat: vi.fn(async (input) => {
+      capturedMessages.push([...input.messages]);
+
+      return {
+        content: JSON.stringify({
+          intent: 'Character keeps pressure low.',
+          publicIntent: 'Character tries to keep the scene steady.',
+          speech: null,
+          action: 'watches the others',
+          visibleEmotion: 'focused',
+          publicConstraints: [],
+        }),
+        finishReason: 'stop',
+      };
+    }),
+    streamChat() {
+      throw new Error('Hidden character agent passes should not use streamChat.');
+    },
+  };
+}
+
+function getSystemPrompt(messages: readonly ProviderChatMessage[] | undefined): string {
+  return messages?.find((message) => message.role === 'system')?.content ?? '';
+}
+
+function createRunMock() {
+  return vi.fn(async (input) => {
+    return {
+      id: `run-${input.entityId}`,
+      turn_run_id: input.turnRunId,
+      project_id: input.projectId,
+      session_id: input.sessionId,
+      agent_id: input.agentId,
+      entity_id: input.entityId,
+      user_message_id: input.userMessageId,
+      narrator_assistant_message_id: input.narratorAssistantMessageId,
+      status: input.status,
+      sanitized_intent_json: input.sanitizedIntent,
+      trace_json: input.trace,
+      error_json: input.error,
+      created_at: '2026-06-05T10:01:00.000Z',
+    } as StoryCharacterAgentRunRow;
+  });
+}
+
+function subjectiveStateRow(input: {
+  readonly holderEntityId: string;
+  readonly targetEntityId: string | null;
+  readonly kind: StorySubjectiveKind;
+  readonly stateKey: string;
+  readonly summary: string;
+}): StorySubjectiveStateRow {
+  const value: StorySubjectiveValue = {
+    summary: input.summary,
+    evidence: ['prior scene'],
+    confidence: 0.8,
+    polarity: 0.3,
+    band: 1,
+    details: {},
+  };
+
+  return {
+    id: `${input.holderEntityId}-${input.kind}-${input.stateKey}`,
+    project_id: 'project-1',
+    session_id: 'session-1',
+    holder_entity_id: input.holderEntityId,
+    target_entity_id: input.targetEntityId,
+    target_entity_identity: input.targetEntityId ?? '',
+    kind: input.kind,
+    state_key: input.stateKey,
+    value_json: value,
+    confidence: value.confidence,
+    evidence_json: value.evidence,
+    source_message_id: 'message-1',
+    source: 'manual',
+    created_at: '2026-06-05T10:00:00.000Z',
+    updated_at: '2026-06-05T10:01:00.000Z',
+  };
+}
