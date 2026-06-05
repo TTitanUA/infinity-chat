@@ -28,7 +28,8 @@ extractor и ручное apply/reject. Stage 6 добавляет более ж
 - image management first-class: персонаж понимает, что создает образ себя или другого в глазах аудитории;
 - phantom = cognitive belief-overlay о цели, а desired image = то, какой образ держатель пытается создать;
 - `(OOC: ...)` остается системным каналом и не должен писать психику/мир;
-- будущий `(Я: ...)` может стать self-channel игрока, но не входит в первый Stage 6.1 patch.
+- `(Я: ...)` становится self-channel игрока: внутреннее состояние player-character отдельно от видимого
+  действия и отдельно от OOC.
 
 ## Что не переносим сейчас
 
@@ -134,9 +135,33 @@ personal NPC agent
 This is still review-first. Signal-derived proposals are not applied automatically and do not bypass the
 same approve/apply/reject controls used by extractor proposals.
 
+## Stage 6.3: Player Self-Channel
+
+`(Я: ...)` - это player-character self-report:
+
+```text
+Я открываю дверь.
+(Я: Я не показываю Максу, что начинаю ему доверять.)
+(OOC: Держи сцену тихой.)
+```
+
+Семантика:
+
+- `playerAction` содержит только видимое действие игрока;
+- `playerSelfReport` содержит объединенные блоки `(Я: ...)`;
+- `oocDirective` содержит объединенные блоки `(OOC: ...)`;
+- planner/composer/writer видят `playerSelfReport`, но не должны рендерить его буквально как речь или
+  действие;
+- отдельный hidden pass может превратить `playerSelfReport` в pending subjective proposals с
+  `source: 'manual'`;
+- Stage 6.3 создает такие proposals только если в agentic scene ровно один `controller: 'player'` actor;
+- proposals остаются review-first: никакого auto-apply, миграции, нового IPC или нового UI-контрола.
+
+Обычный subjective extractor остается fallback для дыр, но его proposals exact-key dedupe against manual
+player self-report и NPC `psycheSignals`.
+
 ## Stage 6.2+ Backlog
 
-- `(Я: ...)` input split as player-character self-channel, separate from `(OOC: ...)`;
 - optional `drive` kind and current-thought/drives read path once storage semantics are proven;
 - better review inbox for all pending proposals, not only debug modal;
 - image leak/poise mechanics later, only after basic self-report quality is good.
