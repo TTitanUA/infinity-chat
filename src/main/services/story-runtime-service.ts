@@ -1725,11 +1725,19 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
       frame: input.agenticFrame,
       sceneSetup: input.sceneSetup,
     });
+    const subjectiveRowHolderEntityIds = collectAgenticSubjectiveRowHolderEntityIds({
+      holderEntityIds,
+      presentEntityIds,
+    });
     const currentSubjectiveRows = await input.repositories.storySubjective.listStatesForHolders({
       projectId: input.project.id,
       sessionId: input.session.id,
-      holderEntityIds,
+      holderEntityIds: subjectiveRowHolderEntityIds,
     });
+    const extractorSubjectiveRows = filterStorySubjectiveRowsForHolders(
+      currentSubjectiveRows,
+      holderEntityIds,
+    );
     const playerSelfReportDrafts = normalizeStorySubjectiveProposalDrafts(
       await runStoryPlayerSelfReportProposalExtractor({
         adapter: input.adapter,
@@ -1763,6 +1771,7 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
         storyEntityRefs: input.storyEntityRefs,
         holderEntityIds,
         presentEntityIds,
+        currentSubjectiveRows,
       }),
     );
     const extractorDrafts = normalizeStorySubjectiveProposalDrafts(
@@ -1778,7 +1787,7 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
         frame: input.agenticFrame,
         characterAgentIntents: input.characterAgentIntents,
         finalAssistantText: input.assistantMessage.content,
-        currentSubjectiveRows,
+        currentSubjectiveRows: extractorSubjectiveRows,
       }),
     );
     const deterministicDrafts = dedupeStorySubjectiveProposalDrafts([
@@ -1833,6 +1842,22 @@ async function updateAssistantSubjectiveProposalMetadata(input: {
 
 function collectAgenticHolderEntityIds(frame: StoryAgenticPipelineFrame): string[] {
   return [...new Set(frame.actors.map((actor) => actor.entityId))];
+}
+
+function collectAgenticSubjectiveRowHolderEntityIds(input: {
+  readonly holderEntityIds: readonly string[];
+  readonly presentEntityIds: readonly string[];
+}): string[] {
+  return [...new Set([...input.holderEntityIds, ...input.presentEntityIds])];
+}
+
+function filterStorySubjectiveRowsForHolders(
+  rows: readonly StorySubjectiveStateRow[],
+  holderEntityIds: readonly string[],
+): StorySubjectiveStateRow[] {
+  const allowedHolderEntityIds = new Set(holderEntityIds);
+
+  return rows.filter((row) => allowedHolderEntityIds.has(row.holder_entity_id));
 }
 
 function collectAgenticPresentEntityIds(input: {

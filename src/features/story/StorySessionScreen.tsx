@@ -67,6 +67,12 @@ import {
 import { storyCodexQueryKeys } from './story-codex-query-keys';
 import { StorySceneCompletionReviewDialog } from './StorySceneCompletionReviewDialog';
 import { storyQueryKeys } from './story-query-keys';
+import {
+  filterSubjectiveInboxProposals,
+  getSubjectiveProposalSourceFilterOptions,
+  groupSubjectiveInboxProposals,
+  type SubjectiveProposalSourceFilter,
+} from './story-subjective-inbox-model';
 import styles from './StorySessionScreen.module.css';
 
 type StorySessionScreenProps = {
@@ -124,6 +130,8 @@ export function StorySessionScreen({
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [isSubjectiveProposalInboxOpen, setIsSubjectiveProposalInboxOpen] = useState(false);
+  const [subjectiveProposalSourceFilter, setSubjectiveProposalSourceFilter] =
+    useState<SubjectiveProposalSourceFilter>('all');
   const [subjectiveProposalError, setSubjectiveProposalError] = useState<UserFacingError | null>(
     null,
   );
@@ -183,10 +191,24 @@ export function StorySessionScreen({
         sessionId,
       }),
   });
+  const storyEntitiesQuery = useQuery({
+    queryKey: ['storyCodex', 'entities', projectId, 'all'],
+    queryFn: () => window.infinity.storyCodex.listEntities({ projectId }),
+  });
   const charactersQuery = useQuery({
     queryKey: ['story-session-role-characters', projectId],
     queryFn: () => window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
   });
+  const storyEntityLabelById = useMemo(
+    () =>
+      new Map(
+        (storyEntitiesQuery.data ?? []).map((entity) => [
+          entity.id,
+          formatStoryEntityRef(entity),
+        ] as const),
+      ),
+    [storyEntitiesQuery.data],
+  );
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
   const playerRole = useMemo(() => getScenePlayerRole(currentSession), [currentSession]);
   const lengthSignals = useMemo(
@@ -450,6 +472,7 @@ export function StorySessionScreen({
   function handleSubjectiveProposalInboxClose(): void {
     subjectiveProposalReviewMutation.reset();
     setSubjectiveProposalError(null);
+    setSubjectiveProposalSourceFilter('all');
     setIsSubjectiveProposalInboxOpen(false);
   }
 
@@ -672,6 +695,9 @@ export function StorySessionScreen({
               ? (subjectiveProposalReviewMutation.variables?.proposalId ?? null)
               : null
           }
+          sourceFilter={subjectiveProposalSourceFilter}
+          storyEntityLabelById={storyEntityLabelById}
+          onSourceFilterChange={setSubjectiveProposalSourceFilter}
         />
       ) : null}
       {isContextDialogOpen && contextQuery.data !== undefined ? (
@@ -850,10 +876,13 @@ function SubjectiveProposalInboxDialog({
   onApply,
   onClose,
   onReject,
+  onSourceFilterChange,
   proposals,
   reviewError,
   reviewPendingAction,
   reviewPendingProposalId,
+  sourceFilter,
+  storyEntityLabelById,
 }: {
   readonly error: string | null;
   readonly isLoading: boolean;
@@ -861,13 +890,29 @@ function SubjectiveProposalInboxDialog({
   readonly onApply: (proposalId: string) => void;
   readonly onClose: () => void;
   readonly onReject: (proposalId: string) => void;
+  readonly onSourceFilterChange: (filter: SubjectiveProposalSourceFilter) => void;
   readonly proposals: readonly PendingSubjectiveProposal[];
   readonly reviewError: string | null;
   readonly reviewPendingAction: SubjectiveProposalReviewAction | null;
   readonly reviewPendingProposalId: string | null;
+  readonly sourceFilter: SubjectiveProposalSourceFilter;
+  readonly storyEntityLabelById: ReadonlyMap<string, string>;
 }): JSX.Element {
   const titleId = 'story-subjective-proposal-inbox-title';
   const isAnyReviewPending = reviewPendingProposalId !== null;
+  const sourceFilterOptions = getSubjectiveProposalSourceFilterOptions(proposals);
+  const filteredProposals = filterSubjectiveInboxProposals(proposals, sourceFilter);
+  const formatEntity = useCallback(
+    (id: string | null, options?: { readonly selfLabel?: string }): string => {
+      if (id === null) {
+        return options?.selfLabel ?? 'self';
+      }
+
+      return storyEntityLabelById.get(id) ?? id;
+    },
+    [storyEntityLabelById],
+  );
+  const proposalGroups = groupSubjectiveInboxProposals(filteredProposals, formatEntity);
 
   return (
     <ModalBackdrop>
@@ -893,64 +938,101 @@ function SubjectiveProposalInboxDialog({
                 title="Нет ожидающих ревью"
               />
             ) : (
-              <div className={styles.subjectiveInboxList}>
-                {proposals.map((proposal) => {
-                  const isReviewPending = reviewPendingProposalId === proposal.id;
-                  const isApplying = isReviewPending && reviewPendingAction === 'apply';
-                  const isRejecting = isReviewPending && reviewPendingAction === 'reject';
-                  const evidenceCount = proposal.proposedValue.evidence.length;
+              <>
+                <div
+                  aria-label="Фильтр источника субъективных предложений"
+                  className={styles.subjectiveInboxFilters}
+                  role="group"
+                >
+                  {sourceFilterOptions.map((option) => (
+                    <Button
+                      aria-pressed={option.id === sourceFilter}
+                      key={option.id}
+                      onClick={() => onSourceFilterChange(option.id)}
+                      variant={option.id === sourceFilter ? 'primary' : 'ghost'}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
+                {filteredProposals.length === 0 ? (
+                  <EmptyState
+                    description="Для выбранного источника нет ожидающих субъективных изменений."
+                    title="Нет предложений в фильтре"
+                  />
+                ) : (
+                  <div className={styles.subjectiveInboxGroupList}>
+                    {proposalGroups.map((group) => (
+                      <section className={styles.subjectiveInboxGroup} key={group.holderLabel}>
+                        <h3 className={styles.subjectiveInboxGroupTitle}>{group.holderLabel}</h3>
+                        <div className={styles.subjectiveInboxList}>
+                          {group.proposals.map((proposal) => {
+                            const isReviewPending = reviewPendingProposalId === proposal.id;
+                            const isApplying = isReviewPending && reviewPendingAction === 'apply';
+                            const isRejecting =
+                              isReviewPending && reviewPendingAction === 'reject';
+                            const evidenceCount = proposal.proposedValue.evidence.length;
 
-                  return (
-                    <div className={styles.subjectiveInboxItem} key={proposal.id}>
-                      <div className={styles.subjectiveInboxItemHeader}>
-                        <span className={styles.subjectiveInboxId}>{proposal.id}</span>
-                        <div className={styles.subjectiveInboxBadges}>
-                          <Badge tone="info">{proposal.source}</Badge>
-                          <StatusChip dotLabel={proposal.status} tone="info">
-                            {proposal.status}
-                          </StatusChip>
-                          <Badge>{`${proposal.kind} / ${proposal.stateKey}`}</Badge>
+                            return (
+                              <div className={styles.subjectiveInboxItem} key={proposal.id}>
+                                <div className={styles.subjectiveInboxItemHeader}>
+                                  <span className={styles.subjectiveInboxId}>{proposal.id}</span>
+                                  <div className={styles.subjectiveInboxBadges}>
+                                    <Badge tone="info">{proposal.source}</Badge>
+                                    <StatusChip dotLabel={proposal.status} tone="info">
+                                      {proposal.status}
+                                    </StatusChip>
+                                    <Badge>{`${proposal.kind} / ${proposal.stateKey}`}</Badge>
+                                  </div>
+                                </div>
+                                <span className={styles.subjectiveInboxRoute}>
+                                  {formatEntity(proposal.holderEntityId)} -&gt;{' '}
+                                  {formatEntity(proposal.targetEntityId, { selfLabel: 'self' })}
+                                </span>
+                                <p className={styles.subjectiveInboxSummary}>
+                                  {proposal.proposedValue.summary}
+                                </p>
+                                <div className={styles.subjectiveInboxMetaLine}>
+                                  <span>
+                                    confidence{' '}
+                                    {formatDebugNumber(proposal.proposedValue.confidence)}
+                                  </span>
+                                  <span>evidence {evidenceCount}</span>
+                                </div>
+                                {proposal.rationale.trim().length > 0 ? (
+                                  <p className={styles.subjectiveInboxRationale}>
+                                    {proposal.rationale}
+                                  </p>
+                                ) : null}
+                                {proposal.status === 'pending' ? (
+                                  <div className={styles.subjectiveInboxActions}>
+                                    <Button
+                                      disabled={isAnyReviewPending}
+                                      onClick={() => onApply(proposal.id)}
+                                      variant="secondary"
+                                    >
+                                      <CheckCircle2 aria-hidden="true" size={16} />
+                                      {isApplying ? 'Применяю...' : 'Применить'}
+                                    </Button>
+                                    <Button
+                                      disabled={isAnyReviewPending}
+                                      onClick={() => onReject(proposal.id)}
+                                      variant="ghost"
+                                    >
+                                      <X aria-hidden="true" size={16} />
+                                      {isRejecting ? 'Отклоняю...' : 'Отклонить'}
+                                    </Button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
                         </div>
-                      </div>
-                      <span className={styles.subjectiveInboxRoute}>
-                        {proposal.holderEntityId} -&gt; {proposal.targetEntityId ?? 'self'}
-                      </span>
-                      <p className={styles.subjectiveInboxSummary}>
-                        {proposal.proposedValue.summary}
-                      </p>
-                      <div className={styles.subjectiveInboxMetaLine}>
-                        <span>
-                          confidence {formatDebugNumber(proposal.proposedValue.confidence)}
-                        </span>
-                        <span>evidence {evidenceCount}</span>
-                      </div>
-                      {proposal.rationale.trim().length > 0 ? (
-                        <p className={styles.subjectiveInboxRationale}>{proposal.rationale}</p>
-                      ) : null}
-                      {proposal.status === 'pending' ? (
-                        <div className={styles.subjectiveInboxActions}>
-                          <Button
-                            disabled={isAnyReviewPending}
-                            onClick={() => onApply(proposal.id)}
-                            variant="secondary"
-                          >
-                            <CheckCircle2 aria-hidden="true" size={16} />
-                            {isApplying ? 'Применяю...' : 'Применить'}
-                          </Button>
-                          <Button
-                            disabled={isAnyReviewPending}
-                            onClick={() => onReject(proposal.id)}
-                            variant="ghost"
-                          >
-                            <X aria-hidden="true" size={16} />
-                            {isRejecting ? 'Отклоняю...' : 'Отклонить'}
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
+                      </section>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
             {reviewError ? (
               <StatusChip

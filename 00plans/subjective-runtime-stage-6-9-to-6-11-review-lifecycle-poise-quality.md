@@ -370,6 +370,11 @@
   In `story-runtime-service.ts`, pass `currentSubjectiveRows`:
 
   ```ts
+  const subjectiveRowHolderEntityIds = collectAgenticSubjectiveRowHolderEntityIds({
+    holderEntityIds,
+    presentEntityIds,
+  });
+
   createImagePoiseProposalDrafts({
     characterAgentIntents: input.characterAgentIntents,
     storyEntityRefs: input.storyEntityRefs,
@@ -378,6 +383,12 @@
     currentSubjectiveRows,
   })
   ```
+
+  `currentSubjectiveRows` must be loaded for actor holders plus present scene participants, not actors
+  alone. Image-poise suppression reads existing `phantom` rows from the audience holder, and the audience
+  can be a present participant that did not act in the frame. The widened row set is for deterministic
+  poise only; the LLM extractor must still receive actor-holder rows only so non-actor audience private
+  phantoms are not serialized into `Current subjective rows JSON`.
 
   Run:
   `npm test -- tests/main/story/story-image-poise-proposals.test.ts tests/main/services/story-runtime-service.test.ts`
@@ -458,4 +469,7 @@
 - Image-poise proposals require visible public evidence and no longer appear for empty method / no public surface attempts.
 - Image-poise confidence is deterministic, factor-based, and safe to inspect.
 - Existing applied `desiredImage`/`phantom` rows can support, weaken, or suppress poise proposals without exposing private row summaries.
+- Runtime loads current subjective rows for actor holders and present participants so non-actor audience
+  phantoms can suppress duplicate poise proposals.
+- The subjective extractor receives only actor-holder current rows, not the widened poise row set.
 - No migration, new IPC, auto-apply, batch action, new `drive` kind, full social contest, or extra provider call is added.

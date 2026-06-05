@@ -290,6 +290,10 @@ Stage 6.8 создавал мягкие `phantom` proposals с фиксиров�
   penalty и existing audience `phantom`;
 - matching existing audience `phantom` может suppress no-op duplicate;
 - strong different existing audience `phantom` может ослабить или отсеять слабую попытку;
+- runtime читает existing audience `phantom` rows у присутствующих участников сцены, даже если аудитория не
+  была actor текущего frame;
+- эти расширенные rows используются только deterministic poise helper; hidden extractor получает только
+  actor-holder subjective rows, чтобы non-actor private phantom не утекал в provider prompt;
 - details хранят только безопасные factor flags, без raw prompt, private notes, provider messages,
   `feeling`, `noticed` или summary текущих applied rows.
 

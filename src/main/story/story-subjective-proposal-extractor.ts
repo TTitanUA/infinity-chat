@@ -11,6 +11,8 @@ import {
   type StorySubjectiveValue,
 } from '@shared/story-subjective';
 import type { StoryAgenticPipelineFrame } from './story-agentic-runtime';
+import { isCurrentThoughtClearValue } from './story-current-thought-lifecycle';
+import { STORY_CURRENT_THOUGHT_STATE_KEY } from './story-subjective-draft-normalization';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
 export type StorySubjectiveProposalDraft = {
@@ -117,6 +119,7 @@ function buildSubjectiveProposalExtractorMessages(
         'Do not create near-duplicate desiredImage proposals for the same holder/audience/image attempt, even with a different stateKey.',
         'Deterministic image-poise drafts may already cover phantom changes.',
         'Do not duplicate the same audience/target/image attempt as phantom, even with a different stateKey.',
+        'For currentThought clear, create a currentThought proposal with stateKey "default", targetEntityId null, summary "No active private thought.", and details.currentThoughtLifecycle "cleared".',
         `Allowed subjective kinds: ${storySubjectiveKindValues.join(', ')}.`,
         'Return shape: {"proposals":[{"holderEntityId":"...","targetEntityId":null,"kind":"sentiment","stateKey":"...","proposedValue":{"summary":"...","evidence":["..."],"confidence":0.5,"polarity":0,"band":null,"details":{}},"rationale":"..."}]}.',
       ].join('\n'),
@@ -208,13 +211,20 @@ function sanitizeSubjectiveRows(
   input: RunStorySubjectiveProposalExtractorInput,
 ) {
   const presentEntityIds = new Set(input.presentEntityIds);
+  const activeCurrentThoughtRowIds = selectActiveCurrentThoughtPromptRowIds(rows, presentEntityIds);
 
   return rows
-    .filter((row) => isSubjectiveRowVisibleInPrompt(row, presentEntityIds))
+    .filter((row) =>
+      isSubjectiveRowVisibleInPrompt(row, presentEntityIds, activeCurrentThoughtRowIds),
+    )
     .map((row) => {
       const value = storySubjectiveValueSchema.safeParse(row.value_json);
 
       if (!value.success) {
+        return null;
+      }
+
+      if (row.kind === 'currentThought' && isCurrentThoughtClearValue(row.value_json)) {
         return null;
       }
 
@@ -237,20 +247,87 @@ function sanitizeSubjectiveRows(
 function isSubjectiveRowVisibleInPrompt(
   row: StorySubjectiveStateRow,
   presentEntityIds: ReadonlySet<string>,
+  activeCurrentThoughtRowIds: ReadonlySet<string>,
 ): boolean {
   if (!presentEntityIds.has(row.holder_entity_id)) {
     return false;
   }
 
-  if (row.target_entity_id === null) {
-    return row.kind === 'currentThought';
+  if (row.kind === 'currentThought') {
+    return activeCurrentThoughtRowIds.has(row.id);
   }
 
-  if (row.kind === 'currentThought' && row.target_entity_id === row.holder_entity_id) {
-    return true;
+  if (row.target_entity_id === null) {
+    return false;
   }
 
   return presentEntityIds.has(row.target_entity_id);
+}
+
+function selectActiveCurrentThoughtPromptRowIds(
+  rows: readonly StorySubjectiveStateRow[],
+  presentEntityIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const rowsByHolder = new Map<string, StorySubjectiveStateRow[]>();
+
+  for (const row of rows) {
+    if (!isCurrentThoughtPromptCandidate(row, presentEntityIds)) {
+      continue;
+    }
+
+    rowsByHolder.set(row.holder_entity_id, [
+      ...(rowsByHolder.get(row.holder_entity_id) ?? []),
+      row,
+    ]);
+  }
+
+  const selectedIds = new Set<string>();
+
+  for (const holderRows of rowsByHolder.values()) {
+    const [selected] = [...holderRows].sort(compareCurrentThoughtRows);
+
+    if (selected !== undefined && !isCurrentThoughtClearValue(selected.value_json)) {
+      selectedIds.add(selected.id);
+    }
+  }
+
+  return selectedIds;
+}
+
+function isCurrentThoughtPromptCandidate(
+  row: StorySubjectiveStateRow,
+  presentEntityIds: ReadonlySet<string>,
+): boolean {
+  return (
+    row.kind === 'currentThought' &&
+    presentEntityIds.has(row.holder_entity_id) &&
+    (row.target_entity_id === null || row.target_entity_id === row.holder_entity_id)
+  );
+}
+
+function compareCurrentThoughtRows(
+  left: StorySubjectiveStateRow,
+  right: StorySubjectiveStateRow,
+): number {
+  const leftTier = left.state_key === STORY_CURRENT_THOUGHT_STATE_KEY ? 0 : 1;
+  const rightTier = right.state_key === STORY_CURRENT_THOUGHT_STATE_KEY ? 0 : 1;
+
+  if (leftTier !== rightTier) {
+    return leftTier - rightTier;
+  }
+
+  const leftUpdatedAt = toTimestamp(left.updated_at);
+  const rightUpdatedAt = toTimestamp(right.updated_at);
+
+  if (leftUpdatedAt !== rightUpdatedAt) {
+    return rightUpdatedAt - leftUpdatedAt;
+  }
+
+  return left.id.localeCompare(right.id);
+}
+
+function toTimestamp(value: Date | string): number {
+  return value instanceof Date ? value.getTime() : Date.parse(value);
 }
 
 function readProposalCandidates(json: unknown): readonly unknown[] {

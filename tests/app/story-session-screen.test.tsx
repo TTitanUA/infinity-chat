@@ -461,21 +461,53 @@ describe('StorySessionScreen', () => {
           ),
         },
         storyCodex: {
-          listEntities: vi.fn(async () => [
-            {
-              id: 'anna',
-              projectId: 'project-1',
-              kindId: 'character',
-              refSlug: 'CH_ANNA_1',
-              label: 'Анна',
-              summary: 'Ставит чашку на стол.',
-              visibility: 'assistant-visible',
-              status: 'active',
-              attributes: {},
-              createdAt: timestamp,
-              updatedAt: timestamp,
-            },
-          ]),
+          listEntities: vi.fn(async (input?: { readonly kindId?: string }) => {
+            const entities = [
+              {
+                id: 'anna',
+                projectId: 'project-1',
+                kindId: 'character',
+                refSlug: 'CH_ANNA_1',
+                label: 'Анна',
+                summary: 'Ставит чашку на стол.',
+                visibility: 'assistant-visible',
+                status: 'active',
+                attributes: {},
+                createdAt: timestamp,
+                updatedAt: timestamp,
+              },
+              {
+                id: 'subjective-holder-anna',
+                projectId: 'project-1',
+                kindId: 'character',
+                refSlug: 'CH_ANNA_1',
+                label: 'Анна',
+                summary: 'Ставит чашку на стол.',
+                visibility: 'assistant-visible',
+                status: 'active',
+                attributes: {},
+                createdAt: timestamp,
+                updatedAt: timestamp,
+              },
+              {
+                id: 'subjective-target-max',
+                projectId: 'project-1',
+                kindId: 'character',
+                refSlug: 'CH_MAX_1',
+                label: 'Макс',
+                summary: 'Держит недосказанное письмо.',
+                visibility: 'assistant-visible',
+                status: 'active',
+                attributes: {},
+                createdAt: timestamp,
+                updatedAt: timestamp,
+              },
+            ];
+
+            return input?.kindId === undefined
+              ? entities
+              : entities.filter((entity) => entity.id === 'anna' && entity.kindId === input.kindId);
+          }),
         },
         storyRuntime: {
           applySubjectiveProposal: vi.fn(async () => subjectiveProposalReviewResult('applied')),
@@ -894,7 +926,7 @@ describe('StorySessionScreen', () => {
     );
   });
 
-  it('opens a scene-level subjective proposal inbox with pending count and proposal details', async () => {
+  it('opens a scene-level subjective proposal inbox with readable labels and source filters', async () => {
     vi.mocked(window.infinity.storyRuntime.listPendingSubjectiveProposals).mockResolvedValueOnce([
       pendingSubjectiveProposal(),
       pendingSubjectiveProposal({
@@ -914,6 +946,23 @@ describe('StorySessionScreen', () => {
         source: 'extractor',
         rationale: '',
       }),
+      pendingSubjectiveProposal({
+        id: 'pending-proposal-3',
+        holderEntityId: 'unknown-holder',
+        targetEntityId: null,
+        kind: 'currentThought',
+        stateKey: 'default',
+        proposedValue: {
+          summary: 'Неизвестный участник пытается собраться с мыслью.',
+          evidence: [],
+          confidence: 0.49,
+          polarity: 0,
+          band: null,
+          details: {},
+        },
+        source: 'manual',
+        rationale: '',
+      }),
     ]);
 
     renderStory();
@@ -925,7 +974,7 @@ describe('StorySessionScreen', () => {
       });
     });
 
-    const inboxButton = await screen.findByRole('button', { name: 'Ревью психики: 2' });
+    const inboxButton = await screen.findByRole('button', { name: 'Ревью психики: 3' });
 
     expect(inboxButton).toBeInTheDocument();
 
@@ -933,13 +982,17 @@ describe('StorySessionScreen', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
 
+    expect(within(dialog).getByRole('button', { name: 'All 3' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Manual 1' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Agent 1' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'System 0' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Extractor 1' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Анна (CH_ANNA_1)')).toBeInTheDocument();
     expect(within(dialog).getByText('pending-proposal-1')).toBeInTheDocument();
     expect(within(dialog).getByText('agent')).toBeInTheDocument();
-    expect(within(dialog).getAllByText('pending')).toHaveLength(2);
+    expect(within(dialog).getAllByText('pending')).toHaveLength(3);
     expect(within(dialog).getByText('sentiment / trust')).toBeInTheDocument();
-    expect(
-      within(dialog).getByText('subjective-holder-anna -> subjective-target-max'),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Анна (CH_ANNA_1) -> Макс (CH_MAX_1)')).toBeInTheDocument();
     expect(within(dialog).getByText('Анна доверяет Максу чуть больше.')).toBeInTheDocument();
     expect(within(dialog).getByText('confidence 0.68')).toBeInTheDocument();
     expect(within(dialog).getByText('evidence 2')).toBeInTheDocument();
@@ -948,6 +1001,79 @@ describe('StorySessionScreen', () => {
     expect(within(dialog).getByText('extractor')).toBeInTheDocument();
     expect(within(dialog).getByText('currentThought / surface-thought')).toBeInTheDocument();
     expect(within(dialog).getByText('subjective-holder-max -> self')).toBeInTheDocument();
+    expect(within(dialog).getByText('unknown-holder -> self')).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Agent 1' }));
+
+    expect(within(dialog).getByText('Анна доверяет Максу чуть больше.')).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText('Макс думает о недосказанном письме.'),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByText('Неизвестный участник пытается собраться с мыслью.'),
+    ).not.toBeInTheDocument();
+
+    const closeButtons = within(dialog).getAllByRole('button', { name: 'Закрыть' });
+    const footerCloseButton = closeButtons[closeButtons.length - 1];
+
+    expect(footerCloseButton).toBeDefined();
+
+    fireEvent.click(footerCloseButton);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ревью психики: 3' }));
+
+    const reopenedDialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
+
+    expect(within(reopenedDialog).getByRole('button', { name: 'All 3' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      within(reopenedDialog).getByText('Макс думает о недосказанном письме.'),
+    ).toBeInTheDocument();
+  });
+
+  it('preserves proposal ids when applying from a grouped subjective proposal inbox', async () => {
+    vi.mocked(window.infinity.storyRuntime.listPendingSubjectiveProposals).mockResolvedValueOnce([
+      pendingSubjectiveProposal(),
+      pendingSubjectiveProposal({
+        id: 'pending-proposal-2',
+        holderEntityId: 'subjective-holder-anna',
+        targetEntityId: null,
+        kind: 'currentThought',
+        stateKey: 'surface-thought',
+        proposedValue: {
+          summary: 'Анна думает о недосказанном письме.',
+          evidence: [],
+          confidence: 0.51,
+          polarity: 0,
+          band: null,
+          details: {},
+        },
+        source: 'extractor',
+        rationale: '',
+      }),
+    ]);
+    vi.mocked(window.infinity.storyRuntime.applySubjectiveProposal).mockResolvedValueOnce(
+      subjectiveProposalReviewResult('applied'),
+    );
+
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ревью психики: 2' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
+
+    expect(within(dialog).getByText('Анна (CH_ANNA_1)')).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Применить' })[0]);
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.applySubjectiveProposal).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        proposalId: 'pending-proposal-1',
+      });
+    });
   });
 
   it('applies a pending subjective proposal from the inbox and refreshes context and list', async () => {

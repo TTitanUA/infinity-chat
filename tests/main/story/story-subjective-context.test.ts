@@ -189,6 +189,46 @@ describe('story subjective context formatting', () => {
     );
   });
 
+  it('suppresses active current thought when canonical current thought is a clear marker', () => {
+    const block = formatStorySubjectiveContextBlock({
+      holderEntityId: 'actor-a',
+      presentEntityIds: ['actor-a', 'actor-b'],
+      rows: [
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'legacy-active-thought',
+          updatedAt: '2026-06-05T10:04:00.000Z',
+          summary: 'older legacy thought should stay suppressed',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-a',
+          kind: 'currentThought',
+          stateKey: 'self-reminder',
+          updatedAt: '2026-06-05T10:03:00.000Z',
+          summary: 'older self thought should stay suppressed',
+        }),
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'default',
+          updatedAt: '2026-06-05T10:02:00.000Z',
+          summary: 'No active private thought.',
+          details: { currentThoughtLifecycle: 'cleared' },
+        }),
+      ],
+      storyEntityRefs,
+    });
+
+    expect(block).toBe('Subjective context for this character:\nnone');
+    expect(block).not.toContain('older legacy thought');
+    expect(block).not.toContain('older self thought');
+    expect(block).not.toContain('No active private thought.');
+  });
+
   it('formats empty holder context as none', () => {
     expect(
       formatStorySubjectiveContextBlock({

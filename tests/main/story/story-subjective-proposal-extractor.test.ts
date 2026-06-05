@@ -293,6 +293,34 @@ describe('runStorySubjectiveProposalExtractor', () => {
           targetEntityId: 'actor-off-scene',
           summary: 'SECRET_OFF_SCENE_SUBJECTIVE_ROW',
         }),
+        subjectiveRow({
+          id: 'actor-max-currentThought-legacy',
+          holderEntityId: 'actor-max',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'legacy-thought',
+          updatedAt: '2026-06-05T10:04:00.000Z',
+          summary: 'SECRET_LEGACY_CURRENT_THOUGHT_ROW',
+        }),
+        subjectiveRow({
+          id: 'actor-max-currentThought-directed',
+          holderEntityId: 'actor-max',
+          targetEntityId: 'actor-player',
+          kind: 'currentThought',
+          stateKey: 'default',
+          updatedAt: '2026-06-05T10:05:00.000Z',
+          summary: 'SECRET_DIRECTED_CURRENT_THOUGHT_ROW',
+        }),
+        subjectiveRow({
+          id: 'actor-max-currentThought-clear',
+          holderEntityId: 'actor-max',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'default',
+          updatedAt: '2026-06-05T10:02:00.000Z',
+          summary: 'No active private thought.',
+          details: { currentThoughtLifecycle: 'cleared' },
+        }),
       ],
     };
 
@@ -326,6 +354,9 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(systemPrompt).toContain(
       'Do not duplicate the same audience/target/image attempt as phantom, even with a different stateKey.',
     );
+    expect(systemPrompt).toContain(
+      'For currentThought clear, create a currentThought proposal with stateKey "default", targetEntityId null, summary "No active private thought.", and details.currentThoughtLifecycle "cleared".',
+    );
     expect(promptText).toContain('playerSelfReport');
     expect(promptText).toContain('I do not show Max that I trust him more.');
     expect(systemPrompt).toContain(
@@ -336,6 +367,12 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(promptText).toContain('The hero smiles, and Max hides his nerves');
     expect(promptText).toContain('You smile at Max, and he answers shortly');
     expect(promptText).toContain('Max already distrusts the player.');
+    expect(currentSubjectiveRowsPrompt).not.toContain('No active private thought.');
+    expect(currentSubjectiveRowsPrompt).not.toContain('currentThoughtLifecycle');
+    expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_LEGACY_CURRENT_THOUGHT_ROW');
+    expect(currentSubjectiveRowsPrompt).not.toContain('actor-max-currentThought-legacy');
+    expect(currentSubjectiveRowsPrompt).not.toContain('legacy-thought');
+    expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_DIRECTED_CURRENT_THOUGHT_ROW');
     expect(promptText).not.toContain('SECRET_OFF_SCENE_SUBJECTIVE_ROW');
     expect(currentSubjectiveRowsPrompt).not.toContain('actor-off-scene');
     expect(promptText).not.toContain('PRIVATE_MAX_SECRET');
@@ -344,32 +381,37 @@ describe('runStorySubjectiveProposalExtractor', () => {
 });
 
 function subjectiveRow(input: {
+  readonly id?: string;
   readonly holderEntityId: string;
   readonly targetEntityId: string | null;
+  readonly kind?: StorySubjectiveStateRow['kind'];
+  readonly stateKey?: string;
   readonly summary: string;
+  readonly details?: Record<string, unknown>;
+  readonly updatedAt?: string;
 }): StorySubjectiveStateRow {
   return {
-    id: crypto.randomUUID(),
+    id: input.id ?? crypto.randomUUID(),
     project_id: 'project-1',
     session_id: 'session-1',
     holder_entity_id: input.holderEntityId,
     target_entity_id: input.targetEntityId,
     target_entity_identity: input.targetEntityId ?? '__none__',
-    kind: 'belief',
-    state_key: 'surface',
+    kind: input.kind ?? 'belief',
+    state_key: input.stateKey ?? 'surface',
     value_json: {
       summary: input.summary,
       evidence: ['prior subjective state'],
       confidence: 0.6,
       polarity: 0.1,
       band: null,
-      details: {},
+      details: input.details ?? {},
     },
     confidence: 0.6,
     evidence_json: ['prior subjective state'],
     source_message_id: null,
     source: 'extractor',
     created_at: '2026-06-05T10:00:00.000Z',
-    updated_at: '2026-06-05T10:00:00.000Z',
+    updated_at: input.updatedAt ?? '2026-06-05T10:00:00.000Z',
   };
 }
