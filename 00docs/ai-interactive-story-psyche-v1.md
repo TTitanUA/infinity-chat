@@ -34,7 +34,6 @@ extractor и ручное apply/reject. Stage 6 добавляет более ж
 ## Что не переносим сейчас
 
 - новый storage engine или VarSlot;
-- `drive` как новый persisted kind;
 - world tick, sleep reflection cadence, schedules, ranks, groups;
 - deterministic image leak contests;
 - dedicated psyche editor, bulk operations, or auto-resolution;
@@ -300,10 +299,78 @@ Stage 6.8 создавал мягкие `phantom` proposals с фиксиров�
 Stage 6.11 не добавляет full contest, dice/social stats, ranks, group audience, auto-apply, migration,
 new IPC, provider call или objective truth rewrite.
 
-## Stage 6.2+ Backlog
+## Stage 6.12: Proposal Quality Gate
 
-- optional `drive` kind once storage semantics are proven;
+После self-report, player channel, image intent и image poise review inbox начинает получать много
+кандидатов. Stage 6.12 добавляет runtime-only quality gate между сборкой drafts и сохранением pending
+proposals:
+
+- manual player self-report и NPC `psycheSignals` защищены от policy suppression;
+- generated drafts получают source-aware confidence thresholds;
+- weak generated drafts без evidence или с слишком общим summary отсекаются;
+- generated drafts ограничиваются stable caps, чтобы один ход не превращался в мусорный список review;
+- assistant metadata хранит только compact quality counts (`input`, `kept`, suppressed by reason,
+  by source, by kind), без payload suppressed drafts;
+- репозиторий, DB schema, provider API, auto-apply и review semantics не меняются.
+
+Stage 6.12 не добавляет migration, new IPC, auto-apply, batch review или скрытое хранение rejected draft
+payloads.
+
+## Stage 6.13: Drive MVP
+
+`drive` становится persisted subjective kind, но в минимальной и безопасной форме:
+
+```ts
+type StorySubjectiveKind =
+  | 'sentiment'
+  | 'belief'
+  | 'phantom'
+  | 'desiredImage'
+  | 'currentThought'
+  | 'drive';
+```
+
+Семантика:
+
+- `drive` = приватная персистентная мотивация/стремление держателя;
+- holder всегда сам персонаж, `targetEntityId` нормализуется в `null`;
+- `stateKey` нормализуется в canonical `'default'`;
+- `drive` влияет на intent, restraint, speech/action choice и future self-report, но не должен
+  рендериться буквально как публичная истина;
+- `drive` proposals остаются review-first и проходят обычный pending/apply/reject loop;
+- Postgres constraints для subjective states/proposals расширяются отдельной migration.
+
+Stage 6.13 не добавляет drive editor, multiple named drives, objective goals, auto-apply, new IPC,
+world tick или schedules.
+
+## Stage 6.14: Psyche Context Sections
+
+После появления `drive` generic `Other subjective overlays` становится слишком мутным для personal-agent
+read path. Stage 6.14 разделяет приватный контекст психики на явные секции:
+
+- `Current private thought:`;
+- `Drive / motivation:`;
+- `Desired image / image management:`;
+- `Phantoms / perceived images:`;
+- `Beliefs:`;
+- `Sentiments:`.
+
+Секции выводятся только если есть строки. Privacy rules остаются прежними:
+
+- personal agent видит только rows своего holder;
+- directed rows видны только для присутствующих targets;
+- self-only rows (`currentThought`, `drive`) не направляются на других персонажей;
+- currentThought clear marker продолжает скрывать активную мысль;
+- raw/private details не попадают в prompt;
+- beliefs/phantoms/sentiments остаются субъективными и потенциально неверными, а не objective truth.
+
+Stage 6.14 не добавляет migration, new provider call, new UI, auto-apply, full social contest или psyche
+editor.
+
+## Stage 6.15+ Backlog
+
 - richer expiry semantics for `currentThought` if clear marker is not enough;
+- multiple named drive slots only after single-slot drive volume/UX is proven;
 - fuller social contest/image leak mechanics after proposal volume and UX stay manageable;
 - dedicated psyche editor or batch operations after the review model is stable.
 
