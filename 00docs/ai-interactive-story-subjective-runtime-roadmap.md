@@ -15,6 +15,7 @@ runtime, а добавляет к нему слой субъективного �
 - `F:\projects\simple-story\00docs\PRODUCT_PIVOT_TEXT_RPG.md`
 - `F:\projects\simple-story\00docs\TURN_AND_AGENT_LOD_DESIGN.md`
 - `00docs/ai-interactive-story-agentic-runtime-pivot.md`
+- `00docs/ai-interactive-story-psyche-v1.md`
 - `00docs/development-rules-v1.md`
 
 ## 2. Основное решение
@@ -274,6 +275,19 @@ Acceptance:
 - approving or rejecting a proposal marks it terminal without writing state;
 - source assistant debug metadata is updated to match persisted proposal status;
 - story debug UI can apply/reject pending proposals without exposing private/raw payloads.
+
+### Stage 6: Psyche Self-Report Signals
+
+Import the useful part of `simple-story` psyche design without importing its immersive-sim substrate:
+personal NPC agents get a structured self-report field for noticeable internal shifts.
+
+Acceptance:
+
+- `StoryCharacterAgentIntent` supports bounded `psycheSignals` for existing subjective kinds;
+- `feeling` remains prose/debug color, while `psycheSignals` are the write-side psyche contract;
+- private notes are redacted from every signal before run/debug persistence;
+- subjective extractor receives sanitized signals as holder self-reports and avoids duplicate guesses;
+- no new database table, migration, IPC channel or auto-apply path is introduced in Stage 6.1.
 
 ## 11. Commit And KB Discipline
 

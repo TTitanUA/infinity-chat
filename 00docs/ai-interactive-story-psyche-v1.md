@@ -1,0 +1,130 @@
+# AI Interactive Story Psyche v1 Design
+
+Дата: 2026-06-05
+
+Статус: адаптация обновленного `simple-story` psyche concept под `infinity-chat`.
+
+Этот документ продолжает `00docs/ai-interactive-story-subjective-runtime-roadmap.md`. Stage 1-5 уже
+дали субъективный runtime: session-scoped state, pending proposals, read path для NPC, write-side
+extractor и ручное apply/reject. Stage 6 добавляет более живую модель психики, но сохраняет границу:
+`infinity-chat` остается story-first agentic runtime, а не полноценной immersive-sim песочницей.
+
+## Источники
+
+- `F:\projects\simple-story\00docs\PSYCHE_DESIGN.md`
+- `F:\projects\simple-story\00docs\PRODUCT_PIVOT_TEXT_RPG.md`
+- `F:\projects\simple-story\00docs\TURN_AND_AGENT_LOD_DESIGN.md`
+- `00docs/ai-interactive-story-subjective-runtime-roadmap.md`
+- `00docs/development-rules-v1.md`
+
+## Что переносим
+
+Из `simple-story` берем не VarSlot/op-DSL/world-tick, а психо-семантику:
+
+- психика = персистентность, преемственность и расхождение субъективных оверлеев;
+- `feeling` остается свободным текстом для рендера, но не должен быть главным источником записи;
+- главный write-контракт для NPC: структурный self-report от самого держателя, потом mechanics, потом
+  extractor как добор дыр;
+- image management first-class: персонаж понимает, что создает образ себя или другого в глазах аудитории;
+- phantom = cognitive belief-overlay о цели, а desired image = то, какой образ держатель пытается создать;
+- `(OOC: ...)` остается системным каналом и не должен писать психику/мир;
+- будущий `(Я: ...)` может стать self-channel игрока, но не входит в первый Stage 6.1 patch.
+
+## Что не переносим сейчас
+
+- новый storage engine или VarSlot;
+- `drive` как новый persisted kind;
+- world tick, sleep reflection cadence, schedules, ranks, groups;
+- deterministic image leak contests;
+- dedicated psyche editor/inbox;
+- автоматическое применение self-report в durable state без review loop.
+
+## Подходы
+
+### A. Минимальный prompt-only tweak
+
+Просто усилить prompt extractor: просить лучше учитывать `feeling`, `noticed`, `imageIntent`.
+
+Плюс: очень дешево.
+Минус: остается главная проблема `simple-story` - локальная модель должна угадывать, к кому относится
+свободный `feeling`, и это снова дает промахи атрибуции.
+
+### B. Структурный NPC self-report поверх текущего runtime
+
+Добавить в `StoryCharacterAgentIntent` массив `psycheSignals`: короткие адресные сигналы от самого NPC
+о заметном изменении sentiment/belief/phantom/desiredImage/currentThought. Extractor получает эти
+сигналы как более авторитетный вход, но по-прежнему создает proposals, а не пишет state напрямую.
+
+Плюс: убирает угадывание субъекта, не меняет БД, сохраняет review loop, хорошо ложится на текущий код.
+Минус: один дополнительный structured field в personal-agent JSON; нужно жестко редактировать приватные
+фрагменты и держать лимиты.
+
+### C. Deterministic self-report to proposal conversion
+
+Конвертировать `psycheSignals` в proposal rows без LLM extractor.
+
+Плюс: меньше галлюцинаций и дешевле.
+Минус: сложнее анти-дубль с extractor, больше UX-шума proposals, раньше времени нужно решать conflict
+policy и confidence semantics.
+
+Решение для Stage 6.1: **B**. Это лучший баланс живости и малой цены. C можно добавить позже как
+hardening, когда увидим реальные паттерны signal quality.
+
+## Stage 6.1: NPC Psyche Self-Report Signals
+
+Добавляем новый публично-безопасный сигнал:
+
+```ts
+type StoryCharacterAgentPsycheSignal = {
+  targetEntityId: string | null;
+  kind: 'sentiment' | 'belief' | 'phantom' | 'desiredImage' | 'currentThought';
+  stateKey: string;
+  summary: string;
+  evidence: string[];
+  confidence: number;
+  polarity: number;
+  band: number | null;
+  rationale: string;
+};
+```
+
+Семантика:
+
+- holder всегда равен `StoryCharacterAgentIntent.entityId`;
+- target должен быть `null` для self/currentThought или id присутствующей/известной цели для directed kinds;
+- signal сообщает не прозу и не raw reasoning, а короткий self-report: "что во мне заметно изменилось";
+- signal не применяется автоматически: он идет в subjective extractor, а затем в обычный pending proposal;
+- `feeling` остается для writer/describer, `psycheSignals` - для persisted psyche proposals;
+- private notes, raw prompts, traces, provider messages и любые приватные фрагменты редактируются до записи
+  character-agent run/debug metadata.
+
+## Expected Flow
+
+```text
+personal NPC agent
+  -> intent/line/feeling/noticed/imageIntent/psycheSignals
+  -> sanitized character-agent run metadata
+  -> composer/writer event frame
+  -> subjective proposal extractor
+       reads psycheSignals as holder self-report
+       fills only missing context from feeling/noticed/final prose
+  -> pending story_subjective_proposals
+  -> user apply/reject
+  -> story_subjective_states
+```
+
+## Stage 6.2+ Backlog
+
+- `(Я: ...)` input split as player-character self-channel, separate from `(OOC: ...)`;
+- deterministic conversion of high-confidence self-report signals to proposals before extractor;
+- optional `drive` kind and current-thought/drives read path once storage semantics are proven;
+- better review inbox for all pending proposals, not only debug modal;
+- image leak/poise mechanics later, only after basic self-report quality is good.
+
+## Acceptance For Stage 6.1
+
+- personal NPC JSON schema accepts bounded `psycheSignals`;
+- runner prompt tells NPC to emit `psycheSignals` only for noticeable internal shifts;
+- private notes are redacted from every signal field before persistence/debug;
+- extractor prompt receives sanitized `psycheSignals` and treats them as self-report, not as final state;
+- tests prove `completeChat` remains non-streaming and no new storage/migration is required.
