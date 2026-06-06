@@ -103,6 +103,7 @@ describe('Story development workflow scripts', () => {
 
     expect(args[0]).toBe('run');
     expect(args).toContain('--fileParallelism=false');
+    expect(args).toContain('--testTimeout=10000');
     expect(args).toEqual(expect.arrayContaining(storyTestSuites.all));
   });
 

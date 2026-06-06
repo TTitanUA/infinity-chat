@@ -76,6 +76,9 @@ npm run test:story
 npm run test:story:runtime
 ```
 
+The Story lane uses an explicit 10s per-test timeout for DB-heavy runtime scenarios; the default 5s timeout is
+too tight for full-suite rollback/regenerate tests on a loaded local process.
+
 Use `npm run test:story:parallel` only as a local experiment after fixture work, or use the lighter app/shared
 lanes when the change is frontend/shared-only:
 
@@ -113,14 +116,14 @@ npm run audit:story-files
 
 Initial audit candidates:
 
-| File                                                       | Approx lines | Next action                                                                                                                              |
-| ---------------------------------------------------------- | -----------: | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         3134 | Critical; hub model/prompt/parser/UI/config/runner/persistence slices extracted, next split relation persistence helpers or hub actions. |
-| `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.                         |
-| `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                             |
-| `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                                           |
-| `tests/app/story-scene-preparation-screen.test.tsx`        |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                                      |
-| `src/features/story/StorySessionScreen.tsx`                |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups.                      |
+| File                                                       | Approx lines | Next action                                                                                                              |
+| ---------------------------------------------------------- | -----------: | ------------------------------------------------------------------------------------------------------------------------ |
+| `src/features/story/StoryProjectHub.tsx`                   |         3127 | Critical; hub model/prompt/parser/UI/config/runner/persistence slices extracted, next split hub actions or data helpers. |
+| `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.         |
+| `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.             |
+| `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                           |
+| `tests/app/story-scene-preparation-screen.test.tsx`        |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                      |
+| `src/features/story/StorySessionScreen.tsx`                |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups.      |
 
 Completed frontend split: pure Story Hub map/canvas model logic now lives in
 `src/features/story/story-project-hub-map-model.ts`; `StoryProjectHub.tsx` keeps rendering, CSS-bound React
@@ -187,8 +190,14 @@ Completed frontend split: Story Hub non-relation selected-profile entity persist
 config-driven success message; `StoryProjectHub.tsx` still owns review guards, selected profile filtering, busy
 flags, map updates, pipeline clear/error state, user-facing action status and relation persistence.
 
-Next Story Hub frontend split should extract relation selected-profile persistence helpers or other hub action
-helpers instead of adding new behavior to the screen monolith.
+Completed frontend split: Story Hub relation selected-profile persistence now lives in
+`src/features/story/story-project-hub-relation-profile-persistence.ts`. It owns selected relation profile to
+`storyCodex:createRelation` input mapping and the relation success message; `StoryProjectHub.tsx` still owns
+review guards, selected profile filtering, busy flags, map updates, pipeline clear/error state and user-facing
+relation action status.
+
+Next Story Hub frontend split should extract hub action/data helpers instead of adding new behavior to the
+screen monolith.
 
 Completed backend splits: `story-runtime-service.ts` is now an IPC facade for Story runtime actions, with
 send-turn setup, branching setup, choices, subjective proposal operations, narrator response, narrator

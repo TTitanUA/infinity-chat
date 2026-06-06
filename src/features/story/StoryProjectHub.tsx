@@ -90,6 +90,7 @@ import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extr
 import { runStoryHubLayerCandidateExtraction } from './story-project-hub-layer-candidate-runner';
 import { persistStoryHubLayerProfiles } from './story-project-hub-layer-profile-persistence';
 import { runStoryHubLayerProfileExpansion } from './story-project-hub-layer-profile-runner';
+import { persistStoryHubRelationProfiles } from './story-project-hub-relation-profile-persistence';
 import { runStoryHubRelationProfileExpansion } from './story-project-hub-relation-profile-runner';
 import {
   createStoryReadinessAuditSystemPrompt,
@@ -2082,28 +2083,20 @@ export function StoryProjectHub({
     setIsExtractingRelations(true);
 
     try {
-      const createdRelations = await Promise.all(
-        selectedProfiles.map((profile) =>
-          window.infinity.storyCodex.createRelation({
-            attributes: profile.attributes,
-            projectId: project.id,
-            relationType: profile.relationType,
-            sourceEntityId: profile.sourceEntityId,
-            strength: profile.strength,
-            targetEntityId: profile.targetEntityId,
-            visibility: 'assistant-visible',
-          }),
-        ),
-      );
+      const result = await persistStoryHubRelationProfiles({
+        createRelation: window.infinity.storyCodex.createRelation,
+        profiles: selectedProfiles,
+        projectId: project.id,
+      });
 
       setMapLoadState((current) => ({
         ...current,
-        relations: [...createdRelations, ...current.relations],
+        relations: [...result.createdRelations, ...current.relations],
         status: 'loaded',
       }));
       setRelationExtractionPipeline(null);
       setRelationActionStatus({
-        message: `Создано связей: ${createdRelations.length}`,
+        message: result.successMessage,
         tone: 'success',
       });
     } catch {

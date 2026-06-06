@@ -64,6 +64,7 @@ export function buildVitestArgs(input = {}) {
   return [
     'run',
     ...(serial ? ['--fileParallelism=false'] : []),
+    '--testTimeout=10000',
     ...selectedSuite,
     ...(input.passThrough ?? []),
   ];

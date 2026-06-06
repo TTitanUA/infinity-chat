@@ -27,6 +27,8 @@ of service/screen megafiles in small, testable stages.
       `test:story:ui`, `test:story:shared`, and `test:story:e2e`.
 - [x] Make default Story and runtime Story tests serial because split DB-heavy runtime files expose fixture
       contention under Vitest file parallelism; keep `test:story:parallel` as an explicit experiment.
+- [x] Give Story domain lanes an explicit 10s per-test timeout because DB-heavy rollback/regenerate runtime
+      tests can exceed Vitest's default 5s timeout in the full suite.
 - [x] Verify with `npm run test:story`.
 
 ## Task 2: File Audit Lane
@@ -102,8 +104,10 @@ Future small stages should happen in this order:
    3230 lines. Twelfth frontend slice completed: relation profile expansion orchestration now lives in
    `story-project-hub-relation-profile-runner.ts`; `StoryProjectHub.tsx` is now 3163 lines. Thirteenth frontend
    slice completed: non-relation selected profile persistence now lives in
-   `story-project-hub-layer-profile-persistence.ts`; `StoryProjectHub.tsx` is now 3134 lines. Continue by
-   extracting relation selected-profile persistence helpers or other hub action helpers.
+   `story-project-hub-layer-profile-persistence.ts`; `StoryProjectHub.tsx` is now 3134 lines. Fourteenth
+   frontend slice completed: relation selected profile persistence now lives in
+   `story-project-hub-relation-profile-persistence.ts`; `StoryProjectHub.tsx` is now 3127 lines. Continue by
+   extracting hub action/data helpers.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
