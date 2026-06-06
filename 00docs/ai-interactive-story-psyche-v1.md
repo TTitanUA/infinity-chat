@@ -2,6 +2,8 @@
 
 Дата: 2026-06-05
 
+Обновлено: 2026-06-06 после story-first audit.
+
 Статус: адаптация обновленного `simple-story` psyche concept под `infinity-chat`.
 
 Этот документ продолжает `00docs/ai-interactive-story-subjective-runtime-roadmap.md`. Stage 1-5 уже
@@ -15,6 +17,7 @@ extractor и ручное apply/reject. Stage 6 добавляет более ж
 - `F:\projects\simple-story\00docs\PRODUCT_PIVOT_TEXT_RPG.md`
 - `F:\projects\simple-story\00docs\TURN_AND_AGENT_LOD_DESIGN.md`
 - `00docs/ai-interactive-story-subjective-runtime-roadmap.md`
+- `00docs/ai-interactive-story-story-first-guardrails.md`
 - `00docs/development-rules-v1.md`
 
 ## Что переносим
@@ -36,8 +39,13 @@ extractor и ручное apply/reject. Stage 6 добавляет более ж
 - новый storage engine или VarSlot;
 - world tick, sleep reflection cadence, schedules, ranks, groups;
 - deterministic image leak contests;
+- social stats, dice, win/lose image resolution, op-DSL action resolution, inventory/combat/quests;
 - dedicated psyche editor, bulk operations, or auto-resolution;
 - автоматическое применение self-report в durable state без review loop.
+
+После аудита 2026-06-06 это не просто "не сейчас", а product guardrail: `simple-story` остается донором
+психо-семантики, но не архитектурной базой. Любой будущий этап, который выглядит как game mechanic,
+должен сначала пройти отдельное story-first review.
 
 ## Подходы
 
@@ -231,8 +239,8 @@ addressably пытается выглядеть определенным обр�
 - `holderEntityId` = audience/observer;
 - `targetEntityId` = персонаж, чей образ меняется (`aboutEntityId ?? actorEntityId`);
 - `kind` = `phantom`;
-- `source` = `system`, потому что это runtime mechanics, а не self-report наблюдателя;
-- summary формулируется вероятностно: аудитория *может* начать воспринимать цель так-то;
+- `source` = `system`, потому что это runtime editorial helper, а не self-report наблюдателя;
+- summary формулируется вероятностно: аудитория _может_ начать воспринимать цель так-то;
 - evidence/details содержат только публично-безопасные признаки image attempt;
 - proposal всегда pending и идет через обычный review inbox.
 
@@ -260,8 +268,10 @@ new IPC или приватный debug surface.
 Stage 6.7 сделал `currentThought` одним active slot, но не давал явно очистить слот. Stage 6.10 добавляет
 no-migration clear semantics через валидное subjective value:
 
-```ts
-details: { currentThoughtLifecycle: 'cleared' }
+```text
+details: {
+  currentThoughtLifecycle: 'cleared'
+}
 ```
 
 Семантика:
@@ -297,7 +307,8 @@ Stage 6.8 создавал мягкие `phantom` proposals с фиксиров�
   `feeling`, `noticed` или summary текущих applied rows.
 
 Stage 6.11 не добавляет full contest, dice/social stats, ranks, group audience, auto-apply, migration,
-new IPC, provider call или objective truth rewrite.
+new IPC, provider call или objective truth rewrite. Confidence здесь остается фильтром review-кандидата,
+а не шансом успеха попытки образа.
 
 ## Stage 6.12: Proposal Quality Gate
 
@@ -389,7 +400,7 @@ Stage 6.15 не добавляет migration, new IPC, auto-apply, batch review 
 Stage 6.10 дал только clear marker. Stage 6.16 расширяет это до маленькой review-first lifecycle
 лексики через `details.currentThoughtLifecycle`:
 
-```ts
+```text
 'cleared' | 'expired' | 'suppressed' | 'refocused'
 ```
 
@@ -420,8 +431,10 @@ Review inbox теперь показывает advisory hint, что сдела�
 Hint считается backend-ом при `storyRuntime:listPendingSubjectiveProposals` через сравнение pending
 proposal identity с текущими states holder-ов. В DTO попадает только:
 
-```ts
-applyHint: { effect: 'create' | 'overwrite' }
+```text
+applyHint: {
+  effect: 'create' | 'overwrite'
+}
 ```
 
 Текущее subjective value, evidence, details и private/raw prompt data не раскрываются. Hint advisory:
@@ -430,10 +443,20 @@ state может измениться между list и apply, а строги�
 
 Stage 6.17 не добавляет new IPC channel, batch review, conflict merge UI, auto-apply или value diff.
 
-## Stage 6.18+ Backlog
+## Stage 6.18: Story-First Mechanics Audit
+
+Перед следующими psyche-расширениями нужно выполнить отдельный audit stage:
+
+- закрепить `00docs/ai-interactive-story-story-first-guardrails.md` как guardrail для будущих планов;
+- решить судьбу legacy `storyMechanicsState` и `story-state-delta-extractor`;
+- проверить `mechanicHooks` в generated choices и убрать/законсервировать game-facing semantics;
+- убедиться, что image-poise остается review-first proposal helper, а не social resolution;
+- переписать backlog так, чтобы в нем не было social contest, dice/rank mechanics, schedules/world tick,
+  inventory/combat/quests или off-screen life loop.
+
+## Stage 6.19+ Backlog
 
 - multiple named drive slots only after single-slot drive volume/UX is proven;
-- fuller social contest/image leak mechanics after proposal volume and UX stay manageable;
 - versioned apply/precondition semantics if advisory overwrite hints are not enough;
 - transcript-turn TTL or story-time expiry only after we have a clear story-time model;
 - dedicated psyche editor or batch operations after the review model is stable.

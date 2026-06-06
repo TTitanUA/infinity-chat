@@ -2,6 +2,8 @@
 
 Дата: 2026-06-05
 
+Обновлено: 2026-06-06 после story-first audit.
+
 Статус: общий план изменений после сверки с обновлениями `simple-story`.
 
 Этот документ продолжает `00docs/ai-interactive-story-agentic-runtime-pivot.md`. Он не отменяет agentic
@@ -16,6 +18,7 @@ runtime, а добавляет к нему слой субъективного �
 - `F:\projects\simple-story\00docs\TURN_AND_AGENT_LOD_DESIGN.md`
 - `00docs/ai-interactive-story-agentic-runtime-pivot.md`
 - `00docs/ai-interactive-story-psyche-v1.md`
+- `00docs/ai-interactive-story-story-first-guardrails.md`
 - `00docs/development-rules-v1.md`
 
 ## 2. Основное решение
@@ -41,6 +44,11 @@ runtime, а добавляет к нему слой субъективного �
 
 В `infinity-chat` история остаётся продуктовой рамкой: пользователь играет сцену, а агентный рантайм даёт
 меньше галлюцинаций, больше приватности и более живые реакции.
+
+Аудит 2026-06-06 уточнил границу: `simple-story` является донором психо-семантики, а не продуктовой
+архитектурой. Новые этапы не должны двигать `infinity-chat` к text-RPG/living-world форме. Перед
+дальнейшим расширением Stage 6 нужно проверить и зафиксировать судьбу legacy mechanics state,
+`story-state-delta-extractor`, `mechanicHooks` и image-poise scoring.
 
 ## 3. Целевая модель
 
@@ -289,6 +297,19 @@ Acceptance:
 - subjective extractor receives sanitized signals as holder self-reports and avoids duplicate guesses;
 - no new database table, migration, IPC channel or auto-apply path is introduced in Stage 6.1.
 
+### Stage 6.18: Story-First Mechanics Audit
+
+Pause new psyche mechanics and audit the game-leaning runtime surfaces before adding more behavior.
+
+Acceptance:
+
+- document whether legacy `storyMechanicsState` remains, is renamed, constrained, disabled, or retired;
+- classify `story-state-delta-extractor` as an editorial scene-state helper or plan its removal;
+- decide whether generated-choice `mechanicHooks` stay in DTOs, become advisory-only, or are deprecated;
+- constrain image-poise scoring to review-first phantom proposals and forbid social contest semantics;
+- update active docs/plans so future backlog cannot silently reintroduce world ticks, schedules, dice,
+  ranks/groups mechanics, inventory/combat/quests, or deterministic social win/lose resolution.
+
 ## 11. Commit And KB Discipline
 
 Each stage should be one commit unless a stage reveals a necessary preparatory commit. After each commit:
@@ -300,6 +321,7 @@ Each stage should be one commit unless a stage reveals a necessary preparatory c
 ## 12. Self-Review
 
 - The plan keeps `infinity-chat` story-first and does not import the whole `simple-story` sandbox.
+- `simple-story` is a semantic donor for psyche/phantoms only, not the product architecture.
 - `hasCanon` is the main conceptual axis, not a separate subsystem split.
 - NPC image management is first-class from v1 through `imageIntent`, `desiredImage` and proposals.
 - Hidden LLM passes remain non-streaming.

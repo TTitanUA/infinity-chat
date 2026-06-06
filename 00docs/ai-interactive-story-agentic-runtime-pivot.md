@@ -2,6 +2,8 @@
 
 Дата: 2026-06-04
 
+Обновлено: 2026-06-06 после story-first audit.
+
 Статус: дизайн pivot-а утвержден в обсуждении и ожидает ревью файла перед implementation planning. Этот документ становится новым источником правды для направления `AI Interactive Story`; старые stage-планы после консолидации должны быть сведены в legacy summary и удалены из активного дерева документации.
 
 Источники контекста:
@@ -9,6 +11,7 @@
 - `F:\projects\simple-story\00docs\TURN_AND_AGENT_LOD_DESIGN.md`
 - `F:\projects\simple-story\00docs\NPC_PSYCHE_AND_KNOWLEDGE_DESIGN.md`
 - `F:\projects\simple-story\00docs\CONTEXT_AND_NPC_DESIGN.md`
+- `00docs/ai-interactive-story-story-first-guardrails.md`
 - текущие `infinity-chat` Story планы и runtime stages.
 
 ## 1. Pivot Summary
@@ -248,17 +251,20 @@ group-image
 
 `imageIntent` не гарантирует успех. Composer и extractor должны учитывать старый фантом аудитории, доверие, публичные доказательства, заметность признаков, эмоциональное состояние, противоречия и убедительность действия.
 
-Возможные исходы:
+Возможные нарративные варианты восприятия:
 
 ```text
-success        = аудитория поверила
-partial        = аудитория сомневается, но не уверена
-failure        = попытка не сработала
-backfire       = попытка раскрыла больше, чем скрыла
-split audience = разные персонажи восприняли попытку по-разному
+accepted reading = аудитория могла поверить
+uncertain reading = аудитория могла сомневаться, но не быть уверенной
+resisted reading = аудитория могла не принять попытку образа
+exposed reading = попытка могла раскрыть больше, чем скрыла
+split audience = разные персонажи могли воспринять попытку по-разному
 ```
 
-В первом implementation slice не требуется тяжелая механика бросков или social skills. Достаточно структурно передавать `imageIntent` и показывать его в debug. Формальные навыки, contest и мета-фантомы можно строить позже.
+Это язык для composer/writer/extractor, а не обещание игрового резолвера. В `infinity-chat` не строим
+броски, social skills, social stats или deterministic contests для image management. Достаточно
+структурно передавать `imageIntent`, показывать его в debug и создавать review-first proposals там, где
+пользователь хочет сохранить изменение фантома.
 
 ## 8. What Becomes Legacy
 
@@ -459,7 +465,7 @@ Phase 3: Psyche And Phantom Updates
 - NPC agents больше не optional spice, а базовый controller для AI-controlled actors.
 - Финальная проза не должна быть центральным местом принятия решений.
 - Субъективный контекст важнее всеведущего контекста.
-- Фантомы являются игровым полем социальной борьбы, а не пассивной заметкой.
+- Фантомы являются драматическим полем субъективного восприятия, а не пассивной заметкой.
 - Психика внедряется после runtime, но runtime сразу должен иметь поля и debug для psyche signals.
 - Debug является обязательной продуктовой поверхностью, потому что без него невозможно настраивать agentic pipeline.
 - Scene memory и durable canon остаются разделенными; активная сцена не пишет durable canon автоматически.
