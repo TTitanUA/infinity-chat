@@ -11,7 +11,7 @@ import {
   type TokenizerProfile,
   type TokenizerRuntime,
 } from '@main/chat/tokenizer-runtime';
-import { createId, nowIso } from '@main/db/ids';
+import { createId } from '@main/db/ids';
 import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type {
@@ -53,15 +53,19 @@ import {
   prepareStoryRegenerateAssistantTurn,
   prepareStoryRollbackTurn,
 } from '@main/story/story-runtime-branching';
+import { generateStoryChoices } from '@main/story/story-runtime-choices';
 import { prepareStorySendTurn } from '@main/story/story-runtime-send-turn';
 import {
-  loadPreparedStoryScene,
   loadProjectStoryEntities,
   mapStoryEntityRefs,
   resolveStoryResponsePlan,
   resolveTokenizerProfile,
   type StoryRuntimeResponsePlan,
 } from '@main/story/story-runtime-setup';
+import {
+  loadCurrentOrInitialStoryStatePreview,
+  loadOrCreateCurrentStoryStateSnapshot,
+} from '@main/story/story-runtime-state';
 import {
   buildStoryAgenticWriterInstruction,
   hasStoryAgenticActors,
@@ -94,14 +98,9 @@ import {
   createEmptyStorySubjectiveProposalQualitySummary,
 } from '@main/story/story-subjective-proposal-quality-policy';
 import { normalizeStorySubjectiveProposalDrafts } from '@main/story/story-subjective-draft-normalization';
-import {
-  createInitialStoryMechanicsState,
-  storyMechanicsStateSchema,
-  type StoryMechanicsState,
-} from '@shared/story-state';
+import { storyMechanicsStateSchema } from '@shared/story-state';
 import { storySubjectiveValueSchema, type StorySubjectiveSource } from '@shared/story-subjective';
 import { readCurrentThoughtLifecycle } from '@main/story/story-current-thought-lifecycle';
-import { z } from 'zod';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
 
@@ -152,20 +151,6 @@ type StoryResponsePlan = StoryRuntimeResponsePlan;
 type RuntimeSubjectiveProposalDraft = StorySubjectiveProposalDraft & {
   readonly source?: StorySubjectiveSource;
 };
-
-const generatedStoryChoiceSchema = z.object({
-  label: z.string().trim().min(1).max(120),
-  actionText: z.string().trim().min(1).max(1200),
-  tags: z.array(z.string().trim().min(1).max(80)).max(12).default([]),
-  risk: z.string().trim().max(240).nullable().default(null),
-  tone: z.string().trim().max(160).nullable().default(null),
-  mechanicHooks: z.unknown().default({}),
-  rationale: z.string().trim().max(1200).nullable().default(null),
-});
-
-const generatedStoryChoicesEnvelopeSchema = z.object({
-  choices: z.array(generatedStoryChoiceSchema).min(1).max(6),
-});
 
 export function createStoryRuntimeService(
   repositories: Repositories,
@@ -220,117 +205,23 @@ export function createStoryRuntimeService(
 
     async generateChoices(input) {
       const parsed = ipcContracts['storyRuntime:generateChoices'].input.parse(input);
-      const { project, session } = await loadPreparedStoryScene(repositories, {
+      const result = await generateStoryChoices({
+        repositories,
+        adapterRegistry,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
-      });
-      const assistantMessage = await repositories.messages.getMessage(parsed.assistantMessageId);
-
-      if (
-        assistantMessage === null ||
-        assistantMessage.project_id !== project.id ||
-        assistantMessage.session_id !== session.id
-      ) {
-        throw new RangeError('Сообщение ассистента недоступно.');
-      }
-
-      if (assistantMessage.role !== 'assistant' || assistantMessage.status !== 'complete') {
-        throw new RangeError('Варианты можно генерировать только для завершенного ответа.');
-      }
-
-      const recentMessages = await repositories.messages.listRecentMessages(session.id, 100);
-
-      if (recentMessages.some((message) => message.order_index > assistantMessage.order_index)) {
-        throw new RangeError('Варианты можно генерировать только для последнего ответа нарратора.');
-      }
-
-      const responsePlan = await resolveStoryResponsePlan(repositories, project, session);
-      const { provider, chatModel } = responsePlan.modelSelection;
-      const adapter = adapterRegistry.get(provider.kind);
-      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
-      const preparedSceneContext = validatePreparedStoryScene({ project, session });
-      const storyEntities = await loadProjectStoryEntities(repositories, project);
-      const storyEntityRefs = mapStoryEntityRefs(storyEntities);
-      validatePreparedStorySceneEntityRefs({
-        sceneSetup: preparedSceneContext.sceneSetup,
-        storyEntityRefs,
-      });
-      const stateSnapshot = await loadOrCreateCurrentStoryStateSnapshot({
-        repositories,
-        project,
-        session,
-        stateContext: preparedSceneContext,
-      });
-      const state = storyMechanicsStateSchema.parse(stateSnapshot.state_json);
-      const tokenizerRuntime =
-        contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
-      const tokenizerProfile = resolveTokenizerProfile(chatModel);
-      const storyCanonContext = await buildStoryCanonContext({
-        repositories,
-        project,
-        session,
-        entities: storyEntities,
-        semanticQuery: buildChoiceStoryCanonSemanticQuery(recentMessages, assistantMessage),
+        assistantMessageId: parsed.assistantMessageId,
+        ...(contextDependencies.tokenizerRuntime === undefined
+          ? {}
+          : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
         ...(contextDependencies.storyCanonSemanticRetriever === undefined
           ? {}
-          : { semanticRetriever: contextDependencies.storyCanonSemanticRetriever }),
-      });
-      const choicePromptMessage = {
-        role: 'user',
-        content: buildStoryChoiceGenerationPrompt({
-          assistantMessage,
-          choiceCount: preparedSceneContext.projectSettings.choicesPerTurn,
-        }),
-      } as const satisfies ProviderChatMessage;
-      const context = await assembleStoryRuntimeContextWithReport({
-        project,
-        session,
-        recentMessages: recentMessages.slice(-50),
-        selectedModelContextWindow: chatModel.context_window,
-        tokenizerRuntime,
-        tokenizerProfile,
-        state,
-        storyEntityRefs,
-        storyCanonContextMessage: storyCanonContext.message,
-        transientInstructionMessage: choicePromptMessage,
-      });
-      const rawText = await collectProviderText({
-        adapter,
-        providerId: provider.id,
-        model: chatModel.provider_model_id,
-        settings: providerSettings,
-        messages: context.messages,
-      });
-      const choices = parseGeneratedStoryChoices(rawText, {
-        choiceCount: preparedSceneContext.projectSettings.choicesPerTurn,
-      });
-      const createdAt = nowIso();
-      const choiceDtos = choices.map((choice) => ({
-        id: createId(),
-        label: choice.label,
-        actionText: choice.actionText,
-        tags: choice.tags,
-        risk: choice.risk,
-        tone: choice.tone,
-        mechanicHooks: normalizeChoiceMechanicHooks(choice.mechanicHooks),
-        rationale: choice.rationale,
-        createdAt,
-      }));
-      const metadata = readMessageMetadata(assistantMessage);
-      const updatedAssistant = await repositories.messages.updateMessage({
-        id: assistantMessage.id,
-        metadata: mergeStoryChoicesMetadata(metadata, {
-          sourceAssistantMessageId: assistantMessage.id,
-          stateSnapshotId: resolveChoiceStateSnapshotId(metadata) ?? stateSnapshot.id,
-          generatedAt: createdAt,
-          rawText,
-          choices: choiceDtos,
-        }),
+          : { storyCanonSemanticRetriever: contextDependencies.storyCanonSemanticRetriever }),
       });
 
       return {
-        assistantMessage: mapMessage(updatedAssistant),
-        choices: choiceDtos,
+        assistantMessage: mapMessage(result.assistantMessage),
+        choices: result.choices,
       };
     },
 
@@ -1258,107 +1149,6 @@ async function recordJournalSafely(
   }
 }
 
-async function collectProviderText(input: {
-  readonly adapter: ProviderAdapter;
-  readonly providerId: string;
-  readonly model: string;
-  readonly messages: readonly ProviderChatMessage[];
-  readonly settings: JsonValue;
-}): Promise<string> {
-  const completion = await input.adapter.completeChat({
-    providerId: input.providerId,
-    model: input.model,
-    messages: input.messages,
-    settings: input.settings,
-    signal: new AbortController().signal,
-  });
-
-  return completion.content;
-}
-
-function buildStoryChoiceGenerationPrompt(input: {
-  readonly assistantMessage: MessageRow;
-  readonly choiceCount: number;
-}): string {
-  const choiceCount = normalizeChoiceCount(input.choiceCount);
-
-  return [
-    'Сгенерируй варианты следующего действия игрока для интерактивной истории.',
-    'Это отдельный служебный запрос: не продолжай прозу, не пересказывай сцену, не добавляй scene-state/debug в видимый текст.',
-    `Верни строго JSON без markdown, формат: {"choices":[{"label":"...","actionText":"...","tags":["..."],"risk":null,"tone":"...","mechanicHooks":{},"rationale":"..."}]}.`,
-    'mechanicHooks - legacy compatibility field: always return {} and do not encode stats, checks, success/failure, or hidden outcomes.',
-    `Нужно ${choiceCount} вариантов. Варианты должны быть короткими, применимыми как действие игрока, и не детерминировать исход сцены.`,
-    `sourceAssistantMessageId: ${input.assistantMessage.id}`,
-    '',
-    'Narrator prose:',
-    input.assistantMessage.content,
-  ].join('\n');
-}
-
-function parseGeneratedStoryChoices(
-  rawText: string,
-  input: { readonly choiceCount: number },
-): z.output<typeof generatedStoryChoiceSchema>[] {
-  const json = parseJsonObjectFromProviderText(rawText);
-  const parsed = generatedStoryChoicesEnvelopeSchema.parse(json);
-  const choiceCount = normalizeChoiceCount(input.choiceCount);
-
-  return parsed.choices.slice(0, choiceCount);
-}
-
-function parseJsonObjectFromProviderText(rawText: string): unknown {
-  const trimmed = rawText.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/iu)?.[1]?.trim();
-  const firstBraceIndex = trimmed.indexOf('{');
-  const lastBraceIndex = trimmed.lastIndexOf('}');
-  const braced =
-    firstBraceIndex >= 0 && lastBraceIndex > firstBraceIndex
-      ? trimmed.slice(firstBraceIndex, lastBraceIndex + 1)
-      : undefined;
-  const candidates = [fenced, trimmed, braced].filter(
-    (candidate): candidate is string => candidate !== undefined && candidate.length > 0,
-  );
-
-  for (const candidate of candidates) {
-    try {
-      return JSON.parse(candidate);
-    } catch {
-      // Try the next extraction strategy.
-    }
-  }
-
-  throw new RangeError('Модель не вернула корректный JSON с вариантами действий.');
-}
-
-function normalizeChoiceCount(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 3;
-  }
-
-  return Math.min(Math.max(Math.floor(value), 1), 4);
-}
-
-function normalizeChoiceMechanicHooks(value: unknown): JsonValue {
-  void value;
-
-  return {};
-}
-
-function mergeStoryChoicesMetadata(
-  metadata: Record<string, unknown>,
-  choices: Record<string, unknown>,
-): Record<string, unknown> {
-  const story = isRecord(metadata.story) ? metadata.story : {};
-
-  return {
-    ...metadata,
-    story: {
-      ...story,
-      choices,
-    },
-  };
-}
-
 function mergeStoryCharacterAgentsMetadata(
   metadata: Record<string, unknown>,
   runs: readonly StoryCharacterAgentRunDebug[],
@@ -1393,18 +1183,6 @@ function mergeStoryAgenticMetadata(
   };
 }
 
-function resolveChoiceStateSnapshotId(metadata: Record<string, unknown>): string | null {
-  if (!isRecord(metadata.story) || !isRecord(metadata.story.mechanics)) {
-    return null;
-  }
-
-  const stateAfterSnapshotId = metadata.story.mechanics.stateAfterSnapshotId;
-
-  return typeof stateAfterSnapshotId === 'string' && stateAfterSnapshotId.length > 0
-    ? stateAfterSnapshotId
-    : null;
-}
-
 async function loadLatestStoryContextAssemblyReport(
   journal: StoryRuntimeJournal | undefined,
   input: {
@@ -1430,32 +1208,6 @@ async function loadLatestStoryContextAssemblyReport(
   } catch {
     return null;
   }
-}
-
-async function loadOrCreateCurrentStoryStateSnapshot(input: {
-  readonly repositories: Repositories;
-  readonly project: ProjectRow;
-  readonly session: SessionRow;
-  readonly stateContext: {
-    readonly projectSettings: ReturnType<typeof validatePreparedStoryScene>['projectSettings'];
-    readonly sceneSetup: ReturnType<typeof validatePreparedStoryScene>['sceneSetup'];
-  };
-}) {
-  const currentSnapshot = await input.repositories.storyState.getCurrentSnapshot({
-    projectId: input.project.id,
-    sessionId: input.session.id,
-  });
-
-  if (currentSnapshot !== null) {
-    return currentSnapshot;
-  }
-
-  return input.repositories.storyState.getOrCreateInitialSnapshot({
-    projectId: input.project.id,
-    sessionId: input.session.id,
-    projectSettings: input.stateContext.projectSettings,
-    sceneSetup: input.stateContext.sceneSetup,
-  });
 }
 
 async function loadSubjectiveProposalAssistantMessage(
@@ -1581,30 +1333,6 @@ function isStoryEntityReferenceRuntimeError(error: unknown): boolean {
     /story entity/i.test(error.message) &&
     (/\bref_slug\b/i.test(error.message) || /\bid\b/i.test(error.message))
   );
-}
-
-async function loadCurrentOrInitialStoryStatePreview(input: {
-  readonly repositories: Repositories;
-  readonly project: ProjectRow;
-  readonly session: SessionRow;
-  readonly stateContext: {
-    readonly projectSettings: ReturnType<typeof validatePreparedStoryScene>['projectSettings'];
-    readonly sceneSetup: ReturnType<typeof validatePreparedStoryScene>['sceneSetup'];
-  };
-}): Promise<StoryMechanicsState> {
-  const currentSnapshot = await input.repositories.storyState.getCurrentSnapshot({
-    projectId: input.project.id,
-    sessionId: input.session.id,
-  });
-
-  if (currentSnapshot !== null) {
-    return storyMechanicsStateSchema.parse(currentSnapshot.state_json);
-  }
-
-  return createInitialStoryMechanicsState({
-    projectSettings: input.stateContext.projectSettings,
-    sceneSetup: input.stateContext.sceneSetup,
-  });
 }
 
 async function updateAssistantSubjectiveProposalMetadata(input: {
@@ -1898,22 +1626,6 @@ function readMessageMetadata(message: MessageRow): Record<string, unknown> {
 
 function buildTurnStoryCanonSemanticQuery(userMessage: MessageRow): string {
   return userMessage.content;
-}
-
-function buildChoiceStoryCanonSemanticQuery(
-  recentMessages: readonly MessageRow[],
-  assistantMessage: MessageRow,
-): string {
-  const previousUserMessage = [...recentMessages]
-    .reverse()
-    .find(
-      (message) =>
-        message.role === 'user' &&
-        message.status === 'complete' &&
-        message.order_index < assistantMessage.order_index,
-    );
-
-  return [previousUserMessage?.content, assistantMessage.content].filter(Boolean).join('\n');
 }
 
 function formatErrorMessage(error: unknown): string {

@@ -118,7 +118,7 @@ Initial audit candidates:
 | `src/features/story/StoryProjectHub.tsx`              |        10115 | Critical split into hub slices before adding hub behavior.                                                          |
 | `tests/main/services/story-runtime-service.*.test.ts` |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                      |
 | `tests/app/story-scene-preparation-screen.test.tsx`   |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                 |
-| `src/main/services/story-runtime-service.ts`          |         1943 | Send/rollback/regenerate setup extracted; continue with narrator response pipeline, choices, and subjective ops.    |
+| `src/main/services/story-runtime-service.ts`          |         1655 | Send/rollback/regenerate/choices setup extracted; continue with narrator response pipeline and subjective ops.      |
 | `src/features/story/StorySessionScreen.tsx`           |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups. |
 
 ## 6. Migration Policy
