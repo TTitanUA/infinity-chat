@@ -42,7 +42,6 @@ import {
 import {
   validatePreparedStorySceneEntityRefs,
   validatePreparedStoryScene,
-  validateStorySceneContext,
   type StoryRuntimeEntityRef,
 } from '@main/story/story-runtime-context';
 import { buildStoryCanonContext, type StoryCanonContext } from '@main/story/story-canon-context';
@@ -56,6 +55,13 @@ import {
 import { generateStoryChoices } from '@main/story/story-runtime-choices';
 import { prepareStorySendTurn } from '@main/story/story-runtime-send-turn';
 import {
+  applyStorySubjectiveProposal,
+  approveStorySubjectiveProposal,
+  listPendingStorySubjectiveProposals,
+  rejectStorySubjectiveProposal,
+} from '@main/story/story-runtime-subjective-proposals';
+import {
+  loadStorySceneContext,
   loadProjectStoryEntities,
   mapStoryEntityRefs,
   resolveStoryResponsePlan,
@@ -99,7 +105,7 @@ import {
 } from '@main/story/story-subjective-proposal-quality-policy';
 import { normalizeStorySubjectiveProposalDrafts } from '@main/story/story-subjective-draft-normalization';
 import { storyMechanicsStateSchema } from '@shared/story-state';
-import { storySubjectiveValueSchema, type StorySubjectiveSource } from '@shared/story-subjective';
+import type { StorySubjectiveSource } from '@shared/story-subjective';
 import { readCurrentThoughtLifecycle } from '@main/story/story-current-thought-lifecycle';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
@@ -161,45 +167,35 @@ export function createStoryRuntimeService(
   return {
     async applySubjectiveProposal(input) {
       const parsed = ipcContracts['storyRuntime:applySubjectiveProposal'].input.parse(input);
-      const { project, session } = await loadStorySceneContext(repositories, {
+      const result = await applyStorySubjectiveProposal({
+        repositories,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
-      });
-      const proposal = await repositories.storySubjective.applyProposalAndUpdateAssistantMetadata({
-        projectId: project.id,
-        sessionId: session.id,
         proposalId: parsed.proposalId,
       });
-      const state = await loadAppliedSubjectiveState(repositories, proposal);
-      const assistantMessage = await loadSubjectiveProposalAssistantMessage(repositories, proposal);
 
       return {
-        assistantMessage: assistantMessage === null ? null : mapMessage(assistantMessage),
-        proposal: mapStorySubjectiveProposal(proposal),
-        state: mapStorySubjectiveState(state),
+        assistantMessage:
+          result.assistantMessage === null ? null : mapMessage(result.assistantMessage),
+        proposal: result.proposal,
+        state: result.state,
       };
     },
 
     async approveSubjectiveProposal(input) {
       const parsed = ipcContracts['storyRuntime:approveSubjectiveProposal'].input.parse(input);
-      const { project, session } = await loadStorySceneContext(repositories, {
+      const result = await approveStorySubjectiveProposal({
+        repositories,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
+        proposalId: parsed.proposalId,
       });
-      const proposal = await repositories.storySubjective.resolveProposalAndUpdateAssistantMetadata(
-        {
-          projectId: project.id,
-          sessionId: session.id,
-          proposalId: parsed.proposalId,
-          status: 'approved',
-        },
-      );
-      const assistantMessage = await loadSubjectiveProposalAssistantMessage(repositories, proposal);
 
       return {
-        assistantMessage: assistantMessage === null ? null : mapMessage(assistantMessage),
-        proposal: mapStorySubjectiveProposal(proposal),
-        state: null,
+        assistantMessage:
+          result.assistantMessage === null ? null : mapMessage(result.assistantMessage),
+        proposal: result.proposal,
+        state: result.state,
       };
     },
 
@@ -296,56 +292,28 @@ export function createStoryRuntimeService(
 
     async rejectSubjectiveProposal(input) {
       const parsed = ipcContracts['storyRuntime:rejectSubjectiveProposal'].input.parse(input);
-      const { project, session } = await loadStorySceneContext(repositories, {
+      const result = await rejectStorySubjectiveProposal({
+        repositories,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
+        proposalId: parsed.proposalId,
       });
-      const proposal = await repositories.storySubjective.resolveProposalAndUpdateAssistantMetadata(
-        {
-          projectId: project.id,
-          sessionId: session.id,
-          proposalId: parsed.proposalId,
-          status: 'rejected',
-        },
-      );
-      const assistantMessage = await loadSubjectiveProposalAssistantMessage(repositories, proposal);
 
       return {
-        assistantMessage: assistantMessage === null ? null : mapMessage(assistantMessage),
-        proposal: mapStorySubjectiveProposal(proposal),
-        state: null,
+        assistantMessage:
+          result.assistantMessage === null ? null : mapMessage(result.assistantMessage),
+        proposal: result.proposal,
+        state: result.state,
       };
     },
 
     async listPendingSubjectiveProposals(input) {
       const parsed = ipcContracts['storyRuntime:listPendingSubjectiveProposals'].input.parse(input);
-      const { project, session } = await loadStorySceneContext(repositories, {
+      return listPendingStorySubjectiveProposals({
+        repositories,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
       });
-      const proposals = await repositories.storySubjective.listPendingProposals({
-        projectId: project.id,
-        sessionId: session.id,
-      });
-
-      if (proposals.length === 0) {
-        return [];
-      }
-
-      const currentStates = await repositories.storySubjective.listStatesForHolders({
-        projectId: project.id,
-        sessionId: session.id,
-        holderEntityIds: [...new Set(proposals.map((proposal) => proposal.holder_entity_id))],
-      });
-
-      return proposals.map((proposal) =>
-        mapStorySubjectiveProposalWithApplyHint(
-          proposal,
-          currentStates.some((state) => isSubjectiveStateForProposal(state, proposal))
-            ? 'overwrite'
-            : 'create',
-        ),
-      );
     },
 
     async sendTurn(input, emit) {
@@ -1210,123 +1178,6 @@ async function loadLatestStoryContextAssemblyReport(
   }
 }
 
-async function loadSubjectiveProposalAssistantMessage(
-  repositories: Repositories,
-  proposal: StorySubjectiveProposalRow,
-): Promise<MessageRow | null> {
-  if (proposal.assistant_message_id === null) {
-    return null;
-  }
-
-  const assistantMessage = await repositories.messages.getMessage(proposal.assistant_message_id);
-
-  if (
-    assistantMessage === null ||
-    assistantMessage.project_id !== proposal.project_id ||
-    assistantMessage.session_id !== proposal.session_id ||
-    assistantMessage.role !== 'assistant'
-  ) {
-    throw new RangeError('Сообщение ассистента для subjective proposal недоступно.');
-  }
-
-  return assistantMessage;
-}
-
-async function loadAppliedSubjectiveState(
-  repositories: Repositories,
-  proposal: StorySubjectiveProposalRow,
-): Promise<StorySubjectiveStateRow> {
-  const states = await repositories.storySubjective.listStatesForHolders({
-    projectId: proposal.project_id,
-    sessionId: proposal.session_id,
-    holderEntityIds: [proposal.holder_entity_id],
-  });
-  const state = states.find((candidate) => isSubjectiveStateForProposal(candidate, proposal));
-
-  if (state === undefined) {
-    throw new RangeError('Applied subjective state is unavailable.');
-  }
-
-  return state;
-}
-
-function isSubjectiveStateForProposal(
-  state: StorySubjectiveStateRow,
-  proposal: StorySubjectiveProposalRow,
-): boolean {
-  return (
-    state.project_id === proposal.project_id &&
-    state.session_id === proposal.session_id &&
-    state.holder_entity_id === proposal.holder_entity_id &&
-    state.target_entity_id === proposal.target_entity_id &&
-    state.kind === proposal.kind &&
-    state.state_key === proposal.state_key
-  );
-}
-
-function mapStorySubjectiveProposal(
-  row: StorySubjectiveProposalRow,
-): IpcResponse<'storyRuntime:applySubjectiveProposal'>['proposal'] {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    sessionId: row.session_id,
-    holderEntityId: row.holder_entity_id,
-    targetEntityId: row.target_entity_id,
-    kind: row.kind,
-    stateKey: row.state_key,
-    proposedValue: storySubjectiveValueSchema.parse(row.proposed_value_json),
-    sourceMessageId: row.source_message_id,
-    turnRunId: row.turn_run_id,
-    userMessageId: row.user_message_id,
-    assistantMessageId: row.assistant_message_id,
-    source: row.source,
-    rationale: row.rationale,
-    status: row.status,
-    createdAt: mapStoryRuntimeTimestamp(row.created_at),
-    resolvedAt: mapNullableStoryRuntimeTimestamp(row.resolved_at),
-  };
-}
-
-function mapStorySubjectiveProposalWithApplyHint(
-  row: StorySubjectiveProposalRow,
-  effect: NonNullable<
-    IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>[number]['applyHint']
-  >['effect'],
-): IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>[number] {
-  return {
-    ...mapStorySubjectiveProposal(row),
-    applyHint: { effect },
-  };
-}
-
-function mapStorySubjectiveState(
-  row: StorySubjectiveStateRow,
-): NonNullable<IpcResponse<'storyRuntime:applySubjectiveProposal'>['state']> {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    sessionId: row.session_id,
-    holderEntityId: row.holder_entity_id,
-    targetEntityId: row.target_entity_id,
-    kind: row.kind,
-    stateKey: row.state_key,
-    value: storySubjectiveValueSchema.parse(row.value_json),
-    sourceMessageId: row.source_message_id,
-    source: row.source,
-    createdAt: mapStoryRuntimeTimestamp(row.created_at),
-    updatedAt: mapStoryRuntimeTimestamp(row.updated_at),
-  };
-}
-
-function mapStoryRuntimeTimestamp(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
-}
-
-function mapNullableStoryRuntimeTimestamp(value: Date | string | null): string | null {
-  return value === null ? null : mapStoryRuntimeTimestamp(value);
-}
-
 function isStoryEntityReferenceRuntimeError(error: unknown): boolean {
   return (
     error instanceof RangeError &&
@@ -1593,25 +1444,6 @@ function mergeStorySubjectiveProposalsMetadata(
       subjectiveProposals,
     },
   };
-}
-
-async function loadStorySceneContext(
-  repositories: Repositories,
-  input: {
-    readonly projectId: string;
-    readonly sessionId: string;
-  },
-): Promise<{ readonly project: ProjectRow; readonly session: SessionRow }> {
-  const project = await repositories.projects.getProject(input.projectId);
-  const session = await repositories.sessions.getSession(input.sessionId);
-
-  if (!project || !session || session.project_id !== project.id) {
-    throw new RangeError('Проект или сессия недоступны.');
-  }
-
-  validateStorySceneContext({ project, session });
-
-  return { project, session };
 }
 
 function readMessageMetadata(message: MessageRow): Record<string, unknown> {

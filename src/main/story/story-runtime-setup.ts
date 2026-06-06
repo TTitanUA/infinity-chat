@@ -9,11 +9,34 @@ import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { ProjectRow, ProviderModelRow, SessionRow, StoryEntityRow } from '@main/db/schema';
 import { tokenizerProfileSchema } from '@shared/ipc';
-import { validatePreparedStoryScene, type StoryRuntimeEntityRef } from './story-runtime-context';
+import {
+  validatePreparedStoryScene,
+  validateStorySceneContext,
+  type StoryRuntimeEntityRef,
+} from './story-runtime-context';
 
 export type StoryRuntimeResponsePlan = {
   readonly modelSelection: NonNullable<Awaited<ReturnType<typeof resolveRuntimeChatModel>>>;
 };
+
+export async function loadStorySceneContext(
+  repositories: Repositories,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+  },
+): Promise<{ readonly project: ProjectRow; readonly session: SessionRow }> {
+  const project = await repositories.projects.getProject(input.projectId);
+  const session = await repositories.sessions.getSession(input.sessionId);
+
+  if (!project || !session || session.project_id !== project.id) {
+    throw new RangeError('Проект или сессия недоступны.');
+  }
+
+  validateStorySceneContext({ project, session });
+
+  return { project, session };
+}
 
 export async function loadPreparedStoryScene(
   repositories: Repositories,

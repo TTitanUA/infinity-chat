@@ -69,7 +69,9 @@ Future small stages should happen in this order:
    `src/main/story`. Send-turn setup now lives in `story-runtime-send-turn.ts`, shared runtime setup lives in
    `story-runtime-setup.ts`, and rollback/regenerate setup now lives in `story-runtime-branching.ts`;
    choices now live in `story-runtime-choices.ts`, and shared state snapshot helpers now live in
-   `story-runtime-state.ts`; continue with narrator response pipeline and subjective proposal operations.
+   `story-runtime-state.ts`; subjective proposal review/apply operations now live in
+   `story-runtime-subjective-proposals.ts`; continue with narrator response pipeline and narrator-side
+   subjective extraction.
 4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
