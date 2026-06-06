@@ -68,11 +68,20 @@ Story lane includes:
 - `tests/shared/story-*.test.ts`;
 - Story e2e smoke separately through `npm run test:story:e2e`.
 
-`npm run test:story` uses Vitest file parallelism. If a DB fixture or debugging session needs serialized
-execution, use:
+`npm run test:story` is serialized by default because split runtime-service tests share DB-heavy fixture
+setup and currently time out under file-level parallelism. Runtime-only Story tests use the same safe default:
 
 ```text
-npm run test:story:serial
+npm run test:story
+npm run test:story:runtime
+```
+
+Use `npm run test:story:parallel` only as a local experiment after fixture work, or use the lighter app/shared
+lanes when the change is frontend/shared-only:
+
+```text
+npm run test:story:ui
+npm run test:story:shared
 ```
 
 `vitest related --run <files>` is allowed as an extra local narrowing tool, but it is not the primary Story
@@ -104,13 +113,13 @@ npm run audit:story-files
 
 Initial audit candidates:
 
-| File                                                | Approx lines | Next action                                                                                                             |
-| --------------------------------------------------- | -----------: | ----------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`            |        10115 | Critical split into hub slices before adding hub behavior.                                                              |
-| `tests/main/services/story-runtime-service.test.ts` |         4902 | Split by runtime workflow: choices, agentic turn, subjective proposals, scene-state compatibility, rollback/regenerate. |
-| `tests/app/story-scene-preparation-screen.test.tsx` |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                     |
-| `src/main/services/story-runtime-service.ts`        |         2125 | Move domain use cases into `src/main/story`; keep service as facade.                                                    |
-| `src/features/story/StorySessionScreen.tsx`         |         1592 | Extract debug dialog, review inbox, role dialog and composer/transcript pieces.                                         |
+| File                                                  | Approx lines | Next action                                                                     |
+| ----------------------------------------------------- | -----------: | ------------------------------------------------------------------------------- |
+| `src/features/story/StoryProjectHub.tsx`              |        10115 | Critical split into hub slices before adding hub behavior.                      |
+| `tests/main/services/story-runtime-service.*.test.ts` |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.  |
+| `tests/app/story-scene-preparation-screen.test.tsx`   |         2405 | Split by preparation form, actor/controller setup, assistant flows.             |
+| `src/main/services/story-runtime-service.ts`          |         2125 | Move domain use cases into `src/main/story`; keep service as facade.            |
+| `src/features/story/StorySessionScreen.tsx`           |         1592 | Extract debug dialog, review inbox, role dialog and composer/transcript pieces. |
 
 ## 6. Migration Policy
 

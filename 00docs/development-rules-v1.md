@@ -66,8 +66,9 @@
 - Component tests use React Testing Library.
 - Each Story-only stage must end with `npm run typecheck`, `npm run lint`, `npm run test:story`, and
   `npm run build`.
-- Use `npm run test:story:serial` when debugging fixture-sensitive Story tests that need serialized file
-  execution.
+- `npm run test:story` and `npm run test:story:runtime` are serialized by default because backend Story
+  runtime tests share DB-heavy fixtures. Use `npm run test:story:parallel` only as an explicit local
+  experiment after fixture changes.
 - Use full `npm run test` for cross-app changes, shared infrastructure changes, release gates, or when a
   Story change touches Chat/Roleplay/shared behavior outside the Story lane.
 - When a stage adds user-facing Electron behavior, run `npm run dev` and verify the window manually until Playwright is introduced.

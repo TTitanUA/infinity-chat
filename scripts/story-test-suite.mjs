@@ -5,7 +5,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const storyTestSuites = {
   runtime: [
     'tests/main/story',
-    'tests/main/services/story-runtime-service.test.ts',
+    'tests/main/services/story-runtime-service.agentic.test.ts',
+    'tests/main/services/story-runtime-service.choices.test.ts',
+    'tests/main/services/story-runtime-service.context-canon.test.ts',
+    'tests/main/services/story-runtime-service.errors-context.test.ts',
+    'tests/main/services/story-runtime-service.scene-state.test.ts',
+    'tests/main/services/story-runtime-service.subjective-extraction.test.ts',
+    'tests/main/services/story-runtime-service.subjective.test.ts',
+    'tests/main/services/story-runtime-service.turn-memory.test.ts',
     'tests/main/services/story-scenes-service.test.ts',
     'tests/main/services/story-codex-service.test.ts',
     'tests/main/services/story-character-agents-service.test.ts',
@@ -39,6 +46,7 @@ storyTestSuites.all = [
 export function buildVitestArgs(input = {}) {
   const suite = input.suite ?? 'all';
   const selectedSuite = storyTestSuites[suite];
+  const serial = input.serial ?? true;
 
   if (!selectedSuite) {
     throw new Error(
@@ -50,7 +58,7 @@ export function buildVitestArgs(input = {}) {
 
   return [
     'run',
-    ...(input.serial ? ['--fileParallelism=false'] : []),
+    ...(serial ? ['--fileParallelism=false'] : []),
     ...selectedSuite,
     ...(input.passThrough ?? []),
   ];
@@ -63,11 +71,16 @@ export function parseStoryTestCliArgs(argv) {
   const passThrough =
     passThroughSeparatorIndex === -1 ? [] : argv.slice(passThroughSeparatorIndex + 1);
   let suite = 'all';
-  let serial = false;
+  let serial = true;
 
   for (const arg of ownArgs) {
     if (arg === '--serial') {
       serial = true;
+      continue;
+    }
+
+    if (arg === '--parallel') {
+      serial = false;
       continue;
     }
 
@@ -76,7 +89,9 @@ export function parseStoryTestCliArgs(argv) {
       continue;
     }
 
-    throw new Error(`Unknown Story test option "${arg}". Use --suite=<all|runtime|app|shared>.`);
+    throw new Error(
+      `Unknown Story test option "${arg}". Use --suite=<all|runtime|app|shared>, --serial, or --parallel.`,
+    );
   }
 
   return { passThrough, serial, suite };

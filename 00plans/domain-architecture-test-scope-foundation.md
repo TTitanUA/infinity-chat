@@ -23,9 +23,10 @@ of service/screen megafiles in small, testable stages.
 - Test: `tests/main/packaging/story-dev-workflow-scripts.test.ts`
 
 - [x] Add a red test proving package scripts and curated Story test suites are absent.
-- [x] Add `test:story`, `test:story:serial`, `test:story:runtime`, `test:story:ui`,
-      `test:story:shared`, and `test:story:e2e`.
-- [x] Keep default Story tests parallel; serial mode is explicit fallback.
+- [x] Add `test:story`, `test:story:serial`, `test:story:parallel`, `test:story:runtime`,
+      `test:story:ui`, `test:story:shared`, and `test:story:e2e`.
+- [x] Make default Story and runtime Story tests serial because split DB-heavy runtime files expose fixture
+      contention under Vitest file parallelism; keep `test:story:parallel` as an explicit experiment.
 - [x] Verify with `npm run test:story`.
 
 ## Task 2: File Audit Lane
@@ -58,13 +59,17 @@ of service/screen megafiles in small, testable stages.
 
 Future small stages should happen in this order:
 
-1. Split `tests/main/services/story-runtime-service.test.ts` by runtime workflow.
+1. Split `tests/main/services/story-runtime-service.test.ts` by runtime workflow. Completed in follow-up
+   stage: choices, turn-memory, context-canon, agentic, subjective extraction, subjective review,
+   scene-state compatibility, and guards/errors/context-state now live in separate files.
 2. Extract `StorySessionScreen` debug/review/role/composer pieces into Story session slice modules.
 3. Move Story runtime use cases out of `src/main/services/story-runtime-service.ts` into
    `src/main/story`.
 4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
+Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
+touch backend runtime code; do not replace the final Story gate with the parallel experiment.
 
 ## Verification
 

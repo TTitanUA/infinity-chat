@@ -1,0 +1,278 @@
+﻿// @vitest-environment node
+
+import { describe, expect, it, vi } from 'vitest';
+import { ProviderError } from '@main/providers/provider-errors';
+import type { ProviderAdapter } from '@main/providers/types';
+import { createStoryRuntimeService } from '@main/services/story-runtime-service';
+import {
+  createBackendFixture,
+  createMockStoryProject,
+  createTestProviderAdapterRegistry,
+  readySceneSettings,
+  setStorySettings,
+} from './story-runtime-service.test-harness';
+
+describe('story runtime service turn memory', () => {
+  it('streams a narrator response and persists story turn metadata', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор ' };
+        yield { type: 'delta', delta: 'отвечает.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const emit = vi.fn();
+
+      const result = await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я заглядываю за фонтан.',
+        },
+        emit,
+      );
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      expect(messages).toHaveLength(2);
+      expect(messages.map((message) => message.content)).toEqual([
+        'Я заглядываю за фонтан.',
+        'Нарратор отвечает.',
+      ]);
+      expect(messages[0]?.metadata).toMatchObject({
+        runId: result.runId,
+        story: { mode: 'interactive-story', turnKind: 'player-action' },
+      });
+      expect(messages[1]?.metadata).toMatchObject({
+        providerKind: 'mock',
+        story: { mode: 'interactive-story', turnKind: 'narrator' },
+      });
+      expect(result.userMessage.metadata).toMatchObject({
+        story: { turnKind: 'player-action' },
+      });
+      expect(result.assistantMessage.metadata).toMatchObject({
+        story: { turnKind: 'narrator' },
+      });
+      expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
+        'started',
+        'delta',
+        'delta',
+        'completed',
+      ]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('enqueues session-scoped memory extraction after a completed story narrator turn', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор отвечает.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'enqueued' as const,
+        jobId: 'job-story-1',
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        createTestProviderAdapterRegistry(() => fakeAdapter),
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      const result = await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я запоминаю синюю чашку Анны.',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledTimes(1);
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        runId: result.runId,
+        userMessageId: result.userMessage.id,
+        assistantMessageId: result.assistantMessage.id,
+        memoryEnabled: true,
+        source: 'story-narrator-turn',
+        candidateScopeType: 'session',
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('skips story memory extraction when story memory is disabled', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор отвечает.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'skipped' as const,
+        reason: 'memory-disabled' as const,
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend, { memoryEnabled: false });
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        createTestProviderAdapterRegistry(() => fakeAdapter),
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я смотрю на фонтан.',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memoryEnabled: false,
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('skips story memory extraction when automatic extraction is disabled', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор отвечает.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'skipped' as const,
+        reason: 'memory-disabled' as const,
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await fixture.backend.repositories.appSettings.set('memorySettings', {
+        automaticExtractionEnabled: false,
+        summaryRefreshEnabled: false,
+        retrievalBudgetLevel: 'balanced',
+        candidateReviewStrictness: 'balanced',
+      });
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        createTestProviderAdapterRegistry(() => fakeAdapter),
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я смотрю на записку.',
+        },
+        vi.fn(),
+      );
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memoryEnabled: false,
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+        }),
+      );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('does not call story memory extraction policy when provider stream fails', async () => {
+    const providerError = new ProviderError({
+      code: 'provider_network',
+      message: 'Story provider disconnected',
+      retryable: true,
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Частичный рассказ' };
+        throw providerError;
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'enqueued' as const,
+        jobId: 'job-story-1',
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        createTestProviderAdapterRegistry(() => fakeAdapter),
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      await expect(
+        runtime.sendTurn(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Я делаю шаг вперед.',
+          },
+          vi.fn(),
+        ),
+      ).rejects.toBe(providerError);
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+});

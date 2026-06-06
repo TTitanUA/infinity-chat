@@ -56,18 +56,21 @@ async function importFileAudit(): Promise<FileAuditModule> {
 
 describe('Story development workflow scripts', () => {
   it('exposes domain-scoped Story test and audit commands', () => {
-    expect(packageJson.scripts['test:story']).toBe('node scripts/story-test-suite.mjs');
+    expect(packageJson.scripts['test:story']).toBe('node scripts/story-test-suite.mjs --serial');
     expect(packageJson.scripts['test:story:serial']).toBe(
       'node scripts/story-test-suite.mjs --serial',
     );
+    expect(packageJson.scripts['test:story:parallel']).toBe(
+      'node scripts/story-test-suite.mjs --parallel',
+    );
     expect(packageJson.scripts['test:story:runtime']).toBe(
-      'node scripts/story-test-suite.mjs --suite=runtime',
+      'node scripts/story-test-suite.mjs --suite=runtime --serial',
     );
     expect(packageJson.scripts['test:story:ui']).toBe(
-      'node scripts/story-test-suite.mjs --suite=app',
+      'node scripts/story-test-suite.mjs --suite=app --parallel',
     );
     expect(packageJson.scripts['test:story:shared']).toBe(
-      'node scripts/story-test-suite.mjs --suite=shared',
+      'node scripts/story-test-suite.mjs --suite=shared --parallel',
     );
     expect(packageJson.scripts['test:story:e2e']).toBe(
       'playwright test -c playwright.config.ts tests/e2e/ai-interactive-story-smoke.spec.ts',
@@ -76,13 +79,15 @@ describe('Story development workflow scripts', () => {
     expect(packageJson.scripts['audit:story-files']).toBe('node scripts/file-audit.mjs --story');
   });
 
-  it('builds a parallel Story vitest command from a curated domain suite', async () => {
+  it('builds a serialized Story vitest command from a curated domain suite by default', async () => {
     const { buildVitestArgs, storyTestSuites } = await importStoryTestSuite();
 
     expect(storyTestSuites.runtime).toEqual(
       expect.arrayContaining([
         'tests/main/story',
-        'tests/main/services/story-runtime-service.test.ts',
+        'tests/main/services/story-runtime-service.agentic.test.ts',
+        'tests/main/services/story-runtime-service.context-canon.test.ts',
+        'tests/main/services/story-runtime-service.subjective.test.ts',
         'tests/main/services/story-scenes-service.test.ts',
       ]),
     );
@@ -92,16 +97,21 @@ describe('Story development workflow scripts', () => {
     const args = buildVitestArgs();
 
     expect(args[0]).toBe('run');
-    expect(args).not.toContain('--fileParallelism=false');
+    expect(args).toContain('--fileParallelism=false');
     expect(args).toEqual(expect.arrayContaining(storyTestSuites.all));
   });
 
-  it('can force serial Story test execution for fixture-sensitive debugging', async () => {
+  it('can opt into parallel Story test execution for lightweight suites', async () => {
     const { buildVitestArgs } = await importStoryTestSuite();
 
     expect(buildVitestArgs({ serial: true })).toContain('--fileParallelism=false');
+    expect(buildVitestArgs({ serial: false })).not.toContain('--fileParallelism=false');
     expect(buildVitestArgs({ suite: 'app' })).toEqual(
-      expect.arrayContaining(['run', 'tests/app/story-session-screen.test.tsx']),
+      expect.arrayContaining([
+        'run',
+        '--fileParallelism=false',
+        'tests/app/story-session-screen.test.tsx',
+      ]),
     );
     expect(buildVitestArgs({ passThrough: ['-t', 'debug'] }).slice(-2)).toEqual(['-t', 'debug']);
   });
