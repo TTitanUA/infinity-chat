@@ -27,6 +27,7 @@ export const storyTestSuites = {
     'tests/app/story-scene-preparation-screen.test.tsx',
     'tests/app/story-session-model.test.ts',
     'tests/app/story-session-screen.test.tsx',
+    'tests/app/story-subjective-inbox-dialog.test.tsx',
     'tests/app/story-subjective-inbox-model.test.ts',
   ],
   shared: [

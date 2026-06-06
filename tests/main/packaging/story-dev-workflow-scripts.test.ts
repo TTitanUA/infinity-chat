@@ -94,6 +94,7 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain('tests/app/story-session-screen.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-debug-display.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-player-role.test.ts');
+    expect(storyTestSuites.app).toContain('tests/app/story-subjective-inbox-dialog.test.tsx');
     expect(storyTestSuites.shared).toContain('tests/shared/story-state.test.ts');
 
     const args = buildVitestArgs();
