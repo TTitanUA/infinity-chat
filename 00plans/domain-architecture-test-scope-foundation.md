@@ -75,7 +75,11 @@ Future small stages should happen in this order:
    `story-runtime-narrator-subjective.ts`; context-state read path now lives in
    `story-runtime-context-state.ts`; narrator diagnostics now live in
    `story-runtime-narrator-trace.ts` and `story-runtime-narrator-journal.ts`.
-4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior.
+4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior. First
+   frontend slice completed: pure map/canvas types, node/edge builders, layout restore/serialize/min-size
+   helpers, focus viewport and default labels now live in
+   `src/features/story/story-project-hub-map-model.ts`. Continue with assistant/extraction flows, relation
+   tooling, or hub data/action modules before adding new hub behavior.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
