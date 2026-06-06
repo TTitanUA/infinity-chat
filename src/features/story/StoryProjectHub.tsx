@@ -90,6 +90,7 @@ import {
   type StoryMapEdge,
 } from './story-project-hub-map-model';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
+import { runStoryHubLayerCandidateExtraction } from './story-project-hub-layer-candidate-runner';
 import {
   createRelationCandidateSearchSystemPrompt,
   createRelationCandidateValidationSystemPrompt,
@@ -200,6 +201,23 @@ function sendStoryHubToolMessage(
   return window.infinity.chatRuntime.sendMessage({
     ...input,
     contextMode: 'stateless',
+  });
+}
+
+async function updateStoryLayerAssistantSessionPrompt({
+  sessionId,
+  systemPrompt,
+}: {
+  readonly sessionId: string;
+  readonly systemPrompt: string;
+}): Promise<void> {
+  await window.infinity.sessions.update({
+    id: sessionId,
+    settings: {
+      prompts: {
+        systemPrompt,
+      },
+    },
   });
 }
 
@@ -768,83 +786,28 @@ export function StoryProjectHub({
           chatKey: characterExtractionConfig.chatKey,
         }),
       ]);
-      const systemPrompt = characterExtractionConfig.createCandidateSearchSystemPrompt({
+
+      const result = await runStoryHubLayerCandidateExtraction({
+        assistantSettings,
+        config: characterExtractionConfig,
+        createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
+        onValidationFindingMessage: (message) =>
+          setCharacterExtractionPipeline({
+            message,
+            stage: 'finding',
+          }),
         project,
-      });
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: characterExtractionConfig.layerId,
         projectId: project.id,
+        sendToolMessage: sendStoryHubToolMessage,
         sessions: assistantSessions,
-        sessionKind: characterExtractionConfig.sessionKind,
-        sessionTitle: characterExtractionConfig.sessionTitle,
-        systemPrompt,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt,
-          },
-        },
-      });
-
-      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResult = await sendStoryHubToolMessage({
-        content: characterExtractionConfig.scoutMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const scoutText = scoutResult.assistantMessage.content.trim();
-
-      setCharacterExtractionPipeline({
-        message: characterExtractionConfig.validationFindingMessage,
-        stage: 'finding',
-      });
-
-      const validationPrompt = characterExtractionConfig.createCandidateValidationSystemPrompt({
-        draftMarkdown: storySetup.draftMarkdown,
-        entities: mapLoadState.entities,
-        project,
-        scoutText,
-      });
-
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt: validationPrompt,
-          },
-        },
-      });
-
-      const validationResult = await sendStoryHubToolMessage({
-        content: characterExtractionConfig.validationMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const validationToolCall = characterExtractionConfig.parseCandidateToolCall(
-        validationResult.assistantMessage.content,
-        characterExtractionConfig.validateCandidatesToolName,
-      );
-      const candidates =
-        validationToolCall === null
-          ? []
-          : characterExtractionConfig.createCandidatesFromToolCall(
-              validationToolCall,
-              mapLoadState.entities,
-            );
-
-      if (candidates.length === 0) {
-        const message =
-          validationToolCall === null
-            ? characterExtractionConfig.emptyToolCallMessage
-            : characterExtractionConfig.emptyCandidatesMessage;
-
+      if (result.status === 'empty') {
+        const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
         setCharacterExtractionPipeline({ message, stage: 'error' });
         setIsExtractingCharacters(false);
@@ -852,8 +815,8 @@ export function StoryProjectHub({
       }
 
       setCharacterExtractionPipeline({
-        candidates,
-        selectedIds: candidates.map((candidate) => candidate.id),
+        candidates: result.candidates,
+        selectedIds: result.candidates.map((candidate) => candidate.id),
         stage: 'selecting',
       });
       setIsExtractingCharacters(false);
@@ -1104,83 +1067,28 @@ export function StoryProjectHub({
           chatKey: locationExtractionConfig.chatKey,
         }),
       ]);
-      const systemPrompt = locationExtractionConfig.createCandidateSearchSystemPrompt({
+
+      const result = await runStoryHubLayerCandidateExtraction({
+        assistantSettings,
+        config: locationExtractionConfig,
+        createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
+        onValidationFindingMessage: (message) =>
+          setLocationExtractionPipeline({
+            message,
+            stage: 'finding',
+          }),
         project,
-      });
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: locationExtractionConfig.layerId,
         projectId: project.id,
+        sendToolMessage: sendStoryHubToolMessage,
         sessions: assistantSessions,
-        sessionKind: locationExtractionConfig.sessionKind,
-        sessionTitle: locationExtractionConfig.sessionTitle,
-        systemPrompt,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt,
-          },
-        },
-      });
-
-      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResult = await sendStoryHubToolMessage({
-        content: locationExtractionConfig.scoutMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const scoutText = scoutResult.assistantMessage.content.trim();
-
-      setLocationExtractionPipeline({
-        message: locationExtractionConfig.validationFindingMessage,
-        stage: 'finding',
-      });
-
-      const validationPrompt = locationExtractionConfig.createCandidateValidationSystemPrompt({
-        draftMarkdown: storySetup.draftMarkdown,
-        entities: mapLoadState.entities,
-        project,
-        scoutText,
-      });
-
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt: validationPrompt,
-          },
-        },
-      });
-
-      const validationResult = await sendStoryHubToolMessage({
-        content: locationExtractionConfig.validationMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const validationToolCall = locationExtractionConfig.parseCandidateToolCall(
-        validationResult.assistantMessage.content,
-        locationExtractionConfig.validateCandidatesToolName,
-      );
-      const candidates =
-        validationToolCall === null
-          ? []
-          : locationExtractionConfig.createCandidatesFromToolCall(
-              validationToolCall,
-              mapLoadState.entities,
-            );
-
-      if (candidates.length === 0) {
-        const message =
-          validationToolCall === null
-            ? locationExtractionConfig.emptyToolCallMessage
-            : locationExtractionConfig.emptyCandidatesMessage;
-
+      if (result.status === 'empty') {
+        const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
         setLocationExtractionPipeline({ message, stage: 'error' });
         setIsExtractingLocations(false);
@@ -1188,8 +1096,8 @@ export function StoryProjectHub({
       }
 
       setLocationExtractionPipeline({
-        candidates,
-        selectedIds: candidates.map((candidate) => candidate.id),
+        candidates: result.candidates,
+        selectedIds: result.candidates.map((candidate) => candidate.id),
         stage: 'selecting',
       });
       setIsExtractingLocations(false);
@@ -1440,83 +1348,28 @@ export function StoryProjectHub({
           chatKey: groupExtractionConfig.chatKey,
         }),
       ]);
-      const systemPrompt = groupExtractionConfig.createCandidateSearchSystemPrompt({
+
+      const result = await runStoryHubLayerCandidateExtraction({
+        assistantSettings,
+        config: groupExtractionConfig,
+        createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
+        onValidationFindingMessage: (message) =>
+          setGroupExtractionPipeline({
+            message,
+            stage: 'finding',
+          }),
         project,
-      });
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: groupExtractionConfig.layerId,
         projectId: project.id,
+        sendToolMessage: sendStoryHubToolMessage,
         sessions: assistantSessions,
-        sessionKind: groupExtractionConfig.sessionKind,
-        sessionTitle: groupExtractionConfig.sessionTitle,
-        systemPrompt,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt,
-          },
-        },
-      });
-
-      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResult = await sendStoryHubToolMessage({
-        content: groupExtractionConfig.scoutMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const scoutText = scoutResult.assistantMessage.content.trim();
-
-      setGroupExtractionPipeline({
-        message: groupExtractionConfig.validationFindingMessage,
-        stage: 'finding',
-      });
-
-      const validationPrompt = groupExtractionConfig.createCandidateValidationSystemPrompt({
-        draftMarkdown: storySetup.draftMarkdown,
-        entities: mapLoadState.entities,
-        project,
-        scoutText,
-      });
-
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt: validationPrompt,
-          },
-        },
-      });
-
-      const validationResult = await sendStoryHubToolMessage({
-        content: groupExtractionConfig.validationMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const validationToolCall = groupExtractionConfig.parseCandidateToolCall(
-        validationResult.assistantMessage.content,
-        groupExtractionConfig.validateCandidatesToolName,
-      );
-      const candidates =
-        validationToolCall === null
-          ? []
-          : groupExtractionConfig.createCandidatesFromToolCall(
-              validationToolCall,
-              mapLoadState.entities,
-            );
-
-      if (candidates.length === 0) {
-        const message =
-          validationToolCall === null
-            ? groupExtractionConfig.emptyToolCallMessage
-            : groupExtractionConfig.emptyCandidatesMessage;
-
+      if (result.status === 'empty') {
+        const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
         setGroupExtractionPipeline({ message, stage: 'error' });
         setIsExtractingGroups(false);
@@ -1524,8 +1377,8 @@ export function StoryProjectHub({
       }
 
       setGroupExtractionPipeline({
-        candidates,
-        selectedIds: candidates.map((candidate) => candidate.id),
+        candidates: result.candidates,
+        selectedIds: result.candidates.map((candidate) => candidate.id),
         stage: 'selecting',
       });
       setIsExtractingGroups(false);
@@ -1777,80 +1630,28 @@ export function StoryProjectHub({
         }),
         window.infinity.storyCodex.listEntities({ projectId: project.id }),
       ]);
-      const systemPrompt = canonExtractionConfig.createCandidateSearchSystemPrompt({
+
+      const result = await runStoryHubLayerCandidateExtraction({
+        assistantSettings,
+        config: canonExtractionConfig,
+        createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: currentEntities,
+        onValidationFindingMessage: (message) =>
+          setCanonExtractionPipeline({
+            message,
+            stage: 'finding',
+          }),
         project,
-      });
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: canonExtractionConfig.layerId,
         projectId: project.id,
+        sendToolMessage: sendStoryHubToolMessage,
         sessions: assistantSessions,
-        sessionKind: canonExtractionConfig.sessionKind,
-        sessionTitle: canonExtractionConfig.sessionTitle,
-        systemPrompt,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt,
-          },
-        },
-      });
-
-      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResult = await sendStoryHubToolMessage({
-        content: canonExtractionConfig.scoutMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const scoutText = scoutResult.assistantMessage.content.trim();
-
-      setCanonExtractionPipeline({
-        message: canonExtractionConfig.validationFindingMessage,
-        stage: 'finding',
-      });
-
-      const validationPrompt = canonExtractionConfig.createCandidateValidationSystemPrompt({
-        draftMarkdown: storySetup.draftMarkdown,
-        entities: currentEntities,
-        project,
-        scoutText,
-      });
-
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt: validationPrompt,
-          },
-        },
-      });
-
-      const validationResult = await sendStoryHubToolMessage({
-        content: canonExtractionConfig.validationMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const validationToolCall = canonExtractionConfig.parseCandidateToolCall(
-        validationResult.assistantMessage.content,
-        canonExtractionConfig.validateCandidatesToolName,
-      );
-      const candidates =
-        validationToolCall === null
-          ? []
-          : canonExtractionConfig.createCandidatesFromToolCall(validationToolCall, currentEntities);
-
-      if (candidates.length === 0) {
-        const message =
-          validationToolCall === null
-            ? canonExtractionConfig.emptyToolCallMessage
-            : canonExtractionConfig.emptyCandidatesMessage;
-
+      if (result.status === 'empty') {
+        const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
         setCanonExtractionPipeline({ message, stage: 'error' });
         setIsExtractingCanon(false);
@@ -1858,8 +1659,8 @@ export function StoryProjectHub({
       }
 
       setCanonExtractionPipeline({
-        candidates,
-        selectedIds: candidates.map((candidate) => candidate.id),
+        candidates: result.candidates,
+        selectedIds: result.candidates.map((candidate) => candidate.id),
         stage: 'selecting',
       });
       setIsExtractingCanon(false);
@@ -2111,83 +1912,28 @@ export function StoryProjectHub({
         }),
         window.infinity.storyCodex.listEntities({ projectId: project.id }),
       ]);
-      const systemPrompt = storylineExtractionConfig.createCandidateSearchSystemPrompt({
+
+      const result = await runStoryHubLayerCandidateExtraction({
+        assistantSettings,
+        config: storylineExtractionConfig,
+        createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: currentEntities,
+        onValidationFindingMessage: (message) =>
+          setStorylineExtractionPipeline({
+            message,
+            stage: 'finding',
+          }),
         project,
-      });
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: storylineExtractionConfig.layerId,
         projectId: project.id,
+        sendToolMessage: sendStoryHubToolMessage,
         sessions: assistantSessions,
-        sessionKind: storylineExtractionConfig.sessionKind,
-        sessionTitle: storylineExtractionConfig.sessionTitle,
-        systemPrompt,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt,
-          },
-        },
-      });
-
-      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResult = await sendStoryHubToolMessage({
-        content: storylineExtractionConfig.scoutMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const scoutText = scoutResult.assistantMessage.content.trim();
-
-      setStorylineExtractionPipeline({
-        message: storylineExtractionConfig.validationFindingMessage,
-        stage: 'finding',
-      });
-
-      const validationPrompt = storylineExtractionConfig.createCandidateValidationSystemPrompt({
-        draftMarkdown: storySetup.draftMarkdown,
-        entities: currentEntities,
-        project,
-        scoutText,
-      });
-
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt: validationPrompt,
-          },
-        },
-      });
-
-      const validationResult = await sendStoryHubToolMessage({
-        content: storylineExtractionConfig.validationMessage,
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const validationToolCall = storylineExtractionConfig.parseCandidateToolCall(
-        validationResult.assistantMessage.content,
-        storylineExtractionConfig.validateCandidatesToolName,
-      );
-      const candidates =
-        validationToolCall === null
-          ? []
-          : storylineExtractionConfig.createCandidatesFromToolCall(
-              validationToolCall,
-              currentEntities,
-            );
-
-      if (candidates.length === 0) {
-        const message =
-          validationToolCall === null
-            ? storylineExtractionConfig.emptyToolCallMessage
-            : storylineExtractionConfig.emptyCandidatesMessage;
-
+      if (result.status === 'empty') {
+        const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
         setStorylineExtractionPipeline({ message, stage: 'error' });
         setIsExtractingStorylines(false);
@@ -2195,8 +1941,8 @@ export function StoryProjectHub({
       }
 
       setStorylineExtractionPipeline({
-        candidates,
-        selectedIds: candidates.map((candidate) => candidate.id),
+        candidates: result.candidates,
+        selectedIds: result.candidates.map((candidate) => candidate.id),
         stage: 'selecting',
       });
       setIsExtractingStorylines(false);

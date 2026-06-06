@@ -115,7 +115,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                         |
 | ---------------------------------------------------------- | -----------: | ------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         3897 | Critical; hub model/prompt/parser/UI/config slices extracted, next split generic extraction orchestration.          |
+| `src/features/story/StoryProjectHub.tsx`                   |         3643 | Critical; hub model/prompt/parser/UI/config/runner slices extracted, next split profile expansion orchestration.    |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.    |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.        |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                      |
@@ -158,9 +158,14 @@ prompt/parser wiring and layer-specific status messages for characters, location
 storylines; `StoryProjectHub.tsx` still owns React state, IPC calls, assistant session orchestration and
 entity persistence.
 
-Next Story Hub frontend split should extract the repeated non-relation layer candidate/profile orchestration
-into a focused domain module that consumes the layer extraction config instead of adding new behavior to the
-screen monolith.
+Completed frontend split: Story Hub non-relation candidate discovery orchestration now lives in
+`src/features/story/story-project-hub-layer-candidate-runner.ts`. It consumes the layer extraction config and
+injected side effects to run the scout pass, validation pass, prompt updates and candidate parsing; the Hub
+still owns draft guards, React pipeline state, source entity selection, profile expansion and persistence.
+
+Next Story Hub frontend split should extract the repeated non-relation profile expansion orchestration into a
+focused domain module that consumes the layer extraction config instead of adding new behavior to the screen
+monolith.
 
 Completed backend splits: `story-runtime-service.ts` is now an IPC facade for Story runtime actions, with
 send-turn setup, branching setup, choices, subjective proposal operations, narrator response, narrator
