@@ -1,26 +1,13 @@
-import type { ChatContextAssemblyReport } from '@main/chat';
-import { buildChatContextState } from '@main/chat/chat-context-state';
-import { createEstimatedTokenizerRuntime } from '@main/chat/tokenizer-runtime';
 import type { Repositories } from '@main/db/repositories';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { mapMessage } from './mappers';
-import {
-  ipcContracts,
-  chatContextAssemblyReportDtoSchema,
-  type IpcRequest,
-  type IpcResponse,
-} from '@shared/ipc';
-import {
-  validatePreparedStorySceneEntityRefs,
-  validatePreparedStoryScene,
-} from '@main/story/story-runtime-context';
-import { buildStoryCanonContext } from '@main/story/story-canon-context';
-import { buildStoryContextState } from '@main/story/story-context-state';
+import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import {
   prepareStoryRegenerateAssistantTurn,
   prepareStoryRollbackTurn,
 } from '@main/story/story-runtime-branching';
 import { generateStoryChoices } from '@main/story/story-runtime-choices';
+import { getStoryRuntimeContextState } from '@main/story/story-runtime-context-state';
 import {
   createStoryNarratorResponse,
   type StoryRuntimeContextDependencies,
@@ -34,14 +21,6 @@ import {
   listPendingStorySubjectiveProposals,
   rejectStorySubjectiveProposal,
 } from '@main/story/story-runtime-subjective-proposals';
-import {
-  loadStorySceneContext,
-  loadProjectStoryEntities,
-  mapStoryEntityRefs,
-  resolveStoryResponsePlan,
-  resolveTokenizerProfile,
-} from '@main/story/story-runtime-setup';
-import { loadCurrentOrInitialStoryStatePreview } from '@main/story/story-runtime-state';
 
 export type {
   StoryRuntimeContextDependencies,
@@ -146,71 +125,13 @@ export function createStoryRuntimeService(
 
     async getContextState(input) {
       const parsed = ipcContracts['storyRuntime:getContextState'].input.parse(input);
-      const { project, session } = await loadStorySceneContext(repositories, {
+      return getStoryRuntimeContextState({
+        repositories,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
+        contextDependencies,
+        ...(journal === undefined ? {} : { journal }),
       });
-      const modelSelection = await resolveStoryResponsePlan(repositories, project, session);
-      const recentMessages = await repositories.messages.listRecentMessages(session.id, 50);
-      const tokenizerRuntime =
-        contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
-      const tokenizerProfile = resolveTokenizerProfile(modelSelection.modelSelection.chatModel);
-
-      try {
-        const preparedSceneContext = validatePreparedStoryScene({ project, session });
-        const state = await loadCurrentOrInitialStoryStatePreview({
-          repositories,
-          project,
-          session,
-          stateContext: preparedSceneContext,
-        });
-        const storyEntities = await loadProjectStoryEntities(repositories, project);
-        const storyEntityRefs = mapStoryEntityRefs(storyEntities);
-        validatePreparedStorySceneEntityRefs({
-          sceneSetup: preparedSceneContext.sceneSetup,
-          storyEntityRefs,
-        });
-        const storyCanonContext = await buildStoryCanonContext({
-          repositories,
-          project,
-          session,
-          entities: storyEntities,
-        });
-        const latestAssemblyReport = await loadLatestStoryContextAssemblyReport(journal, {
-          projectId: project.id,
-          sessionId: session.id,
-        });
-
-        return buildStoryContextState({
-          modelSelection: modelSelection.modelSelection,
-          project,
-          session,
-          recentMessages,
-          tokenizerRuntime,
-          tokenizerProfile,
-          state,
-          storyEntityRefs,
-          storyCanonContextMessage: storyCanonContext.message,
-          latestAssemblyReport,
-        });
-      } catch (error) {
-        if (isStoryEntityReferenceRuntimeError(error)) {
-          throw error;
-        }
-
-        if (!(error instanceof RangeError)) {
-          throw error;
-        }
-
-        return buildChatContextState({
-          modelSelection: modelSelection.modelSelection,
-          project,
-          session,
-          recentMessages,
-          tokenizerRuntime,
-          tokenizerProfile,
-        });
-      }
     },
 
     async rejectSubjectiveProposal(input) {
@@ -321,39 +242,4 @@ export function createStoryRuntimeService(
       });
     },
   };
-}
-
-async function loadLatestStoryContextAssemblyReport(
-  journal: StoryRuntimeJournal | undefined,
-  input: {
-    readonly projectId: string;
-    readonly sessionId: string;
-  },
-): Promise<ChatContextAssemblyReport | null> {
-  if (journal?.list === undefined) {
-    return null;
-  }
-
-  try {
-    const entries = await journal.list({
-      projectId: input.projectId,
-      sessionId: input.sessionId,
-      areas: ['story'],
-      limit: 20,
-    });
-    const payload = entries.find((entry) => entry.event === 'story.context_assembled')?.payload;
-    const parsed = chatContextAssemblyReportDtoSchema.safeParse(payload);
-
-    return parsed.success ? (parsed.data as ChatContextAssemblyReport) : null;
-  } catch {
-    return null;
-  }
-}
-
-function isStoryEntityReferenceRuntimeError(error: unknown): boolean {
-  return (
-    error instanceof RangeError &&
-    /story entity/i.test(error.message) &&
-    (/\bref_slug\b/i.test(error.message) || /\bid\b/i.test(error.message))
-  );
 }

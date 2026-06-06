@@ -121,6 +121,10 @@ Initial audit candidates:
 | `src/main/story/story-runtime-narrator-response.ts`   |          878 | Narrator pipeline extracted; split trace/journal helpers before adding new narrator behavior.                       |
 | `src/features/story/StorySessionScreen.tsx`           |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups. |
 
+Completed backend splits: `story-runtime-service.ts` is now an IPC facade for Story runtime actions, with
+send-turn setup, branching setup, choices, subjective proposal operations, narrator response, narrator
+subjective extraction, and context-state read path owned by `src/main/story`.
+
 ## 6. Migration Policy
 
 Do not attempt one giant folder move. Each future domain refactor should be a small stage:
