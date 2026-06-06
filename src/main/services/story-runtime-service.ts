@@ -6,10 +6,8 @@ import {
   type MessageTraceRecorder,
 } from '@main/chat';
 import { buildChatContextState } from '@main/chat/chat-context-state';
-import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
 import {
   createEstimatedTokenizerRuntime,
-  type TokenCountResult,
   type TokenizerProfile,
   type TokenizerRuntime,
 } from '@main/chat/tokenizer-runtime';
@@ -19,7 +17,6 @@ import type { Repositories } from '@main/db/repositories';
 import type {
   MessageRow,
   ProjectRow,
-  ProviderModelRow,
   SessionRow,
   StoryEntityRow,
   StorySubjectiveProposalRow,
@@ -38,7 +35,6 @@ import { mapMessage } from './mappers';
 import {
   ipcContracts,
   chatContextAssemblyReportDtoSchema,
-  tokenizerProfileSchema,
   type IpcRequest,
   type IpcResponse,
   type JsonValue,
@@ -53,7 +49,19 @@ import { buildStoryCanonContext, type StoryCanonContext } from '@main/story/stor
 import type { StoryCanonSemanticRetriever } from '@main/story/story-canon-semantic-retriever';
 import { buildStoryContextState } from '@main/story/story-context-state';
 import { assembleStoryRuntimeContextWithReport } from '@main/story/story-runtime-assembly';
+import {
+  prepareStoryRegenerateAssistantTurn,
+  prepareStoryRollbackTurn,
+} from '@main/story/story-runtime-branching';
 import { prepareStorySendTurn } from '@main/story/story-runtime-send-turn';
+import {
+  loadPreparedStoryScene,
+  loadProjectStoryEntities,
+  mapStoryEntityRefs,
+  resolveStoryResponsePlan,
+  resolveTokenizerProfile,
+  type StoryRuntimeResponsePlan,
+} from '@main/story/story-runtime-setup';
 import {
   buildStoryAgenticWriterInstruction,
   hasStoryAgenticActors,
@@ -139,9 +147,7 @@ export type StoryRuntimeContextDependencies = {
 
 type StoryRuntimeJournal = Pick<JournalService, 'record'> & Partial<Pick<JournalService, 'list'>>;
 
-type StoryResponsePlan = {
-  readonly modelSelection: NonNullable<Awaited<ReturnType<typeof resolveRuntimeChatModel>>>;
-};
+type StoryResponsePlan = StoryRuntimeResponsePlan;
 
 type RuntimeSubjectiveProposalDraft = StorySubjectiveProposalDraft & {
   readonly source?: StorySubjectiveSource;
@@ -484,106 +490,48 @@ export function createStoryRuntimeService(
 
     async rollbackToMessage(input, emit) {
       const parsed = ipcContracts['storyRuntime:rollbackToMessage'].input.parse(input);
-      const { project, session } = await loadPreparedStoryScene(repositories, {
+      const preparedTurn = await prepareStoryRollbackTurn({
+        repositories,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
-      });
-      const targetMessage = await repositories.messages.getMessage(parsed.targetUserMessageId);
-
-      if (
-        targetMessage === null ||
-        targetMessage.project_id !== project.id ||
-        targetMessage.session_id !== session.id
-      ) {
-        throw new RangeError('Сообщение отката недоступно.');
-      }
-
-      if (targetMessage.role !== 'user' || targetMessage.status !== 'complete') {
-        throw new RangeError('Откат возможен только к сообщению пользователя.');
-      }
-
-      const responsePlan = await resolveStoryResponsePlan(repositories, project, session);
-      const tokenizerRuntime =
-        contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
-      const tokenizerProfile = resolveTokenizerProfile(responsePlan.modelSelection.chatModel);
-      const tokenCount = await safeCountTextWithProfile(tokenizerRuntime, {
-        text: parsed.content,
-        profile: tokenizerProfile,
-      });
-      const updatedUserMessage = await repositories.messages.updateMessageContent({
-        id: targetMessage.id,
-        sessionId: session.id,
+        targetUserMessageId: parsed.targetUserMessageId,
         content: parsed.content,
-        tokenCount: tokenCount?.tokens ?? null,
-      });
-
-      if (updatedUserMessage === null) {
-        throw new RangeError('Сообщение отката недоступно.');
-      }
-
-      await repositories.messages.deleteMessagesAfter({
-        sessionId: session.id,
-        messageId: updatedUserMessage.id,
+        ...(contextDependencies.tokenizerRuntime === undefined
+          ? {}
+          : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
       });
 
       return createNarratorResponse({
         repositories,
         adapterRegistry,
         contextDependencies,
-        project,
-        session,
-        userMessage: updatedUserMessage,
+        project: preparedTurn.project,
+        session: preparedTurn.session,
+        userMessage: preparedTurn.userMessage,
         emit,
-        responsePlan,
+        responsePlan: preparedTurn.responsePlan,
         ...(journal === undefined ? {} : { journal }),
       });
     },
 
     async regenerateAssistantMessage(input, emit) {
       const parsed = ipcContracts['storyRuntime:regenerateAssistantMessage'].input.parse(input);
-      const { project, session } = await loadPreparedStoryScene(repositories, {
+      const preparedTurn = await prepareStoryRegenerateAssistantTurn({
+        repositories,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
-      });
-      const assistantMessage = await repositories.messages.getMessage(parsed.assistantMessageId);
-
-      if (
-        assistantMessage === null ||
-        assistantMessage.project_id !== project.id ||
-        assistantMessage.session_id !== session.id
-      ) {
-        throw new RangeError('Сообщение ассистента недоступно.');
-      }
-
-      if (assistantMessage.role !== 'assistant' || assistantMessage.status === 'streaming') {
-        throw new RangeError('Перегенерация доступна только для ответа ассистента.');
-      }
-
-      const userMessage = await repositories.messages.findNearestCompleteUserBefore({
-        sessionId: session.id,
-        orderIndex: assistantMessage.order_index,
-      });
-
-      if (userMessage === null) {
-        throw new RangeError('Для перегенерации не найдено сообщение пользователя.');
-      }
-
-      const responsePlan = await resolveStoryResponsePlan(repositories, project, session);
-
-      await repositories.messages.deleteMessagesAfter({
-        sessionId: session.id,
-        messageId: userMessage.id,
+        assistantMessageId: parsed.assistantMessageId,
       });
 
       return createNarratorResponse({
         repositories,
         adapterRegistry,
         contextDependencies,
-        project,
-        session,
-        userMessage,
+        project: preparedTurn.project,
+        session: preparedTurn.session,
+        userMessage: preparedTurn.userMessage,
         emit,
-        responsePlan,
+        responsePlan: preparedTurn.responsePlan,
         ...(journal === undefined ? {} : { journal }),
         ...(parsed.instructions === undefined || parsed.instructions.length === 0
           ? {}
@@ -1510,32 +1458,6 @@ async function loadOrCreateCurrentStoryStateSnapshot(input: {
   });
 }
 
-async function loadProjectStoryEntities(
-  repositories: Repositories,
-  project: ProjectRow,
-): Promise<StoryEntityRow[]> {
-  return repositories.storyCodex.listEntities({ projectId: project.id });
-}
-
-function mapStoryEntityRefs(rows: readonly StoryEntityRow[]): StoryRuntimeEntityRef[] {
-  return rows.map(mapStoryEntityRef);
-}
-
-function mapStoryEntityRef(row: StoryEntityRow): StoryRuntimeEntityRef {
-  const refSlug = row.ref_slug.trim();
-
-  if (refSlug.length === 0) {
-    throw new RangeError(`Story entity is missing ref_slug: ${row.id}.`);
-  }
-
-  return {
-    id: row.id,
-    kindId: row.kind_id,
-    label: row.label,
-    refSlug,
-  };
-}
-
 async function loadSubjectiveProposalAssistantMessage(
   repositories: Repositories,
   proposal: StorySubjectiveProposalRow,
@@ -1964,39 +1886,6 @@ async function loadStorySceneContext(
   return { project, session };
 }
 
-async function loadPreparedStoryScene(
-  repositories: Repositories,
-  input: {
-    readonly projectId: string;
-    readonly sessionId: string;
-  },
-): Promise<{ readonly project: ProjectRow; readonly session: SessionRow }> {
-  const project = await repositories.projects.getProject(input.projectId);
-  const session = await repositories.sessions.getSession(input.sessionId);
-
-  if (!project || !session || session.project_id !== project.id) {
-    throw new RangeError('Проект или сессия недоступны.');
-  }
-
-  validatePreparedStoryScene({ project, session });
-
-  return { project, session };
-}
-
-async function resolveStoryResponsePlan(
-  repositories: Repositories,
-  project: ProjectRow,
-  session: SessionRow,
-): Promise<StoryResponsePlan> {
-  const modelSelection = await resolveRuntimeChatModel({ repositories, project, session });
-
-  if (!modelSelection) {
-    throw new RangeError('Для проекта не выбрана модель чата.');
-  }
-
-  return { modelSelection };
-}
-
 function readMessageMetadata(message: MessageRow): Record<string, unknown> {
   const metadata = decodeJson<unknown>(message.metadata_json);
 
@@ -2050,47 +1939,4 @@ function storyErrorToJournalError(error: unknown): Record<string, unknown> {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function resolveTokenizerProfile(chatModel: ProviderModelRow): TokenizerProfile {
-  const profile = tokenizerProfileSchema
-    .catch({ kind: 'estimated' })
-    .parse(decodeJson<unknown>(chatModel.tokenizer_profile_json));
-
-  if (profile.kind === 'estimated') {
-    return profile;
-  }
-
-  return {
-    kind: 'hf',
-    tokenizerId: profile.tokenizerId,
-    ...(profile.revision === undefined ? {} : { revision: profile.revision }),
-    localOnly: profile.localOnly,
-    trustRemoteCode: profile.trustRemoteCode,
-    chatTemplate: profile.chatTemplate,
-  };
-}
-
-async function safeCountTextWithProfile(
-  tokenizerRuntime: TokenizerRuntime,
-  input: {
-    readonly text: string;
-    readonly profile: TokenizerProfile;
-  },
-): Promise<TokenCountResult | null> {
-  try {
-    return await tokenizerRuntime.countText({
-      text: input.text,
-      profile: input.profile,
-    });
-  } catch {
-    try {
-      return await createEstimatedTokenizerRuntime().countText({
-        text: input.text,
-        profile: input.profile,
-      });
-    } catch {
-      return null;
-    }
-  }
 }
