@@ -16,6 +16,10 @@ export type RelationToolId =
   | 'groups'
   | 'location-topology';
 
+export const STORY_RELATIONS_CHAT_KEY = 'story-relations';
+export const STORY_RELATIONS_SESSION_KIND = 'story-relations';
+export const STORY_RELATIONS_SESSION_TITLE = 'AI связи';
+
 export type RelationScoutPass = {
   readonly id: RelationScoutPassId;
   readonly message: string;

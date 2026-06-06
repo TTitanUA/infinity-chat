@@ -55,10 +55,7 @@ import {
 } from '@app/routing/routePaths';
 import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
-import {
-  createRelationCandidatesFromToolCall,
-  parseRelationCandidateToolCall,
-} from './story-relation-ai-tools';
+import { runStoryHubRelationCandidateExtraction } from './story-project-hub-relation-candidate-runner';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
 import {
   countStoryNodesByLayer,
@@ -93,8 +90,6 @@ import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extr
 import { runStoryHubLayerCandidateExtraction } from './story-project-hub-layer-candidate-runner';
 import { runStoryHubLayerProfileExpansion } from './story-project-hub-layer-profile-runner';
 import {
-  createRelationCandidateSearchSystemPrompt,
-  createRelationCandidateValidationSystemPrompt,
   createRelationProfileNormalizationSystemPrompt,
   createRelationProfileProseSystemPrompt,
 } from './story-project-hub-relation-prompts';
@@ -104,13 +99,11 @@ import {
 } from './story-project-hub-readiness-audit-prompts';
 import { parseRelationProfileNormalizationToolCall } from './story-project-hub-relation-profile-parser';
 import {
-  createRelationToolRunnerSystemPrompt,
-  createStoryHubToolRunContent,
-  getRelationScoutPassSendMessage,
+  STORY_RELATIONS_CHAT_KEY,
+  STORY_RELATIONS_SESSION_KIND,
+  STORY_RELATIONS_SESSION_TITLE,
   getRelationToolConfig,
   getRelationToolMissingEntitiesMessage,
-  getRelationToolScoutPasses,
-  type RelationScoutResult,
   type RelationToolId,
 } from './story-project-hub-relation-tools';
 import {
@@ -191,10 +184,6 @@ const storylineExtractionConfig = getStoryHubLayerExtractionConfig('storylines')
 const STORY_READINESS_AUDIT_CHAT_KEY = 'story-readiness-audit';
 const STORY_READINESS_AUDIT_SESSION_KIND = 'story-readiness-audit';
 const STORY_READINESS_AUDIT_SESSION_TITLE = 'AI аудит: готовность к сценам';
-const STORY_RELATIONS_CHAT_KEY = 'story-relations';
-const STORY_RELATIONS_SESSION_KIND = 'story-relations';
-const STORY_RELATIONS_SESSION_TITLE = 'AI связи';
-
 function sendStoryHubToolMessage(
   input: StoryHubToolMessageInput,
 ): Promise<IpcResponse<'chatRuntime:sendMessage'>> {
@@ -1976,129 +1965,37 @@ export function StoryProjectHub({
           chatKey: STORY_RELATIONS_CHAT_KEY,
         }),
       ]);
-      const scoutPasses = getRelationToolScoutPasses(relationTool);
-      const systemPrompt = createRelationToolRunnerSystemPrompt(relationTool);
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'relations',
-        projectId: project.id,
-        sessions: assistantSessions,
-        sessionKind: STORY_RELATIONS_SESSION_KIND,
-        sessionTitle: STORY_RELATIONS_SESSION_TITLE,
-        systemPrompt,
-      });
-
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt,
-          },
-        },
-      });
-
-      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const scoutResults: RelationScoutResult[] = [];
-
-      for (const scoutPass of scoutPasses) {
-        setRelationExtractionPipeline({
-          message: scoutPass.message,
-          stage: 'finding',
-        });
-
-        const scoutPrompt = createRelationCandidateSearchSystemPrompt({
-          categoryId: scoutPass.id,
-          draftMarkdown: storySetup.draftMarkdown,
-          entities: activeEntities,
-          project,
-          relationTool,
-          relations: mapLoadState.relations,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt,
-            },
-          },
-        });
-
-        const scoutResult = await sendStoryHubToolMessage({
-          content: createStoryHubToolRunContent({
-            instruction: getRelationScoutPassSendMessage(scoutPass, relationTool),
-            prompt: scoutPrompt,
-          }),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-        });
-
-        scoutResults.push({
-          ...scoutPass,
-          content: scoutResult.assistantMessage.content.trim(),
-        });
-      }
-
-      setRelationExtractionPipeline({
-        message: 'Проверяю связи и привязываю их к refSlug отдельным AI-проходом.',
-        stage: 'finding',
-      });
-
-      const validationPrompt = createRelationCandidateValidationSystemPrompt({
+      const result = await runStoryHubRelationCandidateExtraction({
+        assistantSettings,
+        createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: activeEntities,
+        onFindingMessage: (message) => {
+          setRelationExtractionPipeline({
+            message,
+            stage: 'finding',
+          });
+        },
         project,
+        projectId: project.id,
         relationTool,
         relations: mapLoadState.relations,
-        scoutResults,
+        sendToolMessage: sendStoryHubToolMessage,
+        sessions: assistantSessions,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt,
-          },
-        },
-      });
-
-      const validationResult = await sendStoryHubToolMessage({
-        content: createStoryHubToolRunContent({
-          instruction: 'Провалидируй возможные связи и верни финальный JSON candidates.',
-          prompt: validationPrompt,
-        }),
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-      const validationToolCall = parseRelationCandidateToolCall(
-        validationResult.assistantMessage.content,
-      );
-      const candidates =
-        validationToolCall === null
-          ? []
-          : createRelationCandidatesFromToolCall({
-              entities: activeEntities,
-              relationTool,
-              relations: mapLoadState.relations,
-              toolCall: validationToolCall,
-            });
-
-      if (candidates.length === 0) {
-        const message =
-          validationToolCall === null
-            ? 'AI не вернул JSON relations.validate_candidates.'
-            : 'AI не подтвердил новых связей.';
-
-        setRelationActionStatus({ message, tone: 'warning' });
-        setRelationExtractionPipeline({ message, stage: 'error' });
+      if (result.status === 'empty') {
+        setRelationActionStatus({ message: result.message, tone: 'warning' });
+        setRelationExtractionPipeline({ message: result.message, stage: 'error' });
         setIsExtractingRelations(false);
         return;
       }
 
       setRelationExtractionPipeline({
-        candidates,
-        selectedIds: candidates.map((candidate) => candidate.id),
+        candidates: result.candidates,
+        selectedIds: result.candidates.map((candidate) => candidate.id),
         stage: 'selecting',
       });
       setIsExtractingRelations(false);
