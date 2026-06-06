@@ -53,6 +53,7 @@ import { buildStoryCanonContext, type StoryCanonContext } from '@main/story/stor
 import type { StoryCanonSemanticRetriever } from '@main/story/story-canon-semantic-retriever';
 import { buildStoryContextState } from '@main/story/story-context-state';
 import { assembleStoryRuntimeContextWithReport } from '@main/story/story-runtime-assembly';
+import { prepareStorySendTurn } from '@main/story/story-runtime-send-turn';
 import {
   buildStoryAgenticWriterInstruction,
   hasStoryAgenticActors,
@@ -452,60 +453,31 @@ export function createStoryRuntimeService(
 
     async sendTurn(input, emit) {
       const parsed = ipcContracts['storyRuntime:sendTurn'].input.parse(input);
-      const { project, session } = await loadPreparedStoryScene(repositories, {
+      const preparedTurn = await prepareStorySendTurn({
+        repositories,
         projectId: parsed.projectId,
         sessionId: parsed.sessionId,
-      });
-      const preparedSceneContext = validatePreparedStoryScene({ project, session });
-      const storyEntities = await loadProjectStoryEntities(repositories, project);
-      const storyEntityRefs = mapStoryEntityRefs(storyEntities);
-      validatePreparedStorySceneEntityRefs({
-        sceneSetup: preparedSceneContext.sceneSetup,
-        storyEntityRefs,
-      });
-      const responsePlan = await resolveStoryResponsePlan(repositories, project, session);
-      const tokenizerRuntime =
-        contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
-      const tokenizerProfile = resolveTokenizerProfile(responsePlan.modelSelection.chatModel);
-      const tokenCount = await safeCountTextWithProfile(tokenizerRuntime, {
-        text: parsed.content,
-        profile: tokenizerProfile,
-      });
-      const inputSplit = splitStoryAgenticInput(parsed.content);
-      const runId = createId();
-      const userMessage = await repositories.messages.appendMessage({
-        projectId: project.id,
-        sessionId: session.id,
-        role: 'user',
         content: parsed.content,
-        status: 'complete',
-        metadata: {
-          runId,
-          story: {
-            mode: 'interactive-story',
-            inputSplit,
-            turnKind: 'player-action',
-            ...(parsed.selectedChoiceId === undefined
-              ? {}
-              : { selectedChoiceId: parsed.selectedChoiceId }),
-          },
-        },
-        tokenCount: tokenCount?.tokens ?? null,
-        requireStoryScenePlayable: true,
+        ...(parsed.selectedChoiceId === undefined
+          ? {}
+          : { selectedChoiceId: parsed.selectedChoiceId }),
+        ...(contextDependencies.tokenizerRuntime === undefined
+          ? {}
+          : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
       });
 
       return createNarratorResponse({
         repositories,
         adapterRegistry,
         contextDependencies,
-        project,
-        session,
-        userMessage,
+        project: preparedTurn.project,
+        session: preparedTurn.session,
+        userMessage: preparedTurn.userMessage,
         emit,
-        responsePlan,
-        runId,
-        storyEntities,
-        storyEntityRefs,
+        responsePlan: preparedTurn.responsePlan,
+        runId: preparedTurn.runId,
+        storyEntities: preparedTurn.storyEntities,
+        storyEntityRefs: preparedTurn.storyEntityRefs,
         ...(journal === undefined ? {} : { journal }),
       });
     },

@@ -66,7 +66,8 @@ Future small stages should happen in this order:
    modules. The player-role, debug, review inbox, transcript, and composer slices now live in
    `src/features/story/session`; keep future session work narrow instead of rebuilding a screen monolith.
 3. Move Story runtime use cases out of `src/main/services/story-runtime-service.ts` into
-   `src/main/story`.
+   `src/main/story`. Started with send-turn setup in `story-runtime-send-turn.ts`; continue with narrator
+   response pipeline, rollback/regenerate setup, choices, and subjective proposal operations.
 4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
