@@ -66,6 +66,14 @@ import {
 } from './story-session-model';
 import { storyCodexQueryKeys } from './story-codex-query-keys';
 import { StorySceneCompletionReviewDialog } from './StorySceneCompletionReviewDialog';
+import { StoryScenePlayerRoleDialog } from './session/StoryScenePlayerRoleDialog';
+import {
+  getSceneComposerPlaceholder,
+  getScenePlayerRole,
+  getSceneRoleModeLabel,
+  type ScenePlayerRoleDraft,
+  type ScenePlayerRoleMode,
+} from './session/story-scene-player-role';
 import { storyQueryKeys } from './story-query-keys';
 import {
   filterSubjectiveInboxProposals,
@@ -99,20 +107,6 @@ type PendingSubjectiveProposalsQueryKey = readonly [
   string,
 ];
 type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
-type ScenePlayerRoleMode = 'character' | 'custom' | 'director' | 'observer';
-type ScenePlayerRoleDraft = {
-  readonly playerRoleEntityId: string | null;
-  readonly playerRoleInstructions: string;
-  readonly playerRoleLabel: string;
-  readonly playerRoleMode: ScenePlayerRoleMode;
-};
-
-const sceneRoleModeOptions = [
-  { id: 'observer', label: 'Наблюдатель' },
-  { id: 'character', label: 'За персонажа' },
-  { id: 'director', label: 'Режиссер' },
-  { id: 'custom', label: 'Своя роль' },
-] satisfies readonly { readonly id: ScenePlayerRoleMode; readonly label: string }[];
 
 export function StorySessionScreen({
   projectId,
@@ -707,7 +701,7 @@ export function StorySessionScreen({
         />
       ) : null}
       {isRoleDialogOpen && roleDraft !== null ? (
-        <ScenePlayerRoleDialog
+        <StoryScenePlayerRoleDialog
           characters={charactersQuery.data ?? []}
           error={
             updatePlayerRoleMutation.isError
@@ -1080,110 +1074,6 @@ function messagePagesContainMessage(
   );
 }
 
-function ScenePlayerRoleDialog({
-  characters,
-  error,
-  isSaving,
-  onCancel,
-  onCharacterChange,
-  onModeChange,
-  onRoleChange,
-  onSave,
-  role,
-}: {
-  readonly characters: readonly IpcResponse<'storyCodex:listEntities'>[number][];
-  readonly error: string | null;
-  readonly isSaving: boolean;
-  readonly onCancel: () => void;
-  readonly onCharacterChange: (characterId: string) => void;
-  readonly onModeChange: (mode: ScenePlayerRoleMode) => void;
-  readonly onRoleChange: (patch: Partial<ScenePlayerRoleDraft>) => void;
-  readonly onSave: () => void;
-  readonly role: ScenePlayerRoleDraft;
-}): JSX.Element {
-  const titleId = 'story-scene-role-title';
-
-  return (
-    <ModalBackdrop>
-      <ModalDialog labelledBy={titleId}>
-        <ModalHeader
-          closeLabel="Закрыть"
-          onClose={onCancel}
-          title="Роль игрока в сцене"
-          titleId={titleId}
-        />
-        <ModalBody>
-          <div className={styles.roleForm}>
-            <label className={styles.roleField}>
-              <span>Режим</span>
-              <select
-                aria-label="Режим роли игрока"
-                onChange={(event) => onModeChange(event.currentTarget.value as ScenePlayerRoleMode)}
-                value={role.playerRoleMode}
-              >
-                {sceneRoleModeOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={styles.roleField}>
-              <span>Персонаж</span>
-              <select
-                aria-label="Персонаж игрока"
-                disabled={role.playerRoleMode !== 'character'}
-                onChange={(event) => onCharacterChange(event.currentTarget.value)}
-                value={role.playerRoleEntityId ?? ''}
-              >
-                <option value="">Без привязки</option>
-                {characters.map((character) => (
-                  <option key={character.id} value={character.id}>
-                    {formatStoryEntityRef(character)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={styles.roleField}>
-              <span>Название роли</span>
-              <input
-                aria-label="Название роли игрока"
-                onChange={(event) => onRoleChange({ playerRoleLabel: event.currentTarget.value })}
-                value={role.playerRoleLabel}
-              />
-            </label>
-            <label className={styles.roleField}>
-              <span>Инструкции роли</span>
-              <textarea
-                aria-label="Инструкции роли игрока"
-                onChange={(event) =>
-                  onRoleChange({ playerRoleInstructions: event.currentTarget.value })
-                }
-                rows={5}
-                value={role.playerRoleInstructions}
-              />
-            </label>
-            {error ? (
-              <StatusChip dotLabel={error} role="alert" tone="warning">
-                {error}
-              </StatusChip>
-            ) : null}
-          </div>
-        </ModalBody>
-        <ModalFooter>
-          <Button disabled={isSaving} onClick={onCancel} variant="ghost">
-            Отмена
-          </Button>
-          <Button disabled={isSaving} onClick={onSave} variant="primary">
-            <CheckCircle2 aria-hidden="true" size={16} />
-            {isSaving ? 'Сохраняю...' : 'Сохранить роль'}
-          </Button>
-        </ModalFooter>
-      </ModalDialog>
-    </ModalBackdrop>
-  );
-}
-
 function StoryDebugDialog({
   message,
   onApplySubjectiveProposal,
@@ -1503,68 +1393,6 @@ function readDebugStoryEntityRefSlug(
   }
 
   return null;
-}
-
-function getScenePlayerRole(session: StorySession): ScenePlayerRoleDraft {
-  const sceneSetup = getSceneSetup(session);
-  const playerRoleMode = normalizeSceneRoleMode(sceneSetup.playerRoleMode);
-  const playerRoleLabel =
-    readString(sceneSetup.playerRoleLabel) || getSceneRoleModeLabel(playerRoleMode);
-
-  return {
-    playerRoleEntityId: readNullableString(sceneSetup.playerRoleEntityId),
-    playerRoleInstructions:
-      readString(sceneSetup.playerRoleInstructions) ||
-      'Игрок направляет решения и внимание сцены, но не получает автоматический контроль над телом конкретного персонажа.',
-    playerRoleLabel,
-    playerRoleMode,
-  };
-}
-
-function getSceneSetup(session: StorySession): Record<string, unknown> {
-  const settings = session.settings;
-
-  if (!isRecord(settings) || !isRecord(settings.story) || !isRecord(settings.story.sceneSetup)) {
-    return {};
-  }
-
-  return settings.story.sceneSetup;
-}
-
-function normalizeSceneRoleMode(value: unknown): ScenePlayerRoleMode {
-  if (value === 'character' || value === 'custom' || value === 'director' || value === 'observer') {
-    return value;
-  }
-
-  return 'observer';
-}
-
-function getSceneRoleModeLabel(mode: ScenePlayerRoleMode): string {
-  return sceneRoleModeOptions.find((option) => option.id === mode)?.label ?? 'Наблюдатель';
-}
-
-function getSceneComposerPlaceholder(role: ScenePlayerRoleDraft): string {
-  if (role.playerRoleMode === 'character') {
-    return `Что делает ${role.playerRoleLabel || 'персонаж'}?`;
-  }
-
-  if (role.playerRoleMode === 'director') {
-    return 'Как направить сцену?';
-  }
-
-  if (role.playerRoleMode === 'custom') {
-    return `Действие роли: ${role.playerRoleLabel || 'своя роль'}`;
-  }
-
-  return 'Что меняется в сцене?';
-}
-
-function readString(value: unknown): string {
-  return typeof value === 'string' ? value : '';
-}
-
-function readNullableString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

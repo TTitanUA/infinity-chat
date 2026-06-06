@@ -92,6 +92,7 @@ describe('Story development workflow scripts', () => {
       ]),
     );
     expect(storyTestSuites.app).toContain('tests/app/story-session-screen.test.tsx');
+    expect(storyTestSuites.app).toContain('tests/app/story-scene-player-role.test.ts');
     expect(storyTestSuites.shared).toContain('tests/shared/story-state.test.ts');
 
     const args = buildVitestArgs();
