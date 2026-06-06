@@ -115,7 +115,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                         |
 | ---------------------------------------------------------- | -----------: | ------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         3934 | Critical; hub model/prompt/parser/UI slices extracted, next split generic extraction orchestration.                 |
+| `src/features/story/StoryProjectHub.tsx`                   |         3897 | Critical; hub model/prompt/parser/UI/config slices extracted, next split generic extraction orchestration.          |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.    |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.        |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                      |
@@ -152,8 +152,15 @@ dialog, readiness audit dialog and relation display helpers now live behind
 `src/features/story/story-project-hub-ui.ts`; `StoryProjectHub.tsx` still owns state, handlers, React Flow
 renderers and extraction orchestration.
 
-Next Story Hub frontend split should extract the repeated non-relation layer extraction orchestration into a
-focused domain module instead of adding new behavior to the screen monolith.
+Completed frontend split: Story Hub non-relation layer extraction config now lives in
+`src/features/story/story-project-hub-layer-extraction-config.ts`. It owns chat/session ids, codex kind ids,
+prompt/parser wiring and layer-specific status messages for characters, locations, groups, canon and
+storylines; `StoryProjectHub.tsx` still owns React state, IPC calls, assistant session orchestration and
+entity persistence.
+
+Next Story Hub frontend split should extract the repeated non-relation layer candidate/profile orchestration
+into a focused domain module that consumes the layer extraction config instead of adding new behavior to the
+screen monolith.
 
 Completed backend splits: `story-runtime-service.ts` is now an IPC facade for Story runtime actions, with
 send-turn setup, branching setup, choices, subjective proposal operations, narrator response, narrator

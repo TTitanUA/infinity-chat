@@ -92,7 +92,10 @@ Future small stages should happen in this order:
    prompt construction and audit snapshot formatting now live in `story-project-hub-readiness-audit-prompts.ts`.
    Seventh frontend slice completed: extraction dialogs, node inspector, relation/layer sidebars, delete relation
    dialog, readiness audit dialog and relation display helpers now live behind `story-project-hub-ui.ts`;
-   `StoryProjectHub.tsx` is now 3934 lines. Continue with the repeated layer extraction orchestration.
+   `StoryProjectHub.tsx` is now 3897 lines. Eighth frontend slice completed: non-relation layer extraction
+   config now lives in `story-project-hub-layer-extraction-config.ts` and owns chat/session ids, codex kind
+   ids, prompt/parser wiring and layer-specific status messages. Continue by extracting the repeated
+   candidate/profile orchestration into a runner that consumes this config.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

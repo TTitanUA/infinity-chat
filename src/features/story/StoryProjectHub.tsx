@@ -89,50 +89,7 @@ import {
   type StoryHubLayerId,
   type StoryMapEdge,
 } from './story-project-hub-map-model';
-import {
-  STORY_CANON_VALIDATE_CANDIDATES_TOOL_NAME,
-  STORY_CHARACTER_VALIDATE_CANDIDATES_TOOL_NAME,
-  STORY_GROUP_VALIDATE_CANDIDATES_TOOL_NAME,
-  STORY_LOCATION_VALIDATE_CANDIDATES_TOOL_NAME,
-  STORY_STORYLINE_VALIDATE_CANDIDATES_TOOL_NAME,
-  createCanonCandidateSearchSystemPrompt,
-  createCanonCandidateValidationSystemPrompt,
-  createCanonProfileNormalizationSystemPrompt,
-  createCanonProfileProseSystemPrompt,
-  createCharacterCandidateSearchSystemPrompt,
-  createCharacterCandidateValidationSystemPrompt,
-  createCharacterProfileNormalizationSystemPrompt,
-  createCharacterProfileProseSystemPrompt,
-  createGroupCandidateSearchSystemPrompt,
-  createGroupCandidateValidationSystemPrompt,
-  createGroupProfileNormalizationSystemPrompt,
-  createGroupProfileProseSystemPrompt,
-  createLocationCandidateSearchSystemPrompt,
-  createLocationCandidateValidationSystemPrompt,
-  createLocationProfileNormalizationSystemPrompt,
-  createLocationProfileProseSystemPrompt,
-  createStorylineCandidateSearchSystemPrompt,
-  createStorylineCandidateValidationSystemPrompt,
-  createStorylineProfileNormalizationSystemPrompt,
-  createStorylineProfileProseSystemPrompt,
-} from './story-project-hub-layer-prompts';
-import {
-  createCanonCandidatesFromToolCall,
-  createCharacterCandidatesFromToolCall,
-  createGroupCandidatesFromToolCall,
-  createLocationCandidatesFromToolCall,
-  createStorylineCandidatesFromToolCall,
-  parseCanonCandidateToolCall,
-  parseCanonProfileNormalizationToolCall,
-  parseCharacterCandidateToolCall,
-  parseCharacterProfileNormalizationToolCall,
-  parseGroupCandidateToolCall,
-  parseGroupProfileNormalizationToolCall,
-  parseLocationCandidateToolCall,
-  parseLocationProfileNormalizationToolCall,
-  parseStorylineCandidateToolCall,
-  parseStorylineProfileNormalizationToolCall,
-} from './story-project-hub-layer-parsers';
+import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
 import {
   createRelationCandidateSearchSystemPrompt,
   createRelationCandidateValidationSystemPrompt,
@@ -225,21 +182,11 @@ const storyFlowNodeTypes = {
 const storyFlowEdgeTypes = {
   storyEdge: StoryFlowEdgeLine,
 } as const;
-const STORY_LAYER_CHARACTERS_CHAT_KEY = 'story-layer-characters';
-const STORY_LAYER_CHARACTERS_SESSION_KIND = 'story-layer-characters';
-const STORY_LAYER_CHARACTERS_SESSION_TITLE = 'AI слой: персонажи';
-const STORY_LAYER_LOCATIONS_CHAT_KEY = 'story-layer-locations';
-const STORY_LAYER_LOCATIONS_SESSION_KIND = 'story-layer-locations';
-const STORY_LAYER_LOCATIONS_SESSION_TITLE = 'AI слой: локации';
-const STORY_LAYER_GROUPS_CHAT_KEY = 'story-layer-groups';
-const STORY_LAYER_GROUPS_SESSION_KIND = 'story-layer-groups';
-const STORY_LAYER_GROUPS_SESSION_TITLE = 'AI слой: группы';
-const STORY_LAYER_CANON_CHAT_KEY = 'story-layer-canon';
-const STORY_LAYER_CANON_SESSION_KIND = 'story-layer-canon';
-const STORY_LAYER_CANON_SESSION_TITLE = 'AI слой: канон';
-const STORY_LAYER_STORYLINES_CHAT_KEY = 'story-layer-storylines';
-const STORY_LAYER_STORYLINES_SESSION_KIND = 'story-layer-storylines';
-const STORY_LAYER_STORYLINES_SESSION_TITLE = 'AI слой: линии истории';
+const characterExtractionConfig = getStoryHubLayerExtractionConfig('characters');
+const locationExtractionConfig = getStoryHubLayerExtractionConfig('locations');
+const groupExtractionConfig = getStoryHubLayerExtractionConfig('groups');
+const canonExtractionConfig = getStoryHubLayerExtractionConfig('canon');
+const storylineExtractionConfig = getStoryHubLayerExtractionConfig('storylines');
 const STORY_READINESS_AUDIT_CHAT_KEY = 'story-readiness-audit';
 const STORY_READINESS_AUDIT_SESSION_KIND = 'story-readiness-audit';
 const STORY_READINESS_AUDIT_SESSION_TITLE = 'AI аудит: готовность к сценам';
@@ -809,7 +756,7 @@ export function StoryProjectHub({
     setIsExtractingCharacters(true);
     setLayerActionStatus(null);
     setCharacterExtractionPipeline({
-      message: 'Ищу возможных персонажей в черновике.',
+      message: characterExtractionConfig.findingMessage,
       stage: 'finding',
     });
 
@@ -818,20 +765,20 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_CHARACTERS_CHAT_KEY,
+          chatKey: characterExtractionConfig.chatKey,
         }),
       ]);
-      const systemPrompt = createCharacterCandidateSearchSystemPrompt({
+      const systemPrompt = characterExtractionConfig.createCandidateSearchSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: mapLoadState.entities,
         project,
       });
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'characters',
+        layerId: characterExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_CHARACTERS_SESSION_KIND,
-        sessionTitle: STORY_LAYER_CHARACTERS_SESSION_TITLE,
+        sessionKind: characterExtractionConfig.sessionKind,
+        sessionTitle: characterExtractionConfig.sessionTitle,
         systemPrompt,
       });
 
@@ -846,7 +793,7 @@ export function StoryProjectHub({
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const scoutResult = await sendStoryHubToolMessage({
-        content: 'Найди возможных персонажей в черновике.',
+        content: characterExtractionConfig.scoutMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
@@ -854,11 +801,11 @@ export function StoryProjectHub({
       const scoutText = scoutResult.assistantMessage.content.trim();
 
       setCharacterExtractionPipeline({
-        message: 'Проверяю и структурирую персонажей отдельным AI-проходом.',
+        message: characterExtractionConfig.validationFindingMessage,
         stage: 'finding',
       });
 
-      const validationPrompt = createCharacterCandidateValidationSystemPrompt({
+      const validationPrompt = characterExtractionConfig.createCandidateValidationSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: mapLoadState.entities,
         project,
@@ -875,25 +822,28 @@ export function StoryProjectHub({
       });
 
       const validationResult = await sendStoryHubToolMessage({
-        content: 'Провалидируй возможных персонажей и верни финальный JSON candidates.',
+        content: characterExtractionConfig.validationMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
       });
-      const validationToolCall = parseCharacterCandidateToolCall(
+      const validationToolCall = characterExtractionConfig.parseCandidateToolCall(
         validationResult.assistantMessage.content,
-        STORY_CHARACTER_VALIDATE_CANDIDATES_TOOL_NAME,
+        characterExtractionConfig.validateCandidatesToolName,
       );
       const candidates =
         validationToolCall === null
           ? []
-          : createCharacterCandidatesFromToolCall(validationToolCall, mapLoadState.entities);
+          : characterExtractionConfig.createCandidatesFromToolCall(
+              validationToolCall,
+              mapLoadState.entities,
+            );
 
       if (candidates.length === 0) {
         const message =
           validationToolCall === null
-            ? 'AI не вернул JSON characters.validate_candidates.'
-            : 'AI не подтвердил новых персонажей.';
+            ? characterExtractionConfig.emptyToolCallMessage
+            : characterExtractionConfig.emptyCandidatesMessage;
 
         setLayerActionStatus({ message, tone: 'warning' });
         setCharacterExtractionPipeline({ message, stage: 'error' });
@@ -953,21 +903,21 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_CHARACTERS_CHAT_KEY,
+          chatKey: characterExtractionConfig.chatKey,
         }),
         window.infinity.storyCodex.listProfileFields({
           projectId: project.id,
-          kindId: 'character',
+          kindId: characterExtractionConfig.profileKindId,
         }),
       ]);
       const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'characters',
+        layerId: characterExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_CHARACTERS_SESSION_KIND,
-        sessionTitle: STORY_LAYER_CHARACTERS_SESSION_TITLE,
-        systemPrompt: createCharacterProfileProseSystemPrompt({
+        sessionKind: characterExtractionConfig.sessionKind,
+        sessionTitle: characterExtractionConfig.sessionTitle,
+        systemPrompt: characterExtractionConfig.createProfileProseSystemPrompt({
           candidate: selectedCandidates[0] ?? null,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -988,7 +938,7 @@ export function StoryProjectHub({
           total: selectedCandidates.length,
         });
 
-        const prosePrompt = createCharacterProfileProseSystemPrompt({
+        const prosePrompt = characterExtractionConfig.createProfileProseSystemPrompt({
           candidate,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -1005,13 +955,13 @@ export function StoryProjectHub({
         });
 
         const proseResult = await sendStoryHubToolMessage({
-          content: `Составь подробный профиль персонажа: ${candidate.name}`,
+          content: characterExtractionConfig.profileProseMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
         });
         const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = createCharacterProfileNormalizationSystemPrompt({
+        const normalizePrompt = characterExtractionConfig.createProfileNormalizationSystemPrompt({
           candidate,
           profileFields,
           profileProse,
@@ -1027,14 +977,16 @@ export function StoryProjectHub({
         });
 
         const normalizedResult = await sendStoryHubToolMessage({
-          content: `Нормализуй профиль персонажа: ${candidate.name}`,
+          content: characterExtractionConfig.profileNormalizeMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
         });
-        const normalized = parseCharacterProfileNormalizationToolCall(
+        const normalized = characterExtractionConfig.parseProfileNormalizationToolCall(
           normalizedResult.assistantMessage.content,
           profileFields,
+          candidate.id,
+          candidate.name,
         );
 
         if (normalized !== null) {
@@ -1048,7 +1000,7 @@ export function StoryProjectHub({
 
       if (profiles.length === 0) {
         setCharacterExtractionPipeline({
-          message: 'AI не вернул структурированные карточки персонажей.',
+          message: characterExtractionConfig.emptyProfilesMessage,
           stage: 'error',
         });
         setIsExtractingCharacters(false);
@@ -1063,7 +1015,7 @@ export function StoryProjectHub({
       setIsExtractingCharacters(false);
     } catch {
       setCharacterExtractionPipeline({
-        message: 'Не удалось подготовить профили персонажей.',
+        message: characterExtractionConfig.profileFailureMessage,
         stage: 'error',
       });
       setIsExtractingCharacters(false);
@@ -1095,7 +1047,7 @@ export function StoryProjectHub({
         selectedProfiles.map((profile) =>
           window.infinity.storyCodex.createEntity({
             attributes: profile.attributes,
-            kindId: 'character',
+            kindId: characterExtractionConfig.profileKindId,
             label: profile.label,
             projectId: project.id,
             summary: profile.summary,
@@ -1111,12 +1063,12 @@ export function StoryProjectHub({
       }));
       setCharacterExtractionPipeline(null);
       setLayerActionStatus({
-        message: `Создано персонажей: ${createdEntities.length}`,
+        message: characterExtractionConfig.persistSuccessMessage(createdEntities.length),
         tone: 'success',
       });
     } catch {
       setCharacterExtractionPipeline({
-        message: 'Не удалось записать выбранных персонажей в кодекс.',
+        message: characterExtractionConfig.persistFailureMessage,
         stage: 'error',
       });
     } finally {
@@ -1140,7 +1092,7 @@ export function StoryProjectHub({
     setIsExtractingLocations(true);
     setLayerActionStatus(null);
     setLocationExtractionPipeline({
-      message: 'Ищу возможные локации в черновике.',
+      message: locationExtractionConfig.findingMessage,
       stage: 'finding',
     });
 
@@ -1149,20 +1101,20 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_LOCATIONS_CHAT_KEY,
+          chatKey: locationExtractionConfig.chatKey,
         }),
       ]);
-      const systemPrompt = createLocationCandidateSearchSystemPrompt({
+      const systemPrompt = locationExtractionConfig.createCandidateSearchSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: mapLoadState.entities,
         project,
       });
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'locations',
+        layerId: locationExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_LOCATIONS_SESSION_KIND,
-        sessionTitle: STORY_LAYER_LOCATIONS_SESSION_TITLE,
+        sessionKind: locationExtractionConfig.sessionKind,
+        sessionTitle: locationExtractionConfig.sessionTitle,
         systemPrompt,
       });
 
@@ -1177,7 +1129,7 @@ export function StoryProjectHub({
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const scoutResult = await sendStoryHubToolMessage({
-        content: 'Найди возможные локации в черновике.',
+        content: locationExtractionConfig.scoutMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
@@ -1185,11 +1137,11 @@ export function StoryProjectHub({
       const scoutText = scoutResult.assistantMessage.content.trim();
 
       setLocationExtractionPipeline({
-        message: 'Проверяю и структурирую локации отдельным AI-проходом.',
+        message: locationExtractionConfig.validationFindingMessage,
         stage: 'finding',
       });
 
-      const validationPrompt = createLocationCandidateValidationSystemPrompt({
+      const validationPrompt = locationExtractionConfig.createCandidateValidationSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: mapLoadState.entities,
         project,
@@ -1206,25 +1158,28 @@ export function StoryProjectHub({
       });
 
       const validationResult = await sendStoryHubToolMessage({
-        content: 'Провалидируй возможные локации и верни финальный JSON candidates.',
+        content: locationExtractionConfig.validationMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
       });
-      const validationToolCall = parseLocationCandidateToolCall(
+      const validationToolCall = locationExtractionConfig.parseCandidateToolCall(
         validationResult.assistantMessage.content,
-        STORY_LOCATION_VALIDATE_CANDIDATES_TOOL_NAME,
+        locationExtractionConfig.validateCandidatesToolName,
       );
       const candidates =
         validationToolCall === null
           ? []
-          : createLocationCandidatesFromToolCall(validationToolCall, mapLoadState.entities);
+          : locationExtractionConfig.createCandidatesFromToolCall(
+              validationToolCall,
+              mapLoadState.entities,
+            );
 
       if (candidates.length === 0) {
         const message =
           validationToolCall === null
-            ? 'AI не вернул JSON locations.validate_candidates.'
-            : 'AI не подтвердил новых локаций.';
+            ? locationExtractionConfig.emptyToolCallMessage
+            : locationExtractionConfig.emptyCandidatesMessage;
 
         setLayerActionStatus({ message, tone: 'warning' });
         setLocationExtractionPipeline({ message, stage: 'error' });
@@ -1284,21 +1239,21 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_LOCATIONS_CHAT_KEY,
+          chatKey: locationExtractionConfig.chatKey,
         }),
         window.infinity.storyCodex.listProfileFields({
           projectId: project.id,
-          kindId: 'location',
+          kindId: locationExtractionConfig.profileKindId,
         }),
       ]);
       const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'locations',
+        layerId: locationExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_LOCATIONS_SESSION_KIND,
-        sessionTitle: STORY_LAYER_LOCATIONS_SESSION_TITLE,
-        systemPrompt: createLocationProfileProseSystemPrompt({
+        sessionKind: locationExtractionConfig.sessionKind,
+        sessionTitle: locationExtractionConfig.sessionTitle,
+        systemPrompt: locationExtractionConfig.createProfileProseSystemPrompt({
           candidate: selectedCandidates[0] ?? null,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -1319,7 +1274,7 @@ export function StoryProjectHub({
           total: selectedCandidates.length,
         });
 
-        const prosePrompt = createLocationProfileProseSystemPrompt({
+        const prosePrompt = locationExtractionConfig.createProfileProseSystemPrompt({
           candidate,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -1336,13 +1291,13 @@ export function StoryProjectHub({
         });
 
         const proseResult = await sendStoryHubToolMessage({
-          content: `Составь подробный профиль локации: ${candidate.name}`,
+          content: locationExtractionConfig.profileProseMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
         });
         const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = createLocationProfileNormalizationSystemPrompt({
+        const normalizePrompt = locationExtractionConfig.createProfileNormalizationSystemPrompt({
           candidate,
           profileFields,
           profileProse,
@@ -1358,14 +1313,16 @@ export function StoryProjectHub({
         });
 
         const normalizedResult = await sendStoryHubToolMessage({
-          content: `Нормализуй профиль локации: ${candidate.name}`,
+          content: locationExtractionConfig.profileNormalizeMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
         });
-        const normalized = parseLocationProfileNormalizationToolCall(
+        const normalized = locationExtractionConfig.parseProfileNormalizationToolCall(
           normalizedResult.assistantMessage.content,
           profileFields,
+          candidate.id,
+          candidate.name,
         );
 
         if (normalized !== null) {
@@ -1379,7 +1336,7 @@ export function StoryProjectHub({
 
       if (profiles.length === 0) {
         setLocationExtractionPipeline({
-          message: 'AI не вернул структурированные карточки локаций.',
+          message: locationExtractionConfig.emptyProfilesMessage,
           stage: 'error',
         });
         setIsExtractingLocations(false);
@@ -1394,7 +1351,7 @@ export function StoryProjectHub({
       setIsExtractingLocations(false);
     } catch {
       setLocationExtractionPipeline({
-        message: 'Не удалось подготовить профили локаций.',
+        message: locationExtractionConfig.profileFailureMessage,
         stage: 'error',
       });
       setIsExtractingLocations(false);
@@ -1426,7 +1383,7 @@ export function StoryProjectHub({
         selectedProfiles.map((profile) =>
           window.infinity.storyCodex.createEntity({
             attributes: profile.attributes,
-            kindId: 'location',
+            kindId: locationExtractionConfig.profileKindId,
             label: profile.label,
             projectId: project.id,
             summary: profile.summary,
@@ -1442,12 +1399,12 @@ export function StoryProjectHub({
       }));
       setLocationExtractionPipeline(null);
       setLayerActionStatus({
-        message: `Создано локаций: ${createdEntities.length}`,
+        message: locationExtractionConfig.persistSuccessMessage(createdEntities.length),
         tone: 'success',
       });
     } catch {
       setLocationExtractionPipeline({
-        message: 'Не удалось записать выбранные локации в кодекс.',
+        message: locationExtractionConfig.persistFailureMessage,
         stage: 'error',
       });
     } finally {
@@ -1471,7 +1428,7 @@ export function StoryProjectHub({
     setIsExtractingGroups(true);
     setLayerActionStatus(null);
     setGroupExtractionPipeline({
-      message: 'Ищу возможные группы в черновике.',
+      message: groupExtractionConfig.findingMessage,
       stage: 'finding',
     });
 
@@ -1480,20 +1437,20 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_GROUPS_CHAT_KEY,
+          chatKey: groupExtractionConfig.chatKey,
         }),
       ]);
-      const systemPrompt = createGroupCandidateSearchSystemPrompt({
+      const systemPrompt = groupExtractionConfig.createCandidateSearchSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: mapLoadState.entities,
         project,
       });
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'groups',
+        layerId: groupExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_GROUPS_SESSION_KIND,
-        sessionTitle: STORY_LAYER_GROUPS_SESSION_TITLE,
+        sessionKind: groupExtractionConfig.sessionKind,
+        sessionTitle: groupExtractionConfig.sessionTitle,
         systemPrompt,
       });
 
@@ -1508,7 +1465,7 @@ export function StoryProjectHub({
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const scoutResult = await sendStoryHubToolMessage({
-        content: 'Найди возможные социальные группы в черновике.',
+        content: groupExtractionConfig.scoutMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
@@ -1516,11 +1473,11 @@ export function StoryProjectHub({
       const scoutText = scoutResult.assistantMessage.content.trim();
 
       setGroupExtractionPipeline({
-        message: 'Проверяю и структурирую группы отдельным AI-проходом.',
+        message: groupExtractionConfig.validationFindingMessage,
         stage: 'finding',
       });
 
-      const validationPrompt = createGroupCandidateValidationSystemPrompt({
+      const validationPrompt = groupExtractionConfig.createCandidateValidationSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: mapLoadState.entities,
         project,
@@ -1537,25 +1494,28 @@ export function StoryProjectHub({
       });
 
       const validationResult = await sendStoryHubToolMessage({
-        content: 'Провалидируй возможные группы и верни финальный JSON candidates.',
+        content: groupExtractionConfig.validationMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
       });
-      const validationToolCall = parseGroupCandidateToolCall(
+      const validationToolCall = groupExtractionConfig.parseCandidateToolCall(
         validationResult.assistantMessage.content,
-        STORY_GROUP_VALIDATE_CANDIDATES_TOOL_NAME,
+        groupExtractionConfig.validateCandidatesToolName,
       );
       const candidates =
         validationToolCall === null
           ? []
-          : createGroupCandidatesFromToolCall(validationToolCall, mapLoadState.entities);
+          : groupExtractionConfig.createCandidatesFromToolCall(
+              validationToolCall,
+              mapLoadState.entities,
+            );
 
       if (candidates.length === 0) {
         const message =
           validationToolCall === null
-            ? 'AI не вернул JSON groups.validate_candidates.'
-            : 'AI не подтвердил новых групп.';
+            ? groupExtractionConfig.emptyToolCallMessage
+            : groupExtractionConfig.emptyCandidatesMessage;
 
         setLayerActionStatus({ message, tone: 'warning' });
         setGroupExtractionPipeline({ message, stage: 'error' });
@@ -1615,21 +1575,21 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_GROUPS_CHAT_KEY,
+          chatKey: groupExtractionConfig.chatKey,
         }),
         window.infinity.storyCodex.listProfileFields({
           projectId: project.id,
-          kindId: 'faction',
+          kindId: groupExtractionConfig.profileKindId,
         }),
       ]);
       const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'groups',
+        layerId: groupExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_GROUPS_SESSION_KIND,
-        sessionTitle: STORY_LAYER_GROUPS_SESSION_TITLE,
-        systemPrompt: createGroupProfileProseSystemPrompt({
+        sessionKind: groupExtractionConfig.sessionKind,
+        sessionTitle: groupExtractionConfig.sessionTitle,
+        systemPrompt: groupExtractionConfig.createProfileProseSystemPrompt({
           candidate: selectedCandidates[0] ?? null,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -1650,7 +1610,7 @@ export function StoryProjectHub({
           total: selectedCandidates.length,
         });
 
-        const prosePrompt = createGroupProfileProseSystemPrompt({
+        const prosePrompt = groupExtractionConfig.createProfileProseSystemPrompt({
           candidate,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -1667,13 +1627,13 @@ export function StoryProjectHub({
         });
 
         const proseResult = await sendStoryHubToolMessage({
-          content: `Составь подробный профиль группы: ${candidate.name}`,
+          content: groupExtractionConfig.profileProseMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
         });
         const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = createGroupProfileNormalizationSystemPrompt({
+        const normalizePrompt = groupExtractionConfig.createProfileNormalizationSystemPrompt({
           candidate,
           profileFields,
           profileProse,
@@ -1689,12 +1649,12 @@ export function StoryProjectHub({
         });
 
         const normalizedResult = await sendStoryHubToolMessage({
-          content: `Нормализуй профиль группы: ${candidate.name}`,
+          content: groupExtractionConfig.profileNormalizeMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
         });
-        const normalized = parseGroupProfileNormalizationToolCall(
+        const normalized = groupExtractionConfig.parseProfileNormalizationToolCall(
           normalizedResult.assistantMessage.content,
           profileFields,
           candidate.id,
@@ -1712,7 +1672,7 @@ export function StoryProjectHub({
 
       if (profiles.length === 0) {
         setGroupExtractionPipeline({
-          message: 'AI не вернул структурированные карточки групп.',
+          message: groupExtractionConfig.emptyProfilesMessage,
           stage: 'error',
         });
         setIsExtractingGroups(false);
@@ -1727,7 +1687,7 @@ export function StoryProjectHub({
       setIsExtractingGroups(false);
     } catch {
       setGroupExtractionPipeline({
-        message: 'Не удалось подготовить профили групп.',
+        message: groupExtractionConfig.profileFailureMessage,
         stage: 'error',
       });
       setIsExtractingGroups(false);
@@ -1759,7 +1719,7 @@ export function StoryProjectHub({
         selectedProfiles.map((profile) =>
           window.infinity.storyCodex.createEntity({
             attributes: profile.attributes,
-            kindId: 'faction',
+            kindId: groupExtractionConfig.profileKindId,
             label: profile.label,
             projectId: project.id,
             summary: profile.summary,
@@ -1775,12 +1735,12 @@ export function StoryProjectHub({
       }));
       setGroupExtractionPipeline(null);
       setLayerActionStatus({
-        message: `Создано групп: ${createdEntities.length}`,
+        message: groupExtractionConfig.persistSuccessMessage(createdEntities.length),
         tone: 'success',
       });
     } catch {
       setGroupExtractionPipeline({
-        message: 'Не удалось записать выбранные группы в кодекс.',
+        message: groupExtractionConfig.persistFailureMessage,
         stage: 'error',
       });
     } finally {
@@ -1804,7 +1764,7 @@ export function StoryProjectHub({
     setIsExtractingCanon(true);
     setLayerActionStatus(null);
     setCanonExtractionPipeline({
-      message: 'Ищу возможные факты канона в черновике.',
+      message: canonExtractionConfig.findingMessage,
       stage: 'finding',
     });
 
@@ -1813,21 +1773,21 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_CANON_CHAT_KEY,
+          chatKey: canonExtractionConfig.chatKey,
         }),
         window.infinity.storyCodex.listEntities({ projectId: project.id }),
       ]);
-      const systemPrompt = createCanonCandidateSearchSystemPrompt({
+      const systemPrompt = canonExtractionConfig.createCandidateSearchSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: currentEntities,
         project,
       });
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'canon',
+        layerId: canonExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_CANON_SESSION_KIND,
-        sessionTitle: STORY_LAYER_CANON_SESSION_TITLE,
+        sessionKind: canonExtractionConfig.sessionKind,
+        sessionTitle: canonExtractionConfig.sessionTitle,
         systemPrompt,
       });
 
@@ -1842,7 +1802,7 @@ export function StoryProjectHub({
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const scoutResult = await sendStoryHubToolMessage({
-        content: 'Найди возможные факты канона в черновике.',
+        content: canonExtractionConfig.scoutMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
@@ -1850,11 +1810,11 @@ export function StoryProjectHub({
       const scoutText = scoutResult.assistantMessage.content.trim();
 
       setCanonExtractionPipeline({
-        message: 'Проверяю и структурирую факты канона отдельным AI-проходом.',
+        message: canonExtractionConfig.validationFindingMessage,
         stage: 'finding',
       });
 
-      const validationPrompt = createCanonCandidateValidationSystemPrompt({
+      const validationPrompt = canonExtractionConfig.createCandidateValidationSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: currentEntities,
         project,
@@ -1871,25 +1831,25 @@ export function StoryProjectHub({
       });
 
       const validationResult = await sendStoryHubToolMessage({
-        content: 'Провалидируй возможные факты канона и верни финальный JSON candidates.',
+        content: canonExtractionConfig.validationMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
       });
-      const validationToolCall = parseCanonCandidateToolCall(
+      const validationToolCall = canonExtractionConfig.parseCandidateToolCall(
         validationResult.assistantMessage.content,
-        STORY_CANON_VALIDATE_CANDIDATES_TOOL_NAME,
+        canonExtractionConfig.validateCandidatesToolName,
       );
       const candidates =
         validationToolCall === null
           ? []
-          : createCanonCandidatesFromToolCall(validationToolCall, currentEntities);
+          : canonExtractionConfig.createCandidatesFromToolCall(validationToolCall, currentEntities);
 
       if (candidates.length === 0) {
         const message =
           validationToolCall === null
-            ? 'AI не вернул JSON canon.validate_candidates.'
-            : 'AI не подтвердил новых фактов канона.';
+            ? canonExtractionConfig.emptyToolCallMessage
+            : canonExtractionConfig.emptyCandidatesMessage;
 
         setLayerActionStatus({ message, tone: 'warning' });
         setCanonExtractionPipeline({ message, stage: 'error' });
@@ -1949,21 +1909,21 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_CANON_CHAT_KEY,
+          chatKey: canonExtractionConfig.chatKey,
         }),
         window.infinity.storyCodex.listProfileFields({
           projectId: project.id,
-          kindId: 'rule',
+          kindId: canonExtractionConfig.profileKindId,
         }),
       ]);
       const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'canon',
+        layerId: canonExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_CANON_SESSION_KIND,
-        sessionTitle: STORY_LAYER_CANON_SESSION_TITLE,
-        systemPrompt: createCanonProfileProseSystemPrompt({
+        sessionKind: canonExtractionConfig.sessionKind,
+        sessionTitle: canonExtractionConfig.sessionTitle,
+        systemPrompt: canonExtractionConfig.createProfileProseSystemPrompt({
           candidate: selectedCandidates[0] ?? null,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -1984,7 +1944,7 @@ export function StoryProjectHub({
           total: selectedCandidates.length,
         });
 
-        const prosePrompt = createCanonProfileProseSystemPrompt({
+        const prosePrompt = canonExtractionConfig.createProfileProseSystemPrompt({
           candidate,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -2001,13 +1961,13 @@ export function StoryProjectHub({
         });
 
         const proseResult = await sendStoryHubToolMessage({
-          content: `Составь подробный профиль факта канона: ${candidate.name}`,
+          content: canonExtractionConfig.profileProseMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
         });
         const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = createCanonProfileNormalizationSystemPrompt({
+        const normalizePrompt = canonExtractionConfig.createProfileNormalizationSystemPrompt({
           candidate,
           profileFields,
           profileProse,
@@ -2023,12 +1983,12 @@ export function StoryProjectHub({
         });
 
         const normalizedResult = await sendStoryHubToolMessage({
-          content: `Нормализуй профиль факта канона: ${candidate.name}`,
+          content: canonExtractionConfig.profileNormalizeMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
         });
-        const normalized = parseCanonProfileNormalizationToolCall(
+        const normalized = canonExtractionConfig.parseProfileNormalizationToolCall(
           normalizedResult.assistantMessage.content,
           profileFields,
           candidate.id,
@@ -2046,7 +2006,7 @@ export function StoryProjectHub({
 
       if (profiles.length === 0) {
         setCanonExtractionPipeline({
-          message: 'AI не вернул структурированные карточки фактов канона.',
+          message: canonExtractionConfig.emptyProfilesMessage,
           stage: 'error',
         });
         setIsExtractingCanon(false);
@@ -2061,7 +2021,7 @@ export function StoryProjectHub({
       setIsExtractingCanon(false);
     } catch {
       setCanonExtractionPipeline({
-        message: 'Не удалось подготовить профили фактов канона.',
+        message: canonExtractionConfig.profileFailureMessage,
         stage: 'error',
       });
       setIsExtractingCanon(false);
@@ -2093,7 +2053,7 @@ export function StoryProjectHub({
         selectedProfiles.map((profile) =>
           window.infinity.storyCodex.createEntity({
             attributes: profile.attributes,
-            kindId: 'rule',
+            kindId: canonExtractionConfig.profileKindId,
             label: profile.label,
             projectId: project.id,
             summary: profile.summary,
@@ -2109,12 +2069,12 @@ export function StoryProjectHub({
       }));
       setCanonExtractionPipeline(null);
       setLayerActionStatus({
-        message: `Создано фактов канона: ${createdEntities.length}`,
+        message: canonExtractionConfig.persistSuccessMessage(createdEntities.length),
         tone: 'success',
       });
     } catch {
       setCanonExtractionPipeline({
-        message: 'Не удалось записать выбранные факты канона в кодекс.',
+        message: canonExtractionConfig.persistFailureMessage,
         stage: 'error',
       });
     } finally {
@@ -2138,7 +2098,7 @@ export function StoryProjectHub({
     setIsExtractingStorylines(true);
     setLayerActionStatus(null);
     setStorylineExtractionPipeline({
-      message: 'Ищу возможные линии истории в черновике.',
+      message: storylineExtractionConfig.findingMessage,
       stage: 'finding',
     });
 
@@ -2147,21 +2107,21 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_STORYLINES_CHAT_KEY,
+          chatKey: storylineExtractionConfig.chatKey,
         }),
         window.infinity.storyCodex.listEntities({ projectId: project.id }),
       ]);
-      const systemPrompt = createStorylineCandidateSearchSystemPrompt({
+      const systemPrompt = storylineExtractionConfig.createCandidateSearchSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: currentEntities,
         project,
       });
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'storylines',
+        layerId: storylineExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_STORYLINES_SESSION_KIND,
-        sessionTitle: STORY_LAYER_STORYLINES_SESSION_TITLE,
+        sessionKind: storylineExtractionConfig.sessionKind,
+        sessionTitle: storylineExtractionConfig.sessionTitle,
         systemPrompt,
       });
 
@@ -2176,7 +2136,7 @@ export function StoryProjectHub({
 
       const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const scoutResult = await sendStoryHubToolMessage({
-        content: 'Найди возможные сюжетные линии в черновике.',
+        content: storylineExtractionConfig.scoutMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
@@ -2184,11 +2144,11 @@ export function StoryProjectHub({
       const scoutText = scoutResult.assistantMessage.content.trim();
 
       setStorylineExtractionPipeline({
-        message: 'Проверяю и структурирую линии истории отдельным AI-проходом.',
+        message: storylineExtractionConfig.validationFindingMessage,
         stage: 'finding',
       });
 
-      const validationPrompt = createStorylineCandidateValidationSystemPrompt({
+      const validationPrompt = storylineExtractionConfig.createCandidateValidationSystemPrompt({
         draftMarkdown: storySetup.draftMarkdown,
         entities: currentEntities,
         project,
@@ -2205,25 +2165,28 @@ export function StoryProjectHub({
       });
 
       const validationResult = await sendStoryHubToolMessage({
-        content: 'Провалидируй возможные сюжетные линии и верни финальный JSON candidates.',
+        content: storylineExtractionConfig.validationMessage,
         projectId: project.id,
         sessionId: assistantSession.id,
         runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
       });
-      const validationToolCall = parseStorylineCandidateToolCall(
+      const validationToolCall = storylineExtractionConfig.parseCandidateToolCall(
         validationResult.assistantMessage.content,
-        STORY_STORYLINE_VALIDATE_CANDIDATES_TOOL_NAME,
+        storylineExtractionConfig.validateCandidatesToolName,
       );
       const candidates =
         validationToolCall === null
           ? []
-          : createStorylineCandidatesFromToolCall(validationToolCall, currentEntities);
+          : storylineExtractionConfig.createCandidatesFromToolCall(
+              validationToolCall,
+              currentEntities,
+            );
 
       if (candidates.length === 0) {
         const message =
           validationToolCall === null
-            ? 'AI не вернул JSON storylines.validate_candidates.'
-            : 'AI не подтвердил новых линий истории.';
+            ? storylineExtractionConfig.emptyToolCallMessage
+            : storylineExtractionConfig.emptyCandidatesMessage;
 
         setLayerActionStatus({ message, tone: 'warning' });
         setStorylineExtractionPipeline({ message, stage: 'error' });
@@ -2283,21 +2246,21 @@ export function StoryProjectHub({
         window.infinity.sessions.list({ projectId: project.id }),
         window.infinity.projectAiChats.getSettings({
           projectId: project.id,
-          chatKey: STORY_LAYER_STORYLINES_CHAT_KEY,
+          chatKey: storylineExtractionConfig.chatKey,
         }),
         window.infinity.storyCodex.listProfileFields({
           projectId: project.id,
-          kindId: 'quest',
+          kindId: storylineExtractionConfig.profileKindId,
         }),
       ]);
       const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
       const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'storylines',
+        layerId: storylineExtractionConfig.layerId,
         projectId: project.id,
         sessions: assistantSessions,
-        sessionKind: STORY_LAYER_STORYLINES_SESSION_KIND,
-        sessionTitle: STORY_LAYER_STORYLINES_SESSION_TITLE,
-        systemPrompt: createStorylineProfileProseSystemPrompt({
+        sessionKind: storylineExtractionConfig.sessionKind,
+        sessionTitle: storylineExtractionConfig.sessionTitle,
+        systemPrompt: storylineExtractionConfig.createProfileProseSystemPrompt({
           candidate: selectedCandidates[0] ?? null,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -2318,7 +2281,7 @@ export function StoryProjectHub({
           total: selectedCandidates.length,
         });
 
-        const prosePrompt = createStorylineProfileProseSystemPrompt({
+        const prosePrompt = storylineExtractionConfig.createProfileProseSystemPrompt({
           candidate,
           draftMarkdown: storySetup.draftMarkdown,
           profileFields,
@@ -2335,13 +2298,13 @@ export function StoryProjectHub({
         });
 
         const proseResult = await sendStoryHubToolMessage({
-          content: `Составь подробный профиль линии истории: ${candidate.name}`,
+          content: storylineExtractionConfig.profileProseMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
         });
         const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = createStorylineProfileNormalizationSystemPrompt({
+        const normalizePrompt = storylineExtractionConfig.createProfileNormalizationSystemPrompt({
           candidate,
           profileFields,
           profileProse,
@@ -2357,12 +2320,12 @@ export function StoryProjectHub({
         });
 
         const normalizedResult = await sendStoryHubToolMessage({
-          content: `Нормализуй профиль линии истории: ${candidate.name}`,
+          content: storylineExtractionConfig.profileNormalizeMessage(candidate.name),
           projectId: project.id,
           sessionId: assistantSession.id,
           runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
         });
-        const normalized = parseStorylineProfileNormalizationToolCall(
+        const normalized = storylineExtractionConfig.parseProfileNormalizationToolCall(
           normalizedResult.assistantMessage.content,
           profileFields,
           candidate.id,
@@ -2380,7 +2343,7 @@ export function StoryProjectHub({
 
       if (profiles.length === 0) {
         setStorylineExtractionPipeline({
-          message: 'AI не вернул структурированные карточки линий истории.',
+          message: storylineExtractionConfig.emptyProfilesMessage,
           stage: 'error',
         });
         setIsExtractingStorylines(false);
@@ -2395,7 +2358,7 @@ export function StoryProjectHub({
       setIsExtractingStorylines(false);
     } catch {
       setStorylineExtractionPipeline({
-        message: 'Не удалось подготовить профили линий истории.',
+        message: storylineExtractionConfig.profileFailureMessage,
         stage: 'error',
       });
       setIsExtractingStorylines(false);
@@ -2427,7 +2390,7 @@ export function StoryProjectHub({
         selectedProfiles.map((profile) =>
           window.infinity.storyCodex.createEntity({
             attributes: profile.attributes,
-            kindId: 'quest',
+            kindId: storylineExtractionConfig.profileKindId,
             label: profile.label,
             projectId: project.id,
             summary: profile.summary,
@@ -2443,12 +2406,12 @@ export function StoryProjectHub({
       }));
       setStorylineExtractionPipeline(null);
       setLayerActionStatus({
-        message: `Создано линий истории: ${createdEntities.length}`,
+        message: storylineExtractionConfig.persistSuccessMessage(createdEntities.length),
         tone: 'success',
       });
     } catch {
       setStorylineExtractionPipeline({
-        message: 'Не удалось записать выбранные линии истории в кодекс.',
+        message: storylineExtractionConfig.persistFailureMessage,
         stage: 'error',
       });
     } finally {
