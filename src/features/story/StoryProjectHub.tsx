@@ -91,6 +91,7 @@ import {
 } from './story-project-hub-map-model';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
 import { runStoryHubLayerCandidateExtraction } from './story-project-hub-layer-candidate-runner';
+import { runStoryHubLayerProfileExpansion } from './story-project-hub-layer-profile-runner';
 import {
   createRelationCandidateSearchSystemPrompt,
   createRelationCandidateValidationSystemPrompt,
@@ -122,7 +123,6 @@ import {
   StoryRelationsToolsSidebar,
   createRelationDeleteTarget,
   type CharacterExtractionPipelineState,
-  type CharacterExtractionProfile,
   type ReadinessAuditState,
   type RelationExtractionPipelineState,
   type RelationExtractionProfile,
@@ -873,97 +873,35 @@ export function StoryProjectHub({
           kindId: characterExtractionConfig.profileKindId,
         }),
       ]);
-      const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: characterExtractionConfig.layerId,
-        projectId: project.id,
-        sessions: assistantSessions,
-        sessionKind: characterExtractionConfig.sessionKind,
-        sessionTitle: characterExtractionConfig.sessionTitle,
-        systemPrompt: characterExtractionConfig.createProfileProseSystemPrompt({
-          candidate: selectedCandidates[0] ?? null,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        }),
-      });
-      const profiles: CharacterExtractionProfile[] = [];
-
-      for (let index = 0; index < selectedCandidates.length; index += 1) {
-        const candidate = selectedCandidates[index]!;
-
-        setCharacterExtractionPipeline({
-          candidates: characterExtractionPipeline.candidates,
-          currentLabel: candidate.label,
-          done: index,
-          selectedIds: characterExtractionPipeline.selectedIds,
-          stage: 'expanding',
-          total: selectedCandidates.length,
-        });
-
-        const prosePrompt = characterExtractionConfig.createProfileProseSystemPrompt({
-          candidate,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: prosePrompt,
-            },
-          },
-        });
-
-        const proseResult = await sendStoryHubToolMessage({
-          content: characterExtractionConfig.profileProseMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
-        });
-        const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = characterExtractionConfig.createProfileNormalizationSystemPrompt({
-          candidate,
-          profileFields,
-          profileProse,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: normalizePrompt,
-            },
-          },
-        });
-
-        const normalizedResult = await sendStoryHubToolMessage({
-          content: characterExtractionConfig.profileNormalizeMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
-        });
-        const normalized = characterExtractionConfig.parseProfileNormalizationToolCall(
-          normalizedResult.assistantMessage.content,
-          profileFields,
-          candidate.id,
-          candidate.name,
-        );
-
-        if (normalized !== null) {
-          profiles.push({
-            ...normalized,
-            candidateId: candidate.id,
-            profileProse,
+      const result = await runStoryHubLayerProfileExpansion({
+        assistantSettings,
+        config: characterExtractionConfig,
+        createCreativeRuntimeSettings,
+        createLowPrecisionRuntimeSettings,
+        draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
+        onProgress: ({ candidate, done, total }) => {
+          setCharacterExtractionPipeline({
+            candidates: characterExtractionPipeline.candidates,
+            currentLabel: candidate.label,
+            done,
+            selectedIds: characterExtractionPipeline.selectedIds,
+            stage: 'expanding',
+            total,
           });
-        }
-      }
+        },
+        profileFields,
+        project,
+        projectId: project.id,
+        selectedCandidates,
+        sendToolMessage: sendStoryHubToolMessage,
+        sessions: assistantSessions,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+      });
 
-      if (profiles.length === 0) {
+      if (result.status === 'empty') {
         setCharacterExtractionPipeline({
-          message: characterExtractionConfig.emptyProfilesMessage,
+          message: result.message,
           stage: 'error',
         });
         setIsExtractingCharacters(false);
@@ -971,8 +909,8 @@ export function StoryProjectHub({
       }
 
       setCharacterExtractionPipeline({
-        profiles,
-        selectedIds: profiles.map((profile) => profile.candidateId),
+        profiles: result.profiles,
+        selectedIds: result.profiles.map((profile) => profile.candidateId),
         stage: 'review',
       });
       setIsExtractingCharacters(false);
@@ -1154,97 +1092,35 @@ export function StoryProjectHub({
           kindId: locationExtractionConfig.profileKindId,
         }),
       ]);
-      const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: locationExtractionConfig.layerId,
-        projectId: project.id,
-        sessions: assistantSessions,
-        sessionKind: locationExtractionConfig.sessionKind,
-        sessionTitle: locationExtractionConfig.sessionTitle,
-        systemPrompt: locationExtractionConfig.createProfileProseSystemPrompt({
-          candidate: selectedCandidates[0] ?? null,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        }),
-      });
-      const profiles: CharacterExtractionProfile[] = [];
-
-      for (let index = 0; index < selectedCandidates.length; index += 1) {
-        const candidate = selectedCandidates[index]!;
-
-        setLocationExtractionPipeline({
-          candidates: locationExtractionPipeline.candidates,
-          currentLabel: candidate.label,
-          done: index,
-          selectedIds: locationExtractionPipeline.selectedIds,
-          stage: 'expanding',
-          total: selectedCandidates.length,
-        });
-
-        const prosePrompt = locationExtractionConfig.createProfileProseSystemPrompt({
-          candidate,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: prosePrompt,
-            },
-          },
-        });
-
-        const proseResult = await sendStoryHubToolMessage({
-          content: locationExtractionConfig.profileProseMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
-        });
-        const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = locationExtractionConfig.createProfileNormalizationSystemPrompt({
-          candidate,
-          profileFields,
-          profileProse,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: normalizePrompt,
-            },
-          },
-        });
-
-        const normalizedResult = await sendStoryHubToolMessage({
-          content: locationExtractionConfig.profileNormalizeMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
-        });
-        const normalized = locationExtractionConfig.parseProfileNormalizationToolCall(
-          normalizedResult.assistantMessage.content,
-          profileFields,
-          candidate.id,
-          candidate.name,
-        );
-
-        if (normalized !== null) {
-          profiles.push({
-            ...normalized,
-            candidateId: candidate.id,
-            profileProse,
+      const result = await runStoryHubLayerProfileExpansion({
+        assistantSettings,
+        config: locationExtractionConfig,
+        createCreativeRuntimeSettings,
+        createLowPrecisionRuntimeSettings,
+        draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
+        onProgress: ({ candidate, done, total }) => {
+          setLocationExtractionPipeline({
+            candidates: locationExtractionPipeline.candidates,
+            currentLabel: candidate.label,
+            done,
+            selectedIds: locationExtractionPipeline.selectedIds,
+            stage: 'expanding',
+            total,
           });
-        }
-      }
+        },
+        profileFields,
+        project,
+        projectId: project.id,
+        selectedCandidates,
+        sendToolMessage: sendStoryHubToolMessage,
+        sessions: assistantSessions,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+      });
 
-      if (profiles.length === 0) {
+      if (result.status === 'empty') {
         setLocationExtractionPipeline({
-          message: locationExtractionConfig.emptyProfilesMessage,
+          message: result.message,
           stage: 'error',
         });
         setIsExtractingLocations(false);
@@ -1252,8 +1128,8 @@ export function StoryProjectHub({
       }
 
       setLocationExtractionPipeline({
-        profiles,
-        selectedIds: profiles.map((profile) => profile.candidateId),
+        profiles: result.profiles,
+        selectedIds: result.profiles.map((profile) => profile.candidateId),
         stage: 'review',
       });
       setIsExtractingLocations(false);
@@ -1435,97 +1311,35 @@ export function StoryProjectHub({
           kindId: groupExtractionConfig.profileKindId,
         }),
       ]);
-      const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: groupExtractionConfig.layerId,
-        projectId: project.id,
-        sessions: assistantSessions,
-        sessionKind: groupExtractionConfig.sessionKind,
-        sessionTitle: groupExtractionConfig.sessionTitle,
-        systemPrompt: groupExtractionConfig.createProfileProseSystemPrompt({
-          candidate: selectedCandidates[0] ?? null,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        }),
-      });
-      const profiles: CharacterExtractionProfile[] = [];
-
-      for (let index = 0; index < selectedCandidates.length; index += 1) {
-        const candidate = selectedCandidates[index]!;
-
-        setGroupExtractionPipeline({
-          candidates: groupExtractionPipeline.candidates,
-          currentLabel: candidate.label,
-          done: index,
-          selectedIds: groupExtractionPipeline.selectedIds,
-          stage: 'expanding',
-          total: selectedCandidates.length,
-        });
-
-        const prosePrompt = groupExtractionConfig.createProfileProseSystemPrompt({
-          candidate,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: prosePrompt,
-            },
-          },
-        });
-
-        const proseResult = await sendStoryHubToolMessage({
-          content: groupExtractionConfig.profileProseMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
-        });
-        const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = groupExtractionConfig.createProfileNormalizationSystemPrompt({
-          candidate,
-          profileFields,
-          profileProse,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: normalizePrompt,
-            },
-          },
-        });
-
-        const normalizedResult = await sendStoryHubToolMessage({
-          content: groupExtractionConfig.profileNormalizeMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
-        });
-        const normalized = groupExtractionConfig.parseProfileNormalizationToolCall(
-          normalizedResult.assistantMessage.content,
-          profileFields,
-          candidate.id,
-          candidate.name,
-        );
-
-        if (normalized !== null) {
-          profiles.push({
-            ...normalized,
-            candidateId: candidate.id,
-            profileProse,
+      const result = await runStoryHubLayerProfileExpansion({
+        assistantSettings,
+        config: groupExtractionConfig,
+        createCreativeRuntimeSettings,
+        createLowPrecisionRuntimeSettings,
+        draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
+        onProgress: ({ candidate, done, total }) => {
+          setGroupExtractionPipeline({
+            candidates: groupExtractionPipeline.candidates,
+            currentLabel: candidate.label,
+            done,
+            selectedIds: groupExtractionPipeline.selectedIds,
+            stage: 'expanding',
+            total,
           });
-        }
-      }
+        },
+        profileFields,
+        project,
+        projectId: project.id,
+        selectedCandidates,
+        sendToolMessage: sendStoryHubToolMessage,
+        sessions: assistantSessions,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+      });
 
-      if (profiles.length === 0) {
+      if (result.status === 'empty') {
         setGroupExtractionPipeline({
-          message: groupExtractionConfig.emptyProfilesMessage,
+          message: result.message,
           stage: 'error',
         });
         setIsExtractingGroups(false);
@@ -1533,8 +1347,8 @@ export function StoryProjectHub({
       }
 
       setGroupExtractionPipeline({
-        profiles,
-        selectedIds: profiles.map((profile) => profile.candidateId),
+        profiles: result.profiles,
+        selectedIds: result.profiles.map((profile) => profile.candidateId),
         stage: 'review',
       });
       setIsExtractingGroups(false);
@@ -1717,97 +1531,35 @@ export function StoryProjectHub({
           kindId: canonExtractionConfig.profileKindId,
         }),
       ]);
-      const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: canonExtractionConfig.layerId,
-        projectId: project.id,
-        sessions: assistantSessions,
-        sessionKind: canonExtractionConfig.sessionKind,
-        sessionTitle: canonExtractionConfig.sessionTitle,
-        systemPrompt: canonExtractionConfig.createProfileProseSystemPrompt({
-          candidate: selectedCandidates[0] ?? null,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        }),
-      });
-      const profiles: CharacterExtractionProfile[] = [];
-
-      for (let index = 0; index < selectedCandidates.length; index += 1) {
-        const candidate = selectedCandidates[index]!;
-
-        setCanonExtractionPipeline({
-          candidates: canonExtractionPipeline.candidates,
-          currentLabel: candidate.label,
-          done: index,
-          selectedIds: canonExtractionPipeline.selectedIds,
-          stage: 'expanding',
-          total: selectedCandidates.length,
-        });
-
-        const prosePrompt = canonExtractionConfig.createProfileProseSystemPrompt({
-          candidate,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: prosePrompt,
-            },
-          },
-        });
-
-        const proseResult = await sendStoryHubToolMessage({
-          content: canonExtractionConfig.profileProseMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
-        });
-        const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = canonExtractionConfig.createProfileNormalizationSystemPrompt({
-          candidate,
-          profileFields,
-          profileProse,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: normalizePrompt,
-            },
-          },
-        });
-
-        const normalizedResult = await sendStoryHubToolMessage({
-          content: canonExtractionConfig.profileNormalizeMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
-        });
-        const normalized = canonExtractionConfig.parseProfileNormalizationToolCall(
-          normalizedResult.assistantMessage.content,
-          profileFields,
-          candidate.id,
-          candidate.name,
-        );
-
-        if (normalized !== null) {
-          profiles.push({
-            ...normalized,
-            candidateId: candidate.id,
-            profileProse,
+      const result = await runStoryHubLayerProfileExpansion({
+        assistantSettings,
+        config: canonExtractionConfig,
+        createCreativeRuntimeSettings,
+        createLowPrecisionRuntimeSettings,
+        draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
+        onProgress: ({ candidate, done, total }) => {
+          setCanonExtractionPipeline({
+            candidates: canonExtractionPipeline.candidates,
+            currentLabel: candidate.label,
+            done,
+            selectedIds: canonExtractionPipeline.selectedIds,
+            stage: 'expanding',
+            total,
           });
-        }
-      }
+        },
+        profileFields,
+        project,
+        projectId: project.id,
+        selectedCandidates,
+        sendToolMessage: sendStoryHubToolMessage,
+        sessions: assistantSessions,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+      });
 
-      if (profiles.length === 0) {
+      if (result.status === 'empty') {
         setCanonExtractionPipeline({
-          message: canonExtractionConfig.emptyProfilesMessage,
+          message: result.message,
           stage: 'error',
         });
         setIsExtractingCanon(false);
@@ -1815,8 +1567,8 @@ export function StoryProjectHub({
       }
 
       setCanonExtractionPipeline({
-        profiles,
-        selectedIds: profiles.map((profile) => profile.candidateId),
+        profiles: result.profiles,
+        selectedIds: result.profiles.map((profile) => profile.candidateId),
         stage: 'review',
       });
       setIsExtractingCanon(false);
@@ -1999,97 +1751,35 @@ export function StoryProjectHub({
           kindId: storylineExtractionConfig.profileKindId,
         }),
       ]);
-      const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: storylineExtractionConfig.layerId,
-        projectId: project.id,
-        sessions: assistantSessions,
-        sessionKind: storylineExtractionConfig.sessionKind,
-        sessionTitle: storylineExtractionConfig.sessionTitle,
-        systemPrompt: storylineExtractionConfig.createProfileProseSystemPrompt({
-          candidate: selectedCandidates[0] ?? null,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        }),
-      });
-      const profiles: CharacterExtractionProfile[] = [];
-
-      for (let index = 0; index < selectedCandidates.length; index += 1) {
-        const candidate = selectedCandidates[index]!;
-
-        setStorylineExtractionPipeline({
-          candidates: storylineExtractionPipeline.candidates,
-          currentLabel: candidate.label,
-          done: index,
-          selectedIds: storylineExtractionPipeline.selectedIds,
-          stage: 'expanding',
-          total: selectedCandidates.length,
-        });
-
-        const prosePrompt = storylineExtractionConfig.createProfileProseSystemPrompt({
-          candidate,
-          draftMarkdown: storySetup.draftMarkdown,
-          profileFields,
-          project,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: prosePrompt,
-            },
-          },
-        });
-
-        const proseResult = await sendStoryHubToolMessage({
-          content: storylineExtractionConfig.profileProseMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
-        });
-        const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = storylineExtractionConfig.createProfileNormalizationSystemPrompt({
-          candidate,
-          profileFields,
-          profileProse,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: normalizePrompt,
-            },
-          },
-        });
-
-        const normalizedResult = await sendStoryHubToolMessage({
-          content: storylineExtractionConfig.profileNormalizeMessage(candidate.name),
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
-        });
-        const normalized = storylineExtractionConfig.parseProfileNormalizationToolCall(
-          normalizedResult.assistantMessage.content,
-          profileFields,
-          candidate.id,
-          candidate.name,
-        );
-
-        if (normalized !== null) {
-          profiles.push({
-            ...normalized,
-            candidateId: candidate.id,
-            profileProse,
+      const result = await runStoryHubLayerProfileExpansion({
+        assistantSettings,
+        config: storylineExtractionConfig,
+        createCreativeRuntimeSettings,
+        createLowPrecisionRuntimeSettings,
+        draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
+        onProgress: ({ candidate, done, total }) => {
+          setStorylineExtractionPipeline({
+            candidates: storylineExtractionPipeline.candidates,
+            currentLabel: candidate.label,
+            done,
+            selectedIds: storylineExtractionPipeline.selectedIds,
+            stage: 'expanding',
+            total,
           });
-        }
-      }
+        },
+        profileFields,
+        project,
+        projectId: project.id,
+        selectedCandidates,
+        sendToolMessage: sendStoryHubToolMessage,
+        sessions: assistantSessions,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+      });
 
-      if (profiles.length === 0) {
+      if (result.status === 'empty') {
         setStorylineExtractionPipeline({
-          message: storylineExtractionConfig.emptyProfilesMessage,
+          message: result.message,
           stage: 'error',
         });
         setIsExtractingStorylines(false);
@@ -2097,8 +1787,8 @@ export function StoryProjectHub({
       }
 
       setStorylineExtractionPipeline({
-        profiles,
-        selectedIds: profiles.map((profile) => profile.candidateId),
+        profiles: result.profiles,
+        selectedIds: result.profiles.map((profile) => profile.candidateId),
         stage: 'review',
       });
       setIsExtractingStorylines(false);
