@@ -92,6 +92,7 @@ import { persistStoryHubLayerProfiles } from './story-project-hub-layer-profile-
 import { runStoryHubLayerProfileExpansion } from './story-project-hub-layer-profile-runner';
 import { persistStoryHubRelationProfiles } from './story-project-hub-relation-profile-persistence';
 import { runStoryHubRelationProfileExpansion } from './story-project-hub-relation-profile-runner';
+import { updateStoryHubExtractionSelection } from './story-project-hub-selection-model';
 import {
   createStoryReadinessAuditSystemPrompt,
   createStoryReadinessAuditUserPrompt,
@@ -2110,159 +2111,75 @@ export function StoryProjectHub({
   }
 
   function handleCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setCharacterExtractionPipeline((current) => {
-      if (current?.stage !== 'selecting') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setCharacterExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    );
   }
 
   function handleProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setCharacterExtractionPipeline((current) => {
-      if (current?.stage !== 'review') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setCharacterExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    );
   }
 
   function handleLocationCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setLocationExtractionPipeline((current) => {
-      if (current?.stage !== 'selecting') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setLocationExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    );
   }
 
   function handleLocationProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setLocationExtractionPipeline((current) => {
-      if (current?.stage !== 'review') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setLocationExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    );
   }
 
   function handleGroupCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setGroupExtractionPipeline((current) => {
-      if (current?.stage !== 'selecting') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setGroupExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    );
   }
 
   function handleGroupProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setGroupExtractionPipeline((current) => {
-      if (current?.stage !== 'review') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setGroupExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    );
   }
 
   function handleCanonCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setCanonExtractionPipeline((current) => {
-      if (current?.stage !== 'selecting') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setCanonExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    );
   }
 
   function handleCanonProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setCanonExtractionPipeline((current) => {
-      if (current?.stage !== 'review') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setCanonExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    );
   }
 
   function handleStorylineCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setStorylineExtractionPipeline((current) => {
-      if (current?.stage !== 'selecting') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setStorylineExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    );
   }
 
   function handleStorylineProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setStorylineExtractionPipeline((current) => {
-      if (current?.stage !== 'review') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setStorylineExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    );
   }
 
   function handleRelationCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setRelationExtractionPipeline((current) => {
-      if (current?.stage !== 'selecting') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setRelationExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    );
   }
 
   function handleRelationProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setRelationExtractionPipeline((current) => {
-      if (current?.stage !== 'review') {
-        return current;
-      }
-
-      return {
-        ...current,
-        selectedIds: updateSelectedIds(current.selectedIds, candidateId, selected),
-      };
-    });
+    setRelationExtractionPipeline((current) =>
+      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    );
   }
 
   function handleCharacterExtractionClose(): void {
@@ -2977,18 +2894,6 @@ function findStoryReadinessAuditSession(
       return getRecordString(marker, 'kind') === STORY_READINESS_AUDIT_SESSION_KIND;
     }) ?? null
   );
-}
-
-function updateSelectedIds(
-  currentIds: readonly string[],
-  id: string,
-  selected: boolean,
-): readonly string[] {
-  if (selected) {
-    return currentIds.includes(id) ? currentIds : [...currentIds, id];
-  }
-
-  return currentIds.filter((currentId) => currentId !== id);
 }
 
 function getRecordString(record: Record<string, JsonValue>, key: string): string {
