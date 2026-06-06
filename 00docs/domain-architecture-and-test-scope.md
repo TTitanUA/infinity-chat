@@ -113,14 +113,14 @@ npm run audit:story-files
 
 Initial audit candidates:
 
-| File                                                       | Approx lines | Next action                                                                                                          |
-| ---------------------------------------------------------- | -----------: | -------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         4798 | Critical; hub model/prompt/parser slices extracted, next split UI components, then generic extraction orchestration. |
-| `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.     |
-| `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.         |
-| `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                       |
-| `tests/app/story-scene-preparation-screen.test.tsx`        |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                  |
-| `src/features/story/StorySessionScreen.tsx`                |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups.  |
+| File                                                       | Approx lines | Next action                                                                                                         |
+| ---------------------------------------------------------- | -----------: | ------------------------------------------------------------------------------------------------------------------- |
+| `src/features/story/StoryProjectHub.tsx`                   |         3934 | Critical; hub model/prompt/parser/UI slices extracted, next split generic extraction orchestration.                 |
+| `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.    |
+| `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.        |
+| `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                      |
+| `tests/app/story-scene-preparation-screen.test.tsx`        |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                 |
+| `src/features/story/StorySessionScreen.tsx`                |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups. |
 
 Completed frontend split: pure Story Hub map/canvas model logic now lives in
 `src/features/story/story-project-hub-map-model.ts`; `StoryProjectHub.tsx` keeps rendering, CSS-bound React
@@ -147,9 +147,13 @@ Completed frontend split: Story Hub readiness audit system/user prompt construct
 formatting now live in `src/features/story/story-project-hub-readiness-audit-prompts.ts`; the Hub still owns the
 readiness audit run button, assistant session orchestration, runtime settings and result modal.
 
-Next Story Hub frontend split should extract local UI components/dialogs/sidebars from `StoryProjectHub.tsx`.
-After the UI surface is smaller, extract the repeated non-relation layer extraction orchestration into a focused
-domain module instead of adding new behavior to the screen monolith.
+Completed frontend split: Story Hub extraction dialogs, node inspector, relation/layer sidebars, delete relation
+dialog, readiness audit dialog and relation display helpers now live behind
+`src/features/story/story-project-hub-ui.ts`; `StoryProjectHub.tsx` still owns state, handlers, React Flow
+renderers and extraction orchestration.
+
+Next Story Hub frontend split should extract the repeated non-relation layer extraction orchestration into a
+focused domain module instead of adding new behavior to the screen monolith.
 
 Completed backend splits: `story-runtime-service.ts` is now an IPC facade for Story runtime actions, with
 send-turn setup, branching setup, choices, subjective proposal operations, narrator response, narrator
