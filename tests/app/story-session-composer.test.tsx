@@ -1,0 +1,104 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import { StorySessionComposer } from '@features/story/session/StorySessionComposer';
+import type { ScenePlayerRoleDraft } from '@features/story/session/story-scene-player-role';
+
+function playerRole(overrides: Partial<ScenePlayerRoleDraft> = {}): ScenePlayerRoleDraft {
+  return {
+    playerRoleEntityId: 'anna',
+    playerRoleInstructions: 'Игрок решает, что Анна делает открыто.',
+    playerRoleLabel: 'Анна',
+    playerRoleMode: 'character',
+    ...overrides,
+  };
+}
+
+describe('StorySessionComposer', () => {
+  it('renders role-aware input and emits draft and submit callbacks', () => {
+    const onDraftChange = vi.fn();
+    const onSubmit = vi.fn();
+
+    render(
+      <StorySessionComposer
+        draft="Я спрашиваю, почему Анна не спит."
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={false}
+        onDraftChange={onDraftChange}
+        onSubmit={onSubmit}
+        playerRole={playerRole()}
+      />,
+    );
+
+    const input = screen.getByLabelText('Действие игрока');
+
+    expect(input).toHaveAttribute('placeholder', 'Что делает Анна?');
+
+    fireEvent.change(input, {
+      target: { value: 'Я ставлю чашку на стол.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить действие' }));
+    fireEvent.keyDown(input, { ctrlKey: true, key: 'Enter' });
+
+    expect(onDraftChange).toHaveBeenCalledWith('Я ставлю чашку на стол.');
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it('disables sending blank, pending, and read-only actions while showing runtime errors', () => {
+    const onDraftChange = vi.fn();
+    const onSubmit = vi.fn();
+    const { rerender } = render(
+      <StorySessionComposer
+        draft="   "
+        errorMessage="Не удалось отправить действие."
+        isReadOnly={false}
+        isSending={false}
+        onDraftChange={onDraftChange}
+        onSubmit={onSubmit}
+        playerRole={playerRole({ playerRoleMode: 'director' })}
+      />,
+    );
+
+    expect(screen.getByText('Не удалось отправить действие.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Действие игрока')).toHaveAttribute(
+      'placeholder',
+      'Как направить сцену?',
+    );
+    expect(screen.getByRole('button', { name: 'Отправить действие' })).toBeDisabled();
+
+    rerender(
+      <StorySessionComposer
+        draft="Я делаю шаг вперед."
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={true}
+        onDraftChange={onDraftChange}
+        onSubmit={onSubmit}
+        playerRole={playerRole()}
+      />,
+    );
+
+    expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Отправить действие' })).toBeDisabled();
+
+    rerender(
+      <StorySessionComposer
+        draft="Я делаю шаг вперед."
+        errorMessage={null}
+        isReadOnly={true}
+        isSending={false}
+        onDraftChange={onDraftChange}
+        onSubmit={onSubmit}
+        playerRole={playerRole()}
+      />,
+    );
+
+    expect(screen.getByLabelText('Действие игрока')).toHaveAttribute(
+      'placeholder',
+      'Сцена завершена',
+    );
+    expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Отправить действие' })).toBeDisabled();
+  });
+});

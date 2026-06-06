@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Brain, CheckCircle2, Send, UserRound } from 'lucide-react';
+import { BookOpen, Brain, CheckCircle2, UserRound } from 'lucide-react';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUiStore } from '@app/state';
@@ -19,7 +19,7 @@ import { memoryQueryKeys } from '@features/memory/memory-query-keys';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import type { IpcRequest, IpcResponse, StoryStreamEvent, UserFacingError } from '@shared/ipc';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
-import { Badge, Button, ComposerBase, IconButton } from '@shared/ui';
+import { Badge, Button } from '@shared/ui';
 import {
   getSceneLengthSignals,
   getStoryCompletionReviewFromSession,
@@ -31,13 +31,13 @@ import { storyCodexQueryKeys } from './story-codex-query-keys';
 import { StorySceneCompletionReviewDialog } from './StorySceneCompletionReviewDialog';
 import { StoryDebugDialog } from './session/StoryDebugDialog';
 import { StoryScenePlayerRoleDialog } from './session/StoryScenePlayerRoleDialog';
+import { StorySessionComposer } from './session/StorySessionComposer';
 import {
   StorySessionLengthIndicator,
   StorySessionTranscript,
 } from './session/StorySessionTranscript';
 import { StorySubjectiveProposalInboxDialog } from './session/StorySubjectiveProposalInboxDialog';
 import {
-  getSceneComposerPlaceholder,
   getScenePlayerRole,
   getSceneRoleModeLabel,
   type ScenePlayerRoleDraft,
@@ -558,33 +558,15 @@ export function StorySessionScreen({
           onSelectChoice={handleChoiceSelect}
         />
 
-        <div className={styles.composer}>
-          {runtimeError ? <p className={styles.runtimeError}>{runtimeError.message}</p> : null}
-          <ComposerBase
-            aria-label="Действие игрока"
-            className={styles.composerSurface}
-            disabled={isReadOnly || sendMutation.isPending}
-            onChange={(event) => setDraft(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-                event.preventDefault();
-                handleSubmit();
-              }
-            }}
-            placeholder={isReadOnly ? 'Сцена завершена' : getSceneComposerPlaceholder(playerRole)}
-            trailingActions={
-              <IconButton
-                className={styles.composerActions}
-                disabled={isReadOnly || sendMutation.isPending || draft.trim().length === 0}
-                label="Отправить действие"
-                onClick={handleSubmit}
-              >
-                <Send aria-hidden="true" size={18} />
-              </IconButton>
-            }
-            value={draft}
-          />
-        </div>
+        <StorySessionComposer
+          draft={draft}
+          errorMessage={runtimeError?.message ?? null}
+          isReadOnly={isReadOnly}
+          isSending={sendMutation.isPending}
+          onDraftChange={setDraft}
+          onSubmit={handleSubmit}
+          playerRole={playerRole}
+        />
       </div>
 
       {debugMessage ? (
