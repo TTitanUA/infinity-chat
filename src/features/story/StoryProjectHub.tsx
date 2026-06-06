@@ -89,19 +89,13 @@ import {
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
 import { runStoryHubLayerCandidateExtraction } from './story-project-hub-layer-candidate-runner';
 import { runStoryHubLayerProfileExpansion } from './story-project-hub-layer-profile-runner';
-import {
-  createRelationProfileNormalizationSystemPrompt,
-  createRelationProfileProseSystemPrompt,
-} from './story-project-hub-relation-prompts';
+import { runStoryHubRelationProfileExpansion } from './story-project-hub-relation-profile-runner';
 import {
   createStoryReadinessAuditSystemPrompt,
   createStoryReadinessAuditUserPrompt,
 } from './story-project-hub-readiness-audit-prompts';
-import { parseRelationProfileNormalizationToolCall } from './story-project-hub-relation-profile-parser';
 import {
   STORY_RELATIONS_CHAT_KEY,
-  STORY_RELATIONS_SESSION_KIND,
-  STORY_RELATIONS_SESSION_TITLE,
   getRelationToolConfig,
   getRelationToolMissingEntitiesMessage,
   type RelationToolId,
@@ -118,7 +112,6 @@ import {
   type CharacterExtractionPipelineState,
   type ReadinessAuditState,
   type RelationExtractionPipelineState,
-  type RelationExtractionProfile,
   type StoryHubLayer,
   type StoryLayerActionStatus,
   type StoryLayerSidebarMode,
@@ -2048,94 +2041,34 @@ export function StoryProjectHub({
           chatKey: STORY_RELATIONS_CHAT_KEY,
         }),
       ]);
-      const baseRuntimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const assistantSession = await ensureStoryLayerAssistantSession({
-        layerId: 'relations',
-        projectId: project.id,
-        sessions: assistantSessions,
-        sessionKind: STORY_RELATIONS_SESSION_KIND,
-        sessionTitle: STORY_RELATIONS_SESSION_TITLE,
-        systemPrompt: createRelationProfileProseSystemPrompt({
-          candidate: selectedCandidates[0] ?? null,
-          draftMarkdown: storySetup.draftMarkdown,
-          entities: mapLoadState.entities,
-          project,
-        }),
-      });
-      const profiles: RelationExtractionProfile[] = [];
-
-      for (let index = 0; index < selectedCandidates.length; index += 1) {
-        const candidate = selectedCandidates[index]!;
-
-        setRelationExtractionPipeline({
-          candidates: relationExtractionPipeline.candidates,
-          currentLabel: candidate.label,
-          done: index,
-          selectedIds: relationExtractionPipeline.selectedIds,
-          stage: 'expanding',
-          total: selectedCandidates.length,
-        });
-
-        const prosePrompt = createRelationProfileProseSystemPrompt({
-          candidate,
-          draftMarkdown: storySetup.draftMarkdown,
-          entities: mapLoadState.entities,
-          project,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: prosePrompt,
-            },
-          },
-        });
-
-        const proseResult = await sendStoryHubToolMessage({
-          content: `Составь профиль связи: ${candidate.label}`,
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createCreativeRuntimeSettings(baseRuntimeSettings),
-        });
-        const profileProse = proseResult.assistantMessage.content.trim();
-        const normalizePrompt = createRelationProfileNormalizationSystemPrompt({
-          candidate,
-          profileProse,
-        });
-
-        await window.infinity.sessions.update({
-          id: assistantSession.id,
-          settings: {
-            prompts: {
-              systemPrompt: normalizePrompt,
-            },
-          },
-        });
-
-        const normalizedResult = await sendStoryHubToolMessage({
-          content: `Нормализуй профиль связи: ${candidate.label}`,
-          projectId: project.id,
-          sessionId: assistantSession.id,
-          runtimeSettings: createLowPrecisionRuntimeSettings(baseRuntimeSettings),
-        });
-        const normalized = parseRelationProfileNormalizationToolCall(
-          normalizedResult.assistantMessage.content,
-          candidate,
-        );
-
-        if (normalized !== null) {
-          profiles.push({
-            ...normalized,
-            candidateId: candidate.id,
-            profileProse,
+      const result = await runStoryHubRelationProfileExpansion({
+        assistantSettings,
+        createCreativeRuntimeSettings,
+        createLowPrecisionRuntimeSettings,
+        draftMarkdown: storySetup.draftMarkdown,
+        ensureAssistantSession: ensureStoryLayerAssistantSession,
+        entities: mapLoadState.entities,
+        onProgress: ({ candidate, done, total }) => {
+          setRelationExtractionPipeline({
+            candidates: relationExtractionPipeline.candidates,
+            currentLabel: candidate.label,
+            done,
+            selectedIds: relationExtractionPipeline.selectedIds,
+            stage: 'expanding',
+            total,
           });
-        }
-      }
+        },
+        project,
+        projectId: project.id,
+        selectedCandidates,
+        sendToolMessage: sendStoryHubToolMessage,
+        sessions: assistantSessions,
+        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+      });
 
-      if (profiles.length === 0) {
+      if (result.status === 'empty') {
         setRelationExtractionPipeline({
-          message: 'AI не вернул структурированные карточки связей.',
+          message: result.message,
           stage: 'error',
         });
         setIsExtractingRelations(false);
@@ -2143,8 +2076,8 @@ export function StoryProjectHub({
       }
 
       setRelationExtractionPipeline({
-        profiles,
-        selectedIds: profiles.map((profile) => profile.candidateId),
+        profiles: result.profiles,
+        selectedIds: result.profiles.map((profile) => profile.candidateId),
         stage: 'review',
       });
       setIsExtractingRelations(false);
