@@ -26,8 +26,8 @@ extractor и ручное apply/reject. Stage 6 добавляет более ж
 
 - психика = персистентность, преемственность и расхождение субъективных оверлеев;
 - `feeling` остается свободным текстом для рендера, но не должен быть главным источником записи;
-- главный write-контракт для NPC: структурный self-report от самого держателя, потом mechanics, потом
-  extractor как добор дыр;
+- главный write-контракт для NPC: структурный self-report от самого держателя, потом review-first
+  helpers, потом extractor как добор дыр;
 - image management first-class: персонаж понимает, что создает образ себя или другого в глазах аудитории;
 - phantom = cognitive belief-overlay о цели, а desired image = то, какой образ держатель пытается создать;
 - `(OOC: ...)` остается системным каналом и не должен писать психику/мир;
@@ -230,9 +230,9 @@ Stage 6.6 не добавляет миграций, IPC, UI, auto-apply, batch r
 
 Stage 6.7 не добавляет delete/clear API, expiry columns, миграции, UI или auto-apply.
 
-## Stage 6.8: Soft Image Leak / Poise Proposals
+## Stage 6.8: Soft Image-Poise Proposals
 
-Stage 6.8 добавляет первый мягкий слой image leak без full immersive-sim mechanics. Если персонаж
+Stage 6.8 добавляет первый мягкий слой image-poise без full immersive-sim mechanics. Если персонаж
 addressably пытается выглядеть определенным образом перед присутствующей аудиторией, runtime может
 создать pending `phantom` proposal у наблюдателя:
 
@@ -289,8 +289,8 @@ apply-state response.
 
 ## Stage 6.11: Evidence-Based Image Poise
 
-Stage 6.8 создавал мягкие `phantom` proposals с фиксированным confidence. Stage 6.11 оставляет механику
-детерминированной, но требует видимый след image attempt и учитывает уже applied subjective rows:
+Stage 6.8 создавал мягкие `phantom` proposals с фиксированным confidence. Stage 6.11 оставляет helper
+детерминированным, но требует видимый след image attempt и учитывает уже applied subjective rows:
 
 - poise draft требует non-empty `imageIntent.method`;
 - poise draft требует хотя бы одну public/sanitized surface cue: `action`, `speech`/`line`,
@@ -445,14 +445,16 @@ Stage 6.17 не добавляет new IPC channel, batch review, conflict merge
 
 ## Stage 6.18: Story-First Mechanics Audit
 
-Перед следующими psyche-расширениями нужно выполнить отдельный audit stage:
+Stage 6.18 завершен 2026-06-06:
 
-- закрепить `00docs/ai-interactive-story-story-first-guardrails.md` как guardrail для будущих планов;
-- решить судьбу legacy `storyMechanicsState` и `story-state-delta-extractor`;
-- проверить `mechanicHooks` в generated choices и убрать/законсервировать game-facing semantics;
-- убедиться, что image-poise остается review-first proposal helper, а не social resolution;
-- переписать backlog так, чтобы в нем не было social contest, dice/rank mechanics, schedules/world tick,
-  inventory/combat/quests или off-screen life loop.
+- `00docs/ai-interactive-story-story-first-guardrails.md` стал источником правды для story-first границы;
+- legacy `storyMechanicsState` оставлен только как compatibility/read слой scene-state;
+- active narrator turn больше не запускает post-turn mechanics delta extraction и не применяет hidden
+  mechanics state;
+- `mechanicHooks` в generated choices оставлен только ради DTO-совместимости и нормализуется в `{}`;
+- image-poise подтвержден как review-first proposal helper, а не social resolution;
+- будущий backlog не должен возвращать social contest, dice/rank mechanics, schedules/world tick,
+  inventory/combat/quests или off-screen life loop без нового product decision.
 
 ## Stage 6.19+ Backlog
 

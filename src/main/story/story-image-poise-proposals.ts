@@ -116,8 +116,6 @@ export function createImagePoiseProposalDrafts(
         details: {
           source: 'imagePoise',
           attemptHolderEntityId: intent.entityId,
-          method,
-          desiredShift,
           evidenceSignals: {
             method: true,
             publicSurfaceCount,

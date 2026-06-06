@@ -203,10 +203,9 @@ export function StorySessionScreen({
   const storyEntityLabelById = useMemo(
     () =>
       new Map(
-        (storyEntitiesQuery.data ?? []).map((entity) => [
-          entity.id,
-          formatStoryEntityRef(entity),
-        ] as const),
+        (storyEntitiesQuery.data ?? []).map(
+          (entity) => [entity.id, formatStoryEntityRef(entity)] as const,
+        ),
       ),
     [storyEntitiesQuery.data],
   );
@@ -970,11 +969,9 @@ function SubjectiveProposalInboxDialog({
                           {group.proposals.map((proposal) => {
                             const isReviewPending = reviewPendingProposalId === proposal.id;
                             const isApplying = isReviewPending && reviewPendingAction === 'apply';
-                            const isRejecting =
-                              isReviewPending && reviewPendingAction === 'reject';
+                            const isRejecting = isReviewPending && reviewPendingAction === 'reject';
                             const evidenceCount = proposal.proposedValue.evidence.length;
-                            const applyHintLabel =
-                              formatSubjectiveProposalApplyHintLabel(proposal);
+                            const applyHintLabel = formatSubjectiveProposalApplyHintLabel(proposal);
 
                             return (
                               <div className={styles.subjectiveInboxItem} key={proposal.id}>
@@ -1218,11 +1215,9 @@ function StoryDebugDialog({
         <ModalBody>
           <div className={styles.debugList}>
             {mechanics ? (
-              Object.entries(mechanics).map(([key, value]) => (
-                <DebugRow key={key} label={key} value={value} />
-              ))
+              <DebugRow label="sceneState" value={mechanics} />
             ) : (
-              <Badge tone="info">Механики не записаны</Badge>
+              <Badge tone="info">Состояние сцены не записано</Badge>
             )}
             {choiceGeneration ? (
               <DebugRow label="choiceGeneration" value={choiceGeneration} />
@@ -1462,8 +1457,9 @@ function sanitizeDebugValueForDisplay(value: unknown): unknown {
 
 function shouldRedactDebugStoryEntityId(record: Record<string, unknown>, field: string): boolean {
   return (
-    hasDebugStoryEntityRefSlugSibling(record, field) || isDebugStoryEntityReferenceShape(record)
-    || isCharacterAgentIntentDebugShape(record)
+    hasDebugStoryEntityRefSlugSibling(record, field) ||
+    isDebugStoryEntityReferenceShape(record) ||
+    isCharacterAgentIntentDebugShape(record)
   );
 }
 

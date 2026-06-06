@@ -778,10 +778,13 @@ describe('StorySessionScreen', () => {
     renderStory();
     fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
 
-    expect(screen.getByRole('dialog', { name: 'Детали хода' })).toBeInTheDocument();
-    expect(screen.getByText('snapshot-before')).toBeInTheDocument();
-    expect(screen.getByText('snapshot-after')).toBeInTheDocument();
-    expect(screen.getByText('delta-1')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
+
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByText('sceneState')).toBeInTheDocument();
+    expect(within(dialog).getByText(/snapshot-before/u)).toBeInTheDocument();
+    expect(within(dialog).getByText(/snapshot-after/u)).toBeInTheDocument();
+    expect(within(dialog).getByText(/delta-1/u)).toBeInTheDocument();
     expect(screen.getByText(/out of range/u)).toBeInTheDocument();
     expect(screen.getByText(/Я тихо стучу в дверь/u)).toBeInTheDocument();
     expect(screen.getByText(/snapshot-choice/u)).toBeInTheDocument();
@@ -834,6 +837,8 @@ describe('StorySessionScreen', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
 
+    expect(within(dialog).getByText('Состояние сцены не записано')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Механики не записаны')).not.toBeInTheDocument();
     expect(within(dialog).getByText('subjectiveProposals')).toBeInTheDocument();
     expect(within(dialog).getByText(/"status": "skipped"/u)).toBeInTheDocument();
     expect(
@@ -1226,7 +1231,7 @@ describe('StorySessionScreen', () => {
     expect(within(dialog).getByText('Нет ожидающих ревью')).toBeInTheDocument();
   });
 
-  it('preserves non-story entity ids in mechanics and choice debug details', async () => {
+  it('preserves non-story entity ids in legacy scene state and choice debug details', async () => {
     vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
       page([
         message({
@@ -1267,7 +1272,11 @@ describe('StorySessionScreen', () => {
     renderStory();
     fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
 
-    expect(screen.getByRole('dialog', { name: 'Детали хода' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
+
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByText('sceneState')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Механики не записаны')).not.toBeInTheDocument();
     expect(screen.getByText(/physics-body-17/u)).toBeInTheDocument();
     expect(screen.getByText(/choice-route-7/u)).toBeInTheDocument();
     expect(screen.getByText(/CH_ANNA_1/u)).toBeInTheDocument();

@@ -1,6 +1,10 @@
 # AI Interactive Story - Stage 5 Lightweight Mechanics State
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+>
+> Superseded note (2026-06-06): Stage 6.18 disabled the active post-turn mechanics delta path. This
+> document remains a historical/storage reference only; do not use it as the basis for new Story behavior
+> unless it is rewritten against `00docs/ai-interactive-story-story-first-guardrails.md`.
 
 **Goal:** Add DB-backed session mechanics state for interactive-story scenes and apply validated state deltas after narrator turns.
 

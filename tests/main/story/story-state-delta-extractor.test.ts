@@ -37,7 +37,7 @@ function createExtractorInput(adapter: ProviderAdapter) {
 }
 
 describe('extractStoryStateDelta', () => {
-  it('calls the provider completion with a strict JSON-only mechanics prompt', async () => {
+  it('calls the provider completion with a strict JSON-only scene-state prompt', async () => {
     const capturedMessages: ProviderChatMessage[][] = [];
     const adapter: ProviderAdapter = {
       kind: 'mock',
@@ -53,7 +53,7 @@ describe('extractStoryStateDelta', () => {
       },
       streamChat(input) {
         void input;
-        throw new Error('Hidden mechanics extraction should not use streamChat.');
+        throw new Error('Hidden scene-state extraction should not use streamChat.');
       },
     };
 
@@ -66,6 +66,13 @@ describe('extractStoryStateDelta', () => {
     expect(capturedMessages[0]?.[0]?.content).toContain('JSON only');
     expect(capturedMessages[0]?.[0]?.content).toContain('storyMechanicsStateDeltaSchema');
     expect(capturedMessages[0]?.[0]?.content).toContain('Do not include prose');
+    expect(capturedMessages[0]?.[0]?.content).toContain('scene-state continuity extraction pass');
+    expect(capturedMessages[0]?.[0]?.content).toContain(
+      'Do not resolve success, failure, contests, dice, skills, or game rules.',
+    );
+    expect(capturedMessages[0]?.[0]?.content).not.toContain(
+      'deterministic mechanics extraction pass',
+    );
     expect(capturedMessages[0]?.[1]?.content).toContain('projectId: project-1');
     expect(capturedMessages[0]?.[1]?.content).toContain('sessionId: session-1');
     expect(capturedMessages[0]?.[1]?.content).toContain('"curiosity"');
@@ -83,7 +90,7 @@ describe('extractStoryStateDelta', () => {
         finishReason: 'stop',
       }),
       streamChat() {
-        throw new Error('Hidden mechanics extraction should not use streamChat.');
+        throw new Error('Hidden scene-state extraction should not use streamChat.');
       },
     };
 
@@ -112,7 +119,7 @@ describe('extractStoryStateDelta', () => {
       listModels: async () => [],
       completeChat: async () => ({ content: '{not json', finishReason: 'stop' }),
       streamChat() {
-        throw new Error('Hidden mechanics extraction should not use streamChat.');
+        throw new Error('Hidden scene-state extraction should not use streamChat.');
       },
     };
     const invalidSchemaAdapter: ProviderAdapter = {
@@ -123,7 +130,7 @@ describe('extractStoryStateDelta', () => {
         finishReason: 'stop',
       }),
       streamChat() {
-        throw new Error('Hidden mechanics extraction should not use streamChat.');
+        throw new Error('Hidden scene-state extraction should not use streamChat.');
       },
     };
 
@@ -158,7 +165,7 @@ describe('extractStoryStateDelta', () => {
         throw providerError;
       },
       streamChat() {
-        throw new Error('Hidden mechanics extraction should not use streamChat.');
+        throw new Error('Hidden scene-state extraction should not use streamChat.');
       },
     };
 

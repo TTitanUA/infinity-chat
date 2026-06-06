@@ -38,7 +38,6 @@ import { mapMessage } from './mappers';
 import {
   ipcContracts,
   chatContextAssemblyReportDtoSchema,
-  jsonValueSchema,
   tokenizerProfileSchema,
   type IpcRequest,
   type IpcResponse,
@@ -86,7 +85,6 @@ import {
   createEmptyStorySubjectiveProposalQualitySummary,
 } from '@main/story/story-subjective-proposal-quality-policy';
 import { normalizeStorySubjectiveProposalDrafts } from '@main/story/story-subjective-draft-normalization';
-import { extractStoryStateDelta } from '@main/story/story-state-delta-extractor';
 import {
   createInitialStoryMechanicsState,
   storyMechanicsStateSchema,
@@ -1010,20 +1008,7 @@ async function createNarratorResponse(input: {
     model: chatModel.provider_model_id,
     settings: providerSettings,
   });
-  const assistantMessage = await updateAssistantMechanicsMetadata({
-    repositories: input.repositories,
-    adapter,
-    project: input.project,
-    session: input.session,
-    userMessage: runtimeUserMessage,
-    assistantMessage: assistantMessageWithSubjectiveProposals,
-    stateBefore,
-    stateBeforeSnapshotId: stateBeforeSnapshot.id,
-    storyEntityRefs,
-    providerId: provider.id,
-    model: chatModel.provider_model_id,
-    settings: providerSettings,
-  });
+  const assistantMessage = assistantMessageWithSubjectiveProposals;
   const memorySettings = parseMemorySettings(
     await input.repositories.appSettings.get('memorySettings'),
   );
@@ -1379,8 +1364,9 @@ function buildStoryChoiceGenerationPrompt(input: {
 
   return [
     'Сгенерируй варианты следующего действия игрока для интерактивной истории.',
-    'Это отдельный служебный запрос: не продолжай прозу, не пересказывай сцену, не добавляй mechanics/debug в видимый текст.',
+    'Это отдельный служебный запрос: не продолжай прозу, не пересказывай сцену, не добавляй scene-state/debug в видимый текст.',
     `Верни строго JSON без markdown, формат: {"choices":[{"label":"...","actionText":"...","tags":["..."],"risk":null,"tone":"...","mechanicHooks":{},"rationale":"..."}]}.`,
+    'mechanicHooks - legacy compatibility field: always return {} and do not encode stats, checks, success/failure, or hidden outcomes.',
     `Нужно ${choiceCount} вариантов. Варианты должны быть короткими, применимыми как действие игрока, и не детерминировать исход сцены.`,
     `sourceAssistantMessageId: ${input.assistantMessage.id}`,
     '',
@@ -1433,9 +1419,9 @@ function normalizeChoiceCount(value: number): number {
 }
 
 function normalizeChoiceMechanicHooks(value: unknown): JsonValue {
-  const parsed = jsonValueSchema.safeParse(value);
+  void value;
 
-  return parsed.success ? parsed.data : {};
+  return {};
 }
 
 function mergeStoryChoicesMetadata(
@@ -1983,93 +1969,6 @@ function mergeStorySubjectiveProposalsMetadata(
     story: {
       ...story,
       subjectiveProposals,
-    },
-  };
-}
-
-async function updateAssistantMechanicsMetadata(input: {
-  readonly repositories: Repositories;
-  readonly adapter: ProviderAdapter;
-  readonly project: ProjectRow;
-  readonly session: SessionRow;
-  readonly userMessage: MessageRow;
-  readonly assistantMessage: MessageRow;
-  readonly stateBefore: StoryMechanicsState;
-  readonly stateBeforeSnapshotId: string;
-  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
-  readonly providerId: string;
-  readonly model: string;
-  readonly settings: JsonValue;
-}): Promise<MessageRow> {
-  const metadata = readMessageMetadata(input.assistantMessage);
-  const extraction = await extractStoryStateDelta({
-    adapter: input.adapter,
-    projectId: input.project.id,
-    sessionId: input.session.id,
-    providerId: input.providerId,
-    model: input.model,
-    settings: input.settings,
-    currentState: input.stateBefore,
-    storyEntityRefs: input.storyEntityRefs,
-    userAction: input.userMessage.content,
-    narratorProse: input.assistantMessage.content,
-  });
-
-  if (!extraction.ok) {
-    return input.repositories.messages.updateMessage({
-      id: input.assistantMessage.id,
-      metadata: mergeStoryMechanicsMetadata(metadata, {
-        stateBeforeSnapshotId: input.stateBeforeSnapshotId,
-        error: extraction.error,
-        extractionRawText: extraction.rawText,
-      }),
-    });
-  }
-
-  try {
-    const applyResult = await input.repositories.storyState.applyDelta({
-      projectId: input.project.id,
-      sessionId: input.session.id,
-      userMessageId: input.userMessage.id,
-      assistantMessageId: input.assistantMessage.id,
-      baseSnapshotId: input.stateBeforeSnapshotId,
-      delta: extraction.delta,
-    });
-
-    return input.repositories.messages.updateMessage({
-      id: input.assistantMessage.id,
-      metadata: mergeStoryMechanicsMetadata(metadata, {
-        stateBeforeSnapshotId: input.stateBeforeSnapshotId,
-        deltaId: applyResult.delta.id,
-        stateAfterSnapshotId: applyResult.snapshot.id,
-        delta: applyResult.applyResult.appliedDelta,
-        rejectedChanges: applyResult.applyResult.rejectedChanges,
-        extractionRawText: extraction.rawText,
-      }),
-    });
-  } catch (error) {
-    return input.repositories.messages.updateMessage({
-      id: input.assistantMessage.id,
-      metadata: mergeStoryMechanicsMetadata(metadata, {
-        stateBeforeSnapshotId: input.stateBeforeSnapshotId,
-        error: `Mechanics delta application failed: ${formatErrorMessage(error)}`,
-        extractionRawText: extraction.rawText,
-      }),
-    });
-  }
-}
-
-function mergeStoryMechanicsMetadata(
-  metadata: Record<string, unknown>,
-  mechanics: Record<string, unknown>,
-): Record<string, unknown> {
-  const story = isRecord(metadata.story) ? metadata.story : {};
-
-  return {
-    ...metadata,
-    story: {
-      ...story,
-      mechanics,
     },
   };
 }

@@ -74,6 +74,7 @@ test('interactive story preparation, runtime, codex, choices and completion flow
   const debugDialog = page.getByRole('dialog', { name: 'Детали хода' });
 
   await expect(debugDialog).toBeVisible();
+  await expect(debugDialog.getByText('sceneState')).toBeVisible();
   await expect(debugDialog.getByText('mechanicsUsed').first()).toBeVisible();
   await expect(debugDialog.getByText('choiceGeneration')).toBeVisible();
   await expect(debugDialog.getByText('characterAgents')).toBeVisible();

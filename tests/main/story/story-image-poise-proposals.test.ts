@@ -47,8 +47,6 @@ describe('createImagePoiseProposalDrafts', () => {
           details: {
             source: 'imagePoise',
             attemptHolderEntityId: 'actor-max',
-            method: 'short answer and steady eye contact',
-            desiredShift: 'indifferent to the late hour',
             evidenceSignals: {
               method: true,
               publicSurfaceCount: 4,
@@ -274,17 +272,13 @@ describe('createImagePoiseProposalDrafts', () => {
     });
 
     expect(drafts).toHaveLength(1);
-    expect(drafts[0]?.proposedValue.summary).toBe(
-      'Hero may read Max as PRIVATE_SECRET in control',
-    );
+    expect(drafts[0]?.proposedValue.summary).toBe('Hero may read Max as PRIVATE_SECRET in control');
     expect(drafts[0]?.proposedValue.summary).toContain('may read');
     expect(drafts[0]?.proposedValue.summary).not.toContain('is PRIVATE_SECRET');
     expect(drafts[0]?.proposedValue.evidence).toEqual(['keeps both hands visible']);
     expect(drafts[0]?.proposedValue.details).toEqual({
       source: 'imagePoise',
       attemptHolderEntityId: 'actor-max',
-      method: 'keeps both hands visible',
-      desiredShift: 'PRIVATE_SECRET in control',
       evidenceSignals: {
         method: true,
         publicSurfaceCount: 4,
@@ -297,6 +291,8 @@ describe('createImagePoiseProposalDrafts', () => {
     expect(drafts[0]?.proposedValue.details).not.toHaveProperty('summary');
     expect(drafts[0]?.proposedValue.details).not.toHaveProperty('feeling');
     expect(drafts[0]?.proposedValue.details).not.toHaveProperty('noticed');
+    expect(drafts[0]?.proposedValue.details).not.toHaveProperty('method');
+    expect(drafts[0]?.proposedValue.details).not.toHaveProperty('desiredShift');
   });
 });
 

@@ -46,9 +46,10 @@ runtime, а добавляет к нему слой субъективного �
 меньше галлюцинаций, больше приватности и более живые реакции.
 
 Аудит 2026-06-06 уточнил границу: `simple-story` является донором психо-семантики, а не продуктовой
-архитектурой. Новые этапы не должны двигать `infinity-chat` к text-RPG/living-world форме. Перед
-дальнейшим расширением Stage 6 нужно проверить и зафиксировать судьбу legacy mechanics state,
-`story-state-delta-extractor`, `mechanicHooks` и image-poise scoring.
+архитектурой. Новые этапы не должны двигать `infinity-chat` к text-RPG/living-world форме. Stage 6.18
+зафиксировал судьбу legacy mechanics: активный post-turn delta extraction отключен, старое хранилище
+остается read/compatibility слоем scene-state, `mechanicHooks` нормализуются в `{}`, а image-poise
+остается review-first helper-ом качества предложения.
 
 ## 3. Целевая модель
 
@@ -299,16 +300,23 @@ Acceptance:
 
 ### Stage 6.18: Story-First Mechanics Audit
 
-Pause new psyche mechanics and audit the game-leaning runtime surfaces before adding more behavior.
+Stage 6.18 завершен 2026-06-06 и закреплен в
+`00docs/ai-interactive-story-story-first-guardrails.md`.
 
-Acceptance:
+- Legacy `StoryMechanicsState` и DB snapshots/deltas остаются только compatibility/read слоем.
+- Active narrator turn больше не запускает `story-state-delta-extractor`, не применяет state delta и не
+  пишет raw mechanics extraction metadata.
+- Prompt/UI wording переименован в reviewed scene state / advisory continuity.
+- Generated-choice `mechanicHooks` остается в DTO для совместимости, но новые варианты нормализуют его в
+  `{}`.
+- Image-poise остается review-first `phantom` proposal helper; confidence означает качество proposal, а
+  не шанс социального успеха.
+- Старые mechanics-heavy планы считаются superseded, пока не переписаны против story-first guardrails.
 
-- document whether legacy `storyMechanicsState` remains, is renamed, constrained, disabled, or retired;
-- classify `story-state-delta-extractor` as an editorial scene-state helper or plan its removal;
-- decide whether generated-choice `mechanicHooks` stay in DTOs, become advisory-only, or are deprecated;
-- constrain image-poise scoring to review-first phantom proposals and forbid social contest semantics;
-- update active docs/plans so future backlog cannot silently reintroduce world ticks, schedules, dice,
-  ranks/groups mechanics, inventory/combat/quests, or deterministic social win/lose resolution.
+Next backlog must stay review-first: multiple drive slots, versioned apply/preconditions, story-time
+lifecycle language, psyche editor and batch operations are allowed only after separate UX/product proof.
+They must not introduce scheduler/world tick semantics, social contests, auto-apply or hidden outcome
+resolution.
 
 ## 11. Commit And KB Discipline
 

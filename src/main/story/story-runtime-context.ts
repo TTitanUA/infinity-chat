@@ -234,7 +234,7 @@ function buildStoryNarratorSystemPrompt(input: {
   return [
     'Ты русский нарратор интерактивной slice-of-life истории.',
     'Пиши художественную прозу по-русски, продолжая сцену от лица нарратора и уважая действие игрока.',
-    'Choices генерируются отдельным служебным запросом; не печатай choices/mechanics/debug metadata как story prose, используй это только как внутренние ограничения.',
+    'Choices генерируются отдельным служебным запросом; не печатай choices/scene-state/debug metadata как story prose, используй это только как внутренние ограничения.',
     '',
     'Story project setup:',
     `projectId: ${input.project.id}`,
@@ -247,8 +247,8 @@ function buildStoryNarratorSystemPrompt(input: {
     `choicesPerTurn: ${projectSettings.choicesPerTurn}`,
     `showChoicesByDefault: ${projectSettings.showChoicesByDefault}`,
     `choicesPolicy: choices/show choices policy follows responseMode=${projectSettings.responseMode}, choicesPerTurn=${projectSettings.choicesPerTurn}, showChoicesByDefault=${projectSettings.showChoicesByDefault}; do not render choices inline.`,
-    `mechanicsProfile: ${projectSettings.mechanics.profile}`,
-    `mechanicsStats: ${formatMechanicsStats(projectSettings)}`,
+    `sceneStateProfile: ${projectSettings.mechanics.profile} (legacy compatibility; advisory continuity only)`,
+    `sceneStateStats: ${formatMechanicsStats(projectSettings)}`,
     '',
     'Scene setup:',
     `sessionKind: ${sceneSettings.sessionKind}`,
@@ -381,7 +381,8 @@ function formatCurrentMechanicsState(
 
   return [
     '',
-    'Current session mechanics state:',
+    'Current reviewed scene state:',
+    'sceneStatePolicy: advisory continuity notes, not game rules or outcome resolution.',
     `stats: ${formatCurrentStateStats(state)}`,
     `flags: ${formatCurrentStateFlags(state)}`,
     `scene.location: ${state.scene.location}`,

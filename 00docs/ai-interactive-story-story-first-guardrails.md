@@ -131,9 +131,10 @@ Do not import into `infinity-chat` without a new explicit product decision:
 - automatic durable canon updates;
 - win/lose resolution for social image attempts.
 
-## 7. Current Audit Findings
+## 7. Stage 6.18 Mechanics Audit Decision
 
-The agentic and subjective runtime is still inside the story-first boundary:
+Stage 6.18 completed the story-first audit on 2026-06-06. The agentic and subjective runtime stays inside
+the product boundary:
 
 - subjective rows are session-scoped;
 - write-side changes produce pending proposals;
@@ -141,21 +142,28 @@ The agentic and subjective runtime is still inside the story-first boundary:
 - hidden LLM calls use `completeChat`;
 - private prompt data is redacted from user-facing debug.
 
-Risk areas that need explicit follow-up:
+Legacy mechanics surfaces are classified as compatibility/editorial scene-state only:
 
-- `storyMechanicsState` and `story-state-delta-extractor` are legacy game-leaning surfaces;
-- `mechanicHooks` in generated choices should stay advisory or be retired;
-- `image-poise` confidence scoring must remain an editorial proposal aid, not social resolution;
-- backlog language around social contests must be frozen or rewritten.
+| Surface                                              | Decision                           | Notes                                                                                                                                                                                |
+| ---------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `StoryMechanicsState` schema and DB snapshots/deltas | keep as legacy compatibility       | Existing data remains readable, but new story features must not build game stats, rules or world simulation on top of it.                                                            |
+| `story-state-delta-extractor`                        | disabled in active story turns     | The helper is retained for compatibility/tests only. If called manually, its prompt is scene-state continuity and forbids contests, dice, skills, quests, schedules and world ticks. |
+| Runtime mechanics write path                         | disabled for normal narrator turns | New assistant turns no longer create mechanics deltas, apply state changes or store `story.mechanics.extractionRawText`.                                                             |
+| Story context wording                                | rename/constrain                   | Prompts describe the current data as reviewed scene state and advisory continuity, not game rules or outcome resolution.                                                             |
+| Story debug UI                                       | rename/constrain                   | Legacy `story.mechanics` metadata is displayed as `sceneState`; absence is shown as "Состояние сцены не записано".                                                                   |
+| Generated choice `mechanicHooks`                     | compatibility-only                 | DTO field stays for old clients, but generated choices normalize it to `{}` and must not encode hidden outcomes.                                                                     |
+| Image-poise confidence                               | keep as proposal quality           | It remains a review-first phantom helper. Confidence is not chance of success, and `details` contains only safe factor flags.                                                        |
 
 ## 8. Planning Consequence
 
-Before adding Stage 6.18+ psyche features, run a story-first mechanics audit stage:
+Future Story work must treat mechanics-heavy legacy plans as superseded unless they are explicitly rewritten
+against this document. A new stage may reuse the old storage only as scene-continuity compatibility, not as
+a gameplay system.
 
-```text
-Stage 6.18: Story-first mechanics audit
-```
+Before adding or reviving any of the following, write a new explicit product decision first:
 
-This stage should decide whether legacy mechanics state is kept, renamed, constrained, disabled, or
-retired. It should also harden docs/prompts around image-poise and remove any backlog that implies a
-future social contest system.
+- social contests, dice, skill checks or win/lose image resolution;
+- schedules, world ticks, off-screen life loops or automatic expiry jobs;
+- inventory/combat/quest/economy systems;
+- ranks/groups/factions as gameplay mechanics;
+- hidden choice hooks that decide outcomes outside user-visible story/review surfaces.

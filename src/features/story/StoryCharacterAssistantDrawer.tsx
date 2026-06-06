@@ -903,7 +903,7 @@ function buildGroupAssistantPrompt(
     'Когда предлагаешь правку через tool, возвращай только этот JSON tool-call без Markdown-заборов, без поясняющего текста и без второй обычной версии ответа.',
     'Поля карточки пиши compact tag-list через "; ", кроме description и extras, где допустима короткая проза.',
     'Группа не является одним человеком: описывай коллектив, состав, внутренние правила, напряжения и связи.',
-    'members_summary держи компактным списком участников и ролей; dynamics описывает внутреннюю механику; conflicts хранит напряжения и нерешенные проблемы.',
+    'members_summary держи компактным списком участников и ролей; dynamics описывает внутреннюю динамику; conflicts хранит напряжения и нерешенные проблемы.',
     `Проект: ${JSON.stringify(project.title)}.`,
     'Текущая карточка группы:',
     truncateProfileForPrompt(JSON.stringify(flattenProfileForPrompt(profile), null, 2)),

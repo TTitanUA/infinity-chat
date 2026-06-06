@@ -6,6 +6,10 @@
 
 Источник: `00plans/ai-interactive-story-rough-plan.md`.
 
+Stage 6.18 note (2026-06-06): this is a historical MVP spec. Mechanics-heavy wording here is superseded
+by `00docs/ai-interactive-story-story-first-guardrails.md` and the agentic/subjective runtime docs. New
+work should treat legacy mechanics as scene-state compatibility, not as a gameplay system.
+
 ## Product Goal
 
 `AI Interactive Story` is a new project mode for choose-your-own-adventure style narrative play.

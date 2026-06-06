@@ -656,7 +656,7 @@ describe('story runtime service', () => {
           label: 'Постучать',
           actionText: 'Я тихо стучу в дверь.',
           tags: ['careful'],
-          mechanicHooks: { trust: 1 },
+          mechanicHooks: {},
         }),
         expect.objectContaining({
           label: 'Позвать Анну',
@@ -675,6 +675,10 @@ describe('story runtime service', () => {
         rawText: expect.stringContaining('"choices"'),
       });
       expect(capturedMessages[0]?.some((message) => message.content.includes('JSON'))).toBe(true);
+      expect(JSON.stringify(capturedMessages[0])).toContain(
+        'mechanicHooks - legacy compatibility field',
+      );
+      expect(JSON.stringify(capturedMessages[0])).not.toContain('mechanics/debug');
       expect(completeChat).toHaveBeenCalledTimes(1);
       expect(updatedAssistant?.content).not.toContain('```json');
     } finally {
@@ -942,7 +946,8 @@ describe('story runtime service', () => {
       expect(systemText).not.toContain(anna.id);
       expect(systemText).not.toContain(guard.id);
       expect(systemText).not.toContain(reference.id);
-      expect(systemText).toContain('не печатай choices/mechanics/debug metadata');
+      expect(systemText).toContain('не печатай choices/scene-state/debug metadata');
+      expect(systemText).not.toContain('choices/mechanics/debug metadata');
       expect(systemText).toContain('Choices генерируются отдельным служебным запросом');
       expect(capturedMessages[0]).toContainEqual({ role: 'user', content: 'Я говорю с Анной.' });
     } finally {
@@ -965,7 +970,7 @@ describe('story runtime service', () => {
             delta:
               '{"choices":[{"label":"Спросить Анну","actionText":"Я спрашиваю Анну, что она заметила.","tags":["social"]}]}',
           };
-        } else if (text.includes('mechanics extraction pass')) {
+        } else if (text.includes('scene-state continuity extraction pass')) {
           yield {
             type: 'delta',
             delta:
@@ -1034,29 +1039,28 @@ describe('story runtime service', () => {
 
         return (
           text.includes('Story project setup') &&
-          !text.includes('mechanics extraction pass') &&
+          !text.includes('scene-state continuity extraction pass') &&
           !text.includes('Сгенерируй варианты следующего действия')
         );
       });
       const choiceRequest = capturedMessages.find((messages) =>
         JSON.stringify(messages).includes('Сгенерируй варианты следующего действия'),
       );
-      const mechanicsRequest = capturedMessages.find((messages) =>
-        JSON.stringify(messages).includes('mechanics extraction pass'),
+      const sceneStateExtractionRequest = capturedMessages.find((messages) =>
+        JSON.stringify(messages).includes('scene-state continuity extraction pass'),
       );
 
-      for (const request of [narratorRequest, choiceRequest, mechanicsRequest]) {
+      for (const request of [narratorRequest, choiceRequest]) {
         const text = JSON.stringify(request);
 
         expect(text).toContain(`Анна (${anna.ref_slug})`);
         expect(text).toContain(`Борис (${boris.ref_slug})`);
-        if (request !== mechanicsRequest) {
-          expect(text).toContain(`playerRole.refSlug: ${anna.ref_slug}`);
-        }
+        expect(text).toContain(`playerRole.refSlug: ${anna.ref_slug}`);
         expect(text).not.toContain('unresolved-story-entity');
         expect(text).not.toContain(anna.id);
         expect(text).not.toContain(boris.id);
       }
+      expect(sceneStateExtractionRequest).toBeUndefined();
     } finally {
       await fixture.cleanup();
     }
@@ -1213,7 +1217,7 @@ describe('story runtime service', () => {
       async *streamChat(input) {
         const text = JSON.stringify(input.messages);
 
-        if (text.includes('mechanics extraction pass')) {
+        if (text.includes('scene-state continuity extraction pass')) {
           yield {
             type: 'delta',
             delta:
@@ -1287,7 +1291,7 @@ describe('story runtime service', () => {
         capturedMessages.push([...input.messages]);
         const text = JSON.stringify(input.messages);
 
-        if (text.includes('mechanics extraction pass')) {
+        if (text.includes('scene-state continuity extraction pass')) {
           yield {
             type: 'delta',
             delta:
@@ -1396,7 +1400,7 @@ describe('story runtime service', () => {
         capturedMessages.push([...input.messages]);
         const text = JSON.stringify(input.messages);
 
-        if (text.includes('mechanics extraction pass')) {
+        if (text.includes('scene-state continuity extraction pass')) {
           yield {
             type: 'delta',
             delta:
@@ -1542,7 +1546,7 @@ describe('story runtime service', () => {
         const text = JSON.stringify(messages);
         return (
           text.includes('Story project setup') &&
-          !text.includes('mechanics extraction pass') &&
+          !text.includes('scene-state continuity extraction pass') &&
           !text.includes('Сгенерируй варианты следующего действия')
         );
       });
@@ -1622,7 +1626,7 @@ describe('story runtime service', () => {
         capturedMessages.push([...input.messages]);
         const text = JSON.stringify(input.messages);
 
-        if (text.includes('mechanics extraction pass')) {
+        if (text.includes('scene-state continuity extraction pass')) {
           yield {
             type: 'delta',
             delta:
@@ -1688,7 +1692,10 @@ describe('story runtime service', () => {
       const narratorRequest = capturedMessages.find((messages) => {
         const text = JSON.stringify(messages);
 
-        return text.includes('Story project setup') && !text.includes('mechanics extraction pass');
+        return (
+          text.includes('Story project setup') &&
+          !text.includes('scene-state continuity extraction pass')
+        );
       });
       const narratorText = JSON.stringify(narratorRequest);
 
@@ -1743,7 +1750,7 @@ describe('story runtime service', () => {
                 '{"publicIntent":"Watch the player from the doorway.","speech":null,"action":"задерживается у двери","visibleEmotion":"настороженность","publicConstraints":["говорить мало"],"privateReasoning":"PRIVATE_BORIS_SECRET should stay hidden"}',
             };
           }
-        } else if (text.includes('mechanics extraction pass')) {
+        } else if (text.includes('scene-state continuity extraction pass')) {
           yield {
             type: 'delta',
             delta:
@@ -1982,7 +1989,7 @@ describe('story runtime service', () => {
         } else if (text.includes('subjective state proposals only')) {
           capturedCalls.push('subjective');
           yield { type: 'delta', delta: '{"proposals":[]}' };
-        } else if (text.includes('mechanics extraction pass')) {
+        } else if (text.includes('scene-state continuity extraction pass')) {
           capturedCalls.push('mechanics');
           yield {
             type: 'delta',
@@ -2077,7 +2084,6 @@ describe('story runtime service', () => {
         'writer',
         'player-self-report',
         'subjective',
-        'mechanics',
       ]);
       expect(JSON.stringify(plannerCall)).toContain('Сделай сцену напряженнее');
       expect(JSON.stringify(plannerCall)).toContain('не показываю Максу');
@@ -2371,7 +2377,7 @@ describe('story runtime service', () => {
         };
       }
 
-      if (text.includes('mechanics extraction pass')) {
+      if (text.includes('scene-state continuity extraction pass')) {
         callOrder.push('mechanics');
         return {
           content:
@@ -2499,10 +2505,9 @@ describe('story runtime service', () => {
         'writer',
         'player-self-report',
         'subjective',
-        'mechanics',
       ]);
       expect(streamChat).toHaveBeenCalledTimes(1);
-      expect(completeChat).toHaveBeenCalledTimes(6);
+      expect(completeChat).toHaveBeenCalledTimes(5);
       const manualProposal = pending.find(
         (proposal) => proposal.source === 'manual' && proposal.kind === 'sentiment',
       );
@@ -2899,7 +2904,7 @@ describe('story runtime service', () => {
         };
       }
 
-      if (text.includes('mechanics extraction pass')) {
+      if (text.includes('scene-state continuity extraction pass')) {
         return {
           content:
             '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
@@ -3431,41 +3436,43 @@ describe('story runtime service', () => {
       });
 
       expect(result).toHaveLength(2);
-      expect(result).toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          id: overwriteProposal.id,
-          projectId: project.project.id,
-          sessionId: project.defaultSession.id,
-          holderEntityId: max.id,
-          targetEntityId: playerId,
-          kind: 'belief',
-          stateKey: 'hero-keeps-promises',
-          source: 'extractor',
-          rationale: 'The narrated action confirms the promise.',
-          status: 'pending',
-          resolvedAt: null,
-          applyHint: { effect: 'overwrite' },
-          proposedValue: expect.objectContaining({
-            summary: 'Max believes the hero keeps promises.',
-            confidence: 0.84,
-            details: { cue: 'returned key' },
+      expect(result).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: overwriteProposal.id,
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            holderEntityId: max.id,
+            targetEntityId: playerId,
+            kind: 'belief',
+            stateKey: 'hero-keeps-promises',
+            source: 'extractor',
+            rationale: 'The narrated action confirms the promise.',
+            status: 'pending',
+            resolvedAt: null,
+            applyHint: { effect: 'overwrite' },
+            proposedValue: expect.objectContaining({
+              summary: 'Max believes the hero keeps promises.',
+              confidence: 0.84,
+              details: { cue: 'returned key' },
+            }),
           }),
-        }),
-        expect.objectContaining({
-          id: createProposal.id,
-          holderEntityId: max.id,
-          targetEntityId: playerId,
-          kind: 'sentiment',
-          stateKey: 'toward-hero',
-          source: 'agent',
-          status: 'pending',
-          applyHint: { effect: 'create' },
-          proposedValue: expect.objectContaining({
-            summary: 'Max feels warmer toward the hero.',
-            confidence: 0.67,
+          expect.objectContaining({
+            id: createProposal.id,
+            holderEntityId: max.id,
+            targetEntityId: playerId,
+            kind: 'sentiment',
+            stateKey: 'toward-hero',
+            source: 'agent',
+            status: 'pending',
+            applyHint: { effect: 'create' },
+            proposedValue: expect.objectContaining({
+              summary: 'Max feels warmer toward the hero.',
+              confidence: 0.67,
+            }),
           }),
-        }),
-      ]));
+        ]),
+      );
       expect(JSON.stringify(result)).not.toContain('CURRENT_STATE_SECRET');
       expect(JSON.stringify(result)).not.toContain('Existing private state must not be exposed');
       expect(result.map((proposal) => proposal.id)).not.toContain(resolvedProposal.id);
@@ -3564,7 +3571,7 @@ describe('story runtime service', () => {
         throw new Error('PRIVATE_PROVIDER_STACK should not leak');
       }
 
-      if (text.includes('mechanics extraction pass')) {
+      if (text.includes('scene-state continuity extraction pass')) {
         return {
           content:
             '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
@@ -3679,7 +3686,7 @@ describe('story runtime service', () => {
         throw new Error('Non-agentic turns must not run subjective proposal extraction.');
       }
 
-      if (text.includes('mechanics extraction pass')) {
+      if (text.includes('scene-state continuity extraction pass')) {
         return {
           content:
             '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
@@ -3718,7 +3725,7 @@ describe('story runtime service', () => {
       });
 
       expect(pending).toEqual([]);
-      expect(completeChat).toHaveBeenCalledTimes(1);
+      expect(completeChat).not.toHaveBeenCalled();
       expect(readStorySubjectiveProposalsMetadata(result.assistantMessage)).toMatchObject({
         status: 'skipped',
         items: [],
@@ -3798,7 +3805,7 @@ describe('story runtime service', () => {
         } else if (text.includes('subjective state proposals only')) {
           stageOrder.push(`subjective:${cycle}`);
           yield { type: 'delta', delta: '{"proposals":[]}' };
-        } else if (text.includes('mechanics extraction pass')) {
+        } else if (text.includes('scene-state continuity extraction pass')) {
           stageOrder.push(`mechanics:${cycle}`);
           yield {
             type: 'delta',
@@ -3991,20 +3998,18 @@ describe('story runtime service', () => {
         'composer:1',
         'writer:1',
         'subjective:1',
-        'mechanics:1',
         'planner:2',
         'agent:2',
         'composer:2',
         'writer:2',
         'subjective:2',
-        'mechanics:2',
       ]);
     } finally {
       await fixture.cleanup();
     }
   });
 
-  it('includes current session mechanics state in the narrator context', async () => {
+  it('includes current reviewed scene state in the narrator context', async () => {
     const capturedMessages: ProviderChatMessage[][] = [];
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
@@ -4039,13 +4044,13 @@ describe('story runtime service', () => {
         projectId: project.project.id,
         sessionId: project.defaultSession.id,
         role: 'user',
-        content: 'Подготовка механик',
+        content: 'Подготовка состояния сцены',
       });
       const setupAssistant = await fixture.backend.repositories.messages.appendMessage({
         projectId: project.project.id,
         sessionId: project.defaultSession.id,
         role: 'assistant',
-        content: 'Механики подготовлены',
+        content: 'Состояние сцены подготовлено',
       });
       await fixture.backend.repositories.storyState.applyDelta({
         projectId: project.project.id,
@@ -4080,7 +4085,11 @@ describe('story runtime service', () => {
         (message) => message.role === 'system',
       )?.content;
 
-      expect(narratorSystemText).toContain('Current session mechanics state');
+      expect(narratorSystemText).toContain('Current reviewed scene state');
+      expect(narratorSystemText).toContain(
+        'advisory continuity notes, not game rules or outcome resolution',
+      );
+      expect(narratorSystemText).not.toContain('Current session mechanics state');
       expect(narratorSystemText).toContain('trust (DISTINCTIVE_STAT Trust)=2 range[-3,3]');
       expect(narratorSystemText).toContain('knowsFountainRumor=true');
       expect(narratorSystemText).toContain('DISTINCTIVE_STATE_LOCATION');
@@ -4092,26 +4101,17 @@ describe('story runtime service', () => {
     }
   });
 
-  it('applies a completed narrator turn mechanics delta and stores debug metadata without changing prose', async () => {
+  it('keeps completed narrator turns story-first without creating scene-state deltas', async () => {
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
       async *streamChat(input) {
         const systemText =
           input.messages.find((message) => message.role === 'system')?.content ?? '';
-        if (systemText.includes('mechanics extraction pass')) {
-          yield {
-            type: 'delta',
-            delta: '{"version":1,"stats":[{"id":"curiosity","delta":1,"reason":"Investigated"}],',
-          };
-          yield {
-            type: 'delta',
-            delta:
-              '"flags":[{"id":"askedAboutFountain","value":true}],"scene":{"objective":"Follow Anna to the fountain"},"debug":{"mechanicsUsed":["curiosity"],"rationale":"The player investigates the fountain."}}',
-          };
-        } else {
-          yield { type: 'delta', delta: 'Нарратор оставляет видимую прозу без JSON.' };
+        if (systemText.includes('scene-state continuity extraction pass')) {
+          throw new Error('Scene-state extraction is disabled for story turns.');
         }
+        yield { type: 'delta', delta: 'Нарратор оставляет видимую прозу без JSON.' };
         yield { type: 'completed', finishReason: 'stop' };
       },
     };
@@ -4121,6 +4121,13 @@ describe('story runtime service', () => {
       const project = await createMockStoryProject(fixture.backend);
       await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
       const emit = vi.fn();
+      const initialSnapshot =
+        await fixture.backend.repositories.storyState.getOrCreateInitialSnapshot({
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          projectSettings: project.storySettings,
+          sceneSetup: readySceneSettings().sceneSetup!,
+        });
 
       const result = await fixture.backend.services.storyRuntime.sendTurn(
         {
@@ -4144,27 +4151,9 @@ describe('story runtime service', () => {
 
       expect(result.assistantMessage.content).toBe('Нарратор оставляет видимую прозу без JSON.');
       expect(messages.at(-1)?.content).toBe('Нарратор оставляет видимую прозу без JSON.');
-      expect(deltas).toHaveLength(1);
-      expect(currentSnapshot?.revision).toBe(1);
-      expect(currentSnapshot?.state_json).toMatchObject({
-        stats: expect.arrayContaining([expect.objectContaining({ id: 'curiosity', value: 2 })]),
-        flags: { askedAboutFountain: true },
-        scene: { objective: 'Follow Anna to the fountain' },
-      });
-      expect(messages.at(-1)?.metadata).toMatchObject({
-        story: {
-          mechanics: {
-            stateBeforeSnapshotId: expect.any(String),
-            deltaId: deltas[0]?.id,
-            stateAfterSnapshotId: currentSnapshot?.id,
-            delta: expect.objectContaining({
-              stats: [expect.objectContaining({ id: 'curiosity', delta: 1 })],
-            }),
-            rejectedChanges: [],
-            extractionRawText: expect.stringContaining('"askedAboutFountain"'),
-          },
-        },
-      });
+      expect(deltas).toEqual([]);
+      expect(currentSnapshot).toEqual(initialSnapshot);
+      expect(readStoryMechanicsMetadata(messages.at(-1)!)).toBeUndefined();
       expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
         'started',
         'delta',
@@ -4175,7 +4164,7 @@ describe('story runtime service', () => {
     }
   });
 
-  it('creates sequential mechanics revisions for completed story turns', async () => {
+  it('does not create sequential scene-state revisions for completed story turns', async () => {
     let narratorCallCount = 0;
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
@@ -4183,16 +4172,11 @@ describe('story runtime service', () => {
       async *streamChat(input) {
         const systemText =
           input.messages.find((message) => message.role === 'system')?.content ?? '';
-        if (systemText.includes('mechanics extraction pass')) {
-          const userText = input.messages.find((message) => message.role === 'user')?.content ?? '';
-          const delta = userText.includes('Ответ 2')
-            ? '{"version":1,"stats":[{"id":"trust","delta":1,"reason":"Trusted Anna"}],"flags":[],"debug":{"mechanicsUsed":["trust"],"rationale":"Second turn trust."}}'
-            : '{"version":1,"stats":[{"id":"curiosity","delta":1,"reason":"Investigated"}],"flags":[],"debug":{"mechanicsUsed":["curiosity"],"rationale":"First turn curiosity."}}';
-          yield { type: 'delta', delta };
-        } else {
-          narratorCallCount += 1;
-          yield { type: 'delta', delta: `Ответ ${narratorCallCount}` };
+        if (systemText.includes('scene-state continuity extraction pass')) {
+          throw new Error('Scene-state extraction is disabled for story turns.');
         }
+        narratorCallCount += 1;
+        yield { type: 'delta', delta: `Ответ ${narratorCallCount}` };
         yield { type: 'completed', finishReason: 'stop' };
       },
     };
@@ -4239,60 +4223,27 @@ describe('story runtime service', () => {
       );
 
       expect(initialSnapshot).toMatchObject({ revision: 0, source_message_id: null });
-      expect(snapshotAfterFirst).toMatchObject({
-        revision: 1,
-        source_message_id: firstTurn.assistantMessage.id,
-      });
-      expect(snapshotAfterSecond).toMatchObject({
-        revision: 2,
-        source_message_id: secondTurn.assistantMessage.id,
-        state_json: {
-          stats: expect.arrayContaining([
-            expect.objectContaining({ id: 'curiosity', value: 2 }),
-            expect.objectContaining({ id: 'trust', value: 1 }),
-          ]),
-        },
-      });
-      expect(deltas).toHaveLength(2);
-      expect(deltas[0]).toMatchObject({
-        user_message_id: firstTurn.userMessage.id,
-        assistant_message_id: firstTurn.assistantMessage.id,
-        base_snapshot_id: initialSnapshot.id,
-        resulting_snapshot_id: snapshotAfterFirst?.id,
-      });
-      expect(deltas[1]).toMatchObject({
-        user_message_id: secondTurn.userMessage.id,
-        assistant_message_id: secondTurn.assistantMessage.id,
-        base_snapshot_id: snapshotAfterFirst?.id,
-        resulting_snapshot_id: snapshotAfterSecond?.id,
-      });
-      expect(readStoryMechanicsMetadata(firstTurn.assistantMessage)).toMatchObject({
-        stateBeforeSnapshotId: initialSnapshot.id,
-        stateAfterSnapshotId: snapshotAfterFirst?.id,
-        deltaId: deltas[0]?.id,
-      });
-      expect(readStoryMechanicsMetadata(secondTurn.assistantMessage)).toMatchObject({
-        stateBeforeSnapshotId: snapshotAfterFirst?.id,
-        stateAfterSnapshotId: snapshotAfterSecond?.id,
-        deltaId: deltas[1]?.id,
-      });
+      expect(snapshotAfterFirst).toEqual(initialSnapshot);
+      expect(snapshotAfterSecond).toEqual(initialSnapshot);
+      expect(deltas).toEqual([]);
+      expect(readStoryMechanicsMetadata(firstTurn.assistantMessage)).toBeUndefined();
+      expect(readStoryMechanicsMetadata(secondTurn.assistantMessage)).toBeUndefined();
     } finally {
       await fixture.cleanup();
     }
   });
 
-  it('keeps a completed narrator turn and leaves state unchanged when mechanics extraction fails', async () => {
+  it('leaves scene state unchanged because post-turn extraction is disabled', async () => {
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
       async *streamChat(input) {
         const systemText =
           input.messages.find((message) => message.role === 'system')?.content ?? '';
-        if (systemText.includes('mechanics extraction pass')) {
-          yield { type: 'delta', delta: '{not json' };
-        } else {
-          yield { type: 'delta', delta: 'Видимая проза завершена.' };
+        if (systemText.includes('scene-state continuity extraction pass')) {
+          throw new Error('Scene-state extraction is disabled for story turns.');
         }
+        yield { type: 'delta', delta: 'Видимая проза завершена.' };
         yield { type: 'completed', finishReason: 'stop' };
       },
     };
@@ -4335,13 +4286,7 @@ describe('story runtime service', () => {
         status: 'complete',
         content: 'Видимая проза завершена.',
         metadata: expect.objectContaining({
-          story: expect.objectContaining({
-            mechanics: {
-              stateBeforeSnapshotId: currentSnapshot?.id,
-              error: expect.stringContaining('Invalid JSON'),
-              extractionRawText: '{not json',
-            },
-          }),
+          story: expect.not.objectContaining({ mechanics: expect.anything() }),
         }),
       });
       expect(deltas).toEqual([]);
@@ -4448,7 +4393,7 @@ describe('story runtime service', () => {
     }
   });
 
-  it('rolls back and regenerates story turns while replacing branch-linked mechanics state', async () => {
+  it('rolls back and regenerates story turns without creating branch-linked scene-state deltas', async () => {
     const capturedMessages: ProviderChatMessage[][] = [];
     let narratorCallCount = 0;
     const fakeAdapter: ProviderAdapter = {
@@ -4458,30 +4403,11 @@ describe('story runtime service', () => {
         capturedMessages.push([...input.messages]);
         const systemText =
           input.messages.find((message) => message.role === 'system')?.content ?? '';
-        if (systemText.includes('mechanics extraction pass')) {
-          const userText = input.messages.find((message) => message.role === 'user')?.content ?? '';
-          const narratorProseMatch = userText.match(/Narrator prose:\n([\s\S]*)$/);
-          const narratorProse = narratorProseMatch?.[1] ?? '';
-          const deltaByProse: Record<string, string> = {
-            'Ответ 1':
-              '{"version":1,"stats":[{"id":"curiosity","delta":1,"reason":"First branch"}],"flags":[],"debug":{"mechanicsUsed":["curiosity"],"rationale":"First branch."}}',
-            'Ответ 2':
-              '{"version":1,"stats":[{"id":"trust","delta":1,"reason":"Second branch"}],"flags":[],"debug":{"mechanicsUsed":["trust"],"rationale":"Second branch."}}',
-            'Ответ 3':
-              '{"version":1,"stats":[{"id":"curiosity","delta":-1,"reason":"Rollback replacement"}],"flags":[],"debug":{"mechanicsUsed":["curiosity"],"rationale":"Rollback replacement."}}',
-            'Ответ 4':
-              '{"version":1,"stats":[{"id":"trust","delta":2,"reason":"Regenerate replacement"}],"flags":[],"debug":{"mechanicsUsed":["trust"],"rationale":"Regenerate replacement."}}',
-          };
-          yield {
-            type: 'delta',
-            delta:
-              deltaByProse[narratorProse] ??
-              '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
-          };
-        } else {
-          narratorCallCount += 1;
-          yield { type: 'delta', delta: `Ответ ${narratorCallCount}` };
+        if (systemText.includes('scene-state continuity extraction pass')) {
+          throw new Error('Scene-state extraction is disabled for story turns.');
         }
+        narratorCallCount += 1;
+        yield { type: 'delta', delta: `Ответ ${narratorCallCount}` };
         yield { type: 'completed', finishReason: 'stop' };
       },
     };
@@ -4519,7 +4445,7 @@ describe('story runtime service', () => {
           project.defaultSession.id,
         );
 
-      expect(deltasBeforeRollback).toHaveLength(2);
+      expect(deltasBeforeRollback).toEqual([]);
 
       await fixture.backend.services.storyRuntime.rollbackToMessage(
         {
@@ -4547,32 +4473,12 @@ describe('story runtime service', () => {
         sessionId: project.defaultSession.id,
       });
 
-      expect(rollbackDeltas).toHaveLength(1);
-      expect(rollbackDeltas[0]?.id).not.toBe(deltasBeforeRollback[0]?.id);
-      expect(rollbackDeltas[0]?.id).not.toBe(deltasBeforeRollback[1]?.id);
-      expect(rollbackDeltas[0]).toMatchObject({
-        user_message_id: firstTurn.userMessage.id,
-        assistant_message_id: afterRollback[1]?.id,
-        base_snapshot_id: initialSnapshot.id,
-        resulting_snapshot_id: rollbackSnapshot?.id,
-      });
-      expect(
-        rollbackDeltas.some(
-          (delta) => delta.assistant_message_id === secondTurn.assistantMessage.id,
-        ),
-      ).toBe(false);
-      expect(rollbackSnapshot).toMatchObject({
-        revision: 1,
-        source_message_id: afterRollback[1]?.id,
-        state_json: {
-          stats: expect.arrayContaining([expect.objectContaining({ id: 'curiosity', value: 0 })]),
-        },
-      });
-      expect(readStoryMechanicsMetadata(afterRollback[1]!)).toMatchObject({
-        stateBeforeSnapshotId: initialSnapshot.id,
-        stateAfterSnapshotId: rollbackSnapshot?.id,
-        deltaId: rollbackDeltas[0]?.id,
-      });
+      expect(rollbackDeltas).toEqual([]);
+      expect(rollbackSnapshot).toEqual(initialSnapshot);
+      expect(afterRollback.some((message) => message.id === secondTurn.assistantMessage.id)).toBe(
+        false,
+      );
+      expect(readStoryMechanicsMetadata(afterRollback[1]!)).toBeUndefined();
 
       await fixture.backend.services.storyRuntime.regenerateAssistantMessage(
         {
@@ -4600,29 +4506,9 @@ describe('story runtime service', () => {
         'Первое действие изменено',
         'Ответ 4',
       ]);
-      expect(regenerateDeltas).toHaveLength(1);
-      expect(regenerateDeltas[0]?.id).not.toBe(rollbackDeltas[0]?.id);
-      expect(regenerateDeltas[0]).toMatchObject({
-        user_message_id: firstTurn.userMessage.id,
-        assistant_message_id: afterRegenerate[1]?.id,
-        base_snapshot_id: initialSnapshot.id,
-        resulting_snapshot_id: regenerateSnapshot?.id,
-      });
-      expect(regenerateSnapshot).toMatchObject({
-        revision: 1,
-        source_message_id: afterRegenerate[1]?.id,
-        state_json: {
-          stats: expect.arrayContaining([
-            expect.objectContaining({ id: 'curiosity', value: 1 }),
-            expect.objectContaining({ id: 'trust', value: 2 }),
-          ]),
-        },
-      });
-      expect(readStoryMechanicsMetadata(afterRegenerate[1]!)).toMatchObject({
-        stateBeforeSnapshotId: initialSnapshot.id,
-        stateAfterSnapshotId: regenerateSnapshot?.id,
-        deltaId: regenerateDeltas[0]?.id,
-      });
+      expect(regenerateDeltas).toEqual([]);
+      expect(regenerateSnapshot).toEqual(initialSnapshot);
+      expect(readStoryMechanicsMetadata(afterRegenerate[1]!)).toBeUndefined();
       expect(capturedMessages).toContainEqual(
         expect.arrayContaining([
           {

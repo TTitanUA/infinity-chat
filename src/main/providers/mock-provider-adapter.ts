@@ -7,7 +7,7 @@ type MockProviderAdapterOptions = {
 function buildMockResponse(input: ProviderChatCompletionInput): string {
   const promptText = input.messages.map((message) => message.content).join('\n');
 
-  if (promptText.includes('mechanics extraction pass')) {
+  if (promptText.includes('scene-state continuity extraction pass')) {
     return JSON.stringify({
       version: 1,
       stats: [],
@@ -15,7 +15,7 @@ function buildMockResponse(input: ProviderChatCompletionInput): string {
       scene: {},
       debug: {
         mechanicsUsed: ['mock'],
-        rationale: 'Mock mechanics extraction leaves state unchanged.',
+        rationale: 'Mock scene-state extraction leaves state unchanged.',
       },
     });
   }

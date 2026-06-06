@@ -119,7 +119,7 @@ const sliceOfLifeTemplate = {
     'Фокус на обычных ситуациях, отношениях, настроении и маленьких решениях, которые постепенно меняют состояние истории.',
   details: [
     'Темп: спокойные сцены с вниманием к деталям.',
-    'Механики: состояние, настроение, энергия, стресс, комфорт, связь и ритм рутины.',
+    'Состояние сцены: настроение, энергия, стресс, комфорт, связь и ритм рутины.',
     'Подходит для камерных историй, бытовой мистики, романтики, взросления и городских зарисовок.',
   ],
 } as const;
@@ -229,12 +229,7 @@ type RelationScoutPassId =
   | 'group_to_group_audit'
   | 'location_topology'
   | 'social_relations';
-type RelationToolId =
-  | 'canon'
-  | 'characters'
-  | 'entity-locations'
-  | 'groups'
-  | 'location-topology';
+type RelationToolId = 'canon' | 'characters' | 'entity-locations' | 'groups' | 'location-topology';
 
 type RelationScoutPass = {
   readonly id: RelationScoutPassId;
@@ -405,8 +400,7 @@ const relationScoutPassesById = {
   character_pair_audit: {
     id: 'character_pair_audit',
     message: 'Проверяю матрицу пар персонажей.',
-    sendMessage:
-      'Пройди матрицу пар персонажей и верни полезные character-to-character связи.',
+    sendMessage: 'Пройди матрицу пар персонажей и верни полезные character-to-character связи.',
   },
   family_kinship_audit: {
     id: 'family_kinship_audit',
@@ -464,7 +458,8 @@ const relationTools: readonly RelationToolConfig[] = [
   },
   {
     buttonLabel: 'Создать связи персонажей/групп с локациями',
-    description: 'Где персонажи и группы живут, бывают, работают, чем владеют и что используют как базу.',
+    description:
+      'Где персонажи и группы живут, бывают, работают, чем владеют и что используют как базу.',
     focusKindIds: ['character', 'faction', 'location'],
     id: 'entity-locations',
     passIds: ['entity_location_relations'],
@@ -660,8 +655,9 @@ export function StoryProjectHub({
   const [isExtractingRelations, setIsExtractingRelations] = useState(false);
   const [isRunningReadinessAudit, setIsRunningReadinessAudit] = useState(false);
   const [layerActionStatus, setLayerActionStatus] = useState<StoryLayerActionStatus | null>(null);
-  const [relationActionStatus, setRelationActionStatus] =
-    useState<StoryLayerActionStatus | null>(null);
+  const [relationActionStatus, setRelationActionStatus] = useState<StoryLayerActionStatus | null>(
+    null,
+  );
   const [relationDeleteTargetId, setRelationDeleteTargetId] = useState<string | null>(null);
   const [relationDeleteStatus, setRelationDeleteStatus] = useState<RelationDeleteStatus>('idle');
   const [relationDeleteErrorMessage, setRelationDeleteErrorMessage] = useState('');
@@ -706,7 +702,8 @@ export function StoryProjectHub({
         ? null
         : createRelationDeleteTarget({
             entities: mapLoadState.entities,
-            relation: activeRelations.find((relation) => relation.id === relationDeleteTargetId) ?? null,
+            relation:
+              activeRelations.find((relation) => relation.id === relationDeleteTargetId) ?? null,
           }),
     [activeRelations, mapLoadState.entities, relationDeleteTargetId],
   );
@@ -801,13 +798,16 @@ export function StoryProjectHub({
     },
     [activeLayerId, storyMapNodes],
   );
-  const handleLayerSelect = useCallback((layerId: StoryHubLayerId): void => {
-    setActiveLayerId(layerId);
-    focusStoryLayerGroup(layerId);
-    setSelectedNodeId(null);
-    setLayerSidebarMode(null);
-    setLayerActionStatus(null);
-  }, [focusStoryLayerGroup]);
+  const handleLayerSelect = useCallback(
+    (layerId: StoryHubLayerId): void => {
+      setActiveLayerId(layerId);
+      focusStoryLayerGroup(layerId);
+      setSelectedNodeId(null);
+      setLayerSidebarMode(null);
+      setLayerActionStatus(null);
+    },
+    [focusStoryLayerGroup],
+  );
   useEffect(
     () => () => {
       if (layoutSaveTimeoutRef.current !== null) {
@@ -2843,7 +2843,10 @@ export function StoryProjectHub({
       return;
     }
 
-    const missingEntitiesMessage = getRelationToolMissingEntitiesMessage(activeEntities, relationTool);
+    const missingEntitiesMessage = getRelationToolMissingEntitiesMessage(
+      activeEntities,
+      relationTool,
+    );
 
     if (missingEntitiesMessage !== null) {
       setRelationActionStatus({
@@ -3598,11 +3601,7 @@ export function StoryProjectHub({
           <span>{activeLayer.summary}</span>
         </div>
 
-        <div
-          className={styles.mapStage}
-          data-testid="story-hub-flow-canvas"
-          ref={mapStageRef}
-        >
+        <div className={styles.mapStage} data-testid="story-hub-flow-canvas" ref={mapStageRef}>
           <ReactFlow
             className={styles.reactFlow}
             edgeTypes={storyFlowEdgeTypes}
@@ -4219,8 +4218,8 @@ function DeleteHubRelationDialog({
         />
         <ModalBody>
           <p>
-            Связь <strong>{relationTitle}</strong> ({relationDetails}) будет архивирована и исчезнет с
-            карты отношений.
+            Связь <strong>{relationTitle}</strong> ({relationDetails}) будет архивирована и исчезнет
+            с карты отношений.
           </p>
           {errorMessage.length > 0 ? (
             <p className={styles.dialogError} role="alert">
@@ -4523,8 +4522,8 @@ function StoryLayerToolsSidebar({
               <section className={styles.inspectorBlock}>
                 <h3>Черновик</h3>
                 <p>
-                  AI-тул слоя: модель читает черновик, отделяет принятые факты от вопросов и
-                  создает выбранные факты канона в кодексе.
+                  AI-тул слоя: модель читает черновик, отделяет принятые факты от вопросов и создает
+                  выбранные факты канона в кодексе.
                 </p>
                 <Button
                   disabled={isExtractingCanon}
@@ -6291,7 +6290,11 @@ function createStorylineProfileNormalizationSystemPrompt({
   ].join('\n');
 }
 
-function createStoryReadinessAuditSystemPrompt({ project }: { readonly project: StoryProject }): string {
+function createStoryReadinessAuditSystemPrompt({
+  project,
+}: {
+  readonly project: StoryProject;
+}): string {
   return [
     'Ты аудитор готовности интерактивной истории к переходу от подготовки к первым сценам.',
     'Твоя задача - найти сильные стороны, критичные пробелы и ближайшие действия перед созданием сцен.',
@@ -6431,7 +6434,9 @@ function getRelationToolConfig(toolId: RelationToolId): RelationToolConfig {
   return relationTools.find((tool) => tool.id === toolId) ?? relationTools[0]!;
 }
 
-function getRelationToolScoutPasses(relationTool: RelationToolConfig): readonly RelationScoutPass[] {
+function getRelationToolScoutPasses(
+  relationTool: RelationToolConfig,
+): readonly RelationScoutPass[] {
   return relationTool.passIds.map((passId) => relationScoutPassesById[passId]);
 }
 
@@ -6812,9 +6817,11 @@ function createRelationCandidateSearchSystemPrompt({
       ? [
           '',
           'Дополнительный формат для матрицы пар:',
-          `- KEEP: ${createRelationCandidateResponseExample(entities, relationTool, 'тип связи').slice(
-            2,
-          )}`,
+          `- KEEP: ${createRelationCandidateResponseExample(
+            entities,
+            relationTool,
+            'тип связи',
+          ).slice(2)}`,
           '  Почему это связь: коротко объясни роль отношения в истории.',
           '  Основание: фрагмент черновика или логика истории.',
           '  Сила: примерная оценка от -100 до 100.',
@@ -6984,9 +6991,14 @@ function findRelationExampleEntities(
     return [locations[0], locations.find((entity) => entity.id !== locations[0]?.id)];
   }
 
-  const focusedEntities = entities.filter((entity) => isEntityInRelationToolFocus(entity, relationTool));
+  const focusedEntities = entities.filter((entity) =>
+    isEntityInRelationToolFocus(entity, relationTool),
+  );
 
-  return [focusedEntities[0], focusedEntities.find((entity) => entity.id !== focusedEntities[0]?.id)];
+  return [
+    focusedEntities[0],
+    focusedEntities.find((entity) => entity.id !== focusedEntities[0]?.id),
+  ];
 }
 
 function createRelationCandidateValidationSystemPrompt({
@@ -7354,8 +7366,7 @@ function formatGroupToGroupAuditMatrix(entities: readonly StoryCodexEntity[]): s
 function formatEntityLocationAuditMatrix(entities: readonly StoryCodexEntity[]): string {
   const actors = entities.filter(
     (entity) =>
-      entity.status === 'active' &&
-      (entity.kindId === 'character' || entity.kindId === 'faction'),
+      entity.status === 'active' && (entity.kindId === 'character' || entity.kindId === 'faction'),
   );
   const locations = entities.filter(
     (entity) => entity.status === 'active' && entity.kindId === 'location',
@@ -7408,7 +7419,9 @@ function formatCanonRelationAuditMatrix(entities: readonly StoryCodexEntity[]): 
   const targets = entities.filter(
     (entity) =>
       entity.status === 'active' &&
-      (entity.kindId === 'character' || entity.kindId === 'faction' || entity.kindId === 'location'),
+      (entity.kindId === 'character' ||
+        entity.kindId === 'faction' ||
+        entity.kindId === 'location'),
   );
 
   if (canonFacts.length === 0) {
@@ -9122,9 +9135,7 @@ function createExtractedStorylineAttributes(
       .map((field) => field.key),
   );
   const fieldEnabled = (key: string): boolean =>
-    profileFields.length === 0 ||
-    enabledAttributeKeys.has(key) ||
-    isCoreStorylineAttributeKey(key);
+    profileFields.length === 0 || enabledAttributeKeys.has(key) || isCoreStorylineAttributeKey(key);
 
   if (fieldEnabled('dramatic_question')) {
     addStringAttribute(attributes, 'dramatic_question', storyline.dramaticQuestion);
@@ -9266,11 +9277,7 @@ function createCharacterCandidateId(name: string, label: string, index: number):
 
 function clampRelationStrengthValue(value: unknown): number {
   const parsed =
-    typeof value === 'number'
-      ? value
-      : typeof value === 'string'
-        ? Number.parseInt(value, 10)
-        : 0;
+    typeof value === 'number' ? value : typeof value === 'string' ? Number.parseInt(value, 10) : 0;
 
   if (!Number.isFinite(parsed)) {
     return 0;
@@ -9648,9 +9655,7 @@ function applyStoryCanvasLayoutToFlowNodes(
   );
 }
 
-function createStoryCanvasLayoutFromFlowNodes(
-  nodes: readonly StoryFlowNode[],
-): StoryCanvasLayout {
+function createStoryCanvasLayoutFromFlowNodes(nodes: readonly StoryFlowNode[]): StoryCanvasLayout {
   return {
     version: 1,
     groups: nodes.filter(isStoryFlowGroupNode).map((node) => ({

@@ -1,5 +1,9 @@
 # Subjective Runtime Stage 6.18 Story-First Mechanics Audit Plan
 
+## Status
+
+Completed on 2026-06-06.
+
 ## Goal
 
 Freeze new psyche mechanics long enough to audit game-leaning surfaces and keep `AI Interactive Story`
@@ -25,6 +29,21 @@ Stage 6.19+ work resumes.
 - Keep image-poise as a review-first proposal helper. Confidence is proposal quality, not success chance.
 - Legacy mechanics state must be explicitly classified before more stages build on it.
 
+## Implementation Result
+
+The final decision lives in `00docs/ai-interactive-story-story-first-guardrails.md`.
+
+- `StoryMechanicsState` and the DB snapshot/delta tables are kept as legacy compatibility only.
+- Active narrator turns no longer run post-turn mechanics delta extraction, apply mechanics state, or store
+  raw extraction text.
+- `story-state-delta-extractor` remains as a compatibility helper with scene-state wording and explicit
+  bans on game-rule resolution.
+- Runtime prompts now describe reviewed scene state / advisory continuity instead of mechanics rules.
+- Generated choices keep the `mechanicHooks` DTO field for compatibility but normalize it to `{}`.
+- Story debug displays legacy mechanics metadata as `sceneState`.
+- Image-poise remains a review-first `phantom` proposal helper; confidence is proposal quality, and details
+  store only safe factor flags.
+
 ## Task 1: Mechanics Surface Inventory
 
 Read and classify all current story mechanics surfaces:
@@ -38,8 +57,8 @@ Read and classify all current story mechanics surfaces:
 
 Deliverable:
 
-- a short inventory section in docs or this plan with each surface marked `keep`, `rename/constrain`,
-  `disable`, or `retire`.
+- [x] a short inventory section in `00docs` with each surface marked `keep`, `rename/constrain`,
+      `disable`, or `retire`.
 
 ## Task 2: Product Decision For Legacy Mechanics
 
@@ -52,9 +71,9 @@ Choose one direction:
 
 Acceptance:
 
-- decision is documented in `00docs`;
-- active plans no longer imply crunchy or game-facing mechanics;
-- no visible prose should mention mechanics/debug unless explicitly requested.
+- [x] decision is documented in `00docs`;
+- [x] active prompts/UI copy no longer describe crunchy or game-facing mechanics;
+- [x] no visible prose should mention mechanics/debug unless explicitly requested.
 
 ## Task 3: Image-Poise Guardrail
 
@@ -67,8 +86,9 @@ Audit image-poise implementation and docs:
 
 Acceptance:
 
-- docs and prompts use editorial/review wording;
-- tests should keep proof that image-poise creates only pending `phantom` proposals.
+- [x] docs and prompts use editorial/review wording;
+- [x] tests keep proof that image-poise creates only pending `phantom` proposals and safe factor-only
+      details.
 
 ## Task 4: Backlog Cleanup
 
@@ -81,29 +101,28 @@ Update future backlog:
 
 Acceptance:
 
-- `00docs/ai-interactive-story-psyche-v1.md` and roadmap agree on next stages;
-- no active plan points at social contest implementation.
+- [x] `00docs/ai-interactive-story-psyche-v1.md` and roadmap agree on next stages;
+- [x] no active plan points at social contest implementation as an approved next stage.
 
 ## Task 5: KB And Verification
 
 After decisions are made:
 
-- update KB with `project_id="infinity-chat"`;
-- run appropriate checks for changed files;
-- commit the audit/update as its own commit before implementation work resumes.
+- [x] update KB with `project_id="infinity-chat"`;
+- [x] run appropriate checks for changed files;
+- [x] commit the audit/update as its own commit before implementation work resumes.
 
 ## Non-Goals
 
-- No database migration.
-- No runtime behavior change unless Task 2 explicitly chooses `disable` and the user approves implementation.
+- No database migration or legacy data deletion.
 - No new UI.
 - No new LLM provider call.
 - No social contest, world tick, schedule, rank/group, combat/inventory/quest, or op-DSL work.
 
 ## Acceptance
 
-- Story-first guardrails are present in `00docs`.
-- Stage 6.18 has an implementation/audit plan in `00plans`.
-- Active roadmap points to Stage 6.18 before Stage 6.19+.
-- Legacy mechanics and image-poise have explicit audit criteria.
-- The next implementation step is clear and bounded.
+- [x] Story-first guardrails are present in `00docs`.
+- [x] Stage 6.18 has an implementation/audit record in `00plans`.
+- [x] Active roadmap records the Stage 6.18 decision before Stage 6.19+.
+- [x] Legacy mechanics and image-poise have explicit audit criteria and implementation decisions.
+- [x] The next implementation step is clear and bounded.

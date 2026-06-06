@@ -71,7 +71,7 @@ Stage 13 не переписывает исходные lore-файлы и не 
 
 ## Ревью психики
 
-В playable-сцене кнопка `Ревью психики` открывает общий inbox ожидающих subjective proposals текущей сцены. В него попадают предложения из extractor, NPC `psycheSignals`, player self-channel `(Я: ...)`, addressable `imageIntent` и мягкой image-poise механики.
+В playable-сцене кнопка `Ревью психики` открывает общий inbox ожидающих subjective proposals текущей сцены. В него попадают предложения из extractor, NPC `psycheSignals`, player self-channel `(Я: ...)`, addressable `imageIntent` и мягкого image-poise helper-а.
 
 Inbox показывает человекочитаемые ссылки на сущности, группирует предложения по holder и позволяет фильтровать список по источнику (`manual`, `agent`, `system`, `extractor`). Каждая строка показывает источник, статус, тип subjective state, holder/target, summary, confidence, evidence count, rationale и подсказку применения: предложение создаст новый subjective slot или перезапишет уже существующий. Подсказка не раскрывает текущее subjective value/details и остается advisory до фактического apply. Пользователь может применить или отклонить предложение без открытия debug-деталей конкретного хода.
 

@@ -1,6 +1,11 @@
 # AI Interactive Story - Rough Implementation Plan
 
 > Status: rough discussion draft. This is not yet a stage-by-stage execution plan.
+>
+> Superseded note (2026-06-06): mechanics-heavy parts of this rough plan are historical. New Story work
+> must follow `00docs/ai-interactive-story-story-first-guardrails.md`,
+> `00docs/ai-interactive-story-agentic-runtime-pivot.md`, and
+> `00docs/ai-interactive-story-subjective-runtime-roadmap.md`.
 
 ## Goal
 

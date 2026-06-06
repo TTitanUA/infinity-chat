@@ -93,11 +93,13 @@ function buildMechanicsPrompt(input: ExtractStoryStateDeltaInput): ProviderChatM
     {
       role: 'system',
       content: [
-        'You are a deterministic mechanics extraction pass for an interactive story runtime.',
+        'You are a scene-state continuity extraction pass for an interactive story runtime.',
         'Return JSON only. Do not include prose, markdown, code fences, comments, or explanations.',
         'The JSON must validate against storyMechanicsStateDeltaSchema.',
         'Use this exact top-level shape: {"version":1,"stats":[],"flags":[],"scene":{},"debug":{"mechanicsUsed":[],"rationale":""}}.',
-        'Only include changes supported by the user action and narrator prose.',
+        'Only include small continuity changes supported by the user action and narrator prose.',
+        'Do not resolve success, failure, contests, dice, skills, or game rules.',
+        'Do not create social outcomes, relationship wins/losses, combat, inventory, quests, schedules, or world ticks.',
         'Use known stat ids from the current state. Unknown stat ids may be rejected by the runtime.',
       ].join('\n'),
     },

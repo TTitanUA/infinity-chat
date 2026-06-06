@@ -86,12 +86,12 @@ describe('mock provider adapter', () => {
     );
   });
 
-  it('returns deterministic JSON for story mechanics extraction prompts', async () => {
+  it('returns deterministic JSON for legacy story scene-state extraction prompts', async () => {
     const raw = await collectMockText([
       {
         role: 'system',
         content:
-          'You are a deterministic mechanics extraction pass for an interactive story runtime.',
+          'You are a scene-state continuity extraction pass for an interactive story runtime.',
       },
       { role: 'user', content: 'Player action: открыть дверь' },
     ]);
@@ -103,7 +103,7 @@ describe('mock provider adapter', () => {
       scene: {},
       debug: {
         mechanicsUsed: ['mock'],
-        rationale: 'Mock mechanics extraction leaves state unchanged.',
+        rationale: 'Mock scene-state extraction leaves state unchanged.',
       },
     });
   });
