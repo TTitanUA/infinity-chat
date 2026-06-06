@@ -1,11 +1,4 @@
 import {
-  createMessageTraceRecorder,
-  redactProviderSettingsForTrace,
-  traceGraphToJson,
-  type ChatContextAssemblyReport,
-  type MessageTraceRecorder,
-} from '@main/chat';
-import {
   createEstimatedTokenizerRuntime,
   type TokenizerProfile,
   type TokenizerRuntime,
@@ -15,7 +8,6 @@ import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { MessageRow, ProjectRow, SessionRow, StoryEntityRow } from '@main/db/schema';
 import type { MemoryExtractionPolicy } from '@main/memory/memory-extraction-policy';
-import type { JournalService } from '@main/observability/journal-service';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import {
@@ -28,7 +20,7 @@ import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { parseMemorySettings } from '@shared/memory-settings';
 import { splitStoryAgenticInput } from '@shared/story-agentic-input';
 import { storyMechanicsStateSchema } from '@shared/story-state';
-import { buildStoryCanonContext, type StoryCanonContext } from './story-canon-context';
+import { buildStoryCanonContext } from './story-canon-context';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
 import {
   buildStoryAgenticWriterInstruction,
@@ -58,6 +50,19 @@ import {
 } from './story-runtime-setup';
 import { loadOrCreateCurrentStoryStateSnapshot } from './story-runtime-state';
 import { updateStoryNarratorSubjectiveProposalMetadata } from './story-runtime-narrator-subjective';
+import {
+  createStoryNarratorTraceRecorder,
+  persistStoryTraceSafely,
+  recordStoryTraceContextAssembly,
+  recordStoryTraceProviderError,
+  recordStoryTraceProviderRequest,
+  recordStoryTraceProviderResponse,
+} from './story-runtime-narrator-trace';
+import {
+  recordStoryContextAssemblyJournal,
+  recordStoryMemoryExtractionPolicyFailureJournal,
+  type StoryRuntimeJournal,
+} from './story-runtime-narrator-journal';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
 
@@ -68,8 +73,7 @@ export type StoryRuntimeContextDependencies = {
   readonly traceMode?: 'production' | 'development';
 };
 
-export type StoryRuntimeJournal = Pick<JournalService, 'record'> &
-  Partial<Pick<JournalService, 'list'>>;
+export type { StoryRuntimeJournal } from './story-runtime-narrator-journal';
 
 type StoryResponsePlan = StoryRuntimeResponsePlan;
 
@@ -129,19 +133,14 @@ export async function createStoryNarratorResponse(input: {
       metadata: assistantMetadata,
       requireStoryScenePlayable: true,
     });
-  const traceRecorder = createMessageTraceRecorder({
-    mode: input.contextDependencies.traceMode ?? 'production',
+  const traceRecorder = createStoryNarratorTraceRecorder({
+    traceMode: input.contextDependencies.traceMode ?? 'production',
     projectId: input.project.id,
     sessionId: input.session.id,
     runId,
     assistantMessageId: assistantStreamingMessage.id,
-  });
-
-  recordStoryTraceEdges(traceRecorder);
-  recordStoryTraceUserInput(traceRecorder, input.userMessage);
-  recordStoryTraceModelSelection(traceRecorder, {
+    userMessage: input.userMessage,
     modelSelection: responsePlan.modelSelection,
-    runId,
   });
 
   input.emit({
@@ -381,7 +380,7 @@ export async function createStoryNarratorResponse(input: {
       modelSelection: responsePlan.modelSelection,
       runId,
     });
-    await persistTraceSafely(input.repositories, traceRecorder);
+    await persistStoryTraceSafely(input.repositories, traceRecorder);
 
     throw error;
   }
@@ -408,7 +407,7 @@ export async function createStoryNarratorResponse(input: {
         modelSelection: responsePlan.modelSelection,
         runId,
       });
-      await persistTraceSafely(input.repositories, traceRecorder);
+      await persistStoryTraceSafely(input.repositories, traceRecorder);
     },
     onProviderError: async ({ partialContent, streamError }) => {
       recordStoryTraceProviderError(traceRecorder, {
@@ -417,7 +416,7 @@ export async function createStoryNarratorResponse(input: {
         modelSelection: responsePlan.modelSelection,
         runId,
       });
-      await persistTraceSafely(input.repositories, traceRecorder);
+      await persistStoryTraceSafely(input.repositories, traceRecorder);
     },
   });
   let completedAssistantMessage =
@@ -498,292 +497,10 @@ async function runStoryMemoryExtractionPolicySafely(
   try {
     await memoryExtractionPolicy.afterAssistantCompletion(input);
   } catch (error) {
-    await recordJournalSafely(journal, {
-      level: 'warn',
-      source: 'job',
-      area: 'story',
-      event: 'story.memory_extraction_policy.failed',
-      message: 'Memory extraction policy failed after story narrator turn.',
-      projectId: input.projectId,
-      sessionId: input.sessionId,
-      runId: input.runId,
-      details: {
-        projectId: input.projectId,
-        sessionId: input.sessionId,
-        runId: input.runId,
-        userMessageId: input.userMessageId,
-        assistantMessageId: input.assistantMessageId,
-        memoryEnabled: input.memoryEnabled,
-      },
-      error: storyErrorToJournalError(error),
+    await recordStoryMemoryExtractionPolicyFailureJournal(journal, {
+      input,
+      error,
     });
-  }
-}
-
-async function recordStoryContextAssemblyJournal(
-  journal: StoryRuntimeJournal | undefined,
-  input: {
-    readonly project: ProjectRow;
-    readonly session: SessionRow;
-    readonly providerId: string;
-    readonly runId: string;
-    readonly modelSelection: StoryResponsePlan['modelSelection'];
-    readonly report: ChatContextAssemblyReport;
-    readonly storyCanonContext: StoryCanonContext;
-  },
-): Promise<void> {
-  await recordJournalSafely(journal, {
-    level: 'info',
-    source: 'main',
-    area: 'story',
-    event: 'story.context_assembled',
-    message: 'Assembled story context for provider request.',
-    projectId: input.project.id,
-    sessionId: input.session.id,
-    providerId: input.providerId,
-    runId: input.runId,
-    details: {
-      modelId: input.modelSelection.chatModel.id,
-      providerModelId: input.modelSelection.chatModel.provider_model_id,
-      storyCanon: {
-        entityCount: input.storyCanonContext.entityCount,
-        eventCount: input.storyCanonContext.eventCount,
-        relationCount: input.storyCanonContext.relationCount,
-        included: input.storyCanonContext.message !== null,
-      },
-      totalInputTokens: input.report.totalInputTokens,
-      segmentCount: input.report.segments.length,
-      decisionCount: input.report.decisions.length,
-    },
-    payload: input.report,
-  });
-}
-
-function recordStoryTraceEdges(recorder: MessageTraceRecorder): void {
-  recorder.addEdge('userInput', 'modelSelection');
-  recorder.addEdge('modelSelection', 'contextAssembly');
-  recorder.addEdge('contextAssembly', 'providerRequest');
-}
-
-function recordStoryTraceUserInput(recorder: MessageTraceRecorder, userMessage: MessageRow): void {
-  recorder.recordNode({
-    id: 'userInput',
-    kind: 'userInput',
-    title: 'Story player action',
-    status: 'success',
-    details: {
-      messageId: userMessage.id,
-      contentLength: userMessage.content.length,
-      orderIndex: userMessage.order_index,
-    },
-    payload: {
-      content: userMessage.content,
-    },
-  });
-}
-
-function recordStoryTraceModelSelection(
-  recorder: MessageTraceRecorder,
-  input: {
-    readonly modelSelection: StoryResponsePlan['modelSelection'];
-    readonly runId: string;
-  },
-): void {
-  const { chatModel, provider, source } = input.modelSelection;
-
-  recorder.recordNode({
-    id: 'modelSelection',
-    kind: 'modelSelection',
-    title: 'Story model selection',
-    status: 'success',
-    details: {
-      providerId: provider.id,
-      providerKind: provider.kind,
-      modelId: chatModel.id,
-      modelName: chatModel.display_name,
-      providerModelId: chatModel.provider_model_id,
-      modelSource: source,
-      runId: input.runId,
-    },
-  });
-}
-
-function recordStoryTraceContextAssembly(
-  recorder: MessageTraceRecorder,
-  input: {
-    readonly modelSelection: StoryResponsePlan['modelSelection'];
-    readonly report: ChatContextAssemblyReport;
-  },
-): void {
-  recorder.recordNode({
-    id: 'contextAssembly',
-    kind: 'contextAssembly',
-    title: 'Story context assembly',
-    status: 'success',
-    details: {
-      modelId: input.modelSelection.chatModel.id,
-      providerModelId: input.modelSelection.chatModel.provider_model_id,
-      totalInputTokens: input.report.totalInputTokens,
-      inputBudget: input.report.inputBudget,
-      tokenizerSource: input.report.source,
-      segmentCount: input.report.segments.length,
-      decisionCount: input.report.decisions.length,
-      storyCanonIncluded: input.report.segments.some(
-        (segment) => segment.id === 'storyCanon' && segment.included,
-      ),
-    },
-    payload: input.report,
-  });
-}
-
-function recordStoryTraceProviderRequest(
-  recorder: MessageTraceRecorder,
-  input: {
-    readonly messages: readonly ProviderChatMessage[];
-    readonly modelSelection: StoryResponsePlan['modelSelection'];
-    readonly providerSettings: JsonValue;
-    readonly runId: string;
-  },
-): void {
-  const { chatModel, provider, source } = input.modelSelection;
-
-  recorder.recordNode({
-    id: 'providerRequest',
-    kind: 'providerRequest',
-    title: 'Story provider request',
-    status: 'success',
-    details: {
-      providerId: provider.id,
-      providerKind: provider.kind,
-      modelId: chatModel.id,
-      modelName: chatModel.display_name,
-      providerModelId: chatModel.provider_model_id,
-      modelSource: source,
-      messageCount: input.messages.length,
-      storyCanonRedacted: input.messages.some(isStoryCanonProviderMessage),
-      runId: input.runId,
-    },
-    payload: {
-      providerId: provider.id,
-      providerKind: provider.kind,
-      modelId: chatModel.id,
-      modelName: chatModel.display_name,
-      providerModelId: chatModel.provider_model_id,
-      model: chatModel.provider_model_id,
-      runId: input.runId,
-      messages: redactStoryCanonProviderMessagesForTrace(input.messages),
-      settings: redactProviderSettingsForTrace(input.providerSettings),
-    },
-  });
-}
-
-function recordStoryTraceProviderResponse(
-  recorder: MessageTraceRecorder,
-  input: {
-    readonly content: string;
-    readonly modelSelection: StoryResponsePlan['modelSelection'];
-    readonly runId: string;
-  },
-): void {
-  recorder.addEdge('providerRequest', 'providerResponse');
-  recorder.recordNode({
-    id: 'providerResponse',
-    kind: 'providerResponse',
-    title: 'Story provider response',
-    status: 'success',
-    details: {
-      providerId: input.modelSelection.provider.id,
-      providerKind: input.modelSelection.provider.kind,
-      modelId: input.modelSelection.chatModel.id,
-      modelName: input.modelSelection.chatModel.display_name,
-      providerModelId: input.modelSelection.chatModel.provider_model_id,
-      modelSource: input.modelSelection.source,
-      contentLength: input.content.length,
-      runId: input.runId,
-    },
-    payload: {
-      content: input.content,
-    },
-  });
-}
-
-function recordStoryTraceProviderError(
-  recorder: MessageTraceRecorder,
-  input: {
-    readonly error: unknown;
-    readonly partialContent: string;
-    readonly modelSelection: StoryResponsePlan['modelSelection'];
-    readonly runId: string;
-  },
-): void {
-  recorder.addEdge('providerRequest', 'providerError');
-  recorder.recordNode({
-    id: 'providerError',
-    kind: 'providerError',
-    title: 'Story provider error',
-    status: 'error',
-    details: {
-      message: formatErrorMessage(input.error),
-      providerId: input.modelSelection.provider.id,
-      providerKind: input.modelSelection.provider.kind,
-      modelId: input.modelSelection.chatModel.id,
-      modelName: input.modelSelection.chatModel.display_name,
-      providerModelId: input.modelSelection.chatModel.provider_model_id,
-      modelSource: input.modelSelection.source,
-      partialContentLength: input.partialContent.length,
-      runId: input.runId,
-    },
-    payload: {
-      partialContent: input.partialContent,
-    },
-  });
-}
-
-function redactStoryCanonProviderMessagesForTrace(
-  messages: readonly ProviderChatMessage[],
-): ProviderChatMessage[] {
-  return messages.map((message) =>
-    isStoryCanonProviderMessage(message)
-      ? { ...message, content: '[redacted:story-canon]' }
-      : message,
-  );
-}
-
-function isStoryCanonProviderMessage(message: ProviderChatMessage): boolean {
-  return message.role === 'system' && message.content.startsWith('Story canon context:');
-}
-
-async function persistTraceSafely(
-  repositories: Repositories,
-  recorder: MessageTraceRecorder,
-): Promise<void> {
-  const graph = recorder.graph();
-
-  if (graph === null) {
-    return;
-  }
-
-  try {
-    await repositories.messageTraces.upsertTrace({
-      projectId: graph.projectId,
-      sessionId: graph.sessionId,
-      assistantMessageId: graph.assistantMessageId,
-      runId: graph.runId,
-      graph: traceGraphToJson(graph),
-    });
-  } catch {
-    // Trace persistence is diagnostic-only and must never affect story runtime behavior.
-  }
-}
-
-async function recordJournalSafely(
-  journal: StoryRuntimeJournal | undefined,
-  input: Parameters<StoryRuntimeJournal['record']>[0],
-): Promise<void> {
-  try {
-    await journal?.record(input);
-  } catch {
-    // Journal writes are diagnostic-only.
   }
 }
 
@@ -849,27 +566,6 @@ function readMessageMetadata(message: MessageRow): Record<string, unknown> {
 
 function buildTurnStoryCanonSemanticQuery(userMessage: MessageRow): string {
   return userMessage.content;
-}
-
-function formatErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) {
-    return error.message;
-  }
-
-  return String(error);
-}
-
-function storyErrorToJournalError(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message,
-    };
-  }
-
-  return {
-    message: String(error),
-  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

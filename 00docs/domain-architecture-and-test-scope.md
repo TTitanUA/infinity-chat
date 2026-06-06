@@ -118,12 +118,11 @@ Initial audit candidates:
 | `src/features/story/StoryProjectHub.tsx`              |        10115 | Critical split into hub slices before adding hub behavior.                                                          |
 | `tests/main/services/story-runtime-service.*.test.ts` |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                      |
 | `tests/app/story-scene-preparation-screen.test.tsx`   |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                 |
-| `src/main/story/story-runtime-narrator-response.ts`   |          878 | Narrator pipeline extracted; split trace/journal helpers before adding new narrator behavior.                       |
 | `src/features/story/StorySessionScreen.tsx`           |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups. |
 
 Completed backend splits: `story-runtime-service.ts` is now an IPC facade for Story runtime actions, with
 send-turn setup, branching setup, choices, subjective proposal operations, narrator response, narrator
-subjective extraction, and context-state read path owned by `src/main/story`.
+subjective extraction, context-state read path, and narrator diagnostics owned by `src/main/story`.
 
 ## 6. Migration Policy
 

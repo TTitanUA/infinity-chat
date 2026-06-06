@@ -73,7 +73,8 @@ Future small stages should happen in this order:
    `story-runtime-subjective-proposals.ts`; narrator response now lives in
    `story-runtime-narrator-response.ts`; narrator-side subjective extraction now lives in
    `story-runtime-narrator-subjective.ts`; context-state read path now lives in
-   `story-runtime-context-state.ts`; continue by splitting narrator trace/journal helpers.
+   `story-runtime-context-state.ts`; narrator diagnostics now live in
+   `story-runtime-narrator-trace.ts` and `story-runtime-narrator-journal.ts`.
 4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
