@@ -100,8 +100,10 @@ Future small stages should happen in this order:
    `story-project-hub-layer-profile-runner.ts`. Eleventh frontend slice completed: relation candidate discovery
    orchestration now lives in `story-project-hub-relation-candidate-runner.ts`; `StoryProjectHub.tsx` is now
    3230 lines. Twelfth frontend slice completed: relation profile expansion orchestration now lives in
-   `story-project-hub-relation-profile-runner.ts`; `StoryProjectHub.tsx` is now 3163 lines. Continue by
-   extracting selected-profile persistence helpers or other hub action helpers.
+   `story-project-hub-relation-profile-runner.ts`; `StoryProjectHub.tsx` is now 3163 lines. Thirteenth frontend
+   slice completed: non-relation selected profile persistence now lives in
+   `story-project-hub-layer-profile-persistence.ts`; `StoryProjectHub.tsx` is now 3134 lines. Continue by
+   extracting relation selected-profile persistence helpers or other hub action helpers.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
