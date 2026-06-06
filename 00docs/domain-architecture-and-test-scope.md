@@ -113,13 +113,14 @@ npm run audit:story-files
 
 Initial audit candidates:
 
-| File                                                  | Approx lines | Next action                                                                                                         |
-| ----------------------------------------------------- | -----------: | ------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`              |         8837 | Critical; map/canvas and relation tool models extracted, continue hub assistant/data/action slices before behavior. |
-| `src/features/story/story-project-hub-map-model.ts`   |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.    |
-| `tests/main/services/story-runtime-service.*.test.ts` |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                      |
-| `tests/app/story-scene-preparation-screen.test.tsx`   |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                 |
-| `src/features/story/StorySessionScreen.tsx`           |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups. |
+| File                                                       | Approx lines | Next action                                                                                                         |
+| ---------------------------------------------------------- | -----------: | ------------------------------------------------------------------------------------------------------------------- |
+| `src/features/story/StoryProjectHub.tsx`                   |         8025 | Critical; map/canvas and relation prompt/tool models extracted, continue hub assistant/data/action slices.          |
+| `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.    |
+| `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.        |
+| `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                      |
+| `tests/app/story-scene-preparation-screen.test.tsx`        |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                 |
+| `src/features/story/StorySessionScreen.tsx`                |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups. |
 
 Completed frontend split: pure Story Hub map/canvas model logic now lives in
 `src/features/story/story-project-hub-map-model.ts`; `StoryProjectHub.tsx` keeps rendering, CSS-bound React
@@ -128,6 +129,11 @@ Flow renderers, IPC orchestration and assistant/extraction flows.
 Completed frontend split: Story Hub relation tool ids, scout pass config, preconditions, allowed-scope text,
 runner prompt and tool-run truncation now live in `src/features/story/story-project-hub-relation-tools.ts`;
 large relation prompt builders and extraction orchestration still live in `StoryProjectHub.tsx`.
+
+Completed frontend split: Story Hub relation scout/validation/profile prompt builders, audit matrices,
+existing-relation prompt formatting and the relation normalization tool name now live in
+`src/features/story/story-project-hub-relation-prompts.ts`; relation extraction orchestration and UI still live
+in `StoryProjectHub.tsx`.
 
 Completed backend splits: `story-runtime-service.ts` is now an IPC facade for Story runtime actions, with
 send-turn setup, branching setup, choices, subjective proposal operations, narrator response, narrator

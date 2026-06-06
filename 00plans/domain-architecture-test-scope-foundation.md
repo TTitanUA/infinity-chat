@@ -82,7 +82,10 @@ Future small stages should happen in this order:
    tooling, or hub data/action modules before adding new hub behavior. Second frontend slice completed:
    relation tool ids, scout pass config, preconditions, allowed-scope text, runner prompt and tool-run
    truncation now live in `src/features/story/story-project-hub-relation-tools.ts`; large relation prompt
-   builders and extraction orchestration remain a future split.
+   builders and extraction orchestration remain a future split. Third frontend slice completed: relation
+   scout/validation/profile prompt builders, audit matrices, existing-relation prompt formatting and the
+   relation normalization tool name now live in `src/features/story/story-project-hub-relation-prompts.ts`;
+   relation extraction orchestration remains a future split.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
