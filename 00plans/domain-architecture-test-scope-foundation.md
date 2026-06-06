@@ -71,7 +71,8 @@ Future small stages should happen in this order:
    choices now live in `story-runtime-choices.ts`, and shared state snapshot helpers now live in
    `story-runtime-state.ts`; subjective proposal review/apply operations now live in
    `story-runtime-subjective-proposals.ts`; narrator response now lives in
-   `story-runtime-narrator-response.ts`; continue by splitting narrator-side subjective extraction and,
+   `story-runtime-narrator-response.ts`; narrator-side subjective extraction now lives in
+   `story-runtime-narrator-subjective.ts`; continue by splitting narrator trace/journal helpers and,
    separately, context-state read path.
 4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior.
 
