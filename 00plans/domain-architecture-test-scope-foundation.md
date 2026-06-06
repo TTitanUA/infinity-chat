@@ -79,7 +79,10 @@ Future small stages should happen in this order:
    frontend slice completed: pure map/canvas types, node/edge builders, layout restore/serialize/min-size
    helpers, focus viewport and default labels now live in
    `src/features/story/story-project-hub-map-model.ts`. Continue with assistant/extraction flows, relation
-   tooling, or hub data/action modules before adding new hub behavior.
+   tooling, or hub data/action modules before adding new hub behavior. Second frontend slice completed:
+   relation tool ids, scout pass config, preconditions, allowed-scope text, runner prompt and tool-run
+   truncation now live in `src/features/story/story-project-hub-relation-tools.ts`; large relation prompt
+   builders and extraction orchestration remain a future split.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
