@@ -69,6 +69,7 @@ import { StorySceneCompletionReviewDialog } from './StorySceneCompletionReviewDi
 import { storyQueryKeys } from './story-query-keys';
 import {
   filterSubjectiveInboxProposals,
+  formatSubjectiveProposalApplyHintLabel,
   getSubjectiveProposalSourceFilterOptions,
   groupSubjectiveInboxProposals,
   type SubjectiveProposalSourceFilter,
@@ -972,6 +973,8 @@ function SubjectiveProposalInboxDialog({
                             const isRejecting =
                               isReviewPending && reviewPendingAction === 'reject';
                             const evidenceCount = proposal.proposedValue.evidence.length;
+                            const applyHintLabel =
+                              formatSubjectiveProposalApplyHintLabel(proposal);
 
                             return (
                               <div className={styles.subjectiveInboxItem} key={proposal.id}>
@@ -998,6 +1001,17 @@ function SubjectiveProposalInboxDialog({
                                     {formatDebugNumber(proposal.proposedValue.confidence)}
                                   </span>
                                   <span>evidence {evidenceCount}</span>
+                                  {applyHintLabel ? (
+                                    <Badge
+                                      tone={
+                                        proposal.applyHint?.effect === 'overwrite'
+                                          ? 'warning'
+                                          : 'success'
+                                      }
+                                    >
+                                      {applyHintLabel}
+                                    </Badge>
+                                  ) : null}
                                 </div>
                                 {proposal.rationale.trim().length > 0 ? (
                                   <p className={styles.subjectiveInboxRationale}>

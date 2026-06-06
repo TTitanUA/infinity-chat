@@ -184,7 +184,12 @@ describe('runStoryPlayerSelfReportProposalExtractor', () => {
       content: JSON.stringify({
         proposals: [
           providerProposal({ targetEntityId: 'actor-unknown', stateKey: 'unknown-target' }),
-          providerProposal({ targetEntityId: null, stateKey: 'known-self-target' }),
+          providerProposal({ targetEntityId: 'actor-max', stateKey: 'known-target' }),
+          providerProposal({
+            targetEntityId: null,
+            kind: 'currentThought',
+            stateKey: 'known-self-target',
+          }),
         ],
       }),
       finishReason: 'stop',
@@ -201,7 +206,10 @@ describe('runStoryPlayerSelfReportProposalExtractor', () => {
         storyEntityRefs,
         frame: baseFrame(),
       }),
-    ).resolves.toEqual([expect.objectContaining({ stateKey: 'known-self-target' })]);
+    ).resolves.toEqual([
+      expect.objectContaining({ stateKey: 'known-target' }),
+      expect.objectContaining({ kind: 'currentThought', stateKey: 'known-self-target' }),
+    ]);
   });
 
   it('returns empty drafts without a provider call for empty self-report or ambiguous player actors', async () => {

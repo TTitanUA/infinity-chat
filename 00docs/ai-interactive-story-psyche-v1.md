@@ -367,11 +367,75 @@ read path. Stage 6.14 разделяет приватный контекст п�
 Stage 6.14 не добавляет migration, new provider call, new UI, auto-apply, full social contest или psyche
 editor.
 
-## Stage 6.15+ Backlog
+## Stage 6.15: Kind Identity Invariants
 
-- richer expiry semantics for `currentThought` if clear marker is not enough;
+После `drive` MVP одних draft normalizers недостаточно: repository API тоже могут создавать proposals и
+states напрямую. Stage 6.15 вводит shared identity invariants и делает repository write boundary
+последней линией защиты.
+
+Семантика:
+
+- `currentThought` и `drive` всегда нормализуются в self/default identity:
+  `targetEntityId: null`, `stateKey: 'default'`;
+- `sentiment`, `phantom`, `desiredImage` и `belief` требуют target;
+- `sentiment`, `phantom` и `desiredImage` не могут target самого holder;
+- `belief` может target самого holder, потому что self-belief остается валидным субъективным overlay;
+- direct `upsertState`, `createProposal`, batch create и apply path используют одни и те же invariants.
+
+Stage 6.15 не добавляет migration, new IPC, auto-apply, batch review или новый UI.
+
+## Stage 6.16: CurrentThought Lifecycle Markers
+
+Stage 6.10 дал только clear marker. Stage 6.16 расширяет это до маленькой review-first lifecycle
+лексики через `details.currentThoughtLifecycle`:
+
+```ts
+'cleared' | 'expired' | 'suppressed' | 'refocused'
+```
+
+Семантика:
+
+- `cleared` - активной приватной мысли больше нет;
+- `expired` - прежняя мысль устарела и не должна продолжать давить на prompt;
+- `suppressed` - мысль не должна использоваться как prompt context;
+- `refocused` - новая активная мысль явно сменила прежний фокус.
+
+`cleared`, `expired` и `suppressed` считаются inactive markers: personal-agent read path и hidden
+subjective extractor не рендерят их как активную мысль. `refocused` остается обычной активной
+`currentThought`, но безопасная metadata может показать whitelisted lifecycle string.
+
+Это не scheduler и не world tick. Expire/suppress появляются только как pending proposals и становятся
+активными после обычного review/apply.
+
+Stage 6.16 не добавляет expiry columns, background jobs, transcript-turn TTL, new IPC, auto-apply или
+delete API.
+
+## Stage 6.17: Review Inbox Apply Hints
+
+Review inbox теперь показывает advisory hint, что сделает apply с конкретным pending proposal:
+
+- `create` - текущего matching subjective state slot нет, применение создаст новый slot;
+- `overwrite` - matching state уже есть, применение перезапишет slot через существующий upsert.
+
+Hint считается backend-ом при `storyRuntime:listPendingSubjectiveProposals` через сравнение pending
+proposal identity с текущими states holder-ов. В DTO попадает только:
+
+```ts
+applyHint: { effect: 'create' | 'overwrite' }
+```
+
+Текущее subjective value, evidence, details и private/raw prompt data не раскрываются. Hint advisory:
+state может измениться между list и apply, а строгие version preconditions остаются отдельной будущей
+темой.
+
+Stage 6.17 не добавляет new IPC channel, batch review, conflict merge UI, auto-apply или value diff.
+
+## Stage 6.18+ Backlog
+
 - multiple named drive slots only after single-slot drive volume/UX is proven;
 - fuller social contest/image leak mechanics after proposal volume and UX stay manageable;
+- versioned apply/precondition semantics if advisory overwrite hints are not enough;
+- transcript-turn TTL or story-time expiry only after we have a clear story-time model;
 - dedicated psyche editor or batch operations after the review model is stable.
 
 ## Acceptance For Stage 6.1

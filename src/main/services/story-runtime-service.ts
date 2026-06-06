@@ -93,6 +93,7 @@ import {
   type StoryMechanicsState,
 } from '@shared/story-state';
 import { storySubjectiveValueSchema, type StorySubjectiveSource } from '@shared/story-subjective';
+import { readCurrentThoughtLifecycle } from '@main/story/story-current-thought-lifecycle';
 import { z } from 'zod';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
@@ -431,7 +432,24 @@ export function createStoryRuntimeService(
         sessionId: session.id,
       });
 
-      return proposals.map(mapStorySubjectiveProposal);
+      if (proposals.length === 0) {
+        return [];
+      }
+
+      const currentStates = await repositories.storySubjective.listStatesForHolders({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityIds: [...new Set(proposals.map((proposal) => proposal.holder_entity_id))],
+      });
+
+      return proposals.map((proposal) =>
+        mapStorySubjectiveProposalWithApplyHint(
+          proposal,
+          currentStates.some((state) => isSubjectiveStateForProposal(state, proposal))
+            ? 'overwrite'
+            : 'create',
+        ),
+      );
     },
 
     async sendTurn(input, emit) {
@@ -1638,6 +1656,18 @@ function mapStorySubjectiveProposal(
   };
 }
 
+function mapStorySubjectiveProposalWithApplyHint(
+  row: StorySubjectiveProposalRow,
+  effect: NonNullable<
+    IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>[number]['applyHint']
+  >['effect'],
+): IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>[number] {
+  return {
+    ...mapStorySubjectiveProposal(row),
+    applyHint: { effect },
+  };
+}
+
 function mapStorySubjectiveState(
   row: StorySubjectiveStateRow,
 ): NonNullable<IpcResponse<'storyRuntime:applySubjectiveProposal'>['state']> {
@@ -1909,6 +1939,8 @@ function toSubjectiveProposalMetadataItem(proposal: StorySubjectiveProposalRow) 
     typeof proposedValue.confidence === 'number' && Number.isFinite(proposedValue.confidence)
       ? proposedValue.confidence
       : proposal.confidence;
+  const currentThoughtLifecycle =
+    proposal.kind === 'currentThought' ? readCurrentThoughtLifecycle(proposedValue) : null;
 
   return {
     id: proposal.id,
@@ -1920,6 +1952,7 @@ function toSubjectiveProposalMetadataItem(proposal: StorySubjectiveProposalRow) 
     confidence,
     source: proposal.source,
     status: proposal.status,
+    ...(currentThoughtLifecycle === null ? {} : { currentThoughtLifecycle }),
     ...(proposal.rationale.length === 0 ? {} : { rationale: proposal.rationale }),
   };
 }

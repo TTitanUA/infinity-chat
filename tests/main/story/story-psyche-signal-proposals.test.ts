@@ -142,6 +142,54 @@ describe('createPsycheSignalProposalDrafts', () => {
     expect(drafts).toEqual([]);
   });
 
+  it('ignores malformed directed signal identities while preserving valid neighboring signals', () => {
+    const drafts = createPsycheSignalProposalDrafts({
+      characterAgentIntents: [
+        characterIntent({
+          psycheSignals: [
+            validSignal({
+              targetEntityId: null,
+              kind: 'sentiment',
+              stateKey: 'missing-target',
+            }),
+            validSignal({
+              targetEntityId: 'actor-max',
+              kind: 'desiredImage',
+              stateKey: 'self-image',
+            }),
+            validSignal({
+              targetEntityId: 'actor-max',
+              kind: 'belief',
+              stateKey: 'self-belief',
+              summary: 'Max believes he can stay composed.',
+            }),
+            validSignal({
+              targetEntityId: 'actor-player',
+              kind: 'drive',
+              stateKey: 'pre-normalized-drive',
+              summary: 'Max wants to keep control of the negotiation.',
+            }),
+          ],
+        }),
+      ],
+      storyEntityRefs,
+      holderEntityIds: ['actor-max'],
+    });
+
+    expect(drafts).toEqual([
+      expect.objectContaining({
+        targetEntityId: 'actor-max',
+        kind: 'belief',
+        stateKey: 'self-belief',
+      }),
+      expect.objectContaining({
+        targetEntityId: 'actor-player',
+        kind: 'drive',
+        stateKey: 'pre-normalized-drive',
+      }),
+    ]);
+  });
+
   it('ignores errored and non-ok character intents', () => {
     const drafts = createPsycheSignalProposalDrafts({
       characterAgentIntents: [

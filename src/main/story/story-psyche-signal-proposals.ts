@@ -1,4 +1,8 @@
 import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import {
+  assertStorySubjectiveIdentity,
+  isStorySubjectiveSelfDefaultKind,
+} from '@shared/story-subjective-identity';
 import type { StorySubjectiveProposalDraft } from './story-subjective-proposal-extractor';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
@@ -37,7 +41,7 @@ export function createPsycheSignalProposalDrafts(
         continue;
       }
 
-      drafts.push({
+      const draft: PsycheSignalProposalDraft = {
         holderEntityId: intent.entityId,
         targetEntityId: signal.targetEntityId,
         kind: signal.kind,
@@ -53,11 +57,30 @@ export function createPsycheSignalProposalDrafts(
         rationale:
           signal.rationale.length === 0 ? 'NPC psyche self-report.' : signal.rationale,
         source: 'agent',
-      });
+      };
+
+      if (!isPsycheSignalSubjectiveIdentitySafe(draft)) {
+        continue;
+      }
+
+      drafts.push(draft);
     }
   }
 
   return drafts;
+}
+
+function isPsycheSignalSubjectiveIdentitySafe(draft: PsycheSignalProposalDraft): boolean {
+  if (isStorySubjectiveSelfDefaultKind(draft.kind)) {
+    return true;
+  }
+
+  try {
+    assertStorySubjectiveIdentity(draft);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function dedupeExtractorDraftsAgainstPsycheSignalDrafts(

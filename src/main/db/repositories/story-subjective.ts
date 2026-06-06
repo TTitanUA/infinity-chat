@@ -5,6 +5,7 @@ import type {
   StorySubjectiveSource,
 } from '@shared/story-subjective';
 import { storySubjectiveValueSchema } from '@shared/story-subjective';
+import { normalizeStorySubjectiveIdentity } from '@shared/story-subjective-identity';
 import { createId, nowIso } from '../ids';
 import { decodeJson, jsonb } from '../json';
 import type {
@@ -174,49 +175,7 @@ export function createStorySubjectiveRepository(
 ): StorySubjectiveRepository {
   return {
     async upsertState(input) {
-      const timestamp = nowIso();
-      const value = storySubjectiveValueSchema.parse(input.value);
-      const row = await db
-        .insertInto('story_subjective_states')
-        .values({
-          id: createId(),
-          project_id: input.projectId,
-          session_id: input.sessionId,
-          holder_entity_id: input.holderEntityId,
-          target_entity_id: input.targetEntityId ?? null,
-          kind: input.kind,
-          state_key: input.stateKey,
-          value_json: jsonb(value),
-          confidence: value.confidence,
-          evidence_json: jsonb(value.evidence),
-          source_message_id: input.sourceMessageId ?? null,
-          source: input.source ?? 'manual',
-          created_at: timestamp,
-          updated_at: timestamp,
-        })
-        .onConflict((oc) =>
-          oc
-            .columns([
-              'project_id',
-              'session_id',
-              'holder_entity_id',
-              'kind',
-              'state_key',
-              'target_entity_identity',
-            ])
-            .doUpdateSet((eb) => ({
-              source_message_id: eb.ref('excluded.source_message_id'),
-              source: eb.ref('excluded.source'),
-              updated_at: eb.ref('excluded.updated_at'),
-              value_json: eb.ref('excluded.value_json'),
-              confidence: eb.ref('excluded.confidence'),
-              evidence_json: eb.ref('excluded.evidence_json'),
-            })),
-        )
-        .returning(STATE_COLUMNS)
-        .executeTakeFirstOrThrow();
-
-      return toStateRow(row);
+      return upsertStorySubjectiveState(db, input);
     },
 
     async listStatesForHolders(input) {
@@ -382,6 +341,7 @@ async function upsertStorySubjectiveState(
   db: StorySubjectiveExecutor,
   input: UpsertStorySubjectiveStateInput,
 ): Promise<StorySubjectiveStateRow> {
+  const identity = normalizeStorySubjectiveIdentity(input);
   const timestamp = nowIso();
   const value = storySubjectiveValueSchema.parse(input.value);
   const row = await db
@@ -391,9 +351,9 @@ async function upsertStorySubjectiveState(
       project_id: input.projectId,
       session_id: input.sessionId,
       holder_entity_id: input.holderEntityId,
-      target_entity_id: input.targetEntityId ?? null,
-      kind: input.kind,
-      state_key: input.stateKey,
+      target_entity_id: identity.targetEntityId,
+      kind: identity.kind,
+      state_key: identity.stateKey,
       value_json: jsonb(value),
       confidence: value.confidence,
       evidence_json: jsonb(value.evidence),
@@ -431,6 +391,7 @@ async function insertStorySubjectiveProposal(
   db: StorySubjectiveExecutor,
   input: CreateStorySubjectiveProposalInput,
 ): Promise<StorySubjectiveProposalRow> {
+  const identity = normalizeStorySubjectiveIdentity(input);
   const proposedValue = storySubjectiveValueSchema.parse(input.proposedValue);
   const row = await db
     .insertInto('story_subjective_proposals')
@@ -439,9 +400,9 @@ async function insertStorySubjectiveProposal(
       project_id: input.projectId,
       session_id: input.sessionId,
       holder_entity_id: input.holderEntityId,
-      target_entity_id: input.targetEntityId ?? null,
-      kind: input.kind,
-      state_key: input.stateKey,
+      target_entity_id: identity.targetEntityId,
+      kind: identity.kind,
+      state_key: identity.stateKey,
       proposed_value_json: jsonb(proposedValue),
       confidence: proposedValue.confidence,
       evidence_json: jsonb(proposedValue.evidence),

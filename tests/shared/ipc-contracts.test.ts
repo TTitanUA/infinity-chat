@@ -2671,6 +2671,12 @@ describe('shared IPC contracts', () => {
       status: 'pending',
       resolvedAt: null,
     };
+    const pendingSubjectiveProposalWithApplyHint = {
+      ...pendingSubjectiveProposal,
+      applyHint: {
+        effect: 'overwrite',
+      },
+    };
     const reviewResult = {
       assistantMessage: sendResult.assistantMessage,
       proposal: subjectiveProposal,
@@ -2706,6 +2712,21 @@ describe('shared IPC contracts', () => {
         pendingSubjectiveProposal,
       ]),
     ).toEqual([pendingSubjectiveProposal]);
+    expect(
+      ipcContracts['storyRuntime:listPendingSubjectiveProposals'].output.parse([
+        pendingSubjectiveProposalWithApplyHint,
+      ]),
+    ).toEqual([pendingSubjectiveProposalWithApplyHint]);
+    expect(
+      ipcContracts['storyRuntime:listPendingSubjectiveProposals'].output.safeParse([
+        {
+          ...pendingSubjectiveProposal,
+          applyHint: {
+            effect: 'merge',
+          },
+        },
+      ]).success,
+    ).toBe(false);
     expect(
       ipcContracts['storyRuntime:rejectSubjectiveProposal'].input.safeParse({
         projectId: 'project-1',

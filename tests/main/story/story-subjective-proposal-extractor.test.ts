@@ -89,12 +89,32 @@ describe('parseStorySubjectiveProposalExtraction', () => {
     const rawText = JSON.stringify({
       proposals: [
         validProposal({ targetEntityId: 'entity-unknown' }),
-        validProposal({ targetEntityId: null, stateKey: 'self-image' }),
+        validProposal({ targetEntityId: 'actor-player', stateKey: 'known-target' }),
       ],
     });
 
     expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([
-      expect.objectContaining({ targetEntityId: null, stateKey: 'self-image' }),
+      expect.objectContaining({ targetEntityId: 'actor-player', stateKey: 'known-target' }),
+    ]);
+  });
+
+  it('skips directed proposals that violate subjective identity invariants', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({ targetEntityId: null, kind: 'sentiment', stateKey: 'missing-target' }),
+        validProposal({ targetEntityId: 'actor-max', kind: 'phantom', stateKey: 'self-phantom' }),
+        validProposal({ targetEntityId: 'actor-max', kind: 'belief', stateKey: 'self-belief' }),
+        validProposal({
+          targetEntityId: 'actor-player',
+          kind: 'drive',
+          stateKey: 'pre-normalized-drive',
+        }),
+      ],
+    });
+
+    expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([
+      expect.objectContaining({ kind: 'belief', stateKey: 'self-belief' }),
+      expect.objectContaining({ kind: 'drive', stateKey: 'pre-normalized-drive' }),
     ]);
   });
 
@@ -256,6 +276,7 @@ describe('runStorySubjectiveProposalExtractor', () => {
       storyEntityRefs: [
         { id: 'actor-player', kindId: 'character', label: 'Player', refSlug: 'CH_PLAYER_1' },
         { id: 'actor-max', kindId: 'character', label: 'Max', refSlug: 'CH_MAX_1' },
+        { id: 'actor-nora', kindId: 'character', label: 'Nora', refSlug: 'CH_NORA_1' },
         {
           id: 'actor-off-scene',
           kindId: 'character',
@@ -264,7 +285,7 @@ describe('runStorySubjectiveProposalExtractor', () => {
         },
         { id: 'entity-sign', kindId: 'object', label: 'Sign', refSlug: 'OBJ_SIGN_1' },
       ],
-      presentEntityIds: ['actor-player', 'actor-max'],
+      presentEntityIds: ['actor-player', 'actor-max', 'actor-nora'],
       frame: {
         input: {
           rawInput: 'I smile at Max. (OOC: Keep it tense.)',
@@ -365,14 +386,34 @@ describe('runStorySubjectiveProposalExtractor', () => {
           summary: 'SECRET_DIRECTED_CURRENT_THOUGHT_ROW',
         }),
         subjectiveRow({
-          id: 'actor-max-currentThought-clear',
+          id: 'actor-max-currentThought-expired',
           holderEntityId: 'actor-max',
           targetEntityId: null,
           kind: 'currentThought',
           stateKey: 'default',
           updatedAt: '2026-06-05T10:02:00.000Z',
-          summary: 'No active private thought.',
-          details: { currentThoughtLifecycle: 'cleared' },
+          summary: 'SECRET_EXPIRED_CURRENT_THOUGHT_ROW',
+          details: { currentThoughtLifecycle: 'expired' },
+        }),
+        subjectiveRow({
+          id: 'actor-nora-currentThought-suppressed',
+          holderEntityId: 'actor-nora',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'default',
+          updatedAt: '2026-06-05T10:02:00.000Z',
+          summary: 'SECRET_SUPPRESSED_CURRENT_THOUGHT_ROW',
+          details: { currentThoughtLifecycle: 'suppressed' },
+        }),
+        subjectiveRow({
+          id: 'actor-player-currentThought-refocused',
+          holderEntityId: 'actor-player',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'default',
+          updatedAt: '2026-06-05T10:02:00.000Z',
+          summary: 'The hero refocuses on keeping the smile steady.',
+          details: { currentThoughtLifecycle: 'refocused' },
         }),
       ],
     };
@@ -408,7 +449,13 @@ describe('runStorySubjectiveProposalExtractor', () => {
       'Do not duplicate the same audience/target/image attempt as phantom, even with a different stateKey.',
     );
     expect(systemPrompt).toContain(
-      'For currentThought clear, create a currentThought proposal with stateKey "default", targetEntityId null, summary "No active private thought.", and details.currentThoughtLifecycle "cleared".',
+      'Use currentThought lifecycle markers as review-first proposal metadata, not as a scheduler or automatic expiry job.',
+    );
+    expect(systemPrompt).toContain(
+      'currentThought inactive markers: details.currentThoughtLifecycle "cleared" means no active private thought remains, "expired" means the prior thought is stale, and "suppressed" means the thought should not be used as prompt context.',
+    );
+    expect(systemPrompt).toContain(
+      'currentThought active marker: details.currentThoughtLifecycle "refocused" means a new active private thought deliberately replaces the older focus.',
     );
     expect(systemPrompt).toContain(
       'drive is a private persistent motivation/drive, self-only with stateKey "default"',
@@ -425,13 +472,17 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(promptText).toContain('the player smiles too calmly');
     expect(promptText).toContain('The hero smiles, and Max hides his nerves');
     expect(promptText).toContain('You smile at Max, and he answers shortly');
+    expect(currentSubjectiveRowsPrompt).toContain(
+      'The hero refocuses on keeping the smile steady.',
+    );
     expect(promptText).toContain('Max already distrusts the player.');
     expect(currentSubjectiveRowsPrompt).toContain('Max wants to keep control of the negotiation.');
     expect(currentSubjectiveRowsPrompt).toContain('"kind":"drive"');
     expect(currentSubjectiveRowsPrompt).toContain('"stateKey":"default"');
     expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_DIRECTED_DRIVE_ROW');
     expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_OFF_SCENE_DRIVE_ROW');
-    expect(currentSubjectiveRowsPrompt).not.toContain('No active private thought.');
+    expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_EXPIRED_CURRENT_THOUGHT_ROW');
+    expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_SUPPRESSED_CURRENT_THOUGHT_ROW');
     expect(currentSubjectiveRowsPrompt).not.toContain('currentThoughtLifecycle');
     expect(currentSubjectiveRowsPrompt).not.toContain('SECRET_LEGACY_CURRENT_THOUGHT_ROW');
     expect(currentSubjectiveRowsPrompt).not.toContain('actor-max-currentThought-legacy');

@@ -101,18 +101,37 @@ describe('story subjective proposal quality policy', () => {
     expect(result.quality.suppressed).toEqual({ confidence: 0, weak: 2, cap: 0 });
   });
 
-  it('lets extractor currentThought clear markers pass at confidence 0.5', () => {
-    const clearMarker = draft({
+  it.each(['cleared', 'expired', 'suppressed'] as const)(
+    'lets extractor inactive currentThought %s markers pass at confidence 0.5',
+    (currentThoughtLifecycle) => {
+      const inactiveMarker = draft({
+        source: 'extractor',
+        kind: 'currentThought',
+        stateKey: 'default',
+        summary: `Current thought lifecycle marker: ${currentThoughtLifecycle}.`,
+        evidence: [],
+        confidence: 0.5,
+        details: { currentThoughtLifecycle },
+      });
+
+      expect(applyStorySubjectiveProposalQualityPolicy([inactiveMarker]).drafts).toEqual([
+        inactiveMarker,
+      ]);
+    },
+  );
+
+  it('keeps refocused currentThought markers on the normal active quality gate', () => {
+    const refocusedMarker = draft({
       source: 'extractor',
       kind: 'currentThought',
       stateKey: 'default',
-      summary: 'No active private thought.',
+      summary: 'Hero refocuses on the locked door.',
       evidence: [],
       confidence: 0.5,
-      details: { currentThoughtLifecycle: 'cleared' },
+      details: { currentThoughtLifecycle: 'refocused' },
     });
 
-    expect(applyStorySubjectiveProposalQualityPolicy([clearMarker]).drafts).toEqual([clearMarker]);
+    expect(applyStorySubjectiveProposalQualityPolicy([refocusedMarker]).drafts).toEqual([]);
   });
 
   it('caps generated overflow in stable order without counting protected drafts', () => {

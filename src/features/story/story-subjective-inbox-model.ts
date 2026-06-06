@@ -67,6 +67,20 @@ export function filterSubjectiveInboxProposals(
   return proposals.filter((proposal) => proposal.source === filter);
 }
 
+export function formatSubjectiveProposalApplyHintLabel(
+  proposal: PendingSubjectiveProposal,
+): string | null {
+  if (proposal.applyHint?.effect === 'create') {
+    return 'Создаст слот';
+  }
+
+  if (proposal.applyHint?.effect === 'overwrite') {
+    return 'Перезапишет слот';
+  }
+
+  return null;
+}
+
 export function groupSubjectiveInboxProposals(
   proposals: readonly PendingSubjectiveProposal[],
   formatEntity: (id: string | null, options?: { readonly selfLabel?: string }) => string,

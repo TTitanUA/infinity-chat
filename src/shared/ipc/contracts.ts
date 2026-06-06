@@ -1285,6 +1285,12 @@ export const storySubjectiveProposalDtoSchema = z
     status: storySubjectiveProposalStatusSchema,
     createdAt: isoTimestampSchema,
     resolvedAt: isoTimestampSchema.nullable(),
+    applyHint: z
+      .object({
+        effect: z.enum(['create', 'overwrite']),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

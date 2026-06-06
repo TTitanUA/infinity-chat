@@ -6,6 +6,10 @@ import { postgresMigrations } from '@main/db/postgres-migrations';
 import { runPostgresMigrations } from '@main/db/postgres-migration-runner';
 import { createRepositories } from '@main/db/repositories';
 import type { StorySubjectiveValue } from '@shared/story-subjective';
+import {
+  STORY_CURRENT_THOUGHT_STATE_KEY,
+  STORY_DRIVE_STATE_KEY,
+} from '@shared/story-subjective-identity';
 import { createPostgresTestDb } from './postgres-test-db';
 
 describe('story subjective repository', () => {
@@ -449,6 +453,194 @@ describe('story subjective repository', () => {
           state_key: 'default',
           value_json: expect.objectContaining({
             summary: 'Anna wants to keep the negotiation under control.',
+          }),
+        }),
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('normalizes self/default identities before direct state and proposal writes', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, ben, player } = await createStoryFixture(repos);
+
+      const insertedThought = await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'currentThought',
+        stateKey: 'surface-focus',
+        value: subjectiveValue({ summary: 'Anna watches the player for a tell.' }),
+      });
+      const updatedThought = await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: ben.id,
+        kind: 'currentThought',
+        stateKey: 'late-focus',
+        value: subjectiveValue({ summary: 'Anna decides to wait before answering.' }),
+      });
+      const driveProposal = await repos.storySubjective.createProposal({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: player.id,
+        kind: 'drive',
+        stateKey: 'control-mask',
+        proposedValue: subjectiveValue({ summary: 'Anna wants control of the room.' }),
+      });
+
+      expect(updatedThought.id).toBe(insertedThought.id);
+      expect(updatedThought).toMatchObject({
+        holder_entity_id: anna.id,
+        target_entity_id: null,
+        kind: 'currentThought',
+        state_key: STORY_CURRENT_THOUGHT_STATE_KEY,
+        value_json: expect.objectContaining({
+          summary: 'Anna decides to wait before answering.',
+        }),
+      });
+      expect(driveProposal).toMatchObject({
+        holder_entity_id: anna.id,
+        target_entity_id: null,
+        kind: 'drive',
+        state_key: STORY_DRIVE_STATE_KEY,
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects invalid directed identities before direct state and proposal writes', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna } = await createStoryFixture(repos);
+
+      await expect(
+        repos.storySubjective.upsertState({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityId: anna.id,
+          targetEntityId: null,
+          kind: 'sentiment',
+          stateKey: 'toward-nobody',
+          value: subjectiveValue({ summary: 'This directed row has no target.' }),
+        }),
+      ).rejects.toThrow(/requires a target/i);
+      await expect(
+        repos.storySubjective.createProposal({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityId: anna.id,
+          targetEntityId: anna.id,
+          kind: 'phantom',
+          stateKey: 'self-phantom',
+          proposedValue: subjectiveValue({ summary: 'This directed proposal targets self.' }),
+        }),
+      ).rejects.toThrow(/cannot target its holder/i);
+      await expect(
+        repos.storySubjective.listPendingProposals({
+          projectId: project.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toEqual([]);
+      await expect(
+        repos.storySubjective.listStatesForHolders({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityIds: [anna.id],
+        }),
+      ).resolves.toEqual([]);
+
+      const selfBelief = await repos.storySubjective.upsertState({
+        projectId: project.id,
+        sessionId: session.id,
+        holderEntityId: anna.id,
+        targetEntityId: anna.id,
+        kind: 'belief',
+        stateKey: 'self-image',
+        value: subjectiveValue({ summary: 'Anna believes she can stay composed.' }),
+      });
+
+      expect(selfBelief).toMatchObject({
+        holder_entity_id: anna.id,
+        target_entity_id: anna.id,
+        kind: 'belief',
+        state_key: 'self-image',
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('applies self/default proposal identities into canonical state', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player, assistantMessage } = await createStoryFixture(repos);
+      const { proposals } = await repos.storySubjective.createProposalsForAssistantMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        assistantMessageId: assistantMessage.id,
+        proposals: [
+          {
+            holderEntityId: anna.id,
+            targetEntityId: player.id,
+            kind: 'currentThought',
+            stateKey: 'surface-focus',
+            proposedValue: subjectiveValue({
+              summary: 'Anna keeps watching for a change in tone.',
+              confidence: 0.78,
+            }),
+            source: 'extractor',
+          },
+        ],
+        buildAssistantMetadata: (createdProposals) => ({
+          story: {
+            subjectiveProposals: {
+              status: 'ok',
+              items: createdProposals.map((proposal) => ({
+                id: proposal.id,
+                status: proposal.status,
+              })),
+            },
+          },
+        }),
+      });
+      const [proposal] = proposals;
+
+      expect(proposal).toMatchObject({
+        target_entity_id: null,
+        kind: 'currentThought',
+        state_key: STORY_CURRENT_THOUGHT_STATE_KEY,
+      });
+
+      await repos.storySubjective.applyProposalAndUpdateAssistantMetadata({
+        projectId: project.id,
+        sessionId: session.id,
+        proposalId: proposal.id,
+      });
+
+      await expect(
+        repos.storySubjective.listStatesForHolders({
+          projectId: project.id,
+          sessionId: session.id,
+          holderEntityIds: [anna.id],
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          holder_entity_id: anna.id,
+          target_entity_id: null,
+          kind: 'currentThought',
+          state_key: STORY_CURRENT_THOUGHT_STATE_KEY,
+          value_json: expect.objectContaining({
+            summary: 'Anna keeps watching for a change in tone.',
           }),
         }),
       ]);

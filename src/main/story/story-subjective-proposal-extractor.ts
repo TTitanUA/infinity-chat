@@ -10,8 +10,12 @@ import {
   type StorySubjectiveKind,
   type StorySubjectiveValue,
 } from '@shared/story-subjective';
+import {
+  assertStorySubjectiveIdentity,
+  isStorySubjectiveSelfDefaultKind,
+} from '@shared/story-subjective-identity';
 import type { StoryAgenticPipelineFrame } from './story-agentic-runtime';
-import { isCurrentThoughtClearValue } from './story-current-thought-lifecycle';
+import { isCurrentThoughtInactiveValue } from './story-current-thought-lifecycle';
 import {
   STORY_CURRENT_THOUGHT_STATE_KEY,
   STORY_DRIVE_STATE_KEY,
@@ -97,10 +101,27 @@ export function parseStorySubjectiveProposalExtraction(
       continue;
     }
 
+    if (!isParseableStorySubjectiveIdentity(parsed.data)) {
+      continue;
+    }
+
     drafts.push(parsed.data);
   }
 
   return drafts;
+}
+
+function isParseableStorySubjectiveIdentity(proposal: StorySubjectiveProposalDraft): boolean {
+  if (isStorySubjectiveSelfDefaultKind(proposal.kind)) {
+    return true;
+  }
+
+  try {
+    assertStorySubjectiveIdentity(proposal);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function buildSubjectiveProposalExtractorMessages(
@@ -122,7 +143,9 @@ function buildSubjectiveProposalExtractorMessages(
         'Do not create near-duplicate desiredImage proposals for the same holder/audience/image attempt, even with a different stateKey.',
         'Deterministic image-poise drafts may already cover phantom changes.',
         'Do not duplicate the same audience/target/image attempt as phantom, even with a different stateKey.',
-        'For currentThought clear, create a currentThought proposal with stateKey "default", targetEntityId null, summary "No active private thought.", and details.currentThoughtLifecycle "cleared".',
+        'Use currentThought lifecycle markers as review-first proposal metadata, not as a scheduler or automatic expiry job.',
+        'currentThought inactive markers: details.currentThoughtLifecycle "cleared" means no active private thought remains, "expired" means the prior thought is stale, and "suppressed" means the thought should not be used as prompt context.',
+        'currentThought active marker: details.currentThoughtLifecycle "refocused" means a new active private thought deliberately replaces the older focus.',
         'drive is a private persistent motivation/drive, self-only with stateKey "default"; proposal normalization will force targetEntityId null and stateKey "default".',
         'Drive may shape intent, restraint, speech/action choice, and future self-report, but it is not public truth or literal prose to leak.',
         `Allowed subjective kinds: ${storySubjectiveKindValues.join(', ')}.`,
@@ -229,7 +252,7 @@ function sanitizeSubjectiveRows(
         return null;
       }
 
-      if (row.kind === 'currentThought' && isCurrentThoughtClearValue(row.value_json)) {
+      if (row.kind === 'currentThought' && isCurrentThoughtInactiveValue(row.value_json)) {
         return null;
       }
 
@@ -295,7 +318,7 @@ function selectActiveCurrentThoughtPromptRowIds(
   for (const holderRows of rowsByHolder.values()) {
     const [selected] = [...holderRows].sort(compareCurrentThoughtRows);
 
-    if (selected !== undefined && !isCurrentThoughtClearValue(selected.value_json)) {
+    if (selected !== undefined && !isCurrentThoughtInactiveValue(selected.value_json)) {
       selectedIds.add(selected.id);
     }
   }

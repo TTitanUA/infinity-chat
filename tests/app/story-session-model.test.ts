@@ -364,8 +364,8 @@ describe('story session model', () => {
                 status: 'ok',
                 quality: {
                   input: 2,
-                  kept: 1,
-                  suppressed: { confidence: 1, weak: 0, cap: 0 },
+                  kept: 2,
+                  suppressed: { confidence: 0, weak: 0, cap: 0 },
                   bySource: { manual: 0, agent: 1, extractor: 1, system: 0 },
                   byKind: { sentiment: 1, currentThought: 1 },
                 },
@@ -382,6 +382,18 @@ describe('story session model', () => {
                     source: 'agent',
                     status: 'pending',
                   },
+                  {
+                    id: 'proposal-2',
+                    holderEntityId: 'character-anna',
+                    targetEntityId: null,
+                    kind: 'currentThought',
+                    stateKey: 'default',
+                    summary: 'Анна снова думает о письме.',
+                    confidence: 0.66,
+                    source: 'extractor',
+                    status: 'pending',
+                    currentThoughtLifecycle: 'refocused',
+                  },
                 ],
               },
             },
@@ -392,8 +404,8 @@ describe('story session model', () => {
       status: 'ok',
       quality: {
         input: 2,
-        kept: 1,
-        suppressed: { confidence: 1, weak: 0, cap: 0 },
+        kept: 2,
+        suppressed: { confidence: 0, weak: 0, cap: 0 },
         bySource: { manual: 0, agent: 1, extractor: 1, system: 0 },
         byKind: { sentiment: 1, currentThought: 1 },
       },
@@ -410,8 +422,73 @@ describe('story session model', () => {
           source: 'agent',
           status: 'pending',
         },
+        {
+          id: 'proposal-2',
+          holderEntityId: 'character-anna',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'default',
+          summary: 'Анна снова думает о письме.',
+          confidence: 0.66,
+          source: 'extractor',
+          status: 'pending',
+          currentThoughtLifecycle: 'refocused',
+        },
       ],
     });
+  });
+
+  it('rejects unsafe currentThought lifecycle debug metadata', () => {
+    const baseItem = {
+      id: 'proposal-current-thought',
+      holderEntityId: 'character-anna',
+      targetEntityId: null,
+      kind: 'currentThought',
+      stateKey: 'default',
+      summary: 'Анна думает о письме.',
+      confidence: 0.6,
+      status: 'pending',
+    };
+
+    expect(
+      getStorySubjectiveProposalsDebug(
+        message({
+          metadata: {
+            story: {
+              subjectiveProposals: {
+                status: 'ok',
+                items: [
+                  {
+                    ...baseItem,
+                    currentThoughtLifecycle: 'stale',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      getStorySubjectiveProposalsDebug(
+        message({
+          metadata: {
+            story: {
+              subjectiveProposals: {
+                status: 'ok',
+                items: [
+                  {
+                    ...baseItem,
+                    currentThoughtLifecycle: 'expired',
+                    details: { currentThoughtLifecycle: 'expired' },
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
   });
 
   it('rejects subjective proposal quality debug metadata with payload or private fields', () => {

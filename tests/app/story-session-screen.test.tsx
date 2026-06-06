@@ -928,7 +928,9 @@ describe('StorySessionScreen', () => {
 
   it('opens a scene-level subjective proposal inbox with readable labels and source filters', async () => {
     vi.mocked(window.infinity.storyRuntime.listPendingSubjectiveProposals).mockResolvedValueOnce([
-      pendingSubjectiveProposal(),
+      pendingSubjectiveProposal({
+        applyHint: { effect: 'overwrite' },
+      }),
       pendingSubjectiveProposal({
         id: 'pending-proposal-2',
         holderEntityId: 'subjective-holder-max',
@@ -945,6 +947,7 @@ describe('StorySessionScreen', () => {
         },
         source: 'extractor',
         rationale: '',
+        applyHint: { effect: 'create' },
       }),
       pendingSubjectiveProposal({
         id: 'pending-proposal-3',
@@ -996,10 +999,12 @@ describe('StorySessionScreen', () => {
     expect(within(dialog).getByText('Анна доверяет Максу чуть больше.')).toBeInTheDocument();
     expect(within(dialog).getByText('confidence 0.68')).toBeInTheDocument();
     expect(within(dialog).getByText('evidence 2')).toBeInTheDocument();
+    expect(within(dialog).getByText('Перезапишет слот')).toBeInTheDocument();
     expect(within(dialog).getByText('Она приняла чашку без спора.')).toBeInTheDocument();
     expect(within(dialog).getByText('pending-proposal-2')).toBeInTheDocument();
     expect(within(dialog).getByText('extractor')).toBeInTheDocument();
     expect(within(dialog).getByText('currentThought / surface-thought')).toBeInTheDocument();
+    expect(within(dialog).getByText('Создаст слот')).toBeInTheDocument();
     expect(within(dialog).getByText('subjective-holder-max -> self')).toBeInTheDocument();
     expect(within(dialog).getByText('unknown-holder -> self')).toBeInTheDocument();
 

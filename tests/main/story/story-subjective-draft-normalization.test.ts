@@ -62,6 +62,28 @@ describe('normalizeStorySubjectiveProposalDrafts', () => {
     expect(normalized[0]).toBe(sentiment);
   });
 
+  it('rejects directed drafts that violate shared identity invariants', () => {
+    expect(() =>
+      normalizeStorySubjectiveProposalDrafts([
+        subjectiveDraft({
+          targetEntityId: null,
+          kind: 'sentiment',
+          stateKey: 'toward-nobody',
+        }),
+      ]),
+    ).toThrow(/requires a target/i);
+
+    expect(() =>
+      normalizeStorySubjectiveProposalDrafts([
+        subjectiveDraft({
+          targetEntityId: 'actor-max',
+          kind: 'desiredImage',
+          stateKey: 'self-mask',
+        }),
+      ]),
+    ).toThrow(/cannot target its holder/i);
+  });
+
   it('preserves proposed value, rationale, and extended source fields', () => {
     const proposedValue = {
       summary: 'Max keeps thinking about the unopened letter.',

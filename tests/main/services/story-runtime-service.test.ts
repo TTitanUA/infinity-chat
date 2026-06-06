@@ -2357,7 +2357,11 @@ describe('story runtime service', () => {
                   confidence: 0.66,
                   polarity: 0.1,
                   band: null,
-                  details: { source: 'agentic-extractor-test' },
+                  details: {
+                    source: 'agentic-extractor-test',
+                    currentThoughtLifecycle: 'refocused',
+                    lifecycleReason: 'SECRET_LIFECYCLE_REASON',
+                  },
                 },
                 rationale: 'The extractor infers a separate current thought from the final prose.',
               },
@@ -2680,6 +2684,11 @@ describe('story runtime service', () => {
         proposed_value_json: expect.objectContaining({
           summary: 'The observer wonders why Max sounds so clipped.',
           confidence: 0.66,
+          details: {
+            source: 'agentic-extractor-test',
+            currentThoughtLifecycle: 'refocused',
+            lifecycleReason: 'SECRET_LIFECYCLE_REASON',
+          },
         }),
         rationale: 'The extractor infers a separate current thought from the final prose.',
       });
@@ -2809,11 +2818,16 @@ describe('story runtime service', () => {
             summary: 'The observer wonders why Max sounds so clipped.',
             confidence: 0.66,
             source: 'extractor',
+            currentThoughtLifecycle: 'refocused',
             rationale: 'The extractor infers a separate current thought from the final prose.',
             status: 'pending',
           },
         ],
       });
+      expect(JSON.stringify(result.assistantMessage.metadata)).not.toContain(
+        'SECRET_LIFECYCLE_REASON',
+      );
+      expect(JSON.stringify(result.assistantMessage.metadata)).not.toContain('lifecycleReason');
     } finally {
       await fixture.cleanup();
     }
@@ -3328,6 +3342,18 @@ describe('story runtime service', () => {
             },
             {
               holderEntityId: max.id,
+              targetEntityId: playerId,
+              kind: 'sentiment',
+              stateKey: 'toward-hero',
+              proposedValue: subjectiveValue({
+                summary: 'Max feels warmer toward the hero.',
+                confidence: 0.67,
+              }),
+              source: 'agent',
+              rationale: 'A new directed subjective slot from the same scene.',
+            },
+            {
+              holderEntityId: max.id,
               targetEntityId: null,
               kind: 'currentThought',
               stateKey: 'surface',
@@ -3348,12 +3374,26 @@ describe('story runtime service', () => {
             },
           }),
         });
-      const [pendingProposal, resolvedProposal] = proposals;
+      const [overwriteProposal, createProposal, resolvedProposal] = proposals;
       await fixture.backend.repositories.storySubjective.resolveProposal({
         projectId: project.project.id,
         sessionId: project.defaultSession.id,
         proposalId: resolvedProposal.id,
         status: 'rejected',
+      });
+      await fixture.backend.repositories.storySubjective.upsertState({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        holderEntityId: max.id,
+        targetEntityId: playerId,
+        kind: 'belief',
+        stateKey: 'hero-keeps-promises',
+        value: subjectiveValue({
+          summary: 'Existing private state must not be exposed in the hint.',
+          confidence: 0.61,
+          details: { privateCurrentDetails: 'CURRENT_STATE_SECRET' },
+        }),
+        source: 'manual',
       });
       const otherScene = await fixture.backend.services.storyScenes.create({
         projectId: project.project.id,
@@ -3390,9 +3430,10 @@ describe('story runtime service', () => {
         sessionId: project.defaultSession.id,
       });
 
-      expect(result).toEqual([
+      expect(result).toHaveLength(2);
+      expect(result).toEqual(expect.arrayContaining([
         expect.objectContaining({
-          id: pendingProposal.id,
+          id: overwriteProposal.id,
           projectId: project.project.id,
           sessionId: project.defaultSession.id,
           holderEntityId: max.id,
@@ -3403,13 +3444,30 @@ describe('story runtime service', () => {
           rationale: 'The narrated action confirms the promise.',
           status: 'pending',
           resolvedAt: null,
+          applyHint: { effect: 'overwrite' },
           proposedValue: expect.objectContaining({
             summary: 'Max believes the hero keeps promises.',
             confidence: 0.84,
             details: { cue: 'returned key' },
           }),
         }),
-      ]);
+        expect.objectContaining({
+          id: createProposal.id,
+          holderEntityId: max.id,
+          targetEntityId: playerId,
+          kind: 'sentiment',
+          stateKey: 'toward-hero',
+          source: 'agent',
+          status: 'pending',
+          applyHint: { effect: 'create' },
+          proposedValue: expect.objectContaining({
+            summary: 'Max feels warmer toward the hero.',
+            confidence: 0.67,
+          }),
+        }),
+      ]));
+      expect(JSON.stringify(result)).not.toContain('CURRENT_STATE_SECRET');
+      expect(JSON.stringify(result)).not.toContain('Existing private state must not be exposed');
       expect(result.map((proposal) => proposal.id)).not.toContain(resolvedProposal.id);
       expect(result.map((proposal) => proposal.id)).not.toContain(otherSceneProposal.id);
       expect(result.map((proposal) => proposal.id)).not.toContain(otherProjectProposal.id);

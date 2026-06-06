@@ -1,7 +1,7 @@
 import type { StorySubjectiveStateRow } from '@main/db/schema';
 import { formatStoryEntityRef, type StoryEntityRefLike } from '@shared/story-entity-refs';
 import { storySubjectiveValueSchema, type StorySubjectiveValue } from '@shared/story-subjective';
-import { isCurrentThoughtClearValue } from './story-current-thought-lifecycle';
+import { isCurrentThoughtInactiveValue } from './story-current-thought-lifecycle';
 import {
   STORY_CURRENT_THOUGHT_STATE_KEY,
   STORY_DRIVE_STATE_KEY,
@@ -82,7 +82,7 @@ export function formatStorySubjectiveContextBlock(
 
   if (
     activeCurrentThoughtRow !== null &&
-    !isCurrentThoughtClearValue(activeCurrentThoughtRow.value_json)
+    !isCurrentThoughtInactiveValue(activeCurrentThoughtRow.value_json)
   ) {
     const line = formatSubjectiveRow(activeCurrentThoughtRow, entityRefIndex);
 

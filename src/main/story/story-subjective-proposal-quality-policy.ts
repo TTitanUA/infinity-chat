@@ -1,5 +1,8 @@
 import type { StorySubjectiveProposalDraft } from './story-subjective-proposal-extractor';
-import { CURRENT_THOUGHT_CLEAR_DETAILS_VALUE } from './story-current-thought-lifecycle';
+import {
+  CURRENT_THOUGHT_INACTIVE_LIFECYCLE_VALUES,
+  readCurrentThoughtLifecycle,
+} from './story-current-thought-lifecycle';
 import {
   storySubjectiveSourceValues,
   type StorySubjectiveKind,
@@ -11,6 +14,10 @@ export const STORY_SUBJECTIVE_PROPOSAL_EXTRACTOR_CONFIDENCE_MIN = 0.6;
 export const STORY_SUBJECTIVE_PROPOSAL_CURRENT_THOUGHT_CLEAR_CONFIDENCE_MIN = 0.5;
 export const STORY_SUBJECTIVE_PROPOSAL_IMAGE_INTENT_CONFIDENCE_MIN = 0.6;
 export const STORY_SUBJECTIVE_PROPOSAL_IMAGE_POISE_CONFIDENCE_MIN = 0.52;
+
+const currentThoughtInactiveLifecycleValueSet = new Set<string>(
+  CURRENT_THOUGHT_INACTIVE_LIFECYCLE_VALUES,
+);
 
 export type StorySubjectiveProposalQualitySummary = {
   readonly input: number;
@@ -139,7 +146,7 @@ function resolveConfidenceMinimum(
   draft: StorySubjectiveProposalDraft,
   source: StorySubjectiveSource,
 ): number {
-  if (isCurrentThoughtClearDraft(draft)) {
+  if (isCurrentThoughtInactiveLifecycleDraft(draft)) {
     return STORY_SUBJECTIVE_PROPOSAL_CURRENT_THOUGHT_CLEAR_CONFIDENCE_MIN;
   }
 
@@ -161,18 +168,21 @@ function resolveConfidenceMinimum(
 }
 
 function isWeakGeneratedDraft(draft: StorySubjectiveProposalDraft): boolean {
-  if (isCurrentThoughtClearDraft(draft)) {
+  if (isCurrentThoughtInactiveLifecycleDraft(draft)) {
     return false;
   }
 
   return draft.proposedValue.evidence.length === 0 || hasWeakSummary(draft.proposedValue.summary);
 }
 
-function isCurrentThoughtClearDraft(draft: StorySubjectiveProposalDraft): boolean {
-  return (
-    draft.kind === 'currentThought' &&
-    draft.proposedValue.details.currentThoughtLifecycle === CURRENT_THOUGHT_CLEAR_DETAILS_VALUE
-  );
+function isCurrentThoughtInactiveLifecycleDraft(draft: StorySubjectiveProposalDraft): boolean {
+  if (draft.kind !== 'currentThought') {
+    return false;
+  }
+
+  const lifecycle = readCurrentThoughtLifecycle(draft.proposedValue);
+
+  return lifecycle !== null && currentThoughtInactiveLifecycleValueSet.has(lifecycle);
 }
 
 function readDetailsSource(draft: StorySubjectiveProposalDraft): string | null {

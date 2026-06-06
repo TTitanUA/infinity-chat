@@ -46,6 +46,12 @@ export type SceneLengthSignals = {
 };
 
 const trimmedDebugStringSchema = z.string().trim().min(1);
+const storyCurrentThoughtLifecycleSchema = z.enum([
+  'cleared',
+  'expired',
+  'suppressed',
+  'refocused',
+]);
 
 const storyCharacterAgentDebugRunSchema = storyCharacterAgentIntentSchema
   .partial()
@@ -74,6 +80,7 @@ const storySubjectiveProposalDebugItemSchema = z
     rationale: trimmedDebugStringSchema.max(2_000).optional(),
     source: storySubjectiveSourceSchema.default('extractor'),
     status: storySubjectiveProposalStatusSchema,
+    currentThoughtLifecycle: storyCurrentThoughtLifecycleSchema.optional(),
   })
   .strict();
 
