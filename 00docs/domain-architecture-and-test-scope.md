@@ -113,13 +113,13 @@ npm run audit:story-files
 
 Initial audit candidates:
 
-| File                                                  | Approx lines | Next action                                                                                 |
-| ----------------------------------------------------- | -----------: | ------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`              |        10115 | Critical split into hub slices before adding hub behavior.                                  |
-| `tests/main/services/story-runtime-service.*.test.ts` |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.              |
-| `tests/app/story-scene-preparation-screen.test.tsx`   |         2405 | Split by preparation form, actor/controller setup, assistant flows.                         |
-| `src/main/services/story-runtime-service.ts`          |         2125 | Move domain use cases into `src/main/story`; keep service as facade.                        |
-| `src/features/story/StorySessionScreen.tsx`           |         1420 | Role slice extracted; continue with debug dialog, review inbox, composer/transcript pieces. |
+| File                                                  | Approx lines | Next action                                                                              |
+| ----------------------------------------------------- | -----------: | ---------------------------------------------------------------------------------------- |
+| `src/features/story/StoryProjectHub.tsx`              |        10115 | Critical split into hub slices before adding hub behavior.                               |
+| `tests/main/services/story-runtime-service.*.test.ts` |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.           |
+| `tests/app/story-scene-preparation-screen.test.tsx`   |         2405 | Split by preparation form, actor/controller setup, assistant flows.                      |
+| `src/main/services/story-runtime-service.ts`          |         2125 | Move domain use cases into `src/main/story`; keep service as facade.                     |
+| `src/features/story/StorySessionScreen.tsx`           |         1089 | Role and debug slices extracted; continue with review inbox, composer/transcript pieces. |
 
 ## 6. Migration Policy
 

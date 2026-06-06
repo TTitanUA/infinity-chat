@@ -18,6 +18,7 @@ export const storyTestSuites = {
     'tests/main/services/story-character-agents-service.test.ts',
   ],
   app: [
+    'tests/app/story-debug-display.test.ts',
     'tests/app/story-codex-drawer.test.tsx',
     'tests/app/story-parameters-assistant-tools.test.ts',
     'tests/app/story-project-hub-css.test.ts',
