@@ -1,15 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  BookOpen,
-  Brain,
-  Bug,
-  CheckCircle2,
-  RefreshCw,
-  Route,
-  Send,
-  Sparkles,
-  UserRound,
-} from 'lucide-react';
+import { BookOpen, Brain, CheckCircle2, Send, UserRound } from 'lucide-react';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUiStore } from '@app/state';
@@ -21,11 +11,7 @@ import {
   type MessagePage,
   type MessagePagesData,
 } from '@features/chat/chat-message-pages';
-import {
-  formatMessageTime,
-  mergeChatStreamEvent,
-  type ChatMessage,
-} from '@features/chat/chat-message-model';
+import { mergeChatStreamEvent, type ChatMessage } from '@features/chat/chat-message-model';
 import { ContextUsageDialog } from '@features/chat/ContextUsageDialog';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
 import { MessageTraceDialog } from '@features/chat/MessageTraceDialog';
@@ -33,13 +19,11 @@ import { memoryQueryKeys } from '@features/memory/memory-query-keys';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import type { IpcRequest, IpcResponse, StoryStreamEvent, UserFacingError } from '@shared/ipc';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
-import { Badge, Button, ComposerBase, EmptyState, IconButton, StatusChip } from '@shared/ui';
+import { Badge, Button, ComposerBase, IconButton } from '@shared/ui';
 import {
   getSceneLengthSignals,
   getStoryCompletionReviewFromSession,
-  getStoryChoicesFromMessage,
   getStorySessionState,
-  type SceneLengthSignals,
   type StoryChoice,
   type StorySession,
 } from './story-session-model';
@@ -47,6 +31,10 @@ import { storyCodexQueryKeys } from './story-codex-query-keys';
 import { StorySceneCompletionReviewDialog } from './StorySceneCompletionReviewDialog';
 import { StoryDebugDialog } from './session/StoryDebugDialog';
 import { StoryScenePlayerRoleDialog } from './session/StoryScenePlayerRoleDialog';
+import {
+  StorySessionLengthIndicator,
+  StorySessionTranscript,
+} from './session/StorySessionTranscript';
 import { StorySubjectiveProposalInboxDialog } from './session/StorySubjectiveProposalInboxDialog';
 import {
   getSceneComposerPlaceholder,
@@ -551,34 +539,24 @@ export function StorySessionScreen({
               Открыть завершение
             </Button>
           ) : null}
-          <SceneLengthIndicator signals={lengthSignals} />
+          <StorySessionLengthIndicator signals={lengthSignals} />
         </div>
       </header>
 
       <div className={styles.body}>
-        <div className={styles.transcript} aria-live="polite">
-          {messagesQuery.isPending ? (
-            <EmptyState className={styles.empty} title="Загрузка сцены" />
-          ) : messages.length === 0 ? (
-            <EmptyState className={styles.empty} title="Сцена готова" />
-          ) : (
-            messages.map((message) => (
-              <StoryMessageItem
-                choicePendingForMessageId={
-                  choicesMutation.isPending ? choicesMutation.variables?.id : null
-                }
-                isReadOnly={isReadOnly}
-                key={message.id}
-                latestAssistantId={latestAssistantId}
-                message={message}
-                onGenerateChoices={(target) => choicesMutation.mutate(target)}
-                onOpenDebug={handleDebugOpen}
-                onOpenTrace={setTraceMessage}
-                onSelectChoice={handleChoiceSelect}
-              />
-            ))
-          )}
-        </div>
+        <StorySessionTranscript
+          choicePendingForMessageId={
+            choicesMutation.isPending ? choicesMutation.variables?.id : null
+          }
+          isLoading={messagesQuery.isPending}
+          isReadOnly={isReadOnly}
+          latestAssistantId={latestAssistantId}
+          messages={messages}
+          onGenerateChoices={(target) => choicesMutation.mutate(target)}
+          onOpenDebug={handleDebugOpen}
+          onOpenTrace={setTraceMessage}
+          onSelectChoice={handleChoiceSelect}
+        />
 
         <div className={styles.composer}>
           {runtimeError ? <p className={styles.runtimeError}>{runtimeError.message}</p> : null}
@@ -716,117 +694,6 @@ export function StorySessionScreen({
         />
       ) : null}
     </section>
-  );
-}
-
-function StoryMessageItem({
-  choicePendingForMessageId,
-  isReadOnly,
-  latestAssistantId,
-  message,
-  onGenerateChoices,
-  onOpenDebug,
-  onOpenTrace,
-  onSelectChoice,
-}: {
-  readonly choicePendingForMessageId: string | null;
-  readonly isReadOnly: boolean;
-  readonly latestAssistantId: string | null;
-  readonly message: ChatMessage;
-  readonly onGenerateChoices: (message: ChatMessage) => void;
-  readonly onOpenDebug: (message: ChatMessage) => void;
-  readonly onOpenTrace: (message: ChatMessage) => void;
-  readonly onSelectChoice: (choice: StoryChoice) => void;
-}): JSX.Element {
-  const isAssistant = message.role === 'assistant';
-  const choices = getStoryChoicesFromMessage(message);
-  const isChoicePending = choicePendingForMessageId === message.id;
-  const canGenerateChoices =
-    !isReadOnly && isAssistant && message.status === 'complete' && message.id === latestAssistantId;
-
-  return (
-    <article
-      className={[
-        styles.message,
-        isAssistant ? styles.messageAssistant : styles.messageUser,
-        message.status === 'error' ? styles.messageError : undefined,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-    >
-      <div className={styles.messageHeader}>
-        <span>{isAssistant ? 'Нарратор' : 'Игрок'}</span>
-        <span>{formatMessageTime(message.createdAt)}</span>
-      </div>
-      <div className={styles.messageContent}>{message.content}</div>
-
-      {isAssistant ? (
-        <div className={styles.messageActions}>
-          {isMessageTraceUiEnabled() ? (
-            <IconButton label="Открыть трейс ответа" onClick={() => onOpenTrace(message)}>
-              <Route aria-hidden="true" size={16} />
-            </IconButton>
-          ) : null}
-          <IconButton label="Детали хода" onClick={() => onOpenDebug(message)}>
-            <Bug aria-hidden="true" size={16} />
-          </IconButton>
-          {canGenerateChoices ? (
-            <Button
-              disabled={isChoicePending}
-              onClick={() => onGenerateChoices(message)}
-              variant="secondary"
-            >
-              {choices.length > 0 ? (
-                <RefreshCw aria-hidden="true" size={16} />
-              ) : (
-                <Sparkles aria-hidden="true" size={16} />
-              )}
-              {choices.length > 0 ? 'Обновить варианты' : 'Сгенерировать варианты'}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {isAssistant && choices.length > 0 ? (
-        <div className={styles.choicePanel}>
-          <div className={styles.choiceList}>
-            {choices.map((choice) => (
-              <Button
-                className={styles.choiceButton}
-                disabled={isReadOnly}
-                key={choice.id}
-                onClick={() => onSelectChoice(choice)}
-                variant="ghost"
-              >
-                {choice.label}
-              </Button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </article>
-  );
-}
-
-function SceneLengthIndicator({ signals }: { readonly signals: SceneLengthSignals }): JSX.Element {
-  const tone =
-    signals.status === 'wrap' ? 'warning' : signals.status === 'watch' ? 'info' : 'success';
-  const label =
-    signals.status === 'wrap'
-      ? 'Пора подвязывать'
-      : signals.status === 'watch'
-        ? 'Близко к цели'
-        : 'В пределах сцены';
-
-  return (
-    <div className={styles.lengthBar} aria-label="Длина сцены">
-      <StatusChip dotLabel={label} tone={tone}>
-        {label}
-      </StatusChip>
-      <span className={styles.lengthMetric}>Ходов: {signals.userTurnCount}</span>
-      <span className={styles.lengthMetric}>Слов: {signals.assistantWordCount}</span>
-      <span className={styles.lengthMetric}>Дельт: {signals.stateDeltaCount}</span>
-    </div>
   );
 }
 

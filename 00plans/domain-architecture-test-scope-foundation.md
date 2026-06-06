@@ -62,9 +62,9 @@ Future small stages should happen in this order:
 1. Split `tests/main/services/story-runtime-service.test.ts` by runtime workflow. Completed in follow-up
    stage: choices, turn-memory, context-canon, agentic, subjective extraction, subjective review,
    scene-state compatibility, and guards/errors/context-state now live in separate files.
-2. Extract `StorySessionScreen` debug/review/role/composer pieces into Story session slice modules. The
-   player-role, debug, and review inbox slices now live in `src/features/story/session`; continue with
-   composer and transcript pieces.
+2. Extract `StorySessionScreen` debug/review/role/composer/transcript pieces into Story session slice
+   modules. The player-role, debug, review inbox, and transcript slices now live in
+   `src/features/story/session`; continue with composer pieces.
 3. Move Story runtime use cases out of `src/main/services/story-runtime-service.ts` into
    `src/main/story`.
 4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior.

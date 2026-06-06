@@ -1,0 +1,208 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import {
+  StorySessionLengthIndicator,
+  StorySessionTranscript,
+} from '@features/story/session/StorySessionTranscript';
+import type { IpcResponse } from '@shared/ipc';
+import type { SceneLengthSignals } from '@features/story/story-session-model';
+
+type Message = IpcResponse<'messages:listRecent'>[number];
+type Choice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
+
+const timestamp = '2026-05-25T10:00:00.000Z';
+
+function choice(overrides: Partial<Choice> = {}): Choice {
+  return {
+    id: 'choice-1',
+    label: 'Постучать',
+    actionText: 'Я тихо стучу в дверь.',
+    tags: ['careful'],
+    risk: null,
+    tone: 'quiet',
+    mechanicHooks: {},
+    rationale: null,
+    createdAt: timestamp,
+    ...overrides,
+  };
+}
+
+function message(overrides: Partial<Message> = {}): Message {
+  return {
+    id: 'assistant-1',
+    projectId: 'project-1',
+    sessionId: 'scene-1',
+    orderIndex: 0,
+    role: 'assistant',
+    status: 'complete',
+    content: 'Анна ставит чашку на стол.',
+    metadata: {},
+    tokenCount: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    ...overrides,
+  };
+}
+
+function lengthSignals(overrides: Partial<SceneLengthSignals> = {}): SceneLengthSignals {
+  return {
+    assistantCharCount: 42,
+    assistantWordCount: 7,
+    durationMinutes: 3,
+    stateDeltaCount: 1,
+    status: 'watch',
+    targetUnit: 'turns',
+    targetValue: 2,
+    userTurnCount: 2,
+    ...overrides,
+  };
+}
+
+describe('StorySessionTranscript', () => {
+  it('renders transcript controls while emitting message and choice callbacks', () => {
+    const onGenerateChoices = vi.fn();
+    const onOpenDebug = vi.fn();
+    const onOpenTrace = vi.fn();
+    const onSelectChoice = vi.fn();
+    const offeredChoice = choice();
+    const olderAssistant = message({
+      id: 'assistant-with-choice',
+      content: 'Анна ждет ответа.',
+      orderIndex: 1,
+      metadata: {
+        story: {
+          choices: {
+            sourceAssistantMessageId: 'assistant-with-choice',
+            stateSnapshotId: 'snapshot-choice',
+            generatedAt: timestamp,
+            rawText: 'raw-choice-json',
+            choices: [offeredChoice],
+          },
+        },
+      },
+    });
+    const latestAssistant = message({
+      id: 'assistant-latest',
+      content: 'Нарратор оставляет паузу.',
+      orderIndex: 2,
+    });
+
+    render(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId="assistant-latest"
+        messages={[
+          message({
+            id: 'user-1',
+            role: 'user',
+            content: 'Я захожу на кухню.',
+            orderIndex: 0,
+          }),
+          olderAssistant,
+          latestAssistant,
+        ]}
+        onGenerateChoices={onGenerateChoices}
+        onOpenDebug={onOpenDebug}
+        onOpenTrace={onOpenTrace}
+        onSelectChoice={onSelectChoice}
+      />,
+    );
+
+    expect(screen.getByText('Я захожу на кухню.')).toBeInTheDocument();
+    expect(screen.getByText('Анна ждет ответа.')).toBeInTheDocument();
+    expect(screen.getByText('Нарратор оставляет паузу.')).toBeInTheDocument();
+    const articles = screen.getAllByRole('article');
+    const latestArticle = articles.at(-1);
+
+    expect(latestArticle).toBeDefined();
+
+    fireEvent.click(
+      within(latestArticle as HTMLElement).getByRole('button', { name: 'Детали хода' }),
+    );
+    fireEvent.click(
+      within(latestArticle as HTMLElement).getByRole('button', {
+        name: 'Сгенерировать варианты',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Постучать' }));
+
+    expect(onOpenDebug).toHaveBeenCalledWith(latestAssistant);
+    expect(onGenerateChoices).toHaveBeenCalledWith(latestAssistant);
+    expect(onSelectChoice).toHaveBeenCalledWith(offeredChoice);
+  });
+
+  it('renders loading, empty, and read-only states without exposing write actions', () => {
+    const callbacks = {
+      onGenerateChoices: vi.fn(),
+      onOpenDebug: vi.fn(),
+      onOpenTrace: vi.fn(),
+      onSelectChoice: vi.fn(),
+    };
+    const { rerender } = render(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={true}
+        isReadOnly={false}
+        latestAssistantId={null}
+        messages={[]}
+        {...callbacks}
+      />,
+    );
+
+    expect(screen.getByText('Загрузка сцены')).toBeInTheDocument();
+
+    rerender(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId={null}
+        messages={[]}
+        {...callbacks}
+      />,
+    );
+
+    expect(screen.getByText('Сцена готова')).toBeInTheDocument();
+
+    rerender(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={true}
+        latestAssistantId="assistant-readonly"
+        messages={[
+          message({
+            id: 'assistant-readonly',
+            metadata: {
+              story: {
+                choices: {
+                  sourceAssistantMessageId: 'assistant-readonly',
+                  stateSnapshotId: 'snapshot-choice',
+                  generatedAt: timestamp,
+                  rawText: 'raw-choice-json',
+                  choices: [choice()],
+                },
+              },
+            },
+          }),
+        ]}
+        {...callbacks}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Обновить варианты' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Постучать' })).toBeDisabled();
+  });
+
+  it('renders the scene length indicator labels and metrics', () => {
+    render(<StorySessionLengthIndicator signals={lengthSignals()} />);
+
+    expect(screen.getByText('Близко к цели')).toBeInTheDocument();
+    expect(screen.getByText('Ходов: 2')).toBeInTheDocument();
+    expect(screen.getByText('Слов: 7')).toBeInTheDocument();
+    expect(screen.getByText('Дельт: 1')).toBeInTheDocument();
+  });
+});
