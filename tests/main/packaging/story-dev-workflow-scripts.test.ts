@@ -1,0 +1,136 @@
+// @vitest-environment node
+
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const require = createRequire(import.meta.url);
+const packageJson = require('../../../package.json') as {
+  readonly scripts: Record<string, string>;
+};
+
+type StoryTestSuiteModule = {
+  readonly buildVitestArgs: (input?: {
+    readonly serial?: boolean;
+    readonly suite?: string;
+    readonly passThrough?: readonly string[];
+  }) => readonly string[];
+  readonly storyTestSuites: {
+    readonly all: readonly string[];
+    readonly app: readonly string[];
+    readonly runtime: readonly string[];
+    readonly shared: readonly string[];
+  };
+};
+
+type FileAuditModule = {
+  readonly classifyLineCount: (lineCount: number) => string;
+  readonly fileAuditThresholds: {
+    readonly critical: number;
+    readonly splitPlan: number;
+    readonly warning: number;
+  };
+  readonly formatAuditMarkdown: (
+    rows: readonly {
+      readonly lineCount: number;
+      readonly path: string;
+      readonly severity: string;
+    }[],
+    input?: { readonly limit?: number },
+  ) => string;
+  readonly isStoryScopedPath: (path: string) => boolean;
+};
+
+async function importStoryTestSuite(): Promise<StoryTestSuiteModule> {
+  return (await import(
+    pathToFileURL(resolve(process.cwd(), 'scripts/story-test-suite.mjs')).href
+  )) as StoryTestSuiteModule;
+}
+
+async function importFileAudit(): Promise<FileAuditModule> {
+  return (await import(
+    pathToFileURL(resolve(process.cwd(), 'scripts/file-audit.mjs')).href
+  )) as FileAuditModule;
+}
+
+describe('Story development workflow scripts', () => {
+  it('exposes domain-scoped Story test and audit commands', () => {
+    expect(packageJson.scripts['test:story']).toBe('node scripts/story-test-suite.mjs');
+    expect(packageJson.scripts['test:story:serial']).toBe(
+      'node scripts/story-test-suite.mjs --serial',
+    );
+    expect(packageJson.scripts['test:story:runtime']).toBe(
+      'node scripts/story-test-suite.mjs --suite=runtime',
+    );
+    expect(packageJson.scripts['test:story:ui']).toBe(
+      'node scripts/story-test-suite.mjs --suite=app',
+    );
+    expect(packageJson.scripts['test:story:shared']).toBe(
+      'node scripts/story-test-suite.mjs --suite=shared',
+    );
+    expect(packageJson.scripts['test:story:e2e']).toBe(
+      'playwright test -c playwright.config.ts tests/e2e/ai-interactive-story-smoke.spec.ts',
+    );
+    expect(packageJson.scripts['audit:files']).toBe('node scripts/file-audit.mjs');
+    expect(packageJson.scripts['audit:story-files']).toBe('node scripts/file-audit.mjs --story');
+  });
+
+  it('builds a parallel Story vitest command from a curated domain suite', async () => {
+    const { buildVitestArgs, storyTestSuites } = await importStoryTestSuite();
+
+    expect(storyTestSuites.runtime).toEqual(
+      expect.arrayContaining([
+        'tests/main/story',
+        'tests/main/services/story-runtime-service.test.ts',
+        'tests/main/services/story-scenes-service.test.ts',
+      ]),
+    );
+    expect(storyTestSuites.app).toContain('tests/app/story-session-screen.test.tsx');
+    expect(storyTestSuites.shared).toContain('tests/shared/story-state.test.ts');
+
+    const args = buildVitestArgs();
+
+    expect(args[0]).toBe('run');
+    expect(args).not.toContain('--fileParallelism=false');
+    expect(args).toEqual(expect.arrayContaining(storyTestSuites.all));
+  });
+
+  it('can force serial Story test execution for fixture-sensitive debugging', async () => {
+    const { buildVitestArgs } = await importStoryTestSuite();
+
+    expect(buildVitestArgs({ serial: true })).toContain('--fileParallelism=false');
+    expect(buildVitestArgs({ suite: 'app' })).toEqual(
+      expect.arrayContaining(['run', 'tests/app/story-session-screen.test.tsx']),
+    );
+    expect(buildVitestArgs({ passThrough: ['-t', 'debug'] }).slice(-2)).toEqual(['-t', 'debug']);
+  });
+
+  it('classifies oversized files and recognizes Story-owned paths', async () => {
+    const { classifyLineCount, fileAuditThresholds, formatAuditMarkdown, isStoryScopedPath } =
+      await importFileAudit();
+
+    expect(classifyLineCount(fileAuditThresholds.warning - 1)).toBe('ok');
+    expect(classifyLineCount(fileAuditThresholds.warning)).toBe('warning');
+    expect(classifyLineCount(fileAuditThresholds.splitPlan)).toBe('split-plan');
+    expect(classifyLineCount(fileAuditThresholds.critical)).toBe('critical');
+
+    expect(isStoryScopedPath('src/features/story/StorySessionScreen.tsx')).toBe(true);
+    expect(isStoryScopedPath('src/main/services/story-runtime-service.ts')).toBe(true);
+    expect(isStoryScopedPath('tests/shared/story-state.test.ts')).toBe(true);
+    expect(isStoryScopedPath('src/features/chat/ChatScreen.tsx')).toBe(false);
+
+    expect(
+      formatAuditMarkdown(
+        [
+          {
+            lineCount: fileAuditThresholds.critical,
+            path: 'src/features/story/StoryProjectHub.tsx',
+            severity: 'critical',
+          },
+        ],
+        { limit: 1 },
+      ),
+    ).toContain('| critical | 2000 | src/features/story/StoryProjectHub.tsx |');
+  });
+});

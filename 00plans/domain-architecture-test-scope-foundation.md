@@ -1,0 +1,77 @@
+# Domain Architecture Test Scope Foundation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
+> (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox
+> (`- [ ]`) syntax for tracking.
+
+**Goal:** Establish fast Story-domain verification and a file-size audit before the next Story feature work.
+
+**Architecture:** Keep full-app tests as the release/cross-app gate, but add Story-specific test lanes for
+daily Story development. Document the backend/frontend domain boundaries so future refactors move logic out
+of service/screen megafiles in small, testable stages.
+
+**Tech Stack:** npm scripts, Vitest, Playwright, Node ESM scripts, Electron/React/TypeScript.
+
+---
+
+## Task 1: Story Test Lane
+
+**Files:**
+
+- Create: `scripts/story-test-suite.mjs`
+- Modify: `package.json`
+- Test: `tests/main/packaging/story-dev-workflow-scripts.test.ts`
+
+- [x] Add a red test proving package scripts and curated Story test suites are absent.
+- [x] Add `test:story`, `test:story:serial`, `test:story:runtime`, `test:story:ui`,
+      `test:story:shared`, and `test:story:e2e`.
+- [x] Keep default Story tests parallel; serial mode is explicit fallback.
+- [x] Verify with `npm run test:story`.
+
+## Task 2: File Audit Lane
+
+**Files:**
+
+- Create: `scripts/file-audit.mjs`
+- Modify: `package.json`
+- Test: `tests/main/packaging/story-dev-workflow-scripts.test.ts`
+
+- [x] Add line-count thresholds: warning 600, split-plan 1200, critical 2000.
+- [x] Add `audit:files` and `audit:story-files`.
+- [x] Support Story-only filtering.
+- [x] Verify with `npm run audit:story-files`.
+
+## Task 3: Domain Rules
+
+**Files:**
+
+- Create: `00docs/domain-architecture-and-test-scope.md`
+- Modify: `00docs/development-rules-v1.md`
+
+- [x] Document the three-app framing: Chat, Story, future Roleplay.
+- [x] Define backend rule: `src/main/services` is facade/API, domain logic belongs in domain modules.
+- [x] Define frontend Story slices and shared-component ownership.
+- [x] Document Story test lane usage and full-test criteria.
+- [x] Document file-size thresholds and current hotspots.
+
+## Task 4: Near-Term Refactor Backlog
+
+Future small stages should happen in this order:
+
+1. Split `tests/main/services/story-runtime-service.test.ts` by runtime workflow.
+2. Extract `StorySessionScreen` debug/review/role/composer pieces into Story session slice modules.
+3. Move Story runtime use cases out of `src/main/services/story-runtime-service.ts` into
+   `src/main/story`.
+4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior.
+
+Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
+
+## Verification
+
+- [x] `npm test -- tests/main/packaging/story-dev-workflow-scripts.test.ts`
+- [x] `npm run test:story`
+- [x] `npm run audit:story-files`
+- [x] `npm run typecheck`
+- [x] `npm run lint`
+- [x] `npm run build`
+- [x] `git diff --check`

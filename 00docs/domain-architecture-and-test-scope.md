@@ -1,0 +1,127 @@
+# Domain Architecture And Test Scope
+
+Дата: 2026-06-06
+
+Статус: архитектурное правило перед продолжением `AI Interactive Story`.
+
+`infinity-chat` больше нельзя рассматривать как одно приложение с общей кучей backend services и frontend
+screens. Внутри репозитория живут как минимум три продуктовых приложения:
+
+- `Chat` - обычный чат, memory, files, providers;
+- `Story` - интерактивная история, scenes, codex, agentic runtime, subjective psyche;
+- `Roleplay` - будущий отдельный режим, который может переиспользовать часть инфраструктуры, но не должен
+  раствориться в Story или Chat.
+
+## 1. Backend Boundary
+
+`src/main/services` должен быть application/API слоем, а не местом, где лежит вся доменная логика.
+
+Правило:
+
+```text
+IPC/service facade -> domain use case -> repositories/adapters
+```
+
+Для Story это значит:
+
+- `src/main/services/story-*.ts` принимает DTO, валидирует внешние request boundaries и оркестрирует
+  транзакции;
+- `src/main/story/*` владеет Story domain logic: context assembly, runtime pipeline, proposals, codex,
+  scene completion, subjective state, image-poise, story-state compatibility;
+- новые Story use cases добавляются в `src/main/story`, а не раздувают `story-runtime-service.ts`;
+- cross-app infrastructure остается в `src/main/chat`, `src/main/db`, `src/main/files`, `src/main/memory`,
+  `src/main/providers`, `src/main/rag`, `src/main/jobs`;
+- shared IPC/schema contracts остаются в `src/shared`, но не должны становиться свалкой application logic.
+
+Целевой сервисный файл должен быть тонким: parse input, call domain use case, map output.
+
+## 2. Frontend Boundary
+
+`src/features/story` является Story-app frontend domain, но его тоже нужно дробить по product slices.
+
+Целевые slices:
+
+- `src/features/story/session` - playable scene screen, transcript, choices, debug, review inbox entry;
+- `src/features/story/preparation` - scene preparation;
+- `src/features/story/hub` - Story project hub and maps;
+- `src/features/story/codex` - entities, relations, events and drawers;
+- `src/features/story/assistants` - Story-specific AI assistant drawers/tools;
+- `src/features/story/shared` - Story-only UI helpers and model utilities.
+
+App-wide primitives остаются в `src/shared/ui`. Story-only components should not be promoted to
+`src/shared` until Chat/Roleplay also need them.
+
+## 3. Test Lanes
+
+Full `npm test` remains the release/cross-app regression gate, but day-to-day Story work should use a
+domain lane first:
+
+```text
+npm run test:story
+```
+
+Story lane includes:
+
+- `tests/main/story`;
+- `tests/main/services/story-*.test.ts`;
+- `tests/app/story-*.test.ts(x)`;
+- `tests/shared/story-*.test.ts`;
+- Story e2e smoke separately through `npm run test:story:e2e`.
+
+`npm run test:story` uses Vitest file parallelism. If a DB fixture or debugging session needs serialized
+execution, use:
+
+```text
+npm run test:story:serial
+```
+
+`vitest related --run <files>` is allowed as an extra local narrowing tool, but it is not the primary Story
+gate yet. It can over-select backend service tests and currently exposes fixture timeout sensitivity under
+parallel execution.
+
+## 4. File Size Rules For AI Development
+
+Large files are a direct productivity cost for AI-assisted development. They burn context, hide ownership
+and make safe edits harder.
+
+Thresholds:
+
+|     Lines | Status     | Rule                                                                                |
+| --------: | ---------- | ----------------------------------------------------------------------------------- |
+|   `< 600` | ok         | Preferred size for active domain files.                                             |
+|  `>= 600` | warning    | Touch only with a narrow local plan.                                                |
+| `>= 1200` | split-plan | New work should extract a focused module first or include a split task.             |
+| `>= 2000` | critical   | Do not add meaningful behavior unless the stage is explicitly a decomposition step. |
+
+Audit commands:
+
+```text
+npm run audit:files
+npm run audit:story-files
+```
+
+## 5. Current Story Hotspots
+
+Initial audit candidates:
+
+| File                                                | Approx lines | Next action                                                                                                             |
+| --------------------------------------------------- | -----------: | ----------------------------------------------------------------------------------------------------------------------- |
+| `src/features/story/StoryProjectHub.tsx`            |        10115 | Critical split into hub slices before adding hub behavior.                                                              |
+| `tests/main/services/story-runtime-service.test.ts` |         4902 | Split by runtime workflow: choices, agentic turn, subjective proposals, scene-state compatibility, rollback/regenerate. |
+| `tests/app/story-scene-preparation-screen.test.tsx` |         2405 | Split by preparation form, actor/controller setup, assistant flows.                                                     |
+| `src/main/services/story-runtime-service.ts`        |         2125 | Move domain use cases into `src/main/story`; keep service as facade.                                                    |
+| `src/features/story/StorySessionScreen.tsx`         |         1592 | Extract debug dialog, review inbox, role dialog and composer/transcript pieces.                                         |
+
+## 6. Migration Policy
+
+Do not attempt one giant folder move. Each future domain refactor should be a small stage:
+
+1. add/adjust tests in the domain lane;
+2. extract one responsibility into a new domain module;
+3. keep public behavior unchanged;
+4. run `npm run test:story`, `npm run typecheck`, `npm run lint`, `npm run build`;
+5. commit;
+6. update KB if the boundary is non-obvious.
+
+The near-term goal is not prettier folders. The goal is isolated reasoning: a Story change should usually
+fit in Story files, run Story tests and avoid unrelated Chat/Roleplay context.

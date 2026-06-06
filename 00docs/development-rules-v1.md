@@ -10,6 +10,7 @@
 - React renderer code starts in `src/app`.
 - Shared renderer/domain utilities live in `src/shared`.
 - Feature code lives in `src/features/<feature-name>`.
+- Domain architecture and test-scope rules live in `00docs/domain-architecture-and-test-scope.md`.
 - Long-running or heavy work belongs in `src/workers` or a future Electron utility process boundary.
 - SQL-first Postgres migrations live in `migrations/postgres`.
 
@@ -63,7 +64,12 @@
 
 - Unit and component tests use Vitest.
 - Component tests use React Testing Library.
-- Each stage must end with `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build`.
+- Each Story-only stage must end with `npm run typecheck`, `npm run lint`, `npm run test:story`, and
+  `npm run build`.
+- Use `npm run test:story:serial` when debugging fixture-sensitive Story tests that need serialized file
+  execution.
+- Use full `npm run test` for cross-app changes, shared infrastructure changes, release gates, or when a
+  Story change touches Chat/Roleplay/shared behavior outside the Story lane.
 - When a stage adds user-facing Electron behavior, run `npm run dev` and verify the window manually until Playwright is introduced.
 
 ## Documentation
