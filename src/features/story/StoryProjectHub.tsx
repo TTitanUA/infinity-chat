@@ -150,12 +150,12 @@ import {
   type CharacterExtractionCandidate,
 } from './story-project-hub-layer-parsers';
 import {
-  STORY_RELATIONS_NORMALIZE_TOOL_NAME,
   createRelationCandidateSearchSystemPrompt,
   createRelationCandidateValidationSystemPrompt,
   createRelationProfileNormalizationSystemPrompt,
   createRelationProfileProseSystemPrompt,
 } from './story-project-hub-relation-prompts';
+import { parseRelationProfileNormalizationToolCall } from './story-project-hub-relation-profile-parser';
 import {
   createRelationToolRunnerSystemPrompt,
   createStoryHubToolRunContent,
@@ -4479,10 +4479,6 @@ function StoryFlowEdgeLine({
   );
 }
 
-function truncateStoryMapText(value: string, maxLength: number): string {
-  return value.length > maxLength ? `${value.slice(0, maxLength - 1).trimEnd()}…` : value;
-}
-
 function normalizeInlineText(value: string): string {
   return value.trim().replace(/\s+/g, ' ');
 }
@@ -4505,27 +4501,6 @@ type RelationExtractionProfile = {
   readonly strength: number;
   readonly summary: string;
   readonly targetEntityId: string;
-};
-
-type NormalizedRelationProfile = {
-  readonly attributes: Record<string, JsonValue>;
-  readonly label: string;
-  readonly relationType: string;
-  readonly sourceEntityId: string;
-  readonly strength: number;
-  readonly summary: string;
-  readonly targetEntityId: string;
-};
-
-type ExtractedRelationProfile = {
-  readonly dynamics: string;
-  readonly evidence: string;
-  readonly relationType: string;
-  readonly sourceEntityId: string;
-  readonly strength: number;
-  readonly summary: string;
-  readonly targetEntityId: string;
-  readonly tension: string;
 };
 
 type StoryAssistantRuntimeSettings = ReturnType<typeof buildStoryAssistantRuntimeSettings>;
@@ -4811,93 +4786,6 @@ function findStoryReadinessAuditSession(
   );
 }
 
-function parseRelationProfileNormalizationToolCall(
-  content: string,
-  fallbackCandidate: RelationExtractionCandidate,
-): NormalizedRelationProfile | null {
-  const candidates = getJsonCandidates(content);
-
-  for (const candidate of candidates) {
-    const parsed = parseJson(candidate);
-    const toolCall = readRelationProfileNormalizationToolCall(parsed, fallbackCandidate);
-
-    if (toolCall !== null) {
-      return toolCall;
-    }
-  }
-
-  return null;
-}
-
-function readRelationProfileNormalizationToolCall(
-  value: unknown,
-  fallbackCandidate: RelationExtractionCandidate,
-): NormalizedRelationProfile | null {
-  const toolCallValue = readExpectedToolCallRecord(value, STORY_RELATIONS_NORMALIZE_TOOL_NAME);
-
-  if (toolCallValue === null) {
-    return null;
-  }
-
-  const argumentsValue = readToolArguments(toolCallValue);
-  const relationValue = isUnknownRecord(argumentsValue.relation)
-    ? argumentsValue.relation
-    : isUnknownRecord(argumentsValue.entity)
-      ? argumentsValue.entity
-      : argumentsValue;
-  const relation = readExtractedRelationProfile(relationValue, fallbackCandidate);
-
-  if (relation === null) {
-    return null;
-  }
-
-  return {
-    attributes: createExtractedRelationAttributes(relation, fallbackCandidate),
-    label: `${fallbackCandidate.sourceLabel} -> ${fallbackCandidate.targetLabel}: ${
-      relation.relationType
-    }`,
-    relationType: relation.relationType,
-    sourceEntityId: relation.sourceEntityId,
-    strength: relation.strength,
-    summary:
-      normalizeInlineText(relation.summary) ||
-      truncateStoryMapText(normalizeInlineText(relation.dynamics || relation.evidence), 260) ||
-      fallbackCandidate.evidence ||
-      'Связь из черновика.',
-    targetEntityId: relation.targetEntityId,
-  };
-}
-
-function readExtractedRelationProfile(
-  value: unknown,
-  fallbackCandidate: RelationExtractionCandidate,
-): ExtractedRelationProfile | null {
-  if (!isUnknownRecord(value)) {
-    return null;
-  }
-
-  const relationType = normalizeInlineText(
-    readScalarString(value.relationType) ??
-      readScalarString(value.type) ??
-      fallbackCandidate.relationType,
-  );
-
-  if (relationType.length === 0) {
-    return null;
-  }
-
-  return {
-    dynamics: readScalarString(value.dynamics) ?? '',
-    evidence: readScalarString(value.evidence) ?? fallbackCandidate.evidence,
-    relationType,
-    sourceEntityId: fallbackCandidate.sourceEntityId,
-    strength: clampRelationStrengthValue(value.strength ?? fallbackCandidate.strength),
-    summary: readScalarString(value.summary) ?? readScalarString(value.description) ?? '',
-    targetEntityId: fallbackCandidate.targetEntityId,
-    tension: readScalarString(value.tension) ?? '',
-  };
-}
-
 function updateSelectedIds(
   currentIds: readonly string[],
   id: string,
@@ -4908,183 +4796,6 @@ function updateSelectedIds(
   }
 
   return currentIds.filter((currentId) => currentId !== id);
-}
-
-function createExtractedRelationAttributes(
-  relation: ExtractedRelationProfile,
-  fallbackCandidate: RelationExtractionCandidate,
-): Record<string, JsonValue> {
-  const attributes: Record<string, JsonValue> = {
-    profileStatus: 'candidate',
-    sourceNodeId: fallbackCandidate.id,
-    storyRelationProfileVersion: 1,
-  };
-
-  addStringAttribute(attributes, 'summary', relation.summary);
-  addStringAttribute(attributes, 'dynamics', relation.dynamics);
-  addStringAttribute(attributes, 'tension', relation.tension);
-  addStringAttribute(attributes, 'evidence', relation.evidence);
-
-  return attributes;
-}
-
-function addStringAttribute(
-  attributes: Record<string, JsonValue>,
-  key: string,
-  value: string,
-): void {
-  const normalized = normalizeInlineText(value);
-
-  if (normalized.length > 0) {
-    attributes[key] = normalized;
-  }
-}
-
-function readExpectedToolCallRecord(
-  value: unknown,
-  expectedToolName: string,
-): Record<string, unknown> | null {
-  if (!isUnknownRecord(value)) {
-    return null;
-  }
-
-  const toolName = readString(value.tool) ?? readString(value.name);
-
-  if (toolName === expectedToolName) {
-    return value;
-  }
-
-  if (isUnknownRecord(value.function)) {
-    const functionName = readString(value.function.name);
-
-    if (functionName === expectedToolName) {
-      return {
-        tool: functionName,
-        arguments: value.function.arguments ?? value.arguments ?? value.input ?? value.parameters,
-      };
-    }
-  }
-
-  const wrappedValues = [
-    value.tool_call,
-    value.toolCall,
-    value.call,
-    ...(Array.isArray(value.tool_calls) ? value.tool_calls : []),
-    ...(Array.isArray(value.toolCalls) ? value.toolCalls : []),
-  ];
-
-  for (const wrappedValue of wrappedValues) {
-    const toolCallValue = readExpectedToolCallRecord(wrappedValue, expectedToolName);
-
-    if (toolCallValue !== null) {
-      return toolCallValue;
-    }
-  }
-
-  return null;
-}
-
-function readToolArguments(value: Record<string, unknown>): Record<string, unknown> {
-  const argumentsValue =
-    readToolArgumentRecord(value.arguments) ??
-    readToolArgumentRecord(value.input) ??
-    readToolArgumentRecord(value.parameters);
-
-  if (argumentsValue !== null) {
-    return argumentsValue;
-  }
-
-  return value;
-}
-
-function readToolArgumentRecord(value: unknown): Record<string, unknown> | null {
-  if (isUnknownRecord(value)) {
-    return value;
-  }
-
-  if (typeof value !== 'string') {
-    return null;
-  }
-
-  const parsed = parseJson(value);
-
-  return isUnknownRecord(parsed) ? parsed : null;
-}
-
-function clampRelationStrengthValue(value: unknown): number {
-  const parsed =
-    typeof value === 'number' ? value : typeof value === 'string' ? Number.parseInt(value, 10) : 0;
-
-  if (!Number.isFinite(parsed)) {
-    return 0;
-  }
-
-  return Math.max(-100, Math.min(100, Math.round(parsed)));
-}
-
-function getJsonCandidates(content: string): string[] {
-  const trimmed = content.trim();
-  const candidates = trimmed.length === 0 ? [] : [trimmed];
-  const fencedBlockPattern = /```(?:json)?\s*([\s\S]*?)```/giu;
-  let fencedBlock = fencedBlockPattern.exec(content);
-
-  while (fencedBlock !== null) {
-    const fencedJson = fencedBlock[1];
-
-    if (fencedJson !== undefined) {
-      candidates.push(fencedJson.trim());
-    }
-
-    fencedBlock = fencedBlockPattern.exec(content);
-  }
-
-  const firstBrace = content.indexOf('{');
-  const lastBrace = content.lastIndexOf('}');
-
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    candidates.push(content.slice(firstBrace, lastBrace + 1));
-  }
-
-  return candidates;
-}
-
-function parseJson(candidate: string): unknown {
-  try {
-    return JSON.parse(candidate);
-  } catch {
-    return null;
-  }
-}
-
-function readString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
-function readScalarString(value: unknown): string | null {
-  if (typeof value === 'string') {
-    return value;
-  }
-
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-
-  if (Array.isArray(value)) {
-    return value
-      .map((item) =>
-        typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean'
-          ? String(item)
-          : '',
-      )
-      .filter(Boolean)
-      .join('; ');
-  }
-
-  return null;
-}
-
-function isUnknownRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function getRecordString(record: Record<string, JsonValue>, key: string): string {
