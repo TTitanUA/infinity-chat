@@ -55,6 +55,7 @@ import {
 } from '@app/routing/routePaths';
 import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
+import { createStoryHubExtractionCloseHandler } from './story-project-hub-extraction-actions';
 import { runStoryHubRelationCandidateExtraction } from './story-project-hub-relation-candidate-runner';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
 import {
@@ -2070,36 +2071,6 @@ export function StoryProjectHub({
     );
   }
 
-  function handleCharacterExtractionClose(): void {
-    setCharacterExtractionPipeline(null);
-    setIsExtractingCharacters(false);
-  }
-
-  function handleLocationExtractionClose(): void {
-    setLocationExtractionPipeline(null);
-    setIsExtractingLocations(false);
-  }
-
-  function handleGroupExtractionClose(): void {
-    setGroupExtractionPipeline(null);
-    setIsExtractingGroups(false);
-  }
-
-  function handleCanonExtractionClose(): void {
-    setCanonExtractionPipeline(null);
-    setIsExtractingCanon(false);
-  }
-
-  function handleStorylineExtractionClose(): void {
-    setStorylineExtractionPipeline(null);
-    setIsExtractingStorylines(false);
-  }
-
-  function handleRelationExtractionClose(): void {
-    setRelationExtractionPipeline(null);
-    setIsExtractingRelations(false);
-  }
-
   function openLayerSidebar(mode: StoryLayerSidebarMode): void {
     setSelectedNodeId(null);
     setRelationsSidebarOpen(false);
@@ -2432,7 +2403,10 @@ export function StoryProjectHub({
         canon={{
           isBusy: isExtractingCanon,
           onCandidateSelectionChange: handleCanonCandidateSelectionChange,
-          onClose: handleCanonExtractionClose,
+          onClose: createStoryHubExtractionCloseHandler(
+            setCanonExtractionPipeline,
+            setIsExtractingCanon,
+          ),
           onContinue: () => void handleContinueCanonExtraction(),
           onCreateSelected: () => void handleCreateSelectedCanonProfiles(),
           onProfileSelectionChange: handleCanonProfileSelectionChange,
@@ -2441,7 +2415,10 @@ export function StoryProjectHub({
         character={{
           isBusy: isExtractingCharacters,
           onCandidateSelectionChange: handleCandidateSelectionChange,
-          onClose: handleCharacterExtractionClose,
+          onClose: createStoryHubExtractionCloseHandler(
+            setCharacterExtractionPipeline,
+            setIsExtractingCharacters,
+          ),
           onContinue: () => void handleContinueCharacterExtraction(),
           onCreateSelected: () => void handleCreateSelectedCharacterProfiles(),
           onProfileSelectionChange: handleProfileSelectionChange,
@@ -2450,7 +2427,10 @@ export function StoryProjectHub({
         group={{
           isBusy: isExtractingGroups,
           onCandidateSelectionChange: handleGroupCandidateSelectionChange,
-          onClose: handleGroupExtractionClose,
+          onClose: createStoryHubExtractionCloseHandler(
+            setGroupExtractionPipeline,
+            setIsExtractingGroups,
+          ),
           onContinue: () => void handleContinueGroupExtraction(),
           onCreateSelected: () => void handleCreateSelectedGroupProfiles(),
           onProfileSelectionChange: handleGroupProfileSelectionChange,
@@ -2459,7 +2439,10 @@ export function StoryProjectHub({
         location={{
           isBusy: isExtractingLocations,
           onCandidateSelectionChange: handleLocationCandidateSelectionChange,
-          onClose: handleLocationExtractionClose,
+          onClose: createStoryHubExtractionCloseHandler(
+            setLocationExtractionPipeline,
+            setIsExtractingLocations,
+          ),
           onContinue: () => void handleContinueLocationExtraction(),
           onCreateSelected: () => void handleCreateSelectedLocationProfiles(),
           onProfileSelectionChange: handleLocationProfileSelectionChange,
@@ -2468,7 +2451,10 @@ export function StoryProjectHub({
         relation={{
           isBusy: isExtractingRelations,
           onCandidateSelectionChange: handleRelationCandidateSelectionChange,
-          onClose: handleRelationExtractionClose,
+          onClose: createStoryHubExtractionCloseHandler(
+            setRelationExtractionPipeline,
+            setIsExtractingRelations,
+          ),
           onContinue: () => void handleContinueRelationExtraction(),
           onCreateSelected: () => void handleCreateSelectedRelationProfiles(),
           onProfileSelectionChange: handleRelationProfileSelectionChange,
@@ -2477,7 +2463,10 @@ export function StoryProjectHub({
         storyline={{
           isBusy: isExtractingStorylines,
           onCandidateSelectionChange: handleStorylineCandidateSelectionChange,
-          onClose: handleStorylineExtractionClose,
+          onClose: createStoryHubExtractionCloseHandler(
+            setStorylineExtractionPipeline,
+            setIsExtractingStorylines,
+          ),
           onContinue: () => void handleContinueStorylineExtraction(),
           onCreateSelected: () => void handleCreateSelectedStorylineProfiles(),
           onProfileSelectionChange: handleStorylineProfileSelectionChange,

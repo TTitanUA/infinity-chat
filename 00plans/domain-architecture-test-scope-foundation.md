@@ -117,7 +117,9 @@ Future small stages should happen in this order:
    `story-project-hub-extraction-dialog-model.ts`; `StoryProjectHub.tsx` is now 2890 lines. Continue by
    extracting more hub action/data helpers. Nineteenth frontend slice completed: reusable extraction selection
    updater construction now lives in `story-project-hub-selection-model.ts`; `StoryProjectHub.tsx` remains 2890
-   lines, with repeated selection callback bodies removed.
+   lines, with repeated selection callback bodies removed. Twentieth frontend slice completed: extraction close
+   handler construction now lives in `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now
+   2879 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
