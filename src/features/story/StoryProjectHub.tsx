@@ -57,6 +57,7 @@ import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
 import {
   createStoryHubExtractionCloseHandler,
+  getStoryHubExtractionSelectedCandidates,
   getStoryHubExtractionSelectedProfiles,
 } from './story-project-hub-extraction-actions';
 import { runStoryHubRelationCandidateExtraction } from './story-project-hub-relation-candidate-runner';
@@ -103,7 +104,6 @@ import {
   createStoryHubReviewPipelineState,
   createStoryHubSelectingPipelineState,
   createStoryHubExtractionSelectionUpdater,
-  getStoryHubCandidateSelectionGate,
 } from './story-project-hub-selection-model';
 import {
   createStoryReadinessAuditSystemPrompt,
@@ -825,18 +825,16 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectionGate = getStoryHubCandidateSelectionGate(
+    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
       characterExtractionPipeline,
       'Выберите хотя бы одного кандидата.',
+      setCharacterExtractionPipeline,
+      setIsExtractingCharacters,
     );
 
-    if (selectionGate.status === 'empty') {
-      setCharacterExtractionPipeline(selectionGate.state);
-      setIsExtractingCharacters(false);
+    if (selectedCandidates === null) {
       return;
     }
-
-    const selectedCandidates = selectionGate.items;
 
     setIsExtractingCharacters(true);
     setCharacterExtractionPipeline(
@@ -1016,18 +1014,16 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectionGate = getStoryHubCandidateSelectionGate(
+    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
       locationExtractionPipeline,
       'Выберите хотя бы одну локацию.',
+      setLocationExtractionPipeline,
+      setIsExtractingLocations,
     );
 
-    if (selectionGate.status === 'empty') {
-      setLocationExtractionPipeline(selectionGate.state);
-      setIsExtractingLocations(false);
+    if (selectedCandidates === null) {
       return;
     }
-
-    const selectedCandidates = selectionGate.items;
 
     setIsExtractingLocations(true);
     setLocationExtractionPipeline(
@@ -1207,18 +1203,16 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectionGate = getStoryHubCandidateSelectionGate(
+    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
       groupExtractionPipeline,
       'Выберите хотя бы одну группу.',
+      setGroupExtractionPipeline,
+      setIsExtractingGroups,
     );
 
-    if (selectionGate.status === 'empty') {
-      setGroupExtractionPipeline(selectionGate.state);
-      setIsExtractingGroups(false);
+    if (selectedCandidates === null) {
       return;
     }
-
-    const selectedCandidates = selectionGate.items;
 
     setIsExtractingGroups(true);
     setGroupExtractionPipeline(
@@ -1399,18 +1393,16 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectionGate = getStoryHubCandidateSelectionGate(
+    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
       canonExtractionPipeline,
       'Выберите хотя бы один факт канона.',
+      setCanonExtractionPipeline,
+      setIsExtractingCanon,
     );
 
-    if (selectionGate.status === 'empty') {
-      setCanonExtractionPipeline(selectionGate.state);
-      setIsExtractingCanon(false);
+    if (selectedCandidates === null) {
       return;
     }
-
-    const selectedCandidates = selectionGate.items;
 
     setIsExtractingCanon(true);
     setCanonExtractionPipeline(
@@ -1591,18 +1583,16 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectionGate = getStoryHubCandidateSelectionGate(
+    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
       storylineExtractionPipeline,
       'Выберите хотя бы одну линию истории.',
+      setStorylineExtractionPipeline,
+      setIsExtractingStorylines,
     );
 
-    if (selectionGate.status === 'empty') {
-      setStorylineExtractionPipeline(selectionGate.state);
-      setIsExtractingStorylines(false);
+    if (selectedCandidates === null) {
       return;
     }
-
-    const selectedCandidates = selectionGate.items;
 
     setIsExtractingStorylines(true);
     setStorylineExtractionPipeline(
@@ -1875,18 +1865,16 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectionGate = getStoryHubCandidateSelectionGate(
+    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
       relationExtractionPipeline,
       'Выберите хотя бы одну связь.',
+      setRelationExtractionPipeline,
+      setIsExtractingRelations,
     );
 
-    if (selectionGate.status === 'empty') {
-      setRelationExtractionPipeline(selectionGate.state);
-      setIsExtractingRelations(false);
+    if (selectedCandidates === null) {
       return;
     }
-
-    const selectedCandidates = selectionGate.items;
 
     setIsExtractingRelations(true);
     setRelationExtractionPipeline(

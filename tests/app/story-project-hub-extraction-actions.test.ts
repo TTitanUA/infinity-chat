@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createStoryHubExtractionCloseHandler,
+  getStoryHubExtractionSelectedCandidates,
   getStoryHubExtractionSelectedProfiles,
   resolveStoryHubExtractionSelectionGate,
 } from '@features/story/story-project-hub-extraction-actions';
@@ -111,6 +112,51 @@ describe('story-project-hub-extraction-actions', () => {
     expect(result).toBeNull();
     expect(setPipeline).toHaveBeenCalledWith({
       message: 'Выберите хотя бы одну карточку.',
+      stage: 'error',
+    });
+    expect(setIsBusy).toHaveBeenCalledWith(false);
+  });
+
+  it('returns selected candidates through a candidate selection gate', () => {
+    const candidates = [
+      { id: 'candidate-1', label: 'Анна' },
+      { id: 'candidate-2', label: 'Борис' },
+    ];
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+
+    const result = getStoryHubExtractionSelectedCandidates(
+      {
+        candidates,
+        selectedIds: ['candidate-2'],
+      },
+      'Выберите хотя бы одного кандидата.',
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toEqual([{ id: 'candidate-2', label: 'Борис' }]);
+    expect(setPipeline).not.toHaveBeenCalled();
+    expect(setIsBusy).not.toHaveBeenCalled();
+  });
+
+  it('applies candidate gate empty state and clears busy state', () => {
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+
+    const result = getStoryHubExtractionSelectedCandidates(
+      {
+        candidates: [{ id: 'candidate-1', label: 'Анна' }],
+        selectedIds: [],
+      },
+      'Выберите хотя бы одного кандидата.',
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toBeNull();
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'Выберите хотя бы одного кандидата.',
       stage: 'error',
     });
     expect(setIsBusy).toHaveBeenCalledWith(false);

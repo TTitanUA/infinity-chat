@@ -1,4 +1,5 @@
 import {
+  getStoryHubCandidateSelectionGate,
   getStoryHubProfileSelectionGate,
   type StoryHubSelectionGate,
 } from './story-project-hub-selection-model';
@@ -9,6 +10,10 @@ type StoryHubExtractionSelectionErrorState<TItem> = Extract<
   StoryHubSelectionGate<TItem>,
   { readonly status: 'empty' }
 >['state'];
+type StoryHubExtractionCandidateSelectionState<TCandidate extends { readonly id: string }> = {
+  readonly candidates: readonly TCandidate[];
+  readonly selectedIds: readonly string[];
+};
 type StoryHubExtractionProfileSelectionState<TProfile extends { readonly candidateId: string }> = {
   readonly profiles: readonly TProfile[];
   readonly selectedIds: readonly string[];
@@ -39,6 +44,19 @@ export function resolveStoryHubExtractionSelectionGate<TItem>(
   }
 
   return selectionGate.items;
+}
+
+export function getStoryHubExtractionSelectedCandidates<TCandidate extends { readonly id: string }>(
+  state: StoryHubExtractionCandidateSelectionState<TCandidate>,
+  emptyMessage: string,
+  setPipeline: StoryHubExtractionPipelineStateSetter<TCandidate>,
+  setIsBusy: StoryHubExtractionBusyResetter,
+): readonly TCandidate[] | null {
+  return resolveStoryHubExtractionSelectionGate(
+    getStoryHubCandidateSelectionGate(state, emptyMessage),
+    setPipeline,
+    setIsBusy,
+  );
 }
 
 export function getStoryHubExtractionSelectedProfiles<

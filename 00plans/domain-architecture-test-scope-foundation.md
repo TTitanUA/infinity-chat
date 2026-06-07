@@ -120,7 +120,9 @@ Future small stages should happen in this order:
    lines, with repeated selection callback bodies removed. Twentieth frontend slice completed: extraction close
    handler construction now lives in `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now
    2879 lines. Twenty-first frontend slice completed: create-selected profile gate resolution now also lives in
-   `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now 2870 lines.
+   `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now 2870 lines. Twenty-second frontend
+   slice completed: continue-flow candidate gate resolution now also lives in
+   `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now 2857 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
