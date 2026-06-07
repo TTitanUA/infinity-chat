@@ -6,14 +6,13 @@ import {
   StoryProjectHubExtractionDialogs,
   StoryReadinessAuditDialog,
   StoryRelationsToolsSidebar,
-  type CharacterExtractionPipelineState,
   type ReadinessAuditState,
   type RelationDeleteTarget,
-  type RelationExtractionPipelineState,
   type StoryHubLayer,
   type StoryLayerActionStatus,
   type StoryLayerSidebarMode,
 } from './story-project-hub-ui';
+import type { StoryProjectHubExtractionDialogBindings } from './story-project-hub-extraction-dialog-bindings';
 import type {
   StoryCodexEntity,
   StoryCodexRelation,
@@ -25,25 +24,6 @@ import {
 } from './story-project-hub-map-model';
 import type { StoryHubRelationDeleteStatus } from './story-project-hub-relation-delete-actions';
 import type { RelationToolId } from './story-project-hub-relation-tools';
-
-type ExtractionDialogBinding<TState> = {
-  readonly isBusy: boolean;
-  readonly onCandidateSelectionChange: (candidateId: string, selected: boolean) => void;
-  readonly onClose: () => void;
-  readonly onContinue: () => void;
-  readonly onCreateSelected: () => void;
-  readonly onProfileSelectionChange: (candidateId: string, selected: boolean) => void;
-  readonly state: TState | null;
-};
-
-type StoryProjectHubExtractionDialogBindings = {
-  readonly canon: ExtractionDialogBinding<CharacterExtractionPipelineState>;
-  readonly character: ExtractionDialogBinding<CharacterExtractionPipelineState>;
-  readonly group: ExtractionDialogBinding<CharacterExtractionPipelineState>;
-  readonly location: ExtractionDialogBinding<CharacterExtractionPipelineState>;
-  readonly relation: ExtractionDialogBinding<RelationExtractionPipelineState>;
-  readonly storyline: ExtractionDialogBinding<CharacterExtractionPipelineState>;
-};
 
 export function StoryProjectHubOverlays({
   activeLayer,

@@ -14,11 +14,11 @@ import {
 } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
 import {
-  createStoryHubExtractionCloseHandler,
   startStoryHubExtractionCandidateDiscovery,
   startStoryHubExtractionCandidateExpansion,
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
+import { createStoryProjectHubExtractionDialogBindings } from './story-project-hub-extraction-dialog-bindings';
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
 import { storyHubLayers } from './story-project-hub-content';
 import { StoryProjectHubCanvas } from './story-project-hub-canvas';
@@ -1222,6 +1222,69 @@ export function StoryProjectHub({
     );
   }
 
+  const extractionDialogs = createStoryProjectHubExtractionDialogBindings({
+    canon: {
+      isBusy: isExtractingCanon,
+      onCandidateSelectionChange: handleCanonCandidateSelectionChange,
+      onContinue: () => void handleContinueCanonExtraction(),
+      onCreateSelected: () => void handleCreateSelectedCanonProfiles(),
+      onProfileSelectionChange: handleCanonProfileSelectionChange,
+      setIsBusy: setIsExtractingCanon,
+      setPipeline: setCanonExtractionPipeline,
+      state: canonExtractionPipeline,
+    },
+    character: {
+      isBusy: isExtractingCharacters,
+      onCandidateSelectionChange: handleCandidateSelectionChange,
+      onContinue: () => void handleContinueCharacterExtraction(),
+      onCreateSelected: () => void handleCreateSelectedCharacterProfiles(),
+      onProfileSelectionChange: handleProfileSelectionChange,
+      setIsBusy: setIsExtractingCharacters,
+      setPipeline: setCharacterExtractionPipeline,
+      state: characterExtractionPipeline,
+    },
+    group: {
+      isBusy: isExtractingGroups,
+      onCandidateSelectionChange: handleGroupCandidateSelectionChange,
+      onContinue: () => void handleContinueGroupExtraction(),
+      onCreateSelected: () => void handleCreateSelectedGroupProfiles(),
+      onProfileSelectionChange: handleGroupProfileSelectionChange,
+      setIsBusy: setIsExtractingGroups,
+      setPipeline: setGroupExtractionPipeline,
+      state: groupExtractionPipeline,
+    },
+    location: {
+      isBusy: isExtractingLocations,
+      onCandidateSelectionChange: handleLocationCandidateSelectionChange,
+      onContinue: () => void handleContinueLocationExtraction(),
+      onCreateSelected: () => void handleCreateSelectedLocationProfiles(),
+      onProfileSelectionChange: handleLocationProfileSelectionChange,
+      setIsBusy: setIsExtractingLocations,
+      setPipeline: setLocationExtractionPipeline,
+      state: locationExtractionPipeline,
+    },
+    relation: {
+      isBusy: isExtractingRelations,
+      onCandidateSelectionChange: handleRelationCandidateSelectionChange,
+      onContinue: () => void handleContinueRelationExtraction(),
+      onCreateSelected: () => void handleCreateSelectedRelationProfiles(),
+      onProfileSelectionChange: handleRelationProfileSelectionChange,
+      setIsBusy: setIsExtractingRelations,
+      setPipeline: setRelationExtractionPipeline,
+      state: relationExtractionPipeline,
+    },
+    storyline: {
+      isBusy: isExtractingStorylines,
+      onCandidateSelectionChange: handleStorylineCandidateSelectionChange,
+      onContinue: () => void handleContinueStorylineExtraction(),
+      onCreateSelected: () => void handleCreateSelectedStorylineProfiles(),
+      onProfileSelectionChange: handleStorylineProfileSelectionChange,
+      setIsBusy: setIsExtractingStorylines,
+      setPipeline: setStorylineExtractionPipeline,
+      state: storylineExtractionPipeline,
+    },
+  });
+
   return (
     <div className={styles.canvasHub}>
       <StoryProjectHubCanvas
@@ -1258,80 +1321,7 @@ export function StoryProjectHub({
         }
         canOpenProfileFields={getStoryLayerProfileKindId(activeLayer.id) !== null}
         entities={mapLoadState.entities}
-        extractionDialogs={{
-          canon: {
-            isBusy: isExtractingCanon,
-            onCandidateSelectionChange: handleCanonCandidateSelectionChange,
-            onClose: createStoryHubExtractionCloseHandler(
-              setCanonExtractionPipeline,
-              setIsExtractingCanon,
-            ),
-            onContinue: () => void handleContinueCanonExtraction(),
-            onCreateSelected: () => void handleCreateSelectedCanonProfiles(),
-            onProfileSelectionChange: handleCanonProfileSelectionChange,
-            state: canonExtractionPipeline,
-          },
-          character: {
-            isBusy: isExtractingCharacters,
-            onCandidateSelectionChange: handleCandidateSelectionChange,
-            onClose: createStoryHubExtractionCloseHandler(
-              setCharacterExtractionPipeline,
-              setIsExtractingCharacters,
-            ),
-            onContinue: () => void handleContinueCharacterExtraction(),
-            onCreateSelected: () => void handleCreateSelectedCharacterProfiles(),
-            onProfileSelectionChange: handleProfileSelectionChange,
-            state: characterExtractionPipeline,
-          },
-          group: {
-            isBusy: isExtractingGroups,
-            onCandidateSelectionChange: handleGroupCandidateSelectionChange,
-            onClose: createStoryHubExtractionCloseHandler(
-              setGroupExtractionPipeline,
-              setIsExtractingGroups,
-            ),
-            onContinue: () => void handleContinueGroupExtraction(),
-            onCreateSelected: () => void handleCreateSelectedGroupProfiles(),
-            onProfileSelectionChange: handleGroupProfileSelectionChange,
-            state: groupExtractionPipeline,
-          },
-          location: {
-            isBusy: isExtractingLocations,
-            onCandidateSelectionChange: handleLocationCandidateSelectionChange,
-            onClose: createStoryHubExtractionCloseHandler(
-              setLocationExtractionPipeline,
-              setIsExtractingLocations,
-            ),
-            onContinue: () => void handleContinueLocationExtraction(),
-            onCreateSelected: () => void handleCreateSelectedLocationProfiles(),
-            onProfileSelectionChange: handleLocationProfileSelectionChange,
-            state: locationExtractionPipeline,
-          },
-          relation: {
-            isBusy: isExtractingRelations,
-            onCandidateSelectionChange: handleRelationCandidateSelectionChange,
-            onClose: createStoryHubExtractionCloseHandler(
-              setRelationExtractionPipeline,
-              setIsExtractingRelations,
-            ),
-            onContinue: () => void handleContinueRelationExtraction(),
-            onCreateSelected: () => void handleCreateSelectedRelationProfiles(),
-            onProfileSelectionChange: handleRelationProfileSelectionChange,
-            state: relationExtractionPipeline,
-          },
-          storyline: {
-            isBusy: isExtractingStorylines,
-            onCandidateSelectionChange: handleStorylineCandidateSelectionChange,
-            onClose: createStoryHubExtractionCloseHandler(
-              setStorylineExtractionPipeline,
-              setIsExtractingStorylines,
-            ),
-            onContinue: () => void handleContinueStorylineExtraction(),
-            onCreateSelected: () => void handleCreateSelectedStorylineProfiles(),
-            onProfileSelectionChange: handleStorylineProfileSelectionChange,
-            state: storylineExtractionPipeline,
-          },
-        }}
+        extractionDialogs={extractionDialogs}
         isCreatingEntity={isCreatingEntity}
         isExtractingCanon={isExtractingCanon}
         isExtractingCharacters={isExtractingCharacters}
