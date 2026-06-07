@@ -104,7 +104,7 @@ import {
   type StoryMapLoadState,
 } from './story-project-hub-map-state';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
-import { runStoryHubLayerCandidateExtraction } from './story-project-hub-layer-candidate-runner';
+import { runStoryHubLayerCandidateExtractionFlow } from './story-project-hub-layer-candidate-extraction-actions';
 import { runStoryHubLayerProfileExpansionFlow } from './story-project-hub-layer-profile-expansion-actions';
 import { persistStoryHubLayerProfiles } from './story-project-hub-layer-profile-persistence';
 import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-relation-profile-expansion-actions';
@@ -761,47 +761,24 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const [assistantSessions, assistantSettings] = await Promise.all([
-        window.infinity.sessions.list({ projectId: project.id }),
-        window.infinity.projectAiChats.getSettings({
-          projectId: project.id,
-          chatKey: characterExtractionConfig.chatKey,
-        }),
-      ]);
-
-      const result = await runStoryHubLayerCandidateExtraction({
-        assistantSettings,
-        config: characterExtractionConfig,
-        createLowPrecisionRuntimeSettings,
-        draftMarkdown: storySetup.draftMarkdown,
-        ensureAssistantSession: ensureStoryLayerAssistantSession,
-        entities: mapLoadState.entities,
-        onValidationFindingMessage: createStoryHubExtractionFindingHandler(
-          setCharacterExtractionPipeline,
-        ),
-        project,
-        projectId: project.id,
-        sendToolMessage: sendStoryHubToolMessage,
-        sessions: assistantSessions,
-        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-      });
-
-      applyStoryHubExtractionCandidateResult(
-        result,
-        setCharacterExtractionPipeline,
-        setIsExtractingCharacters,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionCandidateFailure(
-        'Не удалось создать персонажей из черновика.',
-        'Не удалось найти персонажей в черновике.',
-        setCharacterExtractionPipeline,
-        setIsExtractingCharacters,
-        setLayerActionStatus,
-      );
-    }
+    await runStoryHubLayerCandidateExtractionFlow({
+      actionFailureMessage: 'Не удалось создать персонажей из черновика.',
+      config: characterExtractionConfig,
+      createLowPrecisionRuntimeSettings,
+      draftMarkdown: storySetup.draftMarkdown,
+      ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities: mapLoadState.entities,
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      listSessions: (input) => window.infinity.sessions.list(input),
+      pipelineFailureMessage: 'Не удалось найти персонажей в черновике.',
+      project,
+      projectId: project.id,
+      sendToolMessage: sendStoryHubToolMessage,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingCharacters,
+      setPipeline: setCharacterExtractionPipeline,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+    });
   }
 
   async function handleContinueCharacterExtraction(): Promise<void> {
@@ -898,47 +875,24 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const [assistantSessions, assistantSettings] = await Promise.all([
-        window.infinity.sessions.list({ projectId: project.id }),
-        window.infinity.projectAiChats.getSettings({
-          projectId: project.id,
-          chatKey: locationExtractionConfig.chatKey,
-        }),
-      ]);
-
-      const result = await runStoryHubLayerCandidateExtraction({
-        assistantSettings,
-        config: locationExtractionConfig,
-        createLowPrecisionRuntimeSettings,
-        draftMarkdown: storySetup.draftMarkdown,
-        ensureAssistantSession: ensureStoryLayerAssistantSession,
-        entities: mapLoadState.entities,
-        onValidationFindingMessage: createStoryHubExtractionFindingHandler(
-          setLocationExtractionPipeline,
-        ),
-        project,
-        projectId: project.id,
-        sendToolMessage: sendStoryHubToolMessage,
-        sessions: assistantSessions,
-        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-      });
-
-      applyStoryHubExtractionCandidateResult(
-        result,
-        setLocationExtractionPipeline,
-        setIsExtractingLocations,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionCandidateFailure(
-        'Не удалось создать локации из черновика.',
-        'Не удалось найти локации в черновике.',
-        setLocationExtractionPipeline,
-        setIsExtractingLocations,
-        setLayerActionStatus,
-      );
-    }
+    await runStoryHubLayerCandidateExtractionFlow({
+      actionFailureMessage: 'Не удалось создать локации из черновика.',
+      config: locationExtractionConfig,
+      createLowPrecisionRuntimeSettings,
+      draftMarkdown: storySetup.draftMarkdown,
+      ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities: mapLoadState.entities,
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      listSessions: (input) => window.infinity.sessions.list(input),
+      pipelineFailureMessage: 'Не удалось найти локации в черновике.',
+      project,
+      projectId: project.id,
+      sendToolMessage: sendStoryHubToolMessage,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingLocations,
+      setPipeline: setLocationExtractionPipeline,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+    });
   }
 
   async function handleContinueLocationExtraction(): Promise<void> {
@@ -1035,45 +989,24 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const [assistantSessions, assistantSettings] = await Promise.all([
-        window.infinity.sessions.list({ projectId: project.id }),
-        window.infinity.projectAiChats.getSettings({
-          projectId: project.id,
-          chatKey: groupExtractionConfig.chatKey,
-        }),
-      ]);
-
-      const result = await runStoryHubLayerCandidateExtraction({
-        assistantSettings,
-        config: groupExtractionConfig,
-        createLowPrecisionRuntimeSettings,
-        draftMarkdown: storySetup.draftMarkdown,
-        ensureAssistantSession: ensureStoryLayerAssistantSession,
-        entities: mapLoadState.entities,
-        onValidationFindingMessage: createStoryHubExtractionFindingHandler(setGroupExtractionPipeline),
-        project,
-        projectId: project.id,
-        sendToolMessage: sendStoryHubToolMessage,
-        sessions: assistantSessions,
-        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-      });
-
-      applyStoryHubExtractionCandidateResult(
-        result,
-        setGroupExtractionPipeline,
-        setIsExtractingGroups,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionCandidateFailure(
-        'Не удалось создать группы из черновика.',
-        'Не удалось найти группы в черновике.',
-        setGroupExtractionPipeline,
-        setIsExtractingGroups,
-        setLayerActionStatus,
-      );
-    }
+    await runStoryHubLayerCandidateExtractionFlow({
+      actionFailureMessage: 'Не удалось создать группы из черновика.',
+      config: groupExtractionConfig,
+      createLowPrecisionRuntimeSettings,
+      draftMarkdown: storySetup.draftMarkdown,
+      ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities: mapLoadState.entities,
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      listSessions: (input) => window.infinity.sessions.list(input),
+      pipelineFailureMessage: 'Не удалось найти группы в черновике.',
+      project,
+      projectId: project.id,
+      sendToolMessage: sendStoryHubToolMessage,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingGroups,
+      setPipeline: setGroupExtractionPipeline,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+    });
   }
 
   async function handleContinueGroupExtraction(): Promise<void> {
@@ -1170,46 +1103,24 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([
-        window.infinity.sessions.list({ projectId: project.id }),
-        window.infinity.projectAiChats.getSettings({
-          projectId: project.id,
-          chatKey: canonExtractionConfig.chatKey,
-        }),
-        window.infinity.storyCodex.listEntities({ projectId: project.id }),
-      ]);
-
-      const result = await runStoryHubLayerCandidateExtraction({
-        assistantSettings,
-        config: canonExtractionConfig,
-        createLowPrecisionRuntimeSettings,
-        draftMarkdown: storySetup.draftMarkdown,
-        ensureAssistantSession: ensureStoryLayerAssistantSession,
-        entities: currentEntities,
-        onValidationFindingMessage: createStoryHubExtractionFindingHandler(setCanonExtractionPipeline),
-        project,
-        projectId: project.id,
-        sendToolMessage: sendStoryHubToolMessage,
-        sessions: assistantSessions,
-        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-      });
-
-      applyStoryHubExtractionCandidateResult(
-        result,
-        setCanonExtractionPipeline,
-        setIsExtractingCanon,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionCandidateFailure(
-        'Не удалось создать факты канона из черновика.',
-        'Не удалось найти факты канона в черновике.',
-        setCanonExtractionPipeline,
-        setIsExtractingCanon,
-        setLayerActionStatus,
-      );
-    }
+    await runStoryHubLayerCandidateExtractionFlow({
+      actionFailureMessage: 'Не удалось создать факты канона из черновика.',
+      config: canonExtractionConfig,
+      createLowPrecisionRuntimeSettings,
+      draftMarkdown: storySetup.draftMarkdown,
+      ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      listSessions: (input) => window.infinity.sessions.list(input),
+      pipelineFailureMessage: 'Не удалось найти факты канона в черновике.',
+      project,
+      projectId: project.id,
+      sendToolMessage: sendStoryHubToolMessage,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingCanon,
+      setPipeline: setCanonExtractionPipeline,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+    });
   }
 
   async function handleContinueCanonExtraction(): Promise<void> {
@@ -1306,48 +1217,24 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([
-        window.infinity.sessions.list({ projectId: project.id }),
-        window.infinity.projectAiChats.getSettings({
-          projectId: project.id,
-          chatKey: storylineExtractionConfig.chatKey,
-        }),
-        window.infinity.storyCodex.listEntities({ projectId: project.id }),
-      ]);
-
-      const result = await runStoryHubLayerCandidateExtraction({
-        assistantSettings,
-        config: storylineExtractionConfig,
-        createLowPrecisionRuntimeSettings,
-        draftMarkdown: storySetup.draftMarkdown,
-        ensureAssistantSession: ensureStoryLayerAssistantSession,
-        entities: currentEntities,
-        onValidationFindingMessage: createStoryHubExtractionFindingHandler(
-          setStorylineExtractionPipeline,
-        ),
-        project,
-        projectId: project.id,
-        sendToolMessage: sendStoryHubToolMessage,
-        sessions: assistantSessions,
-        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-      });
-
-      applyStoryHubExtractionCandidateResult(
-        result,
-        setStorylineExtractionPipeline,
-        setIsExtractingStorylines,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionCandidateFailure(
-        'Не удалось создать линии истории из черновика.',
-        'Не удалось найти линии истории в черновике.',
-        setStorylineExtractionPipeline,
-        setIsExtractingStorylines,
-        setLayerActionStatus,
-      );
-    }
+    await runStoryHubLayerCandidateExtractionFlow({
+      actionFailureMessage: 'Не удалось создать линии истории из черновика.',
+      config: storylineExtractionConfig,
+      createLowPrecisionRuntimeSettings,
+      draftMarkdown: storySetup.draftMarkdown,
+      ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      listSessions: (input) => window.infinity.sessions.list(input),
+      pipelineFailureMessage: 'Не удалось найти линии истории в черновике.',
+      project,
+      projectId: project.id,
+      sendToolMessage: sendStoryHubToolMessage,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingStorylines,
+      setPipeline: setStorylineExtractionPipeline,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+    });
   }
 
   async function handleContinueStorylineExtraction(): Promise<void> {

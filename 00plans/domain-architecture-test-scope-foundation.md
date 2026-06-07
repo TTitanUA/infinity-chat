@@ -149,6 +149,8 @@ Future small stages should happen in this order:
    `story-project-hub-layer-profile-expansion-actions.ts`; `StoryProjectHub.tsx` is now 2558 lines.
    Thirty-fifth frontend slice completed: relation profile-expansion action orchestration now lives in
    `story-project-hub-relation-profile-expansion-actions.ts`; `StoryProjectHub.tsx` is now 2533 lines.
+   Thirty-sixth frontend slice completed: non-relation layer candidate-discovery action orchestration now lives
+   in `story-project-hub-layer-candidate-extraction-actions.ts`; `StoryProjectHub.tsx` is now 2420 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
