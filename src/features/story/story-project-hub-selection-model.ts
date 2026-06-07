@@ -42,7 +42,7 @@ type StoryHubSelectingPipelineState<TCandidate extends StoryHubSelectableCandida
   readonly stage: 'selecting';
 };
 
-type StoryHubReviewPipelineState<TProfile extends StoryHubSelectableProfile> = {
+export type StoryHubReviewPipelineState<TProfile extends StoryHubSelectableProfile> = {
   readonly profiles: readonly TProfile[];
   readonly selectedIds: readonly string[];
   readonly stage: 'review';

@@ -56,6 +56,8 @@ import {
 import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
 import {
+  applyStoryHubExtractionExpansionFailure,
+  applyStoryHubExtractionExpansionResult,
   createStoryHubExtractionCloseHandler,
   createStoryHubExtractionProgressHandler,
   getStoryHubExtractionSelectedCandidates,
@@ -102,7 +104,6 @@ import { runStoryHubRelationProfileExpansion } from './story-project-hub-relatio
 import {
   createStoryHubErrorPipelineState,
   createStoryHubFindingPipelineState,
-  createStoryHubReviewPipelineState,
   createStoryHubSelectingPipelineState,
   createStoryHubExtractionSelectionUpdater,
 } from './story-project-hub-selection-model';
@@ -876,19 +877,17 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        setCharacterExtractionPipeline(createStoryHubErrorPipelineState(result.message));
-        setIsExtractingCharacters(false);
-        return;
-      }
-
-      setCharacterExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
-      setIsExtractingCharacters(false);
-    } catch {
-      setCharacterExtractionPipeline(
-        createStoryHubErrorPipelineState(characterExtractionConfig.profileFailureMessage),
+      applyStoryHubExtractionExpansionResult(
+        result,
+        setCharacterExtractionPipeline,
+        setIsExtractingCharacters,
       );
-      setIsExtractingCharacters(false);
+    } catch {
+      applyStoryHubExtractionExpansionFailure(
+        characterExtractionConfig.profileFailureMessage,
+        setCharacterExtractionPipeline,
+        setIsExtractingCharacters,
+      );
     }
   }
 
@@ -1058,19 +1057,17 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        setLocationExtractionPipeline(createStoryHubErrorPipelineState(result.message));
-        setIsExtractingLocations(false);
-        return;
-      }
-
-      setLocationExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
-      setIsExtractingLocations(false);
-    } catch {
-      setLocationExtractionPipeline(
-        createStoryHubErrorPipelineState(locationExtractionConfig.profileFailureMessage),
+      applyStoryHubExtractionExpansionResult(
+        result,
+        setLocationExtractionPipeline,
+        setIsExtractingLocations,
       );
-      setIsExtractingLocations(false);
+    } catch {
+      applyStoryHubExtractionExpansionFailure(
+        locationExtractionConfig.profileFailureMessage,
+        setLocationExtractionPipeline,
+        setIsExtractingLocations,
+      );
     }
   }
 
@@ -1240,19 +1237,17 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        setGroupExtractionPipeline(createStoryHubErrorPipelineState(result.message));
-        setIsExtractingGroups(false);
-        return;
-      }
-
-      setGroupExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
-      setIsExtractingGroups(false);
-    } catch {
-      setGroupExtractionPipeline(
-        createStoryHubErrorPipelineState(groupExtractionConfig.profileFailureMessage),
+      applyStoryHubExtractionExpansionResult(
+        result,
+        setGroupExtractionPipeline,
+        setIsExtractingGroups,
       );
-      setIsExtractingGroups(false);
+    } catch {
+      applyStoryHubExtractionExpansionFailure(
+        groupExtractionConfig.profileFailureMessage,
+        setGroupExtractionPipeline,
+        setIsExtractingGroups,
+      );
     }
   }
 
@@ -1423,19 +1418,17 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        setCanonExtractionPipeline(createStoryHubErrorPipelineState(result.message));
-        setIsExtractingCanon(false);
-        return;
-      }
-
-      setCanonExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
-      setIsExtractingCanon(false);
-    } catch {
-      setCanonExtractionPipeline(
-        createStoryHubErrorPipelineState(canonExtractionConfig.profileFailureMessage),
+      applyStoryHubExtractionExpansionResult(
+        result,
+        setCanonExtractionPipeline,
+        setIsExtractingCanon,
       );
-      setIsExtractingCanon(false);
+    } catch {
+      applyStoryHubExtractionExpansionFailure(
+        canonExtractionConfig.profileFailureMessage,
+        setCanonExtractionPipeline,
+        setIsExtractingCanon,
+      );
     }
   }
 
@@ -1606,19 +1599,17 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        setStorylineExtractionPipeline(createStoryHubErrorPipelineState(result.message));
-        setIsExtractingStorylines(false);
-        return;
-      }
-
-      setStorylineExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
-      setIsExtractingStorylines(false);
-    } catch {
-      setStorylineExtractionPipeline(
-        createStoryHubErrorPipelineState(storylineExtractionConfig.profileFailureMessage),
+      applyStoryHubExtractionExpansionResult(
+        result,
+        setStorylineExtractionPipeline,
+        setIsExtractingStorylines,
       );
-      setIsExtractingStorylines(false);
+    } catch {
+      applyStoryHubExtractionExpansionFailure(
+        storylineExtractionConfig.profileFailureMessage,
+        setStorylineExtractionPipeline,
+        setIsExtractingStorylines,
+      );
     }
   }
 
@@ -1876,19 +1867,17 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        setRelationExtractionPipeline(createStoryHubErrorPipelineState(result.message));
-        setIsExtractingRelations(false);
-        return;
-      }
-
-      setRelationExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
-      setIsExtractingRelations(false);
-    } catch {
-      setRelationExtractionPipeline(
-        createStoryHubErrorPipelineState('Не удалось подготовить профили связей.'),
+      applyStoryHubExtractionExpansionResult(
+        result,
+        setRelationExtractionPipeline,
+        setIsExtractingRelations,
       );
-      setIsExtractingRelations(false);
+    } catch {
+      applyStoryHubExtractionExpansionFailure(
+        'Не удалось подготовить профили связей.',
+        setRelationExtractionPipeline,
+        setIsExtractingRelations,
+      );
     }
   }
 

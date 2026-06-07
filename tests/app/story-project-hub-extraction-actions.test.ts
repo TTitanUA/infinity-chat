@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applyStoryHubExtractionExpansionFailure,
+  applyStoryHubExtractionExpansionResult,
   createStoryHubExtractionCloseHandler,
   createStoryHubExtractionProgressHandler,
   getStoryHubExtractionSelectedCandidates,
@@ -263,5 +265,66 @@ describe('story-project-hub-extraction-actions', () => {
       stage: 'expanding',
       total: 2,
     });
+  });
+
+  it('applies an empty expansion result as an error and clears busy state', () => {
+    const calls: string[] = [];
+    const setPipeline = vi.fn((value: unknown) => {
+      calls.push(`pipeline:${JSON.stringify(value)}`);
+    });
+    const setIsBusy = vi.fn((value: false) => {
+      calls.push(`busy:${String(value)}`);
+    });
+
+    applyStoryHubExtractionExpansionResult(
+      { message: 'AI не вернул карточки.', status: 'empty' },
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'AI не вернул карточки.',
+      stage: 'error',
+    });
+    expect(setIsBusy).toHaveBeenCalledWith(false);
+    expect(calls).toEqual([
+      'pipeline:{"message":"AI не вернул карточки.","stage":"error"}',
+      'busy:false',
+    ]);
+  });
+
+  it('applies a profile expansion result as review state and clears busy state', () => {
+    const profiles = [
+      { candidateId: 'profile-1', label: 'Анна' },
+      { candidateId: 'profile-2', label: 'Борис' },
+    ];
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+
+    applyStoryHubExtractionExpansionResult({ profiles, status: 'profiles' }, setPipeline, setIsBusy);
+
+    expect(setPipeline).toHaveBeenCalledWith({
+      profiles,
+      selectedIds: ['profile-1', 'profile-2'],
+      stage: 'review',
+    });
+    expect(setIsBusy).toHaveBeenCalledWith(false);
+  });
+
+  it('applies an expansion failure message as an error and clears busy state', () => {
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+
+    applyStoryHubExtractionExpansionFailure(
+      'Не удалось подготовить профили.',
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'Не удалось подготовить профили.',
+      stage: 'error',
+    });
+    expect(setIsBusy).toHaveBeenCalledWith(false);
   });
 });

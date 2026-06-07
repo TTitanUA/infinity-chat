@@ -1,8 +1,11 @@
 import {
+  createStoryHubErrorPipelineState,
   createStoryHubExpandingPipelineState,
+  createStoryHubReviewPipelineState,
   getStoryHubCandidateSelectionGate,
   getStoryHubProfileSelectionGate,
   type StoryHubExpandingPipelineState,
+  type StoryHubReviewPipelineState,
   type StoryHubSelectionGate,
 } from './story-project-hub-selection-model';
 
@@ -36,8 +39,23 @@ type StoryHubExtractionProfileSelectionState<TProfile extends { readonly candida
   readonly profiles: readonly TProfile[];
   readonly selectedIds: readonly string[];
 };
+type StoryHubExtractionProfile = {
+  readonly candidateId: string;
+};
+type StoryHubExtractionExpansionResult<TProfile extends StoryHubExtractionProfile> =
+  | {
+      readonly message: string;
+      readonly status: 'empty';
+    }
+  | {
+      readonly profiles: readonly TProfile[];
+      readonly status: 'profiles';
+    };
 type StoryHubExtractionPipelineStateSetter<TItem> = (
   state: StoryHubExtractionSelectionErrorState<TItem>,
+) => void;
+type StoryHubExtractionReviewPipelineSetter<TProfile extends StoryHubExtractionProfile> = (
+  state: StoryHubExtractionSelectionErrorState<TProfile> | StoryHubReviewPipelineState<TProfile>,
 ) => void;
 type StoryHubExtractionPipelineExpansionSetter<
   TCandidate extends StoryHubExtractionExpansionCandidate,
@@ -129,4 +147,30 @@ export function createStoryHubExtractionProgressHandler<
       }),
     );
   };
+}
+
+export function applyStoryHubExtractionExpansionResult<
+  TProfile extends StoryHubExtractionProfile,
+>(
+  result: StoryHubExtractionExpansionResult<TProfile>,
+  setPipeline: StoryHubExtractionReviewPipelineSetter<TProfile>,
+  setIsBusy: StoryHubExtractionBusyResetter,
+): void {
+  if (result.status === 'empty') {
+    setPipeline(createStoryHubErrorPipelineState(result.message));
+    setIsBusy(false);
+    return;
+  }
+
+  setPipeline(createStoryHubReviewPipelineState(result.profiles));
+  setIsBusy(false);
+}
+
+export function applyStoryHubExtractionExpansionFailure<TProfile extends StoryHubExtractionProfile>(
+  message: string,
+  setPipeline: StoryHubExtractionReviewPipelineSetter<TProfile>,
+  setIsBusy: StoryHubExtractionBusyResetter,
+): void {
+  setPipeline(createStoryHubErrorPipelineState(message));
+  setIsBusy(false);
 }
