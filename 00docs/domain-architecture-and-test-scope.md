@@ -122,6 +122,7 @@ Initial audit candidates:
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
+| `tests/main/services/story-scenes-service.test.ts`         |          832 | Warning; repository mocks and row factories moved out, keep future service scenarios workflow-focused.                      |
 | `tests/app/story-session-screen.test.tsx`                  |         1187 | Warning; shared session fixtures/render helpers moved out, split further only for focused workflow work.                   |
 | `tests/app/story-scene-preparation-screen.test.tsx`        |         1098 | Warning; shared UI helpers moved out, split further only for focused form or actor/controller workflow work.                |
 | `src/features/story/StorySessionScreen.tsx`                |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups.         |
@@ -191,6 +192,11 @@ Completed test split: shared Story session screen data fixtures, subjective prop
 fixtures and `renderStory` now live in `tests/app/story-session-screen-test-utils.tsx`;
 `tests/app/story-session-screen.test.tsx` is now in the warning range and keeps bridge setup plus UI workflow
 coverage.
+
+Completed test split: Story scenes service repository mocks, message/memory/session row factories and
+completion review fixtures now live in `tests/main/services/story-scenes-service-test-utils.ts`;
+`tests/main/services/story-scenes-service.test.ts` is now in the warning range and keeps service behavior
+scenarios.
 
 Completed frontend split: Story Hub extraction dialogs, node inspector, relation/layer sidebars, delete relation
 dialog, readiness audit dialog and relation display helpers now live behind

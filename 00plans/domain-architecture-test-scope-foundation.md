@@ -177,6 +177,10 @@ Future small stages should happen in this order:
    Forty-seventh test split completed: shared Story session screen data fixtures, subjective proposal fixtures,
    trace/context fixtures and `renderStory` now live in `tests/app/story-session-screen-test-utils.tsx`;
    `tests/app/story-session-screen.test.tsx` is now 1187 lines and in the warning range.
+   Forty-eighth test split completed: Story scenes service repository mocks, message/memory/session row
+   factories and completion review fixtures now live in
+   `tests/main/services/story-scenes-service-test-utils.ts`; `tests/main/services/story-scenes-service.test.ts`
+   is now 832 lines and in the warning range.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
