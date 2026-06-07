@@ -62,8 +62,6 @@ import {
 } from './story-project-hub-content';
 import {
   countStoryNodesByLayer,
-  createDefaultStoryEntityLabel,
-  createDefaultStorySceneTitle,
   createFlowEdgeLabels,
   createInitialStoryFlowNodes,
   createStoryCanvasLayoutFromFlowNodes,
@@ -88,10 +86,9 @@ import {
   type StoryMapEdge,
 } from './story-project-hub-map-model';
 import {
-  prependStoryHubMapEntity,
-  prependStoryHubMapSession,
   type StoryMapLoadState,
 } from './story-project-hub-map-state';
+import { runStoryHubManualCreateFlow } from './story-project-hub-manual-create-actions';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
 import { runStoryHubLayerCandidateExtractionFlow } from './story-project-hub-layer-candidate-extraction-actions';
 import { runStoryHubLayerProfileExpansionFlow } from './story-project-hub-layer-profile-expansion-actions';
@@ -564,77 +561,22 @@ export function StoryProjectHub({
   }
 
   async function handleCreateEntity(layerId: StoryHubLayerId): Promise<void> {
-    if (layerId === 'scenes') {
-      if (isCreatingEntity) {
-        return;
-      }
-
-      setIsCreatingEntity(true);
-      setLayerActionStatus(null);
-
-      try {
-        const created = await window.infinity.storyScenes.create({
-          projectId: project.id,
-          title: createDefaultStorySceneTitle(mapLoadState.sessions),
-        });
-
-        setMapLoadState((current) => prependStoryHubMapSession(current, created));
-        setLayerActionStatus({
-          message: `${created.title} создана.`,
-          tone: 'success',
-        });
-        void navigate({ to: projectStoryScenePath(project.id, created.id) });
-      } catch {
-        setLayerActionStatus({
-          message: 'Не удалось создать сцену.',
-          tone: 'danger',
-        });
-      } finally {
-        setIsCreatingEntity(false);
-      }
-
-      return;
-    }
-
-    const kindId = getStoryLayerProfileKindId(layerId);
-
-    if (!kindId || isCreatingEntity) {
-      setLayerActionStatus({
-        message: 'Создание пока доступно для персонажей, групп, локаций и канона.',
-        tone: 'warning',
-      });
-      return;
-    }
-
-    const label = createDefaultStoryEntityLabel(kindId, mapLoadState.entities);
-
-    setIsCreatingEntity(true);
-    setLayerActionStatus(null);
-
-    try {
-      const created = await window.infinity.storyCodex.createEntity({
-        attributes: { name: label },
-        kindId,
-        label,
-        projectId: project.id,
-        summary: '',
-        visibility: 'assistant-visible',
-      });
-
-      setMapLoadState((current) => prependStoryHubMapEntity(current, created));
-      setSelectedNodeId(created.id);
-      setLayerActionStatus({
-        message: `${created.label} создан.`,
-        tone: 'success',
-      });
-    } catch {
-      setLayerActionStatus({
-        message: 'Не удалось создать сущность слоя.',
-        tone: 'danger',
-      });
-    } finally {
-      setIsCreatingEntity(false);
-    }
+    await runStoryHubManualCreateFlow({
+      createEntity: (input) => window.infinity.storyCodex.createEntity(input),
+      createScene: (input) => window.infinity.storyScenes.create(input),
+      entities: mapLoadState.entities,
+      isCreatingEntity,
+      layerId,
+      openCreatedScene: (sceneId) => {
+        void navigate({ to: projectStoryScenePath(project.id, sceneId) });
+      },
+      projectId: project.id,
+      sessions: mapLoadState.sessions,
+      setActionStatus: setLayerActionStatus,
+      setIsCreatingEntity,
+      setMapLoadState,
+      setSelectedNodeId,
+    });
   }
 
   async function handleCreateCharactersFromDraft(): Promise<void> {

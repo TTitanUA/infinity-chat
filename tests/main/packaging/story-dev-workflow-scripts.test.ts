@@ -99,6 +99,9 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain('tests/app/story-draft-assistant-drawer-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-group-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-location-screen-model.test.ts');
+    expect(storyTestSuites.app).toContain(
+      'tests/app/story-project-hub-manual-create-actions.test.ts',
+    );
     expect(storyTestSuites.app).toContain('tests/app/story-scene-player-role.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-ui.test.tsx');

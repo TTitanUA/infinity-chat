@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         1944 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/content slices extracted, continue narrowing handler orchestration. |
+| `src/features/story/StoryProjectHub.tsx`                   |         1886 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/content slices extracted, continue narrowing handler orchestration. |
 | `src/features/story/StoryProjectHub.module.css`            |          970 | Warning; keep shared hub canvas/template/map styles here, while extracted dialog/sidebar UI CSS lives beside its components. |
 | `src/features/story/StorySceneScreen.tsx`                  |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.    |
 | `src/features/story/StoryDraftAssistantDrawer.tsx`         |         1060 | Warning; pure prompt/runtime/message model moved out, keep future edits focused on UI state and window-backed orchestration. |
@@ -369,6 +369,12 @@ relations, manual entity/session prepends, and relation removal while marking ma
 `StoryProjectHub.tsx` still owns the `setMapLoadState` setter, IPC loading, manual entity/scene creation
 commands, persistence invocation, selected-node/navigation side effects and UI status
 wiring.
+
+Completed frontend split: Story Hub manual entity/scene creation action orchestration now lives in
+`src/features/story/story-project-hub-manual-create-actions.ts`. It owns scene creation from layer tools,
+layer entity creation, default label/title usage, busy/status transitions, map-state prepends and created-node
+selection/open callbacks through injected dependencies; `StoryProjectHub.tsx` keeps IPC bindings, project id,
+current map state snapshots and route navigation.
 
 Next Story Hub frontend split should extract more hub action/data helpers instead of adding new behavior to the
 screen monolith.

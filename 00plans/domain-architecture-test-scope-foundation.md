@@ -210,6 +210,10 @@ Future small stages should happen in this order:
    layer/relation sidebar, delete relation dialog and readiness audit styles in
    `story-project-hub-sidebars.module.css`; `src/features/story/StoryProjectHub.module.css` is now 970 lines
    and in the warning range.
+   Fifty-sixth frontend split completed: Story Hub manual entity/scene creation action orchestration now lives
+   in `story-project-hub-manual-create-actions.ts` with focused coverage in
+   `tests/app/story-project-hub-manual-create-actions.test.ts`; `src/features/story/StoryProjectHub.tsx` is
+   now 1886 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
