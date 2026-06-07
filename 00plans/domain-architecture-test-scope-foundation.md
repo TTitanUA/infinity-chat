@@ -108,7 +108,9 @@ Future small stages should happen in this order:
    frontend slice completed: relation selected profile persistence now lives in
    `story-project-hub-relation-profile-persistence.ts`; `StoryProjectHub.tsx` is now 3127 lines. Fifteenth
    frontend slice completed: extraction selection updates now live in `story-project-hub-selection-model.ts`;
-   `StoryProjectHub.tsx` is now 3032 lines. Continue by extracting more hub action/data helpers.
+   `StoryProjectHub.tsx` is now 3032 lines. Sixteenth frontend slice completed: selected candidate/profile
+   derivation now also lives in `story-project-hub-selection-model.ts`; `StoryProjectHub.tsx` is now 3012
+   lines. Continue by extracting more hub action/data helpers.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

@@ -92,7 +92,11 @@ import { persistStoryHubLayerProfiles } from './story-project-hub-layer-profile-
 import { runStoryHubLayerProfileExpansion } from './story-project-hub-layer-profile-runner';
 import { persistStoryHubRelationProfiles } from './story-project-hub-relation-profile-persistence';
 import { runStoryHubRelationProfileExpansion } from './story-project-hub-relation-profile-runner';
-import { updateStoryHubExtractionSelection } from './story-project-hub-selection-model';
+import {
+  getStoryHubSelectedPipelineCandidates,
+  getStoryHubSelectedPipelineProfiles,
+  updateStoryHubExtractionSelection,
+} from './story-project-hub-selection-model';
 import {
   createStoryReadinessAuditSystemPrompt,
   createStoryReadinessAuditUserPrompt,
@@ -823,9 +827,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = characterExtractionPipeline.candidates.filter((candidate) =>
-      characterExtractionPipeline.selectedIds.includes(candidate.id),
-    );
+    const selectedCandidates = getStoryHubSelectedPipelineCandidates(characterExtractionPipeline);
 
     if (selectedCandidates.length === 0) {
       setCharacterExtractionPipeline({
@@ -913,9 +915,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = characterExtractionPipeline.profiles.filter((profile) =>
-      characterExtractionPipeline.selectedIds.includes(profile.candidateId),
-    );
+    const selectedProfiles = getStoryHubSelectedPipelineProfiles(characterExtractionPipeline);
 
     if (selectedProfiles.length === 0) {
       setCharacterExtractionPipeline({
@@ -1036,9 +1036,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = locationExtractionPipeline.candidates.filter((candidate) =>
-      locationExtractionPipeline.selectedIds.includes(candidate.id),
-    );
+    const selectedCandidates = getStoryHubSelectedPipelineCandidates(locationExtractionPipeline);
 
     if (selectedCandidates.length === 0) {
       setLocationExtractionPipeline({
@@ -1126,9 +1124,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = locationExtractionPipeline.profiles.filter((profile) =>
-      locationExtractionPipeline.selectedIds.includes(profile.candidateId),
-    );
+    const selectedProfiles = getStoryHubSelectedPipelineProfiles(locationExtractionPipeline);
 
     if (selectedProfiles.length === 0) {
       setLocationExtractionPipeline({
@@ -1249,9 +1245,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = groupExtractionPipeline.candidates.filter((candidate) =>
-      groupExtractionPipeline.selectedIds.includes(candidate.id),
-    );
+    const selectedCandidates = getStoryHubSelectedPipelineCandidates(groupExtractionPipeline);
 
     if (selectedCandidates.length === 0) {
       setGroupExtractionPipeline({
@@ -1339,9 +1333,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = groupExtractionPipeline.profiles.filter((profile) =>
-      groupExtractionPipeline.selectedIds.includes(profile.candidateId),
-    );
+    const selectedProfiles = getStoryHubSelectedPipelineProfiles(groupExtractionPipeline);
 
     if (selectedProfiles.length === 0) {
       setGroupExtractionPipeline({
@@ -1463,9 +1455,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = canonExtractionPipeline.candidates.filter((candidate) =>
-      canonExtractionPipeline.selectedIds.includes(candidate.id),
-    );
+    const selectedCandidates = getStoryHubSelectedPipelineCandidates(canonExtractionPipeline);
 
     if (selectedCandidates.length === 0) {
       setCanonExtractionPipeline({
@@ -1553,9 +1543,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = canonExtractionPipeline.profiles.filter((profile) =>
-      canonExtractionPipeline.selectedIds.includes(profile.candidateId),
-    );
+    const selectedProfiles = getStoryHubSelectedPipelineProfiles(canonExtractionPipeline);
 
     if (selectedProfiles.length === 0) {
       setCanonExtractionPipeline({
@@ -1677,9 +1665,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = storylineExtractionPipeline.candidates.filter((candidate) =>
-      storylineExtractionPipeline.selectedIds.includes(candidate.id),
-    );
+    const selectedCandidates = getStoryHubSelectedPipelineCandidates(storylineExtractionPipeline);
 
     if (selectedCandidates.length === 0) {
       setStorylineExtractionPipeline({
@@ -1767,9 +1753,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = storylineExtractionPipeline.profiles.filter((profile) =>
-      storylineExtractionPipeline.selectedIds.includes(profile.candidateId),
-    );
+    const selectedProfiles = getStoryHubSelectedPipelineProfiles(storylineExtractionPipeline);
 
     if (selectedProfiles.length === 0) {
       setStorylineExtractionPipeline({
@@ -1983,9 +1967,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = relationExtractionPipeline.candidates.filter((candidate) =>
-      relationExtractionPipeline.selectedIds.includes(candidate.id),
-    );
+    const selectedCandidates = getStoryHubSelectedPipelineCandidates(relationExtractionPipeline);
 
     if (selectedCandidates.length === 0) {
       setRelationExtractionPipeline({
@@ -2068,9 +2050,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = relationExtractionPipeline.profiles.filter((profile) =>
-      relationExtractionPipeline.selectedIds.includes(profile.candidateId),
-    );
+    const selectedProfiles = getStoryHubSelectedPipelineProfiles(relationExtractionPipeline);
 
     if (selectedProfiles.length === 0) {
       setRelationExtractionPipeline({

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getStoryHubSelectedCandidates,
+  getStoryHubSelectedPipelineCandidates,
+  getStoryHubSelectedPipelineProfiles,
+  getStoryHubSelectedProfiles,
   updateStoryHubExtractionSelection,
   updateStoryHubSelectedIds,
 } from '@features/story/story-project-hub-selection-model';
@@ -94,5 +98,58 @@ describe('story-project-hub-selection-model', () => {
     expect(updateStoryHubExtractionSelection(reviewState, 'selecting', 'profile-1', false)).toBe(
       reviewState,
     );
+  });
+
+  it('returns selected candidates in source order without duplicating ids', () => {
+    const candidates = [
+      { evidence: 'Первый кандидат.', id: 'candidate-1', label: 'Первый' },
+      { evidence: 'Второй кандидат.', id: 'candidate-2', label: 'Второй' },
+      { evidence: 'Третий кандидат.', id: 'candidate-3', label: 'Третий' },
+    ];
+
+    expect(
+      getStoryHubSelectedCandidates(candidates, [
+        'candidate-3',
+        'candidate-missing',
+        'candidate-1',
+        'candidate-3',
+      ]),
+    ).toEqual([candidates[0], candidates[2]]);
+  });
+
+  it('returns selected profiles in source order by candidate id', () => {
+    const profiles = [
+      { candidateId: 'profile-1', label: 'Первый профиль' },
+      { candidateId: 'profile-2', label: 'Второй профиль' },
+      { candidateId: 'profile-3', label: 'Третий профиль' },
+    ];
+
+    expect(getStoryHubSelectedProfiles(profiles, ['profile-2', 'profile-missing'])).toEqual([
+      profiles[1],
+    ]);
+  });
+
+  it('derives selected candidates and profiles directly from pipeline state', () => {
+    const selectingState = {
+      candidates: [
+        { id: 'candidate-1', label: 'Первый кандидат' },
+        { id: 'candidate-2', label: 'Второй кандидат' },
+      ],
+      selectedIds: ['candidate-2'],
+      stage: 'selecting',
+    } as const;
+    const reviewState = {
+      profiles: [
+        { candidateId: 'profile-1', label: 'Первый профиль' },
+        { candidateId: 'profile-2', label: 'Второй профиль' },
+      ],
+      selectedIds: ['profile-1'],
+      stage: 'review',
+    } as const;
+
+    expect(getStoryHubSelectedPipelineCandidates(selectingState)).toEqual([
+      selectingState.candidates[1],
+    ]);
+    expect(getStoryHubSelectedPipelineProfiles(reviewState)).toEqual([reviewState.profiles[0]]);
   });
 });
