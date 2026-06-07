@@ -59,6 +59,7 @@ import {
   applyStoryHubExtractionExpansionFailure,
   applyStoryHubExtractionExpansionResult,
   createStoryHubExtractionCloseHandler,
+  createStoryHubExtractionFindingHandler,
   createStoryHubExtractionProgressHandler,
   getStoryHubExtractionSelectedCandidates,
   getStoryHubExtractionSelectedProfiles,
@@ -791,8 +792,9 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
-        onValidationFindingMessage: (message) =>
-          setCharacterExtractionPipeline(createStoryHubFindingPipelineState(message)),
+        onValidationFindingMessage: createStoryHubExtractionFindingHandler(
+          setCharacterExtractionPipeline,
+        ),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -971,8 +973,9 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
-        onValidationFindingMessage: (message) =>
-          setLocationExtractionPipeline(createStoryHubFindingPipelineState(message)),
+        onValidationFindingMessage: createStoryHubExtractionFindingHandler(
+          setLocationExtractionPipeline,
+        ),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -1151,8 +1154,7 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
-        onValidationFindingMessage: (message) =>
-          setGroupExtractionPipeline(createStoryHubFindingPipelineState(message)),
+        onValidationFindingMessage: createStoryHubExtractionFindingHandler(setGroupExtractionPipeline),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -1332,8 +1334,7 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: currentEntities,
-        onValidationFindingMessage: (message) =>
-          setCanonExtractionPipeline(createStoryHubFindingPipelineState(message)),
+        onValidationFindingMessage: createStoryHubExtractionFindingHandler(setCanonExtractionPipeline),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -1513,8 +1514,9 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: currentEntities,
-        onValidationFindingMessage: (message) =>
-          setStorylineExtractionPipeline(createStoryHubFindingPipelineState(message)),
+        onValidationFindingMessage: createStoryHubExtractionFindingHandler(
+          setStorylineExtractionPipeline,
+        ),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -1784,9 +1786,7 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: activeEntities,
-        onFindingMessage: (message) => {
-          setRelationExtractionPipeline(createStoryHubFindingPipelineState(message));
-        },
+        onFindingMessage: createStoryHubExtractionFindingHandler(setRelationExtractionPipeline),
         project,
         projectId: project.id,
         relationTool,

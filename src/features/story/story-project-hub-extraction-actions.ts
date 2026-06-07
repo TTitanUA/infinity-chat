@@ -1,6 +1,7 @@
 import {
   createStoryHubErrorPipelineState,
   createStoryHubExpandingPipelineState,
+  createStoryHubFindingPipelineState,
   createStoryHubReviewPipelineState,
   getStoryHubCandidateSelectionGate,
   getStoryHubProfileSelectionGate,
@@ -53,6 +54,9 @@ type StoryHubExtractionExpansionResult<TProfile extends StoryHubExtractionProfil
     };
 type StoryHubExtractionPipelineStateSetter<TItem> = (
   state: StoryHubExtractionSelectionErrorState<TItem>,
+) => void;
+type StoryHubExtractionFindingPipelineSetter = (
+  state: ReturnType<typeof createStoryHubFindingPipelineState>,
 ) => void;
 type StoryHubExtractionReviewPipelineSetter<TProfile extends StoryHubExtractionProfile> = (
   state: StoryHubExtractionSelectionErrorState<TProfile> | StoryHubReviewPipelineState<TProfile>,
@@ -173,4 +177,12 @@ export function applyStoryHubExtractionExpansionFailure<TProfile extends StoryHu
 ): void {
   setPipeline(createStoryHubErrorPipelineState(message));
   setIsBusy(false);
+}
+
+export function createStoryHubExtractionFindingHandler(
+  setPipeline: StoryHubExtractionFindingPipelineSetter,
+): (message: string) => void {
+  return (message): void => {
+    setPipeline(createStoryHubFindingPipelineState(message));
+  };
 }

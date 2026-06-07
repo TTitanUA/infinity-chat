@@ -3,6 +3,7 @@ import {
   applyStoryHubExtractionExpansionFailure,
   applyStoryHubExtractionExpansionResult,
   createStoryHubExtractionCloseHandler,
+  createStoryHubExtractionFindingHandler,
   createStoryHubExtractionProgressHandler,
   getStoryHubExtractionSelectedCandidates,
   getStoryHubExtractionSelectedProfiles,
@@ -326,5 +327,33 @@ describe('story-project-hub-extraction-actions', () => {
       stage: 'error',
     });
     expect(setIsBusy).toHaveBeenCalledWith(false);
+  });
+
+  it('creates a finding handler that applies finding pipeline state', () => {
+    const setPipeline = vi.fn();
+
+    const handleFinding = createStoryHubExtractionFindingHandler(setPipeline);
+
+    handleFinding('Проверяю найденных кандидатов.');
+
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'Проверяю найденных кандидатов.',
+      stage: 'finding',
+    });
+  });
+
+  it('reuses the finding handler for later finding messages', () => {
+    const setPipeline = vi.fn();
+
+    const handleFinding = createStoryHubExtractionFindingHandler(setPipeline);
+
+    handleFinding('Черновой поиск.');
+    handleFinding('Валидация результата.');
+
+    expect(setPipeline).toHaveBeenCalledTimes(2);
+    expect(setPipeline).toHaveBeenLastCalledWith({
+      message: 'Валидация результата.',
+      stage: 'finding',
+    });
   });
 });
