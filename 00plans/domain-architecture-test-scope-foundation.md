@@ -237,6 +237,10 @@ Future small stages should happen in this order:
    `story-project-hub-extraction-dialog-bindings.ts` with focused coverage in
    `tests/app/story-project-hub-extraction-dialog-bindings.test.ts`; `src/features/story/StoryProjectHub.tsx`
    is now 1370 lines.
+   Sixty-second frontend split completed: Story Hub extraction selection handler-pair construction now lives in
+   `story-project-hub-selection-model.ts` with focused coverage in
+   `tests/app/story-project-hub-selection-model.test.ts`; `src/features/story/StoryProjectHub.tsx` is now
+   1316 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

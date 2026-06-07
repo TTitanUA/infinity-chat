@@ -54,7 +54,7 @@ import { runStoryHubLayerProfilePersistenceFlow } from './story-project-hub-laye
 import { runStoryHubRelationCandidateExtractionFlow } from './story-project-hub-relation-candidate-extraction-actions';
 import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-relation-profile-expansion-actions';
 import { runStoryHubRelationProfilePersistenceFlow } from './story-project-hub-relation-profile-persistence-actions';
-import { createStoryHubExtractionSelectionUpdater } from './story-project-hub-selection-model';
+import { createStoryHubExtractionSelectionHandlers } from './story-project-hub-selection-model';
 import { runStoryHubReadinessAuditFlow } from './story-project-hub-readiness-audit-actions';
 import {
   cancelStoryHubRelationDelete,
@@ -1124,78 +1124,6 @@ export function StoryProjectHub({
     });
   }
 
-  function handleCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setCharacterExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
-    );
-  }
-
-  function handleProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setCharacterExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
-    );
-  }
-
-  function handleLocationCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setLocationExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
-    );
-  }
-
-  function handleLocationProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setLocationExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
-    );
-  }
-
-  function handleGroupCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setGroupExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
-    );
-  }
-
-  function handleGroupProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setGroupExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
-    );
-  }
-
-  function handleCanonCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setCanonExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
-    );
-  }
-
-  function handleCanonProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setCanonExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
-    );
-  }
-
-  function handleStorylineCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setStorylineExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
-    );
-  }
-
-  function handleStorylineProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setStorylineExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
-    );
-  }
-
-  function handleRelationCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setRelationExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
-    );
-  }
-
-  function handleRelationProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setRelationExtractionPipeline(
-      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
-    );
-  }
-
   function openRelationsSidebar(): void {
     setSelectedNodeId(null);
     setLayerSidebarMode(null);
@@ -1222,63 +1150,81 @@ export function StoryProjectHub({
     );
   }
 
+  const characterSelectionHandlers = createStoryHubExtractionSelectionHandlers(
+    setCharacterExtractionPipeline,
+  );
+  const canonSelectionHandlers = createStoryHubExtractionSelectionHandlers(
+    setCanonExtractionPipeline,
+  );
+  const groupSelectionHandlers = createStoryHubExtractionSelectionHandlers(
+    setGroupExtractionPipeline,
+  );
+  const locationSelectionHandlers = createStoryHubExtractionSelectionHandlers(
+    setLocationExtractionPipeline,
+  );
+  const relationSelectionHandlers = createStoryHubExtractionSelectionHandlers(
+    setRelationExtractionPipeline,
+  );
+  const storylineSelectionHandlers = createStoryHubExtractionSelectionHandlers(
+    setStorylineExtractionPipeline,
+  );
   const extractionDialogs = createStoryProjectHubExtractionDialogBindings({
     canon: {
       isBusy: isExtractingCanon,
-      onCandidateSelectionChange: handleCanonCandidateSelectionChange,
+      onCandidateSelectionChange: canonSelectionHandlers.onCandidateSelectionChange,
       onContinue: () => void handleContinueCanonExtraction(),
       onCreateSelected: () => void handleCreateSelectedCanonProfiles(),
-      onProfileSelectionChange: handleCanonProfileSelectionChange,
+      onProfileSelectionChange: canonSelectionHandlers.onProfileSelectionChange,
       setIsBusy: setIsExtractingCanon,
       setPipeline: setCanonExtractionPipeline,
       state: canonExtractionPipeline,
     },
     character: {
       isBusy: isExtractingCharacters,
-      onCandidateSelectionChange: handleCandidateSelectionChange,
+      onCandidateSelectionChange: characterSelectionHandlers.onCandidateSelectionChange,
       onContinue: () => void handleContinueCharacterExtraction(),
       onCreateSelected: () => void handleCreateSelectedCharacterProfiles(),
-      onProfileSelectionChange: handleProfileSelectionChange,
+      onProfileSelectionChange: characterSelectionHandlers.onProfileSelectionChange,
       setIsBusy: setIsExtractingCharacters,
       setPipeline: setCharacterExtractionPipeline,
       state: characterExtractionPipeline,
     },
     group: {
       isBusy: isExtractingGroups,
-      onCandidateSelectionChange: handleGroupCandidateSelectionChange,
+      onCandidateSelectionChange: groupSelectionHandlers.onCandidateSelectionChange,
       onContinue: () => void handleContinueGroupExtraction(),
       onCreateSelected: () => void handleCreateSelectedGroupProfiles(),
-      onProfileSelectionChange: handleGroupProfileSelectionChange,
+      onProfileSelectionChange: groupSelectionHandlers.onProfileSelectionChange,
       setIsBusy: setIsExtractingGroups,
       setPipeline: setGroupExtractionPipeline,
       state: groupExtractionPipeline,
     },
     location: {
       isBusy: isExtractingLocations,
-      onCandidateSelectionChange: handleLocationCandidateSelectionChange,
+      onCandidateSelectionChange: locationSelectionHandlers.onCandidateSelectionChange,
       onContinue: () => void handleContinueLocationExtraction(),
       onCreateSelected: () => void handleCreateSelectedLocationProfiles(),
-      onProfileSelectionChange: handleLocationProfileSelectionChange,
+      onProfileSelectionChange: locationSelectionHandlers.onProfileSelectionChange,
       setIsBusy: setIsExtractingLocations,
       setPipeline: setLocationExtractionPipeline,
       state: locationExtractionPipeline,
     },
     relation: {
       isBusy: isExtractingRelations,
-      onCandidateSelectionChange: handleRelationCandidateSelectionChange,
+      onCandidateSelectionChange: relationSelectionHandlers.onCandidateSelectionChange,
       onContinue: () => void handleContinueRelationExtraction(),
       onCreateSelected: () => void handleCreateSelectedRelationProfiles(),
-      onProfileSelectionChange: handleRelationProfileSelectionChange,
+      onProfileSelectionChange: relationSelectionHandlers.onProfileSelectionChange,
       setIsBusy: setIsExtractingRelations,
       setPipeline: setRelationExtractionPipeline,
       state: relationExtractionPipeline,
     },
     storyline: {
       isBusy: isExtractingStorylines,
-      onCandidateSelectionChange: handleStorylineCandidateSelectionChange,
+      onCandidateSelectionChange: storylineSelectionHandlers.onCandidateSelectionChange,
       onContinue: () => void handleContinueStorylineExtraction(),
       onCreateSelected: () => void handleCreateSelectedStorylineProfiles(),
-      onProfileSelectionChange: handleStorylineProfileSelectionChange,
+      onProfileSelectionChange: storylineSelectionHandlers.onProfileSelectionChange,
       setIsBusy: setIsExtractingStorylines,
       setPipeline: setStorylineExtractionPipeline,
       state: storylineExtractionPipeline,

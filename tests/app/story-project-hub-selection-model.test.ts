@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createStoryHubErrorPipelineState,
   createStoryHubExpandingPipelineState,
+  createStoryHubExtractionSelectionHandlers,
   createStoryHubExtractionSelectionUpdater,
   createStoryHubFindingPipelineState,
   createStoryHubReviewPipelineState,
@@ -156,6 +157,39 @@ describe('story-project-hub-selection-model', () => {
     expect(selectCandidate(null)).toBeNull();
     expect(selectCandidate(findingState)).toBe(findingState);
     expect(selectCandidate(reviewState)).toBe(reviewState);
+  });
+
+  it('creates candidate and profile selection handlers for a pipeline setter', () => {
+    const selectingState: TestPipelineState = {
+      candidates: [{ id: 'candidate-1' }, { id: 'candidate-2' }],
+      selectedIds: ['candidate-1'],
+      stage: 'selecting',
+    };
+    const reviewState: TestPipelineState = {
+      profiles: [{ candidateId: 'profile-1' }, { candidateId: 'profile-2' }],
+      selectedIds: ['profile-1', 'profile-2'],
+      stage: 'review',
+    };
+    let capturedUpdater: ((state: TestPipelineState | null) => TestPipelineState | null) | null =
+      null;
+    const setPipeline = (
+      updater: (state: TestPipelineState | null) => TestPipelineState | null,
+    ) => {
+      capturedUpdater = updater;
+    };
+
+    const handlers = createStoryHubExtractionSelectionHandlers(setPipeline);
+
+    handlers.onCandidateSelectionChange('candidate-2', true);
+    expect(capturedUpdater?.(selectingState)).toEqual({
+      ...selectingState,
+      selectedIds: ['candidate-1', 'candidate-2'],
+    });
+    handlers.onProfileSelectionChange('profile-1', false);
+    expect(capturedUpdater?.(reviewState)).toEqual({
+      ...reviewState,
+      selectedIds: ['profile-2'],
+    });
   });
 
   it('returns selected candidates in source order without duplicating ids', () => {

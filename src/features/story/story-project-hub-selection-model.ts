@@ -35,6 +35,14 @@ type StoryHubFindingPipelineState = {
   readonly message: string;
   readonly stage: 'finding';
 };
+type StoryHubExtractionSelectionSetter<TState extends StoryHubStageState | null> = (
+  updater: (current: TState) => TState,
+) => void;
+
+export type StoryHubExtractionSelectionHandlers = {
+  readonly onCandidateSelectionChange: (candidateId: string, selected: boolean) => void;
+  readonly onProfileSelectionChange: (candidateId: string, selected: boolean) => void;
+};
 
 export type StoryHubSelectingPipelineState<TCandidate extends StoryHubSelectableCandidate> = {
   readonly candidates: readonly TCandidate[];
@@ -182,6 +190,19 @@ export function createStoryHubExtractionSelectionUpdater(
 ): <TState extends StoryHubStageState | null>(current: TState) => TState {
   return <TState extends StoryHubStageState | null>(current: TState): TState =>
     updateStoryHubExtractionSelection(current, expectedStage, id, selected);
+}
+
+export function createStoryHubExtractionSelectionHandlers<TState extends StoryHubStageState | null>(
+  setPipeline: StoryHubExtractionSelectionSetter<TState>,
+): StoryHubExtractionSelectionHandlers {
+  return {
+    onCandidateSelectionChange: (candidateId, selected): void => {
+      setPipeline(createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected));
+    },
+    onProfileSelectionChange: (candidateId, selected): void => {
+      setPipeline(createStoryHubExtractionSelectionUpdater('review', candidateId, selected));
+    },
+  };
 }
 
 export function updateStoryHubExtractionSelection<TState extends StoryHubStageState | null>(
