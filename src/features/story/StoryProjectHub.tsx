@@ -22,6 +22,7 @@ import {
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
 import { storyHubLayers } from './story-project-hub-content';
 import { StoryProjectHubCanvas } from './story-project-hub-canvas';
+import { StoryProjectHubOverlays } from './story-project-hub-overlays';
 import { StoryTemplateSelectionScreen } from './story-project-hub-template-screen';
 import {
   countStoryNodesByLayer,
@@ -33,8 +34,6 @@ import {
   createStoryMapNodes,
   createStoryMapSignature,
   enforceStoryFlowGroupMinSizes,
-  getStoryLayerCreateEntityLabel,
-  getStoryLayerProfileFieldsLabel,
   getStoryLayerProfileKindId,
   isStoryFlowGroupNode,
   shouldPersistStoryFlowNodeChanges,
@@ -65,12 +64,6 @@ import {
 } from './story-project-hub-relation-delete-actions';
 import type { RelationToolId } from './story-project-hub-relation-tools';
 import {
-  DeleteHubRelationDialog,
-  StoryProjectHubExtractionDialogs,
-  StoryLayerToolsSidebar,
-  StoryNodeInspector,
-  StoryReadinessAuditDialog,
-  StoryRelationsToolsSidebar,
   createRelationDeleteTarget,
   type CharacterExtractionPipelineState,
   type ReadinessAuditState,
@@ -1257,155 +1250,130 @@ export function StoryProjectHub({
         onRelationsSidebarOpen={openRelationsSidebar}
         projectTitle={project.title}
       />
-      {selectedNode ? (
-        <StoryNodeInspector
-          node={selectedNode}
-          onCharacterOpen={handleCharacterOpen}
-          onClose={() => setSelectedNodeId(null)}
-          onDraftOpen={handleDraftOpen}
-          onGroupOpen={handleGroupOpen}
-          onLocationOpen={handleLocationOpen}
-          onSceneOpen={handleSceneOpen}
-          onStorylineOpen={handleStorylineOpen}
-        />
-      ) : null}
-      {layerSidebarMode ? (
-        <StoryLayerToolsSidebar
-          actionStatus={layerActionStatus}
-          canCreateEntity={
-            activeLayer.id === 'scenes' || getStoryLayerProfileKindId(activeLayer.id) !== null
-          }
-          canExtractCanon={activeLayer.id === 'canon'}
-          canExtractCharacters={activeLayer.id === 'characters'}
-          canExtractGroups={activeLayer.id === 'groups'}
-          canExtractLocations={activeLayer.id === 'locations'}
-          canExtractStorylines={activeLayer.id === 'storylines'}
-          canOpenProfileFields={getStoryLayerProfileKindId(activeLayer.id) !== null}
-          createEntityLabel={getStoryLayerCreateEntityLabel(activeLayer.id)}
-          isCreatingEntity={isCreatingEntity}
-          isExtractingCanon={isExtractingCanon}
-          isExtractingCharacters={isExtractingCharacters}
-          isExtractingGroups={isExtractingGroups}
-          isExtractingLocations={isExtractingLocations}
-          isExtractingStorylines={isExtractingStorylines}
-          isRunningReadinessAudit={isRunningReadinessAudit}
-          layer={activeLayer}
-          mode={layerSidebarMode}
-          onCreateCanonFromDraft={() => void handleCreateCanonFromDraft()}
-          onCreateCharactersFromDraft={() => void handleCreateCharactersFromDraft()}
-          onCreateEntity={() => void handleCreateEntity(activeLayer.id)}
-          onCreateGroupsFromDraft={() => void handleCreateGroupsFromDraft()}
-          onCreateLocationsFromDraft={() => void handleCreateLocationsFromDraft()}
-          onCreateStorylinesFromDraft={() => void handleCreateStorylinesFromDraft()}
-          onClose={() => setLayerSidebarMode(null)}
-          onModeChange={setLayerSidebarMode}
-          onProfileFieldsOpen={() => handleProfileFieldsOpen(activeLayer.id)}
-          onRunReadinessAudit={() => void handleRunStoryReadinessAudit()}
-          profileFieldsLabel={getStoryLayerProfileFieldsLabel(activeLayer.id)}
-        />
-      ) : null}
-      {relationsSidebarOpen ? (
-        <StoryRelationsToolsSidebar
-          actionStatus={relationActionStatus}
-          entities={mapLoadState.entities}
-          isExtractingRelations={isExtractingRelations}
-          onClose={() => setRelationsSidebarOpen(false)}
-          onCreateRelationsFromDraft={(toolId) => void handleCreateRelationsFromDraft(toolId)}
-          onRelationDeleteRequest={handleRelationDeleteRequest}
-          onRelationOpen={handleRelationOpen}
-          relations={activeRelations}
-        />
-      ) : null}
-      {relationDeleteTarget ? (
-        <DeleteHubRelationDialog
-          errorMessage={relationDeleteErrorMessage}
-          isDeleting={relationDeleteStatus === 'deleting'}
-          onCancel={handleRelationDeleteCancel}
-          onConfirm={() => void handleRelationDeleteConfirm()}
-          relationDetails={relationDeleteTarget.details}
-          relationTitle={relationDeleteTarget.title}
-        />
-      ) : null}
-      <StoryProjectHubExtractionDialogs
-        canon={{
-          isBusy: isExtractingCanon,
-          onCandidateSelectionChange: handleCanonCandidateSelectionChange,
-          onClose: createStoryHubExtractionCloseHandler(
-            setCanonExtractionPipeline,
-            setIsExtractingCanon,
-          ),
-          onContinue: () => void handleContinueCanonExtraction(),
-          onCreateSelected: () => void handleCreateSelectedCanonProfiles(),
-          onProfileSelectionChange: handleCanonProfileSelectionChange,
-          state: canonExtractionPipeline,
+      <StoryProjectHubOverlays
+        activeLayer={activeLayer}
+        activeRelations={activeRelations}
+        canCreateEntity={
+          activeLayer.id === 'scenes' || getStoryLayerProfileKindId(activeLayer.id) !== null
+        }
+        canOpenProfileFields={getStoryLayerProfileKindId(activeLayer.id) !== null}
+        entities={mapLoadState.entities}
+        extractionDialogs={{
+          canon: {
+            isBusy: isExtractingCanon,
+            onCandidateSelectionChange: handleCanonCandidateSelectionChange,
+            onClose: createStoryHubExtractionCloseHandler(
+              setCanonExtractionPipeline,
+              setIsExtractingCanon,
+            ),
+            onContinue: () => void handleContinueCanonExtraction(),
+            onCreateSelected: () => void handleCreateSelectedCanonProfiles(),
+            onProfileSelectionChange: handleCanonProfileSelectionChange,
+            state: canonExtractionPipeline,
+          },
+          character: {
+            isBusy: isExtractingCharacters,
+            onCandidateSelectionChange: handleCandidateSelectionChange,
+            onClose: createStoryHubExtractionCloseHandler(
+              setCharacterExtractionPipeline,
+              setIsExtractingCharacters,
+            ),
+            onContinue: () => void handleContinueCharacterExtraction(),
+            onCreateSelected: () => void handleCreateSelectedCharacterProfiles(),
+            onProfileSelectionChange: handleProfileSelectionChange,
+            state: characterExtractionPipeline,
+          },
+          group: {
+            isBusy: isExtractingGroups,
+            onCandidateSelectionChange: handleGroupCandidateSelectionChange,
+            onClose: createStoryHubExtractionCloseHandler(
+              setGroupExtractionPipeline,
+              setIsExtractingGroups,
+            ),
+            onContinue: () => void handleContinueGroupExtraction(),
+            onCreateSelected: () => void handleCreateSelectedGroupProfiles(),
+            onProfileSelectionChange: handleGroupProfileSelectionChange,
+            state: groupExtractionPipeline,
+          },
+          location: {
+            isBusy: isExtractingLocations,
+            onCandidateSelectionChange: handleLocationCandidateSelectionChange,
+            onClose: createStoryHubExtractionCloseHandler(
+              setLocationExtractionPipeline,
+              setIsExtractingLocations,
+            ),
+            onContinue: () => void handleContinueLocationExtraction(),
+            onCreateSelected: () => void handleCreateSelectedLocationProfiles(),
+            onProfileSelectionChange: handleLocationProfileSelectionChange,
+            state: locationExtractionPipeline,
+          },
+          relation: {
+            isBusy: isExtractingRelations,
+            onCandidateSelectionChange: handleRelationCandidateSelectionChange,
+            onClose: createStoryHubExtractionCloseHandler(
+              setRelationExtractionPipeline,
+              setIsExtractingRelations,
+            ),
+            onContinue: () => void handleContinueRelationExtraction(),
+            onCreateSelected: () => void handleCreateSelectedRelationProfiles(),
+            onProfileSelectionChange: handleRelationProfileSelectionChange,
+            state: relationExtractionPipeline,
+          },
+          storyline: {
+            isBusy: isExtractingStorylines,
+            onCandidateSelectionChange: handleStorylineCandidateSelectionChange,
+            onClose: createStoryHubExtractionCloseHandler(
+              setStorylineExtractionPipeline,
+              setIsExtractingStorylines,
+            ),
+            onContinue: () => void handleContinueStorylineExtraction(),
+            onCreateSelected: () => void handleCreateSelectedStorylineProfiles(),
+            onProfileSelectionChange: handleStorylineProfileSelectionChange,
+            state: storylineExtractionPipeline,
+          },
         }}
-        character={{
-          isBusy: isExtractingCharacters,
-          onCandidateSelectionChange: handleCandidateSelectionChange,
-          onClose: createStoryHubExtractionCloseHandler(
-            setCharacterExtractionPipeline,
-            setIsExtractingCharacters,
-          ),
-          onContinue: () => void handleContinueCharacterExtraction(),
-          onCreateSelected: () => void handleCreateSelectedCharacterProfiles(),
-          onProfileSelectionChange: handleProfileSelectionChange,
-          state: characterExtractionPipeline,
-        }}
-        group={{
-          isBusy: isExtractingGroups,
-          onCandidateSelectionChange: handleGroupCandidateSelectionChange,
-          onClose: createStoryHubExtractionCloseHandler(
-            setGroupExtractionPipeline,
-            setIsExtractingGroups,
-          ),
-          onContinue: () => void handleContinueGroupExtraction(),
-          onCreateSelected: () => void handleCreateSelectedGroupProfiles(),
-          onProfileSelectionChange: handleGroupProfileSelectionChange,
-          state: groupExtractionPipeline,
-        }}
-        location={{
-          isBusy: isExtractingLocations,
-          onCandidateSelectionChange: handleLocationCandidateSelectionChange,
-          onClose: createStoryHubExtractionCloseHandler(
-            setLocationExtractionPipeline,
-            setIsExtractingLocations,
-          ),
-          onContinue: () => void handleContinueLocationExtraction(),
-          onCreateSelected: () => void handleCreateSelectedLocationProfiles(),
-          onProfileSelectionChange: handleLocationProfileSelectionChange,
-          state: locationExtractionPipeline,
-        }}
-        relation={{
-          isBusy: isExtractingRelations,
-          onCandidateSelectionChange: handleRelationCandidateSelectionChange,
-          onClose: createStoryHubExtractionCloseHandler(
-            setRelationExtractionPipeline,
-            setIsExtractingRelations,
-          ),
-          onContinue: () => void handleContinueRelationExtraction(),
-          onCreateSelected: () => void handleCreateSelectedRelationProfiles(),
-          onProfileSelectionChange: handleRelationProfileSelectionChange,
-          state: relationExtractionPipeline,
-        }}
-        storyline={{
-          isBusy: isExtractingStorylines,
-          onCandidateSelectionChange: handleStorylineCandidateSelectionChange,
-          onClose: createStoryHubExtractionCloseHandler(
-            setStorylineExtractionPipeline,
-            setIsExtractingStorylines,
-          ),
-          onContinue: () => void handleContinueStorylineExtraction(),
-          onCreateSelected: () => void handleCreateSelectedStorylineProfiles(),
-          onProfileSelectionChange: handleStorylineProfileSelectionChange,
-          state: storylineExtractionPipeline,
-        }}
+        isCreatingEntity={isCreatingEntity}
+        isExtractingCanon={isExtractingCanon}
+        isExtractingCharacters={isExtractingCharacters}
+        isExtractingGroups={isExtractingGroups}
+        isExtractingLocations={isExtractingLocations}
+        isExtractingRelations={isExtractingRelations}
+        isExtractingStorylines={isExtractingStorylines}
+        isRunningReadinessAudit={isRunningReadinessAudit}
+        layerActionStatus={layerActionStatus}
+        layerSidebarMode={layerSidebarMode}
+        onCharacterOpen={handleCharacterOpen}
+        onCloseLayerSidebar={() => setLayerSidebarMode(null)}
+        onCloseRelationsSidebar={() => setRelationsSidebarOpen(false)}
+        onCreateCanonFromDraft={() => void handleCreateCanonFromDraft()}
+        onCreateCharactersFromDraft={() => void handleCreateCharactersFromDraft()}
+        onCreateEntity={() => void handleCreateEntity(activeLayer.id)}
+        onCreateGroupsFromDraft={() => void handleCreateGroupsFromDraft()}
+        onCreateLocationsFromDraft={() => void handleCreateLocationsFromDraft()}
+        onCreateRelationsFromDraft={(toolId) => void handleCreateRelationsFromDraft(toolId)}
+        onCreateStorylinesFromDraft={() => void handleCreateStorylinesFromDraft()}
+        onDraftOpen={handleDraftOpen}
+        onGroupOpen={handleGroupOpen}
+        onLayerSidebarModeChange={setLayerSidebarMode}
+        onLocationOpen={handleLocationOpen}
+        onProfileFieldsOpen={() => handleProfileFieldsOpen(activeLayer.id)}
+        onReadinessAuditClose={() => setReadinessAuditState(null)}
+        onRelationDeleteCancel={handleRelationDeleteCancel}
+        onRelationDeleteConfirm={() => void handleRelationDeleteConfirm()}
+        onRelationDeleteRequest={handleRelationDeleteRequest}
+        onRelationOpen={handleRelationOpen}
+        onRunReadinessAudit={() => void handleRunStoryReadinessAudit()}
+        onSceneOpen={handleSceneOpen}
+        onSelectedNodeClose={() => setSelectedNodeId(null)}
+        onStorylineOpen={handleStorylineOpen}
+        readinessAuditState={readinessAuditState}
+        relationActionStatus={relationActionStatus}
+        relationDeleteErrorMessage={relationDeleteErrorMessage}
+        relationDeleteStatus={relationDeleteStatus}
+        relationDeleteTarget={relationDeleteTarget}
+        relationsSidebarOpen={relationsSidebarOpen}
+        selectedNode={selectedNode}
       />
-      {readinessAuditState ? (
-        <StoryReadinessAuditDialog
-          onClose={() => setReadinessAuditState(null)}
-          state={readinessAuditState}
-        />
-      ) : null}
     </div>
   );
 }

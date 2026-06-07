@@ -104,6 +104,7 @@ describe('Story development workflow scripts', () => {
     );
     expect(storyTestSuites.app).toContain('tests/app/story-project-hub-flow-renderers.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-project-hub-canvas.test.tsx');
+    expect(storyTestSuites.app).toContain('tests/app/story-project-hub-overlays.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-project-hub-template-screen.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-player-role.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-model.test.ts');
