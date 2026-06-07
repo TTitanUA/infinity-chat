@@ -122,6 +122,7 @@ Initial audit candidates:
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
+| `tests/app/story-session-screen.test.tsx`                  |         1187 | Warning; shared session fixtures/render helpers moved out, split further only for focused workflow work.                   |
 | `tests/app/story-scene-preparation-screen.test.tsx`        |         1098 | Warning; shared UI helpers moved out, split further only for focused form or actor/controller workflow work.                |
 | `src/features/story/StorySessionScreen.tsx`                |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups.         |
 
@@ -185,6 +186,11 @@ keeps React UI workflow coverage and is down to the split-plan range.
 Completed test split: shared Story scene preparation UI fixtures, bridge mock, render helpers and async helpers
 now live in `tests/app/story-scene-preparation-test-utils.tsx`; `tests/app/story-scene-preparation-screen.test.tsx`
 is now in the warning range and ready for focused workflow-only splits when needed.
+
+Completed test split: shared Story session screen data fixtures, subjective proposal fixtures, trace/context
+fixtures and `renderStory` now live in `tests/app/story-session-screen-test-utils.tsx`;
+`tests/app/story-session-screen.test.tsx` is now in the warning range and keeps bridge setup plus UI workflow
+coverage.
 
 Completed frontend split: Story Hub extraction dialogs, node inspector, relation/layer sidebars, delete relation
 dialog, readiness audit dialog and relation display helpers now live behind
