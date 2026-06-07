@@ -245,6 +245,10 @@ Future small stages should happen in this order:
    selection handler pairs internally through `story-project-hub-extraction-dialog-bindings.ts`, keeping
    per-scope selection constants out of `StoryProjectHub.tsx`; `src/features/story/StoryProjectHub.tsx` is now
    1285 lines.
+   Sixty-fourth frontend split completed: Story Hub non-relation extraction handler orchestration now lives in
+   `story-project-hub-layer-extraction-handlers.ts` with focused coverage in
+   `tests/app/story-project-hub-layer-extraction-handlers.test.ts`; `src/features/story/StoryProjectHub.tsx`
+   is now 909 lines and below the split-plan threshold.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

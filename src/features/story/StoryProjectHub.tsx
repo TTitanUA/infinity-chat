@@ -14,7 +14,6 @@ import {
 } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
 import {
-  startStoryHubExtractionCandidateDiscovery,
   startStoryHubExtractionCandidateExpansion,
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
@@ -48,9 +47,11 @@ import type { StoryMapLoadState } from './story-project-hub-map-state';
 import { getStoryHubFlowEdgeClassName } from './story-project-hub-flow-renderers';
 import { runStoryHubManualCreateFlow } from './story-project-hub-manual-create-actions';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
-import { runStoryHubLayerCandidateExtractionFlow } from './story-project-hub-layer-candidate-extraction-actions';
-import { runStoryHubLayerProfileExpansionFlow } from './story-project-hub-layer-profile-expansion-actions';
-import { runStoryHubLayerProfilePersistenceFlow } from './story-project-hub-layer-profile-persistence-actions';
+import {
+  createStoryHubLayerExtractionHandlers,
+  type StoryHubLayerExtractionHandlers,
+  type StoryHubLayerExtractionHandlersInput,
+} from './story-project-hub-layer-extraction-handlers';
 import { runStoryHubRelationCandidateExtractionFlow } from './story-project-hub-relation-candidate-extraction-actions';
 import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-relation-profile-expansion-actions';
 import { runStoryHubRelationProfilePersistenceFlow } from './story-project-hub-relation-profile-persistence-actions';
@@ -510,513 +511,136 @@ export function StoryProjectHub({
     });
   }
 
-  async function handleCreateCharactersFromDraft(): Promise<void> {
-    if (isExtractingCharacters) {
-      return;
-    }
+  const {
+    continueExtraction: handleContinueCharacterExtraction,
+    createFromDraft: handleCreateCharactersFromDraft,
+    createSelectedProfiles: handleCreateSelectedCharacterProfiles,
+  } = createLayerExtractionHandlers({
+    config: characterExtractionConfig,
+    entities: mapLoadState.entities,
+    isBusy: isExtractingCharacters,
+    messages: {
+      actionFailure: 'Не удалось создать персонажей из черновика.',
+      candidateSelectionEmpty: 'Выберите хотя бы одного кандидата.',
+      draftEmpty: 'Сначала заполните черновик истории.',
+      pipelineFailure: 'Не удалось найти персонажей в черновике.',
+      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+    },
+    pipeline: characterExtractionPipeline,
+    setIsBusy: setIsExtractingCharacters,
+    setPipeline: setCharacterExtractionPipeline,
+  });
+  const {
+    continueExtraction: handleContinueLocationExtraction,
+    createFromDraft: handleCreateLocationsFromDraft,
+    createSelectedProfiles: handleCreateSelectedLocationProfiles,
+  } = createLayerExtractionHandlers({
+    config: locationExtractionConfig,
+    entities: mapLoadState.entities,
+    isBusy: isExtractingLocations,
+    messages: {
+      actionFailure: 'Не удалось создать локации из черновика.',
+      candidateSelectionEmpty: 'Выберите хотя бы одну локацию.',
+      draftEmpty: 'Сначала заполните черновик истории.',
+      pipelineFailure: 'Не удалось найти локации в черновике.',
+      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+    },
+    pipeline: locationExtractionPipeline,
+    setIsBusy: setIsExtractingLocations,
+    setPipeline: setLocationExtractionPipeline,
+  });
+  const {
+    continueExtraction: handleContinueGroupExtraction,
+    createFromDraft: handleCreateGroupsFromDraft,
+    createSelectedProfiles: handleCreateSelectedGroupProfiles,
+  } = createLayerExtractionHandlers({
+    config: groupExtractionConfig,
+    entities: mapLoadState.entities,
+    isBusy: isExtractingGroups,
+    messages: {
+      actionFailure: 'Не удалось создать группы из черновика.',
+      candidateSelectionEmpty: 'Выберите хотя бы одну группу.',
+      draftEmpty: 'Сначала заполните черновик истории.',
+      pipelineFailure: 'Не удалось найти группы в черновике.',
+      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+    },
+    pipeline: groupExtractionPipeline,
+    setIsBusy: setIsExtractingGroups,
+    setPipeline: setGroupExtractionPipeline,
+  });
+  const {
+    continueExtraction: handleContinueCanonExtraction,
+    createFromDraft: handleCreateCanonFromDraft,
+    createSelectedProfiles: handleCreateSelectedCanonProfiles,
+  } = createLayerExtractionHandlers({
+    config: canonExtractionConfig,
+    entities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
+    isBusy: isExtractingCanon,
+    messages: {
+      actionFailure: 'Не удалось создать факты канона из черновика.',
+      candidateSelectionEmpty: 'Выберите хотя бы один факт канона.',
+      draftEmpty: 'Сначала заполните черновик истории.',
+      pipelineFailure: 'Не удалось найти факты канона в черновике.',
+      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+    },
+    pipeline: canonExtractionPipeline,
+    setIsBusy: setIsExtractingCanon,
+    setPipeline: setCanonExtractionPipeline,
+  });
+  const {
+    continueExtraction: handleContinueStorylineExtraction,
+    createFromDraft: handleCreateStorylinesFromDraft,
+    createSelectedProfiles: handleCreateSelectedStorylineProfiles,
+  } = createLayerExtractionHandlers({
+    config: storylineExtractionConfig,
+    entities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
+    isBusy: isExtractingStorylines,
+    messages: {
+      actionFailure: 'Не удалось создать линии истории из черновика.',
+      candidateSelectionEmpty: 'Выберите хотя бы одну линию истории.',
+      draftEmpty: 'Сначала заполните черновик истории.',
+      pipelineFailure: 'Не удалось найти линии истории в черновике.',
+      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+    },
+    pipeline: storylineExtractionPipeline,
+    setIsBusy: setIsExtractingStorylines,
+    setPipeline: setStorylineExtractionPipeline,
+  });
 
-    if (
-      !startStoryHubExtractionCandidateDiscovery({
-        draftMarkdown: storySetup.draftMarkdown,
-        emptyDraftMessage: 'Сначала заполните черновик истории.',
-        findingMessage: characterExtractionConfig.findingMessage,
-        setActionStatus: setLayerActionStatus,
-        setIsBusy: setIsExtractingCharacters,
-        setPipeline: setCharacterExtractionPipeline,
-      })
-    ) {
-      return;
-    }
-
-    await runStoryHubLayerCandidateExtractionFlow({
-      actionFailureMessage: 'Не удалось создать персонажей из черновика.',
-      config: characterExtractionConfig,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      entities: mapLoadState.entities,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineFailureMessage: 'Не удалось найти персонажей в черновике.',
-      project,
-      projectId: project.id,
-      sendToolMessage: sendStoryHubToolMessage,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingCharacters,
-      setPipeline: setCharacterExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleContinueCharacterExtraction(): Promise<void> {
-    if (characterExtractionPipeline?.stage !== 'selecting') {
-      return;
-    }
-
-    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
-      characterExtractionPipeline,
-      'Выберите хотя бы одного кандидата.',
-      setCharacterExtractionPipeline,
-      setIsExtractingCharacters,
-    );
-
-    if (selectedCandidates === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfileExpansionFlow({
-      config: characterExtractionConfig,
+  function createLayerExtractionHandlers({
+    config,
+    entities,
+    isBusy,
+    messages,
+    pipeline,
+    setIsBusy,
+    setPipeline,
+  }: Pick<
+    StoryHubLayerExtractionHandlersInput<StoryLayerAssistantSession>,
+    'config' | 'entities' | 'isBusy' | 'messages' | 'pipeline' | 'setIsBusy' | 'setPipeline'
+  >): StoryHubLayerExtractionHandlers {
+    return createStoryHubLayerExtractionHandlers<StoryLayerAssistantSession>({
+      config,
       createCreativeRuntimeSettings,
+      createEntity: window.infinity.storyCodex.createEntity,
       createLowPrecisionRuntimeSettings,
       draftMarkdown: storySetup.draftMarkdown,
       ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities,
       getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      isBusy,
       listProfileFields: (input) => window.infinity.storyCodex.listProfileFields(input),
       listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineState: characterExtractionPipeline,
+      messages,
+      pipeline,
       project,
       projectId: project.id,
-      selectedCandidates,
       sendToolMessage: sendStoryHubToolMessage,
-      setIsBusy: setIsExtractingCharacters,
-      setPipeline: setCharacterExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleCreateSelectedCharacterProfiles(): Promise<void> {
-    if (characterExtractionPipeline?.stage !== 'review') {
-      return;
-    }
-
-    const selectedProfiles = startStoryHubExtractionProfilePersistence(
-      characterExtractionPipeline,
-      'Выберите хотя бы одну карточку.',
-      setCharacterExtractionPipeline,
-      setIsExtractingCharacters,
-    );
-
-    if (selectedProfiles === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfilePersistenceFlow({
-      config: characterExtractionConfig,
-      createEntity: window.infinity.storyCodex.createEntity,
-      profiles: selectedProfiles,
-      projectId: project.id,
       setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingCharacters,
+      setIsBusy,
       setMapLoadState,
-      setPipeline: setCharacterExtractionPipeline,
-    });
-  }
-
-  async function handleCreateLocationsFromDraft(): Promise<void> {
-    if (isExtractingLocations) {
-      return;
-    }
-
-    if (
-      !startStoryHubExtractionCandidateDiscovery({
-        draftMarkdown: storySetup.draftMarkdown,
-        emptyDraftMessage: 'Сначала заполните черновик истории.',
-        findingMessage: locationExtractionConfig.findingMessage,
-        setActionStatus: setLayerActionStatus,
-        setIsBusy: setIsExtractingLocations,
-        setPipeline: setLocationExtractionPipeline,
-      })
-    ) {
-      return;
-    }
-
-    await runStoryHubLayerCandidateExtractionFlow({
-      actionFailureMessage: 'Не удалось создать локации из черновика.',
-      config: locationExtractionConfig,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      entities: mapLoadState.entities,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineFailureMessage: 'Не удалось найти локации в черновике.',
-      project,
-      projectId: project.id,
-      sendToolMessage: sendStoryHubToolMessage,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingLocations,
-      setPipeline: setLocationExtractionPipeline,
+      setPipeline,
       updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleContinueLocationExtraction(): Promise<void> {
-    if (locationExtractionPipeline?.stage !== 'selecting') {
-      return;
-    }
-
-    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
-      locationExtractionPipeline,
-      'Выберите хотя бы одну локацию.',
-      setLocationExtractionPipeline,
-      setIsExtractingLocations,
-    );
-
-    if (selectedCandidates === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfileExpansionFlow({
-      config: locationExtractionConfig,
-      createCreativeRuntimeSettings,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listProfileFields: (input) => window.infinity.storyCodex.listProfileFields(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineState: locationExtractionPipeline,
-      project,
-      projectId: project.id,
-      selectedCandidates,
-      sendToolMessage: sendStoryHubToolMessage,
-      setIsBusy: setIsExtractingLocations,
-      setPipeline: setLocationExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleCreateSelectedLocationProfiles(): Promise<void> {
-    if (locationExtractionPipeline?.stage !== 'review') {
-      return;
-    }
-
-    const selectedProfiles = startStoryHubExtractionProfilePersistence(
-      locationExtractionPipeline,
-      'Выберите хотя бы одну карточку.',
-      setLocationExtractionPipeline,
-      setIsExtractingLocations,
-    );
-
-    if (selectedProfiles === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfilePersistenceFlow({
-      config: locationExtractionConfig,
-      createEntity: window.infinity.storyCodex.createEntity,
-      profiles: selectedProfiles,
-      projectId: project.id,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingLocations,
-      setMapLoadState,
-      setPipeline: setLocationExtractionPipeline,
-    });
-  }
-
-  async function handleCreateGroupsFromDraft(): Promise<void> {
-    if (isExtractingGroups) {
-      return;
-    }
-
-    if (
-      !startStoryHubExtractionCandidateDiscovery({
-        draftMarkdown: storySetup.draftMarkdown,
-        emptyDraftMessage: 'Сначала заполните черновик истории.',
-        findingMessage: groupExtractionConfig.findingMessage,
-        setActionStatus: setLayerActionStatus,
-        setIsBusy: setIsExtractingGroups,
-        setPipeline: setGroupExtractionPipeline,
-      })
-    ) {
-      return;
-    }
-
-    await runStoryHubLayerCandidateExtractionFlow({
-      actionFailureMessage: 'Не удалось создать группы из черновика.',
-      config: groupExtractionConfig,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      entities: mapLoadState.entities,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineFailureMessage: 'Не удалось найти группы в черновике.',
-      project,
-      projectId: project.id,
-      sendToolMessage: sendStoryHubToolMessage,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingGroups,
-      setPipeline: setGroupExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleContinueGroupExtraction(): Promise<void> {
-    if (groupExtractionPipeline?.stage !== 'selecting') {
-      return;
-    }
-
-    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
-      groupExtractionPipeline,
-      'Выберите хотя бы одну группу.',
-      setGroupExtractionPipeline,
-      setIsExtractingGroups,
-    );
-
-    if (selectedCandidates === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfileExpansionFlow({
-      config: groupExtractionConfig,
-      createCreativeRuntimeSettings,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listProfileFields: (input) => window.infinity.storyCodex.listProfileFields(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineState: groupExtractionPipeline,
-      project,
-      projectId: project.id,
-      selectedCandidates,
-      sendToolMessage: sendStoryHubToolMessage,
-      setIsBusy: setIsExtractingGroups,
-      setPipeline: setGroupExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleCreateSelectedGroupProfiles(): Promise<void> {
-    if (groupExtractionPipeline?.stage !== 'review') {
-      return;
-    }
-
-    const selectedProfiles = startStoryHubExtractionProfilePersistence(
-      groupExtractionPipeline,
-      'Выберите хотя бы одну карточку.',
-      setGroupExtractionPipeline,
-      setIsExtractingGroups,
-    );
-
-    if (selectedProfiles === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfilePersistenceFlow({
-      config: groupExtractionConfig,
-      createEntity: window.infinity.storyCodex.createEntity,
-      profiles: selectedProfiles,
-      projectId: project.id,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingGroups,
-      setMapLoadState,
-      setPipeline: setGroupExtractionPipeline,
-    });
-  }
-
-  async function handleCreateCanonFromDraft(): Promise<void> {
-    if (isExtractingCanon) {
-      return;
-    }
-
-    if (
-      !startStoryHubExtractionCandidateDiscovery({
-        draftMarkdown: storySetup.draftMarkdown,
-        emptyDraftMessage: 'Сначала заполните черновик истории.',
-        findingMessage: canonExtractionConfig.findingMessage,
-        setActionStatus: setLayerActionStatus,
-        setIsBusy: setIsExtractingCanon,
-        setPipeline: setCanonExtractionPipeline,
-      })
-    ) {
-      return;
-    }
-
-    await runStoryHubLayerCandidateExtractionFlow({
-      actionFailureMessage: 'Не удалось создать факты канона из черновика.',
-      config: canonExtractionConfig,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      entities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineFailureMessage: 'Не удалось найти факты канона в черновике.',
-      project,
-      projectId: project.id,
-      sendToolMessage: sendStoryHubToolMessage,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingCanon,
-      setPipeline: setCanonExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleContinueCanonExtraction(): Promise<void> {
-    if (canonExtractionPipeline?.stage !== 'selecting') {
-      return;
-    }
-
-    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
-      canonExtractionPipeline,
-      'Выберите хотя бы один факт канона.',
-      setCanonExtractionPipeline,
-      setIsExtractingCanon,
-    );
-
-    if (selectedCandidates === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfileExpansionFlow({
-      config: canonExtractionConfig,
-      createCreativeRuntimeSettings,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listProfileFields: (input) => window.infinity.storyCodex.listProfileFields(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineState: canonExtractionPipeline,
-      project,
-      projectId: project.id,
-      selectedCandidates,
-      sendToolMessage: sendStoryHubToolMessage,
-      setIsBusy: setIsExtractingCanon,
-      setPipeline: setCanonExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleCreateSelectedCanonProfiles(): Promise<void> {
-    if (canonExtractionPipeline?.stage !== 'review') {
-      return;
-    }
-
-    const selectedProfiles = startStoryHubExtractionProfilePersistence(
-      canonExtractionPipeline,
-      'Выберите хотя бы одну карточку.',
-      setCanonExtractionPipeline,
-      setIsExtractingCanon,
-    );
-
-    if (selectedProfiles === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfilePersistenceFlow({
-      config: canonExtractionConfig,
-      createEntity: window.infinity.storyCodex.createEntity,
-      profiles: selectedProfiles,
-      projectId: project.id,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingCanon,
-      setMapLoadState,
-      setPipeline: setCanonExtractionPipeline,
-    });
-  }
-
-  async function handleCreateStorylinesFromDraft(): Promise<void> {
-    if (isExtractingStorylines) {
-      return;
-    }
-
-    if (
-      !startStoryHubExtractionCandidateDiscovery({
-        draftMarkdown: storySetup.draftMarkdown,
-        emptyDraftMessage: 'Сначала заполните черновик истории.',
-        findingMessage: storylineExtractionConfig.findingMessage,
-        setActionStatus: setLayerActionStatus,
-        setIsBusy: setIsExtractingStorylines,
-        setPipeline: setStorylineExtractionPipeline,
-      })
-    ) {
-      return;
-    }
-
-    await runStoryHubLayerCandidateExtractionFlow({
-      actionFailureMessage: 'Не удалось создать линии истории из черновика.',
-      config: storylineExtractionConfig,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      entities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineFailureMessage: 'Не удалось найти линии истории в черновике.',
-      project,
-      projectId: project.id,
-      sendToolMessage: sendStoryHubToolMessage,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingStorylines,
-      setPipeline: setStorylineExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleContinueStorylineExtraction(): Promise<void> {
-    if (storylineExtractionPipeline?.stage !== 'selecting') {
-      return;
-    }
-
-    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
-      storylineExtractionPipeline,
-      'Выберите хотя бы одну линию истории.',
-      setStorylineExtractionPipeline,
-      setIsExtractingStorylines,
-    );
-
-    if (selectedCandidates === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfileExpansionFlow({
-      config: storylineExtractionConfig,
-      createCreativeRuntimeSettings,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listProfileFields: (input) => window.infinity.storyCodex.listProfileFields(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineState: storylineExtractionPipeline,
-      project,
-      projectId: project.id,
-      selectedCandidates,
-      sendToolMessage: sendStoryHubToolMessage,
-      setIsBusy: setIsExtractingStorylines,
-      setPipeline: setStorylineExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleCreateSelectedStorylineProfiles(): Promise<void> {
-    if (storylineExtractionPipeline?.stage !== 'review') {
-      return;
-    }
-
-    const selectedProfiles = startStoryHubExtractionProfilePersistence(
-      storylineExtractionPipeline,
-      'Выберите хотя бы одну карточку.',
-      setStorylineExtractionPipeline,
-      setIsExtractingStorylines,
-    );
-
-    if (selectedProfiles === null) {
-      return;
-    }
-
-    await runStoryHubLayerProfilePersistenceFlow({
-      config: storylineExtractionConfig,
-      createEntity: window.infinity.storyCodex.createEntity,
-      profiles: selectedProfiles,
-      projectId: project.id,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsExtractingStorylines,
-      setMapLoadState,
-      setPipeline: setStorylineExtractionPipeline,
     });
   }
 
