@@ -58,13 +58,10 @@ import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
 import {
   applyStoryHubExtractionCandidateFailure,
   applyStoryHubExtractionCandidateResult,
-  applyStoryHubExtractionExpansionFailure,
-  applyStoryHubExtractionExpansionResult,
   applyStoryHubExtractionProfilePersistenceFailure,
   applyStoryHubExtractionProfilePersistenceResult,
   createStoryHubExtractionCloseHandler,
   createStoryHubExtractionFindingHandler,
-  createStoryHubExtractionProgressHandler,
   startStoryHubExtractionCandidateDiscovery,
   startStoryHubExtractionCandidateExpansion,
   startStoryHubExtractionProfilePersistence,
@@ -110,8 +107,8 @@ import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extr
 import { runStoryHubLayerCandidateExtraction } from './story-project-hub-layer-candidate-runner';
 import { runStoryHubLayerProfileExpansionFlow } from './story-project-hub-layer-profile-expansion-actions';
 import { persistStoryHubLayerProfiles } from './story-project-hub-layer-profile-persistence';
+import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-relation-profile-expansion-actions';
 import { persistStoryHubRelationProfiles } from './story-project-hub-relation-profile-persistence';
-import { runStoryHubRelationProfileExpansion } from './story-project-hub-relation-profile-runner';
 import {
   createStoryHubFindingPipelineState,
   createStoryHubExtractionSelectionUpdater,
@@ -1598,45 +1595,23 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const [assistantSessions, assistantSettings] = await Promise.all([
-        window.infinity.sessions.list({ projectId: project.id }),
-        window.infinity.projectAiChats.getSettings({
-          projectId: project.id,
-          chatKey: STORY_RELATIONS_CHAT_KEY,
-        }),
-      ]);
-      const result = await runStoryHubRelationProfileExpansion({
-        assistantSettings,
-        createCreativeRuntimeSettings,
-        createLowPrecisionRuntimeSettings,
-        draftMarkdown: storySetup.draftMarkdown,
-        ensureAssistantSession: ensureStoryLayerAssistantSession,
-        entities: mapLoadState.entities,
-        onProgress: createStoryHubExtractionProgressHandler(
-          relationExtractionPipeline,
-          setRelationExtractionPipeline,
-        ),
-        project,
-        projectId: project.id,
-        selectedCandidates,
-        sendToolMessage: sendStoryHubToolMessage,
-        sessions: assistantSessions,
-        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-      });
-
-      applyStoryHubExtractionExpansionResult(
-        result,
-        setRelationExtractionPipeline,
-        setIsExtractingRelations,
-      );
-    } catch {
-      applyStoryHubExtractionExpansionFailure(
-        'Не удалось подготовить профили связей.',
-        setRelationExtractionPipeline,
-        setIsExtractingRelations,
-      );
-    }
+    await runStoryHubRelationProfileExpansionFlow({
+      createCreativeRuntimeSettings,
+      createLowPrecisionRuntimeSettings,
+      draftMarkdown: storySetup.draftMarkdown,
+      ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities: mapLoadState.entities,
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      listSessions: (input) => window.infinity.sessions.list(input),
+      pipelineState: relationExtractionPipeline,
+      project,
+      projectId: project.id,
+      selectedCandidates,
+      sendToolMessage: sendStoryHubToolMessage,
+      setIsBusy: setIsExtractingRelations,
+      setPipeline: setRelationExtractionPipeline,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+    });
   }
 
   async function handleCreateSelectedRelationProfiles(): Promise<void> {
