@@ -66,6 +66,7 @@ import {
   createStoryHubExtractionFindingHandler,
   createStoryHubExtractionProgressHandler,
   getStoryHubExtractionSelectedCandidates,
+  startStoryHubExtractionCandidateDiscovery,
   startStoryHubExtractionExpansion,
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
@@ -751,19 +752,18 @@ export function StoryProjectHub({
       return;
     }
 
-    if (storySetup.draftMarkdown.trim().length === 0) {
-      setLayerActionStatus({
-        message: 'Сначала заполните черновик истории.',
-        tone: 'warning',
-      });
+    if (
+      !startStoryHubExtractionCandidateDiscovery({
+        draftMarkdown: storySetup.draftMarkdown,
+        emptyDraftMessage: 'Сначала заполните черновик истории.',
+        findingMessage: characterExtractionConfig.findingMessage,
+        setActionStatus: setLayerActionStatus,
+        setIsBusy: setIsExtractingCharacters,
+        setPipeline: setCharacterExtractionPipeline,
+      })
+    ) {
       return;
     }
-
-    setIsExtractingCharacters(true);
-    setLayerActionStatus(null);
-    setCharacterExtractionPipeline(
-      createStoryHubFindingPipelineState(characterExtractionConfig.findingMessage),
-    );
 
     try {
       const [assistantSessions, assistantSettings] = await Promise.all([
@@ -922,19 +922,18 @@ export function StoryProjectHub({
       return;
     }
 
-    if (storySetup.draftMarkdown.trim().length === 0) {
-      setLayerActionStatus({
-        message: 'Сначала заполните черновик истории.',
-        tone: 'warning',
-      });
+    if (
+      !startStoryHubExtractionCandidateDiscovery({
+        draftMarkdown: storySetup.draftMarkdown,
+        emptyDraftMessage: 'Сначала заполните черновик истории.',
+        findingMessage: locationExtractionConfig.findingMessage,
+        setActionStatus: setLayerActionStatus,
+        setIsBusy: setIsExtractingLocations,
+        setPipeline: setLocationExtractionPipeline,
+      })
+    ) {
       return;
     }
-
-    setIsExtractingLocations(true);
-    setLayerActionStatus(null);
-    setLocationExtractionPipeline(
-      createStoryHubFindingPipelineState(locationExtractionConfig.findingMessage),
-    );
 
     try {
       const [assistantSessions, assistantSettings] = await Promise.all([
@@ -1093,19 +1092,18 @@ export function StoryProjectHub({
       return;
     }
 
-    if (storySetup.draftMarkdown.trim().length === 0) {
-      setLayerActionStatus({
-        message: 'Сначала заполните черновик истории.',
-        tone: 'warning',
-      });
+    if (
+      !startStoryHubExtractionCandidateDiscovery({
+        draftMarkdown: storySetup.draftMarkdown,
+        emptyDraftMessage: 'Сначала заполните черновик истории.',
+        findingMessage: groupExtractionConfig.findingMessage,
+        setActionStatus: setLayerActionStatus,
+        setIsBusy: setIsExtractingGroups,
+        setPipeline: setGroupExtractionPipeline,
+      })
+    ) {
       return;
     }
-
-    setIsExtractingGroups(true);
-    setLayerActionStatus(null);
-    setGroupExtractionPipeline(
-      createStoryHubFindingPipelineState(groupExtractionConfig.findingMessage),
-    );
 
     try {
       const [assistantSessions, assistantSettings] = await Promise.all([
@@ -1262,19 +1260,18 @@ export function StoryProjectHub({
       return;
     }
 
-    if (storySetup.draftMarkdown.trim().length === 0) {
-      setLayerActionStatus({
-        message: 'Сначала заполните черновик истории.',
-        tone: 'warning',
-      });
+    if (
+      !startStoryHubExtractionCandidateDiscovery({
+        draftMarkdown: storySetup.draftMarkdown,
+        emptyDraftMessage: 'Сначала заполните черновик истории.',
+        findingMessage: canonExtractionConfig.findingMessage,
+        setActionStatus: setLayerActionStatus,
+        setIsBusy: setIsExtractingCanon,
+        setPipeline: setCanonExtractionPipeline,
+      })
+    ) {
       return;
     }
-
-    setIsExtractingCanon(true);
-    setLayerActionStatus(null);
-    setCanonExtractionPipeline(
-      createStoryHubFindingPipelineState(canonExtractionConfig.findingMessage),
-    );
 
     try {
       const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([
@@ -1432,19 +1429,18 @@ export function StoryProjectHub({
       return;
     }
 
-    if (storySetup.draftMarkdown.trim().length === 0) {
-      setLayerActionStatus({
-        message: 'Сначала заполните черновик истории.',
-        tone: 'warning',
-      });
+    if (
+      !startStoryHubExtractionCandidateDiscovery({
+        draftMarkdown: storySetup.draftMarkdown,
+        emptyDraftMessage: 'Сначала заполните черновик истории.',
+        findingMessage: storylineExtractionConfig.findingMessage,
+        setActionStatus: setLayerActionStatus,
+        setIsBusy: setIsExtractingStorylines,
+        setPipeline: setStorylineExtractionPipeline,
+      })
+    ) {
       return;
     }
-
-    setIsExtractingStorylines(true);
-    setLayerActionStatus(null);
-    setStorylineExtractionPipeline(
-      createStoryHubFindingPipelineState(storylineExtractionConfig.findingMessage),
-    );
 
     try {
       const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([

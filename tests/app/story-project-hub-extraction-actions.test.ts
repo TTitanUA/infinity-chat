@@ -12,6 +12,7 @@ import {
   getStoryHubExtractionSelectedCandidates,
   getStoryHubExtractionSelectedProfiles,
   resolveStoryHubExtractionSelectionGate,
+  startStoryHubExtractionCandidateDiscovery,
   startStoryHubExtractionExpansion,
   startStoryHubExtractionProfilePersistence,
 } from '@features/story/story-project-hub-extraction-actions';
@@ -222,6 +223,64 @@ describe('story-project-hub-extraction-actions', () => {
       message: 'Не удалось записать выбранные карточки в кодекс.',
       stage: 'error',
     });
+  });
+
+  it('does not start candidate discovery when the draft is empty', () => {
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+    const setActionStatus = vi.fn();
+
+    const result = startStoryHubExtractionCandidateDiscovery({
+      draftMarkdown: '   \n  ',
+      emptyDraftMessage: 'Сначала заполните черновик истории.',
+      findingMessage: 'Ищу персонажей.',
+      setActionStatus,
+      setIsBusy,
+      setPipeline,
+    });
+
+    expect(result).toBe(false);
+    expect(setActionStatus).toHaveBeenCalledWith({
+      message: 'Сначала заполните черновик истории.',
+      tone: 'warning',
+    });
+    expect(setIsBusy).not.toHaveBeenCalled();
+    expect(setPipeline).not.toHaveBeenCalled();
+  });
+
+  it('starts candidate discovery after clearing action status and applying finding state', () => {
+    const calls: string[] = [];
+    const setPipeline = vi.fn((value: unknown) => {
+      calls.push(`pipeline:${JSON.stringify(value)}`);
+    });
+    const setIsBusy = vi.fn((value: true) => {
+      calls.push(`busy:${String(value)}`);
+    });
+    const setActionStatus = vi.fn((value: unknown) => {
+      calls.push(`status:${JSON.stringify(value)}`);
+    });
+
+    const result = startStoryHubExtractionCandidateDiscovery({
+      draftMarkdown: 'Ника приезжает в дом у маяка.',
+      emptyDraftMessage: 'Сначала заполните черновик истории.',
+      findingMessage: 'Ищу персонажей.',
+      setActionStatus,
+      setIsBusy,
+      setPipeline,
+    });
+
+    expect(result).toBe(true);
+    expect(setIsBusy).toHaveBeenCalledWith(true);
+    expect(setActionStatus).toHaveBeenCalledWith(null);
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'Ищу персонажей.',
+      stage: 'finding',
+    });
+    expect(calls).toEqual([
+      'busy:true',
+      'status:null',
+      'pipeline:{"message":"Ищу персонажей.","stage":"finding"}',
+    ]);
   });
 
   it('returns selected candidates through a candidate selection gate', () => {

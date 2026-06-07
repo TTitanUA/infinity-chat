@@ -27,6 +27,9 @@ type StoryHubExtractionActionStatus = {
   readonly tone: 'danger' | 'success' | 'warning';
 };
 type StoryHubExtractionActionStatusSetter = (status: StoryHubExtractionActionStatus) => void;
+type StoryHubExtractionNullableActionStatusSetter = (
+  status: StoryHubExtractionActionStatus | null,
+) => void;
 type StoryHubExtractionCandidateResult<TCandidate extends { readonly id: string }> =
   | {
       readonly candidates: readonly TCandidate[];
@@ -51,6 +54,14 @@ type StoryHubExtractionProgress<TCandidate extends StoryHubExtractionProgressCan
   readonly candidate: TCandidate;
   readonly done: number;
   readonly total: number;
+};
+type StoryHubExtractionCandidateDiscoveryStartInput = {
+  readonly draftMarkdown: string;
+  readonly emptyDraftMessage: string;
+  readonly findingMessage: string;
+  readonly setActionStatus: StoryHubExtractionNullableActionStatusSetter;
+  readonly setIsBusy: StoryHubExtractionBusyStarter;
+  readonly setPipeline: StoryHubExtractionFindingPipelineSetter;
 };
 type StoryHubExtractionProfileSelectionState<TProfile extends { readonly candidateId: string }> = {
   readonly profiles: readonly TProfile[];
@@ -181,6 +192,25 @@ export function applyStoryHubExtractionProfilePersistenceFailure<
   setPipeline: StoryHubExtractionReviewPipelineSetter<TProfile>,
 ): void {
   setPipeline(createStoryHubErrorPipelineState(message));
+}
+
+export function startStoryHubExtractionCandidateDiscovery({
+  draftMarkdown,
+  emptyDraftMessage,
+  findingMessage,
+  setActionStatus,
+  setIsBusy,
+  setPipeline,
+}: StoryHubExtractionCandidateDiscoveryStartInput): boolean {
+  if (draftMarkdown.trim().length === 0) {
+    setActionStatus({ message: emptyDraftMessage, tone: 'warning' });
+    return false;
+  }
+
+  setIsBusy(true);
+  setActionStatus(null);
+  setPipeline(createStoryHubFindingPipelineState(findingMessage));
+  return true;
 }
 
 export function startStoryHubExtractionExpansion<
