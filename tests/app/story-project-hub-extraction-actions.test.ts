@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createStoryHubExtractionCloseHandler } from '@features/story/story-project-hub-extraction-actions';
+import {
+  createStoryHubExtractionCloseHandler,
+  getStoryHubExtractionSelectedProfiles,
+  resolveStoryHubExtractionSelectionGate,
+} from '@features/story/story-project-hub-extraction-actions';
 
 describe('story-project-hub-extraction-actions', () => {
   it('creates a close handler that clears pipeline state before clearing busy state', () => {
@@ -18,5 +22,97 @@ describe('story-project-hub-extraction-actions', () => {
     expect(setPipeline).toHaveBeenCalledWith(null);
     expect(setIsBusy).toHaveBeenCalledWith(false);
     expect(calls).toEqual(['pipeline:null', 'busy:false']);
+  });
+
+  it('returns ready gate items without resetting pipeline or busy state', () => {
+    const items = [{ candidateId: 'profile-1' }];
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+
+    const result = resolveStoryHubExtractionSelectionGate(
+      {
+        items,
+        status: 'ready',
+      },
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toBe(items);
+    expect(setPipeline).not.toHaveBeenCalled();
+    expect(setIsBusy).not.toHaveBeenCalled();
+  });
+
+  it('applies empty gate state and clears busy state before returning null', () => {
+    const calls: string[] = [];
+    const state = {
+      message: 'Выберите хотя бы одну карточку.',
+      stage: 'error' as const,
+    };
+    const setPipeline = vi.fn((value: typeof state) => {
+      calls.push(`pipeline:${value.message}`);
+    });
+    const setIsBusy = vi.fn((value: false) => {
+      calls.push(`busy:${String(value)}`);
+    });
+
+    const result = resolveStoryHubExtractionSelectionGate(
+      {
+        state,
+        status: 'empty',
+      },
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toBeNull();
+    expect(setPipeline).toHaveBeenCalledWith(state);
+    expect(setIsBusy).toHaveBeenCalledWith(false);
+    expect(calls).toEqual(['pipeline:Выберите хотя бы одну карточку.', 'busy:false']);
+  });
+
+  it('returns selected review profiles through a profile selection gate', () => {
+    const profiles = [
+      { candidateId: 'profile-1', label: 'Анна' },
+      { candidateId: 'profile-2', label: 'Борис' },
+    ];
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+
+    const result = getStoryHubExtractionSelectedProfiles(
+      {
+        profiles,
+        selectedIds: ['profile-2'],
+      },
+      'Выберите хотя бы одну карточку.',
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toEqual([{ candidateId: 'profile-2', label: 'Борис' }]);
+    expect(setPipeline).not.toHaveBeenCalled();
+    expect(setIsBusy).not.toHaveBeenCalled();
+  });
+
+  it('applies profile gate empty state and clears busy state', () => {
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+
+    const result = getStoryHubExtractionSelectedProfiles(
+      {
+        profiles: [{ candidateId: 'profile-1', label: 'Анна' }],
+        selectedIds: [],
+      },
+      'Выберите хотя бы одну карточку.',
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toBeNull();
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'Выберите хотя бы одну карточку.',
+      stage: 'error',
+    });
+    expect(setIsBusy).toHaveBeenCalledWith(false);
   });
 });

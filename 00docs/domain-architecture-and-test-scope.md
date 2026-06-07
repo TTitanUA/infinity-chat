@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         2879 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action slices extracted, next split hub action/data helpers. |
+| `src/features/story/StoryProjectHub.tsx`                   |         2870 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action slices extracted, next split hub action/data helpers. |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -211,10 +211,11 @@ expanding and review states. It also owns reusable React-setter-compatible extra
 construction; `StoryProjectHub.tsx` still owns localized messages, React setters, busy flags, handler names,
 dialog wiring, close/continue/create actions and pipeline orchestration.
 
-Completed frontend split: Story Hub extraction close handler construction now lives in
-`src/features/story/story-project-hub-extraction-actions.ts`. It owns the React-free reset ordering for closing
-extraction dialogs; `StoryProjectHub.tsx` still owns the setters, binding sites, busy flags, async
-continue/create actions, persistence, map updates and pipeline lifecycle orchestration.
+Completed frontend split: Story Hub extraction close handler construction and create-selected profile gate
+resolution now live in `src/features/story/story-project-hub-extraction-actions.ts`. It owns the React-free
+reset ordering for closing extraction dialogs and the empty-selection pipeline/busy reset for selected profiles;
+`StoryProjectHub.tsx` still owns the setters, binding sites, busy flags, async continue/create actions,
+persistence, map updates and pipeline lifecycle orchestration.
 
 Next Story Hub frontend split should extract more hub action/data helpers instead of adding new behavior to the
 screen monolith.
