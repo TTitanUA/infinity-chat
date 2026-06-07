@@ -1,40 +1,16 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type JSX,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   Background,
-  BaseEdge,
   Controls,
-  Handle,
-  NodeResizer,
   ReactFlow,
-  Position,
   ViewportPortal,
   applyNodeChanges,
-  getBezierPath,
-  type EdgeProps,
   type NodeChange,
-  type NodeProps,
   type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import {
-  Bot,
-  FileText,
-  Link2,
-  Network,
-  Settings,
-  SlidersHorizontal,
-  Wrench,
-} from 'lucide-react';
+import { Bot, FileText, Link2, Network, Settings, SlidersHorizontal, Wrench } from 'lucide-react';
 import {
   projectStoryCharacterPath,
   projectStoryDraftPath,
@@ -55,10 +31,7 @@ import {
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
-import {
-  sliceOfLifeStoryHubTemplate,
-  storyHubLayers,
-} from './story-project-hub-content';
+import { sliceOfLifeStoryHubTemplate, storyHubLayers } from './story-project-hub-content';
 import { StoryTemplateSelectionScreen } from './story-project-hub-template-screen';
 import {
   countStoryNodesByLayer,
@@ -80,14 +53,15 @@ import {
   type StoryFlowEdge,
   type StoryFlowGroupNode,
   type StoryFlowLayoutState,
-  type StoryFlowMapNode,
   type StoryFlowNode,
   type StoryHubLayerId,
-  type StoryMapEdge,
 } from './story-project-hub-map-model';
+import type { StoryMapLoadState } from './story-project-hub-map-state';
 import {
-  type StoryMapLoadState,
-} from './story-project-hub-map-state';
+  getStoryHubFlowEdgeClassName,
+  storyFlowEdgeTypes,
+  storyFlowNodeTypes,
+} from './story-project-hub-flow-renderers';
 import { runStoryHubManualCreateFlow } from './story-project-hub-manual-create-actions';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
 import { runStoryHubLayerCandidateExtractionFlow } from './story-project-hub-layer-candidate-extraction-actions';
@@ -142,34 +116,11 @@ type GroupExtractionPipelineState = CharacterExtractionPipelineState;
 type CanonExtractionPipelineState = CharacterExtractionPipelineState;
 type StorylineExtractionPipelineState = CharacterExtractionPipelineState;
 
-const storyFlowNodeTypes = {
-  storyGroup: StoryFlowGroupFrame,
-  storyNode: StoryFlowNodeCard,
-} as const;
-const storyFlowEdgeTypes = {
-  storyEdge: StoryFlowEdgeLine,
-} as const;
 const characterExtractionConfig = getStoryHubLayerExtractionConfig('characters');
 const locationExtractionConfig = getStoryHubLayerExtractionConfig('locations');
 const groupExtractionConfig = getStoryHubLayerExtractionConfig('groups');
 const canonExtractionConfig = getStoryHubLayerExtractionConfig('canon');
 const storylineExtractionConfig = getStoryHubLayerExtractionConfig('storylines');
-
-const storyGroupLayerFrameStyle = {
-  background:
-    'linear-gradient(180deg, color-mix(in srgb, #db2777 12%, transparent), color-mix(in srgb, #db2777 5%, transparent))',
-  borderColor: 'color-mix(in srgb, #ec4899 40%, var(--color-border))',
-} satisfies CSSProperties;
-const storyGroupLayerHeaderStyle = {
-  color: '#f9a8d4',
-} satisfies CSSProperties;
-const storyGroupNodeStyle = {
-  background: 'color-mix(in srgb, #db2777 12%, var(--color-surface) 94%)',
-  borderColor: 'color-mix(in srgb, #ec4899 55%, var(--color-border))',
-} satisfies CSSProperties;
-const storyGroupNodeTypeStyle = {
-  color: '#f9a8d4',
-} satisfies CSSProperties;
 
 export function StoryProjectHub({
   onProjectChanged,
@@ -230,7 +181,10 @@ export function StoryProjectHub({
     updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
   } = useMemo(
     () =>
-      createStoryHubAssistantActions<StoryLayerAssistantSession, IpcResponse<'chatRuntime:sendMessage'>>({
+      createStoryHubAssistantActions<
+        StoryLayerAssistantSession,
+        IpcResponse<'chatRuntime:sendMessage'>
+      >({
         createSession: (input) => window.infinity.sessions.create(input),
         sendMessage: (input) => window.infinity.chatRuntime.sendMessage(input),
         updateSession: (input) => window.infinity.sessions.update(input),
@@ -450,7 +404,7 @@ export function StoryProjectHub({
           source: edge.from,
           target: edge.to,
           data: { label: edge.label, tone: edge.tone },
-          className: flowEdgeClassName(edge.tone),
+          className: getStoryHubFlowEdgeClassName(edge.tone),
           type: 'storyEdge',
         }),
       ),
@@ -1674,132 +1628,4 @@ export function StoryProjectHub({
       ) : null}
     </div>
   );
-}
-
-function StoryFlowGroupFrame({ data }: NodeProps<StoryFlowGroupNode>): JSX.Element {
-  return (
-    <div
-      aria-hidden="true"
-      className={styles.mapGroup}
-      data-active-layer={data.isActiveLayer}
-      data-layer={data.layerId}
-      data-map-height={data.size.height}
-      data-map-width={data.size.width}
-      data-map-x={data.position.x}
-      data-map-y={data.position.y}
-      data-testid={`story-hub-group-${data.layerId}`}
-      style={data.layerId === 'groups' ? storyGroupLayerFrameStyle : undefined}
-    >
-      <NodeResizer
-        handleClassName={styles.mapGroupResizeHandle ?? ''}
-        isVisible={data.isActiveLayer}
-        lineClassName={styles.mapGroupResizeLine ?? ''}
-        minHeight={data.minSize.height}
-        minWidth={data.minSize.width}
-      />
-      <div className={styles.mapGroupHeader}>
-        <span style={data.layerId === 'groups' ? storyGroupLayerHeaderStyle : undefined}>
-          {data.title}
-        </span>
-        <small>{data.summary}</small>
-      </div>
-    </div>
-  );
-}
-
-function StoryFlowNodeCard({ data }: NodeProps<StoryFlowMapNode>): JSX.Element {
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (event.key !== 'Enter' && event.key !== ' ') {
-      return;
-    }
-
-    event.preventDefault();
-    data.onSelect(data.id);
-  }
-
-  return (
-    <div
-      aria-label={data.title}
-      className={styles.mapNode}
-      data-active-layer={data.isActiveLayer}
-      data-map-x={data.position.x}
-      data-map-y={data.position.y}
-      data-selected={data.isSelected}
-      data-tone={data.tone}
-      onClick={(event) => {
-        event.stopPropagation();
-        data.onSelect(data.id);
-      }}
-      onKeyDown={handleKeyDown}
-      role="button"
-      style={data.tone === 'group' ? storyGroupNodeStyle : undefined}
-      tabIndex={0}
-    >
-      <Handle
-        className={styles.nodeHandle}
-        isConnectable={false}
-        position={Position.Left}
-        type="target"
-      />
-      <Handle
-        className={styles.nodeHandle}
-        isConnectable={false}
-        position={Position.Right}
-        type="source"
-      />
-      <span
-        className={styles.nodeType}
-        style={data.tone === 'group' ? storyGroupNodeTypeStyle : undefined}
-      >
-        {data.typeLabel}
-      </span>
-      <strong>{data.title}</strong>
-      <span>{data.summary}</span>
-    </div>
-  );
-}
-
-function StoryFlowEdgeLine({
-  data,
-  id,
-  markerEnd,
-  sourcePosition,
-  sourceX,
-  sourceY,
-  style,
-  targetPosition,
-  targetX,
-  targetY,
-}: EdgeProps<StoryFlowEdge>): JSX.Element {
-  const [edgePath] = getBezierPath({
-    sourcePosition,
-    sourceX,
-    sourceY,
-    targetPosition,
-    targetX,
-    targetY,
-  });
-
-  return (
-    <>
-      <BaseEdge
-        className={flowEdgeClassName(data?.tone ?? 'accent')}
-        id={id}
-        path={edgePath}
-        {...(markerEnd ? { markerEnd } : {})}
-        {...(style ? { style } : {})}
-      />
-    </>
-  );
-}
-
-function flowEdgeClassName(tone: StoryMapEdge['tone']): string {
-  const toneClassName =
-    tone === 'warning'
-      ? styles.flowEdgeToneWarning
-      : tone === 'muted'
-        ? styles.flowEdgeToneMuted
-        : '';
-
-  return [styles.flowEdge, toneClassName].filter(Boolean).join(' ');
 }

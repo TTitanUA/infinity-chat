@@ -219,6 +219,12 @@ Future small stages should happen in this order:
    `story-project-hub-template-screen.module.css` and focused coverage in
    `tests/app/story-project-hub-template-screen.test.tsx`; `src/features/story/StoryProjectHub.tsx` is now
    1806 lines and `src/features/story/StoryProjectHub.module.css` is now 829 lines.
+   Fifty-eighth frontend split completed: Story Hub React Flow renderers now live in
+   public `story-project-hub-flow-renderers.ts`, component-only
+   `story-project-hub-flow-renderer-components.tsx`, and helper
+   `story-project-hub-flow-renderer-classes.ts` with focused coverage in
+   `tests/app/story-project-hub-flow-renderers.test.tsx`; `src/features/story/StoryProjectHub.tsx` is now
+   1632 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
