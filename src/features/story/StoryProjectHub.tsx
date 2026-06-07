@@ -1,16 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import {
-  Background,
-  Controls,
-  ReactFlow,
-  ViewportPortal,
-  applyNodeChanges,
-  type NodeChange,
-  type ReactFlowInstance,
-} from '@xyflow/react';
-import '@xyflow/react/dist/base.css';
-import { Bot, FileText, Link2, Network, Settings, SlidersHorizontal, Wrench } from 'lucide-react';
+import { applyNodeChanges, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import {
   projectStoryCharacterPath,
   projectStoryDraftPath,
@@ -23,7 +13,6 @@ import {
   projectStoryStorylinePath,
 } from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
-import { Badge } from '@shared/ui';
 import {
   createStoryHubExtractionCloseHandler,
   startStoryHubExtractionCandidateDiscovery,
@@ -31,7 +20,8 @@ import {
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
-import { sliceOfLifeStoryHubTemplate, storyHubLayers } from './story-project-hub-content';
+import { storyHubLayers } from './story-project-hub-content';
+import { StoryProjectHubCanvas } from './story-project-hub-canvas';
 import { StoryTemplateSelectionScreen } from './story-project-hub-template-screen';
 import {
   countStoryNodesByLayer,
@@ -48,7 +38,6 @@ import {
   getStoryLayerProfileKindId,
   isStoryFlowGroupNode,
   shouldPersistStoryFlowNodeChanges,
-  storyFlowCanvasSize,
   updateStoryFlowNodeData,
   type StoryFlowEdge,
   type StoryFlowGroupNode,
@@ -57,11 +46,7 @@ import {
   type StoryHubLayerId,
 } from './story-project-hub-map-model';
 import type { StoryMapLoadState } from './story-project-hub-map-state';
-import {
-  getStoryHubFlowEdgeClassName,
-  storyFlowEdgeTypes,
-  storyFlowNodeTypes,
-} from './story-project-hub-flow-renderers';
+import { getStoryHubFlowEdgeClassName } from './story-project-hub-flow-renderers';
 import { runStoryHubManualCreateFlow } from './story-project-hub-manual-create-actions';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
 import { runStoryHubLayerCandidateExtractionFlow } from './story-project-hub-layer-candidate-extraction-actions';
@@ -1218,6 +1203,13 @@ export function StoryProjectHub({
     );
   }
 
+  function openRelationsSidebar(): void {
+    setSelectedNodeId(null);
+    setLayerSidebarMode(null);
+    setRelationsSidebarOpen(true);
+    setRelationActionStatus(null);
+  }
+
   function openLayerSidebar(mode: StoryLayerSidebarMode): void {
     setSelectedNodeId(null);
     setRelationsSidebarOpen(false);
@@ -1239,244 +1231,32 @@ export function StoryProjectHub({
 
   return (
     <div className={styles.canvasHub}>
-      <section
-        aria-label="Карта истории"
-        className={styles.mapCanvas}
-        onClick={() => setSelectedNodeId(null)}
-        role="region"
-      >
-        <div className={styles.layerRail} role="toolbar" aria-label="Слои карты истории">
-          <button
-            aria-label="Открыть черновик"
-            className={styles.layerButton}
-            onClick={(event) => {
-              event.stopPropagation();
-              handleDraftOpen();
-            }}
-            title="Черновик"
-            type="button"
-          >
-            <FileText size={17} aria-hidden="true" />
-          </button>
-          <button
-            aria-label="Открыть параметры истории"
-            className={styles.layerButton}
-            onClick={(event) => {
-              event.stopPropagation();
-              handleParametersOpen();
-            }}
-            title="Параметры истории"
-            type="button"
-          >
-            <SlidersHorizontal size={17} aria-hidden="true" />
-          </button>
-          <span aria-hidden="true" className={styles.railDivider} />
-          {storyHubLayers.map((layer) => {
-            const Icon = layer.icon;
-            const isActive = layer.id === activeLayerId;
-
-            return (
-              <button
-                aria-label={layer.buttonLabel}
-                aria-pressed={isActive}
-                className={styles.layerButton}
-                data-active={isActive}
-                key={layer.id}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  handleLayerSelect(layer.id);
-                }}
-                title={layer.label}
-                type="button"
-              >
-                <Icon size={17} aria-hidden="true" />
-              </button>
-            );
-          })}
-        </div>
-
-        <header className={styles.canvasHeader}>
-          <div aria-label="Сводка Story Hub" className={styles.canvasTitle}>
-            <span className={styles.kicker}>
-              <Network size={16} aria-hidden="true" />
-              Story Hub
-            </span>
-            <h1 id="project-title">Пульт истории</h1>
-            <p>{project.title}</p>
-            <div className={styles.canvasTitleMeta}>
-              <Badge tone="success" title="Статус шаблона">
-                {sliceOfLifeStoryHubTemplate.name}
-              </Badge>
-              {layerStats.map(({ count, layer }) => {
-                const Icon = layer.icon;
-                const isActive = layer.id === activeLayerId;
-
-                return (
-                  <button
-                    aria-label={`Открыть слой: ${layer.label}`}
-                    className={styles.layerMetaChip}
-                    data-active={isActive}
-                    key={layer.id}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      handleLayerSelect(layer.id);
-                    }}
-                    title={`${layer.label}: ${layer.summary}`}
-                    type="button"
-                  >
-                    <Icon size={12} aria-hidden="true" />
-                    <span>{layer.label}</span>
-                    <span className={styles.layerMetaCount}>{count}</span>
-                  </button>
-                );
-              })}
-              <button
-                aria-label="Открыть связи"
-                className={styles.layerMetaChip}
-                data-active={relationsSidebarOpen}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setSelectedNodeId(null);
-                  setLayerSidebarMode(null);
-                  setRelationsSidebarOpen(true);
-                  setRelationActionStatus(null);
-                }}
-                title="Связи: отношения между сущностями на карте"
-                type="button"
-              >
-                <Link2 size={12} aria-hidden="true" />
-                <span>Связи</span>
-                <span className={styles.layerMetaCount}>{activeRelations.length}</span>
-              </button>
-            </div>
-          </div>
-          <div className={styles.canvasToolCluster}>
-            <div aria-label="Инструменты проекта" className={styles.layerToolbox} role="toolbar">
-              <button
-                aria-label="Настройки проекта"
-                className={styles.layerToolButton}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onProjectSettingsOpen();
-                }}
-                title="Настройки проекта"
-                type="button"
-              >
-                <Settings size={17} aria-hidden="true" />
-              </button>
-            </div>
-            <div aria-label="Инструменты связей" className={styles.layerToolbox} role="toolbar">
-              <button
-                aria-label="Открыть тулы связей"
-                className={styles.layerToolButton}
-                data-active={relationsSidebarOpen}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setSelectedNodeId(null);
-                  setLayerSidebarMode(null);
-                  setRelationsSidebarOpen(true);
-                  setRelationActionStatus(null);
-                }}
-                title="Тулы связей"
-                type="button"
-              >
-                <Link2 size={17} aria-hidden="true" />
-              </button>
-            </div>
-            <div
-              aria-label="Инструменты активного слоя"
-              className={styles.layerToolbox}
-              role="toolbar"
-            >
-              <button
-                aria-label="Открыть AI слоя"
-                className={styles.layerToolButton}
-                data-active={layerSidebarMode === 'assistant'}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openLayerSidebar('assistant');
-                }}
-                title="AI слоя"
-                type="button"
-              >
-                <Bot size={17} aria-hidden="true" />
-              </button>
-              <button
-                aria-label="Открыть тулы слоя"
-                className={styles.layerToolButton}
-                data-active={layerSidebarMode === 'tools'}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openLayerSidebar('tools');
-                }}
-                title="Тулы слоя"
-                type="button"
-              >
-                <Wrench size={17} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <div className={styles.layerSummary}>
-          <strong>{activeLayer.label}</strong>
-          <span>{activeLayer.summary}</span>
-        </div>
-
-        <div className={styles.mapStage} data-testid="story-hub-flow-canvas" ref={mapStageRef}>
-          <ReactFlow
-            className={styles.reactFlow}
-            edgeTypes={storyFlowEdgeTypes}
-            edges={flowEdges}
-            fitView
-            fitViewOptions={{ padding: 0.26 }}
-            height={storyFlowCanvasSize.height}
-            maxZoom={1.5}
-            minZoom={0.45}
-            nodes={flowNodes}
-            nodeTypes={storyFlowNodeTypes}
-            nodesConnectable={false}
-            onInit={(instance) => {
-              flowInstanceRef.current = instance;
-            }}
-            onNodesChange={handleNodesChange}
-            onPaneClick={() => {
-              setSelectedNodeId(null);
-            }}
-            panOnScroll
-            proOptions={{ hideAttribution: true }}
-            width={storyFlowCanvasSize.width}
-          >
-            <Background className={styles.flowBackground ?? ''} gap={32} />
-            <Controls className={styles.flowControls ?? ''} showInteractive={false} />
-            <ViewportPortal>
-              {flowEdgeLabels.map((edgeLabel) => (
-                <button
-                  aria-label={edgeLabel.openLabel}
-                  className={styles.flowEdgeLabel}
-                  data-tone={edgeLabel.tone}
-                  key={edgeLabel.id}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleRelationOpen(edgeLabel.id);
-                  }}
-                  style={{
-                    transform: `translate(-50%, -50%) translate(${edgeLabel.x}px, ${edgeLabel.y}px)`,
-                  }}
-                  title={edgeLabel.openLabel}
-                  type="button"
-                >
-                  {edgeLabel.label}
-                </button>
-              ))}
-            </ViewportPortal>
-          </ReactFlow>
-        </div>
-
-        <p className={styles.canvasHint}>
-          Клик по ноде открывает быстрый просмотр. Подробная настройка живет в отдельных экранах.
-        </p>
-      </section>
+      <StoryProjectHubCanvas
+        activeLayer={activeLayer}
+        activeLayerId={activeLayerId}
+        activeRelationsCount={activeRelations.length}
+        flowEdgeLabels={flowEdgeLabels}
+        flowEdges={flowEdges}
+        flowNodes={flowNodes}
+        isLayerAssistantOpen={layerSidebarMode === 'assistant'}
+        isLayerToolsOpen={layerSidebarMode === 'tools'}
+        isRelationsSidebarOpen={relationsSidebarOpen}
+        layerStats={layerStats}
+        mapStageRef={mapStageRef}
+        onDraftOpen={handleDraftOpen}
+        onFlowInit={(instance) => {
+          flowInstanceRef.current = instance;
+        }}
+        onLayerSelect={handleLayerSelect}
+        onLayerSidebarOpen={openLayerSidebar}
+        onNodeDeselect={() => setSelectedNodeId(null)}
+        onNodesChange={handleNodesChange}
+        onParametersOpen={handleParametersOpen}
+        onProjectSettingsOpen={onProjectSettingsOpen}
+        onRelationOpen={handleRelationOpen}
+        onRelationsSidebarOpen={openRelationsSidebar}
+        projectTitle={project.title}
+      />
       {selectedNode ? (
         <StoryNodeInspector
           node={selectedNode}

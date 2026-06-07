@@ -116,27 +116,27 @@ npm run audit:story-files
 
 Initial audit candidates:
 
-| File                                                       | Approx lines | Next action                                                                                                                                                                                                          |
-| ---------------------------------------------------------- | -----------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         1632 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer slices extracted, continue narrowing handler orchestration. |
-| `src/features/story/StoryProjectHub.module.css`            |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                 |
-| `src/features/story/StorySceneScreen.tsx`                  |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.                                                                                               |
-| `src/features/story/StoryDraftAssistantDrawer.tsx`         |         1060 | Warning; pure prompt/runtime/message model moved out, keep future edits focused on UI state and window-backed orchestration.                                                                                         |
-| `src/features/story/StoryCharacterScreen.tsx`              |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                                                                                                          |
-| `src/features/story/StoryLocationScreen.tsx`               |          814 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                        |
-| `src/features/story/StoryGroupScreen.tsx`                  |          773 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                        |
-| `src/features/story/story-character-screen-model.ts`       |          783 | Warning; owns pure character form/profile/proposal/relation helpers, split only if model behavior grows further.                                                                                                     |
-| `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.                                                                                                     |
-| `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                                                                                                         |
-| `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                                                                                                                       |
-| `tests/main/services/story-scenes-service.test.ts`         |          832 | Warning; repository mocks and row factories moved out, keep future service scenarios workflow-focused.                                                                                                               |
-| `tests/app/story-session-screen.test.tsx`                  |         1187 | Warning; shared session fixtures/render helpers moved out, split further only for focused workflow work.                                                                                                             |
-| `tests/app/story-scene-preparation-screen.test.tsx`        |         1098 | Warning; shared UI helpers moved out, split further only for focused form or actor/controller workflow work.                                                                                                         |
-| `src/features/story/StorySessionScreen.tsx`                |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups.                                                                                                  |
+| File                                                       | Approx lines | Next action                                                                                                                                                                                                                 |
+| ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/features/story/StoryProjectHub.tsx`                   |         1412 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas slices extracted, continue narrowing handler orchestration. |
+| `src/features/story/StoryProjectHub.module.css`            |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                        |
+| `src/features/story/StorySceneScreen.tsx`                  |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.                                                                                                      |
+| `src/features/story/StoryDraftAssistantDrawer.tsx`         |         1060 | Warning; pure prompt/runtime/message model moved out, keep future edits focused on UI state and window-backed orchestration.                                                                                                |
+| `src/features/story/StoryCharacterScreen.tsx`              |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                                                                                                                 |
+| `src/features/story/StoryLocationScreen.tsx`               |          814 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                               |
+| `src/features/story/StoryGroupScreen.tsx`                  |          773 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                               |
+| `src/features/story/story-character-screen-model.ts`       |          783 | Warning; owns pure character form/profile/proposal/relation helpers, split only if model behavior grows further.                                                                                                            |
+| `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.                                                                                                            |
+| `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                                                                                                                |
+| `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                                                                                                                              |
+| `tests/main/services/story-scenes-service.test.ts`         |          832 | Warning; repository mocks and row factories moved out, keep future service scenarios workflow-focused.                                                                                                                      |
+| `tests/app/story-session-screen.test.tsx`                  |         1187 | Warning; shared session fixtures/render helpers moved out, split further only for focused workflow work.                                                                                                                    |
+| `tests/app/story-scene-preparation-screen.test.tsx`        |         1098 | Warning; shared UI helpers moved out, split further only for focused form or actor/controller workflow work.                                                                                                                |
+| `src/features/story/StorySessionScreen.tsx`                |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups.                                                                                                         |
 
 Completed frontend split: pure Story Hub map/canvas model logic now lives in
-`src/features/story/story-project-hub-map-model.ts`; `StoryProjectHub.tsx` keeps canvas state/rendering shell,
-IPC orchestration and assistant/extraction flows.
+`src/features/story/story-project-hub-map-model.ts`; `StoryProjectHub.tsx` keeps canvas state, IPC
+orchestration and assistant/extraction flows.
 
 Completed frontend split: Story Hub relation tool ids, scout pass config, preconditions, allowed-scope text,
 runner prompt and tool-run truncation now live in `src/features/story/story-project-hub-relation-tools.ts`;
@@ -237,8 +237,8 @@ quick actions, model settings, stream handling and window-backed assistant orche
 
 Completed frontend split: Story Hub extraction dialogs, node inspector, relation/layer sidebars, delete relation
 dialog, readiness audit dialog and relation display helpers now live behind
-`src/features/story/story-project-hub-ui.ts`; `StoryProjectHub.tsx` still owns state, handlers, React Flow
-renderers and extraction orchestration.
+`src/features/story/story-project-hub-ui.ts`; `StoryProjectHub.tsx` still owns state, handlers and extraction
+orchestration.
 
 Completed frontend split: Story Hub extraction dialog suite rendering now lives in
 `src/features/story/story-project-hub-extraction-dialogs.tsx` behind `StoryProjectHubExtractionDialogs`, while
@@ -387,6 +387,12 @@ while component-only renderer implementation lives in
 `src/features/story/story-project-hub-flow-renderer-components.tsx` and edge-tone class composition lives in
 `src/features/story/story-project-hub-flow-renderer-classes.ts`; `StoryProjectHub.tsx` keeps canvas data
 arrays, layout persistence, refs and interaction handlers.
+
+Completed frontend split: Story Hub canvas shell now lives in
+`src/features/story/story-project-hub-canvas.tsx`. It owns the layer rail, title/meta header, project/relation
+tool buttons, active-layer summary, React Flow shell, edge label buttons and canvas hint. `StoryProjectHub.tsx`
+keeps map data derivation, flow node/edge/label arrays, layout persistence, refs, routing callbacks and sidebar
+orchestration.
 
 Next Story Hub frontend split should extract more hub action/data helpers instead of adding new behavior to the
 screen monolith.
