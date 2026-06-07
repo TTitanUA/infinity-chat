@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         2021 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant slices extracted, next split should push it below the critical threshold. |
+| `src/features/story/StoryProjectHub.tsx`                   |         2012 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete slices extracted, next split should push it below the critical threshold. |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -162,6 +162,12 @@ Completed frontend split: Story Hub shared assistant action helpers now live in
 session prompt updates, story layer assistant session lookup/creation and the low-precision/creative runtime
 presets used by hub extraction flows. The Hub binds these helpers once through injected `window.infinity`
 dependencies and keeps only the handler-level wiring.
+
+Completed frontend split: Story Hub relation deletion action helpers now live in
+`src/features/story/story-project-hub-relation-delete-actions.ts`. It owns delete request/cancel state resets,
+archive confirm orchestration, map-state relation removal, success action status and error-message fallback.
+The Hub still owns the dialog render state, relation target derivation and injected `storyCodex.archiveRelation`
+binding.
 
 Completed frontend split: Story Hub extraction dialogs, node inspector, relation/layer sidebars, delete relation
 dialog, readiness audit dialog and relation display helpers now live behind

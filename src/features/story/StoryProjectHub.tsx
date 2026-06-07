@@ -92,7 +92,6 @@ import {
 import {
   prependStoryHubMapEntity,
   prependStoryHubMapSession,
-  removeStoryHubMapRelation,
   type StoryMapLoadState,
 } from './story-project-hub-map-state';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
@@ -104,6 +103,12 @@ import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-rel
 import { runStoryHubRelationProfilePersistenceFlow } from './story-project-hub-relation-profile-persistence-actions';
 import { createStoryHubExtractionSelectionUpdater } from './story-project-hub-selection-model';
 import { runStoryHubReadinessAuditFlow } from './story-project-hub-readiness-audit-actions';
+import {
+  cancelStoryHubRelationDelete,
+  confirmStoryHubRelationDelete,
+  requestStoryHubRelationDelete,
+  type StoryHubRelationDeleteStatus,
+} from './story-project-hub-relation-delete-actions';
 import type { RelationToolId } from './story-project-hub-relation-tools';
 import {
   DeleteHubRelationDialog,
@@ -151,7 +156,6 @@ const sliceOfLifeTemplate = {
   ],
 } as const;
 
-type RelationDeleteStatus = 'deleting' | 'error' | 'idle';
 type LocationExtractionPipelineState = CharacterExtractionPipelineState;
 type GroupExtractionPipelineState = CharacterExtractionPipelineState;
 type CanonExtractionPipelineState = CharacterExtractionPipelineState;
@@ -279,7 +283,8 @@ export function StoryProjectHub({
     null,
   );
   const [relationDeleteTargetId, setRelationDeleteTargetId] = useState<string | null>(null);
-  const [relationDeleteStatus, setRelationDeleteStatus] = useState<RelationDeleteStatus>('idle');
+  const [relationDeleteStatus, setRelationDeleteStatus] =
+    useState<StoryHubRelationDeleteStatus>('idle');
   const [relationDeleteErrorMessage, setRelationDeleteErrorMessage] = useState('');
   const [relationsSidebarOpen, setRelationsSidebarOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -581,45 +586,35 @@ export function StoryProjectHub({
   }
 
   function handleRelationDeleteRequest(relationId: string): void {
-    setRelationDeleteTargetId(relationId);
-    setRelationDeleteStatus('idle');
-    setRelationDeleteErrorMessage('');
+    requestStoryHubRelationDelete({
+      relationId,
+      setRelationDeleteErrorMessage,
+      setRelationDeleteStatus,
+      setRelationDeleteTargetId,
+    });
   }
 
   function handleRelationDeleteCancel(): void {
-    if (relationDeleteStatus === 'deleting') {
-      return;
-    }
-
-    setRelationDeleteTargetId(null);
-    setRelationDeleteStatus('idle');
-    setRelationDeleteErrorMessage('');
+    cancelStoryHubRelationDelete({
+      relationDeleteStatus,
+      setRelationDeleteErrorMessage,
+      setRelationDeleteStatus,
+      setRelationDeleteTargetId,
+    });
   }
 
   async function handleRelationDeleteConfirm(): Promise<void> {
-    if (relationDeleteTarget === null || relationDeleteStatus === 'deleting') {
-      return;
-    }
-
-    setRelationDeleteStatus('deleting');
-    setRelationDeleteErrorMessage('');
-
-    try {
-      await window.infinity.storyCodex.archiveRelation({
-        id: relationDeleteTarget.id,
-        projectId: project.id,
-      });
-      setMapLoadState((current) => removeStoryHubMapRelation(current, relationDeleteTarget.id));
-      setRelationDeleteTargetId(null);
-      setRelationDeleteStatus('idle');
-      setRelationActionStatus({
-        message: 'Связь удалена.',
-        tone: 'success',
-      });
-    } catch (error) {
-      setRelationDeleteStatus('error');
-      setRelationDeleteErrorMessage(getErrorMessage(error));
-    }
+    await confirmStoryHubRelationDelete({
+      archiveRelation: (input) => window.infinity.storyCodex.archiveRelation(input),
+      projectId: project.id,
+      relationDeleteStatus,
+      relationDeleteTarget,
+      setActionStatus: setRelationActionStatus,
+      setMapLoadState,
+      setRelationDeleteErrorMessage,
+      setRelationDeleteStatus,
+      setRelationDeleteTargetId,
+    });
   }
 
   function handleProfileFieldsOpen(layerId: StoryHubLayerId): void {
@@ -1922,10 +1917,6 @@ function StoryFlowEdgeLine({
       />
     </>
   );
-}
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Не удалось удалить связь.';
 }
 
 function flowEdgeClassName(tone: StoryMapEdge['tone']): string {

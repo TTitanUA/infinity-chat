@@ -161,6 +161,8 @@ Future small stages should happen in this order:
    `story-project-hub-readiness-audit-actions.ts`; `StoryProjectHub.tsx` is now 2170 lines.
    Forty-first frontend slice completed: shared Story Hub assistant action helpers now live in
    `story-project-hub-assistant-actions.ts`; `StoryProjectHub.tsx` is now 2021 lines.
+   Forty-second frontend slice completed: relation deletion action helpers now live in
+   `story-project-hub-relation-delete-actions.ts`; `StoryProjectHub.tsx` is now 2012 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
