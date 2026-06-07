@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         2420 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state slices extracted, next split should reduce repeated handler blocks. |
+| `src/features/story/StoryProjectHub.tsx`                   |         2359 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state slices extracted, next split should keep reducing handler orchestration. |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -215,8 +215,16 @@ gates, React setters, relation persistence, map updates and binding sites.
 Completed frontend split: Story Hub non-relation selected-profile entity persistence now lives in
 `src/features/story/story-project-hub-layer-profile-persistence.ts`. It owns selected profile to
 `storyCodex:createEntity` input mapping for characters, locations, groups, canon and storylines, plus the
-config-driven success message; `StoryProjectHub.tsx` still owns review guards, selected profile filtering, busy
-flags, map updates, pipeline clear/error state, user-facing action status and relation persistence.
+config-driven success message; `StoryProjectHub.tsx` still owns review guards, selected profile filtering,
+busy flag binding, layer-specific handler wiring and relation persistence.
+
+Completed frontend split: Story Hub non-relation selected-profile persistence action orchestration now lives in
+`src/features/story/story-project-hub-layer-profile-persistence-actions.ts`. It owns the async shell that calls
+the non-relation persistence mapper, prepends created entities through injected map-state dependencies, applies
+success/failure pipeline and action-status transitions, and resets the busy flag in `finally`; the module
+receives `storyCodex:createEntity`, map setters and React state setters as injected functions and stays
+window-free. `StoryProjectHub.tsx` still owns the selected-profile start gate, layer-specific setter binding,
+relation persistence, relation map updates and UI action wiring.
 
 Completed frontend split: Story Hub relation selected-profile persistence now lives in
 `src/features/story/story-project-hub-relation-profile-persistence.ts`. It owns selected relation profile to
@@ -248,8 +256,8 @@ before selected-profile persistence, selected-profile persistence result-to-succ
 progress-to-pipeline updates and profile expansion result-to-review/error transitions; `StoryProjectHub.tsx`
 still owns the setters, binding sites, busy flags, status message text, initial finding text, async
 continue/create actions, runner invocation, source entity selection, relation preflight, persistence
-invocation, map updates, persistence-created entity/relation prepending, busy-finally resets and pipeline
-lifecycle orchestration.
+invocation for relations, relation map updates, persistence-created relation prepending and pipeline lifecycle
+orchestration.
 
 Completed frontend split: Story Hub map-load-state helpers now live in
 `src/features/story/story-project-hub-map-state.ts`. It owns pure prepending of persistence-created entities and

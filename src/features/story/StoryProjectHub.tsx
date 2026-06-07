@@ -96,7 +96,6 @@ import {
   type StoryMapEdge,
 } from './story-project-hub-map-model';
 import {
-  prependStoryHubMapEntities,
   prependStoryHubMapEntity,
   prependStoryHubMapRelations,
   prependStoryHubMapSession,
@@ -106,7 +105,7 @@ import {
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
 import { runStoryHubLayerCandidateExtractionFlow } from './story-project-hub-layer-candidate-extraction-actions';
 import { runStoryHubLayerProfileExpansionFlow } from './story-project-hub-layer-profile-expansion-actions';
-import { persistStoryHubLayerProfiles } from './story-project-hub-layer-profile-persistence';
+import { runStoryHubLayerProfilePersistenceFlow } from './story-project-hub-layer-profile-persistence-actions';
 import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-relation-profile-expansion-actions';
 import { persistStoryHubRelationProfiles } from './story-project-hub-relation-profile-persistence';
 import {
@@ -833,28 +832,16 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const result = await persistStoryHubLayerProfiles({
-        config: characterExtractionConfig,
-        createEntity: window.infinity.storyCodex.createEntity,
-        profiles: selectedProfiles,
-        projectId: project.id,
-      });
-
-      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
-      applyStoryHubExtractionProfilePersistenceResult(
-        result.successMessage,
-        setCharacterExtractionPipeline,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionProfilePersistenceFailure(
-        characterExtractionConfig.persistFailureMessage,
-        setCharacterExtractionPipeline,
-      );
-    } finally {
-      setIsExtractingCharacters(false);
-    }
+    await runStoryHubLayerProfilePersistenceFlow({
+      config: characterExtractionConfig,
+      createEntity: window.infinity.storyCodex.createEntity,
+      profiles: selectedProfiles,
+      projectId: project.id,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingCharacters,
+      setMapLoadState,
+      setPipeline: setCharacterExtractionPipeline,
+    });
   }
 
   async function handleCreateLocationsFromDraft(): Promise<void> {
@@ -947,28 +934,16 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const result = await persistStoryHubLayerProfiles({
-        config: locationExtractionConfig,
-        createEntity: window.infinity.storyCodex.createEntity,
-        profiles: selectedProfiles,
-        projectId: project.id,
-      });
-
-      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
-      applyStoryHubExtractionProfilePersistenceResult(
-        result.successMessage,
-        setLocationExtractionPipeline,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionProfilePersistenceFailure(
-        locationExtractionConfig.persistFailureMessage,
-        setLocationExtractionPipeline,
-      );
-    } finally {
-      setIsExtractingLocations(false);
-    }
+    await runStoryHubLayerProfilePersistenceFlow({
+      config: locationExtractionConfig,
+      createEntity: window.infinity.storyCodex.createEntity,
+      profiles: selectedProfiles,
+      projectId: project.id,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingLocations,
+      setMapLoadState,
+      setPipeline: setLocationExtractionPipeline,
+    });
   }
 
   async function handleCreateGroupsFromDraft(): Promise<void> {
@@ -1061,28 +1036,16 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const result = await persistStoryHubLayerProfiles({
-        config: groupExtractionConfig,
-        createEntity: window.infinity.storyCodex.createEntity,
-        profiles: selectedProfiles,
-        projectId: project.id,
-      });
-
-      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
-      applyStoryHubExtractionProfilePersistenceResult(
-        result.successMessage,
-        setGroupExtractionPipeline,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionProfilePersistenceFailure(
-        groupExtractionConfig.persistFailureMessage,
-        setGroupExtractionPipeline,
-      );
-    } finally {
-      setIsExtractingGroups(false);
-    }
+    await runStoryHubLayerProfilePersistenceFlow({
+      config: groupExtractionConfig,
+      createEntity: window.infinity.storyCodex.createEntity,
+      profiles: selectedProfiles,
+      projectId: project.id,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingGroups,
+      setMapLoadState,
+      setPipeline: setGroupExtractionPipeline,
+    });
   }
 
   async function handleCreateCanonFromDraft(): Promise<void> {
@@ -1175,28 +1138,16 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const result = await persistStoryHubLayerProfiles({
-        config: canonExtractionConfig,
-        createEntity: window.infinity.storyCodex.createEntity,
-        profiles: selectedProfiles,
-        projectId: project.id,
-      });
-
-      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
-      applyStoryHubExtractionProfilePersistenceResult(
-        result.successMessage,
-        setCanonExtractionPipeline,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionProfilePersistenceFailure(
-        canonExtractionConfig.persistFailureMessage,
-        setCanonExtractionPipeline,
-      );
-    } finally {
-      setIsExtractingCanon(false);
-    }
+    await runStoryHubLayerProfilePersistenceFlow({
+      config: canonExtractionConfig,
+      createEntity: window.infinity.storyCodex.createEntity,
+      profiles: selectedProfiles,
+      projectId: project.id,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingCanon,
+      setMapLoadState,
+      setPipeline: setCanonExtractionPipeline,
+    });
   }
 
   async function handleCreateStorylinesFromDraft(): Promise<void> {
@@ -1289,28 +1240,16 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const result = await persistStoryHubLayerProfiles({
-        config: storylineExtractionConfig,
-        createEntity: window.infinity.storyCodex.createEntity,
-        profiles: selectedProfiles,
-        projectId: project.id,
-      });
-
-      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
-      applyStoryHubExtractionProfilePersistenceResult(
-        result.successMessage,
-        setStorylineExtractionPipeline,
-        setLayerActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionProfilePersistenceFailure(
-        storylineExtractionConfig.persistFailureMessage,
-        setStorylineExtractionPipeline,
-      );
-    } finally {
-      setIsExtractingStorylines(false);
-    }
+    await runStoryHubLayerProfilePersistenceFlow({
+      config: storylineExtractionConfig,
+      createEntity: window.infinity.storyCodex.createEntity,
+      profiles: selectedProfiles,
+      projectId: project.id,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsExtractingStorylines,
+      setMapLoadState,
+      setPipeline: setStorylineExtractionPipeline,
+    });
   }
 
   async function handleRunStoryReadinessAudit(): Promise<void> {
