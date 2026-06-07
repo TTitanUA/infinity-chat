@@ -29,17 +29,11 @@ import '@xyflow/react/dist/base.css';
 import {
   Bot,
   BookOpen,
-  Brain,
   FileText,
   Link2,
-  MapPin,
   Network,
-  Route,
-  ScrollText,
   Settings,
   SlidersHorizontal,
-  User,
-  Users,
   Wrench,
 } from 'lucide-react';
 import {
@@ -62,6 +56,10 @@ import {
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
+import {
+  sliceOfLifeStoryHubTemplate,
+  storyHubLayers,
+} from './story-project-hub-content';
 import {
   countStoryNodesByLayer,
   createDefaultStoryEntityLabel,
@@ -121,7 +119,6 @@ import {
   type CharacterExtractionPipelineState,
   type ReadinessAuditState,
   type RelationExtractionPipelineState,
-  type StoryHubLayer,
   type StoryLayerActionStatus,
   type StoryLayerSidebarMode,
 } from './story-project-hub-ui';
@@ -142,19 +139,6 @@ const emptyStorySetup: StorySetup = {
   setupPhase: 'template-pending',
   templateId: null,
 };
-
-const sliceOfLifeTemplate = {
-  id: 'slice-of-life',
-  name: 'Slice of life',
-  summary: 'Повседневная история с мягкой драмой',
-  description:
-    'Фокус на обычных ситуациях, отношениях, настроении и маленьких решениях, которые постепенно меняют состояние истории.',
-  details: [
-    'Темп: спокойные сцены с вниманием к деталям.',
-    'Состояние сцены: настроение, энергия, стресс, комфорт, связь и ритм рутины.',
-    'Подходит для камерных историй, бытовой мистики, романтики, взросления и городских зарисовок.',
-  ],
-} as const;
 
 type LocationExtractionPipelineState = CharacterExtractionPipelineState;
 type GroupExtractionPipelineState = CharacterExtractionPipelineState;
@@ -189,58 +173,6 @@ const storyGroupNodeStyle = {
 const storyGroupNodeTypeStyle = {
   color: '#f9a8d4',
 } satisfies CSSProperties;
-
-const storyHubLayers: readonly StoryHubLayer[] = [
-  {
-    buttonLabel: 'Показать слой персонажей',
-    icon: User,
-    id: 'characters',
-    label: 'Персонажи',
-    summary: 'Кто действует в истории и кому нужен отдельный экран настройки.',
-  },
-  {
-    buttonLabel: 'Показать слой групп',
-    icon: Users,
-    id: 'groups',
-    label: 'Группы',
-    summary: 'Семьи, компании, организации и другие коллективные акторы истории.',
-  },
-  {
-    buttonLabel: 'Показать слой локаций',
-    icon: MapPin,
-    id: 'locations',
-    label: 'Локации',
-    summary: 'Где происходят события и какие места уже просматриваются из черновика.',
-  },
-  {
-    buttonLabel: 'Показать слой канона',
-    icon: BookOpen,
-    id: 'canon',
-    label: 'Канон',
-    summary: 'Принятые факты, ограничения и решения, которые нельзя случайно переписать.',
-  },
-  {
-    buttonLabel: 'Показать слой линий истории',
-    icon: Route,
-    id: 'storylines',
-    label: 'Линии истории',
-    summary: 'Конфликты, тайны, эмоциональные арки и открытые сюжетные нити.',
-  },
-  {
-    buttonLabel: 'Показать слой сцен',
-    icon: ScrollText,
-    id: 'scenes',
-    label: 'Сцены',
-    summary: 'Будущие игровые сцены. Пока это подготовочный слой, не список сессий.',
-  },
-  {
-    buttonLabel: 'Показать слой памяти',
-    icon: Brain,
-    id: 'memory',
-    label: 'Память',
-    summary: 'Черновик, рабочие заметки и будущий канон, которые питают историю.',
-  },
-] as const;
 
 export function StoryProjectHub({
   onProjectChanged,
@@ -1477,7 +1409,7 @@ export function StoryProjectHub({
             <p>{project.title}</p>
             <div className={styles.canvasTitleMeta}>
               <Badge tone="success" title="Статус шаблона">
-                {sliceOfLifeTemplate.name}
+                {sliceOfLifeStoryHubTemplate.name}
               </Badge>
               {layerStats.map(({ count, layer }) => {
                 const Icon = layer.icon;
@@ -1967,13 +1899,13 @@ function StoryTemplateSelectionScreen({
             <li>
               <button
                 aria-current="true"
-                aria-label={sliceOfLifeTemplate.name}
+                aria-label={sliceOfLifeStoryHubTemplate.name}
                 className={styles.templateListItem}
                 disabled={isSelectingTemplate}
                 onClick={onSelectTemplate}
                 type="button"
               >
-                <span>{sliceOfLifeTemplate.name}</span>
+                <span>{sliceOfLifeStoryHubTemplate.name}</span>
                 <Badge tone="success">Доступен</Badge>
               </button>
             </li>
@@ -1986,11 +1918,11 @@ function StoryTemplateSelectionScreen({
             Story template
           </span>
           <h2 id="story-template-picker-title">Выбор шаблона истории</h2>
-          <h3>{sliceOfLifeTemplate.name}</h3>
-          <p className={styles.templateSummary}>{sliceOfLifeTemplate.summary}</p>
-          <p>{sliceOfLifeTemplate.description}</p>
+          <h3>{sliceOfLifeStoryHubTemplate.name}</h3>
+          <p className={styles.templateSummary}>{sliceOfLifeStoryHubTemplate.summary}</p>
+          <p>{sliceOfLifeStoryHubTemplate.description}</p>
           <ul className={styles.templateDetailsList}>
-            {sliceOfLifeTemplate.details.map((detail) => (
+            {sliceOfLifeStoryHubTemplate.details.map((detail) => (
               <li key={detail}>{detail}</li>
             ))}
           </ul>

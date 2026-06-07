@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         2012 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete slices extracted, next split should push it below the critical threshold. |
+| `src/features/story/StoryProjectHub.tsx`                   |         1944 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/content slices extracted, continue narrowing handler orchestration. |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -168,6 +168,11 @@ Completed frontend split: Story Hub relation deletion action helpers now live in
 archive confirm orchestration, map-state relation removal, success action status and error-message fallback.
 The Hub still owns the dialog render state, relation target derivation and injected `storyCodex.archiveRelation`
 binding.
+
+Completed frontend split: Story Hub static content now lives in
+`src/features/story/story-project-hub-content.ts`. It owns the slice-of-life template copy and the Story Hub
+layer rail metadata/icons; the Hub imports this content for rendering and no longer carries template/layer
+copy inline. This moved `StoryProjectHub.tsx` below the critical 2000-line threshold.
 
 Completed frontend split: Story Hub extraction dialogs, node inspector, relation/layer sidebars, delete relation
 dialog, readiness audit dialog and relation display helpers now live behind
@@ -294,8 +299,8 @@ continue/create actions, source entity selection, pipeline lifecycle orchestrati
 Completed frontend split: Story Hub map-load-state helpers now live in
 `src/features/story/story-project-hub-map-state.ts`. It owns pure prepending of persistence-created entities and
 relations, manual entity/session prepends, and relation removal while marking map state `loaded`;
-`StoryProjectHub.tsx` still owns the `setMapLoadState` setter, IPC loading, relation deletion command, manual
-entity/scene creation commands, persistence invocation, selected-node/navigation side effects and UI status
+`StoryProjectHub.tsx` still owns the `setMapLoadState` setter, IPC loading, manual entity/scene creation
+commands, persistence invocation, selected-node/navigation side effects and UI status
 wiring.
 
 Next Story Hub frontend split should extract more hub action/data helpers instead of adding new behavior to the
