@@ -1,0 +1,165 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import type { IpcResponse } from '@shared/ipc';
+import {
+  ActorControllerControls,
+  SceneProfileProposalPreview,
+  SceneReferenceChecklist,
+  SceneSummary,
+  SceneValidationError,
+} from '@features/story/story-scene-screen-ui';
+import type { SceneProfileProposal, StorySceneForm } from '@features/story/story-scene-proposals';
+
+type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
+
+const timestamp = '2026-05-29T10:00:00.000Z';
+
+describe('story scene screen UI', () => {
+  it('renders scene reference checklist and emits refSlug selection changes', () => {
+    const onToggle = vi.fn();
+
+    render(
+      <SceneReferenceChecklist
+        aria-label="Участники сцены"
+        emptyLabel="Сначала добавьте персонажей."
+        items={[
+          character({ id: 'hero', label: 'Герой', refSlug: 'CH_HERO_1' }),
+          character({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+        ]}
+        labelPrefix="Участник"
+        onToggle={onToggle}
+        selectedText="CH_HERO_1"
+      />,
+    );
+
+    const group = screen.getByRole('group', { name: 'Участники сцены' });
+    expect(within(group).getByLabelText('Участник Герой (CH_HERO_1)')).toBeChecked();
+
+    fireEvent.click(within(group).getByLabelText('Участник Мила (CH_MILA_1)'));
+
+    expect(onToggle).toHaveBeenCalledWith('CH_MILA_1', true);
+  });
+
+  it('renders actor controller choices and emits the selected controller', () => {
+    const onChange = vi.fn();
+    const hero = character({ id: 'hero', label: 'Герой', refSlug: 'CH_HERO_1' });
+
+    render(
+      <ActorControllerControls
+        characters={[hero]}
+        onChange={onChange}
+        playerRoleEntityId={null}
+        playerRoleMode="observer"
+      />,
+    );
+
+    expect(screen.getByLabelText('AI управляет Герой (CH_HERO_1)')).toBeChecked();
+
+    fireEvent.click(screen.getByLabelText('Игрок управляет Герой (CH_HERO_1)'));
+
+    expect(onChange).toHaveBeenCalledWith(hero, 'player');
+  });
+
+  it('renders proposal preview while disabling invalid accept actions', () => {
+    const onAllChangesStatus = vi.fn();
+    const onChangeStatus = vi.fn();
+
+    render(
+      <SceneProfileProposalPreview
+        onAllChangesStatus={onAllChangesStatus}
+        onChangeStatus={onChangeStatus}
+        proposal={proposal()}
+      />,
+    );
+
+    expect(screen.getByText('2 полей ожидают решения')).toBeInTheDocument();
+    expect(screen.getByText('Неизвестная ссылка')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Принять все' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Принять поле Участники' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отклонить поле Название' }));
+
+    expect(onChangeStatus).toHaveBeenCalledWith('title-0', false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Принять все' }));
+
+    expect(onAllChangesStatus).toHaveBeenCalledWith(true);
+  });
+
+  it('renders scene summary and validation errors', () => {
+    render(
+      <>
+        <SceneSummary form={sceneForm()} phase="ready" roleModeLabel="Наблюдатель" />
+        <SceneValidationError code="participantsRequired" />
+      </>,
+    );
+
+    expect(screen.getByText('Готова')).toBeInTheDocument();
+    expect(screen.getByText('Кухня')).toBeInTheDocument();
+    expect(screen.getByText('4 ходов, камерная сцена')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Укажите хотя бы одного участника.');
+  });
+});
+
+function character(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
+  return {
+    id: 'character-1',
+    projectId: 'project-1',
+    kindId: 'character',
+    label: 'Герой',
+    summary: 'Главный участник сцены.',
+    visibility: 'assistant-visible',
+    status: 'active',
+    attributes: {},
+    refSlug: 'CH_HERO_1',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    ...overrides,
+  };
+}
+
+function proposal(): SceneProfileProposal {
+  return {
+    summary: 'Уточнить сцену',
+    changes: [
+      {
+        field: 'title',
+        id: 'title-0',
+        label: 'Название',
+        nextValue: 'Новое название',
+        previousValue: 'Старое название',
+      },
+      {
+        field: 'participantsText',
+        id: 'participants-1',
+        label: 'Участники',
+        nextValue: 'missing-ref',
+        previousValue: '',
+        validationError: 'Неизвестная ссылка',
+      },
+    ],
+  };
+}
+
+function sceneForm(overrides: Partial<StorySceneForm> = {}): StorySceneForm {
+  return {
+    title: 'Кухня утром',
+    location: 'Кухня',
+    participantsText: 'CH_HERO_1',
+    npcAgentsText: '',
+    openingSituation: 'Чайник свистит.',
+    possibleDevelopmentsText: '',
+    playerRoleMode: 'observer',
+    playerRoleEntityId: null,
+    playerRoleLabel: 'Наблюдатель',
+    playerRoleInstructions: '',
+    softLengthValue: '4',
+    softLengthNote: 'камерная сцена',
+    referenceFileIds: [],
+    referenceMemoryItemIds: [],
+    referenceStoryEntityIds: [],
+    referenceStoryEventIds: [],
+    ...overrides,
+  };
+}

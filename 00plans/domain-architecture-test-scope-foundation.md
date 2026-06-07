@@ -201,6 +201,10 @@ Future small stages should happen in this order:
    `src/features/story/story-draft-assistant-drawer-model.ts` with focused coverage in
    `tests/app/story-draft-assistant-drawer-model.test.ts`; `src/features/story/StoryDraftAssistantDrawer.tsx`
    is now 1060 lines and in the warning range.
+   Fifty-fourth frontend split completed: Story Scene presentational UI now lives in
+   `src/features/story/story-scene-screen-ui.tsx` with focused coverage in
+   `tests/app/story-scene-screen-ui.test.tsx`; `src/features/story/StorySceneScreen.tsx` is now 965 lines and
+   in the warning range.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

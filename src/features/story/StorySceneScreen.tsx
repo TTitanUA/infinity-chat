@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { ArrowLeft, Bot, Check, Eye, Play, Save, ScrollText, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Bot, Eye, Play, Save, ScrollText, Trash2 } from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import {
   buildStoryScenePreparationPayload,
@@ -8,17 +8,7 @@ import {
   type StoryScenePreparationValidationErrors,
 } from '@features/projects/story-scene-preparation-model';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
-import {
-  Button,
-  IconButton,
-  ModalBackdrop,
-  ModalBody,
-  ModalDialog,
-  ModalFooter,
-  ModalHeader,
-  StatusChip,
-  TextInput,
-} from '@shared/ui';
+import { Button, IconButton, StatusChip, TextInput } from '@shared/ui';
 import { StorySceneAssistantDrawer } from './StorySceneAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type { SceneProfilePatchToolCall } from './story-scene-assistant-tools';
@@ -27,11 +17,9 @@ import {
   createSceneAssistantChatKey,
   createSceneForm,
   describeParticipantText,
-  describeScenePhase,
   getErrorMessage,
   getSelectedParticipantCharacters,
   getStoryScenePhase,
-  isSceneReferenceSelected,
   isStorySceneSession,
   playerCharacterRoleInstructions,
   roleModeOptions,
@@ -44,10 +32,18 @@ import {
   type StorySceneSession,
 } from './story-scene-screen-model';
 import {
+  ActorControllerControls,
+  DeleteSceneDialog,
+  SceneInlineProposal,
+  SceneProfileProposalPreview,
+  SceneReferenceChecklist,
+  SceneSummary,
+  SceneValidationError,
+} from './story-scene-screen-ui';
+import {
   applySceneProposalChange,
   createSceneProfileProposal,
   type SceneProfileProposal,
-  type SceneProfileProposalChange,
   type SceneProposalField,
   type StorySceneForm,
 } from './story-scene-proposals';
@@ -745,7 +741,7 @@ export function StorySceneScreen({
                     <option value={form.location}>{form.location}</option>
                   ) : null}
                 </select>
-                {renderValidationError(validationErrors.location)}
+                <SceneValidationError code={validationErrors.location} />
                 {renderInlineProposal('location')}
               </label>
               <label className={styles.field}>
@@ -779,7 +775,7 @@ export function StorySceneScreen({
                 onToggle={updateParticipantReference}
                 selectedText={form.participantsText}
               />
-              {renderValidationError(validationErrors.participantsText)}
+              <SceneValidationError code={validationErrors.participantsText} />
               {renderInlineProposal('participantsText')}
             </div>
             <ActorControllerControls
@@ -798,7 +794,7 @@ export function StorySceneScreen({
                 onToggle={updateNpcAgentReference}
                 selectedText={form.npcAgentsText}
               />
-              {renderValidationError(validationErrors.npcAgentsText)}
+              <SceneValidationError code={validationErrors.npcAgentsText} />
               {renderInlineProposal('npcAgentsText')}
             </div>
             <label className={styles.field}>
@@ -813,7 +809,7 @@ export function StorySceneScreen({
                 rows={8}
                 value={form.openingSituation}
               />
-              {renderValidationError(validationErrors.openingSituation)}
+              <SceneValidationError code={validationErrors.openingSituation} />
               {renderInlineProposal('openingSituation')}
             </label>
             <label className={styles.field}>
@@ -937,347 +933,6 @@ export function StorySceneScreen({
       return nextErrors;
     });
   }
-}
-
-function DeleteSceneDialog({
-  errorMessage,
-  isDeleting,
-  onCancel,
-  onConfirm,
-  sceneTitle,
-}: {
-  readonly errorMessage: string;
-  readonly isDeleting: boolean;
-  readonly onCancel: () => void;
-  readonly onConfirm: () => void;
-  readonly sceneTitle: string;
-}): JSX.Element {
-  return (
-    <ModalBackdrop>
-      <ModalDialog labelledBy="delete-scene-title">
-        <ModalHeader
-          closeLabel="Закрыть"
-          onClose={onCancel}
-          title="Удалить сцену?"
-          titleId="delete-scene-title"
-        />
-        <ModalBody>
-          <p>
-            Сцена <strong>{sceneTitle}</strong> будет удалена и исчезнет из карты истории.
-          </p>
-          {errorMessage.length > 0 ? (
-            <p role="alert" className={styles.saveError}>
-              {errorMessage}
-            </p>
-          ) : null}
-        </ModalBody>
-        <ModalFooter>
-          <Button disabled={isDeleting} onClick={onCancel} variant="ghost">
-            Отмена
-          </Button>
-          <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
-            <Trash2 size={16} aria-hidden="true" />
-            {isDeleting ? 'Удаляю...' : 'Удалить'}
-          </Button>
-        </ModalFooter>
-      </ModalDialog>
-    </ModalBackdrop>
-  );
-}
-
-function SceneReferenceChecklist({
-  'aria-label': ariaLabel,
-  emptyLabel,
-  items,
-  labelPrefix,
-  onToggle,
-  selectedText,
-}: {
-  readonly 'aria-label': string;
-  readonly emptyLabel: string;
-  readonly items: readonly CharacterEntity[];
-  readonly labelPrefix: string;
-  readonly onToggle: (refSlug: string, selected: boolean) => void;
-  readonly selectedText: string;
-}): JSX.Element {
-  if (items.length === 0) {
-    return (
-      <div aria-label={ariaLabel} className={styles.entityChecklist} role="group">
-        <p className={styles.entityChecklistEmpty}>{emptyLabel}</p>
-      </div>
-    );
-  }
-
-  return (
-    <div aria-label={ariaLabel} className={styles.entityChecklist} role="group">
-      {items.map((item) => {
-        const formattedRef = formatStoryEntityRef(item);
-
-        return (
-          <label className={styles.entityChecklistItem} key={item.id}>
-            <input
-              aria-label={`${labelPrefix} ${formattedRef}`}
-              checked={isSceneReferenceSelected(selectedText, item)}
-              onChange={(event) => onToggle(item.refSlug, event.currentTarget.checked)}
-              type="checkbox"
-            />
-            <span>
-              <strong>{formattedRef}</strong>
-              {item.summary.trim().length > 0 ? <small>{item.summary}</small> : null}
-            </span>
-          </label>
-        );
-      })}
-    </div>
-  );
-}
-
-function ActorControllerControls({
-  characters,
-  onChange,
-  playerRoleEntityId,
-  playerRoleMode,
-}: {
-  readonly characters: readonly CharacterEntity[];
-  readonly onChange: (character: CharacterEntity, controller: 'ai-personal' | 'player') => void;
-  readonly playerRoleEntityId: string | null;
-  readonly playerRoleMode: SceneRoleMode;
-}): JSX.Element | null {
-  if (characters.length === 0) {
-    return null;
-  }
-
-  return (
-    <div aria-label="Контроллеры участников" className={styles.actorControllers} role="group">
-      {characters.map((character) => {
-        const formattedRef = formatStoryEntityRef(character);
-        const isPlayerControlled =
-          playerRoleMode === 'character' && playerRoleEntityId === character.id;
-
-        return (
-          <div className={styles.actorControllerRow} key={character.id}>
-            <strong>{formattedRef}</strong>
-            <div className={styles.actorControllerOptions}>
-              <label>
-                <input
-                  aria-label={`AI управляет ${formattedRef}`}
-                  checked={!isPlayerControlled}
-                  name={`actor-controller-${character.id}`}
-                  onChange={() => onChange(character, 'ai-personal')}
-                  type="radio"
-                />
-                <span>AI</span>
-              </label>
-              <label>
-                <input
-                  aria-label={`Игрок управляет ${formattedRef}`}
-                  checked={isPlayerControlled}
-                  name={`actor-controller-${character.id}`}
-                  onChange={() => onChange(character, 'player')}
-                  type="radio"
-                />
-                <span>Игрок</span>
-              </label>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function SceneSummary({
-  form,
-  phase,
-  roleModeLabel,
-}: {
-  readonly form: StorySceneForm;
-  readonly phase: string;
-  readonly roleModeLabel: string;
-}): JSX.Element {
-  return (
-    <section className={styles.sideBlock}>
-      <span className={styles.kicker}>
-        <ScrollText size={15} aria-hidden="true" />
-        Snapshot
-      </span>
-      <h2>Сцена</h2>
-      <dl className={styles.summaryList}>
-        <SummaryRow label="Фаза" value={describeScenePhase(phase)} />
-        <SummaryRow label="Место" value={form.location || 'не задано'} />
-        <SummaryRow label="Роль игрока" value={roleModeLabel} />
-        <SummaryRow label="Название роли" value={form.playerRoleLabel || 'не задано'} />
-        <SummaryRow
-          label="Длина"
-          value={
-            form.softLengthValue
-              ? `${form.softLengthValue} ходов${form.softLengthNote ? `, ${form.softLengthNote}` : ''}`
-              : form.softLengthNote || 'не задано'
-          }
-        />
-      </dl>
-    </section>
-  );
-}
-
-function SummaryRow({ label, value }: { readonly label: string; readonly value: string }) {
-  return (
-    <div className={styles.summaryRow}>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
-  );
-}
-
-function SceneInlineProposal({
-  change,
-  onChangeStatus,
-}: {
-  readonly change: SceneProfileProposalChange;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-}): JSX.Element {
-  return (
-    <div className={styles.inlineProposal}>
-      <div>
-        <strong>AI предлагает</strong>
-        <p>{change.displayNextValue ?? change.nextValue ?? 'пусто'}</p>
-        {change.validationError ? (
-          <StatusChip dotLabel={change.validationError} role="alert" tone="warning">
-            {change.validationError}
-          </StatusChip>
-        ) : null}
-      </div>
-      <div className={styles.inlineProposalActions}>
-        <Button
-          aria-label={`Отклонить поле ${change.label}`}
-          onClick={() => onChangeStatus(change.id, false)}
-          type="button"
-          variant="ghost"
-        >
-          <X size={14} aria-hidden="true" />
-          Отклонить
-        </Button>
-        <Button
-          aria-label={`Принять поле ${change.label}`}
-          disabled={change.validationError !== undefined}
-          onClick={() => onChangeStatus(change.id, true)}
-          type="button"
-          variant="primary"
-        >
-          <Check size={14} aria-hidden="true" />
-          Принять
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function SceneProfileProposalPreview({
-  onAllChangesStatus,
-  onChangeStatus,
-  proposal,
-}: {
-  readonly onAllChangesStatus: (accepted: boolean) => void;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-  readonly proposal: SceneProfileProposal;
-}): JSX.Element {
-  const hasApplicableChanges = proposal.changes.some(
-    (change) => change.validationError === undefined,
-  );
-
-  return (
-    <section aria-label="Предложенные правки сцены" className={styles.proposal} role="region">
-      <header className={styles.proposalHeader}>
-        <div>
-          <strong>{proposal.summary}</strong>
-          <span>{proposal.changes.length} полей ожидают решения</span>
-        </div>
-        <div className={styles.proposalActions}>
-          <Button onClick={() => onAllChangesStatus(false)} type="button" variant="ghost">
-            <X size={16} aria-hidden="true" />
-            Отклонить все
-          </Button>
-          <Button
-            disabled={!hasApplicableChanges}
-            onClick={() => onAllChangesStatus(true)}
-            type="button"
-            variant="primary"
-          >
-            <Check size={16} aria-hidden="true" />
-            Принять все
-          </Button>
-        </div>
-      </header>
-      <div className={styles.proposalList}>
-        {proposal.changes.map((change) => (
-          <article className={styles.proposalChange} key={change.id}>
-            <header>
-              <strong>{change.label}</strong>
-              <div className={styles.proposalActions}>
-                <Button
-                  aria-label={`Отклонить поле ${change.label}`}
-                  onClick={() => onChangeStatus(change.id, false)}
-                  type="button"
-                  variant="ghost"
-                >
-                  <X size={15} aria-hidden="true" />
-                  Отклонить
-                </Button>
-                <Button
-                  aria-label={`Принять поле ${change.label}`}
-                  disabled={change.validationError !== undefined}
-                  onClick={() => onChangeStatus(change.id, true)}
-                  type="button"
-                  variant="primary"
-                >
-                  <Check size={15} aria-hidden="true" />
-                  Принять
-                </Button>
-              </div>
-            </header>
-            <div className={styles.proposalDiff}>
-              <p className={styles.proposalBefore}>
-                <span>Было</span>
-                {change.displayPreviousValue ?? change.previousValue ?? 'пусто'}
-              </p>
-              <p className={styles.proposalAfter}>
-                <span>Стало</span>
-                {change.displayNextValue ?? change.nextValue ?? 'пусто'}
-              </p>
-            </div>
-            {change.validationError ? (
-              <StatusChip dotLabel={change.validationError} role="alert" tone="warning">
-                {change.validationError}
-              </StatusChip>
-            ) : null}
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function renderValidationError(code: string | undefined): JSX.Element | null {
-  if (!code) {
-    return null;
-  }
-
-  const message =
-    code === 'locationRequired'
-      ? 'Укажите место сцены.'
-      : code === 'participantsRequired'
-        ? 'Укажите хотя бы одного участника.'
-        : code === 'openingSituationRequired'
-          ? 'Опишите стартовую ситуацию.'
-          : code === 'storyEntityReferencesUnavailable'
-            ? 'Справочник сущностей истории недоступен.'
-            : 'Неизвестная ссылка на сущность истории.';
-
-  return (
-    <StatusChip dotLabel={message} role="alert" tone="warning">
-      {message}
-    </StatusChip>
-  );
 }
 
 async function ensureSelectedCharacterAgentsEnabled(input: {

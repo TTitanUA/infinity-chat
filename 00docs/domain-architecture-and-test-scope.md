@@ -119,7 +119,7 @@ Initial audit candidates:
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
 | `src/features/story/StoryProjectHub.tsx`                   |         1944 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/content slices extracted, continue narrowing handler orchestration. |
-| `src/features/story/StorySceneScreen.tsx`                  |         1310 | Split-plan; pure scene form/reference/phase model moved out, continue with focused UI or action splits.                   |
+| `src/features/story/StorySceneScreen.tsx`                  |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.    |
 | `src/features/story/StoryDraftAssistantDrawer.tsx`         |         1060 | Warning; pure prompt/runtime/message model moved out, keep future edits focused on UI state and window-backed orchestration. |
 | `src/features/story/StoryCharacterScreen.tsx`              |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                |
 | `src/features/story/StoryLocationScreen.tsx`               |          814 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.              |
@@ -213,6 +213,11 @@ Completed frontend split: Story Scene pure model helpers now live in
 `src/features/story/story-scene-screen-model.ts` with focused coverage in
 `tests/app/story-scene-screen-model.test.ts`; `StorySceneScreen.tsx` keeps loading, React state, IPC-backed
 save/start/delete actions and JSX.
+
+Completed frontend split: Story Scene presentational UI now lives in
+`src/features/story/story-scene-screen-ui.tsx` with focused coverage in
+`tests/app/story-scene-screen-ui.test.tsx`; `StorySceneScreen.tsx` keeps loading, React state,
+assistant overlay wiring, IPC-backed save/start/delete actions and form orchestration.
 
 Completed frontend split: Story Location pure model helpers now live in
 `src/features/story/story-location-screen-model.ts` with focused coverage in
