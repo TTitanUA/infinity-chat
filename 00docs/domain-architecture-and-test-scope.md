@@ -119,6 +119,8 @@ Initial audit candidates:
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
 | `src/features/story/StoryProjectHub.tsx`                   |         1944 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/content slices extracted, continue narrowing handler orchestration. |
+| `src/features/story/StoryCharacterScreen.tsx`              |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                |
+| `src/features/story/story-character-screen-model.ts`       |          783 | Warning; owns pure character form/profile/proposal/relation helpers, split only if model behavior grows further.           |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -197,6 +199,11 @@ Completed test split: Story scenes service repository mocks, message/memory/sess
 completion review fixtures now live in `tests/main/services/story-scenes-service-test-utils.ts`;
 `tests/main/services/story-scenes-service.test.ts` is now in the warning range and keeps service behavior
 scenarios.
+
+Completed frontend split: Story Character pure model helpers now live in
+`src/features/story/story-character-screen-model.ts` with focused coverage in
+`tests/app/story-character-screen-model.test.ts`; `StoryCharacterScreen.tsx` keeps loading, React state,
+handlers and JSX and is now in the warning range.
 
 Completed frontend split: Story Hub extraction dialogs, node inspector, relation/layer sidebars, delete relation
 dialog, readiness audit dialog and relation display helpers now live behind

@@ -181,6 +181,10 @@ Future small stages should happen in this order:
    factories and completion review fixtures now live in
    `tests/main/services/story-scenes-service-test-utils.ts`; `tests/main/services/story-scenes-service.test.ts`
    is now 832 lines and in the warning range.
+   Forty-ninth frontend split completed: Story Character pure form/profile/proposal/relation model helpers now
+   live in `src/features/story/story-character-screen-model.ts` with focused coverage in
+   `tests/app/story-character-screen-model.test.ts`; `src/features/story/StoryCharacterScreen.tsx` is now 982
+   lines and in the warning range.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
