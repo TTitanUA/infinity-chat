@@ -64,8 +64,8 @@ import {
   createStoryHubExtractionFindingHandler,
   createStoryHubExtractionProgressHandler,
   getStoryHubExtractionSelectedCandidates,
-  getStoryHubExtractionSelectedProfiles,
   startStoryHubExtractionExpansion,
+  startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
 import { runStoryHubRelationCandidateExtraction } from './story-project-hub-relation-candidate-runner';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
@@ -894,7 +894,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubExtractionSelectedProfiles(
+    const selectedProfiles = startStoryHubExtractionProfilePersistence(
       characterExtractionPipeline,
       'Выберите хотя бы одну карточку.',
       setCharacterExtractionPipeline,
@@ -904,8 +904,6 @@ export function StoryProjectHub({
     if (selectedProfiles === null) {
       return;
     }
-
-    setIsExtractingCharacters(true);
 
     try {
       const result = await persistStoryHubLayerProfiles({
@@ -1070,7 +1068,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubExtractionSelectedProfiles(
+    const selectedProfiles = startStoryHubExtractionProfilePersistence(
       locationExtractionPipeline,
       'Выберите хотя бы одну карточку.',
       setLocationExtractionPipeline,
@@ -1080,8 +1078,6 @@ export function StoryProjectHub({
     if (selectedProfiles === null) {
       return;
     }
-
-    setIsExtractingLocations(true);
 
     try {
       const result = await persistStoryHubLayerProfiles({
@@ -1244,7 +1240,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubExtractionSelectedProfiles(
+    const selectedProfiles = startStoryHubExtractionProfilePersistence(
       groupExtractionPipeline,
       'Выберите хотя бы одну карточку.',
       setGroupExtractionPipeline,
@@ -1254,8 +1250,6 @@ export function StoryProjectHub({
     if (selectedProfiles === null) {
       return;
     }
-
-    setIsExtractingGroups(true);
 
     try {
       const result = await persistStoryHubLayerProfiles({
@@ -1419,7 +1413,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubExtractionSelectedProfiles(
+    const selectedProfiles = startStoryHubExtractionProfilePersistence(
       canonExtractionPipeline,
       'Выберите хотя бы одну карточку.',
       setCanonExtractionPipeline,
@@ -1429,8 +1423,6 @@ export function StoryProjectHub({
     if (selectedProfiles === null) {
       return;
     }
-
-    setIsExtractingCanon(true);
 
     try {
       const result = await persistStoryHubLayerProfiles({
@@ -1596,7 +1588,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubExtractionSelectedProfiles(
+    const selectedProfiles = startStoryHubExtractionProfilePersistence(
       storylineExtractionPipeline,
       'Выберите хотя бы одну карточку.',
       setStorylineExtractionPipeline,
@@ -1606,8 +1598,6 @@ export function StoryProjectHub({
     if (selectedProfiles === null) {
       return;
     }
-
-    setIsExtractingStorylines(true);
 
     try {
       const result = await persistStoryHubLayerProfiles({
@@ -1858,7 +1848,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubExtractionSelectedProfiles(
+    const selectedProfiles = startStoryHubExtractionProfilePersistence(
       relationExtractionPipeline,
       'Выберите хотя бы одну связь.',
       setRelationExtractionPipeline,
@@ -1868,8 +1858,6 @@ export function StoryProjectHub({
     if (selectedProfiles === null) {
       return;
     }
-
-    setIsExtractingRelations(true);
 
     try {
       const result = await persistStoryHubRelationProfiles({

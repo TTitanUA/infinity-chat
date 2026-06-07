@@ -11,6 +11,7 @@ import {
   getStoryHubExtractionSelectedProfiles,
   resolveStoryHubExtractionSelectionGate,
   startStoryHubExtractionExpansion,
+  startStoryHubExtractionProfilePersistence,
 } from '@features/story/story-project-hub-extraction-actions';
 
 describe('story-project-hub-extraction-actions', () => {
@@ -122,6 +123,63 @@ describe('story-project-hub-extraction-actions', () => {
       stage: 'error',
     });
     expect(setIsBusy).toHaveBeenCalledWith(false);
+  });
+
+  it('starts selected profile persistence after selected profiles are ready', () => {
+    const calls: string[] = [];
+    const profiles = [
+      { candidateId: 'profile-1', label: 'Анна' },
+      { candidateId: 'profile-2', label: 'Борис' },
+    ];
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn((value: boolean) => {
+      calls.push(`busy:${String(value)}`);
+    });
+
+    const result = startStoryHubExtractionProfilePersistence(
+      {
+        profiles,
+        selectedIds: ['profile-2'],
+      },
+      'Выберите хотя бы одну карточку.',
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toEqual([{ candidateId: 'profile-2', label: 'Борис' }]);
+    expect(setPipeline).not.toHaveBeenCalled();
+    expect(setIsBusy).toHaveBeenCalledWith(true);
+    expect(calls).toEqual(['busy:true']);
+  });
+
+  it('does not start selected profile persistence when no profile is selected', () => {
+    const calls: string[] = [];
+    const setPipeline = vi.fn((value: unknown) => {
+      calls.push(`pipeline:${JSON.stringify(value)}`);
+    });
+    const setIsBusy = vi.fn((value: boolean) => {
+      calls.push(`busy:${String(value)}`);
+    });
+
+    const result = startStoryHubExtractionProfilePersistence(
+      {
+        profiles: [{ candidateId: 'profile-1', label: 'Анна' }],
+        selectedIds: [],
+      },
+      'Выберите хотя бы одну карточку.',
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toBeNull();
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'Выберите хотя бы одну карточку.',
+      stage: 'error',
+    });
+    expect(calls).toEqual([
+      'pipeline:{"message":"Выберите хотя бы одну карточку.","stage":"error"}',
+      'busy:false',
+    ]);
   });
 
   it('returns selected candidates through a candidate selection gate', () => {

@@ -86,6 +86,9 @@ type StoryHubExtractionPipelineExpansionSetter<
   TCandidate extends StoryHubExtractionExpansionCandidate,
 > = (state: StoryHubExpandingPipelineState<TCandidate>) => void;
 type StoryHubExtractionBusyStarter = (isBusy: true) => void;
+type StoryHubExtractionBusySetter =
+  & StoryHubExtractionBusyResetter
+  & StoryHubExtractionBusyStarter;
 
 export function createStoryHubExtractionCloseHandler(
   setPipeline: StoryHubExtractionPipelineResetter,
@@ -137,6 +140,29 @@ export function getStoryHubExtractionSelectedProfiles<
     setPipeline,
     setIsBusy,
   );
+}
+
+export function startStoryHubExtractionProfilePersistence<
+  TProfile extends { readonly candidateId: string },
+>(
+  state: StoryHubExtractionProfileSelectionState<TProfile>,
+  emptyMessage: string,
+  setPipeline: StoryHubExtractionPipelineStateSetter<TProfile>,
+  setIsBusy: StoryHubExtractionBusySetter,
+): readonly TProfile[] | null {
+  const selectedProfiles = getStoryHubExtractionSelectedProfiles(
+    state,
+    emptyMessage,
+    setPipeline,
+    setIsBusy,
+  );
+
+  if (selectedProfiles === null) {
+    return null;
+  }
+
+  setIsBusy(true);
+  return selectedProfiles;
 }
 
 export function startStoryHubExtractionExpansion<
