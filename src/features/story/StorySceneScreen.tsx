@@ -3,18 +3,11 @@ import { ArrowLeft, Bot, Check, Eye, Play, Save, ScrollText, Trash2, X } from 'l
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import {
   buildStoryScenePreparationPayload,
-  deriveStoryScenePreparationDraft,
   emptyStoryScenePreparationDraft,
-  parseStorySceneTextList,
   validateStoryScenePreparationDraft,
-  type StoryScenePreparationDraft,
   type StoryScenePreparationValidationErrors,
 } from '@features/projects/story-scene-preparation-model';
-import type { IpcResponse } from '@shared/ipc';
-import {
-  formatStoryEntityRef,
-  formatStoryEntityReferenceDirectory,
-} from '@shared/story-entity-refs';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   Button,
   IconButton,
@@ -29,7 +22,27 @@ import {
 import { StorySceneAssistantDrawer } from './StorySceneAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type { SceneProfilePatchToolCall } from './story-scene-assistant-tools';
-import type { StorySceneAssistantProfile } from './story-scene-assistant-prompt';
+import {
+  createAssistantProfile,
+  createSceneAssistantChatKey,
+  createSceneForm,
+  describeParticipantText,
+  describeScenePhase,
+  getErrorMessage,
+  getSelectedParticipantCharacters,
+  getStoryScenePhase,
+  isSceneReferenceSelected,
+  isStorySceneSession,
+  playerCharacterRoleInstructions,
+  roleModeOptions,
+  updateSceneReferenceText,
+  type CharacterAgent,
+  type CharacterEntity,
+  type LocationEntity,
+  type SceneRoleMode,
+  type StoryProject,
+  type StorySceneSession,
+} from './story-scene-screen-model';
 import {
   applySceneProposalChange,
   createSceneProfileProposal,
@@ -39,15 +52,9 @@ import {
   type StorySceneForm,
 } from './story-scene-proposals';
 
-type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
-type StorySceneSession = NonNullable<IpcResponse<'sessions:get'>>;
-type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
-type LocationEntity = IpcResponse<'storyCodex:listEntities'>[number];
-type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 type LoadStatus = 'error' | 'loaded' | 'loading' | 'not-found' | 'template-required';
 type DeleteStatus = 'deleting' | 'error' | 'idle';
 type SaveStatus = 'error' | 'idle' | 'saved' | 'saving';
-type SceneRoleMode = StoryScenePreparationDraft['playerRoleMode'];
 
 type StorySceneScreenProps = {
   readonly onBackToProject: () => Promise<void> | void;
@@ -55,35 +62,6 @@ type StorySceneScreenProps = {
   readonly projectId: string;
   readonly sceneId: string;
 };
-
-const roleModeOptions = [
-  {
-    id: 'observer',
-    label: 'Наблюдатель',
-    summary: 'Игрок направляет внимание и решения без тела конкретного персонажа.',
-  },
-  {
-    id: 'character',
-    label: 'За персонажа',
-    summary: 'Игрок действует через выбранного персонажа сцены.',
-  },
-  {
-    id: 'director',
-    label: 'Режиссер',
-    summary: 'Игрок может управлять постановкой, фокусом и последствиями шире персонажа.',
-  },
-  {
-    id: 'custom',
-    label: 'Своя роль',
-    summary: 'Особое правило роли описано вручную для этой сцены.',
-  },
-] satisfies readonly {
-  readonly id: SceneRoleMode;
-  readonly label: string;
-  readonly summary: string;
-}[];
-const playerCharacterRoleInstructions = 'Игрок действует через выбранного персонажа сцены.';
-const unknownStoryEntityReferenceLabel = 'Неизвестная сущность';
 
 export function StorySceneScreen({
   onBackToProject,
@@ -1279,63 +1257,6 @@ function SceneProfileProposalPreview({
   );
 }
 
-function createSceneForm(
-  session: StorySceneSession,
-  characters: readonly CharacterEntity[] = [],
-): StorySceneForm {
-  return {
-    ...deriveStoryScenePreparationDraft(session, characters),
-    title: session.title,
-  };
-}
-
-function createAssistantProfile({
-  characters,
-  form,
-  locations,
-  project,
-  sceneId,
-}: {
-  readonly characters: readonly CharacterEntity[];
-  readonly form: StorySceneForm;
-  readonly locations: readonly LocationEntity[];
-  readonly project: StoryProject;
-  readonly sceneId: string;
-}): StorySceneAssistantProfile {
-  const playerRoleCharacter =
-    form.playerRoleEntityId === null
-      ? null
-      : (characters.find((character) => character.id === form.playerRoleEntityId) ?? null);
-
-  return {
-    entityReferenceDirectory: formatStoryEntityReferenceDirectory([...characters, ...locations]),
-    location: form.location,
-    npcAgentsText: form.npcAgentsText,
-    openingSituation: form.openingSituation,
-    participantsText: form.participantsText,
-    playerRoleRefSlug: playerRoleCharacter?.refSlug ?? null,
-    playerRoleInstructions: form.playerRoleInstructions,
-    playerRoleLabel: form.playerRoleLabel,
-    playerRoleMode: form.playerRoleMode,
-    possibleDevelopmentsText: form.possibleDevelopmentsText,
-    projectTitle: project.title,
-    sceneId,
-    softLengthNote: form.softLengthNote,
-    softLengthValue: form.softLengthValue,
-    title: form.title,
-    availableCharacters: characters.map((character) => ({
-      label: character.label,
-      refSlug: character.refSlug,
-      summary: character.summary,
-    })),
-    availableLocations: locations.map((location) => ({
-      label: location.label,
-      refSlug: location.refSlug,
-      summary: location.summary,
-    })),
-  };
-}
-
 function renderValidationError(code: string | undefined): JSX.Element | null {
   if (!code) {
     return null;
@@ -1385,127 +1306,4 @@ async function ensureSelectedCharacterAgentsEnabled(input: {
       }),
     ),
   );
-}
-
-function updateSceneReferenceText(value: string, refSlug: string, selected: boolean): string {
-  const references = parseStorySceneTextList(value).filter((item) => item !== refSlug);
-
-  if (!selected) {
-    return references.join('\n');
-  }
-
-  return [...references, refSlug].join('\n');
-}
-
-function isSceneReferenceSelected(value: string, entity: CharacterEntity): boolean {
-  const references = parseStorySceneTextList(value);
-
-  return (
-    references.includes(entity.refSlug) ||
-    references.includes(entity.id) ||
-    references.includes(entity.label)
-  );
-}
-
-function getSelectedParticipantCharacters(
-  participantsText: string,
-  characters: readonly CharacterEntity[],
-): CharacterEntity[] {
-  const charactersById = new Map(characters.map((character) => [character.id, character]));
-  const charactersByRefSlug = new Map(
-    characters.map((character) => [character.refSlug, character]),
-  );
-  const charactersByLabel = new Map(characters.map((character) => [character.label, character]));
-  const selectedCharacters: CharacterEntity[] = [];
-  const selectedIds = new Set<string>();
-
-  for (const reference of parseStorySceneTextList(participantsText)) {
-    const character =
-      charactersByRefSlug.get(reference) ??
-      charactersById.get(reference) ??
-      charactersByLabel.get(reference);
-
-    if (character === undefined || selectedIds.has(character.id)) {
-      continue;
-    }
-
-    selectedIds.add(character.id);
-    selectedCharacters.push(character);
-  }
-
-  return selectedCharacters;
-}
-
-function describeParticipantText(
-  participantsText: string,
-  characters: readonly CharacterEntity[],
-): string {
-  const namesById = new Map(
-    characters.map((character) => [character.id, formatStoryEntityRef(character)]),
-  );
-  const namesByRefSlug = new Map(
-    characters.map((character) => [character.refSlug, formatStoryEntityRef(character)]),
-  );
-  const participants = parseStorySceneTextList(participantsText).map(
-    (item) => namesByRefSlug.get(item) ?? namesById.get(item) ?? unknownStoryEntityReferenceLabel,
-  );
-
-  return participants.length > 0 ? participants.join(', ') : 'Участники пока не заданы.';
-}
-
-function describeScenePhase(phase: string): string {
-  switch (phase) {
-    case 'completed':
-      return 'Завершена';
-    case 'playing':
-      return 'Идет';
-    case 'ready':
-      return 'Готова';
-    default:
-      return 'Черновик';
-  }
-}
-
-function getStoryScenePhase(session: StorySceneSession | null): string {
-  const story = getStorySettings(session);
-
-  return typeof story?.phase === 'string' ? story.phase : 'draft';
-}
-
-function isStorySceneSession(session: StorySceneSession): boolean {
-  const story = getStorySettings(session);
-
-  return story?.sessionKind === 'scene';
-}
-
-function getStorySettings(session: StorySceneSession | null): Record<string, unknown> | null {
-  const settings = session?.settings;
-
-  if (!isRecord(settings) || !isRecord(settings.story)) {
-    return null;
-  }
-
-  return settings.story;
-}
-
-function createSceneAssistantChatKey(sceneId: string): string {
-  const normalized = sceneId
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  return `story-scene-${normalized || 'scene'}`;
-}
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.length > 0) {
-    return error.message;
-  }
-
-  return fallback;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
