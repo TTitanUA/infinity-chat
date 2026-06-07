@@ -58,8 +58,6 @@ import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
 import {
   applyStoryHubExtractionCandidateFailure,
   applyStoryHubExtractionCandidateResult,
-  applyStoryHubExtractionProfilePersistenceFailure,
-  applyStoryHubExtractionProfilePersistenceResult,
   createStoryHubExtractionCloseHandler,
   createStoryHubExtractionFindingHandler,
   startStoryHubExtractionCandidateDiscovery,
@@ -97,7 +95,6 @@ import {
 } from './story-project-hub-map-model';
 import {
   prependStoryHubMapEntity,
-  prependStoryHubMapRelations,
   prependStoryHubMapSession,
   removeStoryHubMapRelation,
   type StoryMapLoadState,
@@ -107,7 +104,7 @@ import { runStoryHubLayerCandidateExtractionFlow } from './story-project-hub-lay
 import { runStoryHubLayerProfileExpansionFlow } from './story-project-hub-layer-profile-expansion-actions';
 import { runStoryHubLayerProfilePersistenceFlow } from './story-project-hub-layer-profile-persistence-actions';
 import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-relation-profile-expansion-actions';
-import { persistStoryHubRelationProfiles } from './story-project-hub-relation-profile-persistence';
+import { runStoryHubRelationProfilePersistenceFlow } from './story-project-hub-relation-profile-persistence-actions';
 import {
   createStoryHubFindingPipelineState,
   createStoryHubExtractionSelectionUpdater,
@@ -1456,27 +1453,15 @@ export function StoryProjectHub({
       return;
     }
 
-    try {
-      const result = await persistStoryHubRelationProfiles({
-        createRelation: window.infinity.storyCodex.createRelation,
-        profiles: selectedProfiles,
-        projectId: project.id,
-      });
-
-      setMapLoadState((current) => prependStoryHubMapRelations(current, result.createdRelations));
-      applyStoryHubExtractionProfilePersistenceResult(
-        result.successMessage,
-        setRelationExtractionPipeline,
-        setRelationActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionProfilePersistenceFailure(
-        'Не удалось записать выбранные связи в кодекс.',
-        setRelationExtractionPipeline,
-      );
-    } finally {
-      setIsExtractingRelations(false);
-    }
+    await runStoryHubRelationProfilePersistenceFlow({
+      createRelation: window.infinity.storyCodex.createRelation,
+      profiles: selectedProfiles,
+      projectId: project.id,
+      setActionStatus: setRelationActionStatus,
+      setIsBusy: setIsExtractingRelations,
+      setMapLoadState,
+      setPipeline: setRelationExtractionPipeline,
+    });
   }
 
   function handleCandidateSelectionChange(candidateId: string, selected: boolean): void {
