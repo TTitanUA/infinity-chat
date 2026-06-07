@@ -100,7 +100,10 @@ import {
 } from './story-project-hub-map-model';
 import {
   prependStoryHubMapEntities,
+  prependStoryHubMapEntity,
   prependStoryHubMapRelations,
+  prependStoryHubMapSession,
+  removeStoryHubMapRelation,
   type StoryMapLoadState,
 } from './story-project-hub-map-state';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
@@ -642,11 +645,7 @@ export function StoryProjectHub({
         id: relationDeleteTarget.id,
         projectId: project.id,
       });
-      setMapLoadState((current) => ({
-        ...current,
-        relations: current.relations.filter((relation) => relation.id !== relationDeleteTarget.id),
-        status: 'loaded',
-      }));
+      setMapLoadState((current) => removeStoryHubMapRelation(current, relationDeleteTarget.id));
       setRelationDeleteTargetId(null);
       setRelationDeleteStatus('idle');
       setRelationActionStatus({
@@ -688,11 +687,7 @@ export function StoryProjectHub({
           title: createDefaultStorySceneTitle(mapLoadState.sessions),
         });
 
-        setMapLoadState((current) => ({
-          ...current,
-          sessions: [created, ...current.sessions],
-          status: 'loaded',
-        }));
+        setMapLoadState((current) => prependStoryHubMapSession(current, created));
         setLayerActionStatus({
           message: `${created.title} создана.`,
           tone: 'success',
@@ -735,11 +730,7 @@ export function StoryProjectHub({
         visibility: 'assistant-visible',
       });
 
-      setMapLoadState((current) => ({
-        ...current,
-        entities: [created, ...current.entities],
-        status: 'loaded',
-      }));
+      setMapLoadState((current) => prependStoryHubMapEntity(current, created));
       setSelectedNodeId(created.id);
       setLayerActionStatus({
         message: `${created.label} создан.`,

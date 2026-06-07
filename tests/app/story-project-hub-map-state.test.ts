@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
   prependStoryHubMapEntities,
+  prependStoryHubMapEntity,
   prependStoryHubMapRelations,
+  prependStoryHubMapSession,
+  removeStoryHubMapRelation,
   type StoryMapLoadState,
 } from '@features/story/story-project-hub-map-state';
 
@@ -85,6 +88,41 @@ describe('story-project-hub-map-state', () => {
     expect(prependStoryHubMapRelations(current, created)).toEqual({
       ...current,
       relations: [...created, ...current.relations],
+      status: 'loaded',
+    });
+  });
+
+  it('prepends one manually created entity and marks map state loaded', () => {
+    const current = mapState({ status: 'error' });
+    const created = storyEntity({ id: 'created-manual-entity', label: 'Новый персонаж' });
+
+    expect(prependStoryHubMapEntity(current, created)).toEqual({
+      ...current,
+      entities: [created, ...current.entities],
+      status: 'loaded',
+    });
+  });
+
+  it('prepends one created scene session and marks map state loaded', () => {
+    const current = mapState();
+    const created = storySession({ id: 'created-scene', title: 'Сцена 2' });
+
+    expect(prependStoryHubMapSession(current, created)).toEqual({
+      ...current,
+      sessions: [created, ...current.sessions],
+      status: 'loaded',
+    });
+  });
+
+  it('removes an archived relation and marks map state loaded', () => {
+    const keptRelation = storyRelation({ id: 'keep-relation' });
+    const current = mapState({
+      relations: [keptRelation, storyRelation({ id: 'remove-relation' })],
+    });
+
+    expect(removeStoryHubMapRelation(current, 'remove-relation')).toEqual({
+      ...current,
+      relations: [keptRelation],
       status: 'loaded',
     });
   });

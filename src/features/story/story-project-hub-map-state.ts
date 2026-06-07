@@ -22,6 +22,13 @@ export function prependStoryHubMapEntities(
   };
 }
 
+export function prependStoryHubMapEntity(
+  current: StoryMapLoadState,
+  entity: StoryCodexEntity,
+): StoryMapLoadState {
+  return prependStoryHubMapEntities(current, [entity]);
+}
+
 export function prependStoryHubMapRelations(
   current: StoryMapLoadState,
   relations: readonly StoryCodexRelation[],
@@ -29,6 +36,28 @@ export function prependStoryHubMapRelations(
   return {
     ...current,
     relations: [...relations, ...current.relations],
+    status: 'loaded',
+  };
+}
+
+export function prependStoryHubMapSession(
+  current: StoryMapLoadState,
+  session: StoryHubSession,
+): StoryMapLoadState {
+  return {
+    ...current,
+    sessions: [session, ...current.sessions],
+    status: 'loaded',
+  };
+}
+
+export function removeStoryHubMapRelation(
+  current: StoryMapLoadState,
+  relationId: string,
+): StoryMapLoadState {
+  return {
+    ...current,
+    relations: current.relations.filter((relation) => relation.id !== relationId),
     status: 'loaded',
   };
 }
