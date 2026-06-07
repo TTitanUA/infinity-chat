@@ -1,8 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
+import { vi } from 'vitest';
 import { createInfinityQueryClient } from '@app/query';
+import { useUiStore } from '@app/state';
 import { StorySessionScreen } from '@features/story';
-import type { IpcResponse } from '@shared/ipc';
+import type { IpcResponse, StoryStreamEvent } from '@shared/ipc';
+import type { ElectronBridge } from '@shared/lib/electron-api';
 
 export type Message = IpcResponse<'messages:listRecent'>[number];
 export type MessagePage = IpcResponse<'messages:listPage'>;
@@ -11,14 +14,16 @@ export type Session = NonNullable<IpcResponse<'sessions:get'>>;
 export type Choice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
 export type StoryContextState = IpcResponse<'storyRuntime:getContextState'>;
 export type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
-export type SubjectiveProposalReviewResult =
-  IpcResponse<'storyRuntime:applySubjectiveProposal'>;
+export type SubjectiveProposalReviewResult = IpcResponse<'storyRuntime:applySubjectiveProposal'>;
 export type PendingSubjectiveProposal =
   IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>[number];
-export type SubjectiveProposalReviewStatus =
-  SubjectiveProposalReviewResult['proposal']['status'];
+export type SubjectiveProposalReviewStatus = SubjectiveProposalReviewResult['proposal']['status'];
+export type StorySessionScreenTestBridgeOptions = {
+  readonly messages?: Message[];
+};
 
 export const timestamp = '2026-05-25T10:00:00.000Z';
+let storySessionScreenStreamListener: ((event: StoryStreamEvent) => void) | null = null;
 
 export function session(overrides: Partial<Session> = {}): Session {
   return {
@@ -380,4 +385,186 @@ export function renderStory(currentSession = session()): ReturnType<typeof rende
       <StorySessionScreen projectId="project-1" session={currentSession} sessionId="scene-1" />
     </QueryClientProvider>,
   );
+}
+
+export function getStorySessionScreenStreamListener(): ((event: StoryStreamEvent) => void) | null {
+  return storySessionScreenStreamListener;
+}
+
+export function setupStorySessionScreenTestBridge(
+  options: StorySessionScreenTestBridgeOptions = {},
+): void {
+  useUiStore.getState().resetUiState();
+  storySessionScreenStreamListener = null;
+  const messages = options.messages ?? [
+    message({ id: 'user-1', role: 'user', content: 'Я захожу на кухню.', orderIndex: 0 }),
+    message({ id: 'assistant-1', orderIndex: 1 }),
+  ];
+
+  Object.defineProperty(window, 'infinity', {
+    configurable: true,
+    value: {
+      messages: {
+        listPage: vi.fn(async () => page(messages)),
+      },
+      messageTraces: {
+        get: vi.fn(async () => messageTrace()),
+      },
+      storyScenes: {
+        complete: vi.fn(async () => ({
+          session: session({
+            settings: {
+              story: {
+                sessionKind: 'scene',
+                phase: 'completed',
+                preparationRequired: false,
+                completionReview: completionReview(),
+              },
+            },
+          }),
+          review: completionReview(),
+        })),
+        getCompletionReview: vi.fn(async () => completionReview()),
+        applyCompletionReview: vi.fn(async () => ({
+          session: session({
+            settings: {
+              story: {
+                sessionKind: 'scene',
+                phase: 'completed',
+                preparationRequired: false,
+                completionReview: {
+                  ...completionReview(),
+                  status: 'applied',
+                  appliedAt: timestamp,
+                  applied: {
+                    memoryItemIds: ['memory-created-1'],
+                    storyEventIds: ['event-created-1'],
+                  },
+                },
+              },
+            },
+          }),
+          review: {
+            ...completionReview(),
+            status: 'applied',
+            appliedAt: timestamp,
+            applied: {
+              memoryItemIds: ['memory-created-1'],
+              storyEventIds: ['event-created-1'],
+            },
+          },
+          promotedMemory: [],
+          approvedCanonEvents: [],
+        })),
+        updatePlayerRole: vi.fn(async () =>
+          session({
+            settings: {
+              story: {
+                sessionKind: 'scene',
+                phase: 'playing',
+                preparationRequired: false,
+              },
+            },
+          }),
+        ),
+      },
+      storyCodex: {
+        listEntities: vi.fn(async (input?: { readonly kindId?: string }) => {
+          const entities = [
+            {
+              id: 'anna',
+              projectId: 'project-1',
+              kindId: 'character',
+              refSlug: 'CH_ANNA_1',
+              label: 'Анна',
+              summary: 'Ставит чашку на стол.',
+              visibility: 'assistant-visible',
+              status: 'active',
+              attributes: {},
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            },
+            {
+              id: 'subjective-holder-anna',
+              projectId: 'project-1',
+              kindId: 'character',
+              refSlug: 'CH_ANNA_1',
+              label: 'Анна',
+              summary: 'Ставит чашку на стол.',
+              visibility: 'assistant-visible',
+              status: 'active',
+              attributes: {},
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            },
+            {
+              id: 'subjective-target-max',
+              projectId: 'project-1',
+              kindId: 'character',
+              refSlug: 'CH_MAX_1',
+              label: 'Макс',
+              summary: 'Держит недосказанное письмо.',
+              visibility: 'assistant-visible',
+              status: 'active',
+              attributes: {},
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            },
+          ];
+
+          return input?.kindId === undefined
+            ? entities
+            : entities.filter((entity) => entity.id === 'anna' && entity.kindId === input.kindId);
+        }),
+      },
+      storyRuntime: {
+        applySubjectiveProposal: vi.fn(async () => subjectiveProposalReviewResult('applied')),
+        approveSubjectiveProposal: vi.fn(async () => subjectiveProposalReviewResult('approved')),
+        generateChoices: vi.fn(async () => ({
+          assistantMessage: message({
+            id: 'assistant-1',
+            orderIndex: 1,
+            metadata: {
+              story: {
+                choices: {
+                  sourceAssistantMessageId: 'assistant-1',
+                  stateSnapshotId: 'snapshot-choice',
+                  generatedAt: timestamp,
+                  rawText: 'raw-choice-json',
+                  choices: [choice()],
+                },
+              },
+            },
+          }),
+          choices: [choice()],
+        })),
+        onStreamEvent: vi.fn((listener: (event: StoryStreamEvent) => void) => {
+          storySessionScreenStreamListener = listener;
+          return () => undefined;
+        }),
+        getContextState: vi.fn(async () => storyContextState()),
+        listPendingSubjectiveProposals: vi.fn(async () => []),
+        rejectSubjectiveProposal: vi.fn(async () => subjectiveProposalReviewResult('rejected')),
+        sendTurn: vi.fn(async (input: IpcResponse<'storyRuntime:sendTurn'>['userMessage']) => ({
+          runId: 'run-1',
+          userMessage: message({
+            id: 'user-2',
+            role: 'user',
+            content: input.content,
+            orderIndex: 2,
+          }),
+          assistantMessage: message({
+            id: 'assistant-2',
+            content: 'Нарратор продолжает сцену.',
+            orderIndex: 3,
+          }),
+        })),
+      },
+      chatRuntime: {
+        getContextState: vi.fn(),
+        onStreamEvent: vi.fn(),
+        sendMessage: vi.fn(),
+      },
+    } satisfies Partial<ElectronBridge>,
+  });
 }

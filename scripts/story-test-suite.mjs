@@ -44,6 +44,7 @@ export const storyTestSuites = {
     'tests/app/story-session-composer.test.tsx',
     'tests/app/story-session-model.test.ts',
     'tests/app/story-session-screen.test.tsx',
+    'tests/app/story-session-screen-subjective-inbox.test.tsx',
     'tests/app/story-session-transcript.test.tsx',
     'tests/app/story-subjective-inbox-dialog.test.tsx',
     'tests/app/story-subjective-inbox-model.test.ts',
