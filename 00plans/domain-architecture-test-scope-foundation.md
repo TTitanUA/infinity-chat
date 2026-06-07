@@ -165,6 +165,9 @@ Future small stages should happen in this order:
    `story-project-hub-relation-delete-actions.ts`; `StoryProjectHub.tsx` is now 2012 lines.
    Forty-third frontend slice completed: Story Hub static template/layer content now lives in
    `story-project-hub-content.ts`; `StoryProjectHub.tsx` is now 1944 lines and below the critical threshold.
+   Forty-fourth test split completed: pure Story scene preparation model tests now live in
+   `tests/app/story-scene-preparation-model.test.ts`; `tests/app/story-scene-preparation-screen.test.tsx` is
+   now 1979 lines and below the critical threshold.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
