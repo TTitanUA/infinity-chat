@@ -168,6 +168,9 @@ Future small stages should happen in this order:
    Forty-fourth test split completed: pure Story scene preparation model tests now live in
    `tests/app/story-scene-preparation-model.test.ts`; `tests/app/story-scene-preparation-screen.test.tsx` is
    now 1979 lines and below the critical threshold.
+   Forty-fifth test split completed: Story scene assistant prompt/tool/proposal tests now live in
+   `tests/app/story-scene-preparation-assistant-tools.test.ts`; `tests/app/story-scene-preparation-screen.test.tsx`
+   is now 1407 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
