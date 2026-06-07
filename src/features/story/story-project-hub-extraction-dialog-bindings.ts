@@ -1,20 +1,27 @@
 import { createStoryHubExtractionCloseHandler } from './story-project-hub-extraction-actions';
+import { createStoryHubExtractionSelectionHandlers } from './story-project-hub-selection-model';
 import type {
   CharacterExtractionPipelineState,
   RelationExtractionPipelineState,
 } from './story-project-hub-ui';
 
+type ExtractionPipelineState = {
+  readonly stage: string;
+};
 type ExtractionPipelineResetter = (state: null) => void;
+type ExtractionPipelineUpdater<TState extends ExtractionPipelineState> = (
+  current: TState | null,
+) => TState | null;
+type ExtractionPipelineSetter<TState extends ExtractionPipelineState> = ExtractionPipelineResetter &
+  ((updater: ExtractionPipelineUpdater<TState>) => void);
 type ExtractionBusyResetter = (isBusy: false) => void;
 
-type StoryProjectHubExtractionDialogBindingInput<TState> = {
+type StoryProjectHubExtractionDialogBindingInput<TState extends ExtractionPipelineState> = {
   readonly isBusy: boolean;
-  readonly onCandidateSelectionChange: (candidateId: string, selected: boolean) => void;
   readonly onContinue: () => void;
   readonly onCreateSelected: () => void;
-  readonly onProfileSelectionChange: (candidateId: string, selected: boolean) => void;
   readonly setIsBusy: ExtractionBusyResetter;
-  readonly setPipeline: ExtractionPipelineResetter;
+  readonly setPipeline: ExtractionPipelineSetter<TState>;
   readonly state: TState | null;
 };
 
@@ -67,23 +74,23 @@ export function createStoryProjectHubExtractionDialogBindings({
   };
 }
 
-function createExtractionDialogBinding<TState>({
+function createExtractionDialogBinding<TState extends ExtractionPipelineState>({
   isBusy,
-  onCandidateSelectionChange,
   onContinue,
   onCreateSelected,
-  onProfileSelectionChange,
   setIsBusy,
   setPipeline,
   state,
 }: StoryProjectHubExtractionDialogBindingInput<TState>): StoryProjectHubExtractionDialogBinding<TState> {
+  const selectionHandlers = createStoryHubExtractionSelectionHandlers<TState | null>(setPipeline);
+
   return {
     isBusy,
-    onCandidateSelectionChange,
+    onCandidateSelectionChange: selectionHandlers.onCandidateSelectionChange,
     onClose: createStoryHubExtractionCloseHandler(setPipeline, setIsBusy),
     onContinue,
     onCreateSelected,
-    onProfileSelectionChange,
+    onProfileSelectionChange: selectionHandlers.onProfileSelectionChange,
     state,
   };
 }

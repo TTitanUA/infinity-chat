@@ -19,10 +19,8 @@ const relationState: RelationExtractionPipelineState = {
 function createCharacterInput(state: CharacterExtractionPipelineState | null = null) {
   return {
     isBusy: true,
-    onCandidateSelectionChange: vi.fn(),
     onContinue: vi.fn(),
     onCreateSelected: vi.fn(),
-    onProfileSelectionChange: vi.fn(),
     setIsBusy: vi.fn(),
     setPipeline: vi.fn(),
     state,
@@ -32,10 +30,8 @@ function createCharacterInput(state: CharacterExtractionPipelineState | null = n
 function createRelationInput(state: RelationExtractionPipelineState | null = null) {
   return {
     isBusy: false,
-    onCandidateSelectionChange: vi.fn(),
     onContinue: vi.fn(),
     onCreateSelected: vi.fn(),
-    onProfileSelectionChange: vi.fn(),
     setIsBusy: vi.fn(),
     setPipeline: vi.fn(),
     state,
@@ -65,15 +61,44 @@ describe('createStoryProjectHubExtractionDialogBindings', () => {
     expect(bindings.relation.state).toBe(relationState);
     expect(bindings.relation.isBusy).toBe(false);
 
-    bindings.character.onCandidateSelectionChange('candidate-1', false);
-    bindings.relation.onProfileSelectionChange('relation-1', true);
     bindings.canon.onContinue();
     bindings.storyline.onCreateSelected();
 
-    expect(character.onCandidateSelectionChange).toHaveBeenCalledWith('candidate-1', false);
-    expect(relation.onProfileSelectionChange).toHaveBeenCalledWith('relation-1', true);
     expect(canon.onContinue).toHaveBeenCalledTimes(1);
     expect(storyline.onCreateSelected).toHaveBeenCalledTimes(1);
+
+    bindings.character.onCandidateSelectionChange('candidate-1', false);
+    bindings.relation.onProfileSelectionChange('relation-2', false);
+
+    const candidateUpdater = character.setPipeline.mock.calls[0]?.[0] as
+      | ((state: unknown) => unknown)
+      | undefined;
+    const profileUpdater = relation.setPipeline.mock.calls[0]?.[0] as
+      | ((state: unknown) => unknown)
+      | undefined;
+
+    expect(
+      candidateUpdater?.({
+        candidates: [{ id: 'candidate-1' }, { id: 'candidate-2' }],
+        selectedIds: ['candidate-1', 'candidate-2'],
+        stage: 'selecting',
+      }),
+    ).toEqual({
+      candidates: [{ id: 'candidate-1' }, { id: 'candidate-2' }],
+      selectedIds: ['candidate-2'],
+      stage: 'selecting',
+    });
+    expect(
+      profileUpdater?.({
+        profiles: [{ candidateId: 'relation-1' }, { candidateId: 'relation-2' }],
+        selectedIds: ['relation-1', 'relation-2'],
+        stage: 'review',
+      }),
+    ).toEqual({
+      profiles: [{ candidateId: 'relation-1' }, { candidateId: 'relation-2' }],
+      selectedIds: ['relation-1'],
+      stage: 'review',
+    });
 
     bindings.character.onClose();
     bindings.relation.onClose();

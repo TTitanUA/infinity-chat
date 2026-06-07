@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                                                                                                                                                   |
 | ---------------------------------------------------------- | -----------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         1316 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/selection-handler slices extracted, continue narrowing handler orchestration. |
+| `src/features/story/StoryProjectHub.tsx`                   |         1285 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/selection-handler slices extracted, continue narrowing handler orchestration. |
 | `src/features/story/StoryProjectHub.module.css`            |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                                                          |
 | `src/features/story/StorySceneScreen.tsx`                  |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.                                                                                                                                        |
 | `src/features/story/StoryDraftAssistantDrawer.tsx`         |         1060 | Warning; pure prompt/runtime/message model moved out, keep future edits focused on UI state and window-backed orchestration.                                                                                                                                  |
@@ -345,7 +345,9 @@ selected candidate/profile derivation by `id` / `candidateId` while preserving p
 empty-selection gate result construction, and pure pipeline state factories for finding, error, selecting,
 expanding and review states. It also owns reusable React-setter-compatible extraction selection updater
 construction and selection handler-pair construction; `StoryProjectHub.tsx` still owns localized messages,
-React setters, busy flags, dialog wiring, close/continue/create actions and pipeline orchestration.
+React setters, busy flags, dialog wiring, close/continue/create actions and pipeline orchestration, while
+`story-project-hub-extraction-dialog-bindings.ts` consumes the handler-pair factory for overlay dialog
+callbacks.
 
 Completed frontend split: Story Hub extraction close handler construction, create-selected profile gate
 resolution, continue-flow candidate gate resolution, selected-profile persistence-start gating,
@@ -402,8 +404,13 @@ handlers and all `window.infinity` bindings.
 
 Completed frontend split: Story Hub extraction dialog binding construction now lives in
 `src/features/story/story-project-hub-extraction-dialog-bindings.ts`. It owns the window-free mapping from hub
-pipeline state, busy flags, selection callbacks and reset setters into the dialog binding object consumed by
-`StoryProjectHubOverlays`; `StoryProjectHub.tsx` keeps the actual pipeline handlers and async orchestration.
+pipeline state, busy flags and reset setters into the dialog binding object consumed by
+`StoryProjectHubOverlays`. It now also owns candidate/profile selection callback construction by composing the
+selection model; `StoryProjectHub.tsx` keeps the actual pipeline handlers and async orchestration.
+
+Completed frontend split: Story Hub extraction selection callbacks are now composed inside
+`src/features/story/story-project-hub-extraction-dialog-bindings.ts`, so `StoryProjectHub.tsx` no longer builds
+per-scope selection handler constants before creating overlay dialog bindings.
 
 Next Story Hub frontend split should extract more hub action/data helpers instead of adding new behavior to the
 screen monolith.
