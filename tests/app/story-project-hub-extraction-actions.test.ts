@@ -4,6 +4,7 @@ import {
   getStoryHubExtractionSelectedCandidates,
   getStoryHubExtractionSelectedProfiles,
   resolveStoryHubExtractionSelectionGate,
+  startStoryHubExtractionExpansion,
 } from '@features/story/story-project-hub-extraction-actions';
 
 describe('story-project-hub-extraction-actions', () => {
@@ -160,5 +161,56 @@ describe('story-project-hub-extraction-actions', () => {
       stage: 'error',
     });
     expect(setIsBusy).toHaveBeenCalledWith(false);
+  });
+
+  it('starts extraction expansion after setting busy state', () => {
+    const calls: string[] = [];
+    const state = {
+      candidates: [
+        { id: 'candidate-1', label: 'Анна' },
+        { id: 'candidate-2', label: 'Борис' },
+      ],
+      selectedIds: ['candidate-1', 'candidate-2'],
+    };
+    const selectedCandidates = [state.candidates[1]];
+    const setPipeline = vi.fn((value: unknown) => {
+      calls.push(`pipeline:${JSON.stringify(value)}`);
+    });
+    const setIsBusy = vi.fn((value: true) => {
+      calls.push(`busy:${String(value)}`);
+    });
+
+    startStoryHubExtractionExpansion(state, selectedCandidates, setPipeline, setIsBusy);
+
+    expect(setIsBusy).toHaveBeenCalledWith(true);
+    expect(setPipeline).toHaveBeenCalledWith({
+      candidates: state.candidates,
+      currentLabel: 'Борис',
+      done: 0,
+      selectedIds: ['candidate-1', 'candidate-2'],
+      stage: 'expanding',
+      total: 1,
+    });
+    expect(calls[0]).toBe('busy:true');
+  });
+
+  it('uses an empty current label when expansion starts without a candidate label', () => {
+    const state = {
+      candidates: [{ id: 'candidate-1' }],
+      selectedIds: ['candidate-1'],
+    };
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+
+    startStoryHubExtractionExpansion(state, [], setPipeline, setIsBusy);
+
+    expect(setPipeline).toHaveBeenCalledWith({
+      candidates: state.candidates,
+      currentLabel: '',
+      done: 0,
+      selectedIds: ['candidate-1'],
+      stage: 'expanding',
+      total: 0,
+    });
   });
 });

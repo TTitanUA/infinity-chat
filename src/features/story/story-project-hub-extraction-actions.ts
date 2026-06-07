@@ -1,6 +1,8 @@
 import {
+  createStoryHubExpandingPipelineState,
   getStoryHubCandidateSelectionGate,
   getStoryHubProfileSelectionGate,
+  type StoryHubExpandingPipelineState,
   type StoryHubSelectionGate,
 } from './story-project-hub-selection-model';
 
@@ -14,6 +16,14 @@ type StoryHubExtractionCandidateSelectionState<TCandidate extends { readonly id:
   readonly candidates: readonly TCandidate[];
   readonly selectedIds: readonly string[];
 };
+type StoryHubExtractionExpansionCandidate = {
+  readonly id: string;
+  readonly label?: string;
+};
+type StoryHubExtractionExpansionState<TCandidate extends StoryHubExtractionExpansionCandidate> = {
+  readonly candidates: readonly TCandidate[];
+  readonly selectedIds: readonly string[];
+};
 type StoryHubExtractionProfileSelectionState<TProfile extends { readonly candidateId: string }> = {
   readonly profiles: readonly TProfile[];
   readonly selectedIds: readonly string[];
@@ -21,6 +31,10 @@ type StoryHubExtractionProfileSelectionState<TProfile extends { readonly candida
 type StoryHubExtractionPipelineStateSetter<TItem> = (
   state: StoryHubExtractionSelectionErrorState<TItem>,
 ) => void;
+type StoryHubExtractionPipelineExpansionSetter<
+  TCandidate extends StoryHubExtractionExpansionCandidate,
+> = (state: StoryHubExpandingPipelineState<TCandidate>) => void;
+type StoryHubExtractionBusyStarter = (isBusy: true) => void;
 
 export function createStoryHubExtractionCloseHandler(
   setPipeline: StoryHubExtractionPipelineResetter,
@@ -71,5 +85,23 @@ export function getStoryHubExtractionSelectedProfiles<
     getStoryHubProfileSelectionGate(state, emptyMessage),
     setPipeline,
     setIsBusy,
+  );
+}
+
+export function startStoryHubExtractionExpansion<
+  TCandidate extends StoryHubExtractionExpansionCandidate,
+>(
+  state: StoryHubExtractionExpansionState<TCandidate>,
+  selectedCandidates: readonly TCandidate[],
+  setPipeline: StoryHubExtractionPipelineExpansionSetter<TCandidate>,
+  setIsBusy: StoryHubExtractionBusyStarter,
+): void {
+  setIsBusy(true);
+  setPipeline(
+    createStoryHubExpandingPipelineState(state, {
+      currentLabel: selectedCandidates[0]?.label ?? '',
+      done: 0,
+      total: selectedCandidates.length,
+    }),
   );
 }

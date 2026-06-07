@@ -59,6 +59,7 @@ import {
   createStoryHubExtractionCloseHandler,
   getStoryHubExtractionSelectedCandidates,
   getStoryHubExtractionSelectedProfiles,
+  startStoryHubExtractionExpansion,
 } from './story-project-hub-extraction-actions';
 import { runStoryHubRelationCandidateExtraction } from './story-project-hub-relation-candidate-runner';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
@@ -836,13 +837,11 @@ export function StoryProjectHub({
       return;
     }
 
-    setIsExtractingCharacters(true);
-    setCharacterExtractionPipeline(
-      createStoryHubExpandingPipelineState(characterExtractionPipeline, {
-        currentLabel: selectedCandidates[0]?.label ?? '',
-        done: 0,
-        total: selectedCandidates.length,
-      }),
+    startStoryHubExtractionExpansion(
+      characterExtractionPipeline,
+      selectedCandidates,
+      setCharacterExtractionPipeline,
+      setIsExtractingCharacters,
     );
 
     try {
@@ -1025,13 +1024,11 @@ export function StoryProjectHub({
       return;
     }
 
-    setIsExtractingLocations(true);
-    setLocationExtractionPipeline(
-      createStoryHubExpandingPipelineState(locationExtractionPipeline, {
-        currentLabel: selectedCandidates[0]?.label ?? '',
-        done: 0,
-        total: selectedCandidates.length,
-      }),
+    startStoryHubExtractionExpansion(
+      locationExtractionPipeline,
+      selectedCandidates,
+      setLocationExtractionPipeline,
+      setIsExtractingLocations,
     );
 
     try {
@@ -1214,13 +1211,11 @@ export function StoryProjectHub({
       return;
     }
 
-    setIsExtractingGroups(true);
-    setGroupExtractionPipeline(
-      createStoryHubExpandingPipelineState(groupExtractionPipeline, {
-        currentLabel: selectedCandidates[0]?.label ?? '',
-        done: 0,
-        total: selectedCandidates.length,
-      }),
+    startStoryHubExtractionExpansion(
+      groupExtractionPipeline,
+      selectedCandidates,
+      setGroupExtractionPipeline,
+      setIsExtractingGroups,
     );
 
     try {
@@ -1404,13 +1399,11 @@ export function StoryProjectHub({
       return;
     }
 
-    setIsExtractingCanon(true);
-    setCanonExtractionPipeline(
-      createStoryHubExpandingPipelineState(canonExtractionPipeline, {
-        currentLabel: selectedCandidates[0]?.label ?? '',
-        done: 0,
-        total: selectedCandidates.length,
-      }),
+    startStoryHubExtractionExpansion(
+      canonExtractionPipeline,
+      selectedCandidates,
+      setCanonExtractionPipeline,
+      setIsExtractingCanon,
     );
 
     try {
@@ -1594,13 +1587,11 @@ export function StoryProjectHub({
       return;
     }
 
-    setIsExtractingStorylines(true);
-    setStorylineExtractionPipeline(
-      createStoryHubExpandingPipelineState(storylineExtractionPipeline, {
-        currentLabel: selectedCandidates[0]?.label ?? '',
-        done: 0,
-        total: selectedCandidates.length,
-      }),
+    startStoryHubExtractionExpansion(
+      storylineExtractionPipeline,
+      selectedCandidates,
+      setStorylineExtractionPipeline,
+      setIsExtractingStorylines,
     );
 
     try {
@@ -1876,13 +1867,11 @@ export function StoryProjectHub({
       return;
     }
 
-    setIsExtractingRelations(true);
-    setRelationExtractionPipeline(
-      createStoryHubExpandingPipelineState(relationExtractionPipeline, {
-        currentLabel: selectedCandidates[0]?.label ?? '',
-        done: 0,
-        total: selectedCandidates.length,
-      }),
+    startStoryHubExtractionExpansion(
+      relationExtractionPipeline,
+      selectedCandidates,
+      setRelationExtractionPipeline,
+      setIsExtractingRelations,
     );
 
     try {

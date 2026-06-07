@@ -8,7 +8,7 @@ type StoryHubSelectableState = StoryHubStageState & {
   readonly selectedIds: readonly string[];
 };
 
-type StoryHubSelectableCandidate = {
+export type StoryHubSelectableCandidate = {
   readonly id: string;
 };
 
@@ -54,7 +54,7 @@ type StoryHubExtractionProgress = {
   readonly total: number;
 };
 
-type StoryHubExpandingPipelineState<TCandidate extends StoryHubSelectableCandidate> = {
+export type StoryHubExpandingPipelineState<TCandidate extends StoryHubSelectableCandidate> = {
   readonly candidates: readonly TCandidate[];
   readonly currentLabel: string;
   readonly done: number;
