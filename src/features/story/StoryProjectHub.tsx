@@ -56,15 +56,11 @@ import {
 import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
 import {
-  applyStoryHubExtractionCandidateFailure,
-  applyStoryHubExtractionCandidateResult,
   createStoryHubExtractionCloseHandler,
-  createStoryHubExtractionFindingHandler,
   startStoryHubExtractionCandidateDiscovery,
   startStoryHubExtractionCandidateExpansion,
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
-import { runStoryHubRelationCandidateExtraction } from './story-project-hub-relation-candidate-runner';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
 import {
   countStoryNodesByLayer,
@@ -103,22 +99,15 @@ import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extr
 import { runStoryHubLayerCandidateExtractionFlow } from './story-project-hub-layer-candidate-extraction-actions';
 import { runStoryHubLayerProfileExpansionFlow } from './story-project-hub-layer-profile-expansion-actions';
 import { runStoryHubLayerProfilePersistenceFlow } from './story-project-hub-layer-profile-persistence-actions';
+import { runStoryHubRelationCandidateExtractionFlow } from './story-project-hub-relation-candidate-extraction-actions';
 import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-relation-profile-expansion-actions';
 import { runStoryHubRelationProfilePersistenceFlow } from './story-project-hub-relation-profile-persistence-actions';
-import {
-  createStoryHubFindingPipelineState,
-  createStoryHubExtractionSelectionUpdater,
-} from './story-project-hub-selection-model';
+import { createStoryHubExtractionSelectionUpdater } from './story-project-hub-selection-model';
 import {
   createStoryReadinessAuditSystemPrompt,
   createStoryReadinessAuditUserPrompt,
 } from './story-project-hub-readiness-audit-prompts';
-import {
-  STORY_RELATIONS_CHAT_KEY,
-  getRelationToolConfig,
-  getRelationToolMissingEntitiesMessage,
-  type RelationToolId,
-} from './story-project-hub-relation-tools';
+import type { RelationToolId } from './story-project-hub-relation-tools';
 import {
   DeleteHubRelationDialog,
   StoryProjectHubExtractionDialogs,
@@ -1318,88 +1307,24 @@ export function StoryProjectHub({
   }
 
   async function handleCreateRelationsFromDraft(toolId: RelationToolId): Promise<void> {
-    if (isExtractingRelations) {
-      return;
-    }
-
-    const relationTool = getRelationToolConfig(toolId);
-
-    if (storySetup.draftMarkdown.trim().length === 0) {
-      setRelationActionStatus({
-        message: 'Сначала заполните черновик истории.',
-        tone: 'warning',
-      });
-      return;
-    }
-
-    const activeEntities = mapLoadState.entities.filter((entity) => entity.status === 'active');
-
-    if (activeEntities.length < 2) {
-      setRelationActionStatus({
-        message: 'Для связей нужно хотя бы две сущности в кодексе.',
-        tone: 'warning',
-      });
-      return;
-    }
-
-    const missingEntitiesMessage = getRelationToolMissingEntitiesMessage(
-      activeEntities,
-      relationTool,
-    );
-
-    if (missingEntitiesMessage !== null) {
-      setRelationActionStatus({
-        message: missingEntitiesMessage,
-        tone: 'warning',
-      });
-      return;
-    }
-
-    setIsExtractingRelations(true);
-    setRelationActionStatus(null);
-    setRelationExtractionPipeline(
-      createStoryHubFindingPipelineState(`Ищу связи: ${relationTool.buttonLabel.toLowerCase()}.`),
-    );
-
-    try {
-      const [assistantSessions, assistantSettings] = await Promise.all([
-        window.infinity.sessions.list({ projectId: project.id }),
-        window.infinity.projectAiChats.getSettings({
-          projectId: project.id,
-          chatKey: STORY_RELATIONS_CHAT_KEY,
-        }),
-      ]);
-      const result = await runStoryHubRelationCandidateExtraction({
-        assistantSettings,
-        createLowPrecisionRuntimeSettings,
-        draftMarkdown: storySetup.draftMarkdown,
-        ensureAssistantSession: ensureStoryLayerAssistantSession,
-        entities: activeEntities,
-        onFindingMessage: createStoryHubExtractionFindingHandler(setRelationExtractionPipeline),
-        project,
-        projectId: project.id,
-        relationTool,
-        relations: mapLoadState.relations,
-        sendToolMessage: sendStoryHubToolMessage,
-        sessions: assistantSessions,
-        updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-      });
-
-      applyStoryHubExtractionCandidateResult(
-        result,
-        setRelationExtractionPipeline,
-        setIsExtractingRelations,
-        setRelationActionStatus,
-      );
-    } catch {
-      applyStoryHubExtractionCandidateFailure(
-        'Не удалось создать связи из черновика.',
-        'Не удалось найти связи в черновике.',
-        setRelationExtractionPipeline,
-        setIsExtractingRelations,
-        setRelationActionStatus,
-      );
-    }
+    await runStoryHubRelationCandidateExtractionFlow({
+      createLowPrecisionRuntimeSettings,
+      draftMarkdown: storySetup.draftMarkdown,
+      ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities: mapLoadState.entities,
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      isBusy: isExtractingRelations,
+      listSessions: (input) => window.infinity.sessions.list(input),
+      project,
+      projectId: project.id,
+      relations: mapLoadState.relations,
+      sendToolMessage: sendStoryHubToolMessage,
+      setActionStatus: setRelationActionStatus,
+      setIsBusy: setIsExtractingRelations,
+      setPipeline: setRelationExtractionPipeline,
+      toolId,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+    });
   }
 
   async function handleContinueRelationExtraction(): Promise<void> {

@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         2346 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state slices extracted, next split should keep reducing handler orchestration. |
+| `src/features/story/StoryProjectHub.tsx`                   |         2269 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state slices extracted, next split should keep reducing handler orchestration. |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -177,7 +177,7 @@ Completed frontend split: Story Hub non-relation candidate discovery action orch
 layer assistant sessions/settings, resolves caller-provided source entities or entity loaders, calls the
 non-relation candidate runner and applies finding/result/failure pipeline transitions through extraction action
 helpers. The module receives all IPC/window work as injected functions; `StoryProjectHub.tsx` still owns draft
-guards, initial busy/finding start, source entity policy, relation candidate discovery, profile review and
+guards, initial busy/finding start, source entity policy, relation candidate tool UI wiring, profile review and
 persistence.
 
 Completed frontend split: Story Hub non-relation profile expansion orchestration now lives in
@@ -196,8 +196,16 @@ gates, React setters, relation profile expansion, profile persistence, map updat
 Completed frontend split: Story Hub relation candidate discovery orchestration now lives in
 `src/features/story/story-project-hub-relation-candidate-runner.ts`. It owns relation scout passes, runner
 session prompt updates, low-precision send-message calls, validation pass, relation candidate parsing and
-empty-result message selection; the Hub still owns relation tool preflight guards, React pipeline state,
-profile expansion, profile review and persistence.
+empty-result message selection; the Hub still owns relation candidate tool UI wiring, profile expansion,
+profile review and persistence.
+
+Completed frontend split: Story Hub relation candidate discovery action orchestration now lives in
+`src/features/story/story-project-hub-relation-candidate-extraction-actions.ts`. It owns relation busy/draft
+guards, active-entity filtering, relation-tool preflight warnings, initial busy/finding start, loading relation
+assistant sessions/settings, calling the relation candidate runner, and applying finding/result/failure
+pipeline transitions through extraction action helpers. The module receives all IPC/window work as injected
+functions; `StoryProjectHub.tsx` still owns the relation tool button handler, map-state source arrays, React
+setters and UI action wiring.
 
 Completed frontend split: Story Hub relation profile expansion orchestration now lives in
 `src/features/story/story-project-hub-relation-profile-runner.ts`. It owns relation profile prose generation,
@@ -209,8 +217,8 @@ Completed frontend split: Story Hub relation profile expansion action orchestrat
 `src/features/story/story-project-hub-relation-profile-expansion-actions.ts`. It owns the shell that loads
 relation assistant sessions/settings, calls the relation profile runner and applies progress/result/failure
 pipeline transitions through extraction action helpers. The module receives all IPC/window work as injected
-functions; `StoryProjectHub.tsx` still owns relation candidate discovery preflight, selected-candidate start
-gates, React setters, relation persistence, map updates and binding sites.
+functions; `StoryProjectHub.tsx` still owns selected-candidate start gates, React setters, relation
+persistence, map updates and binding sites.
 
 Completed frontend split: Story Hub non-relation selected-profile entity persistence now lives in
 `src/features/story/story-project-hub-layer-profile-persistence.ts`. It owns selected profile to
@@ -262,8 +270,7 @@ selected-candidate gate plus busy-to-expanding transition before profile expansi
 before selected-profile persistence, selected-profile persistence result-to-success/error transitions,
 progress-to-pipeline updates and profile expansion result-to-review/error transitions; `StoryProjectHub.tsx`
 still owns the setters, binding sites, busy flags, status message text, initial finding text, async
-continue/create actions, runner invocation, source entity selection, relation preflight, persistence
-pipeline lifecycle orchestration and UI wiring.
+continue/create actions, source entity selection, pipeline lifecycle orchestration and UI wiring.
 
 Completed frontend split: Story Hub map-load-state helpers now live in
 `src/features/story/story-project-hub-map-state.ts`. It owns pure prepending of persistence-created entities and
