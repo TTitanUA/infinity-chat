@@ -90,8 +90,6 @@ import {
   shouldPersistStoryFlowNodeChanges,
   storyFlowCanvasSize,
   updateStoryFlowNodeData,
-  type StoryCodexEntity,
-  type StoryCodexRelation,
   type StoryFlowEdge,
   type StoryFlowGroupNode,
   type StoryFlowLayoutState,
@@ -100,6 +98,11 @@ import {
   type StoryHubLayerId,
   type StoryMapEdge,
 } from './story-project-hub-map-model';
+import {
+  prependStoryHubMapEntities,
+  prependStoryHubMapRelations,
+  type StoryMapLoadState,
+} from './story-project-hub-map-state';
 import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
 import { runStoryHubLayerCandidateExtraction } from './story-project-hub-layer-candidate-runner';
 import { persistStoryHubLayerProfiles } from './story-project-hub-layer-profile-persistence';
@@ -139,15 +142,8 @@ import styles from './StoryProjectHub.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type StorySetup = NonNullable<StoryProject['storySetup']>;
-type StoryHubSession = IpcResponse<'sessions:list'>[number];
 type StoryLayerAssistantSession = IpcResponse<'sessions:list'>[number];
 type StoryHubToolMessageInput = Omit<IpcRequest<'chatRuntime:sendMessage'>, 'contextMode'>;
-type StoryMapLoadState = {
-  readonly entities: readonly StoryCodexEntity[];
-  readonly relations: readonly StoryCodexRelation[];
-  readonly sessions: readonly StoryHubSession[];
-  readonly status: 'error' | 'loaded' | 'loading';
-};
 
 type StoryProjectHubProps = {
   readonly onProjectChanged: () => Promise<void> | void;
@@ -914,11 +910,7 @@ export function StoryProjectHub({
         projectId: project.id,
       });
 
-      setMapLoadState((current) => ({
-        ...current,
-        entities: [...result.createdEntities, ...current.entities],
-        status: 'loaded',
-      }));
+      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
       applyStoryHubExtractionProfilePersistenceResult(
         result.successMessage,
         setCharacterExtractionPipeline,
@@ -1089,11 +1081,7 @@ export function StoryProjectHub({
         projectId: project.id,
       });
 
-      setMapLoadState((current) => ({
-        ...current,
-        entities: [...result.createdEntities, ...current.entities],
-        status: 'loaded',
-      }));
+      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
       applyStoryHubExtractionProfilePersistenceResult(
         result.successMessage,
         setLocationExtractionPipeline,
@@ -1262,11 +1250,7 @@ export function StoryProjectHub({
         projectId: project.id,
       });
 
-      setMapLoadState((current) => ({
-        ...current,
-        entities: [...result.createdEntities, ...current.entities],
-        status: 'loaded',
-      }));
+      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
       applyStoryHubExtractionProfilePersistenceResult(
         result.successMessage,
         setGroupExtractionPipeline,
@@ -1436,11 +1420,7 @@ export function StoryProjectHub({
         projectId: project.id,
       });
 
-      setMapLoadState((current) => ({
-        ...current,
-        entities: [...result.createdEntities, ...current.entities],
-        status: 'loaded',
-      }));
+      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
       applyStoryHubExtractionProfilePersistenceResult(
         result.successMessage,
         setCanonExtractionPipeline,
@@ -1612,11 +1592,7 @@ export function StoryProjectHub({
         projectId: project.id,
       });
 
-      setMapLoadState((current) => ({
-        ...current,
-        entities: [...result.createdEntities, ...current.entities],
-        status: 'loaded',
-      }));
+      setMapLoadState((current) => prependStoryHubMapEntities(current, result.createdEntities));
       applyStoryHubExtractionProfilePersistenceResult(
         result.successMessage,
         setStorylineExtractionPipeline,
@@ -1872,11 +1848,7 @@ export function StoryProjectHub({
         projectId: project.id,
       });
 
-      setMapLoadState((current) => ({
-        ...current,
-        relations: [...result.createdRelations, ...current.relations],
-        status: 'loaded',
-      }));
+      setMapLoadState((current) => prependStoryHubMapRelations(current, result.createdRelations));
       applyStoryHubExtractionProfilePersistenceResult(
         result.successMessage,
         setRelationExtractionPipeline,

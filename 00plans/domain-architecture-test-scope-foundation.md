@@ -136,7 +136,9 @@ Future small stages should happen in this order:
    slice completed: selected-profile persistence start gating and busy-start wiring now also lives in
    `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now 2765 lines. Twenty-ninth frontend
    slice completed: selected-profile persistence success/failure status and pipeline wiring now also lives in
-   `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now 2772 lines.
+   `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now 2772 lines. Thirtieth frontend
+   slice completed: persistence-created entity/relation map-load-state prepends now live in
+   `story-project-hub-map-state.ts`; `StoryProjectHub.tsx` is now 2746 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

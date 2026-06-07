@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         2772 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action slices extracted, next split should reduce repeated data/map or handler blocks. |
+| `src/features/story/StoryProjectHub.tsx`                   |         2746 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state slices extracted, next split should reduce repeated data/map or handler blocks. |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -225,6 +225,11 @@ still owns the setters, binding sites, busy flags, status message text, initial 
 continue/create actions, runner invocation, source entity selection, relation preflight, profile expansion
 runners, persistence invocation, map updates, persistence-created entity/relation prepending, busy-finally
 resets and pipeline lifecycle orchestration.
+
+Completed frontend split: Story Hub map-load-state helpers now live in
+`src/features/story/story-project-hub-map-state.ts`. It owns pure prepending of persistence-created entities and
+relations while marking map state `loaded`; `StoryProjectHub.tsx` still owns the `setMapLoadState` setter, IPC
+loading, relation deletion, manual entity/scene creation, persistence invocation and UI status wiring.
 
 Next Story Hub frontend split should extract more hub action/data helpers instead of adding new behavior to the
 screen monolith.
