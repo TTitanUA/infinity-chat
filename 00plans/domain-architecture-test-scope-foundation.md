@@ -130,7 +130,9 @@ Future small stages should happen in this order:
    slice completed: expansion result/failure pipeline wiring now also lives in
    `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now 2805 lines. Twenty-sixth frontend
    slice completed: extraction finding callback wiring now also lives in
-   `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` remains 2805 lines.
+   `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` remains 2805 lines. Twenty-seventh
+   frontend slice completed: candidate result/failure action-status and pipeline wiring now also lives in
+   `story-project-hub-extraction-actions.ts`; `StoryProjectHub.tsx` is now 2777 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

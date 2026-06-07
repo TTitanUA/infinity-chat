@@ -36,7 +36,7 @@ type StoryHubFindingPipelineState = {
   readonly stage: 'finding';
 };
 
-type StoryHubSelectingPipelineState<TCandidate extends StoryHubSelectableCandidate> = {
+export type StoryHubSelectingPipelineState<TCandidate extends StoryHubSelectableCandidate> = {
   readonly candidates: readonly TCandidate[];
   readonly selectedIds: readonly string[];
   readonly stage: 'selecting';

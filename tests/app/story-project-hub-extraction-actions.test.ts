@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applyStoryHubExtractionCandidateFailure,
+  applyStoryHubExtractionCandidateResult,
   applyStoryHubExtractionExpansionFailure,
   applyStoryHubExtractionExpansionResult,
   createStoryHubExtractionCloseHandler,
@@ -355,5 +357,101 @@ describe('story-project-hub-extraction-actions', () => {
       message: 'Валидация результата.',
       stage: 'finding',
     });
+  });
+
+  it('applies an empty candidate result as warning status, error state and clears busy state', () => {
+    const calls: string[] = [];
+    const setPipeline = vi.fn((value: unknown) => {
+      calls.push(`pipeline:${JSON.stringify(value)}`);
+    });
+    const setIsBusy = vi.fn((value: false) => {
+      calls.push(`busy:${String(value)}`);
+    });
+    const setActionStatus = vi.fn((value: unknown) => {
+      calls.push(`status:${JSON.stringify(value)}`);
+    });
+
+    applyStoryHubExtractionCandidateResult(
+      { message: 'AI не нашел кандидатов.', status: 'empty' },
+      setPipeline,
+      setIsBusy,
+      setActionStatus,
+    );
+
+    expect(setActionStatus).toHaveBeenCalledWith({
+      message: 'AI не нашел кандидатов.',
+      tone: 'warning',
+    });
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'AI не нашел кандидатов.',
+      stage: 'error',
+    });
+    expect(setIsBusy).toHaveBeenCalledWith(false);
+    expect(calls).toEqual([
+      'status:{"message":"AI не нашел кандидатов.","tone":"warning"}',
+      'pipeline:{"message":"AI не нашел кандидатов.","stage":"error"}',
+      'busy:false',
+    ]);
+  });
+
+  it('applies a candidates result as selecting state and clears busy state', () => {
+    const candidates = [
+      { id: 'candidate-1', label: 'Анна' },
+      { id: 'candidate-2', label: 'Борис' },
+    ];
+    const setPipeline = vi.fn();
+    const setIsBusy = vi.fn();
+    const setActionStatus = vi.fn();
+
+    applyStoryHubExtractionCandidateResult(
+      { candidates, status: 'candidates' },
+      setPipeline,
+      setIsBusy,
+      setActionStatus,
+    );
+
+    expect(setActionStatus).not.toHaveBeenCalled();
+    expect(setPipeline).toHaveBeenCalledWith({
+      candidates,
+      selectedIds: ['candidate-1', 'candidate-2'],
+      stage: 'selecting',
+    });
+    expect(setIsBusy).toHaveBeenCalledWith(false);
+  });
+
+  it('applies a candidate discovery failure as danger status, error state and clears busy state', () => {
+    const calls: string[] = [];
+    const setPipeline = vi.fn((value: unknown) => {
+      calls.push(`pipeline:${JSON.stringify(value)}`);
+    });
+    const setIsBusy = vi.fn((value: false) => {
+      calls.push(`busy:${String(value)}`);
+    });
+    const setActionStatus = vi.fn((value: unknown) => {
+      calls.push(`status:${JSON.stringify(value)}`);
+    });
+
+    applyStoryHubExtractionCandidateFailure(
+      'Не удалось создать персонажей из черновика.',
+      'Не удалось найти персонажей в черновике.',
+      setPipeline,
+      setIsBusy,
+      setActionStatus,
+    );
+
+    expect(setActionStatus).toHaveBeenCalledWith({
+      message: 'Не удалось создать персонажей из черновика.',
+      tone: 'danger',
+    });
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'Не удалось найти персонажей в черновике.',
+      stage: 'error',
+    });
+    expect(setIsBusy).toHaveBeenCalledWith(false);
+    expect(calls).toEqual([
+      'status:{"message":"Не удалось создать персонажей из черновика.","tone":"danger"}',
+      'pipeline:{"message":"Не удалось найти персонажей в черновике.","stage":"error"}',
+      'busy:false',
+    ]);
   });
 });

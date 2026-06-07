@@ -3,10 +3,12 @@ import {
   createStoryHubExpandingPipelineState,
   createStoryHubFindingPipelineState,
   createStoryHubReviewPipelineState,
+  createStoryHubSelectingPipelineState,
   getStoryHubCandidateSelectionGate,
   getStoryHubProfileSelectionGate,
   type StoryHubExpandingPipelineState,
   type StoryHubReviewPipelineState,
+  type StoryHubSelectingPipelineState,
   type StoryHubSelectionGate,
 } from './story-project-hub-selection-model';
 
@@ -20,6 +22,20 @@ type StoryHubExtractionCandidateSelectionState<TCandidate extends { readonly id:
   readonly candidates: readonly TCandidate[];
   readonly selectedIds: readonly string[];
 };
+type StoryHubExtractionActionStatus = {
+  readonly message: string;
+  readonly tone: 'danger' | 'warning';
+};
+type StoryHubExtractionActionStatusSetter = (status: StoryHubExtractionActionStatus) => void;
+type StoryHubExtractionCandidateResult<TCandidate extends { readonly id: string }> =
+  | {
+      readonly candidates: readonly TCandidate[];
+      readonly status: 'candidates';
+    }
+  | {
+      readonly message: string;
+      readonly status: 'empty';
+    };
 type StoryHubExtractionExpansionCandidate = {
   readonly id: string;
   readonly label?: string;
@@ -57,6 +73,11 @@ type StoryHubExtractionPipelineStateSetter<TItem> = (
 ) => void;
 type StoryHubExtractionFindingPipelineSetter = (
   state: ReturnType<typeof createStoryHubFindingPipelineState>,
+) => void;
+type StoryHubExtractionCandidatePipelineSetter<TCandidate extends { readonly id: string }> = (
+  state:
+    | StoryHubExtractionSelectionErrorState<TCandidate>
+    | StoryHubSelectingPipelineState<TCandidate>,
 ) => void;
 type StoryHubExtractionReviewPipelineSetter<TProfile extends StoryHubExtractionProfile> = (
   state: StoryHubExtractionSelectionErrorState<TProfile> | StoryHubReviewPipelineState<TProfile>,
@@ -185,4 +206,37 @@ export function createStoryHubExtractionFindingHandler(
   return (message): void => {
     setPipeline(createStoryHubFindingPipelineState(message));
   };
+}
+
+export function applyStoryHubExtractionCandidateResult<
+  TCandidate extends { readonly id: string },
+>(
+  result: StoryHubExtractionCandidateResult<TCandidate>,
+  setPipeline: StoryHubExtractionCandidatePipelineSetter<TCandidate>,
+  setIsBusy: StoryHubExtractionBusyResetter,
+  setActionStatus: StoryHubExtractionActionStatusSetter,
+): void {
+  if (result.status === 'empty') {
+    setActionStatus({ message: result.message, tone: 'warning' });
+    setPipeline(createStoryHubErrorPipelineState(result.message));
+    setIsBusy(false);
+    return;
+  }
+
+  setPipeline(createStoryHubSelectingPipelineState(result.candidates));
+  setIsBusy(false);
+}
+
+export function applyStoryHubExtractionCandidateFailure<
+  TCandidate extends { readonly id: string },
+>(
+  actionMessage: string,
+  pipelineMessage: string,
+  setPipeline: StoryHubExtractionCandidatePipelineSetter<TCandidate>,
+  setIsBusy: StoryHubExtractionBusyResetter,
+  setActionStatus: StoryHubExtractionActionStatusSetter,
+): void {
+  setActionStatus({ message: actionMessage, tone: 'danger' });
+  setPipeline(createStoryHubErrorPipelineState(pipelineMessage));
+  setIsBusy(false);
 }

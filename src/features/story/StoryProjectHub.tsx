@@ -56,6 +56,8 @@ import {
 import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
 import {
+  applyStoryHubExtractionCandidateFailure,
+  applyStoryHubExtractionCandidateResult,
   applyStoryHubExtractionExpansionFailure,
   applyStoryHubExtractionExpansionResult,
   createStoryHubExtractionCloseHandler,
@@ -105,7 +107,6 @@ import { runStoryHubRelationProfileExpansion } from './story-project-hub-relatio
 import {
   createStoryHubErrorPipelineState,
   createStoryHubFindingPipelineState,
-  createStoryHubSelectingPipelineState,
   createStoryHubExtractionSelectionUpdater,
 } from './story-project-hub-selection-model';
 import {
@@ -802,25 +803,20 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        const message = result.message;
-        setLayerActionStatus({ message, tone: 'warning' });
-        setCharacterExtractionPipeline(createStoryHubErrorPipelineState(message));
-        setIsExtractingCharacters(false);
-        return;
-      }
-
-      setCharacterExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
-      setIsExtractingCharacters(false);
-    } catch {
-      setLayerActionStatus({
-        message: 'Не удалось создать персонажей из черновика.',
-        tone: 'danger',
-      });
-      setCharacterExtractionPipeline(
-        createStoryHubErrorPipelineState('Не удалось найти персонажей в черновике.'),
+      applyStoryHubExtractionCandidateResult(
+        result,
+        setCharacterExtractionPipeline,
+        setIsExtractingCharacters,
+        setLayerActionStatus,
       );
-      setIsExtractingCharacters(false);
+    } catch {
+      applyStoryHubExtractionCandidateFailure(
+        'Не удалось создать персонажей из черновика.',
+        'Не удалось найти персонажей в черновике.',
+        setCharacterExtractionPipeline,
+        setIsExtractingCharacters,
+        setLayerActionStatus,
+      );
     }
   }
 
@@ -983,25 +979,20 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        const message = result.message;
-        setLayerActionStatus({ message, tone: 'warning' });
-        setLocationExtractionPipeline(createStoryHubErrorPipelineState(message));
-        setIsExtractingLocations(false);
-        return;
-      }
-
-      setLocationExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
-      setIsExtractingLocations(false);
-    } catch {
-      setLayerActionStatus({
-        message: 'Не удалось создать локации из черновика.',
-        tone: 'danger',
-      });
-      setLocationExtractionPipeline(
-        createStoryHubErrorPipelineState('Не удалось найти локации в черновике.'),
+      applyStoryHubExtractionCandidateResult(
+        result,
+        setLocationExtractionPipeline,
+        setIsExtractingLocations,
+        setLayerActionStatus,
       );
-      setIsExtractingLocations(false);
+    } catch {
+      applyStoryHubExtractionCandidateFailure(
+        'Не удалось создать локации из черновика.',
+        'Не удалось найти локации в черновике.',
+        setLocationExtractionPipeline,
+        setIsExtractingLocations,
+        setLayerActionStatus,
+      );
     }
   }
 
@@ -1162,25 +1153,20 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        const message = result.message;
-        setLayerActionStatus({ message, tone: 'warning' });
-        setGroupExtractionPipeline(createStoryHubErrorPipelineState(message));
-        setIsExtractingGroups(false);
-        return;
-      }
-
-      setGroupExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
-      setIsExtractingGroups(false);
-    } catch {
-      setLayerActionStatus({
-        message: 'Не удалось создать группы из черновика.',
-        tone: 'danger',
-      });
-      setGroupExtractionPipeline(
-        createStoryHubErrorPipelineState('Не удалось найти группы в черновике.'),
+      applyStoryHubExtractionCandidateResult(
+        result,
+        setGroupExtractionPipeline,
+        setIsExtractingGroups,
+        setLayerActionStatus,
       );
-      setIsExtractingGroups(false);
+    } catch {
+      applyStoryHubExtractionCandidateFailure(
+        'Не удалось создать группы из черновика.',
+        'Не удалось найти группы в черновике.',
+        setGroupExtractionPipeline,
+        setIsExtractingGroups,
+        setLayerActionStatus,
+      );
     }
   }
 
@@ -1342,25 +1328,20 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        const message = result.message;
-        setLayerActionStatus({ message, tone: 'warning' });
-        setCanonExtractionPipeline(createStoryHubErrorPipelineState(message));
-        setIsExtractingCanon(false);
-        return;
-      }
-
-      setCanonExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
-      setIsExtractingCanon(false);
-    } catch {
-      setLayerActionStatus({
-        message: 'Не удалось создать факты канона из черновика.',
-        tone: 'danger',
-      });
-      setCanonExtractionPipeline(
-        createStoryHubErrorPipelineState('Не удалось найти факты канона в черновике.'),
+      applyStoryHubExtractionCandidateResult(
+        result,
+        setCanonExtractionPipeline,
+        setIsExtractingCanon,
+        setLayerActionStatus,
       );
-      setIsExtractingCanon(false);
+    } catch {
+      applyStoryHubExtractionCandidateFailure(
+        'Не удалось создать факты канона из черновика.',
+        'Не удалось найти факты канона в черновике.',
+        setCanonExtractionPipeline,
+        setIsExtractingCanon,
+        setLayerActionStatus,
+      );
     }
   }
 
@@ -1524,25 +1505,20 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        const message = result.message;
-        setLayerActionStatus({ message, tone: 'warning' });
-        setStorylineExtractionPipeline(createStoryHubErrorPipelineState(message));
-        setIsExtractingStorylines(false);
-        return;
-      }
-
-      setStorylineExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
-      setIsExtractingStorylines(false);
-    } catch {
-      setLayerActionStatus({
-        message: 'Не удалось создать линии истории из черновика.',
-        tone: 'danger',
-      });
-      setStorylineExtractionPipeline(
-        createStoryHubErrorPipelineState('Не удалось найти линии истории в черновике.'),
+      applyStoryHubExtractionCandidateResult(
+        result,
+        setStorylineExtractionPipeline,
+        setIsExtractingStorylines,
+        setLayerActionStatus,
       );
-      setIsExtractingStorylines(false);
+    } catch {
+      applyStoryHubExtractionCandidateFailure(
+        'Не удалось создать линии истории из черновика.',
+        'Не удалось найти линии истории в черновике.',
+        setStorylineExtractionPipeline,
+        setIsExtractingStorylines,
+        setLayerActionStatus,
+      );
     }
   }
 
@@ -1796,24 +1772,20 @@ export function StoryProjectHub({
         updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
       });
 
-      if (result.status === 'empty') {
-        setRelationActionStatus({ message: result.message, tone: 'warning' });
-        setRelationExtractionPipeline(createStoryHubErrorPipelineState(result.message));
-        setIsExtractingRelations(false);
-        return;
-      }
-
-      setRelationExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
-      setIsExtractingRelations(false);
-    } catch {
-      setRelationActionStatus({
-        message: 'Не удалось создать связи из черновика.',
-        tone: 'danger',
-      });
-      setRelationExtractionPipeline(
-        createStoryHubErrorPipelineState('Не удалось найти связи в черновике.'),
+      applyStoryHubExtractionCandidateResult(
+        result,
+        setRelationExtractionPipeline,
+        setIsExtractingRelations,
+        setRelationActionStatus,
       );
-      setIsExtractingRelations(false);
+    } catch {
+      applyStoryHubExtractionCandidateFailure(
+        'Не удалось создать связи из черновика.',
+        'Не удалось найти связи в черновике.',
+        setRelationExtractionPipeline,
+        setIsExtractingRelations,
+        setRelationActionStatus,
+      );
     }
   }
 
