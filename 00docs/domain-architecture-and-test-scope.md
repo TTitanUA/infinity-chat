@@ -120,6 +120,7 @@ Initial audit candidates:
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
 | `src/features/story/StoryProjectHub.tsx`                   |         1944 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/content slices extracted, continue narrowing handler orchestration. |
 | `src/features/story/StorySceneScreen.tsx`                  |         1310 | Split-plan; pure scene form/reference/phase model moved out, continue with focused UI or action splits.                   |
+| `src/features/story/StoryDraftAssistantDrawer.tsx`         |         1060 | Warning; pure prompt/runtime/message model moved out, keep future edits focused on UI state and window-backed orchestration. |
 | `src/features/story/StoryCharacterScreen.tsx`              |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                |
 | `src/features/story/StoryLocationScreen.tsx`               |          814 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.              |
 | `src/features/story/StoryGroupScreen.tsx`                  |          773 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.              |
@@ -222,6 +223,11 @@ Completed frontend split: Story Group pure model helpers now live in
 `src/features/story/story-group-screen-model.ts` with focused coverage in
 `tests/app/story-group-screen-model.test.ts`; `StoryGroupScreen.tsx` keeps loading, React state,
 handlers and JSX and is now in the warning range.
+
+Completed frontend split: Story Draft Assistant pure prompt/runtime/message helpers now live in
+`src/features/story/story-draft-assistant-drawer-model.ts` with focused coverage in
+`tests/app/story-draft-assistant-drawer-model.test.ts`; `StoryDraftAssistantDrawer.tsx` keeps UI state,
+quick actions, model settings, stream handling and window-backed assistant orchestration.
 
 Completed frontend split: Story Hub extraction dialogs, node inspector, relation/layer sidebars, delete relation
 dialog, readiness audit dialog and relation display helpers now live behind
