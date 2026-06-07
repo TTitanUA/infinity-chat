@@ -93,8 +93,13 @@ import { runStoryHubLayerProfileExpansion } from './story-project-hub-layer-prof
 import { persistStoryHubRelationProfiles } from './story-project-hub-relation-profile-persistence';
 import { runStoryHubRelationProfileExpansion } from './story-project-hub-relation-profile-runner';
 import {
-  getStoryHubSelectedPipelineCandidates,
-  getStoryHubSelectedPipelineProfiles,
+  createStoryHubErrorPipelineState,
+  createStoryHubExpandingPipelineState,
+  createStoryHubFindingPipelineState,
+  createStoryHubReviewPipelineState,
+  createStoryHubSelectingPipelineState,
+  getStoryHubCandidateSelectionGate,
+  getStoryHubProfileSelectionGate,
   updateStoryHubExtractionSelection,
 } from './story-project-hub-selection-model';
 import {
@@ -762,10 +767,9 @@ export function StoryProjectHub({
 
     setIsExtractingCharacters(true);
     setLayerActionStatus(null);
-    setCharacterExtractionPipeline({
-      message: characterExtractionConfig.findingMessage,
-      stage: 'finding',
-    });
+    setCharacterExtractionPipeline(
+      createStoryHubFindingPipelineState(characterExtractionConfig.findingMessage),
+    );
 
     try {
       const [assistantSessions, assistantSettings] = await Promise.all([
@@ -784,10 +788,7 @@ export function StoryProjectHub({
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
         onValidationFindingMessage: (message) =>
-          setCharacterExtractionPipeline({
-            message,
-            stage: 'finding',
-          }),
+          setCharacterExtractionPipeline(createStoryHubFindingPipelineState(message)),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -798,26 +799,21 @@ export function StoryProjectHub({
       if (result.status === 'empty') {
         const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
-        setCharacterExtractionPipeline({ message, stage: 'error' });
+        setCharacterExtractionPipeline(createStoryHubErrorPipelineState(message));
         setIsExtractingCharacters(false);
         return;
       }
 
-      setCharacterExtractionPipeline({
-        candidates: result.candidates,
-        selectedIds: result.candidates.map((candidate) => candidate.id),
-        stage: 'selecting',
-      });
+      setCharacterExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
       setIsExtractingCharacters(false);
     } catch {
       setLayerActionStatus({
         message: 'Не удалось создать персонажей из черновика.',
         tone: 'danger',
       });
-      setCharacterExtractionPipeline({
-        message: 'Не удалось найти персонажей в черновике.',
-        stage: 'error',
-      });
+      setCharacterExtractionPipeline(
+        createStoryHubErrorPipelineState('Не удалось найти персонажей в черновике.'),
+      );
       setIsExtractingCharacters(false);
     }
   }
@@ -827,26 +823,27 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubSelectedPipelineCandidates(characterExtractionPipeline);
+    const selectionGate = getStoryHubCandidateSelectionGate(
+      characterExtractionPipeline,
+      'Выберите хотя бы одного кандидата.',
+    );
 
-    if (selectedCandidates.length === 0) {
-      setCharacterExtractionPipeline({
-        message: 'Выберите хотя бы одного кандидата.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setCharacterExtractionPipeline(selectionGate.state);
       setIsExtractingCharacters(false);
       return;
     }
 
+    const selectedCandidates = selectionGate.items;
+
     setIsExtractingCharacters(true);
-    setCharacterExtractionPipeline({
-      candidates: characterExtractionPipeline.candidates,
-      currentLabel: selectedCandidates[0]?.label ?? '',
-      done: 0,
-      selectedIds: characterExtractionPipeline.selectedIds,
-      stage: 'expanding',
-      total: selectedCandidates.length,
-    });
+    setCharacterExtractionPipeline(
+      createStoryHubExpandingPipelineState(characterExtractionPipeline, {
+        currentLabel: selectedCandidates[0]?.label ?? '',
+        done: 0,
+        total: selectedCandidates.length,
+      }),
+    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -868,14 +865,13 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         onProgress: ({ candidate, done, total }) => {
-          setCharacterExtractionPipeline({
-            candidates: characterExtractionPipeline.candidates,
-            currentLabel: candidate.label,
-            done,
-            selectedIds: characterExtractionPipeline.selectedIds,
-            stage: 'expanding',
-            total,
-          });
+          setCharacterExtractionPipeline(
+            createStoryHubExpandingPipelineState(characterExtractionPipeline, {
+              currentLabel: candidate.label,
+              done,
+              total,
+            }),
+          );
         },
         profileFields,
         project,
@@ -887,25 +883,17 @@ export function StoryProjectHub({
       });
 
       if (result.status === 'empty') {
-        setCharacterExtractionPipeline({
-          message: result.message,
-          stage: 'error',
-        });
+        setCharacterExtractionPipeline(createStoryHubErrorPipelineState(result.message));
         setIsExtractingCharacters(false);
         return;
       }
 
-      setCharacterExtractionPipeline({
-        profiles: result.profiles,
-        selectedIds: result.profiles.map((profile) => profile.candidateId),
-        stage: 'review',
-      });
+      setCharacterExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
       setIsExtractingCharacters(false);
     } catch {
-      setCharacterExtractionPipeline({
-        message: characterExtractionConfig.profileFailureMessage,
-        stage: 'error',
-      });
+      setCharacterExtractionPipeline(
+        createStoryHubErrorPipelineState(characterExtractionConfig.profileFailureMessage),
+      );
       setIsExtractingCharacters(false);
     }
   }
@@ -915,16 +903,18 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubSelectedPipelineProfiles(characterExtractionPipeline);
+    const selectionGate = getStoryHubProfileSelectionGate(
+      characterExtractionPipeline,
+      'Выберите хотя бы одну карточку.',
+    );
 
-    if (selectedProfiles.length === 0) {
-      setCharacterExtractionPipeline({
-        message: 'Выберите хотя бы одну карточку.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setCharacterExtractionPipeline(selectionGate.state);
       setIsExtractingCharacters(false);
       return;
     }
+
+    const selectedProfiles = selectionGate.items;
 
     setIsExtractingCharacters(true);
 
@@ -947,10 +937,9 @@ export function StoryProjectHub({
         tone: 'success',
       });
     } catch {
-      setCharacterExtractionPipeline({
-        message: characterExtractionConfig.persistFailureMessage,
-        stage: 'error',
-      });
+      setCharacterExtractionPipeline(
+        createStoryHubErrorPipelineState(characterExtractionConfig.persistFailureMessage),
+      );
     } finally {
       setIsExtractingCharacters(false);
     }
@@ -971,10 +960,9 @@ export function StoryProjectHub({
 
     setIsExtractingLocations(true);
     setLayerActionStatus(null);
-    setLocationExtractionPipeline({
-      message: locationExtractionConfig.findingMessage,
-      stage: 'finding',
-    });
+    setLocationExtractionPipeline(
+      createStoryHubFindingPipelineState(locationExtractionConfig.findingMessage),
+    );
 
     try {
       const [assistantSessions, assistantSettings] = await Promise.all([
@@ -993,10 +981,7 @@ export function StoryProjectHub({
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
         onValidationFindingMessage: (message) =>
-          setLocationExtractionPipeline({
-            message,
-            stage: 'finding',
-          }),
+          setLocationExtractionPipeline(createStoryHubFindingPipelineState(message)),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -1007,26 +992,21 @@ export function StoryProjectHub({
       if (result.status === 'empty') {
         const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
-        setLocationExtractionPipeline({ message, stage: 'error' });
+        setLocationExtractionPipeline(createStoryHubErrorPipelineState(message));
         setIsExtractingLocations(false);
         return;
       }
 
-      setLocationExtractionPipeline({
-        candidates: result.candidates,
-        selectedIds: result.candidates.map((candidate) => candidate.id),
-        stage: 'selecting',
-      });
+      setLocationExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
       setIsExtractingLocations(false);
     } catch {
       setLayerActionStatus({
         message: 'Не удалось создать локации из черновика.',
         tone: 'danger',
       });
-      setLocationExtractionPipeline({
-        message: 'Не удалось найти локации в черновике.',
-        stage: 'error',
-      });
+      setLocationExtractionPipeline(
+        createStoryHubErrorPipelineState('Не удалось найти локации в черновике.'),
+      );
       setIsExtractingLocations(false);
     }
   }
@@ -1036,26 +1016,27 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubSelectedPipelineCandidates(locationExtractionPipeline);
+    const selectionGate = getStoryHubCandidateSelectionGate(
+      locationExtractionPipeline,
+      'Выберите хотя бы одну локацию.',
+    );
 
-    if (selectedCandidates.length === 0) {
-      setLocationExtractionPipeline({
-        message: 'Выберите хотя бы одну локацию.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setLocationExtractionPipeline(selectionGate.state);
       setIsExtractingLocations(false);
       return;
     }
 
+    const selectedCandidates = selectionGate.items;
+
     setIsExtractingLocations(true);
-    setLocationExtractionPipeline({
-      candidates: locationExtractionPipeline.candidates,
-      currentLabel: selectedCandidates[0]?.label ?? '',
-      done: 0,
-      selectedIds: locationExtractionPipeline.selectedIds,
-      stage: 'expanding',
-      total: selectedCandidates.length,
-    });
+    setLocationExtractionPipeline(
+      createStoryHubExpandingPipelineState(locationExtractionPipeline, {
+        currentLabel: selectedCandidates[0]?.label ?? '',
+        done: 0,
+        total: selectedCandidates.length,
+      }),
+    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -1077,14 +1058,13 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         onProgress: ({ candidate, done, total }) => {
-          setLocationExtractionPipeline({
-            candidates: locationExtractionPipeline.candidates,
-            currentLabel: candidate.label,
-            done,
-            selectedIds: locationExtractionPipeline.selectedIds,
-            stage: 'expanding',
-            total,
-          });
+          setLocationExtractionPipeline(
+            createStoryHubExpandingPipelineState(locationExtractionPipeline, {
+              currentLabel: candidate.label,
+              done,
+              total,
+            }),
+          );
         },
         profileFields,
         project,
@@ -1096,25 +1076,17 @@ export function StoryProjectHub({
       });
 
       if (result.status === 'empty') {
-        setLocationExtractionPipeline({
-          message: result.message,
-          stage: 'error',
-        });
+        setLocationExtractionPipeline(createStoryHubErrorPipelineState(result.message));
         setIsExtractingLocations(false);
         return;
       }
 
-      setLocationExtractionPipeline({
-        profiles: result.profiles,
-        selectedIds: result.profiles.map((profile) => profile.candidateId),
-        stage: 'review',
-      });
+      setLocationExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
       setIsExtractingLocations(false);
     } catch {
-      setLocationExtractionPipeline({
-        message: locationExtractionConfig.profileFailureMessage,
-        stage: 'error',
-      });
+      setLocationExtractionPipeline(
+        createStoryHubErrorPipelineState(locationExtractionConfig.profileFailureMessage),
+      );
       setIsExtractingLocations(false);
     }
   }
@@ -1124,16 +1096,18 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubSelectedPipelineProfiles(locationExtractionPipeline);
+    const selectionGate = getStoryHubProfileSelectionGate(
+      locationExtractionPipeline,
+      'Выберите хотя бы одну карточку.',
+    );
 
-    if (selectedProfiles.length === 0) {
-      setLocationExtractionPipeline({
-        message: 'Выберите хотя бы одну карточку.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setLocationExtractionPipeline(selectionGate.state);
       setIsExtractingLocations(false);
       return;
     }
+
+    const selectedProfiles = selectionGate.items;
 
     setIsExtractingLocations(true);
 
@@ -1156,10 +1130,9 @@ export function StoryProjectHub({
         tone: 'success',
       });
     } catch {
-      setLocationExtractionPipeline({
-        message: locationExtractionConfig.persistFailureMessage,
-        stage: 'error',
-      });
+      setLocationExtractionPipeline(
+        createStoryHubErrorPipelineState(locationExtractionConfig.persistFailureMessage),
+      );
     } finally {
       setIsExtractingLocations(false);
     }
@@ -1180,10 +1153,9 @@ export function StoryProjectHub({
 
     setIsExtractingGroups(true);
     setLayerActionStatus(null);
-    setGroupExtractionPipeline({
-      message: groupExtractionConfig.findingMessage,
-      stage: 'finding',
-    });
+    setGroupExtractionPipeline(
+      createStoryHubFindingPipelineState(groupExtractionConfig.findingMessage),
+    );
 
     try {
       const [assistantSessions, assistantSettings] = await Promise.all([
@@ -1202,10 +1174,7 @@ export function StoryProjectHub({
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
         onValidationFindingMessage: (message) =>
-          setGroupExtractionPipeline({
-            message,
-            stage: 'finding',
-          }),
+          setGroupExtractionPipeline(createStoryHubFindingPipelineState(message)),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -1216,26 +1185,21 @@ export function StoryProjectHub({
       if (result.status === 'empty') {
         const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
-        setGroupExtractionPipeline({ message, stage: 'error' });
+        setGroupExtractionPipeline(createStoryHubErrorPipelineState(message));
         setIsExtractingGroups(false);
         return;
       }
 
-      setGroupExtractionPipeline({
-        candidates: result.candidates,
-        selectedIds: result.candidates.map((candidate) => candidate.id),
-        stage: 'selecting',
-      });
+      setGroupExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
       setIsExtractingGroups(false);
     } catch {
       setLayerActionStatus({
         message: 'Не удалось создать группы из черновика.',
         tone: 'danger',
       });
-      setGroupExtractionPipeline({
-        message: 'Не удалось найти группы в черновике.',
-        stage: 'error',
-      });
+      setGroupExtractionPipeline(
+        createStoryHubErrorPipelineState('Не удалось найти группы в черновике.'),
+      );
       setIsExtractingGroups(false);
     }
   }
@@ -1245,26 +1209,27 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubSelectedPipelineCandidates(groupExtractionPipeline);
+    const selectionGate = getStoryHubCandidateSelectionGate(
+      groupExtractionPipeline,
+      'Выберите хотя бы одну группу.',
+    );
 
-    if (selectedCandidates.length === 0) {
-      setGroupExtractionPipeline({
-        message: 'Выберите хотя бы одну группу.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setGroupExtractionPipeline(selectionGate.state);
       setIsExtractingGroups(false);
       return;
     }
 
+    const selectedCandidates = selectionGate.items;
+
     setIsExtractingGroups(true);
-    setGroupExtractionPipeline({
-      candidates: groupExtractionPipeline.candidates,
-      currentLabel: selectedCandidates[0]?.label ?? '',
-      done: 0,
-      selectedIds: groupExtractionPipeline.selectedIds,
-      stage: 'expanding',
-      total: selectedCandidates.length,
-    });
+    setGroupExtractionPipeline(
+      createStoryHubExpandingPipelineState(groupExtractionPipeline, {
+        currentLabel: selectedCandidates[0]?.label ?? '',
+        done: 0,
+        total: selectedCandidates.length,
+      }),
+    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -1286,14 +1251,13 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         onProgress: ({ candidate, done, total }) => {
-          setGroupExtractionPipeline({
-            candidates: groupExtractionPipeline.candidates,
-            currentLabel: candidate.label,
-            done,
-            selectedIds: groupExtractionPipeline.selectedIds,
-            stage: 'expanding',
-            total,
-          });
+          setGroupExtractionPipeline(
+            createStoryHubExpandingPipelineState(groupExtractionPipeline, {
+              currentLabel: candidate.label,
+              done,
+              total,
+            }),
+          );
         },
         profileFields,
         project,
@@ -1305,25 +1269,17 @@ export function StoryProjectHub({
       });
 
       if (result.status === 'empty') {
-        setGroupExtractionPipeline({
-          message: result.message,
-          stage: 'error',
-        });
+        setGroupExtractionPipeline(createStoryHubErrorPipelineState(result.message));
         setIsExtractingGroups(false);
         return;
       }
 
-      setGroupExtractionPipeline({
-        profiles: result.profiles,
-        selectedIds: result.profiles.map((profile) => profile.candidateId),
-        stage: 'review',
-      });
+      setGroupExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
       setIsExtractingGroups(false);
     } catch {
-      setGroupExtractionPipeline({
-        message: groupExtractionConfig.profileFailureMessage,
-        stage: 'error',
-      });
+      setGroupExtractionPipeline(
+        createStoryHubErrorPipelineState(groupExtractionConfig.profileFailureMessage),
+      );
       setIsExtractingGroups(false);
     }
   }
@@ -1333,16 +1289,18 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubSelectedPipelineProfiles(groupExtractionPipeline);
+    const selectionGate = getStoryHubProfileSelectionGate(
+      groupExtractionPipeline,
+      'Выберите хотя бы одну карточку.',
+    );
 
-    if (selectedProfiles.length === 0) {
-      setGroupExtractionPipeline({
-        message: 'Выберите хотя бы одну карточку.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setGroupExtractionPipeline(selectionGate.state);
       setIsExtractingGroups(false);
       return;
     }
+
+    const selectedProfiles = selectionGate.items;
 
     setIsExtractingGroups(true);
 
@@ -1365,10 +1323,9 @@ export function StoryProjectHub({
         tone: 'success',
       });
     } catch {
-      setGroupExtractionPipeline({
-        message: groupExtractionConfig.persistFailureMessage,
-        stage: 'error',
-      });
+      setGroupExtractionPipeline(
+        createStoryHubErrorPipelineState(groupExtractionConfig.persistFailureMessage),
+      );
     } finally {
       setIsExtractingGroups(false);
     }
@@ -1389,10 +1346,9 @@ export function StoryProjectHub({
 
     setIsExtractingCanon(true);
     setLayerActionStatus(null);
-    setCanonExtractionPipeline({
-      message: canonExtractionConfig.findingMessage,
-      stage: 'finding',
-    });
+    setCanonExtractionPipeline(
+      createStoryHubFindingPipelineState(canonExtractionConfig.findingMessage),
+    );
 
     try {
       const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([
@@ -1412,10 +1368,7 @@ export function StoryProjectHub({
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: currentEntities,
         onValidationFindingMessage: (message) =>
-          setCanonExtractionPipeline({
-            message,
-            stage: 'finding',
-          }),
+          setCanonExtractionPipeline(createStoryHubFindingPipelineState(message)),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -1426,26 +1379,21 @@ export function StoryProjectHub({
       if (result.status === 'empty') {
         const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
-        setCanonExtractionPipeline({ message, stage: 'error' });
+        setCanonExtractionPipeline(createStoryHubErrorPipelineState(message));
         setIsExtractingCanon(false);
         return;
       }
 
-      setCanonExtractionPipeline({
-        candidates: result.candidates,
-        selectedIds: result.candidates.map((candidate) => candidate.id),
-        stage: 'selecting',
-      });
+      setCanonExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
       setIsExtractingCanon(false);
     } catch {
       setLayerActionStatus({
         message: 'Не удалось создать факты канона из черновика.',
         tone: 'danger',
       });
-      setCanonExtractionPipeline({
-        message: 'Не удалось найти факты канона в черновике.',
-        stage: 'error',
-      });
+      setCanonExtractionPipeline(
+        createStoryHubErrorPipelineState('Не удалось найти факты канона в черновике.'),
+      );
       setIsExtractingCanon(false);
     }
   }
@@ -1455,26 +1403,27 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubSelectedPipelineCandidates(canonExtractionPipeline);
+    const selectionGate = getStoryHubCandidateSelectionGate(
+      canonExtractionPipeline,
+      'Выберите хотя бы один факт канона.',
+    );
 
-    if (selectedCandidates.length === 0) {
-      setCanonExtractionPipeline({
-        message: 'Выберите хотя бы один факт канона.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setCanonExtractionPipeline(selectionGate.state);
       setIsExtractingCanon(false);
       return;
     }
 
+    const selectedCandidates = selectionGate.items;
+
     setIsExtractingCanon(true);
-    setCanonExtractionPipeline({
-      candidates: canonExtractionPipeline.candidates,
-      currentLabel: selectedCandidates[0]?.label ?? '',
-      done: 0,
-      selectedIds: canonExtractionPipeline.selectedIds,
-      stage: 'expanding',
-      total: selectedCandidates.length,
-    });
+    setCanonExtractionPipeline(
+      createStoryHubExpandingPipelineState(canonExtractionPipeline, {
+        currentLabel: selectedCandidates[0]?.label ?? '',
+        done: 0,
+        total: selectedCandidates.length,
+      }),
+    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -1496,14 +1445,13 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         onProgress: ({ candidate, done, total }) => {
-          setCanonExtractionPipeline({
-            candidates: canonExtractionPipeline.candidates,
-            currentLabel: candidate.label,
-            done,
-            selectedIds: canonExtractionPipeline.selectedIds,
-            stage: 'expanding',
-            total,
-          });
+          setCanonExtractionPipeline(
+            createStoryHubExpandingPipelineState(canonExtractionPipeline, {
+              currentLabel: candidate.label,
+              done,
+              total,
+            }),
+          );
         },
         profileFields,
         project,
@@ -1515,25 +1463,17 @@ export function StoryProjectHub({
       });
 
       if (result.status === 'empty') {
-        setCanonExtractionPipeline({
-          message: result.message,
-          stage: 'error',
-        });
+        setCanonExtractionPipeline(createStoryHubErrorPipelineState(result.message));
         setIsExtractingCanon(false);
         return;
       }
 
-      setCanonExtractionPipeline({
-        profiles: result.profiles,
-        selectedIds: result.profiles.map((profile) => profile.candidateId),
-        stage: 'review',
-      });
+      setCanonExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
       setIsExtractingCanon(false);
     } catch {
-      setCanonExtractionPipeline({
-        message: canonExtractionConfig.profileFailureMessage,
-        stage: 'error',
-      });
+      setCanonExtractionPipeline(
+        createStoryHubErrorPipelineState(canonExtractionConfig.profileFailureMessage),
+      );
       setIsExtractingCanon(false);
     }
   }
@@ -1543,16 +1483,18 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubSelectedPipelineProfiles(canonExtractionPipeline);
+    const selectionGate = getStoryHubProfileSelectionGate(
+      canonExtractionPipeline,
+      'Выберите хотя бы одну карточку.',
+    );
 
-    if (selectedProfiles.length === 0) {
-      setCanonExtractionPipeline({
-        message: 'Выберите хотя бы одну карточку.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setCanonExtractionPipeline(selectionGate.state);
       setIsExtractingCanon(false);
       return;
     }
+
+    const selectedProfiles = selectionGate.items;
 
     setIsExtractingCanon(true);
 
@@ -1575,10 +1517,9 @@ export function StoryProjectHub({
         tone: 'success',
       });
     } catch {
-      setCanonExtractionPipeline({
-        message: canonExtractionConfig.persistFailureMessage,
-        stage: 'error',
-      });
+      setCanonExtractionPipeline(
+        createStoryHubErrorPipelineState(canonExtractionConfig.persistFailureMessage),
+      );
     } finally {
       setIsExtractingCanon(false);
     }
@@ -1599,10 +1540,9 @@ export function StoryProjectHub({
 
     setIsExtractingStorylines(true);
     setLayerActionStatus(null);
-    setStorylineExtractionPipeline({
-      message: storylineExtractionConfig.findingMessage,
-      stage: 'finding',
-    });
+    setStorylineExtractionPipeline(
+      createStoryHubFindingPipelineState(storylineExtractionConfig.findingMessage),
+    );
 
     try {
       const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([
@@ -1622,10 +1562,7 @@ export function StoryProjectHub({
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: currentEntities,
         onValidationFindingMessage: (message) =>
-          setStorylineExtractionPipeline({
-            message,
-            stage: 'finding',
-          }),
+          setStorylineExtractionPipeline(createStoryHubFindingPipelineState(message)),
         project,
         projectId: project.id,
         sendToolMessage: sendStoryHubToolMessage,
@@ -1636,26 +1573,21 @@ export function StoryProjectHub({
       if (result.status === 'empty') {
         const message = result.message;
         setLayerActionStatus({ message, tone: 'warning' });
-        setStorylineExtractionPipeline({ message, stage: 'error' });
+        setStorylineExtractionPipeline(createStoryHubErrorPipelineState(message));
         setIsExtractingStorylines(false);
         return;
       }
 
-      setStorylineExtractionPipeline({
-        candidates: result.candidates,
-        selectedIds: result.candidates.map((candidate) => candidate.id),
-        stage: 'selecting',
-      });
+      setStorylineExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
       setIsExtractingStorylines(false);
     } catch {
       setLayerActionStatus({
         message: 'Не удалось создать линии истории из черновика.',
         tone: 'danger',
       });
-      setStorylineExtractionPipeline({
-        message: 'Не удалось найти линии истории в черновике.',
-        stage: 'error',
-      });
+      setStorylineExtractionPipeline(
+        createStoryHubErrorPipelineState('Не удалось найти линии истории в черновике.'),
+      );
       setIsExtractingStorylines(false);
     }
   }
@@ -1665,26 +1597,27 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubSelectedPipelineCandidates(storylineExtractionPipeline);
+    const selectionGate = getStoryHubCandidateSelectionGate(
+      storylineExtractionPipeline,
+      'Выберите хотя бы одну линию истории.',
+    );
 
-    if (selectedCandidates.length === 0) {
-      setStorylineExtractionPipeline({
-        message: 'Выберите хотя бы одну линию истории.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setStorylineExtractionPipeline(selectionGate.state);
       setIsExtractingStorylines(false);
       return;
     }
 
+    const selectedCandidates = selectionGate.items;
+
     setIsExtractingStorylines(true);
-    setStorylineExtractionPipeline({
-      candidates: storylineExtractionPipeline.candidates,
-      currentLabel: selectedCandidates[0]?.label ?? '',
-      done: 0,
-      selectedIds: storylineExtractionPipeline.selectedIds,
-      stage: 'expanding',
-      total: selectedCandidates.length,
-    });
+    setStorylineExtractionPipeline(
+      createStoryHubExpandingPipelineState(storylineExtractionPipeline, {
+        currentLabel: selectedCandidates[0]?.label ?? '',
+        done: 0,
+        total: selectedCandidates.length,
+      }),
+    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -1706,14 +1639,13 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         onProgress: ({ candidate, done, total }) => {
-          setStorylineExtractionPipeline({
-            candidates: storylineExtractionPipeline.candidates,
-            currentLabel: candidate.label,
-            done,
-            selectedIds: storylineExtractionPipeline.selectedIds,
-            stage: 'expanding',
-            total,
-          });
+          setStorylineExtractionPipeline(
+            createStoryHubExpandingPipelineState(storylineExtractionPipeline, {
+              currentLabel: candidate.label,
+              done,
+              total,
+            }),
+          );
         },
         profileFields,
         project,
@@ -1725,25 +1657,17 @@ export function StoryProjectHub({
       });
 
       if (result.status === 'empty') {
-        setStorylineExtractionPipeline({
-          message: result.message,
-          stage: 'error',
-        });
+        setStorylineExtractionPipeline(createStoryHubErrorPipelineState(result.message));
         setIsExtractingStorylines(false);
         return;
       }
 
-      setStorylineExtractionPipeline({
-        profiles: result.profiles,
-        selectedIds: result.profiles.map((profile) => profile.candidateId),
-        stage: 'review',
-      });
+      setStorylineExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
       setIsExtractingStorylines(false);
     } catch {
-      setStorylineExtractionPipeline({
-        message: storylineExtractionConfig.profileFailureMessage,
-        stage: 'error',
-      });
+      setStorylineExtractionPipeline(
+        createStoryHubErrorPipelineState(storylineExtractionConfig.profileFailureMessage),
+      );
       setIsExtractingStorylines(false);
     }
   }
@@ -1753,16 +1677,18 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubSelectedPipelineProfiles(storylineExtractionPipeline);
+    const selectionGate = getStoryHubProfileSelectionGate(
+      storylineExtractionPipeline,
+      'Выберите хотя бы одну карточку.',
+    );
 
-    if (selectedProfiles.length === 0) {
-      setStorylineExtractionPipeline({
-        message: 'Выберите хотя бы одну карточку.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setStorylineExtractionPipeline(selectionGate.state);
       setIsExtractingStorylines(false);
       return;
     }
+
+    const selectedProfiles = selectionGate.items;
 
     setIsExtractingStorylines(true);
 
@@ -1785,10 +1711,9 @@ export function StoryProjectHub({
         tone: 'success',
       });
     } catch {
-      setStorylineExtractionPipeline({
-        message: storylineExtractionConfig.persistFailureMessage,
-        stage: 'error',
-      });
+      setStorylineExtractionPipeline(
+        createStoryHubErrorPipelineState(storylineExtractionConfig.persistFailureMessage),
+      );
     } finally {
       setIsExtractingStorylines(false);
     }
@@ -1902,10 +1827,9 @@ export function StoryProjectHub({
 
     setIsExtractingRelations(true);
     setRelationActionStatus(null);
-    setRelationExtractionPipeline({
-      message: `Ищу связи: ${relationTool.buttonLabel.toLowerCase()}.`,
-      stage: 'finding',
-    });
+    setRelationExtractionPipeline(
+      createStoryHubFindingPipelineState(`Ищу связи: ${relationTool.buttonLabel.toLowerCase()}.`),
+    );
 
     try {
       const [assistantSessions, assistantSettings] = await Promise.all([
@@ -1922,10 +1846,7 @@ export function StoryProjectHub({
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: activeEntities,
         onFindingMessage: (message) => {
-          setRelationExtractionPipeline({
-            message,
-            stage: 'finding',
-          });
+          setRelationExtractionPipeline(createStoryHubFindingPipelineState(message));
         },
         project,
         projectId: project.id,
@@ -1938,26 +1859,21 @@ export function StoryProjectHub({
 
       if (result.status === 'empty') {
         setRelationActionStatus({ message: result.message, tone: 'warning' });
-        setRelationExtractionPipeline({ message: result.message, stage: 'error' });
+        setRelationExtractionPipeline(createStoryHubErrorPipelineState(result.message));
         setIsExtractingRelations(false);
         return;
       }
 
-      setRelationExtractionPipeline({
-        candidates: result.candidates,
-        selectedIds: result.candidates.map((candidate) => candidate.id),
-        stage: 'selecting',
-      });
+      setRelationExtractionPipeline(createStoryHubSelectingPipelineState(result.candidates));
       setIsExtractingRelations(false);
     } catch {
       setRelationActionStatus({
         message: 'Не удалось создать связи из черновика.',
         tone: 'danger',
       });
-      setRelationExtractionPipeline({
-        message: 'Не удалось найти связи в черновике.',
-        stage: 'error',
-      });
+      setRelationExtractionPipeline(
+        createStoryHubErrorPipelineState('Не удалось найти связи в черновике.'),
+      );
       setIsExtractingRelations(false);
     }
   }
@@ -1967,26 +1883,27 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubSelectedPipelineCandidates(relationExtractionPipeline);
+    const selectionGate = getStoryHubCandidateSelectionGate(
+      relationExtractionPipeline,
+      'Выберите хотя бы одну связь.',
+    );
 
-    if (selectedCandidates.length === 0) {
-      setRelationExtractionPipeline({
-        message: 'Выберите хотя бы одну связь.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setRelationExtractionPipeline(selectionGate.state);
       setIsExtractingRelations(false);
       return;
     }
 
+    const selectedCandidates = selectionGate.items;
+
     setIsExtractingRelations(true);
-    setRelationExtractionPipeline({
-      candidates: relationExtractionPipeline.candidates,
-      currentLabel: selectedCandidates[0]?.label ?? '',
-      done: 0,
-      selectedIds: relationExtractionPipeline.selectedIds,
-      stage: 'expanding',
-      total: selectedCandidates.length,
-    });
+    setRelationExtractionPipeline(
+      createStoryHubExpandingPipelineState(relationExtractionPipeline, {
+        currentLabel: selectedCandidates[0]?.label ?? '',
+        done: 0,
+        total: selectedCandidates.length,
+      }),
+    );
 
     try {
       const [assistantSessions, assistantSettings] = await Promise.all([
@@ -2004,14 +1921,13 @@ export function StoryProjectHub({
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
         onProgress: ({ candidate, done, total }) => {
-          setRelationExtractionPipeline({
-            candidates: relationExtractionPipeline.candidates,
-            currentLabel: candidate.label,
-            done,
-            selectedIds: relationExtractionPipeline.selectedIds,
-            stage: 'expanding',
-            total,
-          });
+          setRelationExtractionPipeline(
+            createStoryHubExpandingPipelineState(relationExtractionPipeline, {
+              currentLabel: candidate.label,
+              done,
+              total,
+            }),
+          );
         },
         project,
         projectId: project.id,
@@ -2022,25 +1938,17 @@ export function StoryProjectHub({
       });
 
       if (result.status === 'empty') {
-        setRelationExtractionPipeline({
-          message: result.message,
-          stage: 'error',
-        });
+        setRelationExtractionPipeline(createStoryHubErrorPipelineState(result.message));
         setIsExtractingRelations(false);
         return;
       }
 
-      setRelationExtractionPipeline({
-        profiles: result.profiles,
-        selectedIds: result.profiles.map((profile) => profile.candidateId),
-        stage: 'review',
-      });
+      setRelationExtractionPipeline(createStoryHubReviewPipelineState(result.profiles));
       setIsExtractingRelations(false);
     } catch {
-      setRelationExtractionPipeline({
-        message: 'Не удалось подготовить профили связей.',
-        stage: 'error',
-      });
+      setRelationExtractionPipeline(
+        createStoryHubErrorPipelineState('Не удалось подготовить профили связей.'),
+      );
       setIsExtractingRelations(false);
     }
   }
@@ -2050,16 +1958,18 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedProfiles = getStoryHubSelectedPipelineProfiles(relationExtractionPipeline);
+    const selectionGate = getStoryHubProfileSelectionGate(
+      relationExtractionPipeline,
+      'Выберите хотя бы одну связь.',
+    );
 
-    if (selectedProfiles.length === 0) {
-      setRelationExtractionPipeline({
-        message: 'Выберите хотя бы одну связь.',
-        stage: 'error',
-      });
+    if (selectionGate.status === 'empty') {
+      setRelationExtractionPipeline(selectionGate.state);
       setIsExtractingRelations(false);
       return;
     }
+
+    const selectedProfiles = selectionGate.items;
 
     setIsExtractingRelations(true);
 
@@ -2081,10 +1991,9 @@ export function StoryProjectHub({
         tone: 'success',
       });
     } catch {
-      setRelationExtractionPipeline({
-        message: 'Не удалось записать выбранные связи в кодекс.',
-        stage: 'error',
-      });
+      setRelationExtractionPipeline(
+        createStoryHubErrorPipelineState('Не удалось записать выбранные связи в кодекс.'),
+      );
     } finally {
       setIsExtractingRelations(false);
     }

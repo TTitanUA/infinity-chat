@@ -110,6 +110,8 @@ Future small stages should happen in this order:
    frontend slice completed: extraction selection updates now live in `story-project-hub-selection-model.ts`;
    `StoryProjectHub.tsx` is now 3032 lines. Sixteenth frontend slice completed: selected candidate/profile
    derivation now also lives in `story-project-hub-selection-model.ts`; `StoryProjectHub.tsx` is now 3012
+   lines. Seventeenth frontend slice completed: selection gate results and pure extraction pipeline state
+   factories now also live in `story-project-hub-selection-model.ts`; `StoryProjectHub.tsx` is now 2921
    lines. Continue by extracting more hub action/data helpers.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.

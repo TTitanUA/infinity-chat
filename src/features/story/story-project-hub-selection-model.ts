@@ -26,11 +26,115 @@ type StoryHubProfileSelectionState<TProfile extends StoryHubSelectableProfile> =
   readonly selectedIds: readonly string[];
 };
 
+type StoryHubSelectionErrorState = {
+  readonly message: string;
+  readonly stage: 'error';
+};
+
+type StoryHubFindingPipelineState = {
+  readonly message: string;
+  readonly stage: 'finding';
+};
+
+type StoryHubSelectingPipelineState<TCandidate extends StoryHubSelectableCandidate> = {
+  readonly candidates: readonly TCandidate[];
+  readonly selectedIds: readonly string[];
+  readonly stage: 'selecting';
+};
+
+type StoryHubReviewPipelineState<TProfile extends StoryHubSelectableProfile> = {
+  readonly profiles: readonly TProfile[];
+  readonly selectedIds: readonly string[];
+  readonly stage: 'review';
+};
+
+type StoryHubExtractionProgress = {
+  readonly currentLabel: string;
+  readonly done: number;
+  readonly total: number;
+};
+
+type StoryHubExpandingPipelineState<TCandidate extends StoryHubSelectableCandidate> = {
+  readonly candidates: readonly TCandidate[];
+  readonly currentLabel: string;
+  readonly done: number;
+  readonly selectedIds: readonly string[];
+  readonly stage: 'expanding';
+  readonly total: number;
+};
+
+export type StoryHubSelectionGate<TItem> =
+  | {
+      readonly items: readonly TItem[];
+      readonly status: 'ready';
+    }
+  | {
+      readonly state: StoryHubSelectionErrorState;
+      readonly status: 'empty';
+    };
+
+export function createStoryHubFindingPipelineState(message: string): StoryHubFindingPipelineState {
+  return {
+    message,
+    stage: 'finding',
+  };
+}
+
+export function createStoryHubErrorPipelineState(message: string): StoryHubSelectionErrorState {
+  return {
+    message,
+    stage: 'error',
+  };
+}
+
+export function createStoryHubSelectingPipelineState<
+  TCandidate extends StoryHubSelectableCandidate,
+>(candidates: readonly TCandidate[]): StoryHubSelectingPipelineState<TCandidate> {
+  return {
+    candidates,
+    selectedIds: candidates.map((candidate) => candidate.id),
+    stage: 'selecting',
+  };
+}
+
+export function createStoryHubReviewPipelineState<TProfile extends StoryHubSelectableProfile>(
+  profiles: readonly TProfile[],
+): StoryHubReviewPipelineState<TProfile> {
+  return {
+    profiles,
+    selectedIds: profiles.map((profile) => profile.candidateId),
+    stage: 'review',
+  };
+}
+
+export function createStoryHubExpandingPipelineState<
+  TCandidate extends StoryHubSelectableCandidate,
+>(
+  state: StoryHubCandidateSelectionState<TCandidate>,
+  progress: StoryHubExtractionProgress,
+): StoryHubExpandingPipelineState<TCandidate> {
+  return {
+    candidates: state.candidates,
+    currentLabel: progress.currentLabel,
+    done: progress.done,
+    selectedIds: state.selectedIds,
+    stage: 'expanding',
+    total: progress.total,
+  };
+}
+
 export function getStoryHubSelectedCandidates<TCandidate extends StoryHubSelectableCandidate>(
   candidates: readonly TCandidate[],
   selectedIds: readonly string[],
 ): readonly TCandidate[] {
   return selectById(candidates, selectedIds, (candidate) => candidate.id);
+}
+
+export function getStoryHubCandidateSelectionGate<TCandidate extends StoryHubSelectableCandidate>(
+  state: StoryHubCandidateSelectionState<TCandidate>,
+  emptyMessage: string,
+): StoryHubSelectionGate<TCandidate> {
+  return createSelectionGate(getStoryHubSelectedPipelineCandidates(state), emptyMessage);
 }
 
 export function getStoryHubSelectedPipelineCandidates<
@@ -44,6 +148,13 @@ export function getStoryHubSelectedProfiles<TProfile extends StoryHubSelectableP
   selectedIds: readonly string[],
 ): readonly TProfile[] {
   return selectById(profiles, selectedIds, (profile) => profile.candidateId);
+}
+
+export function getStoryHubProfileSelectionGate<TProfile extends StoryHubSelectableProfile>(
+  state: StoryHubProfileSelectionState<TProfile>,
+  emptyMessage: string,
+): StoryHubSelectionGate<TProfile> {
+  return createSelectionGate(getStoryHubSelectedPipelineProfiles(state), emptyMessage);
 }
 
 export function getStoryHubSelectedPipelineProfiles<TProfile extends StoryHubSelectableProfile>(
@@ -82,6 +193,23 @@ export function updateStoryHubExtractionSelection<TState extends StoryHubStageSt
 
 function hasSelectedIds(state: StoryHubStageState): state is StoryHubSelectableState {
   return 'selectedIds' in state && Array.isArray(state.selectedIds);
+}
+
+function createSelectionGate<TItem>(
+  items: readonly TItem[],
+  emptyMessage: string,
+): StoryHubSelectionGate<TItem> {
+  if (items.length > 0) {
+    return {
+      items,
+      status: 'ready',
+    };
+  }
+
+  return {
+    state: createStoryHubErrorPipelineState(emptyMessage),
+    status: 'empty',
+  };
 }
 
 function selectById<TItem>(

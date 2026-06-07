@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         3012 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action slices extracted, next split hub action/data helpers. |
+| `src/features/story/StoryProjectHub.tsx`                   |         2921 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action slices extracted, next split hub action/data helpers. |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -199,9 +199,10 @@ relation action status.
 Completed frontend split: Story Hub extraction selection updates now live in
 `src/features/story/story-project-hub-selection-model.ts`. It owns pure `selectedIds` add/remove behavior and
 stage-guarded candidate/profile selection updates for layer and relation extraction pipelines. It also owns
-selected candidate/profile derivation by `id` / `candidateId` while preserving pipeline item order;
-`StoryProjectHub.tsx` still owns React setters, handler names, dialog wiring, close/continue/create actions,
-empty-selection errors and pipeline orchestration.
+selected candidate/profile derivation by `id` / `candidateId` while preserving pipeline item order,
+empty-selection gate result construction, and pure pipeline state factories for finding, error, selecting,
+expanding and review states; `StoryProjectHub.tsx` still owns localized messages, React setters, busy flags,
+handler names, dialog wiring, close/continue/create actions and pipeline orchestration.
 
 Next Story Hub frontend split should extract more hub action/data helpers instead of adding new behavior to the
 screen monolith.

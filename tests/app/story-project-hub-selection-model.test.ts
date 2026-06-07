@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createStoryHubErrorPipelineState,
+  createStoryHubExpandingPipelineState,
+  createStoryHubFindingPipelineState,
+  createStoryHubReviewPipelineState,
+  createStoryHubSelectingPipelineState,
+  getStoryHubCandidateSelectionGate,
+  getStoryHubProfileSelectionGate,
   getStoryHubSelectedCandidates,
   getStoryHubSelectedPipelineCandidates,
   getStoryHubSelectedPipelineProfiles,
@@ -151,5 +158,150 @@ describe('story-project-hub-selection-model', () => {
       selectingState.candidates[1],
     ]);
     expect(getStoryHubSelectedPipelineProfiles(reviewState)).toEqual([reviewState.profiles[0]]);
+  });
+
+  it('returns a ready candidate gate when selected candidates exist', () => {
+    const selectingState = {
+      candidates: [
+        { id: 'candidate-1', label: 'Первый кандидат' },
+        { id: 'candidate-2', label: 'Второй кандидат' },
+      ],
+      selectedIds: ['candidate-2'],
+      stage: 'selecting',
+    } as const;
+
+    expect(
+      getStoryHubCandidateSelectionGate(selectingState, 'Выберите хотя бы одного кандидата.'),
+    ).toEqual({
+      items: [selectingState.candidates[1]],
+      status: 'ready',
+    });
+  });
+
+  it('returns an empty candidate gate when selected ids match no candidates', () => {
+    const selectingState = {
+      candidates: [{ id: 'candidate-1', label: 'Первый кандидат' }],
+      selectedIds: ['missing-candidate'],
+      stage: 'selecting',
+    } as const;
+
+    expect(
+      getStoryHubCandidateSelectionGate(selectingState, 'Выберите хотя бы одного кандидата.'),
+    ).toEqual({
+      state: {
+        message: 'Выберите хотя бы одного кандидата.',
+        stage: 'error',
+      },
+      status: 'empty',
+    });
+  });
+
+  it('returns a ready profile gate when selected profiles exist', () => {
+    const reviewState = {
+      profiles: [
+        { candidateId: 'profile-1', label: 'Первый профиль' },
+        { candidateId: 'profile-2', label: 'Второй профиль' },
+      ],
+      selectedIds: ['profile-1'],
+      stage: 'review',
+    } as const;
+
+    expect(getStoryHubProfileSelectionGate(reviewState, 'Выберите хотя бы одну карточку.')).toEqual(
+      {
+        items: [reviewState.profiles[0]],
+        status: 'ready',
+      },
+    );
+  });
+
+  it('returns an empty profile gate when no profiles are selected', () => {
+    const reviewState = {
+      profiles: [{ candidateId: 'profile-1', label: 'Первый профиль' }],
+      selectedIds: [],
+      stage: 'review',
+    } as const;
+
+    expect(getStoryHubProfileSelectionGate(reviewState, 'Выберите хотя бы одну карточку.')).toEqual(
+      {
+        state: {
+          message: 'Выберите хотя бы одну карточку.',
+          stage: 'error',
+        },
+        status: 'empty',
+      },
+    );
+  });
+
+  it('creates finding and error pipeline states with caller-owned messages', () => {
+    expect(createStoryHubFindingPipelineState('Ищу кандидатов.')).toEqual({
+      message: 'Ищу кандидатов.',
+      stage: 'finding',
+    });
+    expect(createStoryHubErrorPipelineState('Не удалось завершить пайплайн.')).toEqual({
+      message: 'Не удалось завершить пайплайн.',
+      stage: 'error',
+    });
+  });
+
+  it('creates selecting pipeline state with all candidates selected in source order', () => {
+    const candidates = [
+      { id: 'candidate-1', label: 'Первый кандидат' },
+      { id: 'candidate-2', label: 'Второй кандидат' },
+    ] as const;
+
+    expect(createStoryHubSelectingPipelineState(candidates)).toEqual({
+      candidates,
+      selectedIds: ['candidate-1', 'candidate-2'],
+      stage: 'selecting',
+    });
+    expect(createStoryHubSelectingPipelineState([])).toEqual({
+      candidates: [],
+      selectedIds: [],
+      stage: 'selecting',
+    });
+  });
+
+  it('creates review pipeline state with all profiles selected in source order', () => {
+    const profiles = [
+      { candidateId: 'profile-1', label: 'Первый профиль' },
+      { candidateId: 'profile-2', label: 'Второй профиль' },
+    ] as const;
+
+    expect(createStoryHubReviewPipelineState(profiles)).toEqual({
+      profiles,
+      selectedIds: ['profile-1', 'profile-2'],
+      stage: 'review',
+    });
+    expect(createStoryHubReviewPipelineState([])).toEqual({
+      profiles: [],
+      selectedIds: [],
+      stage: 'review',
+    });
+  });
+
+  it('creates expanding pipeline state while preserving source candidates and selected ids', () => {
+    const selectingState = {
+      candidates: [
+        { id: 'candidate-1', label: 'Первый кандидат' },
+        { id: 'candidate-2', label: 'Второй кандидат' },
+      ],
+      selectedIds: ['candidate-2'],
+      stage: 'selecting',
+    } as const;
+
+    expect(
+      createStoryHubExpandingPipelineState(selectingState, {
+        currentLabel: 'Второй кандидат',
+        done: 1,
+        total: 3,
+      }),
+    ).toEqual({
+      candidates: selectingState.candidates,
+      currentLabel: 'Второй кандидат',
+      done: 1,
+      selectedIds: ['candidate-2'],
+      stage: 'expanding',
+      total: 3,
+    });
   });
 });
