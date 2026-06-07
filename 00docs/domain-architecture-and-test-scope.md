@@ -118,8 +118,8 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         1886 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/content slices extracted, continue narrowing handler orchestration. |
-| `src/features/story/StoryProjectHub.module.css`            |          970 | Warning; keep shared hub canvas/template/map styles here, while extracted dialog/sidebar UI CSS lives beside its components. |
+| `src/features/story/StoryProjectHub.tsx`                   |         1806 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content slices extracted, continue narrowing handler orchestration. |
+| `src/features/story/StoryProjectHub.module.css`            |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components. |
 | `src/features/story/StorySceneScreen.tsx`                  |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.    |
 | `src/features/story/StoryDraftAssistantDrawer.tsx`         |         1060 | Warning; pure prompt/runtime/message model moved out, keep future edits focused on UI state and window-backed orchestration. |
 | `src/features/story/StoryCharacterScreen.tsx`              |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                |
@@ -375,6 +375,11 @@ Completed frontend split: Story Hub manual entity/scene creation action orchestr
 layer entity creation, default label/title usage, busy/status transitions, map-state prepends and created-node
 selection/open callbacks through injected dependencies; `StoryProjectHub.tsx` keeps IPC bindings, project id,
 current map state snapshots and route navigation.
+
+Completed frontend split: Story Hub template selection screen now lives in
+`src/features/story/story-project-hub-template-screen.tsx` with local CSS in
+`src/features/story/story-project-hub-template-screen.module.css`; `StoryProjectHub.tsx` keeps template
+selection orchestration, project settings callback and the selected-template status badge on the canvas.
 
 Next Story Hub frontend split should extract more hub action/data helpers instead of adding new behavior to the
 screen monolith.

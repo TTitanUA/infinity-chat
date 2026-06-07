@@ -27,6 +27,7 @@ export const storyTestSuites = {
     'tests/app/story-parameters-assistant-tools.test.ts',
     'tests/app/story-project-hub-css.test.ts',
     'tests/app/story-project-hub-manual-create-actions.test.ts',
+    'tests/app/story-project-hub-template-screen.test.tsx',
     'tests/app/story-relation-ai-tools.test.ts',
     'tests/app/story-scene-player-role.test.ts',
     'tests/app/story-scene-screen-model.test.ts',

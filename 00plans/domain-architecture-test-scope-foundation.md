@@ -214,6 +214,11 @@ Future small stages should happen in this order:
    in `story-project-hub-manual-create-actions.ts` with focused coverage in
    `tests/app/story-project-hub-manual-create-actions.test.ts`; `src/features/story/StoryProjectHub.tsx` is
    now 1886 lines.
+   Fifty-seventh frontend split completed: Story Hub template selection screen now lives in
+   `story-project-hub-template-screen.tsx` with local CSS in
+   `story-project-hub-template-screen.module.css` and focused coverage in
+   `tests/app/story-project-hub-template-screen.test.tsx`; `src/features/story/StoryProjectHub.tsx` is now
+   1806 lines and `src/features/story/StoryProjectHub.module.css` is now 829 lines.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

@@ -14,6 +14,10 @@ const storyProjectHubSidebarsCss = readFileSync(
   resolve(process.cwd(), 'src/features/story/story-project-hub-sidebars.module.css'),
   'utf8',
 );
+const storyProjectHubTemplateScreenCss = readFileSync(
+  resolve(process.cwd(), 'src/features/story/story-project-hub-template-screen.module.css'),
+  'utf8',
+);
 
 function readCssRule(css: string, selector: string): string {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -26,8 +30,8 @@ function readCssRule(css: string, selector: string): string {
 describe('Story Project Hub CSS', () => {
   it('keeps template selection in a centered workspace while the story canvas stays full bleed', () => {
     const canvasHubRule = readCssRule(storyProjectHubCss, '.canvasHub');
-    const templateScreenRule = readCssRule(storyProjectHubCss, '.templateScreen');
-    const templatePickerRule = readCssRule(storyProjectHubCss, '.templatePicker');
+    const templateScreenRule = readCssRule(storyProjectHubTemplateScreenCss, '.templateScreen');
+    const templatePickerRule = readCssRule(storyProjectHubTemplateScreenCss, '.templatePicker');
 
     expect(canvasHubRule).toMatch(/(?:^|\n)\s*width:\s*100%;/);
     expect(templateScreenRule).toMatch(
