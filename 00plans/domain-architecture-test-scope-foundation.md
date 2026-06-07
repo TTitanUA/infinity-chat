@@ -193,6 +193,10 @@ Future small stages should happen in this order:
    in `src/features/story/story-location-screen-model.ts` with focused coverage in
    `tests/app/story-location-screen-model.test.ts`; `src/features/story/StoryLocationScreen.tsx` is now 814
    lines and in the warning range.
+   Fifty-second frontend split completed: Story Group pure form/profile/proposal/attribute helpers now live in
+   `src/features/story/story-group-screen-model.ts` with focused coverage in
+   `tests/app/story-group-screen-model.test.ts`; `src/features/story/StoryGroupScreen.tsx` is now 773 lines
+   and in the warning range.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

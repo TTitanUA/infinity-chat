@@ -21,6 +21,7 @@ export const storyTestSuites = {
     'tests/app/story-debug-display.test.ts',
     'tests/app/story-codex-drawer.test.tsx',
     'tests/app/story-character-screen-model.test.ts',
+    'tests/app/story-group-screen-model.test.ts',
     'tests/app/story-location-screen-model.test.ts',
     'tests/app/story-parameters-assistant-tools.test.ts',
     'tests/app/story-project-hub-css.test.ts',

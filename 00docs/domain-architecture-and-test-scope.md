@@ -122,6 +122,7 @@ Initial audit candidates:
 | `src/features/story/StorySceneScreen.tsx`                  |         1310 | Split-plan; pure scene form/reference/phase model moved out, continue with focused UI or action splits.                   |
 | `src/features/story/StoryCharacterScreen.tsx`              |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                |
 | `src/features/story/StoryLocationScreen.tsx`               |          814 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.              |
+| `src/features/story/StoryGroupScreen.tsx`                  |          773 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.              |
 | `src/features/story/story-character-screen-model.ts`       |          783 | Warning; owns pure character form/profile/proposal/relation helpers, split only if model behavior grows further.           |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
@@ -215,6 +216,11 @@ save/start/delete actions and JSX.
 Completed frontend split: Story Location pure model helpers now live in
 `src/features/story/story-location-screen-model.ts` with focused coverage in
 `tests/app/story-location-screen-model.test.ts`; `StoryLocationScreen.tsx` keeps loading, React state,
+handlers and JSX and is now in the warning range.
+
+Completed frontend split: Story Group pure model helpers now live in
+`src/features/story/story-group-screen-model.ts` with focused coverage in
+`tests/app/story-group-screen-model.test.ts`; `StoryGroupScreen.tsx` keeps loading, React state,
 handlers and JSX and is now in the warning range.
 
 Completed frontend split: Story Hub extraction dialogs, node inspector, relation/layer sidebars, delete relation

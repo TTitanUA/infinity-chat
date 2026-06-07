@@ -10,7 +10,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import type { IpcResponse, JsonValue } from '@shared/ipc';
+import type { IpcResponse } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
 import {
   Button,
@@ -23,16 +23,35 @@ import {
   StatusChip,
   TextInput,
 } from '@shared/ui';
-import {
-  StoryCharacterAssistantDrawer,
-  type StoryCharacterAssistantProfile,
-} from './StoryCharacterAssistantDrawer';
+import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type { GroupProfilePatchToolCall } from './story-group-assistant-tools';
+import {
+  applyGroupProposalChange,
+  createActiveProfileFieldDefinitions,
+  createAssistantProfile,
+  createGroupAssistantChatKey,
+  createGroupAttributes,
+  createGroupForm,
+  createGroupProfileProposal,
+  describeProfileStatus,
+  describeVisibility,
+  findGroupEntity,
+  getErrorMessage,
+  getSourceNodeId,
+  profileStatusOptions,
+  sortProfileFields,
+  type GroupAttributesDraft,
+  type GroupEntity,
+  type GroupForm,
+  type GroupProfileProposal,
+  type GroupProfileProposalChange,
+  type GroupProfileStatus,
+  type GroupProposalField,
+  type ProfileFieldSchema,
+} from './story-group-screen-model';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
-type GroupEntity = IpcResponse<'storyCodex:listEntities'>[number];
-type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 type LoadStatus = 'error' | 'loaded' | 'loading' | 'not-found' | 'template-required';
 type DeleteStatus = 'deleting' | 'error' | 'idle';
 type SaveStatus = 'error' | 'idle' | 'saved' | 'saving';
@@ -43,119 +62,6 @@ type StoryGroupScreenProps = {
   readonly onOpenProfileFields?: () => Promise<void> | void;
   readonly projectId: string;
 };
-
-type GroupProfileStatus = 'candidate' | 'confirmed' | 'draft';
-type GroupProfileFieldKey =
-  | 'conflicts'
-  | 'dynamics'
-  | 'extras'
-  | 'members_summary'
-  | 'relations_summary'
-  | 'role'
-  | 'rules'
-  | 'type';
-
-type GroupAttributesDraft = Record<GroupProfileFieldKey, string> & {
-  readonly status: GroupProfileStatus;
-};
-
-type GroupProfileFieldDefinition = {
-  readonly aiEditable?: boolean;
-  readonly description: string;
-  readonly includeInContext?: boolean;
-  readonly key: GroupProfileFieldKey;
-  readonly label: string;
-  readonly promptHint?: string;
-  readonly rows?: number;
-};
-
-type GroupForm = {
-  readonly attributes: GroupAttributesDraft;
-  readonly label: string;
-  readonly name: string;
-  readonly summary: string;
-  readonly visibility: StoryEntityVisibility;
-};
-
-type GroupProfileProposal = {
-  readonly changes: readonly GroupProfileProposalChange[];
-  readonly summary: string;
-};
-
-type GroupProfileProposalChange = {
-  readonly field: GroupProposalField;
-  readonly id: string;
-  readonly label: string;
-  readonly nextValue: string;
-  readonly previousValue: string;
-};
-
-type GroupProposalField = 'name' | 'status' | 'summary' | 'visibility' | GroupProfileFieldKey;
-
-const profileStatusOptions = [
-  { id: 'draft', label: 'Черновик' },
-  { id: 'candidate', label: 'Кандидат' },
-  { id: 'confirmed', label: 'Подтверждено' },
-] satisfies readonly { readonly id: GroupProfileStatus; readonly label: string }[];
-
-const groupProfileFieldKeys = [
-  'type',
-  'members_summary',
-  'role',
-  'dynamics',
-  'rules',
-  'conflicts',
-  'relations_summary',
-  'extras',
-] satisfies readonly GroupProfileFieldKey[];
-
-const profileFieldDefinitions = [
-  {
-    description: 'Тип группы: семья, друзья, жители деревни, клуб, институция, сообщество.',
-    key: 'type',
-    label: 'type',
-  },
-  {
-    description: 'Кто входит в группу: имена, роли участников, примерный состав.',
-    key: 'members_summary',
-    label: 'members_summary',
-    rows: 3,
-  },
-  {
-    description: 'Зачем группа важна в истории: давление, опора, конфликт, источник событий.',
-    key: 'role',
-    label: 'role',
-  },
-  {
-    description: 'Внутренняя динамика: настроение, иерархия, союзы, привычные роли, давление.',
-    key: 'dynamics',
-    label: 'dynamics',
-    rows: 3,
-  },
-  {
-    description: 'Явные и негласные правила группы, традиции, запреты и ожидания.',
-    key: 'rules',
-    label: 'rules',
-  },
-  {
-    description: 'Напряжения и нерешенные проблемы внутри группы или вокруг нее.',
-    key: 'conflicts',
-    label: 'conflicts',
-    rows: 3,
-  },
-  {
-    description: 'Краткая сводка связей с персонажами, локациями, сценами и другими группами.',
-    key: 'relations_summary',
-    label: 'relations_summary',
-    rows: 3,
-  },
-  {
-    description: 'Свободные заметки для нюансов, которые не помещаются в компактные поля.',
-    key: 'extras',
-    label: 'extras',
-    rows: 4,
-  },
-] satisfies readonly GroupProfileFieldDefinition[];
 
 export function StoryGroupScreen({
   groupId,
@@ -436,35 +342,9 @@ export function StoryGroupScreen({
   }
 
   function applyProposalChange(change: GroupProfileProposalChange): void {
-    if (change.field === 'name') {
-      updateForm({ label: change.nextValue, name: change.nextValue });
-      return;
-    }
-
-    if (change.field === 'summary') {
-      updateForm({ summary: change.nextValue });
-      return;
-    }
-
-    if (change.field === 'visibility') {
-      const visibility = normalizeVisibilityPatch(change.nextValue);
-
-      if (visibility !== undefined) {
-        updateForm({ visibility });
-      }
-      return;
-    }
-
-    if (change.field === 'status') {
-      const status = normalizeProfileStatusPatch(change.nextValue);
-
-      if (status !== undefined) {
-        updateAttributes({ status });
-      }
-      return;
-    }
-
-    updateAttributes({ [change.field]: change.nextValue });
+    setForm((current) => (current === null ? current : applyGroupProposalChange(current, change)));
+    setSaveErrorMessage('');
+    setSaveStatus('idle');
   }
 
   return (
@@ -888,366 +768,5 @@ function GroupProfileProposalPreview({
         ))}
       </ol>
     </section>
-  );
-}
-
-function createGroupForm(entity: GroupEntity): GroupForm {
-  const attributes = normalizeGroupAttributes(entity.attributes);
-  const label = entity.label;
-  const name = getGroupNarrativeName(entity);
-  const summary = entity.summary;
-
-  return {
-    attributes,
-    label,
-    name,
-    summary,
-    visibility: entity.visibility,
-  };
-}
-
-function getGroupNarrativeName(entity: GroupEntity): string {
-  const attributeName = getRecordString(toRecord(entity.attributes), 'name');
-
-  return attributeName || entity.label;
-}
-
-function createActiveProfileFieldDefinitions(
-  fields: readonly ProfileFieldSchema[],
-): readonly GroupProfileFieldDefinition[] {
-  const definitions = sortProfileFields(fields)
-    .filter((field) => field.storagePath === `attributes.${field.key}`)
-    .flatMap((field) => {
-      const key = toGroupProfileFieldKey(field.key);
-
-      if (key === null) {
-        return [];
-      }
-
-      const fallbackDefinition = profileFieldDefinitions.find((item) => item.key === key);
-
-      return [
-        {
-          aiEditable: field.aiEditable,
-          description: field.description || fallbackDefinition?.description || '',
-          includeInContext: field.includeInContext,
-          key,
-          label: key,
-          promptHint: field.promptHint,
-          ...(fallbackDefinition?.rows === undefined ? {} : { rows: fallbackDefinition.rows }),
-        },
-      ];
-    });
-
-  return definitions.length > 0 ? definitions : profileFieldDefinitions;
-}
-
-function createAssistantProfile(
-  form: GroupForm,
-  profileId: string,
-  refSlug: string,
-  profileDefinitions: readonly GroupProfileFieldDefinition[],
-): StoryCharacterAssistantProfile {
-  const displayName = `${form.label} (${refSlug})`;
-
-  return {
-    description: form.summary,
-    displayName,
-    fields: profileDefinitions.map((field) => ({
-      aiEditable: field.aiEditable !== false,
-      description: field.description,
-      includeInContext: field.includeInContext !== false,
-      key: field.key,
-      promptHint: field.promptHint ?? '',
-    })),
-    id: profileId,
-    importance: '',
-    name: form.name,
-    profile: Object.fromEntries(
-      profileDefinitions
-        .filter((field) => field.includeInContext !== false)
-        .map((field) => [field.key, form.attributes[field.key]]),
-    ),
-    refSlug,
-    status: form.attributes.status,
-    visibility: form.visibility,
-  };
-}
-
-function createGroupProfileProposal(
-  toolCall: GroupProfilePatchToolCall,
-  form: GroupForm,
-  profileDefinitions: readonly GroupProfileFieldDefinition[],
-): GroupProfileProposal | null {
-  const changes: GroupProfileProposalChange[] = [];
-  const patch = toolCall.patch;
-  const activeFieldKeys = profileDefinitions
-    .filter((field) => field.aiEditable !== false)
-    .map((field) => field.key);
-
-  addProposalChange(changes, {
-    field: 'name',
-    label: 'Название',
-    nextValue: patch.name,
-    previousValue: form.name,
-  });
-  addProposalChange(changes, {
-    field: 'summary',
-    label: 'Описание',
-    nextValue: patch.description,
-    previousValue: form.summary,
-  });
-  addProposalChange(changes, {
-    field: 'visibility',
-    label: 'Видимость',
-    nextValue: normalizeVisibilityPatch(patch.visibility),
-    previousValue: form.visibility,
-  });
-  addProposalChange(changes, {
-    field: 'status',
-    label: 'Статус',
-    nextValue: normalizeProfileStatusPatch(patch.status),
-    previousValue: form.attributes.status,
-  });
-
-  if (patch.profile !== undefined) {
-    activeFieldKeys.forEach((fieldKey) => {
-      addProposalChange(changes, {
-        field: fieldKey,
-        label: fieldKey,
-        nextValue: getPatchProfileValue(patch.profile ?? {}, fieldKey),
-        previousValue: form.attributes[fieldKey],
-      });
-    });
-  }
-
-  if (changes.length === 0) {
-    return null;
-  }
-
-  return {
-    changes,
-    summary: toolCall.summary,
-  };
-}
-
-function addProposalChange(
-  changes: GroupProfileProposalChange[],
-  {
-    field,
-    label,
-    nextValue,
-    previousValue,
-  }: {
-    readonly field: GroupProposalField;
-    readonly label: string;
-    readonly nextValue: string | undefined;
-    readonly previousValue: string;
-  },
-): void {
-  const normalizedNext = (nextValue ?? '').trim();
-
-  if (normalizedNext.length === 0 || normalizedNext === previousValue.trim()) {
-    return;
-  }
-
-  changes.push({
-    field,
-    id: `${field}-${changes.length}`,
-    label,
-    nextValue: normalizedNext,
-    previousValue,
-  });
-}
-
-function createGroupAttributes({
-  draft,
-  existingAttributes,
-  name,
-  sourceNodeId,
-}: {
-  readonly draft: GroupAttributesDraft;
-  readonly existingAttributes: JsonValue | undefined;
-  readonly name: string;
-  readonly sourceNodeId: string;
-}): Record<string, JsonValue> {
-  const existing = toRecord(existingAttributes);
-  const attributes: Record<string, JsonValue> = {
-    ...existing,
-    name,
-    profileStatus: draft.status,
-    sourceNodeId,
-    storyGroupProfileVersion: 1,
-  };
-
-  groupProfileFieldKeys.forEach((key) => {
-    const value = draft[key].trim();
-
-    if (value.length > 0) {
-      attributes[key] = value;
-    } else {
-      delete attributes[key];
-    }
-  });
-
-  return attributes;
-}
-
-function normalizeGroupAttributes(value: JsonValue): GroupAttributesDraft {
-  const record = toRecord(value);
-
-  return {
-    conflicts: getRecordString(record, 'conflicts'),
-    dynamics: getRecordString(record, 'dynamics'),
-    extras: getRecordString(record, 'extras'),
-    members_summary: getRecordString(record, 'members_summary'),
-    relations_summary: getRecordString(record, 'relations_summary'),
-    role: getRecordString(record, 'role'),
-    rules: getRecordString(record, 'rules'),
-    status: normalizeProfileStatus(getRecordString(record, 'profileStatus')),
-    type: getRecordString(record, 'type'),
-  };
-}
-
-function findGroupEntity(groups: readonly GroupEntity[], groupId: string): GroupEntity | null {
-  return (
-    groups.find((group) => group.id === groupId) ??
-    groups.find((group) => getSourceNodeId(group.attributes) === groupId) ??
-    null
-  );
-}
-
-function sortProfileFields(fields: readonly ProfileFieldSchema[]): readonly ProfileFieldSchema[] {
-  return [...fields]
-    .filter((field) => field.isEnabled)
-    .sort(
-      (left, right) => left.sortOrder - right.sortOrder || left.label.localeCompare(right.label),
-    );
-}
-
-function createGroupAssistantChatKey(groupId: string): string {
-  const normalized = groupId
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  return `story-group-${normalized || 'entity'}`;
-}
-
-function describeProfileStatus(status: GroupProfileStatus): string {
-  return profileStatusOptions.find((option) => option.id === status)?.label ?? status;
-}
-
-function describeVisibility(visibility: StoryEntityVisibility): string {
-  switch (visibility) {
-    case 'assistant-visible':
-      return 'Видно AI';
-    case 'private':
-      return 'Приватно';
-    case 'user-visible':
-      return 'Видно пользователю';
-  }
-}
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Неизвестная ошибка.';
-}
-
-function normalizeProfileStatus(value: string): GroupProfileStatus {
-  if (value === 'confirmed') {
-    return 'confirmed';
-  }
-
-  if (value === 'draft') {
-    return 'draft';
-  }
-
-  return 'candidate';
-}
-
-function normalizeProfileStatusPatch(value: string | undefined): GroupProfileStatus | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  if (value === 'confirmed' || value === 'Подтверждено') {
-    return 'confirmed';
-  }
-
-  if (value === 'candidate' || value === 'Кандидат') {
-    return 'candidate';
-  }
-
-  if (value === 'draft' || value === 'Черновик') {
-    return 'draft';
-  }
-
-  return undefined;
-}
-
-function normalizeVisibilityPatch(value: string | undefined): StoryEntityVisibility | undefined {
-  if (value === 'assistant-visible' || value === 'user-visible' || value === 'private') {
-    return value;
-  }
-
-  return undefined;
-}
-
-function getPatchProfileValue(
-  profilePatch: Readonly<Record<string, string>>,
-  key: GroupProfileFieldKey,
-): string | undefined {
-  return profilePatch[key] ?? profilePatch[key.replace('_', '-')];
-}
-
-function isGroupProfileFieldKey(value: string): value is GroupProfileFieldKey {
-  return groupProfileFieldKeys.some((fieldKey) => fieldKey === value);
-}
-
-function toGroupProfileFieldKey(value: string): GroupProfileFieldKey | null {
-  return isGroupProfileFieldKey(value) ? value : null;
-}
-
-function getSourceNodeId(attributes: JsonValue | undefined): string | null {
-  return getRecordString(toRecord(attributes), 'sourceNodeId') || null;
-}
-
-function getRecordString(record: Record<string, JsonValue>, key: string): string {
-  const value = record[key];
-
-  if (typeof value === 'string') {
-    return value;
-  }
-
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-
-  if (Array.isArray(value)) {
-    return value
-      .map((item) =>
-        typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean'
-          ? String(item)
-          : '',
-      )
-      .filter(Boolean)
-      .join('; ');
-  }
-
-  return '';
-}
-
-function toRecord(value: JsonValue | undefined): Record<string, JsonValue> {
-  if (!isJsonRecord(value)) {
-    return {};
-  }
-
-  return { ...value };
-}
-
-function isJsonRecord(value: JsonValue | undefined): value is Record<string, JsonValue> {
-  return (
-    value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value)
   );
 }
