@@ -57,6 +57,7 @@ import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
 import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
 import {
   createStoryHubExtractionCloseHandler,
+  createStoryHubExtractionProgressHandler,
   getStoryHubExtractionSelectedCandidates,
   getStoryHubExtractionSelectedProfiles,
   startStoryHubExtractionExpansion,
@@ -100,7 +101,6 @@ import { persistStoryHubRelationProfiles } from './story-project-hub-relation-pr
 import { runStoryHubRelationProfileExpansion } from './story-project-hub-relation-profile-runner';
 import {
   createStoryHubErrorPipelineState,
-  createStoryHubExpandingPipelineState,
   createStoryHubFindingPipelineState,
   createStoryHubReviewPipelineState,
   createStoryHubSelectingPipelineState,
@@ -863,15 +863,10 @@ export function StoryProjectHub({
         createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
-        onProgress: ({ candidate, done, total }) => {
-          setCharacterExtractionPipeline(
-            createStoryHubExpandingPipelineState(characterExtractionPipeline, {
-              currentLabel: candidate.label,
-              done,
-              total,
-            }),
-          );
-        },
+        onProgress: createStoryHubExtractionProgressHandler(
+          characterExtractionPipeline,
+          setCharacterExtractionPipeline,
+        ),
         profileFields,
         project,
         projectId: project.id,
@@ -1050,15 +1045,10 @@ export function StoryProjectHub({
         createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
-        onProgress: ({ candidate, done, total }) => {
-          setLocationExtractionPipeline(
-            createStoryHubExpandingPipelineState(locationExtractionPipeline, {
-              currentLabel: candidate.label,
-              done,
-              total,
-            }),
-          );
-        },
+        onProgress: createStoryHubExtractionProgressHandler(
+          locationExtractionPipeline,
+          setLocationExtractionPipeline,
+        ),
         profileFields,
         project,
         projectId: project.id,
@@ -1237,15 +1227,10 @@ export function StoryProjectHub({
         createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
-        onProgress: ({ candidate, done, total }) => {
-          setGroupExtractionPipeline(
-            createStoryHubExpandingPipelineState(groupExtractionPipeline, {
-              currentLabel: candidate.label,
-              done,
-              total,
-            }),
-          );
-        },
+        onProgress: createStoryHubExtractionProgressHandler(
+          groupExtractionPipeline,
+          setGroupExtractionPipeline,
+        ),
         profileFields,
         project,
         projectId: project.id,
@@ -1425,15 +1410,10 @@ export function StoryProjectHub({
         createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
-        onProgress: ({ candidate, done, total }) => {
-          setCanonExtractionPipeline(
-            createStoryHubExpandingPipelineState(canonExtractionPipeline, {
-              currentLabel: candidate.label,
-              done,
-              total,
-            }),
-          );
-        },
+        onProgress: createStoryHubExtractionProgressHandler(
+          canonExtractionPipeline,
+          setCanonExtractionPipeline,
+        ),
         profileFields,
         project,
         projectId: project.id,
@@ -1613,15 +1593,10 @@ export function StoryProjectHub({
         createLowPrecisionRuntimeSettings,
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
-        onProgress: ({ candidate, done, total }) => {
-          setStorylineExtractionPipeline(
-            createStoryHubExpandingPipelineState(storylineExtractionPipeline, {
-              currentLabel: candidate.label,
-              done,
-              total,
-            }),
-          );
-        },
+        onProgress: createStoryHubExtractionProgressHandler(
+          storylineExtractionPipeline,
+          setStorylineExtractionPipeline,
+        ),
         profileFields,
         project,
         projectId: project.id,
@@ -1889,15 +1864,10 @@ export function StoryProjectHub({
         draftMarkdown: storySetup.draftMarkdown,
         ensureAssistantSession: ensureStoryLayerAssistantSession,
         entities: mapLoadState.entities,
-        onProgress: ({ candidate, done, total }) => {
-          setRelationExtractionPipeline(
-            createStoryHubExpandingPipelineState(relationExtractionPipeline, {
-              currentLabel: candidate.label,
-              done,
-              total,
-            }),
-          );
-        },
+        onProgress: createStoryHubExtractionProgressHandler(
+          relationExtractionPipeline,
+          setRelationExtractionPipeline,
+        ),
         project,
         projectId: project.id,
         selectedCandidates,

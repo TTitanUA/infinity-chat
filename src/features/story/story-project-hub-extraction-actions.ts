@@ -24,6 +24,14 @@ type StoryHubExtractionExpansionState<TCandidate extends StoryHubExtractionExpan
   readonly candidates: readonly TCandidate[];
   readonly selectedIds: readonly string[];
 };
+type StoryHubExtractionProgressCandidate = StoryHubExtractionExpansionCandidate & {
+  readonly label: string;
+};
+type StoryHubExtractionProgress<TCandidate extends StoryHubExtractionProgressCandidate> = {
+  readonly candidate: TCandidate;
+  readonly done: number;
+  readonly total: number;
+};
 type StoryHubExtractionProfileSelectionState<TProfile extends { readonly candidateId: string }> = {
   readonly profiles: readonly TProfile[];
   readonly selectedIds: readonly string[];
@@ -104,4 +112,21 @@ export function startStoryHubExtractionExpansion<
       total: selectedCandidates.length,
     }),
   );
+}
+
+export function createStoryHubExtractionProgressHandler<
+  TCandidate extends StoryHubExtractionProgressCandidate,
+>(
+  state: StoryHubExtractionExpansionState<TCandidate>,
+  setPipeline: StoryHubExtractionPipelineExpansionSetter<TCandidate>,
+): (progress: StoryHubExtractionProgress<TCandidate>) => void {
+  return ({ candidate, done, total }): void => {
+    setPipeline(
+      createStoryHubExpandingPipelineState(state, {
+        currentLabel: candidate.label,
+        done,
+        total,
+      }),
+    );
+  };
 }

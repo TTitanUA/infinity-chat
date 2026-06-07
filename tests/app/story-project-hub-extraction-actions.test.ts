@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createStoryHubExtractionCloseHandler,
+  createStoryHubExtractionProgressHandler,
   getStoryHubExtractionSelectedCandidates,
   getStoryHubExtractionSelectedProfiles,
   resolveStoryHubExtractionSelectionGate,
@@ -211,6 +212,56 @@ describe('story-project-hub-extraction-actions', () => {
       selectedIds: ['candidate-1'],
       stage: 'expanding',
       total: 0,
+    });
+  });
+
+  it('creates a progress handler that applies expansion progress state', () => {
+    const state = {
+      candidates: [
+        { id: 'candidate-1', label: 'Анна' },
+        { id: 'candidate-2', label: 'Борис' },
+      ],
+      selectedIds: ['candidate-1', 'candidate-2'],
+    };
+    const setPipeline = vi.fn();
+
+    const handleProgress = createStoryHubExtractionProgressHandler(state, setPipeline);
+
+    handleProgress({ candidate: state.candidates[1], done: 1, total: 2 });
+
+    expect(setPipeline).toHaveBeenCalledWith({
+      candidates: state.candidates,
+      currentLabel: 'Борис',
+      done: 1,
+      selectedIds: ['candidate-1', 'candidate-2'],
+      stage: 'expanding',
+      total: 2,
+    });
+  });
+
+  it('reuses the progress handler for later progress updates', () => {
+    const state = {
+      candidates: [
+        { id: 'candidate-1', label: 'Анна' },
+        { id: 'candidate-2', label: 'Борис' },
+      ],
+      selectedIds: ['candidate-1', 'candidate-2'],
+    };
+    const setPipeline = vi.fn();
+
+    const handleProgress = createStoryHubExtractionProgressHandler(state, setPipeline);
+
+    handleProgress({ candidate: state.candidates[0], done: 1, total: 2 });
+    handleProgress({ candidate: state.candidates[1], done: 2, total: 2 });
+
+    expect(setPipeline).toHaveBeenCalledTimes(2);
+    expect(setPipeline).toHaveBeenLastCalledWith({
+      candidates: state.candidates,
+      currentLabel: 'Борис',
+      done: 2,
+      selectedIds: ['candidate-1', 'candidate-2'],
+      stage: 'expanding',
+      total: 2,
     });
   });
 });
