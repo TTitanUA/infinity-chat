@@ -103,10 +103,7 @@ import { runStoryHubRelationCandidateExtractionFlow } from './story-project-hub-
 import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-relation-profile-expansion-actions';
 import { runStoryHubRelationProfilePersistenceFlow } from './story-project-hub-relation-profile-persistence-actions';
 import { createStoryHubExtractionSelectionUpdater } from './story-project-hub-selection-model';
-import {
-  createStoryReadinessAuditSystemPrompt,
-  createStoryReadinessAuditUserPrompt,
-} from './story-project-hub-readiness-audit-prompts';
+import { runStoryHubReadinessAuditFlow } from './story-project-hub-readiness-audit-actions';
 import type { RelationToolId } from './story-project-hub-relation-tools';
 import {
   DeleteHubRelationDialog,
@@ -174,9 +171,6 @@ const locationExtractionConfig = getStoryHubLayerExtractionConfig('locations');
 const groupExtractionConfig = getStoryHubLayerExtractionConfig('groups');
 const canonExtractionConfig = getStoryHubLayerExtractionConfig('canon');
 const storylineExtractionConfig = getStoryHubLayerExtractionConfig('storylines');
-const STORY_READINESS_AUDIT_CHAT_KEY = 'story-readiness-audit';
-const STORY_READINESS_AUDIT_SESSION_KIND = 'story-readiness-audit';
-const STORY_READINESS_AUDIT_SESSION_TITLE = 'AI аудит: готовность к сценам';
 function sendStoryHubToolMessage(
   input: StoryHubToolMessageInput,
 ): Promise<IpcResponse<'chatRuntime:sendMessage'>> {
@@ -1239,71 +1233,23 @@ export function StoryProjectHub({
   }
 
   async function handleRunStoryReadinessAudit(): Promise<void> {
-    if (isRunningReadinessAudit) {
-      return;
-    }
-
-    setIsRunningReadinessAudit(true);
-    setLayerActionStatus(null);
-    setReadinessAuditState({
-      message: 'Проверяю готовность истории к первым сценам.',
-      stage: 'running',
+    await runStoryHubReadinessAuditFlow({
+      createLowPrecisionRuntimeSettings,
+      createSession: (input) => window.infinity.sessions.create(input),
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      isBusy: isRunningReadinessAudit,
+      listEntities: (input) => window.infinity.storyCodex.listEntities(input),
+      listSessions: (input) => window.infinity.sessions.list(input),
+      project,
+      projectId: project.id,
+      relations: mapLoadState.relations,
+      sendToolMessage: sendStoryHubToolMessage,
+      setActionStatus: setLayerActionStatus,
+      setIsBusy: setIsRunningReadinessAudit,
+      setReadinessAuditState,
+      storySetup,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
     });
-
-    try {
-      const [assistantSessions, assistantSettings, currentEntities] = await Promise.all([
-        window.infinity.sessions.list({ projectId: project.id }),
-        window.infinity.projectAiChats.getSettings({
-          projectId: project.id,
-          chatKey: STORY_READINESS_AUDIT_CHAT_KEY,
-        }),
-        window.infinity.storyCodex.listEntities({ projectId: project.id }),
-      ]);
-      const systemPrompt = createStoryReadinessAuditSystemPrompt({ project });
-      const assistantSession = await ensureStoryReadinessAuditSession({
-        projectId: project.id,
-        sessions: assistantSessions,
-        systemPrompt,
-      });
-
-      await window.infinity.sessions.update({
-        id: assistantSession.id,
-        settings: {
-          prompts: {
-            systemPrompt,
-          },
-        },
-      });
-
-      const runtimeSettings = buildStoryAssistantRuntimeSettings(assistantSettings);
-      const result = await sendStoryHubToolMessage({
-        content: createStoryReadinessAuditUserPrompt({
-          entities: currentEntities,
-          project,
-          relations: mapLoadState.relations,
-          storySetup,
-        }),
-        projectId: project.id,
-        sessionId: assistantSession.id,
-        runtimeSettings: createLowPrecisionRuntimeSettings(runtimeSettings),
-      });
-
-      setReadinessAuditState({
-        content: result.assistantMessage.content.trim(),
-        stage: 'done',
-      });
-    } catch {
-      setReadinessAuditState({
-        message: 'Не удалось выполнить аудит готовности к сценам.',
-        stage: 'error',
-      });
-      setLayerActionStatus({
-        message: 'Не удалось выполнить аудит готовности к сценам.',
-        tone: 'danger',
-      });
-    } finally {
-      setIsRunningReadinessAudit(false);
-    }
   }
 
   async function handleCreateRelationsFromDraft(toolId: RelationToolId): Promise<void> {
@@ -2065,38 +2011,6 @@ async function ensureStoryLayerAssistantSession({
   });
 }
 
-async function ensureStoryReadinessAuditSession({
-  projectId,
-  sessions,
-  systemPrompt,
-}: {
-  readonly projectId: string;
-  readonly sessions: readonly StoryLayerAssistantSession[];
-  readonly systemPrompt: string;
-}): Promise<StoryLayerAssistantSession> {
-  const existingSession = findStoryReadinessAuditSession(sessions);
-
-  if (existingSession !== null) {
-    return existingSession;
-  }
-
-  return await window.infinity.sessions.create({
-    projectId,
-    title: STORY_READINESS_AUDIT_SESSION_TITLE,
-    settings: {
-      createdBy: 'story-hub',
-      prompts: {
-        systemPrompt,
-      },
-      settingsVersion: 1,
-      storyReadinessAudit: {
-        kind: STORY_READINESS_AUDIT_SESSION_KIND,
-        version: 1,
-      },
-    },
-  });
-}
-
 function findStoryLayerAssistantSession(
   sessions: readonly StoryLayerAssistantSession[],
   {
@@ -2116,19 +2030,6 @@ function findStoryLayerAssistantSession(
         getRecordString(marker, 'kind') === sessionKind &&
         getRecordString(marker, 'layerId') === layerId
       );
-    }) ?? null
-  );
-}
-
-function findStoryReadinessAuditSession(
-  sessions: readonly StoryLayerAssistantSession[],
-): StoryLayerAssistantSession | null {
-  return (
-    sessions.find((session) => {
-      const settings = toRecord(session.settings);
-      const marker = toRecord(settings.storyReadinessAudit);
-
-      return getRecordString(marker, 'kind') === STORY_READINESS_AUDIT_SESSION_KIND;
     }) ?? null
   );
 }
