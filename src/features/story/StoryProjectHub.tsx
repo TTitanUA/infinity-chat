@@ -65,9 +65,8 @@ import {
   createStoryHubExtractionCloseHandler,
   createStoryHubExtractionFindingHandler,
   createStoryHubExtractionProgressHandler,
-  getStoryHubExtractionSelectedCandidates,
   startStoryHubExtractionCandidateDiscovery,
-  startStoryHubExtractionExpansion,
+  startStoryHubExtractionCandidateExpansion,
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
 import { runStoryHubRelationCandidateExtraction } from './story-project-hub-relation-candidate-runner';
@@ -813,7 +812,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
+    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
       characterExtractionPipeline,
       'Выберите хотя бы одного кандидата.',
       setCharacterExtractionPipeline,
@@ -823,13 +822,6 @@ export function StoryProjectHub({
     if (selectedCandidates === null) {
       return;
     }
-
-    startStoryHubExtractionExpansion(
-      characterExtractionPipeline,
-      selectedCandidates,
-      setCharacterExtractionPipeline,
-      setIsExtractingCharacters,
-    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -983,7 +975,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
+    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
       locationExtractionPipeline,
       'Выберите хотя бы одну локацию.',
       setLocationExtractionPipeline,
@@ -993,13 +985,6 @@ export function StoryProjectHub({
     if (selectedCandidates === null) {
       return;
     }
-
-    startStoryHubExtractionExpansion(
-      locationExtractionPipeline,
-      selectedCandidates,
-      setLocationExtractionPipeline,
-      setIsExtractingLocations,
-    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -1151,7 +1136,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
+    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
       groupExtractionPipeline,
       'Выберите хотя бы одну группу.',
       setGroupExtractionPipeline,
@@ -1161,13 +1146,6 @@ export function StoryProjectHub({
     if (selectedCandidates === null) {
       return;
     }
-
-    startStoryHubExtractionExpansion(
-      groupExtractionPipeline,
-      selectedCandidates,
-      setGroupExtractionPipeline,
-      setIsExtractingGroups,
-    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -1320,7 +1298,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
+    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
       canonExtractionPipeline,
       'Выберите хотя бы один факт канона.',
       setCanonExtractionPipeline,
@@ -1330,13 +1308,6 @@ export function StoryProjectHub({
     if (selectedCandidates === null) {
       return;
     }
-
-    startStoryHubExtractionExpansion(
-      canonExtractionPipeline,
-      selectedCandidates,
-      setCanonExtractionPipeline,
-      setIsExtractingCanon,
-    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -1491,7 +1462,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
+    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
       storylineExtractionPipeline,
       'Выберите хотя бы одну линию истории.',
       setStorylineExtractionPipeline,
@@ -1501,13 +1472,6 @@ export function StoryProjectHub({
     if (selectedCandidates === null) {
       return;
     }
-
-    startStoryHubExtractionExpansion(
-      storylineExtractionPipeline,
-      selectedCandidates,
-      setStorylineExtractionPipeline,
-      setIsExtractingStorylines,
-    );
 
     try {
       const [assistantSessions, assistantSettings, profileFields] = await Promise.all([
@@ -1753,7 +1717,7 @@ export function StoryProjectHub({
       return;
     }
 
-    const selectedCandidates = getStoryHubExtractionSelectedCandidates(
+    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
       relationExtractionPipeline,
       'Выберите хотя бы одну связь.',
       setRelationExtractionPipeline,
@@ -1763,13 +1727,6 @@ export function StoryProjectHub({
     if (selectedCandidates === null) {
       return;
     }
-
-    startStoryHubExtractionExpansion(
-      relationExtractionPipeline,
-      selectedCandidates,
-      setRelationExtractionPipeline,
-      setIsExtractingRelations,
-    );
 
     try {
       const [assistantSessions, assistantSettings] = await Promise.all([

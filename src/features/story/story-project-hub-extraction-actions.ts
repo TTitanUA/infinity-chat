@@ -96,6 +96,13 @@ type StoryHubExtractionReviewPipelineSetter<TProfile extends StoryHubExtractionP
 type StoryHubExtractionPipelineExpansionSetter<
   TCandidate extends StoryHubExtractionExpansionCandidate,
 > = (state: StoryHubExpandingPipelineState<TCandidate>) => void;
+type StoryHubExtractionCandidateExpansionSetter<
+  TCandidate extends StoryHubExtractionExpansionCandidate,
+> = (
+  state:
+    | StoryHubExtractionSelectionErrorState<TCandidate>
+    | StoryHubExpandingPipelineState<TCandidate>,
+) => void;
 type StoryHubExtractionBusyStarter = (isBusy: true) => void;
 type StoryHubExtractionBusySetter =
   & StoryHubExtractionBusyResetter
@@ -229,6 +236,29 @@ export function startStoryHubExtractionExpansion<
       total: selectedCandidates.length,
     }),
   );
+}
+
+export function startStoryHubExtractionCandidateExpansion<
+  TCandidate extends StoryHubExtractionExpansionCandidate,
+>(
+  state: StoryHubExtractionCandidateSelectionState<TCandidate>,
+  emptyMessage: string,
+  setPipeline: StoryHubExtractionCandidateExpansionSetter<TCandidate>,
+  setIsBusy: StoryHubExtractionBusySetter,
+): readonly TCandidate[] | null {
+  const selectedCandidates = getStoryHubExtractionSelectedCandidates(
+    state,
+    emptyMessage,
+    setPipeline,
+    setIsBusy,
+  );
+
+  if (selectedCandidates === null) {
+    return null;
+  }
+
+  startStoryHubExtractionExpansion(state, selectedCandidates, setPipeline, setIsBusy);
+  return selectedCandidates;
 }
 
 export function createStoryHubExtractionProgressHandler<

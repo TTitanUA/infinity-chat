@@ -13,6 +13,7 @@ import {
   getStoryHubExtractionSelectedProfiles,
   resolveStoryHubExtractionSelectionGate,
   startStoryHubExtractionCandidateDiscovery,
+  startStoryHubExtractionCandidateExpansion,
   startStoryHubExtractionExpansion,
   startStoryHubExtractionProfilePersistence,
 } from '@features/story/story-project-hub-extraction-actions';
@@ -326,6 +327,73 @@ describe('story-project-hub-extraction-actions', () => {
       stage: 'error',
     });
     expect(setIsBusy).toHaveBeenCalledWith(false);
+  });
+
+  it('starts selected candidate expansion after selected candidates are ready', () => {
+    const calls: string[] = [];
+    const state = {
+      candidates: [
+        { id: 'candidate-1', label: 'Анна' },
+        { id: 'candidate-2', label: 'Борис' },
+      ],
+      selectedIds: ['candidate-2'],
+    };
+    const setPipeline = vi.fn((value: unknown) => {
+      calls.push(`pipeline:${JSON.stringify(value)}`);
+    });
+    const setIsBusy = vi.fn((value: boolean) => {
+      calls.push(`busy:${String(value)}`);
+    });
+
+    const result = startStoryHubExtractionCandidateExpansion(
+      state,
+      'Выберите хотя бы одного кандидата.',
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toEqual([{ id: 'candidate-2', label: 'Борис' }]);
+    expect(setIsBusy).toHaveBeenCalledWith(true);
+    expect(setPipeline).toHaveBeenCalledWith({
+      candidates: state.candidates,
+      currentLabel: 'Борис',
+      done: 0,
+      selectedIds: ['candidate-2'],
+      stage: 'expanding',
+      total: 1,
+    });
+    expect(calls[0]).toBe('busy:true');
+  });
+
+  it('does not start selected candidate expansion when no candidate is selected', () => {
+    const calls: string[] = [];
+    const setPipeline = vi.fn((value: unknown) => {
+      calls.push(`pipeline:${JSON.stringify(value)}`);
+    });
+    const setIsBusy = vi.fn((value: boolean) => {
+      calls.push(`busy:${String(value)}`);
+    });
+
+    const result = startStoryHubExtractionCandidateExpansion(
+      {
+        candidates: [{ id: 'candidate-1', label: 'Анна' }],
+        selectedIds: [],
+      },
+      'Выберите хотя бы одного кандидата.',
+      setPipeline,
+      setIsBusy,
+    );
+
+    expect(result).toBeNull();
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'Выберите хотя бы одного кандидата.',
+      stage: 'error',
+    });
+    expect(setIsBusy).toHaveBeenCalledWith(false);
+    expect(calls).toEqual([
+      'pipeline:{"message":"Выберите хотя бы одного кандидата.","stage":"error"}',
+      'busy:false',
+    ]);
   });
 
   it('starts extraction expansion after setting busy state', () => {

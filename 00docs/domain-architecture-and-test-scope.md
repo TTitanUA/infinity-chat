@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         2731 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state slices extracted, next split should reduce repeated handler blocks. |
+| `src/features/story/StoryProjectHub.tsx`                   |         2688 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action/map-state slices extracted, next split should reduce repeated handler blocks. |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -214,18 +214,20 @@ dialog wiring, close/continue/create actions and pipeline orchestration.
 Completed frontend split: Story Hub extraction close handler construction, create-selected profile gate
 resolution, continue-flow candidate gate resolution, selected-profile persistence-start gating,
 selected-profile persistence success/failure wiring, candidate-discovery draft guard/start wiring, finding
-callback wiring, candidate result/failure state wiring, expansion-start state wiring, expansion progress state
-wiring and expansion result/failure state wiring now live in
+callback wiring, candidate result/failure state wiring, expansion-start state wiring, continue-flow
+selected-candidate expansion-start gating, expansion progress state wiring and expansion result/failure state
+wiring now live in
 `src/features/story/story-project-hub-extraction-actions.ts`. It owns the React-free reset ordering for closing
 extraction dialogs, the empty-selection pipeline/busy reset for selected candidates/profiles, draft-empty
 warning for candidate discovery, busy-to-finding transitions before candidate discovery, runner finding
 message to pipeline-state callbacks, candidate discovery result-to-warning/error/selecting transitions, the
-busy-to-expanding transition before profile expansion, the busy-start transition before selected-profile
-persistence, selected-profile persistence result-to-success/error transitions, progress-to-pipeline updates and
-profile expansion result-to-review/error transitions; `StoryProjectHub.tsx` still owns the setters, binding
-sites, busy flags, status message text, initial finding text, async continue/create actions, runner invocation,
-source entity selection, relation preflight, profile expansion runners, persistence invocation, map updates,
-persistence-created entity/relation prepending, busy-finally resets and pipeline lifecycle orchestration.
+selected-candidate gate plus busy-to-expanding transition before profile expansion, the busy-start transition
+before selected-profile persistence, selected-profile persistence result-to-success/error transitions,
+progress-to-pipeline updates and profile expansion result-to-review/error transitions; `StoryProjectHub.tsx`
+still owns the setters, binding sites, busy flags, status message text, initial finding text, async
+continue/create actions, runner invocation, source entity selection, relation preflight, profile expansion
+runners, persistence invocation, map updates, persistence-created entity/relation prepending, busy-finally
+resets and pipeline lifecycle orchestration.
 
 Completed frontend split: Story Hub map-load-state helpers now live in
 `src/features/story/story-project-hub-map-state.ts`. It owns pure prepending of persistence-created entities and
