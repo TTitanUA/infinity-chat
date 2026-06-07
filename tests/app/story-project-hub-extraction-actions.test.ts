@@ -4,6 +4,8 @@ import {
   applyStoryHubExtractionCandidateResult,
   applyStoryHubExtractionExpansionFailure,
   applyStoryHubExtractionExpansionResult,
+  applyStoryHubExtractionProfilePersistenceFailure,
+  applyStoryHubExtractionProfilePersistenceResult,
   createStoryHubExtractionCloseHandler,
   createStoryHubExtractionFindingHandler,
   createStoryHubExtractionProgressHandler,
@@ -180,6 +182,46 @@ describe('story-project-hub-extraction-actions', () => {
       'pipeline:{"message":"Выберите хотя бы одну карточку.","stage":"error"}',
       'busy:false',
     ]);
+  });
+
+  it('applies selected profile persistence result as success status after clearing pipeline', () => {
+    const calls: string[] = [];
+    const setPipeline = vi.fn((value: null) => {
+      calls.push(`pipeline:${String(value)}`);
+    });
+    const setActionStatus = vi.fn((value: unknown) => {
+      calls.push(`status:${JSON.stringify(value)}`);
+    });
+
+    applyStoryHubExtractionProfilePersistenceResult(
+      '2 карточки записаны в кодекс.',
+      setPipeline,
+      setActionStatus,
+    );
+
+    expect(setPipeline).toHaveBeenCalledWith(null);
+    expect(setActionStatus).toHaveBeenCalledWith({
+      message: '2 карточки записаны в кодекс.',
+      tone: 'success',
+    });
+    expect(calls).toEqual([
+      'pipeline:null',
+      'status:{"message":"2 карточки записаны в кодекс.","tone":"success"}',
+    ]);
+  });
+
+  it('applies selected profile persistence failure as an error pipeline state', () => {
+    const setPipeline = vi.fn();
+
+    applyStoryHubExtractionProfilePersistenceFailure(
+      'Не удалось записать выбранные карточки в кодекс.',
+      setPipeline,
+    );
+
+    expect(setPipeline).toHaveBeenCalledWith({
+      message: 'Не удалось записать выбранные карточки в кодекс.',
+      stage: 'error',
+    });
   });
 
   it('returns selected candidates through a candidate selection gate', () => {

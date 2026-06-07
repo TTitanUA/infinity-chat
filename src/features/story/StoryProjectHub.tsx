@@ -60,6 +60,8 @@ import {
   applyStoryHubExtractionCandidateResult,
   applyStoryHubExtractionExpansionFailure,
   applyStoryHubExtractionExpansionResult,
+  applyStoryHubExtractionProfilePersistenceFailure,
+  applyStoryHubExtractionProfilePersistenceResult,
   createStoryHubExtractionCloseHandler,
   createStoryHubExtractionFindingHandler,
   createStoryHubExtractionProgressHandler,
@@ -105,7 +107,6 @@ import { runStoryHubLayerProfileExpansion } from './story-project-hub-layer-prof
 import { persistStoryHubRelationProfiles } from './story-project-hub-relation-profile-persistence';
 import { runStoryHubRelationProfileExpansion } from './story-project-hub-relation-profile-runner';
 import {
-  createStoryHubErrorPipelineState,
   createStoryHubFindingPipelineState,
   createStoryHubExtractionSelectionUpdater,
 } from './story-project-hub-selection-model';
@@ -918,14 +919,15 @@ export function StoryProjectHub({
         entities: [...result.createdEntities, ...current.entities],
         status: 'loaded',
       }));
-      setCharacterExtractionPipeline(null);
-      setLayerActionStatus({
-        message: result.successMessage,
-        tone: 'success',
-      });
+      applyStoryHubExtractionProfilePersistenceResult(
+        result.successMessage,
+        setCharacterExtractionPipeline,
+        setLayerActionStatus,
+      );
     } catch {
-      setCharacterExtractionPipeline(
-        createStoryHubErrorPipelineState(characterExtractionConfig.persistFailureMessage),
+      applyStoryHubExtractionProfilePersistenceFailure(
+        characterExtractionConfig.persistFailureMessage,
+        setCharacterExtractionPipeline,
       );
     } finally {
       setIsExtractingCharacters(false);
@@ -1092,14 +1094,15 @@ export function StoryProjectHub({
         entities: [...result.createdEntities, ...current.entities],
         status: 'loaded',
       }));
-      setLocationExtractionPipeline(null);
-      setLayerActionStatus({
-        message: result.successMessage,
-        tone: 'success',
-      });
+      applyStoryHubExtractionProfilePersistenceResult(
+        result.successMessage,
+        setLocationExtractionPipeline,
+        setLayerActionStatus,
+      );
     } catch {
-      setLocationExtractionPipeline(
-        createStoryHubErrorPipelineState(locationExtractionConfig.persistFailureMessage),
+      applyStoryHubExtractionProfilePersistenceFailure(
+        locationExtractionConfig.persistFailureMessage,
+        setLocationExtractionPipeline,
       );
     } finally {
       setIsExtractingLocations(false);
@@ -1264,14 +1267,15 @@ export function StoryProjectHub({
         entities: [...result.createdEntities, ...current.entities],
         status: 'loaded',
       }));
-      setGroupExtractionPipeline(null);
-      setLayerActionStatus({
-        message: result.successMessage,
-        tone: 'success',
-      });
+      applyStoryHubExtractionProfilePersistenceResult(
+        result.successMessage,
+        setGroupExtractionPipeline,
+        setLayerActionStatus,
+      );
     } catch {
-      setGroupExtractionPipeline(
-        createStoryHubErrorPipelineState(groupExtractionConfig.persistFailureMessage),
+      applyStoryHubExtractionProfilePersistenceFailure(
+        groupExtractionConfig.persistFailureMessage,
+        setGroupExtractionPipeline,
       );
     } finally {
       setIsExtractingGroups(false);
@@ -1437,14 +1441,15 @@ export function StoryProjectHub({
         entities: [...result.createdEntities, ...current.entities],
         status: 'loaded',
       }));
-      setCanonExtractionPipeline(null);
-      setLayerActionStatus({
-        message: result.successMessage,
-        tone: 'success',
-      });
+      applyStoryHubExtractionProfilePersistenceResult(
+        result.successMessage,
+        setCanonExtractionPipeline,
+        setLayerActionStatus,
+      );
     } catch {
-      setCanonExtractionPipeline(
-        createStoryHubErrorPipelineState(canonExtractionConfig.persistFailureMessage),
+      applyStoryHubExtractionProfilePersistenceFailure(
+        canonExtractionConfig.persistFailureMessage,
+        setCanonExtractionPipeline,
       );
     } finally {
       setIsExtractingCanon(false);
@@ -1612,14 +1617,15 @@ export function StoryProjectHub({
         entities: [...result.createdEntities, ...current.entities],
         status: 'loaded',
       }));
-      setStorylineExtractionPipeline(null);
-      setLayerActionStatus({
-        message: result.successMessage,
-        tone: 'success',
-      });
+      applyStoryHubExtractionProfilePersistenceResult(
+        result.successMessage,
+        setStorylineExtractionPipeline,
+        setLayerActionStatus,
+      );
     } catch {
-      setStorylineExtractionPipeline(
-        createStoryHubErrorPipelineState(storylineExtractionConfig.persistFailureMessage),
+      applyStoryHubExtractionProfilePersistenceFailure(
+        storylineExtractionConfig.persistFailureMessage,
+        setStorylineExtractionPipeline,
       );
     } finally {
       setIsExtractingStorylines(false);
@@ -1871,14 +1877,15 @@ export function StoryProjectHub({
         relations: [...result.createdRelations, ...current.relations],
         status: 'loaded',
       }));
-      setRelationExtractionPipeline(null);
-      setRelationActionStatus({
-        message: result.successMessage,
-        tone: 'success',
-      });
+      applyStoryHubExtractionProfilePersistenceResult(
+        result.successMessage,
+        setRelationExtractionPipeline,
+        setRelationActionStatus,
+      );
     } catch {
-      setRelationExtractionPipeline(
-        createStoryHubErrorPipelineState('Не удалось записать выбранные связи в кодекс.'),
+      applyStoryHubExtractionProfilePersistenceFailure(
+        'Не удалось записать выбранные связи в кодекс.',
+        setRelationExtractionPipeline,
       );
     } finally {
       setIsExtractingRelations(false);

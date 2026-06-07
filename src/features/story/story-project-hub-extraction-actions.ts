@@ -24,7 +24,7 @@ type StoryHubExtractionCandidateSelectionState<TCandidate extends { readonly id:
 };
 type StoryHubExtractionActionStatus = {
   readonly message: string;
-  readonly tone: 'danger' | 'warning';
+  readonly tone: 'danger' | 'success' | 'warning';
 };
 type StoryHubExtractionActionStatusSetter = (status: StoryHubExtractionActionStatus) => void;
 type StoryHubExtractionCandidateResult<TCandidate extends { readonly id: string }> =
@@ -163,6 +163,24 @@ export function startStoryHubExtractionProfilePersistence<
 
   setIsBusy(true);
   return selectedProfiles;
+}
+
+export function applyStoryHubExtractionProfilePersistenceResult(
+  successMessage: string,
+  setPipeline: StoryHubExtractionPipelineResetter,
+  setActionStatus: StoryHubExtractionActionStatusSetter,
+): void {
+  setPipeline(null);
+  setActionStatus({ message: successMessage, tone: 'success' });
+}
+
+export function applyStoryHubExtractionProfilePersistenceFailure<
+  TProfile extends StoryHubExtractionProfile,
+>(
+  message: string,
+  setPipeline: StoryHubExtractionReviewPipelineSetter<TProfile>,
+): void {
+  setPipeline(createStoryHubErrorPipelineState(message));
 }
 
 export function startStoryHubExtractionExpansion<
