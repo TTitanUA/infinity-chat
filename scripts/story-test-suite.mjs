@@ -28,6 +28,7 @@ export const storyTestSuites = {
     'tests/app/story-project-hub-canvas.test.tsx',
     'tests/app/story-project-hub-css.test.ts',
     'tests/app/story-project-hub-extraction-dialog-bindings.test.ts',
+    'tests/app/story-project-hub-flow-layout-model.test.ts',
     'tests/app/story-project-hub-layer-extraction-handlers.test.ts',
     'tests/app/story-project-hub-flow-renderers.test.tsx',
     'tests/app/story-project-hub-manual-create-actions.test.ts',

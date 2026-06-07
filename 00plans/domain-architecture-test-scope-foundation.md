@@ -249,6 +249,10 @@ Future small stages should happen in this order:
    `story-project-hub-layer-extraction-handlers.ts` with focused coverage in
    `tests/app/story-project-hub-layer-extraction-handlers.test.ts`; `src/features/story/StoryProjectHub.tsx`
    is now 909 lines and below the split-plan threshold.
+   Sixty-fifth frontend split completed: Story Hub React Flow layout model now lives in
+   `story-project-hub-flow-layout-model.ts` with focused coverage in
+   `tests/app/story-project-hub-flow-layout-model.test.ts`; `src/features/story/story-project-hub-map-model.ts`
+   is now 570 lines and below the warning threshold.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
