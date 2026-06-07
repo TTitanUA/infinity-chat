@@ -207,8 +207,9 @@ Completed frontend split: Story Hub extraction selection updates now live in
 stage-guarded candidate/profile selection updates for layer and relation extraction pipelines. It also owns
 selected candidate/profile derivation by `id` / `candidateId` while preserving pipeline item order,
 empty-selection gate result construction, and pure pipeline state factories for finding, error, selecting,
-expanding and review states; `StoryProjectHub.tsx` still owns localized messages, React setters, busy flags,
-handler names, dialog wiring, close/continue/create actions and pipeline orchestration.
+expanding and review states. It also owns reusable React-setter-compatible extraction selection updater
+construction; `StoryProjectHub.tsx` still owns localized messages, React setters, busy flags, handler names,
+dialog wiring, close/continue/create actions and pipeline orchestration.
 
 Next Story Hub frontend split should extract more hub action/data helpers instead of adding new behavior to the
 screen monolith.

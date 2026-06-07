@@ -175,6 +175,15 @@ export function updateStoryHubSelectedIds(
   return currentIds.filter((currentId) => currentId !== id);
 }
 
+export function createStoryHubExtractionSelectionUpdater(
+  expectedStage: StoryHubSelectionStage,
+  id: string,
+  selected: boolean,
+): <TState extends StoryHubStageState | null>(current: TState) => TState {
+  return <TState extends StoryHubStageState | null>(current: TState): TState =>
+    updateStoryHubExtractionSelection(current, expectedStage, id, selected);
+}
+
 export function updateStoryHubExtractionSelection<TState extends StoryHubStageState | null>(
   current: TState,
   expectedStage: StoryHubSelectionStage,

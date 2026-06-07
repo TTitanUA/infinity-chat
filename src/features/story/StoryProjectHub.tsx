@@ -98,9 +98,9 @@ import {
   createStoryHubFindingPipelineState,
   createStoryHubReviewPipelineState,
   createStoryHubSelectingPipelineState,
+  createStoryHubExtractionSelectionUpdater,
   getStoryHubCandidateSelectionGate,
   getStoryHubProfileSelectionGate,
-  updateStoryHubExtractionSelection,
 } from './story-project-hub-selection-model';
 import {
   createStoryReadinessAuditSystemPrompt,
@@ -1999,74 +1999,74 @@ export function StoryProjectHub({
   }
 
   function handleCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setCharacterExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    setCharacterExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
     );
   }
 
   function handleProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setCharacterExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    setCharacterExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
     );
   }
 
   function handleLocationCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setLocationExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    setLocationExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
     );
   }
 
   function handleLocationProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setLocationExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    setLocationExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
     );
   }
 
   function handleGroupCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setGroupExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    setGroupExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
     );
   }
 
   function handleGroupProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setGroupExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    setGroupExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
     );
   }
 
   function handleCanonCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setCanonExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    setCanonExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
     );
   }
 
   function handleCanonProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setCanonExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    setCanonExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
     );
   }
 
   function handleStorylineCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setStorylineExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    setStorylineExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
     );
   }
 
   function handleStorylineProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setStorylineExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    setStorylineExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
     );
   }
 
   function handleRelationCandidateSelectionChange(candidateId: string, selected: boolean): void {
-    setRelationExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'selecting', candidateId, selected),
+    setRelationExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('selecting', candidateId, selected),
     );
   }
 
   function handleRelationProfileSelectionChange(candidateId: string, selected: boolean): void {
-    setRelationExtractionPipeline((current) =>
-      updateStoryHubExtractionSelection(current, 'review', candidateId, selected),
+    setRelationExtractionPipeline(
+      createStoryHubExtractionSelectionUpdater('review', candidateId, selected),
     );
   }
 

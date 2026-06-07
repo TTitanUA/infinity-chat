@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createStoryHubErrorPipelineState,
   createStoryHubExpandingPipelineState,
+  createStoryHubExtractionSelectionUpdater,
   createStoryHubFindingPipelineState,
   createStoryHubReviewPipelineState,
   createStoryHubSelectingPipelineState,
@@ -105,6 +106,56 @@ describe('story-project-hub-selection-model', () => {
     expect(updateStoryHubExtractionSelection(reviewState, 'selecting', 'profile-1', false)).toBe(
       reviewState,
     );
+  });
+
+  it('creates a reusable updater for matching extraction selection stages', () => {
+    const selectingState: TestPipelineState = {
+      candidates: [{ id: 'candidate-1' }, { id: 'candidate-2' }],
+      selectedIds: ['candidate-1'],
+      stage: 'selecting',
+    };
+    const reviewState: TestPipelineState = {
+      profiles: [{ candidateId: 'profile-1' }, { candidateId: 'profile-2' }],
+      selectedIds: ['profile-1', 'profile-2'],
+      stage: 'review',
+    };
+
+    const selectCandidate = createStoryHubExtractionSelectionUpdater(
+      'selecting',
+      'candidate-2',
+      true,
+    );
+    const deselectProfile = createStoryHubExtractionSelectionUpdater('review', 'profile-1', false);
+
+    expect(selectCandidate(selectingState)).toEqual({
+      ...selectingState,
+      selectedIds: ['candidate-1', 'candidate-2'],
+    });
+    expect(deselectProfile(reviewState)).toEqual({
+      ...reviewState,
+      selectedIds: ['profile-2'],
+    });
+  });
+
+  it('keeps null and non-matching extraction selection stages unchanged through the updater', () => {
+    const findingState: TestPipelineState = {
+      message: 'Ищу кандидатов.',
+      stage: 'finding',
+    };
+    const reviewState: TestPipelineState = {
+      profiles: [{ candidateId: 'profile-1' }],
+      selectedIds: ['profile-1'],
+      stage: 'review',
+    };
+    const selectCandidate = createStoryHubExtractionSelectionUpdater(
+      'selecting',
+      'candidate-1',
+      true,
+    );
+
+    expect(selectCandidate(null)).toBeNull();
+    expect(selectCandidate(findingState)).toBe(findingState);
+    expect(selectCandidate(reviewState)).toBe(reviewState);
   });
 
   it('returns selected candidates in source order without duplicating ids', () => {
