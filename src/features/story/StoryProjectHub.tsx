@@ -113,9 +113,8 @@ import {
   type RelationToolId,
 } from './story-project-hub-relation-tools';
 import {
-  CharacterExtractionDialog,
   DeleteHubRelationDialog,
-  ExtractionDialog,
+  StoryProjectHubExtractionDialogs,
   StoryLayerToolsSidebar,
   StoryNodeInspector,
   StoryReadinessAuditDialog,
@@ -2429,92 +2428,62 @@ export function StoryProjectHub({
           relationTitle={relationDeleteTarget.title}
         />
       ) : null}
-      {characterExtractionPipeline ? (
-        <CharacterExtractionDialog
-          isBusy={isExtractingCharacters}
-          onCandidateSelectionChange={handleCandidateSelectionChange}
-          onClose={handleCharacterExtractionClose}
-          onContinue={() => void handleContinueCharacterExtraction()}
-          onCreateSelected={() => void handleCreateSelectedCharacterProfiles()}
-          onProfileSelectionChange={handleProfileSelectionChange}
-          state={characterExtractionPipeline}
-        />
-      ) : null}
-      {locationExtractionPipeline ? (
-        <ExtractionDialog
-          entityNoun="локации"
-          entityProfileNoun="локации"
-          isBusy={isExtractingLocations}
-          onCandidateSelectionChange={handleLocationCandidateSelectionChange}
-          onClose={handleLocationExtractionClose}
-          onContinue={() => void handleContinueLocationExtraction()}
-          onCreateSelected={() => void handleCreateSelectedLocationProfiles()}
-          onProfileSelectionChange={handleLocationProfileSelectionChange}
-          state={locationExtractionPipeline}
-          title="Создание локаций из черновика"
-          titleId="location-extraction-title"
-        />
-      ) : null}
-      {groupExtractionPipeline ? (
-        <ExtractionDialog
-          entityNoun="группы"
-          entityProfileNoun="группы"
-          isBusy={isExtractingGroups}
-          onCandidateSelectionChange={handleGroupCandidateSelectionChange}
-          onClose={handleGroupExtractionClose}
-          onContinue={() => void handleContinueGroupExtraction()}
-          onCreateSelected={() => void handleCreateSelectedGroupProfiles()}
-          onProfileSelectionChange={handleGroupProfileSelectionChange}
-          state={groupExtractionPipeline}
-          title="Создание групп из черновика"
-          titleId="group-extraction-title"
-        />
-      ) : null}
-      {canonExtractionPipeline ? (
-        <ExtractionDialog
-          entityNoun="факты канона"
-          entityProfileNoun="факта канона"
-          isBusy={isExtractingCanon}
-          onCandidateSelectionChange={handleCanonCandidateSelectionChange}
-          onClose={handleCanonExtractionClose}
-          onContinue={() => void handleContinueCanonExtraction()}
-          onCreateSelected={() => void handleCreateSelectedCanonProfiles()}
-          onProfileSelectionChange={handleCanonProfileSelectionChange}
-          state={canonExtractionPipeline}
-          title="Создание фактов канона из черновика"
-          titleId="canon-extraction-title"
-        />
-      ) : null}
-      {storylineExtractionPipeline ? (
-        <ExtractionDialog
-          entityNoun="линии истории"
-          entityProfileNoun="линии истории"
-          isBusy={isExtractingStorylines}
-          onCandidateSelectionChange={handleStorylineCandidateSelectionChange}
-          onClose={handleStorylineExtractionClose}
-          onContinue={() => void handleContinueStorylineExtraction()}
-          onCreateSelected={() => void handleCreateSelectedStorylineProfiles()}
-          onProfileSelectionChange={handleStorylineProfileSelectionChange}
-          state={storylineExtractionPipeline}
-          title="Создание линий истории из черновика"
-          titleId="storyline-extraction-title"
-        />
-      ) : null}
-      {relationExtractionPipeline ? (
-        <ExtractionDialog
-          entityNoun="связей"
-          entityProfileNoun="связи"
-          isBusy={isExtractingRelations}
-          onCandidateSelectionChange={handleRelationCandidateSelectionChange}
-          onClose={handleRelationExtractionClose}
-          onContinue={() => void handleContinueRelationExtraction()}
-          onCreateSelected={() => void handleCreateSelectedRelationProfiles()}
-          onProfileSelectionChange={handleRelationProfileSelectionChange}
-          state={relationExtractionPipeline}
-          title="Создание связей из черновика"
-          titleId="relation-extraction-title"
-        />
-      ) : null}
+      <StoryProjectHubExtractionDialogs
+        canon={{
+          isBusy: isExtractingCanon,
+          onCandidateSelectionChange: handleCanonCandidateSelectionChange,
+          onClose: handleCanonExtractionClose,
+          onContinue: () => void handleContinueCanonExtraction(),
+          onCreateSelected: () => void handleCreateSelectedCanonProfiles(),
+          onProfileSelectionChange: handleCanonProfileSelectionChange,
+          state: canonExtractionPipeline,
+        }}
+        character={{
+          isBusy: isExtractingCharacters,
+          onCandidateSelectionChange: handleCandidateSelectionChange,
+          onClose: handleCharacterExtractionClose,
+          onContinue: () => void handleContinueCharacterExtraction(),
+          onCreateSelected: () => void handleCreateSelectedCharacterProfiles(),
+          onProfileSelectionChange: handleProfileSelectionChange,
+          state: characterExtractionPipeline,
+        }}
+        group={{
+          isBusy: isExtractingGroups,
+          onCandidateSelectionChange: handleGroupCandidateSelectionChange,
+          onClose: handleGroupExtractionClose,
+          onContinue: () => void handleContinueGroupExtraction(),
+          onCreateSelected: () => void handleCreateSelectedGroupProfiles(),
+          onProfileSelectionChange: handleGroupProfileSelectionChange,
+          state: groupExtractionPipeline,
+        }}
+        location={{
+          isBusy: isExtractingLocations,
+          onCandidateSelectionChange: handleLocationCandidateSelectionChange,
+          onClose: handleLocationExtractionClose,
+          onContinue: () => void handleContinueLocationExtraction(),
+          onCreateSelected: () => void handleCreateSelectedLocationProfiles(),
+          onProfileSelectionChange: handleLocationProfileSelectionChange,
+          state: locationExtractionPipeline,
+        }}
+        relation={{
+          isBusy: isExtractingRelations,
+          onCandidateSelectionChange: handleRelationCandidateSelectionChange,
+          onClose: handleRelationExtractionClose,
+          onContinue: () => void handleContinueRelationExtraction(),
+          onCreateSelected: () => void handleCreateSelectedRelationProfiles(),
+          onProfileSelectionChange: handleRelationProfileSelectionChange,
+          state: relationExtractionPipeline,
+        }}
+        storyline={{
+          isBusy: isExtractingStorylines,
+          onCandidateSelectionChange: handleStorylineCandidateSelectionChange,
+          onClose: handleStorylineExtractionClose,
+          onContinue: () => void handleContinueStorylineExtraction(),
+          onCreateSelected: () => void handleCreateSelectedStorylineProfiles(),
+          onProfileSelectionChange: handleStorylineProfileSelectionChange,
+          state: storylineExtractionPipeline,
+        }}
+      />
       {readinessAuditState ? (
         <StoryReadinessAuditDialog
           onClose={() => setReadinessAuditState(null)}

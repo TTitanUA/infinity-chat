@@ -118,7 +118,7 @@ Initial audit candidates:
 
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
-| `src/features/story/StoryProjectHub.tsx`                   |         2921 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action slices extracted, next split hub action/data helpers. |
+| `src/features/story/StoryProjectHub.tsx`                   |         2890 | Critical; hub model/prompt/parser/UI/config/runner/persistence/action slices extracted, next split hub action/data helpers. |
 | `src/features/story/story-project-hub-map-model.ts`        |         1182 | Warning; owns pure hub map/canvas model, split later only if new map behavior grows it past the split threshold.            |
 | `src/features/story/story-project-hub-relation-prompts.ts` |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                |
 | `tests/main/services/story-runtime-service.*.test.ts`      |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                              |
@@ -154,6 +154,12 @@ Completed frontend split: Story Hub extraction dialogs, node inspector, relation
 dialog, readiness audit dialog and relation display helpers now live behind
 `src/features/story/story-project-hub-ui.ts`; `StoryProjectHub.tsx` still owns state, handlers, React Flow
 renderers and extraction orchestration.
+
+Completed frontend split: Story Hub extraction dialog suite rendering now lives in
+`src/features/story/story-project-hub-extraction-dialogs.tsx` behind `StoryProjectHubExtractionDialogs`, while
+scope copy lives in `src/features/story/story-project-hub-extraction-dialog-model.ts`; `StoryProjectHub.tsx`
+still owns extraction pipeline state, busy flags, close/continue/create callbacks and all runner/persistence
+orchestration.
 
 Completed frontend split: Story Hub non-relation layer extraction config now lives in
 `src/features/story/story-project-hub-layer-extraction-config.ts`. It owns chat/session ids, codex kind ids,

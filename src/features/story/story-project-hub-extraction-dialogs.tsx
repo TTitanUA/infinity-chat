@@ -10,6 +10,10 @@ import {
 } from '@shared/ui';
 import type { RelationExtractionCandidate } from './story-relation-ai-tools';
 import type { CharacterExtractionCandidate } from './story-project-hub-layer-parsers';
+import {
+  getStoryHubExtractionDialogCopy,
+  type StoryHubExtractionDialogScope,
+} from './story-project-hub-extraction-dialog-model';
 import styles from './StoryProjectHub.module.css';
 
 export type CharacterExtractionProfile = {
@@ -90,6 +94,50 @@ export type RelationExtractionPipelineState =
 
 type ExtractionPipelineState = CharacterExtractionPipelineState | RelationExtractionPipelineState;
 
+type ExtractionDialogBinding<TState> = {
+  readonly isBusy: boolean;
+  readonly onCandidateSelectionChange: (candidateId: string, selected: boolean) => void;
+  readonly onClose: () => void;
+  readonly onContinue: () => void;
+  readonly onCreateSelected: () => void;
+  readonly onProfileSelectionChange: (candidateId: string, selected: boolean) => void;
+  readonly state: TState | null;
+};
+
+type GenericExtractionDialogBinding<TState extends ExtractionPipelineState> =
+  ExtractionDialogBinding<TState> & {
+    readonly scope: StoryHubExtractionDialogScope;
+  };
+
+export function StoryProjectHubExtractionDialogs({
+  canon,
+  character,
+  group,
+  location,
+  relation,
+  storyline,
+}: {
+  readonly canon: ExtractionDialogBinding<CharacterExtractionPipelineState>;
+  readonly character: ExtractionDialogBinding<CharacterExtractionPipelineState>;
+  readonly group: ExtractionDialogBinding<CharacterExtractionPipelineState>;
+  readonly location: ExtractionDialogBinding<CharacterExtractionPipelineState>;
+  readonly relation: ExtractionDialogBinding<RelationExtractionPipelineState>;
+  readonly storyline: ExtractionDialogBinding<CharacterExtractionPipelineState>;
+}): JSX.Element {
+  return (
+    <>
+      {character.state ? (
+        <CharacterExtractionDialog {...character} state={character.state} />
+      ) : null}
+      <GenericExtractionDialog {...location} scope="locations" />
+      <GenericExtractionDialog {...group} scope="groups" />
+      <GenericExtractionDialog {...canon} scope="canon" />
+      <GenericExtractionDialog {...storyline} scope="storylines" />
+      <GenericExtractionDialog {...relation} scope="relations" />
+    </>
+  );
+}
+
 export function CharacterExtractionDialog({
   isBusy,
   onCandidateSelectionChange,
@@ -107,10 +155,12 @@ export function CharacterExtractionDialog({
   readonly onProfileSelectionChange: (candidateId: string, selected: boolean) => void;
   readonly state: CharacterExtractionPipelineState;
 }): JSX.Element {
+  const copy = getStoryHubExtractionDialogCopy('characters');
+
   return (
     <ExtractionDialog
-      entityNoun="персонажей"
-      entityProfileNoun="персонажа"
+      entityNoun={copy.entityNoun}
+      entityProfileNoun={copy.entityProfileNoun}
       isBusy={isBusy}
       onCandidateSelectionChange={onCandidateSelectionChange}
       onClose={onClose}
@@ -118,8 +168,41 @@ export function CharacterExtractionDialog({
       onCreateSelected={onCreateSelected}
       onProfileSelectionChange={onProfileSelectionChange}
       state={state}
-      title="Создание персонажей из черновика"
-      titleId="character-extraction-title"
+      title={copy.title}
+      titleId={copy.titleId}
+    />
+  );
+}
+
+function GenericExtractionDialog<TState extends ExtractionPipelineState>({
+  isBusy,
+  onCandidateSelectionChange,
+  onClose,
+  onContinue,
+  onCreateSelected,
+  onProfileSelectionChange,
+  scope,
+  state,
+}: GenericExtractionDialogBinding<TState>): JSX.Element | null {
+  if (state === null) {
+    return null;
+  }
+
+  const copy = getStoryHubExtractionDialogCopy(scope);
+
+  return (
+    <ExtractionDialog
+      entityNoun={copy.entityNoun}
+      entityProfileNoun={copy.entityProfileNoun}
+      isBusy={isBusy}
+      onCandidateSelectionChange={onCandidateSelectionChange}
+      onClose={onClose}
+      onContinue={onContinue}
+      onCreateSelected={onCreateSelected}
+      onProfileSelectionChange={onProfileSelectionChange}
+      state={state}
+      title={copy.title}
+      titleId={copy.titleId}
     />
   );
 }

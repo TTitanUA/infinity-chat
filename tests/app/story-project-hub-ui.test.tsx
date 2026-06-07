@@ -2,9 +2,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CharacterExtractionDialog,
+  StoryProjectHubExtractionDialogs,
   StoryReadinessAuditDialog,
   StoryRelationsToolsSidebar,
   createRelationDeleteTarget,
+  getStoryHubExtractionDialogCopy,
   type CharacterExtractionPipelineState,
 } from '@features/story/story-project-hub-ui';
 import type {
@@ -148,5 +150,137 @@ describe('story-project-hub-ui', () => {
     fireEvent.click(checkbox);
 
     expect(onCandidateSelectionChange).toHaveBeenCalledWith('candidate-nika', false);
+  });
+
+  it('keeps extraction dialog copy stable for every hub scope', () => {
+    expect(getStoryHubExtractionDialogCopy('characters')).toEqual({
+      entityNoun: 'персонажей',
+      entityProfileNoun: 'персонажа',
+      title: 'Создание персонажей из черновика',
+      titleId: 'character-extraction-title',
+    });
+    expect(getStoryHubExtractionDialogCopy('locations')).toEqual({
+      entityNoun: 'локации',
+      entityProfileNoun: 'локации',
+      title: 'Создание локаций из черновика',
+      titleId: 'location-extraction-title',
+    });
+    expect(getStoryHubExtractionDialogCopy('groups')).toEqual({
+      entityNoun: 'группы',
+      entityProfileNoun: 'группы',
+      title: 'Создание групп из черновика',
+      titleId: 'group-extraction-title',
+    });
+    expect(getStoryHubExtractionDialogCopy('canon')).toEqual({
+      entityNoun: 'факты канона',
+      entityProfileNoun: 'факта канона',
+      title: 'Создание фактов канона из черновика',
+      titleId: 'canon-extraction-title',
+    });
+    expect(getStoryHubExtractionDialogCopy('storylines')).toEqual({
+      entityNoun: 'линии истории',
+      entityProfileNoun: 'линии истории',
+      title: 'Создание линий истории из черновика',
+      titleId: 'storyline-extraction-title',
+    });
+    expect(getStoryHubExtractionDialogCopy('relations')).toEqual({
+      entityNoun: 'связей',
+      entityProfileNoun: 'связи',
+      title: 'Создание связей из черновика',
+      titleId: 'relation-extraction-title',
+    });
+  });
+
+  it('renders extraction dialog suite and forwards generic dialog actions', () => {
+    const onClose = vi.fn();
+    const onContinue = vi.fn();
+    const onCreateSelected = vi.fn();
+    const onCandidateSelectionChange = vi.fn();
+    const onProfileSelectionChange = vi.fn();
+
+    render(
+      <StoryProjectHubExtractionDialogs
+        canon={{
+          isBusy: false,
+          onCandidateSelectionChange: () => undefined,
+          onClose: () => undefined,
+          onContinue: () => undefined,
+          onCreateSelected: () => undefined,
+          onProfileSelectionChange: () => undefined,
+          state: null,
+        }}
+        character={{
+          isBusy: false,
+          onCandidateSelectionChange: () => undefined,
+          onClose: () => undefined,
+          onContinue: () => undefined,
+          onCreateSelected: () => undefined,
+          onProfileSelectionChange: () => undefined,
+          state: null,
+        }}
+        group={{
+          isBusy: false,
+          onCandidateSelectionChange: () => undefined,
+          onClose: () => undefined,
+          onContinue: () => undefined,
+          onCreateSelected: () => undefined,
+          onProfileSelectionChange: () => undefined,
+          state: null,
+        }}
+        location={{
+          isBusy: false,
+          onCandidateSelectionChange,
+          onClose,
+          onContinue,
+          onCreateSelected,
+          onProfileSelectionChange,
+          state: {
+            candidates: [
+              {
+                evidence: 'Черновик описывает дом.',
+                id: 'candidate-house',
+                label: 'Дом',
+                name: 'Дом',
+              },
+            ],
+            selectedIds: ['candidate-house'],
+            stage: 'selecting',
+          },
+        }}
+        relation={{
+          isBusy: false,
+          onCandidateSelectionChange: () => undefined,
+          onClose: () => undefined,
+          onContinue: () => undefined,
+          onCreateSelected: () => undefined,
+          onProfileSelectionChange: () => undefined,
+          state: null,
+        }}
+        storyline={{
+          isBusy: false,
+          onCandidateSelectionChange: () => undefined,
+          onClose: () => undefined,
+          onContinue: () => undefined,
+          onCreateSelected: () => undefined,
+          onProfileSelectionChange: () => undefined,
+          state: null,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole('dialog', { name: 'Создание локаций из черновика' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Создание персонажей из черновика' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Добавить Дом' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить с выбранными' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Закрыть' })[0]);
+
+    expect(onCandidateSelectionChange).toHaveBeenCalledWith('candidate-house', false);
+    expect(onContinue).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onCreateSelected).not.toHaveBeenCalled();
+    expect(onProfileSelectionChange).not.toHaveBeenCalled();
   });
 });
