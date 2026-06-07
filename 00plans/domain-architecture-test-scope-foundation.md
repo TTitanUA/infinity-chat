@@ -205,6 +205,11 @@ Future small stages should happen in this order:
    `src/features/story/story-scene-screen-ui.tsx` with focused coverage in
    `tests/app/story-scene-screen-ui.test.tsx`; `src/features/story/StorySceneScreen.tsx` is now 965 lines and
    in the warning range.
+   Fifty-fifth frontend split completed: Story Hub extracted UI CSS now lives beside its components:
+   extraction dialog styles in `story-project-hub-extraction-dialogs.module.css` and node inspector,
+   layer/relation sidebar, delete relation dialog and readiness audit styles in
+   `story-project-hub-sidebars.module.css`; `src/features/story/StoryProjectHub.module.css` is now 970 lines
+   and in the warning range.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

@@ -14,7 +14,7 @@ import {
   getStoryHubExtractionDialogCopy,
   type StoryHubExtractionDialogScope,
 } from './story-project-hub-extraction-dialog-model';
-import styles from './StoryProjectHub.module.css';
+import styles from './story-project-hub-extraction-dialogs.module.css';
 
 export type CharacterExtractionProfile = {
   readonly attributes: Record<string, JsonValue>;

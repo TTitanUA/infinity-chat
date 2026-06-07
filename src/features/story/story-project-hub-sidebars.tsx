@@ -21,7 +21,7 @@ import {
   getRelationDisplayTitle,
 } from './story-project-hub-relation-display';
 import { relationTools, type RelationToolId } from './story-project-hub-relation-tools';
-import styles from './StoryProjectHub.module.css';
+import styles from './story-project-hub-sidebars.module.css';
 
 export type ReadinessAuditState =
   | {

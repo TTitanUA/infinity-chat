@@ -119,6 +119,7 @@ Initial audit candidates:
 | File                                                       | Approx lines | Next action                                                                                                                 |
 | ---------------------------------------------------------- | -----------: | --------------------------------------------------------------------------------------------------------------------------- |
 | `src/features/story/StoryProjectHub.tsx`                   |         1944 | Split-plan; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/content slices extracted, continue narrowing handler orchestration. |
+| `src/features/story/StoryProjectHub.module.css`            |          970 | Warning; keep shared hub canvas/template/map styles here, while extracted dialog/sidebar UI CSS lives beside its components. |
 | `src/features/story/StorySceneScreen.tsx`                  |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.    |
 | `src/features/story/StoryDraftAssistantDrawer.tsx`         |         1060 | Warning; pure prompt/runtime/message model moved out, keep future edits focused on UI state and window-backed orchestration. |
 | `src/features/story/StoryCharacterScreen.tsx`              |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                |
@@ -244,6 +245,12 @@ Completed frontend split: Story Hub extraction dialog suite rendering now lives 
 scope copy lives in `src/features/story/story-project-hub-extraction-dialog-model.ts`; `StoryProjectHub.tsx`
 still owns extraction pipeline state, busy flags, close/continue/create callbacks and all runner/persistence
 orchestration.
+
+Completed frontend split: Story Hub extraction dialog CSS now lives in
+`src/features/story/story-project-hub-extraction-dialogs.module.css`, and Story Hub node inspector,
+layer/relation sidebars, delete relation dialog and readiness audit dialog CSS now lives in
+`src/features/story/story-project-hub-sidebars.module.css`; `StoryProjectHub.module.css` is now in the warning
+range and keeps shared canvas/template/map styling only.
 
 Completed frontend split: Story Hub non-relation layer extraction config now lives in
 `src/features/story/story-project-hub-layer-extraction-config.ts`. It owns chat/session ids, codex kind ids,

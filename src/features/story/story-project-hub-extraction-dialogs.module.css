@@ -1,0 +1,71 @@
+.extractionDialog {
+  width: min(760px, calc(100vw - 36px));
+}
+
+.extractionBody {
+  display: grid;
+  gap: 14px;
+}
+
+.extractionProgress {
+  display: grid;
+  gap: 7px;
+}
+
+.extractionProgress h3 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 1rem;
+  letter-spacing: 0;
+}
+
+.extractionProgress p {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.extractionList {
+  display: grid;
+  gap: 10px;
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.extractionChoice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px 11px;
+  background: color-mix(in srgb, var(--color-surface-muted) 66%, transparent);
+  cursor: pointer;
+}
+
+.extractionChoice:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface));
+}
+
+.extractionChoice input {
+  margin-top: 3px;
+}
+
+.extractionChoice span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.extractionChoice strong {
+  color: var(--color-text);
+  line-height: 1.25;
+}
+
+.extractionChoice small {
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
