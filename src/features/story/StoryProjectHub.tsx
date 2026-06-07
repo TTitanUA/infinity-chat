@@ -53,7 +53,7 @@ import {
   projectStoryScenePath,
   projectStoryStorylinePath,
 } from '@app/routing/routePaths';
-import type { IpcRequest, IpcResponse, JsonValue } from '@shared/ipc';
+import type { IpcResponse } from '@shared/ipc';
 import { Badge, Button, IconButton, StatusChip } from '@shared/ui';
 import {
   createStoryHubExtractionCloseHandler,
@@ -61,7 +61,7 @@ import {
   startStoryHubExtractionCandidateExpansion,
   startStoryHubExtractionProfilePersistence,
 } from './story-project-hub-extraction-actions';
-import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
+import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
 import {
   countStoryNodesByLayer,
   createDefaultStoryEntityLabel,
@@ -125,7 +125,6 @@ import styles from './StoryProjectHub.module.css';
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 type StorySetup = NonNullable<StoryProject['storySetup']>;
 type StoryLayerAssistantSession = IpcResponse<'sessions:list'>[number];
-type StoryHubToolMessageInput = Omit<IpcRequest<'chatRuntime:sendMessage'>, 'contextMode'>;
 
 type StoryProjectHubProps = {
   readonly onProjectChanged: () => Promise<void> | void;
@@ -152,7 +151,6 @@ const sliceOfLifeTemplate = {
   ],
 } as const;
 
-type StoryAssistantScopeId = StoryHubLayerId | 'relations';
 type RelationDeleteStatus = 'deleting' | 'error' | 'idle';
 type LocationExtractionPipelineState = CharacterExtractionPipelineState;
 type GroupExtractionPipelineState = CharacterExtractionPipelineState;
@@ -171,31 +169,6 @@ const locationExtractionConfig = getStoryHubLayerExtractionConfig('locations');
 const groupExtractionConfig = getStoryHubLayerExtractionConfig('groups');
 const canonExtractionConfig = getStoryHubLayerExtractionConfig('canon');
 const storylineExtractionConfig = getStoryHubLayerExtractionConfig('storylines');
-function sendStoryHubToolMessage(
-  input: StoryHubToolMessageInput,
-): Promise<IpcResponse<'chatRuntime:sendMessage'>> {
-  return window.infinity.chatRuntime.sendMessage({
-    ...input,
-    contextMode: 'stateless',
-  });
-}
-
-async function updateStoryLayerAssistantSessionPrompt({
-  sessionId,
-  systemPrompt,
-}: {
-  readonly sessionId: string;
-  readonly systemPrompt: string;
-}): Promise<void> {
-  await window.infinity.sessions.update({
-    id: sessionId,
-    settings: {
-      prompts: {
-        systemPrompt,
-      },
-    },
-  });
-}
 
 const storyGroupLayerFrameStyle = {
   background:
@@ -315,6 +288,21 @@ export function StoryProjectHub({
   const layoutSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
   const storySetup = project.storySetup ?? emptyStorySetup;
+  const {
+    createCreativeRuntimeSettings,
+    createLowPrecisionRuntimeSettings,
+    ensureAssistantSession: ensureStoryLayerAssistantSession,
+    sendToolMessage: sendStoryHubToolMessage,
+    updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+  } = useMemo(
+    () =>
+      createStoryHubAssistantActions<StoryLayerAssistantSession, IpcResponse<'chatRuntime:sendMessage'>>({
+        createSession: (input) => window.infinity.sessions.create(input),
+        sendMessage: (input) => window.infinity.chatRuntime.sendMessage(input),
+        updateSession: (input) => window.infinity.sessions.update(input),
+      }),
+    [],
+  );
   const templatePending = storySetup.templateId === null;
   const storyMapNodes = useMemo(
     () =>
@@ -1933,143 +1921,6 @@ function StoryFlowEdgeLine({
         {...(style ? { style } : {})}
       />
     </>
-  );
-}
-
-type StoryAssistantRuntimeSettings = ReturnType<typeof buildStoryAssistantRuntimeSettings>;
-
-function createLowPrecisionRuntimeSettings(
-  baseSettings: StoryAssistantRuntimeSettings,
-): StoryAssistantRuntimeSettings {
-  if (baseSettings === undefined) {
-    return undefined;
-  }
-
-  return {
-    ...baseSettings,
-    maxTokens: baseSettings.maxTokens ?? 3072,
-    temperature: 0.2,
-    topP: Math.min(baseSettings.topP ?? 0.9, 0.9),
-  };
-}
-
-function createCreativeRuntimeSettings(
-  baseSettings: StoryAssistantRuntimeSettings,
-): StoryAssistantRuntimeSettings {
-  if (baseSettings === undefined) {
-    return undefined;
-  }
-
-  return {
-    ...baseSettings,
-    frequencyPenalty: baseSettings.frequencyPenalty ?? 0.25,
-    maxTokens: baseSettings.maxTokens ?? 4096,
-    presencePenalty: baseSettings.presencePenalty ?? 0.45,
-    repeatPenalty: baseSettings.repeatPenalty ?? 1.08,
-    temperature: 0.9,
-    topK: baseSettings.topK ?? 90,
-    topP: 0.97,
-  };
-}
-
-async function ensureStoryLayerAssistantSession({
-  layerId,
-  projectId,
-  sessions,
-  sessionKind,
-  sessionTitle,
-  systemPrompt,
-}: {
-  readonly layerId: StoryAssistantScopeId;
-  readonly projectId: string;
-  readonly sessions: readonly StoryLayerAssistantSession[];
-  readonly sessionKind: string;
-  readonly sessionTitle: string;
-  readonly systemPrompt: string;
-}): Promise<StoryLayerAssistantSession> {
-  const existingSession = findStoryLayerAssistantSession(sessions, { layerId, sessionKind });
-
-  if (existingSession !== null) {
-    return existingSession;
-  }
-
-  return await window.infinity.sessions.create({
-    projectId,
-    title: sessionTitle,
-    settings: {
-      createdBy: 'story-hub',
-      prompts: {
-        systemPrompt,
-      },
-      settingsVersion: 1,
-      storyLayerAssistant: {
-        kind: sessionKind,
-        layerId,
-        version: 1,
-      },
-    },
-  });
-}
-
-function findStoryLayerAssistantSession(
-  sessions: readonly StoryLayerAssistantSession[],
-  {
-    layerId,
-    sessionKind,
-  }: {
-    readonly layerId: StoryAssistantScopeId;
-    readonly sessionKind: string;
-  },
-): StoryLayerAssistantSession | null {
-  return (
-    sessions.find((session) => {
-      const settings = toRecord(session.settings);
-      const marker = toRecord(settings.storyLayerAssistant);
-
-      return (
-        getRecordString(marker, 'kind') === sessionKind &&
-        getRecordString(marker, 'layerId') === layerId
-      );
-    }) ?? null
-  );
-}
-
-function getRecordString(record: Record<string, JsonValue>, key: string): string {
-  const value = record[key];
-
-  if (typeof value === 'string') {
-    return value;
-  }
-
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-
-  if (Array.isArray(value)) {
-    return value
-      .map((item) =>
-        typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean'
-          ? String(item)
-          : '',
-      )
-      .filter(Boolean)
-      .join('; ');
-  }
-
-  return '';
-}
-
-function toRecord(value: JsonValue | undefined): Record<string, JsonValue> {
-  if (!isJsonRecord(value)) {
-    return {};
-  }
-
-  return { ...value };
-}
-
-function isJsonRecord(value: JsonValue | undefined): value is Record<string, JsonValue> {
-  return (
-    value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value)
   );
 }
 
