@@ -1,31 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import {
-  ArrowLeft,
-  Bot,
-  Check,
-  Eye,
-  MapPin,
-  Save,
-  SlidersHorizontal,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { ArrowLeft, Bot, MapPin, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
-import type { StoryEntityVisibility } from '@shared/story-codex';
-import {
-  Button,
-  IconButton,
-  ModalBackdrop,
-  ModalBody,
-  ModalDialog,
-  ModalFooter,
-  ModalHeader,
-  StatusChip,
-  TextInput,
-} from '@shared/ui';
+import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type { LocationProfilePatchToolCall } from './story-location-assistant-tools';
+import { DeleteLocationDialog, StoryLocationScreenContent } from './story-location-screen-ui';
 import {
   applyLocationProposalChange,
   createActiveProfileFieldDefinitions,
@@ -34,20 +14,15 @@ import {
   createLocationAttributes,
   createLocationForm,
   createLocationProfileProposal,
-  describeProfileStatus,
-  describeVisibility,
   findLocationEntity,
   getErrorMessage,
   getSourceNodeId,
-  profileStatusOptions,
   sortProfileFields,
   type LocationAttributesDraft,
   type LocationEntity,
   type LocationForm,
   type LocationProfileProposal,
   type LocationProfileProposalChange,
-  type LocationProfileStatus,
-  type LocationProposalField,
   type ProfileFieldSchema,
   type StoryProject,
 } from './story-location-screen-model';
@@ -505,309 +480,18 @@ export function StoryLocationScreen({
     }
 
     return (
-      <main className={styles.layout}>
-        <form className={styles.form} onSubmit={handleSubmit}>
-          {profileProposal !== null ? (
-            <LocationProfileProposalPreview
-              onAllChangesStatus={handleAllProposalChanges}
-              onChangeStatus={handleProposalChangeStatus}
-              proposal={profileProposal}
-            />
-          ) : null}
-
-          <section className={styles.block}>
-            <header>
-              <h2>Карточка</h2>
-              <p>Минимальная шапка локации: UI-метка, название, статус и описание.</p>
-            </header>
-            <div className={styles.twoColumns}>
-              <label className={styles.field}>
-                <span>Метка</span>
-                <TextInput
-                  aria-label="Метка"
-                  onChange={(event) => updateForm({ label: event.currentTarget.value })}
-                  value={form.label}
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Название</span>
-                <TextInput
-                  aria-label="Название"
-                  onChange={(event) => updateForm({ name: event.currentTarget.value })}
-                  value={form.name}
-                />
-                {renderInlineProposal('name')}
-              </label>
-            </div>
-            <div className={styles.twoColumns}>
-              <label className={styles.field}>
-                <span>Статус</span>
-                <select
-                  aria-label="Статус"
-                  onChange={(event) =>
-                    updateAttributes({
-                      status: event.currentTarget.value as LocationProfileStatus,
-                    })
-                  }
-                  value={form.attributes.status}
-                >
-                  {profileStatusOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                {renderInlineProposal('status')}
-              </label>
-              <label className={styles.field}>
-                <span>Видимость</span>
-                <select
-                  aria-label="Видимость"
-                  onChange={(event) =>
-                    updateForm({ visibility: event.currentTarget.value as StoryEntityVisibility })
-                  }
-                  value={form.visibility}
-                >
-                  <option value="assistant-visible">Видно AI</option>
-                  <option value="user-visible">Видно пользователю</option>
-                  <option value="private">Приватно</option>
-                </select>
-                {renderInlineProposal('visibility')}
-              </label>
-            </div>
-            <label className={styles.field}>
-              <span>Описание</span>
-              <textarea
-                aria-label="Описание"
-                onChange={(event) => updateForm({ summary: event.currentTarget.value })}
-                rows={5}
-                value={form.summary}
-              />
-              {renderInlineProposal('summary')}
-            </label>
-          </section>
-
-          <section className={styles.block}>
-            <header>
-              <h2>Профиль</h2>
-              <p>
-                Поля локации. Визуальные блоки пишутся compact tag-list через «; », чтобы лучше
-                работать в промптах и SD-подобных описаниях.
-              </p>
-            </header>
-            {activeProfileFieldDefinitions.map((field) => (
-              <label className={styles.field} key={field.key}>
-                <span>{field.label}</span>
-                <small>{field.description}</small>
-                <textarea
-                  aria-label={field.key}
-                  onChange={(event) => updateAttributes({ [field.key]: event.currentTarget.value })}
-                  rows={field.rows ?? 2}
-                  value={form.attributes[field.key]}
-                />
-                {renderInlineProposal(field.key)}
-              </label>
-            ))}
-          </section>
-        </form>
-
-        <aside aria-label="Сводка локации" className={styles.sidebar}>
-          <section className={styles.sideBlock}>
-            <span className={styles.kicker}>
-              <Eye size={15} aria-hidden="true" />
-              Snapshot
-            </span>
-            <h2>{screenTitle}</h2>
-            <dl className={styles.summaryList}>
-              <SummaryRow label="Статус" value={describeProfileStatus(form.attributes.status)} />
-              <SummaryRow label="Тип" value={form.attributes.type || 'не задано'} />
-              <SummaryRow label="Функция" value={form.attributes.function || 'не задано'} />
-              <SummaryRow label="Видимость" value={describeVisibility(form.visibility)} />
-              <SummaryRow
-                label="Источник"
-                value={entity === null ? 'кандидат карты' : 'кодекс истории'}
-              />
-            </dl>
-          </section>
-
-          <section className={styles.sideBlock}>
-            <span className={styles.kicker}>
-              <Bot size={15} aria-hidden="true" />
-              AI
-            </span>
-            <h2>Ассистент локации</h2>
-            <p>{form.summary || 'Описание локации пока не задано.'}</p>
-          </section>
-
-          <section className={styles.sideBlock}>
-            <h2>Связи</h2>
-            <p>{form.attributes.relations_summary || 'Связи пока не заданы.'}</p>
-          </section>
-        </aside>
-      </main>
+      <StoryLocationScreenContent
+        activeProfileFieldDefinitions={activeProfileFieldDefinitions}
+        entity={entity}
+        form={form}
+        onAllProposalChanges={handleAllProposalChanges}
+        onAttributesChange={updateAttributes}
+        onFormChange={updateForm}
+        onProposalChangeStatus={handleProposalChangeStatus}
+        onSubmit={handleSubmit}
+        profileProposal={profileProposal}
+        screenTitle={screenTitle}
+      />
     );
   }
-
-  function renderInlineProposal(field: LocationProposalField): JSX.Element | null {
-    const change = profileProposal?.changes.find((item) => item.field === field);
-
-    if (!change) {
-      return null;
-    }
-
-    return (
-      <span className={styles.inlineProposal}>
-        <span>{change.nextValue}</span>
-        <button
-          aria-label={`Принять поле ${field}`}
-          onClick={() => handleProposalChangeStatus(change.id, true)}
-          type="button"
-        >
-          <Check size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-label={`Отклонить поле ${field}`}
-          onClick={() => handleProposalChangeStatus(change.id, false)}
-          type="button"
-        >
-          <X size={14} aria-hidden="true" />
-        </button>
-      </span>
-    );
-  }
-}
-
-function DeleteLocationDialog({
-  errorMessage,
-  isDeleting,
-  locationTitle,
-  onCancel,
-  onConfirm,
-}: {
-  readonly errorMessage: string;
-  readonly isDeleting: boolean;
-  readonly locationTitle: string;
-  readonly onCancel: () => void;
-  readonly onConfirm: () => void;
-}): JSX.Element {
-  return (
-    <ModalBackdrop>
-      <ModalDialog labelledBy="delete-location-title">
-        <ModalHeader
-          closeLabel="Закрыть"
-          onClose={onCancel}
-          title="Удалить локацию?"
-          titleId="delete-location-title"
-        />
-        <ModalBody>
-          <p>
-            Локация <strong>{locationTitle}</strong> будет архивирована и исчезнет из активной карты
-            истории.
-          </p>
-          {errorMessage.length > 0 ? (
-            <p role="alert" className={styles.saveError}>
-              {errorMessage}
-            </p>
-          ) : null}
-        </ModalBody>
-        <ModalFooter>
-          <Button disabled={isDeleting} onClick={onCancel} variant="ghost">
-            Отмена
-          </Button>
-          <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
-            <Trash2 size={16} aria-hidden="true" />
-            {isDeleting ? 'Удаляю...' : 'Удалить'}
-          </Button>
-        </ModalFooter>
-      </ModalDialog>
-    </ModalBackdrop>
-  );
-}
-
-function SummaryRow({
-  label,
-  value,
-}: {
-  readonly label: string;
-  readonly value: string;
-}): JSX.Element {
-  return (
-    <div className={styles.summaryRow}>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
-  );
-}
-
-function LocationProfileProposalPreview({
-  onAllChangesStatus,
-  onChangeStatus,
-  proposal,
-}: {
-  readonly onAllChangesStatus: (accepted: boolean) => void;
-  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
-  readonly proposal: LocationProfileProposal;
-}): JSX.Element {
-  if (proposal.changes.length === 0) {
-    return (
-      <section
-        aria-label="Предложенные правки профиля локации"
-        className={styles.proposal}
-        role="region"
-      >
-        <p>Все предложенные правки разобраны.</p>
-      </section>
-    );
-  }
-
-  return (
-    <section
-      aria-label="Предложенные правки профиля локации"
-      className={styles.proposal}
-      role="region"
-    >
-      <header>
-        <div>
-          <span className={styles.kicker}>AI правка</span>
-          <h2>{proposal.summary}</h2>
-        </div>
-        <div className={styles.proposalActions}>
-          <Button onClick={() => onAllChangesStatus(false)} type="button" variant="ghost">
-            Отклонить
-          </Button>
-          <Button onClick={() => onAllChangesStatus(true)} type="button" variant="primary">
-            <Check size={16} aria-hidden="true" />
-            Принять
-          </Button>
-        </div>
-      </header>
-      <ol className={styles.proposalList}>
-        {proposal.changes.map((change) => (
-          <li key={change.id}>
-            <div>
-              <strong>{change.label}</strong>
-              <p>
-                <span>- {change.previousValue || 'пусто'}</span>
-                <span>+ {change.nextValue}</span>
-              </p>
-            </div>
-            <div className={styles.proposalFieldActions}>
-              <IconButton
-                label={`Отклонить поле ${change.field}`}
-                onClick={() => onChangeStatus(change.id, false)}
-              >
-                <X size={15} aria-hidden="true" />
-              </IconButton>
-              <IconButton
-                label={`Принять поле ${change.field}`}
-                onClick={() => onChangeStatus(change.id, true)}
-              >
-                <Check size={15} aria-hidden="true" />
-              </IconButton>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
 }
