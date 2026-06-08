@@ -372,6 +372,12 @@ Future small stages should happen in this order:
    `tests/app/story-scene-assistant-drawer-model.test.ts`; `src/features/story/StorySceneAssistantDrawer.tsx`
    is now 632 lines and remains in the warning range while keeping React UI state, settings persistence,
    stream handling, scene proposal callback wiring and window-backed assistant orchestration.
+   Ninety-first frontend split completed: Story Scene Assistant message-list presentation now lives in
+   `src/features/story/story-scene-assistant-drawer-ui.tsx` with focused coverage in
+   `tests/app/story-scene-assistant-drawer-ui.test.tsx`; `src/features/story/StorySceneAssistantDrawer.tsx`
+   is now 569 lines and below the warning threshold while keeping header actions, composer state, settings
+   dialog, settings persistence, stream handling, scene proposal callback wiring and window-backed assistant
+   orchestration.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
