@@ -327,6 +327,11 @@ Future small stages should happen in this order:
    `src/shared/story-parameters-settings.ts` with focused coverage in
    `tests/shared/story-parameters-settings.test.ts`; `src/shared/story-settings.ts` is now 132 lines and keeps
    compatibility re-exports plus project setup, mechanics and canvas layout schemas.
+   Eighty-second frontend split completed: Story Draft Assistant window-backed runtime orchestration now lives
+   in `src/features/story/story-draft-assistant-runtime.ts` with focused coverage in
+   `tests/app/story-draft-assistant-runtime.test.ts`; `src/features/story/StoryDraftAssistantDrawer.tsx` is now
+   620 lines and keeps React UI state, model settings handlers, stream handling, sorted-message derivation and
+   user event handlers.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
