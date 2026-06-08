@@ -394,6 +394,11 @@ Future small stages should happen in this order:
    lines and below the warning threshold while keeping settings dialog lifecycle, settings persistence,
    provider/model loading, stream handling, send/regenerate/clear actions, profile proposal callback wiring and
    all `window.infinity` orchestration.
+   Ninety-fifth frontend split completed: Story Parameters Assistant pure session/prompt/message/settings
+   helpers now live in `src/features/story/story-parameters-assistant-drawer-model.ts` with focused coverage in
+   `tests/app/story-parameters-assistant-drawer-model.test.ts`; `src/features/story/StoryParametersAssistantDrawer.tsx`
+   is now 512 lines and below the warning threshold while keeping React state, settings dialog lifecycle,
+   stream handling, message rendering, proposal callback wiring and all `window.infinity` orchestration.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
