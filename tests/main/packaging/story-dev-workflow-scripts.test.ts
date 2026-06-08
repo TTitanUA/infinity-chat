@@ -127,6 +127,7 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain('tests/app/story-project-hub-template-screen.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-player-role.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-model.test.ts');
+    expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-content.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-screen-ui.test.tsx');
     expect(storyTestSuites.app).toContain(
       'tests/app/story-scene-preparation-assistant-tools.test.ts',
