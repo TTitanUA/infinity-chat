@@ -298,6 +298,11 @@ Future small stages should happen in this order:
    `src/features/story/story-storyline-screen-model.ts` with focused coverage in
    `tests/app/story-storyline-screen-model.test.ts`; `src/features/story/StoryStorylineScreen.tsx` is now 555
    lines and below the warning threshold.
+   Seventy-sixth frontend split completed: Story Character presentational UI now lives in
+   `src/features/story/story-character-screen-ui.tsx` with focused coverage in
+   `tests/app/story-character-screen-ui.test.tsx`; `src/features/story/StoryCharacterScreen.tsx` is now 751
+   lines and keeps loading, React state, assistant overlay wiring, IPC-backed save/delete actions and form
+   orchestration.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
