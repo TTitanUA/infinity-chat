@@ -85,6 +85,7 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.runtime).toEqual(
       expect.arrayContaining([
         'tests/main/story',
+        'tests/main/services/story-runtime-service.agentic-regeneration.test.ts',
         'tests/main/services/story-runtime-service.agentic.test.ts',
         'tests/main/services/story-runtime-service.canon-context.test.ts',
         'tests/main/services/story-runtime-service.context-canon.test.ts',

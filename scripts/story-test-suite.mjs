@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const storyTestSuites = {
   runtime: [
     'tests/main/story',
+    'tests/main/services/story-runtime-service.agentic-regeneration.test.ts',
     'tests/main/services/story-runtime-service.agentic.test.ts',
     'tests/main/services/story-runtime-service.canon-context.test.ts',
     'tests/main/services/story-runtime-service.choices.test.ts',
