@@ -282,6 +282,10 @@ Future small stages should happen in this order:
    `tests/main/story/story-profile-field-seeds-location.test.ts`; `src/main/story/story-profile-field-seeds.ts`
    is now 564 lines, below the warning threshold, and keeps compatibility re-exports while still owning
    faction, canon and storyline seed definitions.
+   Seventy-second backend split completed: Story faction/group profile field seed definitions now live in
+   `src/main/story/story-profile-field-seeds-faction.ts` with focused coverage in
+   `tests/main/story/story-profile-field-seeds-faction.test.ts`; `src/main/story/story-profile-field-seeds.ts`
+   is now 386 lines and only owns canon and storyline seed definitions behind compatibility re-exports.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
