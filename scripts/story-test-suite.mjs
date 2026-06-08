@@ -11,6 +11,7 @@ export const storyTestSuites = {
     'tests/main/services/story-runtime-service.errors-context.test.ts',
     'tests/main/services/story-runtime-service.scene-state.test.ts',
     'tests/main/services/story-runtime-service.subjective-extraction.test.ts',
+    'tests/main/services/story-runtime-service.subjective-image-poise.test.ts',
     'tests/main/services/story-runtime-service.subjective.test.ts',
     'tests/main/services/story-runtime-service.turn-memory.test.ts',
     'tests/main/services/story-scenes-service-completion.test.ts',
