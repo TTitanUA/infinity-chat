@@ -7,7 +7,6 @@ import {
   type FormEvent,
   type JSX,
 } from 'react';
-import { Bot, LoaderCircle, Send, SlidersHorizontal, X } from 'lucide-react';
 import {
   mergeChatStreamEvent,
   mergeMessage,
@@ -19,7 +18,6 @@ import type {
   AssistantSamplingPresetId,
 } from '@shared/assistant-model-settings';
 import type { StoryParameters } from '@shared/story-settings';
-import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import { StoryAssistantModelSettingsDialog } from './StoryAssistantModelSettingsDialog';
 import {
   buildStoryAssistantRuntimeSettings,
@@ -34,7 +32,6 @@ import {
   buildParametersAssistantPrompt,
   buildParametersAssistantSessionCreateInput,
   clamp,
-  getMessageRoleLabel,
   isParametersAssistantSession,
   STORY_PARAMETERS_CHAT_KEY,
   type LoadStatus,
@@ -45,7 +42,7 @@ import {
   type ProviderModel,
   type StoryProject,
 } from './story-parameters-assistant-drawer-model';
-import styles from './StoryDraftAssistantDrawer.module.css';
+import { StoryParametersAssistantDrawerView } from './story-parameters-assistant-drawer-ui';
 
 type StoryParametersAssistantDrawerProps = {
   readonly draftMarkdown: string;
@@ -81,6 +78,9 @@ export function StoryParametersAssistantDrawer({
   const selectedProvider = providers.find((provider) => provider.id === settings?.providerId);
   const selectedModel = models.find((model) => model.id === settings?.chatModelId);
   const modelLabel = selectedModel?.displayName ?? selectedModel?.name ?? 'Модель';
+  const modelPillAriaLabel = `Текущая модель: ${
+    selectedProvider ? `${selectedProvider.name} / ${modelLabel}` : modelLabel
+  }`;
   const canSend = assistantInput.trim().length > 0 && !isSending && assistantSession !== null;
 
   function applySettings(nextSettings: ProjectAiChatSettings): void {
@@ -356,88 +356,23 @@ export function StoryParametersAssistantDrawer({
 
   return (
     <>
-      <aside
-        aria-label="AI ассистент"
-        className={`${styles.drawer} ${styles.drawerCompact}`}
-        role="complementary"
-      >
-        <header className={styles.header}>
-          <div className={styles.titleBlock}>
-            <span className={styles.kicker}>
-              <Bot size={15} aria-hidden="true" />
-              Story parameters
-            </span>
-            <h2>AI ассистент</h2>
-          </div>
-          <div className={styles.headerActions}>
-            <IconButton label="Закрыть AI ассистент" onClick={onClose}>
-              <X size={17} aria-hidden="true" />
-            </IconButton>
-          </div>
-        </header>
-
-        <div className={styles.messageList} aria-live="polite">
-          {loadStatus === 'loading' ? <p className={styles.emptyAssistant}>Загружаем...</p> : null}
-          {loadStatus === 'error' ? (
-            <p className={styles.emptyAssistant}>Не удалось открыть ассистента.</p>
-          ) : null}
-          {loadStatus === 'loaded' && sortedMessages.length === 0 && !isSending ? (
-            <p className={styles.emptyAssistant}>История диалога пуста.</p>
-          ) : null}
-          {sortedMessages.map((message) => (
-            <article className={styles.chatMessage} data-role={message.role} key={message.id}>
-              <strong>{getMessageRoleLabel(message.role)}</strong>
-              {renderAssistantMessageContent(message)}
-            </article>
-          ))}
-          {isSending ? (
-            <article className={styles.pendingMessage} role="status">
-              <LoaderCircle size={16} aria-hidden="true" />
-              <span>Ассистент думает...</span>
-            </article>
-          ) : null}
-        </div>
-
-        <form className={styles.composerForm} onSubmit={handleAssistantSubmit}>
-          {runtimeError ? (
-            <StatusChip dotLabel={runtimeError} role="alert" tone="warning">
-              {runtimeError}
-            </StatusChip>
-          ) : null}
-          <ComposerBase
-            aria-label="Сообщение ассистенту"
-            className={styles.composerInput}
-            disabled={loadStatus !== 'loaded' || isSending}
-            onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
-              setAssistantInput(event.target.value)
-            }
-            placeholder="Вытащи параметры из черновика"
-            surfaceClassName={styles.composerSurface}
-            trailingActionsClassName={styles.composerTrailingActions}
-            value={assistantInput}
-            leadingActions={
-              <button
-                aria-expanded={settingsOpen}
-                aria-label={`Текущая модель: ${
-                  selectedProvider ? `${selectedProvider.name} / ${modelLabel}` : modelLabel
-                }`}
-                className={`${styles.modelPill} ${styles.modelPillInteractive}`}
-                disabled={loadStatus !== 'loaded'}
-                onClick={() => setSettingsOpen(true)}
-                type="button"
-              >
-                <SlidersHorizontal size={15} aria-hidden="true" />
-                <span>{modelLabel}</span>
-              </button>
-            }
-            trailingActions={
-              <IconButton disabled={!canSend} label="Отправить" type="submit">
-                <Send size={17} aria-hidden="true" />
-              </IconButton>
-            }
-          />
-        </form>
-      </aside>
+      <StoryParametersAssistantDrawerView
+        assistantInput={assistantInput}
+        canSend={canSend}
+        isSending={isSending}
+        loadStatus={loadStatus}
+        messages={sortedMessages}
+        modelPill={{
+          ariaLabel: modelPillAriaLabel,
+          modelLabel,
+        }}
+        onAssistantInputChange={setAssistantInput}
+        onClose={onClose}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onSubmit={handleAssistantSubmit}
+        runtimeError={runtimeError}
+        settingsOpen={settingsOpen}
+      />
       {settingsOpen ? (
         <StoryAssistantModelSettingsDialog
           loadStatus={loadStatus}
@@ -485,23 +420,6 @@ async function ensureParametersAssistantSession({
       project,
     }),
   );
-}
-
-function renderAssistantMessageContent(message: ParametersAssistantMessage): JSX.Element {
-  if (message.role === 'assistant') {
-    const toolCall = parseStoryParametersPatchToolCall(message.content);
-
-    if (toolCall !== null) {
-      return (
-        <div className={styles.toolProposal}>
-          <p>{toolCall.summary}</p>
-          <span>Предложены параметры истории.</span>
-        </div>
-      );
-    }
-  }
-
-  return <p>{message.content}</p>;
 }
 
 async function loadChatModels(providerId: string): Promise<readonly ProviderModel[]> {

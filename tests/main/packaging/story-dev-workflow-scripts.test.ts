@@ -137,6 +137,9 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain(
       'tests/app/story-parameters-assistant-drawer-model.test.ts',
     );
+    expect(storyTestSuites.app).toContain(
+      'tests/app/story-parameters-assistant-drawer-ui.test.tsx',
+    );
     expect(storyTestSuites.app).toContain('tests/app/story-relation-screen-model.test.ts');
     expect(storyTestSuites.app).toContain(
       'tests/app/story-project-hub-manual-create-actions.test.ts',

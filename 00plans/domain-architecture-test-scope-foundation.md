@@ -399,6 +399,12 @@ Future small stages should happen in this order:
    `tests/app/story-parameters-assistant-drawer-model.test.ts`; `src/features/story/StoryParametersAssistantDrawer.tsx`
    is now 512 lines and below the warning threshold while keeping React state, settings dialog lifecycle,
    stream handling, message rendering, proposal callback wiring and all `window.infinity` orchestration.
+   Ninety-sixth frontend split completed: Story Parameters Assistant drawer shell/composer/message-list
+   presentation now lives in `src/features/story/story-parameters-assistant-drawer-ui.tsx` with focused coverage
+   in `tests/app/story-parameters-assistant-drawer-ui.test.tsx`;
+   `src/features/story/StoryParametersAssistantDrawer.tsx` is now 430 lines and keeps React state, settings
+   dialog lifecycle, provider/model loading, settings persistence, stream handling, send action, proposal
+   callback wiring and all `window.infinity` orchestration.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
