@@ -286,6 +286,10 @@ Future small stages should happen in this order:
    `src/main/story/story-profile-field-seeds-faction.ts` with focused coverage in
    `tests/main/story/story-profile-field-seeds-faction.test.ts`; `src/main/story/story-profile-field-seeds.ts`
    is now 386 lines and only owns canon and storyline seed definitions behind compatibility re-exports.
+   Seventy-third backend split completed: Story canon profile field seed definitions now live in
+   `src/main/story/story-profile-field-seeds-canon.ts` with focused coverage in
+   `tests/main/story/story-profile-field-seeds-canon.test.ts`; `src/main/story/story-profile-field-seeds.ts`
+   is now 225 lines and only owns storyline seed definitions behind compatibility re-exports.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
