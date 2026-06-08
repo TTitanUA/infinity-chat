@@ -1,0 +1,88 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest';
+import {
+  createSliceOfLifeCharacterProfileFields,
+  createStoryCharacterSystemProfileFields,
+} from '@main/story/story-profile-field-seeds-character';
+import {
+  createSliceOfLifeCharacterProfileFields as createLegacySliceOfLifeCharacterProfileFields,
+  createStoryCharacterSystemProfileFields as createLegacyStoryCharacterSystemProfileFields,
+} from '@main/story/story-profile-field-seeds';
+
+function getField(
+  fields: readonly ReturnType<typeof createSliceOfLifeCharacterProfileFields>[number][],
+  key: string,
+) {
+  const field = fields.find((candidate) => candidate.key === key);
+
+  expect(field).toBeDefined();
+
+  return field;
+}
+
+describe('story profile field character seeds', () => {
+  it('keeps required character system fields first and character-scoped', () => {
+    const fields = createStoryCharacterSystemProfileFields();
+
+    expect(fields.map((field) => field.key)).toEqual(['label', 'name', 'age', 'gender']);
+    expect(fields.every((field) => field.kindId === 'character')).toBe(true);
+    expect(fields.every((field) => field.isSystem)).toBe(true);
+    expect(fields.map((field) => field.sortOrder)).toEqual([10, 20, 30, 40]);
+  });
+
+  it('keeps slice-of-life character fields and visual/profile metadata intact', () => {
+    const fields = createSliceOfLifeCharacterProfileFields();
+
+    expect(fields.map((field) => field.key)).toEqual([
+      'label',
+      'name',
+      'age',
+      'gender',
+      'appearance',
+      'clothing',
+      'personality',
+      'manners',
+      'role',
+      'goals',
+      'fears',
+      'relations_summary',
+      'extras',
+    ]);
+    expect(fields.every((field) => field.kindId === 'character')).toBe(true);
+
+    expect(getField(fields, 'gender')).toEqual(
+      expect.objectContaining({
+        fieldType: 'select',
+        valueFormat: 'enum_one',
+        storagePath: 'attributes.gender',
+        settings: { options: ['женский', 'мужской', 'не указан'] },
+      }),
+    );
+    expect(getField(fields, 'appearance')).toEqual(
+      expect.objectContaining({
+        fieldType: 'tag_list',
+        valueFormat: 'sd_visual_tags',
+        storagePath: 'attributes.appearance',
+        aiEditable: true,
+        includeInContext: true,
+      }),
+    );
+    expect(getField(fields, 'extras')).toEqual(
+      expect.objectContaining({
+        fieldType: 'short_text',
+        storagePath: 'attributes.extras',
+        sortOrder: 180,
+      }),
+    );
+  });
+
+  it('keeps the legacy seed module as a compatibility re-export', () => {
+    expect(createLegacyStoryCharacterSystemProfileFields()).toEqual(
+      createStoryCharacterSystemProfileFields(),
+    );
+    expect(createLegacySliceOfLifeCharacterProfileFields()).toEqual(
+      createSliceOfLifeCharacterProfileFields(),
+    );
+  });
+});

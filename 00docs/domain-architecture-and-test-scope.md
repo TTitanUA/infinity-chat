@@ -127,6 +127,7 @@ Initial audit candidates:
 | `src/features/story/StoryCharacterAssistantDrawer.tsx`      |          667 | Warning; pure assistant kind/session/prompt/message model moved out, keep future edits focused on UI state, model settings, stream handling and window-backed orchestration.                                                                                |
 | `src/features/story/StoryCharacterScreen.tsx`               |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                                                                                                                                                 |
 | `src/features/story/StoryLocationScreen.tsx`                |          814 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                                                               |
+| `src/main/story/story-profile-field-seeds.ts`               |          811 | Warning; character seed definitions moved to `src/main/story/story-profile-field-seeds-character.ts`; continue by extracting location, faction, canon or storyline seed modules one kind at a time.                                                         |
 | `src/features/story/StoryGroupScreen.tsx`                   |          773 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                                                               |
 | `src/features/story/story-character-screen-model.ts`        |          785 | Warning; owns pure character form/profile/proposal/relation helpers, split only if model behavior grows further.                                                                                                                                            |
 | `src/features/story/story-project-hub-flow-layout-model.ts` |          643 | Warning; owns pure React Flow layout/viewport/serialization helpers, split only if canvas layout behavior grows further.                                                                                                                                    |
@@ -447,6 +448,12 @@ container.
 Completed backend splits: `story-runtime-service.ts` is now an IPC facade for Story runtime actions, with
 send-turn setup, branching setup, choices, subjective proposal operations, narrator response, narrator
 subjective extraction, context-state read path, and narrator diagnostics owned by `src/main/story`.
+
+Completed backend split: Story character profile field seed definitions now live in
+`src/main/story/story-profile-field-seeds-character.ts` with focused coverage in
+`tests/main/story/story-profile-field-seeds-character.test.ts`. `src/main/story/story-profile-field-seeds.ts`
+keeps compatibility re-exports for character factories and still owns location, faction, canon and storyline
+seed definitions.
 
 Completed shared split: Story scene session/preparation contracts now live in
 `src/shared/story-scene-settings.ts`. It owns scene phase, player role mode/defaults, soft length target,
