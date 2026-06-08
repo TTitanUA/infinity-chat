@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import {
+  confirmedStoryScenePreparationSchema,
+  createDefaultStorySceneSettings,
+  defaultStoryScenePlayerRole,
+  storySceneDraftPreparationInputSchema,
+  storyScenePreparationSchema,
+  storySceneSessionSettingsSchema,
+} from '@shared/story-scene-settings';
+
+describe('story scene settings contracts', () => {
+  it('normalizes draft preparation input while deduplicating scene references and actor rows', () => {
+    const preparation = storySceneDraftPreparationInputSchema.parse({
+      actors: [
+        {
+          controller: 'player',
+          entityId: 'hero',
+          instructions: 'Lead the scene.',
+          roleLabel: 'Hero',
+        },
+        {
+          controller: 'ai-personal',
+          entityId: 'hero',
+          instructions: 'Duplicate should be removed.',
+          roleLabel: 'Duplicate Hero',
+        },
+      ],
+      location: ' Stairwell ',
+      npcAgents: [
+        { agentMode: 'manual', enabled: true, entityId: 'max' },
+        { agentMode: 'manual', enabled: false, entityId: 'max' },
+      ],
+      openingSituation: ' Max waits near the stairs. ',
+      participants: [' hero ', 'max', 'hero', ''],
+      possibleDevelopments: ['Max deflects.', 'Max deflects.', ''],
+      references: {
+        fileIds: [' file-1 ', 'file-1', ''],
+        memoryItemIds: ['mem-1', ' mem-1 '],
+        storyEntityIds: ['hero', 'max', 'hero'],
+        storyEventIds: ['event-1', 'event-1'],
+      },
+      softLengthTarget: {
+        note: 'Keep it brief.',
+        unit: 'turns',
+        value: 4,
+      },
+    });
+
+    expect(preparation).toMatchObject({
+      actors: [
+        {
+          controller: 'player',
+          entityId: 'hero',
+          instructions: 'Lead the scene.',
+          roleLabel: 'Hero',
+        },
+      ],
+      confirmed: false,
+      confirmedAt: null,
+      location: 'Stairwell',
+      npcAgents: [{ agentMode: 'manual', enabled: true, entityId: 'max' }],
+      openingSituation: 'Max waits near the stairs.',
+      participants: ['hero', 'max'],
+      playerRoleMode: defaultStoryScenePlayerRole.playerRoleMode,
+      possibleDevelopments: ['Max deflects.'],
+      references: {
+        fileIds: ['file-1'],
+        memoryItemIds: ['mem-1'],
+        storyEntityIds: ['hero', 'max'],
+        storyEventIds: ['event-1'],
+      },
+      softLengthTarget: {
+        note: 'Keep it brief.',
+        unit: 'turns',
+        value: 4,
+      },
+    });
+  });
+
+  it('requires location, participants and opening situation for confirmed preparation', () => {
+    const parsed = confirmedStoryScenePreparationSchema.safeParse({
+      confirmed: true,
+      location: '',
+      openingSituation: '',
+      participants: [],
+    });
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toEqual([
+      'location',
+      'participants',
+      'openingSituation',
+    ]);
+  });
+
+  it('keeps draft session defaults compatible with the story session settings schema', () => {
+    const settings = storySceneSessionSettingsSchema.parse(createDefaultStorySceneSettings());
+
+    expect(settings).toEqual({
+      phase: 'draft',
+      preparationRequired: true,
+      sessionKind: 'scene',
+    });
+    expect(storyScenePreparationSchema.parse({})).toMatchObject({
+      confirmed: false,
+      participants: [],
+      playerRoleInstructions: defaultStoryScenePlayerRole.playerRoleInstructions,
+      playerRoleLabel: defaultStoryScenePlayerRole.playerRoleLabel,
+      playerRoleMode: defaultStoryScenePlayerRole.playerRoleMode,
+    });
+  });
+});

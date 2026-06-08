@@ -118,6 +118,7 @@ Initial audit candidates:
 
 | File                                                        | Approx lines | Next action                                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------- | -----------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/shared/story-settings.ts`                              |          935 | Warning; scene session/preparation contracts moved to `src/shared/story-scene-settings.ts`, keep remaining edits focused on project parameters, canvas layout and project settings.                                                                         |
 | `src/features/story/StoryProjectHub.tsx`                    |          909 | Warning; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/handler slices extracted, keep remaining edits focused on state/orchestration. |
 | `src/features/story/StoryProjectHub.module.css`             |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                                                        |
 | `src/features/story/StorySceneScreen.tsx`                   |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.                                                                                                                                      |
@@ -432,6 +433,12 @@ container.
 Completed backend splits: `story-runtime-service.ts` is now an IPC facade for Story runtime actions, with
 send-turn setup, branching setup, choices, subjective proposal operations, narrator response, narrator
 subjective extraction, context-state read path, and narrator diagnostics owned by `src/main/story`.
+
+Completed shared split: Story scene session/preparation contracts now live in
+`src/shared/story-scene-settings.ts`. It owns scene phase, player role mode/defaults, soft length target,
+references, actor/NPC-agent rows, preparation confirmation validation, draft preparation input normalization
+and scene session settings. `src/shared/story-settings.ts` re-exports those contracts for compatibility and
+now focuses on project parameters, canvas layout and project settings.
 
 ## 6. Migration Policy
 
