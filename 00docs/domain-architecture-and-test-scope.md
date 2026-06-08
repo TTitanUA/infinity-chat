@@ -123,7 +123,7 @@ Initial audit candidates:
 | `src/features/story/StoryProjectHub.tsx`                    |          909 | Warning; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/handler slices extracted, keep remaining edits focused on state/orchestration. |
 | `src/features/story/StoryProjectHub.module.css`             |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                                                        |
 | `src/features/story/StorySceneScreen.tsx`                   |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.                                                                                                                                      |
-| `src/features/story/StoryDraftAssistantDrawer.tsx`          |         1060 | Warning; pure prompt/runtime/message model moved out, keep future edits focused on UI state and window-backed orchestration.                                                                                                                                |
+| `src/features/story/StoryDraftAssistantDrawer.tsx`          |          986 | Warning; pure prompt/runtime/message model and quick-action UI moved out, keep future edits focused on UI state and assistant pipeline/window orchestration.                                                                                                |
 | `src/features/story/StoryCharacterAssistantDrawer.tsx`      |          667 | Warning; pure assistant kind/session/prompt/message model moved out, keep future edits focused on UI state, model settings, stream handling and window-backed orchestration.                                                                                |
 | `src/features/story/StoryCharacterScreen.tsx`               |          982 | Warning; pure profile/proposal/relation model moved out, keep future edits focused on screen state and JSX.                                                                                                                                                 |
 | `src/features/story/StoryLocationScreen.tsx`                |          814 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                                                               |
@@ -244,6 +244,11 @@ Completed frontend split: Story Draft Assistant pure prompt/runtime/message help
 `src/features/story/story-draft-assistant-drawer-model.ts` with focused coverage in
 `tests/app/story-draft-assistant-drawer-model.test.ts`; `StoryDraftAssistantDrawer.tsx` keeps UI state,
 quick actions, model settings, stream handling and window-backed assistant orchestration.
+
+Completed frontend split: Story Draft Assistant quick-action metadata and button grid now live in
+`src/features/story/StoryDraftAssistantQuickActions.tsx` with focused coverage in
+`tests/app/story-draft-assistant-quick-actions.test.tsx`; `StoryDraftAssistantDrawer.tsx` keeps the
+quick-action pipeline handler, model settings, stream handling and window-backed assistant orchestration.
 
 Completed frontend split: Story Character Assistant pure kind/session/prompt/message helpers now live in
 `src/features/story/story-character-assistant-drawer-model.ts` with focused coverage in

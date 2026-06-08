@@ -267,6 +267,11 @@ Future small stages should happen in this order:
    `tests/app/story-character-assistant-drawer-model.test.ts`; `src/features/story/StoryCharacterAssistantDrawer.tsx`
    is now 667 lines and keeps UI state, model settings, stream handling, message rendering and window-backed
    assistant orchestration.
+   Sixty-ninth frontend split completed: Story Draft Assistant quick-action metadata and button grid now live in
+   `src/features/story/StoryDraftAssistantQuickActions.tsx` with focused coverage in
+   `tests/app/story-draft-assistant-quick-actions.test.tsx`; `src/features/story/StoryDraftAssistantDrawer.tsx`
+   is now 986 lines and keeps the quick-action pipeline handler, model settings, stream handling and
+   window-backed assistant orchestration.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

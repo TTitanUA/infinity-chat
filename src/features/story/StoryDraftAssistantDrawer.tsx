@@ -7,20 +7,7 @@ import {
   type FormEvent,
   type JSX,
 } from 'react';
-import {
-  Bot,
-  ClipboardCheck,
-  LoaderCircle,
-  RefreshCcw,
-  ScanSearch,
-  SearchCheck,
-  Send,
-  SlidersHorizontal,
-  SpellCheck,
-  Trash2,
-  X,
-  type LucideIcon,
-} from 'lucide-react';
+import { Bot, LoaderCircle, RefreshCcw, Send, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   mergeChatStreamEvent,
   mergeMessage,
@@ -34,7 +21,9 @@ import type {
   AssistantSamplingPresetId,
 } from '@shared/assistant-model-settings';
 import { StoryAssistantModelSettingsDialog } from './StoryAssistantModelSettingsDialog';
+import { StoryDraftAssistantQuickActions } from './StoryDraftAssistantQuickActions';
 import styles from './StoryDraftAssistantDrawer.module.css';
+import type { DraftQuickAction } from './story-draft-assistant-quick-actions-model';
 import {
   buildStoryAssistantRuntimeSettings,
   createStoryAssistantPresetPatch,
@@ -76,15 +65,6 @@ import {
 
 type LoadStatus = 'loading' | 'loaded' | 'error';
 
-type DraftQuickAction = {
-  readonly content: string;
-  readonly icon: LucideIcon;
-  readonly id: DraftQuickActionId;
-  readonly kind: 'patch' | 'report';
-  readonly label: string;
-  readonly routeInstruction?: string;
-};
-
 type StoryDraftAssistantDrawerProps = {
   readonly draftMarkdown: string;
   readonly onClose: () => void;
@@ -92,47 +72,6 @@ type StoryDraftAssistantDrawerProps = {
   readonly project: StoryProject;
   readonly projectId: string;
 };
-
-const draftQuickActions = [
-  {
-    id: 'proofread',
-    kind: 'patch',
-    label: 'Орфография',
-    icon: SpellCheck,
-    content:
-      'Исправь орфографию, пунктуацию, явные опечатки и подозрительные искажения имен в черновике. Если персонаж, локация или термин внезапно выглядит как опечатка уже заданного имени, восстанови более вероятный исходный вариант. Не добавляй новые сюжетные события.',
-    routeInstruction:
-      'Сделать только корректуру текста: орфография, пунктуация, опечатки, подозрительные искажения имен и терминов. Не менять стиль и факты без явного основания.',
-  },
-  {
-    id: 'continuity',
-    kind: 'patch',
-    label: 'Нестыковки',
-    icon: ScanSearch,
-    content:
-      'Проверь черновик на внутренние нестыковки: имена, родство, возраст, роли, место действия, последовательность событий, противоречивые факты. Исправь только те места, где противоречие очевидно из самого черновика. Не придумывай новые объяснения.',
-    routeInstruction:
-      'Найти и исправить очевидные внутренние нестыковки без добавления нового сюжета: имена, роли, родство, места, порядок событий и факты.',
-  },
-  {
-    id: 'stray-elements',
-    kind: 'patch',
-    label: 'Лишние элементы',
-    icon: SearchCheck,
-    content:
-      'Найди и убери лишние элементы, которые могли появиться из-за ошибки AI: внезапные новые имена, предметы, места, сущности или термины без опоры в черновике. Если элемент похож на опечатку известной сущности, исправь его вместо удаления. Не обедняй важные детали.',
-    routeInstruction:
-      'Удалить или исправить только подозрительные лишние элементы без опоры в черновике: внезапные имена, места, предметы, термины и сущности.',
-  },
-  {
-    id: 'extractability',
-    kind: 'report',
-    label: 'Извлекаемость',
-    icon: ClipboardCheck,
-    content:
-      'Оцени, насколько черновик подходит под извлечение данных для интерактивной истории. Дай короткий отчет: общий уровень готовности, что уже хорошо извлекается, чего не хватает для персонажей, локаций, групп, канона, сюжетных линий и связей, какие 3-7 правок сильнее всего улучшат извлечение. Не переписывай черновик и не возвращай tool-call.',
-  },
-] satisfies readonly DraftQuickAction[];
 
 export function StoryDraftAssistantDrawer({
   draftMarkdown,
@@ -437,7 +376,9 @@ export function StoryDraftAssistantDrawer({
         setRuntimeError('Ассистент не смог собрать правку в diff. Попробуйте уточнить запрос.');
       }
 
-      setMessages((current) => mergeMessage(mergeMessage(current, result.userMessage), assistantMessage));
+      setMessages((current) =>
+        mergeMessage(mergeMessage(current, result.userMessage), assistantMessage),
+      );
       setAssistantInput('');
     } catch {
       setRuntimeError('Не удалось отправить сообщение ассистенту.');
@@ -490,7 +431,9 @@ export function StoryDraftAssistantDrawer({
         }
       }
 
-      setMessages((current) => mergeMessage(mergeMessage(current, result.userMessage), assistantMessage));
+      setMessages((current) =>
+        mergeMessage(mergeMessage(current, result.userMessage), assistantMessage),
+      );
     } catch {
       setRuntimeError('Не удалось запустить быструю проверку.');
     } finally {
@@ -608,27 +551,10 @@ export function StoryDraftAssistantDrawer({
         </header>
 
         <div className={styles.messageList} aria-live="polite">
-          <section aria-label="Быстрые проверки черновика" className={styles.quickActions}>
-            <span>Быстрые проверки</span>
-            <div className={styles.quickActionGrid}>
-              {draftQuickActions.map((action) => {
-                const ActionIcon = action.icon;
-
-                return (
-                  <Button
-                    disabled={loadStatus !== 'loaded' || assistantSession === null || requestPending}
-                    key={action.id}
-                    onClick={() => void handleQuickAction(action)}
-                    type="button"
-                    variant="secondary"
-                  >
-                    <ActionIcon size={15} aria-hidden="true" />
-                    {action.label}
-                  </Button>
-                );
-              })}
-            </div>
-          </section>
+          <StoryDraftAssistantQuickActions
+            disabled={loadStatus !== 'loaded' || assistantSession === null || requestPending}
+            onRun={(action) => void handleQuickAction(action)}
+          />
           {loadStatus === 'loading' ? <p className={styles.emptyAssistant}>Загружаем...</p> : null}
           {loadStatus === 'error' ? (
             <p className={styles.emptyAssistant}>Не удалось открыть ассистента.</p>
