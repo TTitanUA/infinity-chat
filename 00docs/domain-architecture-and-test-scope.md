@@ -119,6 +119,7 @@ Initial audit candidates:
 | File                                                        | Approx lines | Next action                                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------- | -----------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/shared/story-settings.ts`                              |          935 | Warning; scene session/preparation contracts moved to `src/shared/story-scene-settings.ts`, keep remaining edits focused on project parameters, canvas layout and project settings.                                                                         |
+| `src/features/story/StoryCodexDrawer.tsx`                   |          964 | Warning; pure draft factories, save-input builders, visibility/error helpers and relation defaults moved to `src/features/story/story-codex-drawer-model.ts`; keep future edits focused on React query/mutation binding and JSX.                            |
 | `src/features/story/StoryProjectHub.tsx`                    |          909 | Warning; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/handler slices extracted, keep remaining edits focused on state/orchestration. |
 | `src/features/story/StoryProjectHub.module.css`             |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                                                        |
 | `src/features/story/StorySceneScreen.tsx`                   |          965 | Warning; pure model and presentational UI moved out, keep future edits focused on screen state and IPC-backed actions.                                                                                                                                      |
@@ -439,6 +440,12 @@ Completed shared split: Story scene session/preparation contracts now live in
 references, actor/NPC-agent rows, preparation confirmation validation, draft preparation input normalization
 and scene session settings. `src/shared/story-settings.ts` re-exports those contracts for compatibility and
 now focuses on project parameters, canvas layout and project settings.
+
+Completed frontend split: Story Codex Drawer pure model helpers now live in
+`src/features/story/story-codex-drawer-model.ts`. It owns entity/event/relation draft factories, empty drafts,
+agent-enable input construction, create/update save-input builders, event link normalization, relation strength
+clamping, visibility labels and first-error selection. `StoryCodexDrawer.tsx` keeps React state, query/mutation
+binding, modal/list JSX and window-backed orchestration.
 
 ## 6. Migration Policy
 

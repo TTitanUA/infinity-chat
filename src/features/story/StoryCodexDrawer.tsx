@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Bot, Pencil, Plus, Save, X } from 'lucide-react';
 import type { FormEvent, JSX, ReactNode } from 'react';
 import { useMemo, useState } from 'react';
-import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { IpcRequest } from '@shared/ipc';
 import {
   Badge,
   Button,
@@ -20,6 +20,29 @@ import {
 import type { StoryEntityVisibility, StoryEventStatus } from '@shared/story-codex';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { storyCodexQueryKeys } from './story-codex-query-keys';
+import {
+  buildStoryCodexEnableAgentInput,
+  buildStoryCodexEntitySaveInput,
+  buildStoryCodexEventSaveInput,
+  buildStoryCodexRelationSaveInput,
+  createStoryCodexEntityDraft,
+  createStoryCodexEventDraft,
+  createStoryCodexRelationDraft,
+  createStoryCodexRelationEditDraft,
+  describeStoryCodexVisibility,
+  emptyStoryCodexEntityDraft,
+  emptyStoryCodexEventDraft,
+  firstPresentStoryCodexError,
+  type StoryCodexActiveTab,
+  type StoryCodexCharacterAgent,
+  type StoryCodexCharacterEntity,
+  type StoryCodexEntityDraft,
+  type StoryCodexEvent,
+  type StoryCodexEventDraft,
+  type StoryCodexEventLinkDraft,
+  type StoryCodexRelation,
+  type StoryCodexRelationDraft,
+} from './story-codex-drawer-model';
 import styles from './StoryCodexDrawer.module.css';
 
 type StoryCodexDrawerProps = {
@@ -28,79 +51,16 @@ type StoryCodexDrawerProps = {
   readonly sessionId: string | null;
 };
 
-type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
-type StoryEvent = IpcResponse<'storyCodex:listEvents'>[number];
-type StoryRelation = IpcResponse<'storyCodex:listRelations'>[number];
-type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
-type ActiveTab = 'characters' | 'events' | 'relations';
-
-type EventLinkDraft = {
-  readonly entityId: string;
-  readonly role: string;
-};
-
-type EntityDraft = {
-  readonly id: string | null;
-  readonly label: string;
-  readonly summary: string;
-  readonly visibility: StoryEntityVisibility;
-};
-
-type EventDraft = {
-  readonly entityLinks: readonly EventLinkDraft[];
-  readonly id: string | null;
-  readonly sceneKey: string;
-  readonly status: StoryEventStatus;
-  readonly storyTime: string;
-  readonly summary: string;
-};
-
-type RelationDraft = {
-  readonly id: string | null;
-  readonly relationType: string;
-  readonly sourceEntityId: string;
-  readonly strength: string;
-  readonly targetEntityId: string;
-  readonly visibility: StoryEntityVisibility;
-};
-
-const emptyEntityDraft: EntityDraft = {
-  id: null,
-  label: '',
-  summary: '',
-  visibility: 'assistant-visible',
-};
-
-const emptyEventDraft: EventDraft = {
-  entityLinks: [],
-  id: null,
-  sceneKey: '',
-  status: 'canon',
-  storyTime: '',
-  summary: '',
-};
-
-function createRelationDraft(characters: readonly CharacterEntity[]): RelationDraft {
-  return {
-    id: null,
-    relationType: '',
-    sourceEntityId: characters[0]?.id ?? '',
-    strength: '0',
-    targetEntityId: characters[1]?.id ?? characters[0]?.id ?? '',
-    visibility: 'assistant-visible',
-  };
-}
-
 export function StoryCodexDrawer({
   onClose,
   projectId,
   sessionId,
 }: StoryCodexDrawerProps): JSX.Element {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<ActiveTab>('characters');
-  const [entityDraft, setEntityDraft] = useState<EntityDraft | null>(null);
-  const [eventDraft, setEventDraft] = useState<EventDraft | null>(null);
-  const [relationDraft, setRelationDraft] = useState<RelationDraft | null>(null);
+  const [activeTab, setActiveTab] = useState<StoryCodexActiveTab>('characters');
+  const [entityDraft, setEntityDraft] = useState<StoryCodexEntityDraft | null>(null);
+  const [eventDraft, setEventDraft] = useState<StoryCodexEventDraft | null>(null);
+  const [relationDraft, setRelationDraft] = useState<StoryCodexRelationDraft | null>(null);
 
   const charactersQuery = useQuery({
     queryKey: storyCodexQueryKeys.characters(projectId),
@@ -220,7 +180,7 @@ export function StoryCodexDrawer({
       void invalidateRelations();
     },
   });
-  const operationError = firstPresent([
+  const operationError = firstPresentStoryCodexError([
     charactersQuery.isError ? 'Не удалось загрузить персонажей.' : null,
     agentsQuery.isError ? 'Не удалось загрузить агентов персонажей.' : null,
     eventsQuery.isError ? 'Не удалось загрузить события.' : null,
@@ -241,64 +201,31 @@ export function StoryCodexDrawer({
   ]);
 
   function openCreateCharacter(): void {
-    setEntityDraft(emptyEntityDraft);
+    setEntityDraft(emptyStoryCodexEntityDraft);
   }
 
-  function openEditCharacter(entity: CharacterEntity): void {
-    setEntityDraft({
-      id: entity.id,
-      label: entity.label,
-      summary: entity.summary,
-      visibility: entity.visibility,
-    });
+  function openEditCharacter(entity: StoryCodexCharacterEntity): void {
+    setEntityDraft(createStoryCodexEntityDraft(entity));
   }
 
   function openCreateEvent(): void {
-    setEventDraft(emptyEventDraft);
+    setEventDraft(emptyStoryCodexEventDraft);
   }
 
-  function openEditEvent(event: StoryEvent): void {
-    setEventDraft({
-      entityLinks: event.entityLinks.map((link) => ({
-        entityId: link.entityId,
-        role: link.role,
-      })),
-      id: event.id,
-      sceneKey: event.sceneKey ?? '',
-      status: event.status,
-      storyTime: event.storyTime ?? '',
-      summary: event.summary,
-    });
+  function openEditEvent(event: StoryCodexEvent): void {
+    setEventDraft(createStoryCodexEventDraft(event));
   }
 
   function openCreateRelation(): void {
-    setRelationDraft(createRelationDraft(characters));
+    setRelationDraft(createStoryCodexRelationDraft(characters));
   }
 
-  function openEditRelation(relation: StoryRelation): void {
-    setRelationDraft({
-      id: relation.id,
-      relationType: relation.relationType,
-      sourceEntityId: relation.sourceEntityId,
-      strength: String(relation.strength),
-      targetEntityId: relation.targetEntityId,
-      visibility: relation.visibility,
-    });
+  function openEditRelation(relation: StoryCodexRelation): void {
+    setRelationDraft(createStoryCodexRelationEditDraft(relation));
   }
 
-  function handleEnableAgent(entity: CharacterEntity): void {
-    updateAgentMutation.mutate({
-      projectId,
-      entityId: entity.id,
-      config: {
-        boundaries: [],
-        displayName: entity.label,
-        enabled: true,
-        goals: [],
-        privateNotes: '',
-        publicPersona: entity.summary,
-      },
-    });
+  function handleEnableAgent(entity: StoryCodexCharacterEntity): void {
+    updateAgentMutation.mutate(buildStoryCodexEnableAgentInput(projectId, entity));
   }
 
   return (
@@ -317,7 +244,7 @@ export function StoryCodexDrawer({
         <SegmentedControl
           ariaLabel="Кодекс истории"
           className={styles.tabs ?? ''}
-          onSelect={(id) => setActiveTab(id as ActiveTab)}
+          onSelect={(id) => setActiveTab(id as StoryCodexActiveTab)}
           selectedId={activeTab}
           segments={[
             { id: 'characters', label: 'Персонажи' },
@@ -395,31 +322,16 @@ export function StoryCodexDrawer({
           }
           onSubmit={(event) => {
             event.preventDefault();
-            const label = entityDraft.label.trim();
+            const saveInput = buildStoryCodexEntitySaveInput(projectId, entityDraft);
 
-            if (label.length === 0) {
+            if (saveInput?.action === 'create') {
+              createEntityMutation.mutate(saveInput.input);
               return;
             }
 
-            if (entityDraft.id === null) {
-              createEntityMutation.mutate({
-                projectId,
-                kindId: 'character',
-                label,
-                summary: entityDraft.summary.trim(),
-                visibility: entityDraft.visibility,
-                attributes: { name: label },
-              });
-              return;
+            if (saveInput?.action === 'update') {
+              updateEntityMutation.mutate(saveInput.input);
             }
-
-            updateEntityMutation.mutate({
-              projectId,
-              id: entityDraft.id,
-              label,
-              summary: entityDraft.summary.trim(),
-              visibility: entityDraft.visibility,
-            });
           }}
         />
       ) : null}
@@ -434,37 +346,16 @@ export function StoryCodexDrawer({
           }
           onSubmit={(event) => {
             event.preventDefault();
-            const summary = eventDraft.summary.trim();
-            const sceneKey = eventDraft.sceneKey.trim();
-            const storyTime = eventDraft.storyTime.trim();
-            const entityLinks = normalizeEventLinks(eventDraft.entityLinks);
+            const saveInput = buildStoryCodexEventSaveInput(projectId, sessionId, eventDraft);
 
-            if (summary.length === 0) {
+            if (saveInput?.action === 'create') {
+              createEventMutation.mutate(saveInput.input);
               return;
             }
 
-            if (eventDraft.id === null) {
-              createEventMutation.mutate({
-                projectId,
-                ...(sessionId === null ? {} : { sessionId }),
-                summary,
-                status: eventDraft.status,
-                entityLinks,
-                ...(sceneKey.length === 0 ? {} : { sceneKey }),
-                ...(storyTime.length === 0 ? {} : { storyTime }),
-              });
-              return;
+            if (saveInput?.action === 'update') {
+              updateEventMutation.mutate(saveInput.input);
             }
-
-            updateEventMutation.mutate({
-              projectId,
-              id: eventDraft.id,
-              summary,
-              status: eventDraft.status,
-              sceneKey: sceneKey.length === 0 ? null : sceneKey,
-              storyTime: storyTime.length === 0 ? null : storyTime,
-              entityLinks,
-            });
           }}
         />
       ) : null}
@@ -479,36 +370,16 @@ export function StoryCodexDrawer({
           }
           onSubmit={(event) => {
             event.preventDefault();
-            const relationType = relationDraft.relationType.trim();
-            const strength = toStrength(relationDraft.strength);
+            const saveInput = buildStoryCodexRelationSaveInput(projectId, relationDraft);
 
-            if (
-              relationType.length === 0 ||
-              relationDraft.sourceEntityId.length === 0 ||
-              relationDraft.targetEntityId.length === 0
-            ) {
+            if (saveInput?.action === 'create') {
+              createRelationMutation.mutate(saveInput.input);
               return;
             }
 
-            if (relationDraft.id === null) {
-              createRelationMutation.mutate({
-                projectId,
-                sourceEntityId: relationDraft.sourceEntityId,
-                targetEntityId: relationDraft.targetEntityId,
-                relationType,
-                strength,
-                visibility: relationDraft.visibility,
-              });
-              return;
+            if (saveInput?.action === 'update') {
+              updateRelationMutation.mutate(saveInput.input);
             }
-
-            updateRelationMutation.mutate({
-              projectId,
-              id: relationDraft.id,
-              relationType,
-              strength,
-              visibility: relationDraft.visibility,
-            });
           }}
         />
       ) : null}
@@ -524,12 +395,12 @@ function CharacterList({
   onEdit,
   onEnableAgent,
 }: {
-  readonly agentsByEntityId: ReadonlyMap<string, CharacterAgent>;
-  readonly characters: readonly CharacterEntity[];
+  readonly agentsByEntityId: ReadonlyMap<string, StoryCodexCharacterAgent>;
+  readonly characters: readonly StoryCodexCharacterEntity[];
   readonly isLoading: boolean;
-  readonly onArchive: (entity: CharacterEntity) => void;
-  readonly onEdit: (entity: CharacterEntity) => void;
-  readonly onEnableAgent: (entity: CharacterEntity) => void;
+  readonly onArchive: (entity: StoryCodexCharacterEntity) => void;
+  readonly onEdit: (entity: StoryCodexCharacterEntity) => void;
+  readonly onEnableAgent: (entity: StoryCodexCharacterEntity) => void;
 }): JSX.Element {
   if (isLoading) {
     return <EmptyState className={styles.empty} title="Загрузка персонажей" />;
@@ -552,7 +423,7 @@ function CharacterList({
                 <AgentStatus agent={agent} />
               </div>
               <p>{entity.summary || 'Описание не задано'}</p>
-              <span className={styles.meta}>{describeVisibility(entity.visibility)}</span>
+              <span className={styles.meta}>{describeStoryCodexVisibility(entity.visibility)}</span>
             </div>
             <div className={styles.rowActions}>
               {agent === undefined || agent.id === null ? (
@@ -581,7 +452,11 @@ function CharacterList({
   );
 }
 
-function AgentStatus({ agent }: { readonly agent: CharacterAgent | undefined }): JSX.Element {
+function AgentStatus({
+  agent,
+}: {
+  readonly agent: StoryCodexCharacterAgent | undefined;
+}): JSX.Element {
   if (agent?.enabled === true) {
     return (
       <StatusChip dotLabel="Агент включен" tone="success">
@@ -607,10 +482,10 @@ function EventList({
   onArchive,
   onEdit,
 }: {
-  readonly events: readonly StoryEvent[];
+  readonly events: readonly StoryCodexEvent[];
   readonly isLoading: boolean;
-  readonly onArchive: (event: StoryEvent) => void;
-  readonly onEdit: (event: StoryEvent) => void;
+  readonly onArchive: (event: StoryCodexEvent) => void;
+  readonly onEdit: (event: StoryCodexEvent) => void;
 }): JSX.Element {
   if (isLoading) {
     return <EmptyState className={styles.empty} title="Загрузка событий" />;
@@ -661,11 +536,11 @@ function RelationList({
   onEdit,
   relations,
 }: {
-  readonly characters: readonly CharacterEntity[];
+  readonly characters: readonly StoryCodexCharacterEntity[];
   readonly isLoading: boolean;
-  readonly onArchive: (relation: StoryRelation) => void;
-  readonly onEdit: (relation: StoryRelation) => void;
-  readonly relations: readonly StoryRelation[];
+  readonly onArchive: (relation: StoryCodexRelation) => void;
+  readonly onEdit: (relation: StoryCodexRelation) => void;
+  readonly relations: readonly StoryCodexRelation[];
 }): JSX.Element {
   const characterNames = useMemo(
     () => new Map(characters.map((character) => [character.id, formatStoryEntityRef(character)])),
@@ -723,10 +598,10 @@ function EntityDraftDialog({
   onChange,
   onSubmit,
 }: {
-  readonly draft: EntityDraft;
+  readonly draft: StoryCodexEntityDraft;
   readonly isPending: boolean;
   readonly onCancel: () => void;
-  readonly onChange: (patch: Partial<EntityDraft>) => void;
+  readonly onChange: (patch: Partial<StoryCodexEntityDraft>) => void;
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }): JSX.Element {
   const formId = 'story-codex-entity-form';
@@ -777,11 +652,11 @@ function EventDraftDialog({
   onChange,
   onSubmit,
 }: {
-  readonly characters: readonly CharacterEntity[];
-  readonly draft: EventDraft;
+  readonly characters: readonly StoryCodexCharacterEntity[];
+  readonly draft: StoryCodexEventDraft;
   readonly isPending: boolean;
   readonly onCancel: () => void;
-  readonly onChange: (patch: Partial<EventDraft>) => void;
+  readonly onChange: (patch: Partial<StoryCodexEventDraft>) => void;
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }): JSX.Element {
   const formId = 'story-codex-event-form';
@@ -858,10 +733,10 @@ function EventLinksField({
   links,
   onChange,
 }: {
-  readonly characters: readonly CharacterEntity[];
+  readonly characters: readonly StoryCodexCharacterEntity[];
   readonly disabled: boolean;
-  readonly links: readonly EventLinkDraft[];
-  readonly onChange: (links: readonly EventLinkDraft[]) => void;
+  readonly links: readonly StoryCodexEventLinkDraft[];
+  readonly onChange: (links: readonly StoryCodexEventLinkDraft[]) => void;
 }): JSX.Element | null {
   const linksByEntityId = new Map(links.map((link) => [link.entityId, link]));
 
@@ -921,11 +796,11 @@ function RelationDraftDialog({
   onChange,
   onSubmit,
 }: {
-  readonly characters: readonly CharacterEntity[];
-  readonly draft: RelationDraft;
+  readonly characters: readonly StoryCodexCharacterEntity[];
+  readonly draft: StoryCodexRelationDraft;
   readonly isPending: boolean;
   readonly onCancel: () => void;
-  readonly onChange: (patch: Partial<RelationDraft>) => void;
+  readonly onChange: (patch: Partial<StoryCodexRelationDraft>) => void;
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }): JSX.Element {
   const formId = 'story-codex-relation-form';
@@ -1000,7 +875,7 @@ function EntitySelect({
   readonly disabled: boolean;
   readonly label: string;
   readonly onChange: (value: string) => void;
-  readonly options: readonly CharacterEntity[];
+  readonly options: readonly StoryCodexCharacterEntity[];
   readonly value: string;
 }): JSX.Element {
   return (
@@ -1085,39 +960,4 @@ function CodexModal({
       </ModalDialog>
     </ModalBackdrop>
   );
-}
-
-function describeVisibility(visibility: StoryEntityVisibility): string {
-  if (visibility === 'private') {
-    return 'Приватно';
-  }
-
-  if (visibility === 'user-visible') {
-    return 'Видно игроку';
-  }
-
-  return 'Видно ассистенту';
-}
-
-function toStrength(value: string): number {
-  const parsed = Number.parseInt(value, 10);
-
-  if (!Number.isFinite(parsed)) {
-    return 0;
-  }
-
-  return Math.max(-100, Math.min(100, parsed));
-}
-
-function firstPresent(messages: readonly (string | null)[]): string | null {
-  return messages.find((message): message is string => message !== null) ?? null;
-}
-
-function normalizeEventLinks(
-  links: readonly EventLinkDraft[],
-): IpcRequest<'storyCodex:createEvent'>['entityLinks'] {
-  return links.map((link) => ({
-    entityId: link.entityId,
-    role: link.role.trim() || 'participant',
-  }));
 }

@@ -258,6 +258,10 @@ Future small stages should happen in this order:
    `tests/shared/story-scene-settings.test.ts`; `src/shared/story-settings.ts` is now 935 lines and focuses on
    project parameters, canvas layout and project settings while keeping scene contracts as compatibility
    re-exports.
+   Sixty-seventh frontend split completed: Story Codex Drawer pure model helpers now live in
+   `src/features/story/story-codex-drawer-model.ts` with focused coverage in
+   `tests/app/story-codex-drawer-model.test.ts`; `src/features/story/StoryCodexDrawer.tsx` is now 964 lines
+   and keeps React state, query/mutation binding, modals, lists and JSX.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
