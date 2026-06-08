@@ -95,6 +95,7 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain(
       'tests/app/story-session-screen-subjective-inbox.test.tsx',
     );
+    expect(storyTestSuites.app).toContain('tests/app/story-session-screen-turn-debug.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-session-composer.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-session-transcript.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-debug-display.test.ts');
