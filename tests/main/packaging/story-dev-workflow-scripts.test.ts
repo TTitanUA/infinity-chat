@@ -88,6 +88,7 @@ describe('Story development workflow scripts', () => {
         'tests/main/services/story-runtime-service.agentic.test.ts',
         'tests/main/services/story-runtime-service.canon-context.test.ts',
         'tests/main/services/story-runtime-service.context-canon.test.ts',
+        'tests/main/services/story-runtime-service.subjective-extraction-gating.test.ts',
         'tests/main/services/story-runtime-service.subjective-image-poise.test.ts',
         'tests/main/services/story-runtime-service.subjective.test.ts',
         'tests/main/services/story-scenes-service-completion.test.ts',
