@@ -13,6 +13,7 @@ export const storyTestSuites = {
     'tests/main/services/story-runtime-service.subjective-extraction.test.ts',
     'tests/main/services/story-runtime-service.subjective.test.ts',
     'tests/main/services/story-runtime-service.turn-memory.test.ts',
+    'tests/main/services/story-scenes-service-completion.test.ts',
     'tests/main/services/story-scenes-service.test.ts',
     'tests/main/services/story-codex-service.test.ts',
     'tests/main/services/story-character-agents-service.test.ts',
