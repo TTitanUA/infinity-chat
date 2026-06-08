@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
 import { ArrowLeft, Link2, Save, Trash2 } from 'lucide-react';
-import type { IpcResponse, JsonValue } from '@shared/ipc';
+import type { IpcResponse } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
 import {
   Button,
@@ -14,28 +14,22 @@ import {
   TextInput,
 } from '@shared/ui';
 import styles from './StoryCharacterScreen.module.css';
+import {
+  clampRelationStrength,
+  createRelationAttributes,
+  createRelationForm,
+  formatStoryEntityRef,
+  getRelationDeleteErrorMessage,
+  getRelationSaveErrorMessage,
+  type RelationForm,
+  type StoryEntity,
+  type StoryRelation,
+} from './story-relation-screen-model';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
-type StoryEntity = IpcResponse<'storyCodex:listEntities'>[number];
-type StoryRelation = IpcResponse<'storyCodex:listRelations'>[number];
 type LoadStatus = 'error' | 'loaded' | 'loading' | 'not-found' | 'template-required';
 type SaveStatus = 'error' | 'idle' | 'saved' | 'saving';
 type DeleteStatus = 'deleting' | 'error' | 'idle';
-
-type RelationForm = {
-  readonly attributes: {
-    readonly dynamics: string;
-    readonly evidence: string;
-    readonly notes: string;
-    readonly summary: string;
-    readonly tension: string;
-  };
-  readonly relationType: string;
-  readonly sourceEntityId: string;
-  readonly strength: string;
-  readonly targetEntityId: string;
-  readonly visibility: StoryEntityVisibility;
-};
 
 type StoryRelationScreenProps = {
   readonly onBackToProject: () => Promise<void> | void;
@@ -162,7 +156,7 @@ export function StoryRelationScreen({
       setForm(createRelationForm(savedRelation));
       setSaveStatus('saved');
     } catch (error) {
-      setSaveErrorMessage(getErrorMessage(error));
+      setSaveErrorMessage(getRelationSaveErrorMessage(error));
       setSaveStatus('error');
     }
   }
@@ -210,7 +204,7 @@ export function StoryRelationScreen({
       setDeleteStatus('idle');
       await onBackToProject();
     } catch (error) {
-      setDeleteErrorMessage(getErrorMessage(error));
+      setDeleteErrorMessage(getRelationDeleteErrorMessage(error));
       setDeleteStatus('error');
     }
   }
@@ -239,7 +233,12 @@ export function StoryRelationScreen({
             <Trash2 size={17} aria-hidden="true" />
           </IconButton>
           {saveStatus === 'saved' ? (
-            <StatusChip className={styles.actionStatus} dotLabel="Сохранено" role="status" tone="success">
+            <StatusChip
+              className={styles.actionStatus}
+              dotLabel="Сохранено"
+              role="status"
+              tone="success"
+            >
               Сохранено
             </StatusChip>
           ) : null}
@@ -315,9 +314,7 @@ export function StoryRelationScreen({
                   const value = event.currentTarget.value;
 
                   setForm((current) =>
-                    current === null
-                      ? current
-                      : { ...current, sourceEntityId: value },
+                    current === null ? current : { ...current, sourceEntityId: value },
                   );
                 }}
                 value={form.sourceEntityId}
@@ -337,9 +334,7 @@ export function StoryRelationScreen({
                   const value = event.currentTarget.value;
 
                   setForm((current) =>
-                    current === null
-                      ? current
-                      : { ...current, targetEntityId: value },
+                    current === null ? current : { ...current, targetEntityId: value },
                   );
                 }}
                 value={form.targetEntityId}
@@ -353,8 +348,14 @@ export function StoryRelationScreen({
             </label>
           </div>
           <dl className={styles.summaryList}>
-            <SummaryRow label="Источник" value={entityNameById.get(form.sourceEntityId) ?? 'Не найдено'} />
-            <SummaryRow label="Цель" value={entityNameById.get(form.targetEntityId) ?? 'Не найдено'} />
+            <SummaryRow
+              label="Источник"
+              value={entityNameById.get(form.sourceEntityId) ?? 'Не найдено'}
+            />
+            <SummaryRow
+              label="Цель"
+              value={entityNameById.get(form.targetEntityId) ?? 'Не найдено'}
+            />
           </dl>
         </section>
 
@@ -369,9 +370,7 @@ export function StoryRelationScreen({
                   const value = event.currentTarget.value;
 
                   setForm((current) =>
-                    current === null
-                      ? current
-                      : { ...current, relationType: value },
+                    current === null ? current : { ...current, relationType: value },
                   );
                 }}
                 value={form.relationType}
@@ -530,115 +529,17 @@ function DeleteRelationDialog({
   );
 }
 
-function SummaryRow({ label, value }: { readonly label: string; readonly value: string }): JSX.Element {
+function SummaryRow({
+  label,
+  value,
+}: {
+  readonly label: string;
+  readonly value: string;
+}): JSX.Element {
   return (
     <div className={styles.summaryRow}>
       <dt>{label}</dt>
       <dd>{value}</dd>
     </div>
-  );
-}
-
-function formatStoryEntityRef(entity: StoryEntity): string {
-  return `${entity.label} (${entity.refSlug})`;
-}
-
-function createRelationForm(relation: StoryRelation): RelationForm {
-  const attributes = toRecord(relation.attributes);
-
-  return {
-    attributes: {
-      dynamics: getRecordString(attributes, 'dynamics'),
-      evidence: getRecordString(attributes, 'evidence'),
-      notes: getRecordString(attributes, 'notes'),
-      summary: getRecordString(attributes, 'summary'),
-      tension: getRecordString(attributes, 'tension'),
-    },
-    relationType: relation.relationType,
-    sourceEntityId: relation.sourceEntityId,
-    strength: String(relation.strength),
-    targetEntityId: relation.targetEntityId,
-    visibility: relation.visibility,
-  };
-}
-
-function createRelationAttributes(
-  existingAttributes: JsonValue | undefined,
-  form: RelationForm,
-): Record<string, JsonValue> {
-  const attributes = { ...toRecord(existingAttributes) };
-
-  setStringAttribute(attributes, 'summary', form.attributes.summary);
-  setStringAttribute(attributes, 'dynamics', form.attributes.dynamics);
-  setStringAttribute(attributes, 'tension', form.attributes.tension);
-  setStringAttribute(attributes, 'evidence', form.attributes.evidence);
-  setStringAttribute(attributes, 'notes', form.attributes.notes);
-
-  return attributes;
-}
-
-function setStringAttribute(
-  attributes: Record<string, JsonValue>,
-  key: string,
-  value: string,
-): void {
-  const trimmed = value.trim();
-
-  if (trimmed.length === 0) {
-    delete attributes[key];
-    return;
-  }
-
-  attributes[key] = trimmed;
-}
-
-function clampRelationStrength(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-
-  return Math.max(-100, Math.min(100, value));
-}
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Не удалось сохранить связь.';
-}
-
-function getRecordString(record: Record<string, JsonValue>, key: string): string {
-  const value = record[key];
-
-  if (typeof value === 'string') {
-    return value;
-  }
-
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-
-  if (Array.isArray(value)) {
-    return value
-      .map((item) =>
-        typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean'
-          ? String(item)
-          : '',
-      )
-      .filter(Boolean)
-      .join('; ');
-  }
-
-  return '';
-}
-
-function toRecord(value: JsonValue | undefined): Record<string, JsonValue> {
-  if (!isJsonRecord(value)) {
-    return {};
-  }
-
-  return { ...value };
-}
-
-function isJsonRecord(value: JsonValue | undefined): value is Record<string, JsonValue> {
-  return (
-    value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value)
   );
 }

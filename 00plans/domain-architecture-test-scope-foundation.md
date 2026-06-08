@@ -357,6 +357,11 @@ Future small stages should happen in this order:
    coverage in `tests/app/story-character-screen-ui.test.tsx`; `src/features/story/StoryCharacterScreen.tsx`
    is now 564 lines and below the warning threshold while keeping loading, React state, assistant overlay
    wiring, IPC-backed save/delete actions, proposal application and relation-row derivation.
+   Eighty-eighth frontend split completed: Story Relation pure form/attribute/ref/error model helpers now live
+   in `src/features/story/story-relation-screen-model.ts` with focused coverage in
+   `tests/app/story-relation-screen-model.test.ts`; `src/features/story/StoryRelationScreen.tsx` is now 544
+   lines and below the warning threshold while keeping loading, React state, IPC-backed save/delete actions
+   and JSX.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

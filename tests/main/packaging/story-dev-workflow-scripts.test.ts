@@ -1,8 +1,9 @@
 // @vitest-environment node
 
 import { createRequire } from 'node:module';
+import { readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
@@ -52,6 +53,21 @@ async function importFileAudit(): Promise<FileAuditModule> {
   return (await import(
     pathToFileURL(resolve(process.cwd(), 'scripts/file-audit.mjs')).href
   )) as FileAuditModule;
+}
+
+function listStoryTestFiles(directory: string): readonly string[] {
+  return walkFiles(directory)
+    .map((path) => path.replaceAll('\\', '/'))
+    .filter((path) => /^tests\/(?:app|shared)\/story-.*\.test\.(?:ts|tsx)$/.test(path))
+    .sort();
+}
+
+function walkFiles(directory: string): readonly string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+
+    return entry.isDirectory() ? walkFiles(path) : [path];
+  });
 }
 
 describe('Story development workflow scripts', () => {
@@ -117,6 +133,7 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain('tests/app/story-group-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-location-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-parameters-screen-model.test.ts');
+    expect(storyTestSuites.app).toContain('tests/app/story-relation-screen-model.test.ts');
     expect(storyTestSuites.app).toContain(
       'tests/app/story-project-hub-manual-create-actions.test.ts',
     );
@@ -147,6 +164,8 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.shared).toContain('tests/shared/story-parameters-settings.test.ts');
     expect(storyTestSuites.shared).toContain('tests/shared/story-scene-settings.test.ts');
     expect(storyTestSuites.shared).toContain('tests/shared/story-state.test.ts');
+    expect([...storyTestSuites.app].sort()).toEqual(listStoryTestFiles('tests/app'));
+    expect([...storyTestSuites.shared].sort()).toEqual(listStoryTestFiles('tests/shared'));
 
     const args = buildVitestArgs();
 

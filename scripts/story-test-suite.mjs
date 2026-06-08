@@ -1,6 +1,9 @@
 import { spawn } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { readdirSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
 
 export const storyTestSuites = {
   runtime: [
@@ -22,66 +25,8 @@ export const storyTestSuites = {
     'tests/main/services/story-codex-service.test.ts',
     'tests/main/services/story-character-agents-service.test.ts',
   ],
-  app: [
-    'tests/app/story-debug-display.test.ts',
-    'tests/app/story-codex-drawer.test.tsx',
-    'tests/app/story-codex-drawer-dialogs.test.tsx',
-    'tests/app/story-codex-drawer-model.test.ts',
-    'tests/app/story-character-assistant-drawer-model.test.ts',
-    'tests/app/story-character-screen-model.test.ts',
-    'tests/app/story-character-screen-ui.test.tsx',
-    'tests/app/story-assistant-model-settings.test.ts',
-    'tests/app/story-draft-assistant-quick-actions.test.tsx',
-    'tests/app/story-draft-assistant-drawer-model.test.ts',
-    'tests/app/story-draft-assistant-runtime.test.ts',
-    'tests/app/story-draft-assistant-drawer-ui.test.tsx',
-    'tests/app/story-group-screen-model.test.ts',
-    'tests/app/story-group-screen-ui.test.tsx',
-    'tests/app/story-location-screen-model.test.ts',
-    'tests/app/story-location-screen-ui.test.tsx',
-    'tests/app/story-parameters-assistant-tools.test.ts',
-    'tests/app/story-profile-fields-screen-model.test.ts',
-    'tests/app/story-parameters-screen-model.test.ts',
-    'tests/app/story-project-hub-canvas.test.tsx',
-    'tests/app/story-project-hub-css.test.ts',
-    'tests/app/story-project-hub-extraction-dialog-bindings.test.ts',
-    'tests/app/story-project-hub-flow-layout-model.test.ts',
-    'tests/app/story-project-hub-layer-extraction-handlers.test.ts',
-    'tests/app/story-project-hub-flow-renderers.test.tsx',
-    'tests/app/story-project-hub-manual-create-actions.test.ts',
-    'tests/app/story-project-hub-overlays.test.tsx',
-    'tests/app/story-project-hub-template-screen.test.tsx',
-    'tests/app/story-relation-ai-tools.test.ts',
-    'tests/app/story-scene-player-role.test.ts',
-    'tests/app/story-scene-screen-actor-controllers.test.tsx',
-    'tests/app/story-scene-screen-content.test.tsx',
-    'tests/app/story-scene-screen-model.test.ts',
-    'tests/app/story-scene-screen-ui.test.tsx',
-    'tests/app/story-scene-preparation-assistant-tools.test.ts',
-    'tests/app/story-scene-preparation-confirmation.test.tsx',
-    'tests/app/story-scene-preparation-agents.test.tsx',
-    'tests/app/story-scene-preparation-model.test.ts',
-    'tests/app/story-scene-preparation-references.test.tsx',
-    'tests/app/story-scene-preparation-screen.test.tsx',
-    'tests/app/story-session-composer.test.tsx',
-    'tests/app/story-session-model.test.ts',
-    'tests/app/story-session-screen.test.tsx',
-    'tests/app/story-session-screen-subjective-inbox.test.tsx',
-    'tests/app/story-session-screen-turn-debug.test.tsx',
-    'tests/app/story-session-transcript.test.tsx',
-    'tests/app/story-subjective-inbox-dialog.test.tsx',
-    'tests/app/story-subjective-inbox-model.test.ts',
-  ],
-  shared: [
-    'tests/shared/story-agentic-input.test.ts',
-    'tests/shared/story-character-agents.test.ts',
-    'tests/shared/story-entity-refs.test.ts',
-    'tests/shared/story-parameters-settings.test.ts',
-    'tests/shared/story-scene-settings.test.ts',
-    'tests/shared/story-state.test.ts',
-    'tests/shared/story-subjective.test.ts',
-    'tests/shared/story-subjective-identity.test.ts',
-  ],
+  app: discoverStoryTests('tests/app', /^tests\/app\/story-.*\.test\.(?:ts|tsx)$/),
+  shared: discoverStoryTests('tests/shared', /^tests\/shared\/story-.*\.test\.ts$/),
 };
 
 storyTestSuites.all = [
@@ -146,7 +91,6 @@ export function parseStoryTestCliArgs(argv) {
 }
 
 export async function runStoryTests(input = {}) {
-  const root = dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
   const vitestBin = join(root, 'node_modules', 'vitest', 'vitest.mjs');
   const args = [vitestBin, ...buildVitestArgs(input)];
   const child = spawn(process.execPath, args, {
@@ -164,6 +108,21 @@ export async function runStoryTests(input = {}) {
 
       resolve(code ?? 1);
     });
+  });
+}
+
+function discoverStoryTests(relativeDirectory, pattern) {
+  return walkFiles(join(root, relativeDirectory))
+    .map((path) => relative(root, path).replaceAll('\\', '/'))
+    .filter((path) => pattern.test(path))
+    .sort();
+}
+
+function walkFiles(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+
+    return entry.isDirectory() ? walkFiles(path) : [path];
   });
 }
 
