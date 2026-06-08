@@ -27,13 +27,18 @@ import {
 import styles from './StoryDraftAssistantDrawer.module.css';
 import type { DraftQuickAction } from './story-draft-assistant-quick-actions-model';
 import {
+  createStoryAssistantExtraSettingsPatch,
+  createStoryAssistantModelSelectionPatch,
   createStoryAssistantPresetPatch,
-  mergeStoryAssistantExtraSettings,
+  createStoryAssistantProviderSelectionPatch,
+  createStoryAssistantTemperaturePatch,
+  createStoryAssistantTopPPatch,
+  resolveStoryAssistantModelPill,
+  type StoryAssistantSettingsPatch,
 } from './story-assistant-model-settings';
 import { parseDraftPatchToolCall, type DraftPatchToolCall } from './story-draft-assistant-tools';
 import {
   STORY_DRAFT_CHAT_KEY,
-  clamp,
   findPreviousUserMessage,
   getLatestCompleteAssistantMessage,
   replaceRegeneratedAssistantMessage,
@@ -91,9 +96,7 @@ export function StoryDraftAssistantDrawer({
     () => getLatestCompleteAssistantMessage(sortedMessages),
     [sortedMessages],
   );
-  const selectedProvider = providers.find((provider) => provider.id === settings?.providerId);
-  const selectedModel = models.find((model) => model.id === settings?.chatModelId);
-  const modelLabel = selectedModel?.displayName ?? selectedModel?.name ?? 'Модель';
+  const modelPill = resolveStoryAssistantModelPill({ models, providers, settings });
   const [quickActionRunning, setQuickActionRunning] = useState<DraftQuickActionId | null>(null);
   const requestPending = isSending || isRegenerating || isClearing || quickActionRunning !== null;
   const canSend = assistantInput.trim().length > 0 && !requestPending && assistantSession !== null;
@@ -182,14 +185,7 @@ export function StoryDraftAssistantDrawer({
     });
   }, [assistantSession, projectId]);
 
-  async function persistSettingsPatch(
-    patch: Partial<
-      Pick<
-        ProjectAiChatSettings,
-        'chatModelId' | 'providerId' | 'settings' | 'temperature' | 'topP'
-      >
-    >,
-  ): Promise<void> {
+  async function persistSettingsPatch(patch: StoryAssistantSettingsPatch): Promise<void> {
     const currentSettings = settingsRef.current;
 
     if (currentSettings === null) {
@@ -226,31 +222,30 @@ export function StoryDraftAssistantDrawer({
     const providerId = event.currentTarget.value.length === 0 ? null : event.currentTarget.value;
 
     if (providerId === null) {
-      setModels([]);
-      await persistSettingsPatch({ providerId: null, chatModelId: null });
+      const selection = createStoryAssistantProviderSelectionPatch(null, [], settingsRef.current);
+
+      setModels(selection.models);
+      await persistSettingsPatch(selection.patch);
       return;
     }
 
     try {
       const providerModels = await loadChatModels(providerId);
-      const currentSettings = settingsRef.current;
-      const currentModelId = currentSettings?.chatModelId ?? null;
-      const chatModelId =
-        providerModels.find((model) => model.id === currentModelId)?.id ??
-        providerModels[0]?.id ??
-        null;
+      const selection = createStoryAssistantProviderSelectionPatch(
+        providerId,
+        providerModels,
+        settingsRef.current,
+      );
 
-      setModels(providerModels);
-      await persistSettingsPatch({ providerId, chatModelId });
+      setModels(selection.models);
+      await persistSettingsPatch(selection.patch);
     } catch {
       setRuntimeError('Не удалось загрузить модели провайдера.');
     }
   }
 
   function handleModelChange(event: ChangeEvent<HTMLSelectElement>): void {
-    const chatModelId = event.currentTarget.value.length === 0 ? null : event.currentTarget.value;
-
-    void persistSettingsPatch({ chatModelId });
+    void persistSettingsPatch(createStoryAssistantModelSelectionPatch(event.currentTarget.value));
   }
 
   function handlePresetSelect(presetId: Exclude<AssistantSamplingPresetId, 'custom'>): void {
@@ -264,48 +259,33 @@ export function StoryDraftAssistantDrawer({
   }
 
   function handleTemperatureValueChange(value: number): void {
-    const currentSettings = settingsRef.current;
+    const patch = createStoryAssistantTemperaturePatch(settingsRef.current, value);
 
-    if (!Number.isFinite(value) || currentSettings === null) {
+    if (patch === null) {
       return;
     }
 
-    void persistSettingsPatch({
-      settings: mergeStoryAssistantExtraSettings(currentSettings.settings, {
-        samplingPreset: 'custom',
-      }),
-      temperature: clamp(value, 0, 2),
-    });
+    void persistSettingsPatch(patch);
   }
 
   function handleTopPValueChange(value: number): void {
-    const currentSettings = settingsRef.current;
+    const patch = createStoryAssistantTopPPatch(settingsRef.current, value);
 
-    if (!Number.isFinite(value) || currentSettings === null) {
+    if (patch === null) {
       return;
     }
 
-    void persistSettingsPatch({
-      settings: mergeStoryAssistantExtraSettings(currentSettings.settings, {
-        samplingPreset: 'custom',
-      }),
-      topP: clamp(value, 0.01, 1),
-    });
+    void persistSettingsPatch(patch);
   }
 
   function handleExtraSettingsChange(patch: Partial<AssistantModelExtraSettings>): void {
-    const currentSettings = settingsRef.current;
+    const settingsPatch = createStoryAssistantExtraSettingsPatch(settingsRef.current, patch);
 
-    if (currentSettings === null) {
+    if (settingsPatch === null) {
       return;
     }
 
-    void persistSettingsPatch({
-      settings: mergeStoryAssistantExtraSettings(currentSettings.settings, {
-        ...patch,
-        samplingPreset: patch.samplingPreset ?? 'custom',
-      }),
-    });
+    void persistSettingsPatch(settingsPatch);
   }
 
   function handleReasoningEffortChange(reasoningEffort: AssistantReasoningEffort): void {
@@ -578,16 +558,14 @@ export function StoryDraftAssistantDrawer({
             leadingActions={
               <button
                 aria-expanded={settingsOpen}
-                aria-label={`Текущая модель: ${
-                  selectedProvider ? `${selectedProvider.name} / ${modelLabel}` : modelLabel
-                }`}
+                aria-label={modelPill.ariaLabel}
                 className={`${styles.modelPill} ${styles.modelPillInteractive}`}
                 disabled={loadStatus !== 'loaded'}
                 onClick={() => setSettingsOpen(true)}
                 type="button"
               >
                 <SlidersHorizontal size={15} aria-hidden="true" />
-                <span>{modelLabel}</span>
+                <span>{modelPill.modelLabel}</span>
               </button>
             }
             trailingActions={

@@ -125,7 +125,7 @@ Initial audit candidates:
 | `src/features/story/StoryProjectHub.tsx`                    |          909 | Warning; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/handler slices extracted, keep remaining edits focused on state/orchestration. |
 | `src/features/story/StoryProjectHub.module.css`             |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                                                        |
 | `src/features/story/StorySceneScreen.tsx`                   |          689 | Warning; pure model, presentational UI blocks and screen content moved out, keep future edits focused on screen state, assistant overlay wiring and IPC-backed actions.                                                                                     |
-| `src/features/story/StoryDraftAssistantDrawer.tsx`          |          620 | Warning; pure prompt/runtime/message model, quick-action UI, message-list presentation and window-backed runtime orchestration moved out, keep future edits focused on UI state, model settings, stream handling and event handlers.                       |
+| `src/features/story/StoryDraftAssistantDrawer.tsx`          |          598 | Ok; pure prompt/runtime/message model, quick-action UI, message-list presentation, runtime orchestration and settings patch derivation moved out, keep future edits focused on UI state, stream handling and event handlers.                                |
 | `src/features/story/StoryCharacterAssistantDrawer.tsx`      |          667 | Warning; pure assistant kind/session/prompt/message model moved out, keep future edits focused on UI state, model settings, stream handling and window-backed orchestration.                                                                                |
 | `src/features/story/StoryCharacterScreen.tsx`               |          751 | Warning; pure model and presentational UI moved out, keep future edits focused on loading, React state, assistant overlay wiring, IPC-backed actions and form orchestration.                                                                                |
 | `src/features/story/StoryLocationScreen.tsx`                |          814 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                                                               |
@@ -280,6 +280,12 @@ Completed frontend split: Story Draft Assistant window-backed runtime orchestrat
 resolution, discussion/patch send flows, regeneration flows, disposable worker cleanup, assistant message
 replacement fallback and provider chat-model loading; `StoryDraftAssistantDrawer.tsx` keeps React UI state,
 model settings handlers, stream handling, sorted-message derivation and user event handlers.
+
+Completed frontend split: Story assistant pure model-settings patch derivation now lives in
+`src/features/story/story-assistant-model-settings.ts` with focused coverage in
+`tests/app/story-assistant-model-settings.test.ts`. It owns provider/model selection patches, model-pill labels
+and custom sampling patches for temperature, top-p and extra settings; `StoryDraftAssistantDrawer.tsx` keeps
+optimistic settings persistence, model loading, runtime-error text and dialog event binding.
 
 Completed frontend split: Story Character Assistant pure kind/session/prompt/message helpers now live in
 `src/features/story/story-character-assistant-drawer-model.ts` with focused coverage in

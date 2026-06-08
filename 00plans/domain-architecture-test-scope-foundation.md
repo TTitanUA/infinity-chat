@@ -332,6 +332,11 @@ Future small stages should happen in this order:
    `tests/app/story-draft-assistant-runtime.test.ts`; `src/features/story/StoryDraftAssistantDrawer.tsx` is now
    620 lines and keeps React UI state, model settings handlers, stream handling, sorted-message derivation and
    user event handlers.
+   Eighty-third frontend split completed: Story assistant pure model-settings patch derivation now lives in
+   `src/features/story/story-assistant-model-settings.ts` with focused coverage in
+   `tests/app/story-assistant-model-settings.test.ts`; `src/features/story/StoryDraftAssistantDrawer.tsx` is now
+   598 lines and below the warning threshold while keeping optimistic settings persistence, model loading,
+   runtime-error text, stream handling and user event handlers.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
