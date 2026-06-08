@@ -36,6 +36,7 @@ export const storyTestSuites = {
     'tests/app/story-draft-assistant-runtime.test.ts',
     'tests/app/story-draft-assistant-drawer-ui.test.tsx',
     'tests/app/story-group-screen-model.test.ts',
+    'tests/app/story-group-screen-ui.test.tsx',
     'tests/app/story-location-screen-model.test.ts',
     'tests/app/story-location-screen-ui.test.tsx',
     'tests/app/story-parameters-assistant-tools.test.ts',

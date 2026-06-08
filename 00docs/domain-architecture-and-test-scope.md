@@ -130,7 +130,7 @@ Initial audit candidates:
 | `src/features/story/StoryCharacterScreen.tsx`               |          751 | Warning; pure model and presentational UI moved out, keep future edits focused on loading, React state, assistant overlay wiring, IPC-backed actions and form orchestration.                                                                                |
 | `src/features/story/StoryLocationScreen.tsx`                |          497 | Ok; pure profile/proposal/attributes model and presentational UI moved out, keep future edits focused on screen state, assistant overlay wiring, proposal application and IPC-backed actions.                                                               |
 | `src/main/story/story-profile-field-seeds.ts`               |           21 | Ok; compatibility barrel for kind-specific profile field seed modules.                                                                                                                                                                                      |
-| `src/features/story/StoryGroupScreen.tsx`                   |          773 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                                                               |
+| `src/features/story/StoryGroupScreen.tsx`                   |          462 | Ok; pure profile/proposal/attributes model and presentational UI moved out, keep future edits focused on screen state, assistant overlay wiring, proposal application and IPC-backed actions.                                                               |
 | `src/features/story/StoryStorylineScreen.tsx`               |          555 | Ok; pure profile/attribute model moved out, keep future edits focused on screen state and JSX.                                                                                                                                                              |
 | `src/features/story/story-character-screen-model.ts`        |          785 | Warning; owns pure character form/profile/proposal/relation helpers, split only if model behavior grows further.                                                                                                                                            |
 | `src/features/story/story-project-hub-flow-layout-model.ts` |          643 | Warning; owns pure React Flow layout/viewport/serialization helpers, split only if canvas layout behavior grows further.                                                                                                                                    |
@@ -259,6 +259,12 @@ Completed frontend split: Story Group pure model helpers now live in
 `src/features/story/story-group-screen-model.ts` with focused coverage in
 `tests/app/story-group-screen-model.test.ts`; `StoryGroupScreen.tsx` keeps loading, React state,
 handlers and JSX and is now in the warning range.
+
+Completed frontend split: Story Group presentational UI now lives in
+`src/features/story/story-group-screen-ui.tsx` with focused coverage in
+`tests/app/story-group-screen-ui.test.tsx`; `StoryGroupScreen.tsx` keeps loading, React state,
+assistant overlay wiring, proposal application and IPC-backed save/delete actions and is now below the
+warning threshold.
 
 Completed frontend split: Story Storyline pure model helpers now live in
 `src/features/story/story-storyline-screen-model.ts` with focused coverage in
