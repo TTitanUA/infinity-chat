@@ -129,6 +129,7 @@ Initial audit candidates:
 | `src/features/story/StoryLocationScreen.tsx`                |          814 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                                                               |
 | `src/main/story/story-profile-field-seeds.ts`               |           21 | Ok; compatibility barrel for kind-specific profile field seed modules.                                                                                                                                                                                      |
 | `src/features/story/StoryGroupScreen.tsx`                   |          773 | Warning; pure profile/proposal/attributes model moved out, keep future edits focused on screen state and JSX.                                                                                                                                               |
+| `src/features/story/StoryStorylineScreen.tsx`               |          555 | Ok; pure profile/attribute model moved out, keep future edits focused on screen state and JSX.                                                                                                                                                              |
 | `src/features/story/story-character-screen-model.ts`        |          785 | Warning; owns pure character form/profile/proposal/relation helpers, split only if model behavior grows further.                                                                                                                                            |
 | `src/features/story/story-project-hub-flow-layout-model.ts` |          643 | Warning; owns pure React Flow layout/viewport/serialization helpers, split only if canvas layout behavior grows further.                                                                                                                                    |
 | `src/features/story/story-project-hub-map-model.ts`         |          570 | Ok; owns pure Story data to map node/edge model helpers and re-exports flow layout helpers for compatibility.                                                                                                                                               |
@@ -240,6 +241,11 @@ Completed frontend split: Story Group pure model helpers now live in
 `src/features/story/story-group-screen-model.ts` with focused coverage in
 `tests/app/story-group-screen-model.test.ts`; `StoryGroupScreen.tsx` keeps loading, React state,
 handlers and JSX and is now in the warning range.
+
+Completed frontend split: Story Storyline pure model helpers now live in
+`src/features/story/story-storyline-screen-model.ts` with focused coverage in
+`tests/app/story-storyline-screen-model.test.ts`; `StoryStorylineScreen.tsx` keeps loading, React state,
+handlers and JSX and is now below the warning threshold.
 
 Completed frontend split: Story Draft Assistant pure prompt/runtime/message helpers now live in
 `src/features/story/story-draft-assistant-drawer-model.ts` with focused coverage in

@@ -294,6 +294,10 @@ Future small stages should happen in this order:
    `src/main/story/story-profile-field-seeds-storyline.ts` with focused coverage in
    `tests/main/story/story-profile-field-seeds-storyline.test.ts`; `src/main/story/story-profile-field-seeds.ts`
    is now 21 lines and is a compatibility barrel for kind-specific seed modules.
+   Seventy-fifth frontend split completed: Story Storyline pure form/profile/attribute helpers now live in
+   `src/features/story/story-storyline-screen-model.ts` with focused coverage in
+   `tests/app/story-storyline-screen-model.test.ts`; `src/features/story/StoryStorylineScreen.tsx` is now 555
+   lines and below the warning threshold.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
