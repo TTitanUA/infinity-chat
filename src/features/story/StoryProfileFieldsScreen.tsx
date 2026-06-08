@@ -1,25 +1,27 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
 import { ArrowLeft, Database, Lock, Plus, SlidersHorizontal } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
-import { storyEntityKindIdSchema, type StoryEntityKindId } from '@shared/story-codex';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import styles from './StoryProfileFieldsScreen.module.css';
+import {
+  createEmptyProfileFieldForm,
+  createProfileFieldKeySuggestion,
+  describeFieldType,
+  describeProfileFieldValueFormat,
+  fieldTypeOptions,
+  getProfileFieldsErrorMessage,
+  getProfileFieldsKindLabel,
+  isProfileFieldKey,
+  normalizeProfileFieldsKindId,
+  sortProfileFields,
+  valueFormatOptions,
+  type NewProfileFieldForm,
+  type StoryProfileField,
+} from './story-profile-fields-screen-model';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
-type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
 type LoadStatus = 'loading' | 'loaded' | 'template-required' | 'not-found' | 'error';
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
-type NewProfileFieldForm = {
-  readonly aiEditable: boolean;
-  readonly description: string;
-  readonly fieldType: StoryProfileField['fieldType'];
-  readonly includeInContext: boolean;
-  readonly isRequired: boolean;
-  readonly key: string;
-  readonly label: string;
-  readonly promptHint: string;
-  readonly valueFormat: StoryProfileField['valueFormat'];
-};
 
 type StoryProfileFieldsScreenProps = {
   readonly kindId: string;
@@ -27,43 +29,12 @@ type StoryProfileFieldsScreenProps = {
   readonly projectId: string;
 };
 
-const kindLabels: Record<StoryEntityKindId, string> = {
-  character: 'Персонажи',
-  faction: 'Группы',
-  item: 'Предметы',
-  location: 'Локации',
-  'magic-system': 'Магия',
-  quest: 'Линии истории',
-  rule: 'Канон',
-  species: 'Виды',
-};
-
-const profileFieldKeyPattern = /^[a-z][a-z0-9_]*$/u;
-const fieldTypeOptions = [
-  { label: 'Короткий текст', value: 'short_text' },
-  { label: 'Список тегов', value: 'tag_list' },
-  { label: 'Число', value: 'number' },
-  { label: 'Выбор', value: 'select' },
-] satisfies readonly { readonly label: string; readonly value: StoryProfileField['fieldType'] }[];
-const valueFormatOptions = [
-  { label: 'Свободный текст', value: 'free_text' },
-  { label: 'SD visual tags', value: 'sd_visual_tags' },
-  { label: 'Compact tags', value: 'compact_tags' },
-  { label: 'Диапазон', value: 'range' },
-  { label: 'Число', value: 'number' },
-  { label: 'Один вариант', value: 'enum_one' },
-  { label: 'Несколько вариантов', value: 'enum_many' },
-] satisfies readonly {
-  readonly label: string;
-  readonly value: StoryProfileField['valueFormat'];
-}[];
-
 export function StoryProfileFieldsScreen({
   kindId,
   onBackToProject,
   projectId,
 }: StoryProfileFieldsScreenProps): JSX.Element {
-  const normalizedKindId = useMemo(() => normalizeKindId(kindId), [kindId]);
+  const normalizedKindId = useMemo(() => normalizeProfileFieldsKindId(kindId), [kindId]);
   const [fields, setFields] = useState<readonly StoryProfileField[]>([]);
   const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
   const [isNewFieldKeyTouched, setIsNewFieldKeyTouched] = useState(false);
@@ -74,7 +45,7 @@ export function StoryProfileFieldsScreen({
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
-  const kindLabel = normalizedKindId === null ? 'Сущности' : kindLabels[normalizedKindId];
+  const kindLabel = getProfileFieldsKindLabel(normalizedKindId);
   const enabledCount = fields.filter((field) => field.isEnabled).length;
 
   useEffect(() => {
@@ -167,7 +138,7 @@ export function StoryProfileFieldsScreen({
       );
       setSaveStatus('saved');
     } catch (error) {
-      setSaveErrorMessage(getErrorMessage(error));
+      setSaveErrorMessage(getProfileFieldsErrorMessage(error));
       setSaveStatus('error');
     }
   }
@@ -190,7 +161,7 @@ export function StoryProfileFieldsScreen({
       return;
     }
 
-    if (!profileFieldKeyPattern.test(key)) {
+    if (!isProfileFieldKey(key)) {
       setSaveErrorMessage('Ключ поля должен быть в формате latin_snake_case.');
       setSaveStatus('error');
       return;
@@ -222,7 +193,7 @@ export function StoryProfileFieldsScreen({
       setIsNewFieldKeyTouched(false);
       setSaveStatus('saved');
     } catch (error) {
-      setSaveErrorMessage(getErrorMessage(error));
+      setSaveErrorMessage(getProfileFieldsErrorMessage(error));
       setSaveStatus('error');
     }
   }
@@ -556,7 +527,7 @@ function ProfileFieldCard({
       {field.description.length > 0 ? <p>{field.description}</p> : null}
       <div className={styles.badges} aria-label="Свойства поля">
         <span>{describeFieldType(field.fieldType)}</span>
-        <span>{describeValueFormat(field.valueFormat)}</span>
+        <span>{describeProfileFieldValueFormat(field.valueFormat)}</span>
         {field.isSystem ? (
           <span className={styles.systemBadge}>
             <Lock size={13} aria-hidden="true" />
@@ -590,136 +561,4 @@ function SummaryRow({
       <dd>{value}</dd>
     </div>
   );
-}
-
-function normalizeKindId(value: string): StoryEntityKindId | null {
-  const result = storyEntityKindIdSchema.safeParse(value);
-
-  return result.success ? result.data : null;
-}
-
-function createEmptyProfileFieldForm(): NewProfileFieldForm {
-  return {
-    aiEditable: true,
-    description: '',
-    fieldType: 'tag_list',
-    includeInContext: true,
-    isRequired: false,
-    key: '',
-    label: '',
-    promptHint: '',
-    valueFormat: 'compact_tags',
-  };
-}
-
-function createProfileFieldKeySuggestion(value: string): string {
-  const transliterated = transliterateCyrillic(value.toLocaleLowerCase('ru-RU'));
-  const key = transliterated
-    .replace(/[^a-z0-9]+/gu, '_')
-    .replace(/^_+|_+$/gu, '')
-    .replace(/_{2,}/gu, '_');
-
-  if (profileFieldKeyPattern.test(key)) {
-    return key;
-  }
-
-  return 'custom_field';
-}
-
-function transliterateCyrillic(value: string): string {
-  const letters: Record<string, string> = {
-    а: 'a',
-    б: 'b',
-    в: 'v',
-    г: 'g',
-    д: 'd',
-    е: 'e',
-    ё: 'e',
-    ж: 'zh',
-    з: 'z',
-    и: 'i',
-    й: 'i',
-    к: 'k',
-    л: 'l',
-    м: 'm',
-    н: 'n',
-    о: 'o',
-    п: 'p',
-    р: 'r',
-    с: 's',
-    т: 't',
-    у: 'u',
-    ф: 'f',
-    х: 'h',
-    ц: 'c',
-    ч: 'ch',
-    ш: 'sh',
-    щ: 'sch',
-    ъ: '',
-    ы: 'y',
-    ь: '',
-    э: 'e',
-    ю: 'yu',
-    я: 'ya',
-  };
-
-  return Array.from(value)
-    .map((letter) => letters[letter] ?? letter)
-    .join('');
-}
-
-function sortProfileFields(fields: readonly StoryProfileField[]): readonly StoryProfileField[] {
-  return [...fields].sort((left, right) => left.sortOrder - right.sortOrder);
-}
-
-function describeFieldType(value: StoryProfileField['fieldType']): string {
-  if (value === 'short_text') {
-    return 'короткий текст';
-  }
-
-  if (value === 'tag_list') {
-    return 'список тегов';
-  }
-
-  if (value === 'number') {
-    return 'число';
-  }
-
-  return 'выбор';
-}
-
-function describeValueFormat(value: StoryProfileField['valueFormat']): string {
-  if (value === 'sd_visual_tags') {
-    return 'SD visual';
-  }
-
-  if (value === 'compact_tags') {
-    return 'compact tags';
-  }
-
-  if (value === 'free_text') {
-    return 'свободный текст';
-  }
-
-  if (value === 'enum_one') {
-    return 'один вариант';
-  }
-
-  if (value === 'enum_many') {
-    return 'несколько вариантов';
-  }
-
-  if (value === 'number') {
-    return 'числовое';
-  }
-
-  return 'диапазон';
-}
-
-function getErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) {
-    return error.message;
-  }
-
-  return 'Не удалось обновить поле профиля.';
 }

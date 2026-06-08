@@ -40,6 +40,7 @@ export const storyTestSuites = {
     'tests/app/story-location-screen-model.test.ts',
     'tests/app/story-location-screen-ui.test.tsx',
     'tests/app/story-parameters-assistant-tools.test.ts',
+    'tests/app/story-profile-fields-screen-model.test.ts',
     'tests/app/story-parameters-screen-model.test.ts',
     'tests/app/story-project-hub-canvas.test.tsx',
     'tests/app/story-project-hub-css.test.ts',
