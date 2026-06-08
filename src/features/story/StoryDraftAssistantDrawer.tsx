@@ -7,21 +7,24 @@ import {
   type FormEvent,
   type JSX,
 } from 'react';
-import { Bot, LoaderCircle, RefreshCcw, Send, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { Bot, Send, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   mergeChatStreamEvent,
   mergeMessage,
   sortMessagesForDisplay,
 } from '@features/chat/chat-message-model';
 import type { IpcResponse } from '@shared/ipc';
-import { Button, ComposerBase, IconButton, StatusChip } from '@shared/ui';
+import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import type {
   AssistantModelExtraSettings,
   AssistantReasoningEffort,
   AssistantSamplingPresetId,
 } from '@shared/assistant-model-settings';
 import { StoryAssistantModelSettingsDialog } from './StoryAssistantModelSettingsDialog';
-import { StoryDraftAssistantQuickActions } from './StoryDraftAssistantQuickActions';
+import {
+  StoryDraftAssistantMessageList,
+  type StoryDraftAssistantLoadStatus,
+} from './story-draft-assistant-drawer-ui';
 import styles from './StoryDraftAssistantDrawer.module.css';
 import type { DraftQuickAction } from './story-draft-assistant-quick-actions-model';
 import {
@@ -50,7 +53,6 @@ import {
   findPreviousUserMessage,
   formatDraftCreativeUserMessage,
   getLatestCompleteAssistantMessage,
-  getMessageRoleLabel,
   isDraftAssistantSession,
   replaceRegeneratedAssistantMessage,
   type DraftAssistantMessage,
@@ -62,8 +64,6 @@ import {
   type RuntimeSettings,
   type StoryProject,
 } from './story-draft-assistant-drawer-model';
-
-type LoadStatus = 'loading' | 'loaded' | 'error';
 
 type StoryDraftAssistantDrawerProps = {
   readonly draftMarkdown: string;
@@ -86,7 +86,7 @@ export function StoryDraftAssistantDrawer({
   const [isClearing, setIsClearing] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
+  const [loadStatus, setLoadStatus] = useState<StoryDraftAssistantLoadStatus>('loading');
   const [messages, setMessages] = useState<readonly DraftAssistantMessage[]>([]);
   const [models, setModels] = useState<readonly ProviderModel[]>([]);
   const [providers, setProviders] = useState<readonly Provider[]>([]);
@@ -550,65 +550,21 @@ export function StoryDraftAssistantDrawer({
           </div>
         </header>
 
-        <div className={styles.messageList} aria-live="polite">
-          <StoryDraftAssistantQuickActions
-            disabled={loadStatus !== 'loaded' || assistantSession === null || requestPending}
-            onRun={(action) => void handleQuickAction(action)}
-          />
-          {loadStatus === 'loading' ? <p className={styles.emptyAssistant}>Загружаем...</p> : null}
-          {loadStatus === 'error' ? (
-            <p className={styles.emptyAssistant}>Не удалось открыть ассистента.</p>
-          ) : null}
-          {loadStatus === 'loaded' && sortedMessages.length === 0 && !requestPending ? (
-            <p className={styles.emptyAssistant}>История диалога пуста.</p>
-          ) : null}
-          {clearRequested ? (
-            <article className={styles.clearConfirm}>
-              <p>Очистить историю ассистента?</p>
-              <div className={styles.clearActions}>
-                <Button
-                  disabled={requestPending}
-                  onClick={() => setClearRequested(false)}
-                  type="button"
-                  variant="ghost"
-                >
-                  Отмена
-                </Button>
-                <Button
-                  disabled={requestPending}
-                  onClick={() => void handleClearAssistantChat()}
-                  type="button"
-                  variant="secondary"
-                >
-                  Очистить
-                </Button>
-              </div>
-            </article>
-          ) : null}
-          {sortedMessages.map((message) => (
-            <article className={styles.chatMessage} data-role={message.role} key={message.id}>
-              <strong>{getMessageRoleLabel(message.role)}</strong>
-              {renderAssistantMessageContent(message)}
-              {message.role === 'assistant' && latestAssistantMessage?.id === message.id ? (
-                <div className={styles.messageActions}>
-                  <IconButton
-                    disabled={requestPending}
-                    label="Перегенерировать ответ"
-                    onClick={() => void handleRegenerateAssistantMessage(message)}
-                  >
-                    <RefreshCcw size={15} aria-hidden="true" />
-                  </IconButton>
-                </div>
-              ) : null}
-            </article>
-          ))}
-          {isSending || isRegenerating || quickActionRunning !== null ? (
-            <article className={styles.pendingMessage} role="status">
-              <LoaderCircle size={16} aria-hidden="true" />
-              <span>Ассистент думает...</span>
-            </article>
-          ) : null}
-        </div>
+        <StoryDraftAssistantMessageList
+          assistantSessionReady={assistantSession !== null}
+          clearRequested={clearRequested}
+          isRegenerating={isRegenerating}
+          isSending={isSending}
+          latestAssistantMessageId={latestAssistantMessage?.id ?? null}
+          loadStatus={loadStatus}
+          messages={sortedMessages}
+          onClearCancel={() => setClearRequested(false)}
+          onClearConfirm={() => void handleClearAssistantChat()}
+          onQuickActionRun={(action) => void handleQuickAction(action)}
+          onRegenerate={(message) => void handleRegenerateAssistantMessage(message)}
+          quickActionRunning={quickActionRunning}
+          requestPending={requestPending}
+        />
 
         <form className={styles.composerForm} onSubmit={handleAssistantSubmit}>
           {runtimeError ? (
@@ -941,23 +897,6 @@ async function runDraftWorkerCompletion({
       // Best effort cleanup: a failed worker deletion must not block the user's draft edit.
     }
   }
-}
-
-function renderAssistantMessageContent(message: DraftAssistantMessage): JSX.Element {
-  if (message.role === 'assistant') {
-    const toolCall = parseDraftPatchToolCall(message.content);
-
-    if (toolCall !== null) {
-      return (
-        <div className={styles.toolProposal}>
-          <p>{toolCall.summary}</p>
-          <span>Предложены правки в канвасе.</span>
-        </div>
-      );
-    }
-  }
-
-  return <p>{message.content}</p>;
 }
 
 async function replaceAssistantMessageContent(

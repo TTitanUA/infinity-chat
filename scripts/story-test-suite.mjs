@@ -31,6 +31,7 @@ export const storyTestSuites = {
     'tests/app/story-character-screen-ui.test.tsx',
     'tests/app/story-draft-assistant-quick-actions.test.tsx',
     'tests/app/story-draft-assistant-drawer-model.test.ts',
+    'tests/app/story-draft-assistant-drawer-ui.test.tsx',
     'tests/app/story-group-screen-model.test.ts',
     'tests/app/story-location-screen-model.test.ts',
     'tests/app/story-parameters-assistant-tools.test.ts',

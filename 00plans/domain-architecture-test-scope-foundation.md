@@ -303,6 +303,11 @@ Future small stages should happen in this order:
    `tests/app/story-character-screen-ui.test.tsx`; `src/features/story/StoryCharacterScreen.tsx` is now 751
    lines and keeps loading, React state, assistant overlay wiring, IPC-backed save/delete actions and form
    orchestration.
+   Seventy-seventh frontend split completed: Story Draft Assistant message-list presentation now lives in
+   `src/features/story/story-draft-assistant-drawer-ui.tsx` with focused coverage in
+   `tests/app/story-draft-assistant-drawer-ui.test.tsx`; `src/features/story/StoryDraftAssistantDrawer.tsx` is
+   now 925 lines and keeps UI state, model settings, stream handling, message sorting and window-backed
+   assistant orchestration.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
