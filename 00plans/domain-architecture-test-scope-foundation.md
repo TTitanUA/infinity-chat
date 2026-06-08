@@ -313,6 +313,11 @@ Future small stages should happen in this order:
    `tests/app/story-scene-screen-content.test.tsx`; `src/features/story/StorySceneScreen.tsx` is now 689 lines
    and keeps loading, React state, assistant overlay wiring, proposal application and IPC-backed
    save/start/delete actions.
+   Seventy-ninth frontend split completed: Story Codex Drawer draft dialog presentation now lives in
+   `src/features/story/story-codex-drawer-dialogs.tsx` with focused coverage in
+   `tests/app/story-codex-drawer-dialogs.test.tsx`; `src/features/story/StoryCodexDrawer.tsx` is now 583 lines,
+   below the warning threshold, and keeps React Query loading/mutations, draft state, list rendering and cache
+   invalidation.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
