@@ -367,6 +367,11 @@ Future small stages should happen in this order:
    `tests/app/story-relation-screen-ui.test.tsx`; `src/features/story/StoryRelationScreen.tsx` is now 327
    lines and below the warning threshold while keeping loading, React state, validation, IPC-backed
    save/delete/archive actions, status behavior and route callbacks.
+   Ninetieth frontend split completed: Story Scene Assistant pure session/message helpers now live in
+   `src/features/story/story-scene-assistant-drawer-model.ts` with focused coverage in
+   `tests/app/story-scene-assistant-drawer-model.test.ts`; `src/features/story/StorySceneAssistantDrawer.tsx`
+   is now 632 lines and remains in the warning range while keeping React UI state, settings persistence,
+   stream handling, scene proposal callback wiring and window-backed assistant orchestration.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

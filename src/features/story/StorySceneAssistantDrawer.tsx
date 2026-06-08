@@ -14,7 +14,6 @@ import {
   mergeMessage,
   sortMessagesForDisplay,
 } from '@features/chat/chat-message-model';
-import type { IpcResponse } from '@shared/ipc';
 import type {
   AssistantModelExtraSettings,
   AssistantReasoningEffort,
@@ -29,6 +28,21 @@ import {
   mergeStoryAssistantExtraSettings,
 } from './story-assistant-model-settings';
 import {
+  buildSceneAssistantSessionCreateInput,
+  clamp,
+  getLatestCompleteAssistantMessage,
+  getMessageRoleLabel,
+  isSceneAssistantSession,
+  replaceRegeneratedAssistantMessage,
+  type LoadStatus,
+  type ProjectAiChatSettings,
+  type Provider,
+  type ProviderModel,
+  type SceneAssistantMessage,
+  type SceneAssistantSession,
+  type StoryProject,
+} from './story-scene-assistant-drawer-model';
+import {
   parseSceneProfilePatchToolCall,
   type SceneProfilePatchToolCall,
 } from './story-scene-assistant-tools';
@@ -36,14 +50,6 @@ import {
   buildSceneAssistantPrompt,
   type StorySceneAssistantProfile,
 } from './story-scene-assistant-prompt';
-
-type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
-type SceneAssistantSession = IpcResponse<'sessions:list'>[number];
-type SceneAssistantMessage = IpcResponse<'messages:listPage'>['messages'][number];
-type ProjectAiChatSettings = IpcResponse<'projectAiChats:getSettings'>;
-type Provider = IpcResponse<'providers:list'>[number];
-type ProviderModel = IpcResponse<'models:getProviderSelections'>['selectedModels'][number];
-type LoadStatus = 'loading' | 'loaded' | 'error';
 
 type StorySceneAssistantDrawerProps = {
   readonly chatKey: string;
@@ -54,8 +60,6 @@ type StorySceneAssistantDrawerProps = {
   readonly projectId: string;
   readonly sceneId: string;
 };
-
-const SCENE_ASSISTANT_KIND = 'story-scene-assistant';
 
 export function StorySceneAssistantDrawer({
   chatKey,
@@ -598,48 +602,9 @@ async function createSceneAssistantSession({
   readonly project: StoryProject;
   readonly sceneId: string;
 }): Promise<SceneAssistantSession> {
-  return window.infinity.sessions.create({
-    projectId: project.id,
-    title: `AI сцены: ${profile.title || 'Сцена'}`,
-    settings: {
-      createdBy: 'story-scene-screen',
-      prompts: {
-        systemPrompt: buildSceneAssistantPrompt(project, profile),
-      },
-      storySceneAssistant: {
-        kind: SCENE_ASSISTANT_KIND,
-        sceneId,
-        version: 1,
-      },
-    },
-  });
-}
-
-function isSceneAssistantSession(session: SceneAssistantSession, sceneId: string): boolean {
-  const settings = session.settings;
-
-  if (!isRecord(settings) || !isRecord(settings.storySceneAssistant)) {
-    return false;
-  }
-
-  return settings.storySceneAssistant.kind === SCENE_ASSISTANT_KIND &&
-    settings.storySceneAssistant.sceneId === sceneId;
-}
-
-function getMessageRoleLabel(role: SceneAssistantMessage['role']): string {
-  if (role === 'user') {
-    return 'Вы';
-  }
-
-  if (role === 'assistant') {
-    return 'Ассистент';
-  }
-
-  if (role === 'tool') {
-    return 'Tool';
-  }
-
-  return 'System';
+  return window.infinity.sessions.create(
+    buildSceneAssistantSessionCreateInput({ profile, project, sceneId }),
+  );
 }
 
 function renderAssistantMessageContent(message: SceneAssistantMessage): JSX.Element {
@@ -659,42 +624,8 @@ function renderAssistantMessageContent(message: SceneAssistantMessage): JSX.Elem
   return <p>{message.content}</p>;
 }
 
-function getLatestCompleteAssistantMessage(
-  messages: readonly SceneAssistantMessage[],
-): SceneAssistantMessage | null {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-
-    if (message?.role === 'assistant' && message.status === 'complete') {
-      return message;
-    }
-  }
-
-  return null;
-}
-
-function replaceRegeneratedAssistantMessage(
-  current: readonly SceneAssistantMessage[],
-  userMessage: SceneAssistantMessage,
-  assistantMessage: SceneAssistantMessage,
-): readonly SceneAssistantMessage[] {
-  const retainedMessages = current.filter(
-    (message) => message.orderIndex <= userMessage.orderIndex,
-  );
-
-  return mergeMessage(mergeMessage(retainedMessages, userMessage), assistantMessage);
-}
-
 async function loadChatModels(providerId: string): Promise<readonly ProviderModel[]> {
   const providerSelections = await window.infinity.models.getProviderSelections({ providerId });
 
   return providerSelections.selectedModels.filter((model) => model.modelType === 'chat');
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
