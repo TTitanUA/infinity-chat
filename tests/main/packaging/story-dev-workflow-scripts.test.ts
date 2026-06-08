@@ -121,6 +121,7 @@ describe('Story development workflow scripts', () => {
     );
     expect(storyTestSuites.app).toContain('tests/app/story-scene-preparation-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-scene-preparation-agents.test.tsx');
+    expect(storyTestSuites.app).toContain('tests/app/story-scene-preparation-references.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-subjective-inbox-dialog.test.tsx');
     expect(storyTestSuites.app).toContain(
       'tests/app/story-scene-screen-actor-controllers.test.tsx',

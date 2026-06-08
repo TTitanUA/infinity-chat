@@ -42,6 +42,7 @@ export const storyTestSuites = {
     'tests/app/story-scene-preparation-assistant-tools.test.ts',
     'tests/app/story-scene-preparation-agents.test.tsx',
     'tests/app/story-scene-preparation-model.test.ts',
+    'tests/app/story-scene-preparation-references.test.tsx',
     'tests/app/story-scene-preparation-screen.test.tsx',
     'tests/app/story-session-composer.test.tsx',
     'tests/app/story-session-model.test.ts',
