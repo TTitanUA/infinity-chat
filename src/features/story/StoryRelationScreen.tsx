@@ -1,19 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
 import { ArrowLeft, Link2, Save, Trash2 } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
-import type { StoryEntityVisibility } from '@shared/story-codex';
-import {
-  Button,
-  IconButton,
-  ModalBackdrop,
-  ModalBody,
-  ModalDialog,
-  ModalFooter,
-  ModalHeader,
-  StatusChip,
-  TextInput,
-} from '@shared/ui';
+import { Button, IconButton, StatusChip } from '@shared/ui';
 import styles from './StoryCharacterScreen.module.css';
+import {
+  DeleteRelationDialog,
+  StoryRelationScreenContent,
+  type RelationAttributesPatch,
+  type RelationFormPatch,
+} from './story-relation-screen-ui';
 import {
   clampRelationStrength,
   createRelationAttributes,
@@ -52,8 +47,8 @@ export function StoryRelationScreen({
   const [relation, setRelation] = useState<StoryRelation | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
-  const entityNameById = useMemo(
-    () => new Map(entities.map((entity) => [entity.id, formatStoryEntityRef(entity)] as const)),
+  const entityOptions = useMemo(
+    () => entities.map((entity) => ({ id: entity.id, label: formatStoryEntityRef(entity) })),
     [entities],
   );
   const title = relation?.relationType.trim() || form?.relationType.trim() || 'Связь';
@@ -209,6 +204,24 @@ export function StoryRelationScreen({
     }
   }
 
+  function updateForm(patch: RelationFormPatch): void {
+    setForm((current) => (current === null ? current : { ...current, ...patch }));
+  }
+
+  function updateAttributes(patch: RelationAttributesPatch): void {
+    setForm((current) =>
+      current === null
+        ? current
+        : {
+            ...current,
+            attributes: {
+              ...current.attributes,
+              ...patch,
+            },
+          },
+    );
+  }
+
   return (
     <section aria-labelledby="story-relation-title" className={styles.screen}>
       <header className={styles.header}>
@@ -302,244 +315,13 @@ export function StoryRelationScreen({
     }
 
     return (
-      <form className={styles.form} onSubmit={handleSubmit}>
-        <section className={styles.block}>
-          <h2>Участники</h2>
-          <div className={styles.twoColumns}>
-            <label className={styles.field}>
-              <span>Откуда</span>
-              <select
-                disabled
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-
-                  setForm((current) =>
-                    current === null ? current : { ...current, sourceEntityId: value },
-                  );
-                }}
-                value={form.sourceEntityId}
-              >
-                {entities.map((entity) => (
-                  <option key={entity.id} value={entity.id}>
-                    {formatStoryEntityRef(entity)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={styles.field}>
-              <span>Куда</span>
-              <select
-                disabled
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-
-                  setForm((current) =>
-                    current === null ? current : { ...current, targetEntityId: value },
-                  );
-                }}
-                value={form.targetEntityId}
-              >
-                {entities.map((entity) => (
-                  <option key={entity.id} value={entity.id}>
-                    {formatStoryEntityRef(entity)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <dl className={styles.summaryList}>
-            <SummaryRow
-              label="Источник"
-              value={entityNameById.get(form.sourceEntityId) ?? 'Не найдено'}
-            />
-            <SummaryRow
-              label="Цель"
-              value={entityNameById.get(form.targetEntityId) ?? 'Не найдено'}
-            />
-          </dl>
-        </section>
-
-        <section className={styles.block}>
-          <h2>Профиль связи</h2>
-          <div className={styles.twoColumns}>
-            <label className={styles.field}>
-              <span>Тип связи</span>
-              <TextInput
-                aria-label="Тип связи"
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-
-                  setForm((current) =>
-                    current === null ? current : { ...current, relationType: value },
-                  );
-                }}
-                value={form.relationType}
-              />
-            </label>
-            <label className={styles.field}>
-              <span>Сила связи</span>
-              <TextInput
-                aria-label="Сила связи"
-                max={100}
-                min={-100}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-
-                  setForm((current) =>
-                    current === null ? current : { ...current, strength: value },
-                  );
-                }}
-                type="number"
-                value={form.strength}
-              />
-            </label>
-            <label className={styles.field}>
-              <span>Видимость</span>
-              <select
-                onChange={(event) => {
-                  const value = event.currentTarget.value as StoryEntityVisibility;
-
-                  setForm((current) =>
-                    current === null
-                      ? current
-                      : {
-                          ...current,
-                          visibility: value,
-                        },
-                  );
-                }}
-                value={form.visibility}
-              >
-                <option value="assistant-visible">Видна ассистенту</option>
-                <option value="user-visible">Видна пользователю</option>
-                <option value="private">Скрытая</option>
-              </select>
-            </label>
-          </div>
-          <label className={styles.field}>
-            <span>Сводка</span>
-            <textarea
-              onChange={(event) => {
-                updateAttributeField('summary', event.currentTarget.value);
-              }}
-              rows={3}
-              value={form.attributes.summary}
-            />
-          </label>
-          <label className={styles.field}>
-            <span>Динамика</span>
-            <textarea
-              onChange={(event) => {
-                updateAttributeField('dynamics', event.currentTarget.value);
-              }}
-              rows={3}
-              value={form.attributes.dynamics}
-            />
-          </label>
-          <label className={styles.field}>
-            <span>Напряжение</span>
-            <textarea
-              onChange={(event) => {
-                updateAttributeField('tension', event.currentTarget.value);
-              }}
-              rows={2}
-              value={form.attributes.tension}
-            />
-          </label>
-          <label className={styles.field}>
-            <span>Основание</span>
-            <textarea
-              onChange={(event) => {
-                updateAttributeField('evidence', event.currentTarget.value);
-              }}
-              rows={2}
-              value={form.attributes.evidence}
-            />
-          </label>
-          <label className={styles.field}>
-            <span>Заметки</span>
-            <textarea
-              onChange={(event) => {
-                updateAttributeField('notes', event.currentTarget.value);
-              }}
-              rows={3}
-              value={form.attributes.notes}
-            />
-          </label>
-        </section>
-      </form>
+      <StoryRelationScreenContent
+        entityOptions={entityOptions}
+        form={form}
+        onAttributesChange={updateAttributes}
+        onFormChange={updateForm}
+        onSubmit={handleSubmit}
+      />
     );
   }
-
-  function updateAttributeField(field: keyof RelationForm['attributes'], value: string): void {
-    setForm((current) =>
-      current === null
-        ? current
-        : {
-            ...current,
-            attributes: {
-              ...current.attributes,
-              [field]: value,
-            },
-          },
-    );
-  }
-}
-
-function DeleteRelationDialog({
-  errorMessage,
-  isDeleting,
-  onCancel,
-  onConfirm,
-  relationTitle,
-}: {
-  readonly errorMessage: string;
-  readonly isDeleting: boolean;
-  readonly onCancel: () => void;
-  readonly onConfirm: () => void;
-  readonly relationTitle: string;
-}): JSX.Element {
-  return (
-    <ModalBackdrop>
-      <ModalDialog labelledBy="delete-relation-title">
-        <ModalHeader
-          closeLabel="Закрыть"
-          onClose={onCancel}
-          title="Удалить связь"
-          titleId="delete-relation-title"
-        />
-        <ModalBody>
-          <p>Связь «{relationTitle}» будет архивирована и исчезнет с карты истории.</p>
-          {errorMessage.length > 0 ? (
-            <p className={styles.saveError} role="alert">
-              {errorMessage}
-            </p>
-          ) : null}
-        </ModalBody>
-        <ModalFooter>
-          <Button disabled={isDeleting} onClick={onCancel} variant="ghost">
-            Отмена
-          </Button>
-          <Button disabled={isDeleting} onClick={onConfirm} variant="primary">
-            {isDeleting ? 'Удаляю...' : 'Удалить'}
-          </Button>
-        </ModalFooter>
-      </ModalDialog>
-    </ModalBackdrop>
-  );
-}
-
-function SummaryRow({
-  label,
-  value,
-}: {
-  readonly label: string;
-  readonly value: string;
-}): JSX.Element {
-  return (
-    <div className={styles.summaryRow}>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
-  );
 }
