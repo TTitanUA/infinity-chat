@@ -1,37 +1,33 @@
-import { useEffect, useMemo, useState, type JSX, type ReactNode } from 'react';
-import { ArrowLeft, Bot, Check, Gauge, Save, SlidersHorizontal, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
 import { createDefaultStoryParameters, type StoryParameters } from '@shared/story-settings';
-import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StoryParametersAssistantDrawer } from './StoryParametersAssistantDrawer';
 import {
   applyStoryParametersPatch,
   type StoryParametersPatchToolCall,
 } from './story-parameters-assistant-tools';
 import {
-  agencyModeOptions,
   createParametersProposalRows,
   createStoryParametersSummaryRows,
-  detailLevelOptions,
   filterOptionsForProject,
-  genreDynamicFields,
   genreOptions,
   getStoryParametersErrorMessage,
-  groupOptionsByCategory,
   normalizeParametersForProject,
   paceOptions,
-  perspectiveOptions,
-  ratingOptions,
   toneOptions,
-  type ParameterOption,
   type ParametersProposal,
 } from './story-parameters-screen-model';
+import {
+  StoryParametersScreenContent,
+  StoryParametersScreenHeader,
+  StoryParametersScreenMessage,
+  type StoryParametersScreenLoadStatus,
+  type StoryParametersScreenSaveStatus,
+} from './story-parameters-screen-ui';
 import styles from './StoryParametersScreen.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
-type LoadStatus = 'loading' | 'loaded' | 'template-required' | 'error';
-type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 type StoryParametersScreenProps = {
   readonly onBackToProject: () => Promise<void> | void;
@@ -45,14 +41,14 @@ export function StoryParametersScreen({
   const activeOverlay = useUiStore(selectActiveOverlay);
   const closeOverlay = useUiStore((state) => state.closeOverlay);
   const openOverlay = useUiStore((state) => state.openOverlay);
-  const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
+  const [loadStatus, setLoadStatus] = useState<StoryParametersScreenLoadStatus>('loading');
   const [parameters, setParameters] = useState<StoryParameters>(() =>
     createDefaultStoryParameters(),
   );
   const [parametersProposal, setParametersProposal] = useState<ParametersProposal | null>(null);
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [saveStatus, setSaveStatus] = useState<StoryParametersScreenSaveStatus>('idle');
   const assistantOpen = activeOverlay === 'storyParametersAssistant';
   const isNsfwProject = project?.nsfw === true;
   const availableGenreOptions = useMemo(
@@ -265,58 +261,16 @@ export function StoryParametersScreen({
 
   return (
     <section aria-labelledby="story-parameters-title" className={styles.screen}>
-      <header className={styles.header}>
-        <div className={styles.titleBlock}>
-          <span className={styles.kicker}>
-            <SlidersHorizontal size={16} aria-hidden="true" />
-            Story parameters
-          </span>
-          <h1 id="story-parameters-title">Параметры истории</h1>
-          {project ? <p>{project.title}</p> : null}
-        </div>
-        <div className={styles.actions}>
-          <IconButton label="Назад к пульту" onClick={handleBack}>
-            <ArrowLeft size={17} aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            aria-expanded={assistantOpen}
-            disabled={loadStatus !== 'loaded'}
-            label="AI ассистент"
-            onClick={handleAssistantToggle}
-          >
-            <Bot size={17} aria-hidden="true" />
-          </IconButton>
-          {saveStatus === 'saved' ? (
-            <StatusChip
-              className={styles.actionStatus}
-              dotLabel="Сохранено"
-              role="status"
-              tone="success"
-            >
-              Сохранено
-            </StatusChip>
-          ) : null}
-          {saveStatus === 'error' ? (
-            <StatusChip
-              className={styles.actionStatus}
-              dotLabel="Не сохранено"
-              role="alert"
-              title={saveErrorMessage || 'Не сохранено'}
-              tone="warning"
-            >
-              Не сохранено
-            </StatusChip>
-          ) : null}
-          <Button
-            disabled={loadStatus !== 'loaded' || saveStatus === 'saving'}
-            onClick={() => void handleSaveParameters()}
-            variant="primary"
-          >
-            <Save size={16} aria-hidden="true" />
-            Сохранить параметры
-          </Button>
-        </div>
-      </header>
+      <StoryParametersScreenHeader
+        assistantOpen={assistantOpen}
+        loadStatus={loadStatus}
+        onAssistantToggle={handleAssistantToggle}
+        onBack={handleBack}
+        onSave={() => void handleSaveParameters()}
+        projectTitle={project?.title ?? null}
+        saveErrorMessage={saveErrorMessage}
+        saveStatus={saveStatus}
+      />
       {saveStatus === 'error' && saveErrorMessage.length > 0 ? (
         <p className={styles.saveError} role="alert">
           {saveErrorMessage}
@@ -339,316 +293,29 @@ export function StoryParametersScreen({
   );
 
   function renderContent(): JSX.Element {
-    if (loadStatus === 'loading') {
-      return <p className={styles.message}>Загружаем параметры...</p>;
-    }
-
-    if (loadStatus === 'error') {
-      return <p className={styles.message}>Не удалось открыть параметры истории.</p>;
-    }
-
-    if (loadStatus === 'template-required') {
-      return <p className={styles.message}>Сначала выберите шаблон истории.</p>;
+    if (loadStatus !== 'loaded') {
+      return <StoryParametersScreenMessage loadStatus={loadStatus} />;
     }
 
     return (
-      <main className={styles.layout}>
-        <form
-          className={styles.form}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleSaveParameters();
-          }}
-        >
-          {parametersProposal !== null ? (
-            <ParametersProposalPreview
-              onAccept={handleAcceptParametersProposal}
-              onReject={() => setParametersProposal(null)}
-              proposal={parametersProposal}
-            />
-          ) : null}
-
-          <ParameterBlock
-            description="Что история обещает игроку на уровне жанровой рамки."
-            title="Жанры"
-          >
-            <GroupedChoiceGrid options={availableGenreOptions}>
-              {(option) => (
-                <ChoiceChip
-                  key={option.id}
-                  onClick={() => toggleGenre(option.id)}
-                  option={option}
-                  selected={parameters.genres.includes(option.id)}
-                />
-              )}
-            </GroupedChoiceGrid>
-          </ParameterBlock>
-
-          <ParameterBlock
-            description="Каким голосом и настроением должна держаться проза."
-            title="Тон"
-          >
-            <GroupedChoiceGrid options={availableToneOptions}>
-              {(option) => (
-                <ChoiceChip
-                  key={option.id}
-                  onClick={() => toggleTone(option.id)}
-                  option={option}
-                  selected={parameters.toneTags.includes(option.id)}
-                />
-              )}
-            </GroupedChoiceGrid>
-          </ParameterBlock>
-
-          <ParameterBlock
-            description="Интерактивная рамка: откуда история стартует, когда темнеет и когда возвращается обратно."
-            title="Жанровая динамика"
-          >
-            <div className={styles.dynamicsGrid}>
-              {genreDynamicFields.map((field) => (
-                <label className={styles.dynamicField} key={field.key}>
-                  <span>{field.label}</span>
-                  <small>{field.hint}</small>
-                  <textarea
-                    aria-label={field.label}
-                    onChange={(event) => updateGenreDynamics(field.key, event.target.value)}
-                    value={parameters.genreDynamics[field.key]}
-                  />
-                </label>
-              ))}
-            </div>
-          </ParameterBlock>
-
-          <ParameterBlock description="Ритм сцен, детализации и последствий." title="Подача">
-            <FieldSet label="Темп и ритм">
-              <GroupedChoiceGrid options={availablePaceOptions}>
-                {(option) => (
-                  <ChoiceChip
-                    key={option.id}
-                    onClick={() => updateParameters({ pace: option.id })}
-                    option={option}
-                    selected={parameters.pace === option.id}
-                  />
-                )}
-              </GroupedChoiceGrid>
-            </FieldSet>
-            <FieldSet label="Повествовательная камера">
-              <ChoiceGrid>
-                {perspectiveOptions.map((option) => (
-                  <ChoiceChip
-                    key={option.id}
-                    onClick={() => updateParameters({ perspective: option.id })}
-                    option={option}
-                    selected={parameters.perspective === option.id}
-                  />
-                ))}
-              </ChoiceGrid>
-            </FieldSet>
-            <FieldSet label="Плотность прозы">
-              <ChoiceGrid>
-                {detailLevelOptions.map((option) => (
-                  <ChoiceChip
-                    key={option.id}
-                    onClick={() => updateParameters({ detailLevel: option.id })}
-                    option={option}
-                    selected={parameters.detailLevel === option.id}
-                  />
-                ))}
-              </ChoiceGrid>
-            </FieldSet>
-            <FieldSet label="Свобода игрока">
-              <ChoiceGrid>
-                {agencyModeOptions.map((option) => (
-                  <ChoiceChip
-                    key={option.id}
-                    onClick={() => updateParameters({ agencyMode: option.id })}
-                    option={option}
-                    selected={parameters.agencyMode === option.id}
-                  />
-                ))}
-              </ChoiceGrid>
-            </FieldSet>
-            <FieldSet label="Возрастная рамка">
-              <ChoiceGrid>
-                {ratingOptions.map((option) => (
-                  <ChoiceChip
-                    key={option.id}
-                    onClick={() => updateParameters({ rating: option.id })}
-                    option={option}
-                    selected={parameters.rating === option.id}
-                  />
-                ))}
-              </ChoiceGrid>
-            </FieldSet>
-          </ParameterBlock>
-
-          <ParameterBlock description="Особые правила тона, запреты и пожелания." title="Заметки">
-            <textarea
-              aria-label="Заметки к параметрам истории"
-              className={styles.notes}
-              onChange={(event) => updateParameters({ notes: event.target.value })}
-              value={parameters.notes}
-            />
-          </ParameterBlock>
-        </form>
-
-        <aside aria-label="Сводка параметров истории" className={styles.summaryPanel}>
-          <span className={styles.kicker}>
-            <Gauge size={15} aria-hidden="true" />
-            Story profile
-          </span>
-          <h2>Профиль</h2>
-          <dl className={styles.summaryList}>
-            {summaryRows.map((row) => (
-              <div className={styles.summaryRow} key={row.label}>
-                <dt>{row.label}</dt>
-                <dd>{row.value}</dd>
-              </div>
-            ))}
-          </dl>
-          {parameters.notes.length > 0 ? (
-            <div className={styles.summaryNotes}>
-              <strong>Заметки</strong>
-              <p>{parameters.notes}</p>
-            </div>
-          ) : null}
-        </aside>
-      </main>
+      <StoryParametersScreenContent
+        availableGenreOptions={availableGenreOptions}
+        availablePaceOptions={availablePaceOptions}
+        availableToneOptions={availableToneOptions}
+        onAcceptParametersProposal={handleAcceptParametersProposal}
+        onGenreDynamicsChange={updateGenreDynamics}
+        onGenreToggle={toggleGenre}
+        onParametersChange={updateParameters}
+        onRejectParametersProposal={() => setParametersProposal(null)}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleSaveParameters();
+        }}
+        onToneToggle={toggleTone}
+        parameters={parameters}
+        parametersProposal={parametersProposal}
+        summaryRows={summaryRows}
+      />
     );
   }
-}
-
-function ParameterBlock({
-  children,
-  description,
-  title,
-}: {
-  readonly children: ReactNode;
-  readonly description: string;
-  readonly title: string;
-}): JSX.Element {
-  return (
-    <section className={styles.parameterBlock}>
-      <header>
-        <h2>{title}</h2>
-        <p>{description}</p>
-      </header>
-      <div className={styles.parameterBody}>{children}</div>
-    </section>
-  );
-}
-
-function ChoiceGrid({ children }: { readonly children: ReactNode }): JSX.Element {
-  return <div className={styles.choiceGrid}>{children}</div>;
-}
-
-function GroupedChoiceGrid<T extends string>({
-  children,
-  options,
-}: {
-  readonly children: (option: ParameterOption<T>) => ReactNode;
-  readonly options: readonly ParameterOption<T>[];
-}): JSX.Element {
-  const groups = groupOptionsByCategory(options);
-
-  return (
-    <div className={styles.choiceGroups}>
-      {groups.map((group) => (
-        <section className={styles.choiceGroup} key={group.category}>
-          <h3 className={styles.choiceGroupTitle}>{group.category}</h3>
-          <ChoiceGrid>{group.options.map((option) => children(option))}</ChoiceGrid>
-        </section>
-      ))}
-    </div>
-  );
-}
-
-function ChoiceChip<T extends string>({
-  onClick,
-  option,
-  selected,
-}: {
-  readonly onClick: () => void;
-  readonly option: ParameterOption<T>;
-  readonly selected: boolean;
-}): JSX.Element {
-  return (
-    <button
-      aria-pressed={selected}
-      className={styles.choiceChip}
-      data-selected={selected}
-      onClick={onClick}
-      type="button"
-    >
-      <span className={styles.choiceTitle}>
-        {selected ? <Check size={14} aria-hidden="true" /> : null}
-        {option.label}
-        {option.nsfw === true ? <span className={styles.nsfwBadge}>18+</span> : null}
-      </span>
-      <span className={styles.choiceHint}>{option.hint}</span>
-    </button>
-  );
-}
-
-function FieldSet({
-  children,
-  label,
-}: {
-  readonly children: ReactNode;
-  readonly label: string;
-}): JSX.Element {
-  return (
-    <div className={styles.fieldSet}>
-      <span>{label}</span>
-      {children}
-    </div>
-  );
-}
-
-function ParametersProposalPreview({
-  onAccept,
-  onReject,
-  proposal,
-}: {
-  readonly onAccept: () => void;
-  readonly onReject: () => void;
-  readonly proposal: ParametersProposal;
-}): JSX.Element {
-  return (
-    <section aria-label="Предложенные параметры истории" className={styles.proposal} role="region">
-      <header className={styles.proposalHeader}>
-        <div>
-          <strong>{proposal.summary}</strong>
-          <span>{proposal.rows.length} полей ожидают решения</span>
-        </div>
-        <div className={styles.proposalActions}>
-          <Button onClick={onReject} type="button" variant="ghost">
-            <X size={16} aria-hidden="true" />
-            Отклонить
-          </Button>
-          <Button onClick={onAccept} type="button" variant="primary">
-            <Check size={16} aria-hidden="true" />
-            Принять все
-          </Button>
-        </div>
-      </header>
-      <div className={styles.proposalRows}>
-        {proposal.rows.map((row) => (
-          <article className={styles.proposalRow} key={row.label}>
-            <strong>{row.label}</strong>
-            <div>
-              <p>
-                <span>Было</span>
-                {row.before}
-              </p>
-              <p>
-                <span>Стало</span>
-                {row.after}
-              </p>
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
 }

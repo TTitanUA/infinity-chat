@@ -120,7 +120,7 @@ Initial audit candidates:
 | ----------------------------------------------------------- | -----------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/shared/story-parameters-settings.ts`                   |          809 | Warning; owns Story parameter vocabulary, schemas, legacy coercion and normalization helpers; split vocabulary further only if parameter contract work grows.                                                                                               |
 | `src/shared/story-settings.ts`                              |          132 | Ok; compatibility entrypoint for scene and parameter contracts plus project setup, mechanics and canvas layout schemas.                                                                                                                                     |
-| `src/features/story/StoryParametersScreen.tsx`              |          655 | Warning; pure option metadata, summary/proposal rows and project-safe normalization moved out, keep future edits focused on loading, React state, assistant overlay wiring, save actions and JSX.                                                           |
+| `src/features/story/StoryParametersScreen.tsx`              |          322 | Ok; pure option/display model and window-free screen presentation moved out, keep future edits focused on loading, React state/effects, assistant overlay wiring, proposal transitions and IPC-backed save orchestration.                                   |
 | `src/features/story/StoryParametersAssistantDrawer.tsx`     |          430 | Ok; pure session/prompt/message/settings helpers and drawer presentation moved out, keep future edits focused on React state, settings dialog lifecycle, stream handling and window-backed orchestration.                                                   |
 | `src/features/story/StoryCodexDrawer.tsx`                   |          583 | Ok; pure model helpers and draft dialog presentation moved out, keep future edits focused on React query/mutation binding, list rendering and draft state wiring.                                                                                           |
 | `src/features/story/StoryProjectHub.tsx`                    |          909 | Warning; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/handler slices extracted, keep remaining edits focused on state/orchestration. |
@@ -605,8 +605,14 @@ draft state, save-input orchestration, list rendering and cache invalidation.
 
 Completed frontend split: Story Parameters screen pure model helpers now live in
 `src/features/story/story-parameters-screen-model.ts` with focused coverage in
-`tests/app/story-parameters-screen-model.test.ts`; `StoryParametersScreen.tsx` keeps project loading, React
-state, assistant overlay lifecycle, proposal accept/reject state transitions, save orchestration and JSX.
+`tests/app/story-parameters-screen-model.test.ts`; option metadata, grouped/filtered choices, summary/proposal
+rows, project-safe normalization and save-error fallback text stay React-free.
+
+Completed frontend split: Story Parameters screen window-free presentation now lives in
+`src/features/story/story-parameters-screen-ui.tsx` with focused coverage in
+`tests/app/story-parameters-screen-ui.test.tsx`; `StoryParametersScreen.tsx` keeps project loading, React
+state/effects, assistant overlay lifecycle, proposal accept/reject state transitions, save orchestration and
+assistant drawer wiring.
 
 Completed frontend split: Story Parameters Assistant pure session/prompt/message/settings helpers now live in
 `src/features/story/story-parameters-assistant-drawer-model.ts` with focused coverage in
