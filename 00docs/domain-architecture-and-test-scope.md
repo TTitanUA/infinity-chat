@@ -119,6 +119,7 @@ Initial audit candidates:
 | File                                                        | Approx lines | Next action                                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------- | -----------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/shared/story-settings.ts`                              |          935 | Warning; scene session/preparation contracts moved to `src/shared/story-scene-settings.ts`, keep remaining edits focused on project parameters, canvas layout and project settings.                                                                         |
+| `src/features/story/StoryParametersScreen.tsx`              |          655 | Warning; pure option metadata, summary/proposal rows and project-safe normalization moved out, keep future edits focused on loading, React state, assistant overlay wiring, save actions and JSX.                                                           |
 | `src/features/story/StoryCodexDrawer.tsx`                   |          583 | Ok; pure model helpers and draft dialog presentation moved out, keep future edits focused on React query/mutation binding, list rendering and draft state wiring.                                                                                           |
 | `src/features/story/StoryProjectHub.tsx`                    |          909 | Warning; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/handler slices extracted, keep remaining edits focused on state/orchestration. |
 | `src/features/story/StoryProjectHub.module.css`             |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                                                        |
@@ -513,6 +514,11 @@ Completed frontend split: Story Codex Drawer draft dialog presentation now lives
 `src/features/story/story-codex-drawer-dialogs.tsx` with focused coverage in
 `tests/app/story-codex-drawer-dialogs.test.tsx`; `StoryCodexDrawer.tsx` keeps React Query loading/mutations,
 draft state, save-input orchestration, list rendering and cache invalidation.
+
+Completed frontend split: Story Parameters screen pure model helpers now live in
+`src/features/story/story-parameters-screen-model.ts` with focused coverage in
+`tests/app/story-parameters-screen-model.test.ts`; `StoryParametersScreen.tsx` keeps project loading, React
+state, assistant overlay lifecycle, proposal accept/reject state transitions, save orchestration and JSX.
 
 ## 6. Migration Policy
 
