@@ -71,6 +71,7 @@ export const storyTestSuites = {
     'tests/shared/story-agentic-input.test.ts',
     'tests/shared/story-character-agents.test.ts',
     'tests/shared/story-entity-refs.test.ts',
+    'tests/shared/story-parameters-settings.test.ts',
     'tests/shared/story-scene-settings.test.ts',
     'tests/shared/story-state.test.ts',
     'tests/shared/story-subjective.test.ts',

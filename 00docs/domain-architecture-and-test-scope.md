@@ -118,7 +118,8 @@ Initial audit candidates:
 
 | File                                                        | Approx lines | Next action                                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------- | -----------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/shared/story-settings.ts`                              |          935 | Warning; scene session/preparation contracts moved to `src/shared/story-scene-settings.ts`, keep remaining edits focused on project parameters, canvas layout and project settings.                                                                         |
+| `src/shared/story-parameters-settings.ts`                   |          809 | Warning; owns Story parameter vocabulary, schemas, legacy coercion and normalization helpers; split vocabulary further only if parameter contract work grows.                                                                                               |
+| `src/shared/story-settings.ts`                              |          132 | Ok; compatibility entrypoint for scene and parameter contracts plus project setup, mechanics and canvas layout schemas.                                                                                                                                     |
 | `src/features/story/StoryParametersScreen.tsx`              |          655 | Warning; pure option metadata, summary/proposal rows and project-safe normalization moved out, keep future edits focused on loading, React state, assistant overlay wiring, save actions and JSX.                                                           |
 | `src/features/story/StoryCodexDrawer.tsx`                   |          583 | Ok; pure model helpers and draft dialog presentation moved out, keep future edits focused on React query/mutation binding, list rendering and draft state wiring.                                                                                           |
 | `src/features/story/StoryProjectHub.tsx`                    |          909 | Warning; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/handler slices extracted, keep remaining edits focused on state/orchestration. |
@@ -503,6 +504,13 @@ Completed shared split: Story scene session/preparation contracts now live in
 references, actor/NPC-agent rows, preparation confirmation validation, draft preparation input normalization
 and scene session settings. `src/shared/story-settings.ts` re-exports those contracts for compatibility and
 now focuses on project parameters, canvas layout and project settings.
+
+Completed shared split: Story parameter contracts now live in
+`src/shared/story-parameters-settings.ts` with focused coverage in
+`tests/shared/story-parameters-settings.test.ts`. It owns parameter vocabulary, parameter schemas, default
+genre dynamics, legacy English id coercion, lenient input parsing, default creation, normalization and NSFW
+genre detection. `src/shared/story-settings.ts` re-exports parameter and scene contracts for compatibility and
+now focuses on project setup, mechanics and canvas layout schemas.
 
 Completed frontend split: Story Codex Drawer pure model helpers now live in
 `src/features/story/story-codex-drawer-model.ts`. It owns entity/event/relation draft factories, empty drafts,

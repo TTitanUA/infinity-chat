@@ -323,6 +323,10 @@ Future small stages should happen in this order:
    `tests/app/story-parameters-screen-model.test.ts`; `src/features/story/StoryParametersScreen.tsx` is now
    655 lines and keeps project loading, React state, assistant overlay lifecycle, proposal accept/reject state
    transitions, save orchestration and JSX.
+   Eighty-first shared split completed: Story parameter contracts now live in
+   `src/shared/story-parameters-settings.ts` with focused coverage in
+   `tests/shared/story-parameters-settings.test.ts`; `src/shared/story-settings.ts` is now 132 lines and keeps
+   compatibility re-exports plus project setup, mechanics and canvas layout schemas.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
