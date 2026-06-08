@@ -262,6 +262,11 @@ Future small stages should happen in this order:
    `src/features/story/story-codex-drawer-model.ts` with focused coverage in
    `tests/app/story-codex-drawer-model.test.ts`; `src/features/story/StoryCodexDrawer.tsx` is now 964 lines
    and keeps React state, query/mutation binding, modals, lists and JSX.
+   Sixty-eighth frontend split completed: Story Character Assistant pure kind/session/prompt/message helpers now
+   live in `src/features/story/story-character-assistant-drawer-model.ts` with focused coverage in
+   `tests/app/story-character-assistant-drawer-model.test.ts`; `src/features/story/StoryCharacterAssistantDrawer.tsx`
+   is now 667 lines and keeps UI state, model settings, stream handling, message rendering and window-backed
+   assistant orchestration.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

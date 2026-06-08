@@ -1,7 +1,7 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
-import type { StoryCharacterAssistantProfile } from './StoryCharacterAssistantDrawer';
 import type { CharacterProfilePatchToolCall } from './story-character-assistant-tools';
+import type { StoryCharacterAssistantProfile } from './story-character-assistant-drawer-model';
 
 export type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type CharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
@@ -630,7 +630,9 @@ function normalizeProfileStatus(
   return fallback;
 }
 
-function normalizeProfileStatusPatch(value: string | undefined): CharacterProfileStatus | undefined {
+function normalizeProfileStatusPatch(
+  value: string | undefined,
+): CharacterProfileStatus | undefined {
   if (value === undefined) {
     return undefined;
   }

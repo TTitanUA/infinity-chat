@@ -105,6 +105,9 @@ describe('Story development workflow scripts', () => {
     expect(storyTestSuites.app).toContain('tests/app/story-session-transcript.test.tsx');
     expect(storyTestSuites.app).toContain('tests/app/story-debug-display.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-codex-drawer-model.test.ts');
+    expect(storyTestSuites.app).toContain(
+      'tests/app/story-character-assistant-drawer-model.test.ts',
+    );
     expect(storyTestSuites.app).toContain('tests/app/story-character-screen-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-draft-assistant-drawer-model.test.ts');
     expect(storyTestSuites.app).toContain('tests/app/story-group-screen-model.test.ts');

@@ -26,6 +26,7 @@ export const storyTestSuites = {
     'tests/app/story-debug-display.test.ts',
     'tests/app/story-codex-drawer.test.tsx',
     'tests/app/story-codex-drawer-model.test.ts',
+    'tests/app/story-character-assistant-drawer-model.test.ts',
     'tests/app/story-character-screen-model.test.ts',
     'tests/app/story-draft-assistant-drawer-model.test.ts',
     'tests/app/story-group-screen-model.test.ts',

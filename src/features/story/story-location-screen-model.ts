@@ -1,6 +1,6 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
-import type { StoryCharacterAssistantProfile } from './StoryCharacterAssistantDrawer';
+import type { StoryCharacterAssistantProfile } from './story-character-assistant-drawer-model';
 import type { LocationProfilePatchToolCall } from './story-location-assistant-tools';
 
 export type StoryProject = NonNullable<IpcResponse<'projects:get'>>;

@@ -1,6 +1,6 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
-import type { StoryCharacterAssistantProfile } from './StoryCharacterAssistantDrawer';
+import type { StoryCharacterAssistantProfile } from './story-character-assistant-drawer-model';
 import type { GroupProfilePatchToolCall } from './story-group-assistant-tools';
 
 export type GroupEntity = IpcResponse<'storyCodex:listEntities'>[number];
@@ -52,7 +52,12 @@ export type GroupProfileProposalChange = {
   readonly previousValue: string;
 };
 
-export type GroupProposalField = 'name' | 'status' | 'summary' | 'visibility' | GroupProfileFieldKey;
+export type GroupProposalField =
+  | 'name'
+  | 'status'
+  | 'summary'
+  | 'visibility'
+  | GroupProfileFieldKey;
 
 export const profileStatusOptions = [
   { id: 'draft', label: 'Черновик' },

@@ -1,0 +1,323 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHARACTER_ASSISTANT_KIND,
+  GROUP_ASSISTANT_KIND,
+  LOCATION_ASSISTANT_KIND,
+  buildEntityAssistantPrompt,
+  buildEntityAssistantSessionCreateInput,
+  clamp,
+  createAssistantSessionMarker,
+  formatProfileFieldHints,
+  getAssistantCopy,
+  getAssistantCreatedBy,
+  getAssistantProfileLabel,
+  getAssistantSessionEntityLabel,
+  getLatestCompleteAssistantMessage,
+  getMessageRoleLabel,
+  isCharacterAssistantSession,
+  parseEntityProfilePatchToolCall,
+  replaceRegeneratedAssistantMessage,
+  type CharacterAssistantMessage,
+  type CharacterAssistantSession,
+  type StoryCharacterAssistantProfile,
+  type StoryProject,
+} from '@features/story/story-character-assistant-drawer-model';
+
+const timestamp = '2026-05-29T10:00:00.000Z';
+
+describe('story character assistant drawer model', () => {
+  it('derives assistant copy, session labels and kind-specific markers', () => {
+    expect(getAssistantCopy('character')).toEqual({
+      kicker: 'Story character',
+      title: 'Ассистент персонажа',
+    });
+    expect(getAssistantCopy('group')).toEqual({
+      kicker: 'Story group',
+      title: 'Ассистент группы',
+    });
+    expect(getAssistantCopy('location')).toEqual({
+      kicker: 'Story location',
+      title: 'Ассистент локации',
+    });
+    expect(getAssistantCreatedBy('character')).toBe('story-character-screen');
+    expect(getAssistantCreatedBy('group')).toBe('story-group-screen');
+    expect(getAssistantCreatedBy('location')).toBe('story-location-screen');
+    expect(
+      getAssistantSessionEntityLabel(profile({ displayName: '  ', refSlug: ' CH_ANNA_1 ' })),
+    ).toBe('CH_ANNA_1');
+    expect(
+      getAssistantSessionEntityLabel(profile({ displayName: '', name: ' Анна ', refSlug: '' })),
+    ).toBe('Анна');
+    expect(
+      getAssistantSessionEntityLabel(profile({ displayName: '', name: '', refSlug: '' })),
+    ).toBe('Сущность');
+
+    expect(createAssistantSessionMarker('character', 'entity-1')).toEqual({
+      storyCharacterAssistant: {
+        characterId: 'entity-1',
+        kind: CHARACTER_ASSISTANT_KIND,
+        version: 1,
+      },
+    });
+    expect(createAssistantSessionMarker('group', 'entity-1')).toEqual({
+      storyGroupAssistant: {
+        groupId: 'entity-1',
+        kind: GROUP_ASSISTANT_KIND,
+        version: 1,
+      },
+    });
+    expect(createAssistantSessionMarker('location', 'entity-1')).toEqual({
+      storyLocationAssistant: {
+        kind: LOCATION_ASSISTANT_KIND,
+        locationId: 'entity-1',
+        version: 1,
+      },
+    });
+    expect(
+      buildEntityAssistantSessionCreateInput({
+        assistantKind: 'character',
+        characterId: 'character-anna',
+        profile: profile(),
+        project: storyProject({ id: 'project-1', title: 'Тихий город' }),
+      }),
+    ).toMatchObject({
+      projectId: 'project-1',
+      title: 'Ассистент персонажа: Анна',
+      settings: {
+        createdBy: 'story-character-screen',
+        settingsVersion: 1,
+        storyCharacterAssistant: {
+          characterId: 'character-anna',
+          kind: CHARACTER_ASSISTANT_KIND,
+        },
+      },
+    });
+  });
+
+  it('detects assistant sessions by assistant kind and entity marker', () => {
+    expect(
+      isCharacterAssistantSession(
+        session({
+          settings: {
+            storyCharacterAssistant: {
+              characterId: 'character-anna',
+              kind: CHARACTER_ASSISTANT_KIND,
+            },
+          },
+        }),
+        'character',
+        'character-anna',
+      ),
+    ).toBe(true);
+    expect(
+      isCharacterAssistantSession(
+        session({
+          settings: {
+            storyGroupAssistant: {
+              groupId: 'group-neighbors',
+              kind: GROUP_ASSISTANT_KIND,
+            },
+          },
+        }),
+        'group',
+        'group-neighbors',
+      ),
+    ).toBe(true);
+    expect(
+      isCharacterAssistantSession(
+        session({
+          settings: {
+            storyLocationAssistant: {
+              kind: LOCATION_ASSISTANT_KIND,
+              locationId: 'location-yard',
+            },
+          },
+        }),
+        'location',
+        'location-yard',
+      ),
+    ).toBe(true);
+    expect(
+      isCharacterAssistantSession(session({ settings: null }), 'character', 'character-anna'),
+    ).toBe(false);
+    expect(
+      isCharacterAssistantSession(
+        session({ settings: { storyCharacterAssistant: { kind: GROUP_ASSISTANT_KIND } } }),
+        'character',
+        'character-anna',
+      ),
+    ).toBe(false);
+  });
+
+  it('builds bounded prompts and field hints for character, group and location profiles', () => {
+    const longProfile = {
+      field: 'А'.repeat(18_010),
+    };
+    const project = storyProject({ title: 'Тихий город' });
+
+    expect(
+      buildEntityAssistantPrompt('character', project, profile({ profile: longProfile })),
+    ).toContain('Ты AI ассистент карточки персонажа интерактивной истории.');
+    expect(
+      buildEntityAssistantPrompt('character', project, profile({ profile: longProfile })),
+    ).toContain('[карточка обрезана для системного промпта]');
+    expect(buildEntityAssistantPrompt('group', project, profile())).toContain(
+      'Группа не является одним человеком',
+    );
+    expect(buildEntityAssistantPrompt('location', project, profile())).toContain(
+      'visual пиши как SD-friendly location visual prompt',
+    );
+    expect(
+      formatProfileFieldHints([
+        {
+          aiEditable: true,
+          description: 'Внешний вид',
+          includeInContext: false,
+          key: 'appearance',
+          promptHint: 'Только видимые детали.',
+        },
+      ]),
+    ).toBe('- appearance (tool:yes, context:no): Внешний вид Только видимые детали.');
+    expect(formatProfileFieldHints([])).toBe('Активных полей нет.');
+  });
+
+  it('routes tool-call parsing and labels by assistant kind', () => {
+    expect(
+      parseEntityProfilePatchToolCall(
+        'character',
+        JSON.stringify({
+          tool: 'character.propose_profile_patch',
+          summary: 'Обновить внешность',
+          appearance: 'темные волосы',
+        }),
+      )?.summary,
+    ).toBe('Обновить внешность');
+    expect(
+      parseEntityProfilePatchToolCall(
+        'group',
+        JSON.stringify({
+          tool: 'group.propose_profile_patch',
+          summary: 'Обновить состав',
+          members_summary: 'Анна; Игрок',
+        }),
+      )?.summary,
+    ).toBe('Обновить состав');
+    expect(
+      parseEntityProfilePatchToolCall(
+        'location',
+        JSON.stringify({
+          tool: 'location.propose_profile_patch',
+          summary: 'Обновить двор',
+          visual: 'старый деревянный забор',
+        }),
+      )?.summary,
+    ).toBe('Обновить двор');
+    expect(parseEntityProfilePatchToolCall('character', '{}')).toBeNull();
+    expect(getAssistantProfileLabel('character')).toBe('персонажа');
+    expect(getAssistantProfileLabel('group')).toBe('группы');
+    expect(getAssistantProfileLabel('location')).toBe('локации');
+  });
+
+  it('derives message labels, latest assistant message and regeneration windows', () => {
+    const messages = [
+      message({ id: 'system-1', orderIndex: 0, role: 'system' }),
+      message({ id: 'user-1', orderIndex: 1, role: 'user' }),
+      message({ id: 'assistant-1', orderIndex: 2, role: 'assistant' }),
+      message({ id: 'user-2', orderIndex: 3, role: 'user' }),
+      message({ id: 'assistant-2', orderIndex: 4, role: 'assistant' }),
+    ];
+
+    expect(getMessageRoleLabel('user')).toBe('Вы');
+    expect(getMessageRoleLabel('assistant')).toBe('Ассистент');
+    expect(getMessageRoleLabel('tool')).toBe('Tool');
+    expect(getMessageRoleLabel('system')).toBe('System');
+    expect(getLatestCompleteAssistantMessage(messages)?.id).toBe('assistant-2');
+    expect(
+      replaceRegeneratedAssistantMessage(
+        messages,
+        message({ id: 'user-2', content: 'Уточнение', orderIndex: 3, role: 'user' }),
+        message({ id: 'assistant-2-next', orderIndex: 4, role: 'assistant' }),
+      ).map((item) => item.id),
+    ).toEqual(['system-1', 'user-1', 'assistant-1', 'user-2', 'assistant-2-next']);
+    expect(clamp(5, 0, 2)).toBe(2);
+    expect(clamp(-1, 0, 2)).toBe(0);
+  });
+});
+
+function storyProject(overrides: Partial<StoryProject> = {}): StoryProject {
+  return {
+    id: 'project-1',
+    title: 'История',
+    type: 'interactive-story',
+    description: '',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    lastOpenedAt: null,
+    storyDraft: '',
+    storySetup: {
+      templateId: 'slice-of-life',
+      templateName: 'Slice of life',
+      parameters: {},
+      canvasLayout: null,
+    },
+    ...overrides,
+  };
+}
+
+function session(overrides: Partial<CharacterAssistantSession> = {}): CharacterAssistantSession {
+  return {
+    id: 'session-1',
+    projectId: 'project-1',
+    title: 'Ассистент',
+    settings: {},
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    lastMessageAt: null,
+    ...overrides,
+  };
+}
+
+function profile(
+  overrides: Partial<StoryCharacterAssistantProfile> = {},
+): StoryCharacterAssistantProfile {
+  return {
+    description: 'Соседка из квартиры напротив.',
+    displayName: 'Анна',
+    fields: [
+      {
+        aiEditable: true,
+        description: 'Внешний вид',
+        includeInContext: true,
+        key: 'appearance',
+        promptHint: 'Только видимые детали.',
+      },
+    ],
+    id: 'character-anna',
+    importance: '3',
+    name: 'Анна',
+    profile: {
+      appearance: 'темные волосы',
+    },
+    refSlug: 'CH_ANNA_1',
+    status: 'draft',
+    visibility: 'assistant-visible',
+    ...overrides,
+  };
+}
+
+function message(overrides: Partial<CharacterAssistantMessage> = {}): CharacterAssistantMessage {
+  return {
+    id: 'message-1',
+    projectId: 'project-1',
+    sessionId: 'session-1',
+    orderIndex: 0,
+    role: 'assistant',
+    status: 'complete',
+    content: 'Ответ',
+    metadata: {},
+    tokenCount: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    ...overrides,
+  };
+}
