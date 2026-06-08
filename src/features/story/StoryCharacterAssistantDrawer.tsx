@@ -7,13 +7,13 @@ import {
   type FormEvent,
   type JSX,
 } from 'react';
-import { Bot, LoaderCircle, RefreshCcw, Send, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { Bot, Send, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   mergeChatStreamEvent,
   mergeMessage,
   sortMessagesForDisplay,
 } from '@features/chat/chat-message-model';
-import { Button, ComposerBase, IconButton, StatusChip } from '@shared/ui';
+import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import type {
   AssistantModelExtraSettings,
   AssistantReasoningEffort,
@@ -31,9 +31,7 @@ import {
   buildEntityAssistantSessionCreateInput,
   clamp,
   getAssistantCopy,
-  getAssistantProfileLabel,
   getLatestCompleteAssistantMessage,
-  getMessageRoleLabel,
   isCharacterAssistantSession,
   parseEntityProfilePatchToolCall,
   replaceRegeneratedAssistantMessage,
@@ -48,6 +46,7 @@ import {
   type StoryCharacterAssistantProfile,
   type StoryProject,
 } from './story-character-assistant-drawer-model';
+import { StoryCharacterAssistantMessageList } from './story-character-assistant-drawer-ui';
 
 type StoryCharacterAssistantDrawerProps = {
   readonly assistantKind?: EntityAssistantKind;
@@ -475,64 +474,19 @@ export function StoryCharacterAssistantDrawer({
           </div>
         </header>
 
-        <div className={styles.messageList} aria-live="polite">
-          {loadStatus === 'loading' ? <p className={styles.emptyAssistant}>Загружаем...</p> : null}
-          {loadStatus === 'error' ? (
-            <p className={styles.emptyAssistant}>Не удалось открыть ассистента.</p>
-          ) : null}
-          {loadStatus === 'loaded' &&
-          sortedMessages.length === 0 &&
-          !isSending &&
-          !isRegenerating ? (
-            <p className={styles.emptyAssistant}>История диалога пуста.</p>
-          ) : null}
-          {clearRequested ? (
-            <article className={styles.clearConfirm}>
-              <p>Очистить историю ассистента?</p>
-              <div className={styles.clearActions}>
-                <Button
-                  disabled={requestPending}
-                  onClick={() => setClearRequested(false)}
-                  type="button"
-                  variant="ghost"
-                >
-                  Отмена
-                </Button>
-                <Button
-                  disabled={requestPending}
-                  onClick={() => void handleClearAssistantChat()}
-                  type="button"
-                  variant="secondary"
-                >
-                  Очистить
-                </Button>
-              </div>
-            </article>
-          ) : null}
-          {sortedMessages.map((message) => (
-            <article className={styles.chatMessage} data-role={message.role} key={message.id}>
-              <strong>{getMessageRoleLabel(message.role)}</strong>
-              {renderAssistantMessageContent(message, assistantKind)}
-              {message.role === 'assistant' && latestAssistantMessage?.id === message.id ? (
-                <div className={styles.messageActions}>
-                  <IconButton
-                    disabled={requestPending}
-                    label="Перегенерировать ответ"
-                    onClick={() => void handleRegenerateAssistantMessage(message)}
-                  >
-                    <RefreshCcw size={15} aria-hidden="true" />
-                  </IconButton>
-                </div>
-              ) : null}
-            </article>
-          ))}
-          {isSending || isRegenerating ? (
-            <article className={styles.pendingMessage} role="status">
-              <LoaderCircle size={16} aria-hidden="true" />
-              <span>Ассистент думает...</span>
-            </article>
-          ) : null}
-        </div>
+        <StoryCharacterAssistantMessageList
+          assistantKind={assistantKind}
+          clearRequested={clearRequested}
+          isRegenerating={isRegenerating}
+          isSending={isSending}
+          latestAssistantMessageId={latestAssistantMessage?.id ?? null}
+          loadStatus={loadStatus}
+          messages={sortedMessages}
+          onClearCancel={() => setClearRequested(false)}
+          onClearConfirm={() => void handleClearAssistantChat()}
+          onRegenerate={(message) => void handleRegenerateAssistantMessage(message)}
+          requestPending={requestPending}
+        />
 
         <form className={styles.composerForm} onSubmit={handleAssistantSubmit}>
           {runtimeError ? (
@@ -637,26 +591,6 @@ function createCharacterAssistantSession({
       project,
     }),
   );
-}
-
-function renderAssistantMessageContent(
-  message: CharacterAssistantMessage,
-  assistantKind: EntityAssistantKind,
-): JSX.Element {
-  if (message.role === 'assistant') {
-    const toolCall = parseEntityProfilePatchToolCall(assistantKind, message.content);
-
-    if (toolCall !== null) {
-      return (
-        <div className={styles.toolProposal}>
-          <p>{toolCall.summary}</p>
-          <span>Предложены правки в профиле {getAssistantProfileLabel(assistantKind)}.</span>
-        </div>
-      );
-    }
-  }
-
-  return <p>{message.content}</p>;
 }
 
 async function loadChatModels(providerId: string): Promise<readonly ProviderModel[]> {

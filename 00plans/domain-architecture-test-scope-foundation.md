@@ -383,6 +383,11 @@ Future small stages should happen in this order:
    `src/features/story/StorySceneAssistantDrawer.tsx` is now 513 lines and keeps settings dialog lifecycle,
    settings persistence, provider/model loading, stream handling, send/regenerate/clear actions, scene
    proposal callback wiring and all `window.infinity` orchestration.
+   Ninety-third frontend split completed: Story Character Assistant message-list presentation now lives in
+   `src/features/story/story-character-assistant-drawer-ui.tsx` with focused coverage in
+   `tests/app/story-character-assistant-drawer-ui.test.tsx`; `src/features/story/StoryCharacterAssistantDrawer.tsx`
+   is now 601 lines and keeps React state, model settings, provider/model loading, stream handling,
+   send/regenerate/clear orchestration and all `window.infinity` calls.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

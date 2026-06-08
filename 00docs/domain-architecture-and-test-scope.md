@@ -127,7 +127,7 @@ Initial audit candidates:
 | `src/features/story/StorySceneScreen.tsx`                   |          689 | Warning; pure model, presentational UI blocks and screen content moved out, keep future edits focused on screen state, assistant overlay wiring and IPC-backed actions.                                                                                     |
 | `src/features/story/StorySceneAssistantDrawer.tsx`          |          513 | Ok; pure scene assistant model helpers and drawer presentation moved out, keep future edits focused on React state, settings dialog lifecycle, persistence, stream handling and window-backed orchestration.                                                |
 | `src/features/story/StoryDraftAssistantDrawer.tsx`          |          598 | Ok; pure prompt/runtime/message model, quick-action UI, message-list presentation, runtime orchestration and settings patch derivation moved out, keep future edits focused on UI state, stream handling and event handlers.                                |
-| `src/features/story/StoryCharacterAssistantDrawer.tsx`      |          667 | Warning; pure assistant kind/session/prompt/message model moved out, keep future edits focused on UI state, model settings, stream handling and window-backed orchestration.                                                                                |
+| `src/features/story/StoryCharacterAssistantDrawer.tsx`      |          601 | Warning; pure assistant kind/session/prompt/message model and message-list presentation moved out, keep future edits focused on UI state, model settings, stream handling and window-backed orchestration.                                                  |
 | `src/features/story/StoryCharacterScreen.tsx`               |          564 | Ok; pure model, presentational UI and loaded screen content moved out, keep future edits focused on loading, React state, assistant overlay wiring, IPC-backed actions, proposal application and relation derivation.                                       |
 | `src/features/story/StoryRelationScreen.tsx`                |          327 | Ok; pure relation model helpers and loaded content/dialog UI moved out, keep future edits focused on loading, React state, validation, IPC-backed save/delete/archive actions and status wiring.                                                            |
 | `src/features/story/StoryLocationScreen.tsx`                |          497 | Ok; pure profile/proposal/attributes model and presentational UI moved out, keep future edits focused on screen state, assistant overlay wiring, proposal application and IPC-backed actions.                                                               |
@@ -329,6 +329,12 @@ Completed frontend split: Story Character Assistant pure kind/session/prompt/mes
 model settings, stream handling, message rendering and window-backed assistant orchestration. Character, group
 and location screen models now import the assistant profile type from the model module instead of the React
 drawer.
+
+Completed frontend split: Story Character Assistant message-list presentation now lives in
+`src/features/story/story-character-assistant-drawer-ui.tsx` with focused coverage in
+`tests/app/story-character-assistant-drawer-ui.test.tsx`; `StoryCharacterAssistantDrawer.tsx` keeps React state,
+model settings, provider/model loading, stream handling, send/regenerate/clear orchestration and all
+`window.infinity` calls.
 
 Completed frontend split: Story Scene Assistant pure session/message helpers now live in
 `src/features/story/story-scene-assistant-drawer-model.ts` with focused coverage in
