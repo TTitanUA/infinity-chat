@@ -1,6 +1,6 @@
-import type { JSX } from 'react';
-import { LoaderCircle, RefreshCcw } from 'lucide-react';
-import { Button, IconButton } from '@shared/ui';
+import type { FormEventHandler, JSX } from 'react';
+import { Bot, LoaderCircle, RefreshCcw, Send, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { Button, ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import {
   getAssistantProfileLabel,
   getMessageRoleLabel,
@@ -10,6 +10,35 @@ import {
   type LoadStatus,
 } from './story-character-assistant-drawer-model';
 import styles from './StoryDraftAssistantDrawer.module.css';
+
+type StoryCharacterAssistantDrawerViewProps = {
+  readonly assistantInput: string;
+  readonly assistantKind: EntityAssistantKind;
+  readonly assistantKicker: string;
+  readonly assistantSessionReady: boolean;
+  readonly canSend: boolean;
+  readonly clearRequested: boolean;
+  readonly isRegenerating: boolean;
+  readonly isSending: boolean;
+  readonly latestAssistantMessageId: string | null;
+  readonly loadStatus: LoadStatus;
+  readonly messages: readonly CharacterAssistantMessage[];
+  readonly modelPill: {
+    readonly ariaLabel: string;
+    readonly modelLabel: string;
+  };
+  readonly onAssistantInputChange: (value: string) => void;
+  readonly onClearCancel: () => void;
+  readonly onClearConfirm: () => void;
+  readonly onClose: () => void;
+  readonly onOpenSettings: () => void;
+  readonly onRegenerate: (message: CharacterAssistantMessage) => void;
+  readonly onRequestClear: () => void;
+  readonly onSubmit: FormEventHandler<HTMLFormElement>;
+  readonly requestPending: boolean;
+  readonly runtimeError: string | null;
+  readonly settingsOpen: boolean;
+};
 
 type StoryCharacterAssistantMessageListProps = {
   readonly assistantKind: EntityAssistantKind;
@@ -24,6 +53,112 @@ type StoryCharacterAssistantMessageListProps = {
   readonly onRegenerate: (message: CharacterAssistantMessage) => void;
   readonly requestPending: boolean;
 };
+
+export function StoryCharacterAssistantDrawerView({
+  assistantInput,
+  assistantKind,
+  assistantKicker,
+  assistantSessionReady,
+  canSend,
+  clearRequested,
+  isRegenerating,
+  isSending,
+  latestAssistantMessageId,
+  loadStatus,
+  messages,
+  modelPill,
+  onAssistantInputChange,
+  onClearCancel,
+  onClearConfirm,
+  onClose,
+  onOpenSettings,
+  onRegenerate,
+  onRequestClear,
+  onSubmit,
+  requestPending,
+  runtimeError,
+  settingsOpen,
+}: StoryCharacterAssistantDrawerViewProps): JSX.Element {
+  return (
+    <aside
+      aria-label="AI ассистент"
+      className={`${styles.drawer} ${styles.drawerCompact}`}
+      role="complementary"
+    >
+      <header className={styles.header}>
+        <div className={styles.titleBlock}>
+          <span className={styles.kicker}>
+            <Bot size={15} aria-hidden="true" />
+            {assistantKicker}
+          </span>
+          <h2>AI ассистент</h2>
+        </div>
+        <div className={styles.headerActions}>
+          <IconButton
+            disabled={loadStatus !== 'loaded' || !assistantSessionReady || requestPending}
+            label="Очистить чат ассистента"
+            onClick={onRequestClear}
+          >
+            <Trash2 size={17} aria-hidden="true" />
+          </IconButton>
+          <IconButton label="Закрыть AI ассистент" onClick={onClose}>
+            <X size={17} aria-hidden="true" />
+          </IconButton>
+        </div>
+      </header>
+
+      <StoryCharacterAssistantMessageList
+        assistantKind={assistantKind}
+        clearRequested={clearRequested}
+        isRegenerating={isRegenerating}
+        isSending={isSending}
+        latestAssistantMessageId={latestAssistantMessageId}
+        loadStatus={loadStatus}
+        messages={messages}
+        onClearCancel={onClearCancel}
+        onClearConfirm={onClearConfirm}
+        onRegenerate={onRegenerate}
+        requestPending={requestPending}
+      />
+
+      <form className={styles.composerForm} onSubmit={onSubmit}>
+        {runtimeError ? (
+          <StatusChip dotLabel={runtimeError} role="alert" tone="warning">
+            {runtimeError}
+          </StatusChip>
+        ) : null}
+        <ComposerBase
+          aria-label="Сообщение ассистенту"
+          className={styles.composerInput}
+          disabled={loadStatus !== 'loaded' || requestPending}
+          onChange={(event) => onAssistantInputChange(event.target.value)}
+          placeholder="Сообщение ассистенту"
+          surfaceClassName={styles.composerSurface}
+          trailingActionsClassName={styles.composerTrailingActions}
+          value={assistantInput}
+          leadingActions={
+            <button
+              aria-expanded={settingsOpen}
+              aria-label={modelPill.ariaLabel}
+              className={`${styles.modelPill} ${styles.modelPillInteractive}`}
+              disabled={loadStatus !== 'loaded'}
+              onClick={onOpenSettings}
+              type="button"
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span>{modelPill.modelLabel}</span>
+            </button>
+          }
+          trailingActions={
+            <IconButton disabled={!canSend} label="Отправить" type="submit">
+              <Send size={17} aria-hidden="true" />
+            </IconButton>
+          }
+        />
+      </form>
+    </aside>
+  );
+}
 
 export function StoryCharacterAssistantMessageList({
   assistantKind,

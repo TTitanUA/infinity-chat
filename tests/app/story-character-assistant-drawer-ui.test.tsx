@@ -1,12 +1,114 @@
+import type { FormEvent } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
-import { StoryCharacterAssistantMessageList } from '@features/story/story-character-assistant-drawer-ui';
+import {
+  StoryCharacterAssistantDrawerView,
+  StoryCharacterAssistantMessageList,
+} from '@features/story/story-character-assistant-drawer-ui';
 import type { CharacterAssistantMessage } from '@features/story/story-character-assistant-drawer-model';
 
 const timestamp = '2026-06-08T12:00:00.000Z';
 
 describe('story character assistant drawer UI', () => {
+  it('renders drawer shell, composer and header callbacks', () => {
+    const onAssistantInputChange = vi.fn();
+    const onClose = vi.fn();
+    const onOpenSettings = vi.fn();
+    const onRequestClear = vi.fn();
+    const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+    });
+
+    render(
+      <StoryCharacterAssistantDrawerView
+        assistantInput="Привет"
+        assistantKind="group"
+        assistantKicker="Story group"
+        assistantSessionReady
+        canSend
+        clearRequested={false}
+        isRegenerating={false}
+        isSending={false}
+        latestAssistantMessageId={null}
+        loadStatus="loaded"
+        messages={[]}
+        modelPill={{
+          ariaLabel: 'Текущая модель: Local / Gemma',
+          modelLabel: 'Gemma',
+        }}
+        onAssistantInputChange={onAssistantInputChange}
+        onClearCancel={() => undefined}
+        onClearConfirm={() => undefined}
+        onClose={onClose}
+        onOpenSettings={onOpenSettings}
+        onRegenerate={() => undefined}
+        onRequestClear={onRequestClear}
+        onSubmit={onSubmit}
+        requestPending={false}
+        runtimeError="Не удалось отправить сообщение ассистенту."
+        settingsOpen={false}
+      />,
+    );
+
+    expect(screen.getByRole('complementary', { name: 'AI ассистент' })).toBeInTheDocument();
+    expect(screen.getByText('Story group')).toBeInTheDocument();
+    expect(screen.getByText('AI ассистент')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Не удалось отправить сообщение');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить чат ассистента' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть AI ассистент' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Текущая модель: Local / Gemma' }));
+    fireEvent.change(screen.getByLabelText('Сообщение ассистенту'), {
+      target: { value: 'Новая реплика' },
+    });
+    fireEvent.submit(screen.getByLabelText('Сообщение ассистенту').closest('form')!);
+
+    expect(onRequestClear).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onAssistantInputChange).toHaveBeenCalledWith('Новая реплика');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables drawer controls while the assistant is unavailable or busy', () => {
+    render(
+      <StoryCharacterAssistantDrawerView
+        assistantInput=""
+        assistantKind="character"
+        assistantKicker="Story character"
+        assistantSessionReady={false}
+        canSend={false}
+        clearRequested={false}
+        isRegenerating={false}
+        isSending
+        latestAssistantMessageId={null}
+        loadStatus="loading"
+        messages={[]}
+        modelPill={{
+          ariaLabel: 'Текущая модель: Модель',
+          modelLabel: 'Модель',
+        }}
+        onAssistantInputChange={() => undefined}
+        onClearCancel={() => undefined}
+        onClearConfirm={() => undefined}
+        onClose={() => undefined}
+        onOpenSettings={() => undefined}
+        onRegenerate={() => undefined}
+        onRequestClear={() => undefined}
+        onSubmit={(event) => event.preventDefault()}
+        requestPending
+        runtimeError={null}
+        settingsOpen={false}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Очистить чат ассистента' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Текущая модель: Модель' })).toBeDisabled();
+    expect(screen.getByLabelText('Сообщение ассистенту')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeDisabled();
+  });
+
   it('renders clear confirmation callbacks and empty state', () => {
     const onClearCancel = vi.fn();
     const onClearConfirm = vi.fn();

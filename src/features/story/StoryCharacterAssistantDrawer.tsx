@@ -7,20 +7,17 @@ import {
   type FormEvent,
   type JSX,
 } from 'react';
-import { Bot, Send, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   mergeChatStreamEvent,
   mergeMessage,
   sortMessagesForDisplay,
 } from '@features/chat/chat-message-model';
-import { ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import type {
   AssistantModelExtraSettings,
   AssistantReasoningEffort,
   AssistantSamplingPresetId,
 } from '@shared/assistant-model-settings';
 import { StoryAssistantModelSettingsDialog } from './StoryAssistantModelSettingsDialog';
-import styles from './StoryDraftAssistantDrawer.module.css';
 import {
   buildStoryAssistantRuntimeSettings,
   createStoryAssistantPresetPatch,
@@ -46,7 +43,7 @@ import {
   type StoryCharacterAssistantProfile,
   type StoryProject,
 } from './story-character-assistant-drawer-model';
-import { StoryCharacterAssistantMessageList } from './story-character-assistant-drawer-ui';
+import { StoryCharacterAssistantDrawerView } from './story-character-assistant-drawer-ui';
 
 type StoryCharacterAssistantDrawerProps = {
   readonly assistantKind?: EntityAssistantKind;
@@ -93,6 +90,9 @@ export function StoryCharacterAssistantDrawer({
   const selectedProvider = providers.find((provider) => provider.id === settings?.providerId);
   const selectedModel = models.find((model) => model.id === settings?.chatModelId);
   const modelLabel = selectedModel?.displayName ?? selectedModel?.name ?? 'Модель';
+  const modelPillAriaLabel = `Текущая модель: ${
+    selectedProvider ? `${selectedProvider.name} / ${modelLabel}` : modelLabel
+  }`;
   const requestPending = isSending || isRegenerating || isClearing;
   const canSend = assistantInput.trim().length > 0 && !requestPending && assistantSession !== null;
 
@@ -447,87 +447,34 @@ export function StoryCharacterAssistantDrawer({
 
   return (
     <>
-      <aside
-        aria-label="AI ассистент"
-        className={`${styles.drawer} ${styles.drawerCompact}`}
-        role="complementary"
-      >
-        <header className={styles.header}>
-          <div className={styles.titleBlock}>
-            <span className={styles.kicker}>
-              <Bot size={15} aria-hidden="true" />
-              {assistantCopy.kicker}
-            </span>
-            <h2>AI ассистент</h2>
-          </div>
-          <div className={styles.headerActions}>
-            <IconButton
-              disabled={loadStatus !== 'loaded' || assistantSession === null || requestPending}
-              label="Очистить чат ассистента"
-              onClick={() => setClearRequested(true)}
-            >
-              <Trash2 size={17} aria-hidden="true" />
-            </IconButton>
-            <IconButton label="Закрыть AI ассистент" onClick={onClose}>
-              <X size={17} aria-hidden="true" />
-            </IconButton>
-          </div>
-        </header>
-
-        <StoryCharacterAssistantMessageList
-          assistantKind={assistantKind}
-          clearRequested={clearRequested}
-          isRegenerating={isRegenerating}
-          isSending={isSending}
-          latestAssistantMessageId={latestAssistantMessage?.id ?? null}
-          loadStatus={loadStatus}
-          messages={sortedMessages}
-          onClearCancel={() => setClearRequested(false)}
-          onClearConfirm={() => void handleClearAssistantChat()}
-          onRegenerate={(message) => void handleRegenerateAssistantMessage(message)}
-          requestPending={requestPending}
-        />
-
-        <form className={styles.composerForm} onSubmit={handleAssistantSubmit}>
-          {runtimeError ? (
-            <StatusChip dotLabel={runtimeError} role="alert" tone="warning">
-              {runtimeError}
-            </StatusChip>
-          ) : null}
-          <ComposerBase
-            aria-label="Сообщение ассистенту"
-            className={styles.composerInput}
-            disabled={loadStatus !== 'loaded' || requestPending}
-            onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
-              setAssistantInput(event.target.value)
-            }
-            placeholder="Сообщение ассистенту"
-            surfaceClassName={styles.composerSurface}
-            trailingActionsClassName={styles.composerTrailingActions}
-            value={assistantInput}
-            leadingActions={
-              <button
-                aria-expanded={settingsOpen}
-                aria-label={`Текущая модель: ${
-                  selectedProvider ? `${selectedProvider.name} / ${modelLabel}` : modelLabel
-                }`}
-                className={`${styles.modelPill} ${styles.modelPillInteractive}`}
-                disabled={loadStatus !== 'loaded'}
-                onClick={() => setSettingsOpen(true)}
-                type="button"
-              >
-                <SlidersHorizontal size={15} aria-hidden="true" />
-                <span>{modelLabel}</span>
-              </button>
-            }
-            trailingActions={
-              <IconButton disabled={!canSend} label="Отправить" type="submit">
-                <Send size={17} aria-hidden="true" />
-              </IconButton>
-            }
-          />
-        </form>
-      </aside>
+      <StoryCharacterAssistantDrawerView
+        assistantInput={assistantInput}
+        assistantKind={assistantKind}
+        assistantKicker={assistantCopy.kicker}
+        assistantSessionReady={assistantSession !== null}
+        canSend={canSend}
+        clearRequested={clearRequested}
+        isRegenerating={isRegenerating}
+        isSending={isSending}
+        latestAssistantMessageId={latestAssistantMessage?.id ?? null}
+        loadStatus={loadStatus}
+        messages={sortedMessages}
+        modelPill={{
+          ariaLabel: modelPillAriaLabel,
+          modelLabel,
+        }}
+        onAssistantInputChange={setAssistantInput}
+        onClearCancel={() => setClearRequested(false)}
+        onClearConfirm={() => void handleClearAssistantChat()}
+        onClose={onClose}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onRegenerate={(message) => void handleRegenerateAssistantMessage(message)}
+        onRequestClear={() => setClearRequested(true)}
+        onSubmit={handleAssistantSubmit}
+        requestPending={requestPending}
+        runtimeError={runtimeError}
+        settingsOpen={settingsOpen}
+      />
       {settingsOpen ? (
         <StoryAssistantModelSettingsDialog
           loadStatus={loadStatus}
