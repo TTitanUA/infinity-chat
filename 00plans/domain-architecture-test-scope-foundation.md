@@ -378,6 +378,11 @@ Future small stages should happen in this order:
    is now 569 lines and below the warning threshold while keeping header actions, composer state, settings
    dialog, settings persistence, stream handling, scene proposal callback wiring and window-backed assistant
    orchestration.
+   Ninety-second frontend split completed: Story Scene Assistant drawer shell/header/composer presentation now
+   lives in `src/features/story/story-scene-assistant-drawer-ui.tsx` as `StorySceneAssistantDrawerView`;
+   `src/features/story/StorySceneAssistantDrawer.tsx` is now 513 lines and keeps settings dialog lifecycle,
+   settings persistence, provider/model loading, stream handling, send/regenerate/clear actions, scene
+   proposal callback wiring and all `window.infinity` orchestration.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
