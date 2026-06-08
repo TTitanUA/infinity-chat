@@ -1,3 +1,4 @@
+import type { FormEvent } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
@@ -6,9 +7,11 @@ import {
   CharacterProfileProposalPreview,
   CharacterSummarySidebar,
   DeleteCharacterDialog,
+  StoryCharacterScreenContent,
 } from '@features/story/story-character-screen-ui';
 import {
   createCharacterForm,
+  profileFieldDefinitions,
   type CharacterEntity,
   type CharacterProfileProposal,
   type CharacterProfileProposalChange,
@@ -122,6 +125,78 @@ describe('story character screen UI', () => {
     expect(screen.getByText('Агент включен')).toBeInTheDocument();
     expect(screen.getByText('Анна (CH_ANNA_1) -> Макс (CH_MAX_1)')).toBeInTheDocument();
     expect(screen.getByText('кодекс истории')).toBeInTheDocument();
+  });
+
+  it('renders loaded character content and emits form callbacks', () => {
+    const onAgentChange = vi.fn();
+    const onAllProposalChanges = vi.fn();
+    const onAttributesChange = vi.fn();
+    const onFormChange = vi.fn();
+    const onProposalChangeStatus = vi.fn();
+    const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => event.preventDefault());
+    const form = createCharacterForm(
+      characterEntity({
+        attributes: {
+          importance: 3,
+          name: 'Анна старая',
+          profileStatus: 'confirmed',
+          role: 'соседка',
+        },
+        summary: 'Соседка с ключом.',
+        visibility: 'user-visible',
+      }),
+      null,
+    );
+
+    render(
+      <StoryCharacterScreenContent
+        activeProfileFieldDefinitions={profileFieldDefinitions.filter(
+          (field) => field.key === 'role',
+        )}
+        form={form}
+        isCodexEntity
+        onAgentChange={onAgentChange}
+        onAllProposalChanges={onAllProposalChanges}
+        onAttributesChange={onAttributesChange}
+        onFormChange={onFormChange}
+        onProposalChangeStatus={onProposalChangeStatus}
+        onSubmit={onSubmit}
+        profileProposal={profileProposal()}
+        relationRows={[
+          {
+            id: 'relation-1',
+            label: 'Друг',
+            meta: 'Анна (CH_ANNA_1) -> Макс (CH_MAX_1)',
+          },
+        ]}
+        screenTitle="Редактор персонажа"
+      />,
+    );
+
+    expect(screen.getByRole('main')).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Сводка персонажа' })).toBeInTheDocument();
+    expect(screen.getByText('2 полей ожидают решения')).toBeInTheDocument();
+    expect(screen.getByText('Агент выключен')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Метка'), { target: { value: 'Анна UI' } });
+    fireEvent.change(screen.getByLabelText('role'), {
+      target: { value: 'соседка; хранит ключ' },
+    });
+    fireEvent.click(screen.getByLabelText('Включить агента персонажа'));
+    fireEvent.change(screen.getByLabelText('Отображаемое имя агента'), {
+      target: { value: 'Agent Anna' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Принять поле Имя' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Отклонить все' }));
+    fireEvent.submit(screen.getByLabelText('Метка').closest('form') as HTMLFormElement);
+
+    expect(onFormChange).toHaveBeenCalledWith({ label: 'Анна UI' });
+    expect(onAttributesChange).toHaveBeenCalledWith({ role: 'соседка; хранит ключ' });
+    expect(onAgentChange).toHaveBeenCalledWith({ enabled: true });
+    expect(onAgentChange).toHaveBeenCalledWith({ displayName: 'Agent Anna' });
+    expect(onProposalChangeStatus).toHaveBeenCalledWith('name-0', true);
+    expect(onAllProposalChanges).toHaveBeenCalledWith(false);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });
 

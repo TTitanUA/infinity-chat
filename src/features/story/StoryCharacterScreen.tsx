@@ -2,17 +2,11 @@ import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
 import { ArrowLeft, Bot, Save, SlidersHorizontal, Trash2, UserRound } from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import type { IpcResponse } from '@shared/ipc';
-import type { StoryEntityVisibility } from '@shared/story-codex';
-import { Button, IconButton, StatusChip, TextInput } from '@shared/ui';
+import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type { CharacterProfilePatchToolCall } from './story-character-assistant-tools';
-import {
-  CharacterInlineProposal,
-  CharacterProfileProposalPreview,
-  CharacterSummarySidebar,
-  DeleteCharacterDialog,
-} from './story-character-screen-ui';
+import { DeleteCharacterDialog, StoryCharacterScreenContent } from './story-character-screen-ui';
 import {
   applyCharacterProposalChange,
   createActiveProfileFieldDefinitions,
@@ -27,7 +21,6 @@ import {
   getDeleteErrorMessage,
   getErrorMessage,
   getSourceNodeId,
-  profileStatusOptions,
   sortProfileFields,
   upsertCharacter,
   type CharacterAgent,
@@ -36,8 +29,6 @@ import {
   type CharacterEntity,
   type CharacterForm,
   type CharacterProfileProposal,
-  type CharacterProfileStatus,
-  type CharacterProposalField,
   type ProfileFieldSchema,
   type StoryRelation,
 } from './story-character-screen-model';
@@ -431,16 +422,6 @@ export function StoryCharacterScreen({
     setSaveStatus('idle');
   }
 
-  function renderInlineProposal(field: CharacterProposalField): JSX.Element | null {
-    const change = profileProposal?.changes.find((item) => item.field === field);
-
-    if (change === undefined) {
-      return null;
-    }
-
-    return <CharacterInlineProposal change={change} onChangeStatus={handleProposalChangeStatus} />;
-  }
-
   return (
     <section aria-labelledby="story-character-title" className={styles.screen}>
       <header className={styles.header}>
@@ -563,188 +544,20 @@ export function StoryCharacterScreen({
     }
 
     return (
-      <main className={styles.layout}>
-        <form className={styles.form} onSubmit={handleSubmit}>
-          {profileProposal !== null ? (
-            <CharacterProfileProposalPreview
-              onAllChangesStatus={handleAllProposalChanges}
-              onChangeStatus={handleProposalChangeStatus}
-              proposal={profileProposal}
-            />
-          ) : null}
-
-          <section className={styles.block}>
-            <header>
-              <h2>Карточка</h2>
-              <p>Минимальная шапка персонажа: UI-метка, имя, статус, важность и описание.</p>
-            </header>
-            <div className={styles.twoColumns}>
-              <label className={styles.field}>
-                <span>Метка</span>
-                <TextInput
-                  aria-label="Метка"
-                  onChange={(event) => updateForm({ label: event.currentTarget.value })}
-                  value={form.label}
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Имя</span>
-                <TextInput
-                  aria-label="Имя"
-                  onChange={(event) => updateForm({ name: event.currentTarget.value })}
-                  value={form.name}
-                />
-                {renderInlineProposal('name')}
-              </label>
-              <label className={styles.field}>
-                <span>Статус</span>
-                <select
-                  aria-label="Статус"
-                  onChange={(event) =>
-                    updateAttributes({
-                      status: event.currentTarget.value as CharacterProfileStatus,
-                    })
-                  }
-                  value={form.attributes.status}
-                >
-                  {profileStatusOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                {renderInlineProposal('status')}
-              </label>
-              <label className={styles.field}>
-                <span>Важность (0-5)</span>
-                <TextInput
-                  aria-label="Важность"
-                  max={5}
-                  min={0}
-                  onChange={(event) => updateAttributes({ importance: event.currentTarget.value })}
-                  type="number"
-                  value={form.attributes.importance}
-                />
-                {renderInlineProposal('importance')}
-              </label>
-              <label className={styles.field}>
-                <span>Видимость</span>
-                <select
-                  aria-label="Видимость"
-                  onChange={(event) =>
-                    updateForm({ visibility: event.currentTarget.value as StoryEntityVisibility })
-                  }
-                  value={form.visibility}
-                >
-                  <option value="assistant-visible">Видно ассистенту</option>
-                  <option value="user-visible">Видно игроку</option>
-                  <option value="private">Приватно</option>
-                </select>
-                {renderInlineProposal('visibility')}
-              </label>
-            </div>
-            <label className={styles.field}>
-              <span>Описание</span>
-              <textarea
-                aria-label="Описание"
-                className={styles.descriptionArea}
-                onChange={(event) => updateForm({ summary: event.currentTarget.value })}
-                value={form.summary}
-              />
-              {renderInlineProposal('summary')}
-            </label>
-          </section>
-
-          <section className={styles.block}>
-            <header>
-              <h2>Профиль</h2>
-              <p>Описательные блоки: compact tag-list через «; ». Расширенные нюансы - в extras.</p>
-            </header>
-            <div className={styles.profileFields}>
-              {activeProfileFieldDefinitions.map((field) => (
-                <label className={styles.profileField} key={field.key}>
-                  <span className={styles.fieldCode}>{field.label}</span>
-                  <span className={styles.fieldDescription}>{field.description}</span>
-                  <textarea
-                    aria-label={field.label}
-                    onChange={(event) =>
-                      updateAttributes({ [field.key]: event.currentTarget.value })
-                    }
-                    rows={field.rows ?? 2}
-                    value={form.attributes[field.key]}
-                  />
-                  {renderInlineProposal(field.key)}
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <section className={styles.block}>
-            <header>
-              <h2>Агент персонажа</h2>
-              <p>Конфигурация отдельного персонажного агента для сцен.</p>
-            </header>
-            <label className={styles.checkField}>
-              <input
-                aria-label="Включить агента персонажа"
-                checked={form.agent.enabled}
-                onChange={(event) => updateAgent({ enabled: event.currentTarget.checked })}
-                type="checkbox"
-              />
-              <span>Включить агента персонажа</span>
-            </label>
-            <label className={styles.field}>
-              <span>Отображаемое имя агента</span>
-              <TextInput
-                aria-label="Отображаемое имя агента"
-                onChange={(event) => updateAgent({ displayName: event.currentTarget.value })}
-                value={form.agent.displayName}
-              />
-            </label>
-            <label className={styles.field}>
-              <span>Публичная персона агента</span>
-              <textarea
-                aria-label="Публичная персона агента"
-                onChange={(event) => updateAgent({ publicPersona: event.currentTarget.value })}
-                value={form.agent.publicPersona}
-              />
-            </label>
-            <div className={styles.twoColumns}>
-              <label className={styles.field}>
-                <span>Цели агента</span>
-                <textarea
-                  aria-label="Цели агента"
-                  onChange={(event) => updateAgent({ goalsText: event.currentTarget.value })}
-                  value={form.agent.goalsText}
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Ограничения агента</span>
-                <textarea
-                  aria-label="Ограничения агента"
-                  onChange={(event) => updateAgent({ boundariesText: event.currentTarget.value })}
-                  value={form.agent.boundariesText}
-                />
-              </label>
-            </div>
-            <label className={styles.field}>
-              <span>Приватные заметки агента</span>
-              <textarea
-                aria-label="Приватные заметки агента"
-                onChange={(event) => updateAgent({ privateNotes: event.currentTarget.value })}
-                value={form.agent.privateNotes}
-              />
-            </label>
-          </section>
-        </form>
-
-        <CharacterSummarySidebar
-          form={form}
-          isCodexEntity={entity !== null}
-          relationRows={relationRows}
-          screenTitle={screenTitle}
-        />
-      </main>
+      <StoryCharacterScreenContent
+        activeProfileFieldDefinitions={activeProfileFieldDefinitions}
+        form={form}
+        isCodexEntity={entity !== null}
+        onAgentChange={updateAgent}
+        onAllProposalChanges={handleAllProposalChanges}
+        onAttributesChange={updateAttributes}
+        onFormChange={updateForm}
+        onProposalChangeStatus={handleProposalChangeStatus}
+        onSubmit={handleSubmit}
+        profileProposal={profileProposal}
+        relationRows={relationRows}
+        screenTitle={screenTitle}
+      />
     );
   }
 }
