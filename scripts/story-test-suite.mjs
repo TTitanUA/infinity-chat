@@ -6,6 +6,7 @@ export const storyTestSuites = {
   runtime: [
     'tests/main/story',
     'tests/main/services/story-runtime-service.agentic.test.ts',
+    'tests/main/services/story-runtime-service.canon-context.test.ts',
     'tests/main/services/story-runtime-service.choices.test.ts',
     'tests/main/services/story-runtime-service.context-canon.test.ts',
     'tests/main/services/story-runtime-service.errors-context.test.ts',
