@@ -33,12 +33,7 @@ import {
 import type { StoryMapLoadState } from './story-project-hub-map-state';
 import { getStoryHubFlowEdgeClassName } from './story-project-hub-flow-renderers';
 import { runStoryHubManualCreateFlow } from './story-project-hub-manual-create-actions';
-import { getStoryHubLayerExtractionConfig } from './story-project-hub-layer-extraction-config';
-import {
-  createStoryHubLayerExtractionHandlers,
-  type StoryHubLayerExtractionHandlers,
-  type StoryHubLayerExtractionHandlersInput,
-} from './story-project-hub-layer-extraction-handlers';
+import { createStoryHubLayerExtractionHandlerSet } from './story-project-hub-layer-extraction-handler-set';
 import { createStoryHubRelationExtractionHandlers } from './story-project-hub-relation-extraction-handlers';
 import { runStoryHubReadinessAuditFlow } from './story-project-hub-readiness-audit-actions';
 import {
@@ -69,12 +64,6 @@ type LocationExtractionPipelineState = CharacterExtractionPipelineState;
 type GroupExtractionPipelineState = CharacterExtractionPipelineState;
 type CanonExtractionPipelineState = CharacterExtractionPipelineState;
 type StorylineExtractionPipelineState = CharacterExtractionPipelineState;
-
-const characterExtractionConfig = getStoryHubLayerExtractionConfig('characters');
-const locationExtractionConfig = getStoryHubLayerExtractionConfig('locations');
-const groupExtractionConfig = getStoryHubLayerExtractionConfig('groups');
-const canonExtractionConfig = getStoryHubLayerExtractionConfig('canon');
-const storylineExtractionConfig = getStoryHubLayerExtractionConfig('storylines');
 
 export function StoryProjectHub({
   onProjectChanged,
@@ -424,137 +413,79 @@ export function StoryProjectHub({
   }
 
   const {
-    continueExtraction: handleContinueCharacterExtraction,
-    createFromDraft: handleCreateCharactersFromDraft,
-    createSelectedProfiles: handleCreateSelectedCharacterProfiles,
-  } = createLayerExtractionHandlers({
-    config: characterExtractionConfig,
+    canon: {
+      continueExtraction: handleContinueCanonExtraction,
+      createFromDraft: handleCreateCanonFromDraft,
+      createSelectedProfiles: handleCreateSelectedCanonProfiles,
+    },
+    characters: {
+      continueExtraction: handleContinueCharacterExtraction,
+      createFromDraft: handleCreateCharactersFromDraft,
+      createSelectedProfiles: handleCreateSelectedCharacterProfiles,
+    },
+    groups: {
+      continueExtraction: handleContinueGroupExtraction,
+      createFromDraft: handleCreateGroupsFromDraft,
+      createSelectedProfiles: handleCreateSelectedGroupProfiles,
+    },
+    locations: {
+      continueExtraction: handleContinueLocationExtraction,
+      createFromDraft: handleCreateLocationsFromDraft,
+      createSelectedProfiles: handleCreateSelectedLocationProfiles,
+    },
+    storylines: {
+      continueExtraction: handleContinueStorylineExtraction,
+      createFromDraft: handleCreateStorylinesFromDraft,
+      createSelectedProfiles: handleCreateSelectedStorylineProfiles,
+    },
+  } = createStoryHubLayerExtractionHandlerSet<StoryLayerAssistantSession>({
+    canon: {
+      isBusy: isExtractingCanon,
+      pipeline: canonExtractionPipeline,
+      setIsBusy: setIsExtractingCanon,
+      setPipeline: setCanonExtractionPipeline,
+    },
+    character: {
+      isBusy: isExtractingCharacters,
+      pipeline: characterExtractionPipeline,
+      setIsBusy: setIsExtractingCharacters,
+      setPipeline: setCharacterExtractionPipeline,
+    },
+    createCreativeRuntimeSettings,
+    createEntity: (input) => window.infinity.storyCodex.createEntity(input),
+    createLowPrecisionRuntimeSettings,
+    draftMarkdown: storySetup.draftMarkdown,
+    ensureAssistantSession: ensureStoryLayerAssistantSession,
     entities: mapLoadState.entities,
-    isBusy: isExtractingCharacters,
-    messages: {
-      actionFailure: 'Не удалось создать персонажей из черновика.',
-      candidateSelectionEmpty: 'Выберите хотя бы одного кандидата.',
-      draftEmpty: 'Сначала заполните черновик истории.',
-      pipelineFailure: 'Не удалось найти персонажей в черновике.',
-      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+    getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+    group: {
+      isBusy: isExtractingGroups,
+      pipeline: groupExtractionPipeline,
+      setIsBusy: setIsExtractingGroups,
+      setPipeline: setGroupExtractionPipeline,
     },
-    pipeline: characterExtractionPipeline,
-    setIsBusy: setIsExtractingCharacters,
-    setPipeline: setCharacterExtractionPipeline,
-  });
-  const {
-    continueExtraction: handleContinueLocationExtraction,
-    createFromDraft: handleCreateLocationsFromDraft,
-    createSelectedProfiles: handleCreateSelectedLocationProfiles,
-  } = createLayerExtractionHandlers({
-    config: locationExtractionConfig,
-    entities: mapLoadState.entities,
-    isBusy: isExtractingLocations,
-    messages: {
-      actionFailure: 'Не удалось создать локации из черновика.',
-      candidateSelectionEmpty: 'Выберите хотя бы одну локацию.',
-      draftEmpty: 'Сначала заполните черновик истории.',
-      pipelineFailure: 'Не удалось найти локации в черновике.',
-      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+    listEntities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
+    listProfileFields: (input) => window.infinity.storyCodex.listProfileFields(input),
+    listSessions: (input) => window.infinity.sessions.list(input),
+    location: {
+      isBusy: isExtractingLocations,
+      pipeline: locationExtractionPipeline,
+      setIsBusy: setIsExtractingLocations,
+      setPipeline: setLocationExtractionPipeline,
     },
-    pipeline: locationExtractionPipeline,
-    setIsBusy: setIsExtractingLocations,
-    setPipeline: setLocationExtractionPipeline,
-  });
-  const {
-    continueExtraction: handleContinueGroupExtraction,
-    createFromDraft: handleCreateGroupsFromDraft,
-    createSelectedProfiles: handleCreateSelectedGroupProfiles,
-  } = createLayerExtractionHandlers({
-    config: groupExtractionConfig,
-    entities: mapLoadState.entities,
-    isBusy: isExtractingGroups,
-    messages: {
-      actionFailure: 'Не удалось создать группы из черновика.',
-      candidateSelectionEmpty: 'Выберите хотя бы одну группу.',
-      draftEmpty: 'Сначала заполните черновик истории.',
-      pipelineFailure: 'Не удалось найти группы в черновике.',
-      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
+    project,
+    projectId: project.id,
+    sendToolMessage: sendStoryHubToolMessage,
+    setActionStatus: setLayerActionStatus,
+    setMapLoadState,
+    storyline: {
+      isBusy: isExtractingStorylines,
+      pipeline: storylineExtractionPipeline,
+      setIsBusy: setIsExtractingStorylines,
+      setPipeline: setStorylineExtractionPipeline,
     },
-    pipeline: groupExtractionPipeline,
-    setIsBusy: setIsExtractingGroups,
-    setPipeline: setGroupExtractionPipeline,
+    updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
   });
-  const {
-    continueExtraction: handleContinueCanonExtraction,
-    createFromDraft: handleCreateCanonFromDraft,
-    createSelectedProfiles: handleCreateSelectedCanonProfiles,
-  } = createLayerExtractionHandlers({
-    config: canonExtractionConfig,
-    entities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
-    isBusy: isExtractingCanon,
-    messages: {
-      actionFailure: 'Не удалось создать факты канона из черновика.',
-      candidateSelectionEmpty: 'Выберите хотя бы один факт канона.',
-      draftEmpty: 'Сначала заполните черновик истории.',
-      pipelineFailure: 'Не удалось найти факты канона в черновике.',
-      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
-    },
-    pipeline: canonExtractionPipeline,
-    setIsBusy: setIsExtractingCanon,
-    setPipeline: setCanonExtractionPipeline,
-  });
-  const {
-    continueExtraction: handleContinueStorylineExtraction,
-    createFromDraft: handleCreateStorylinesFromDraft,
-    createSelectedProfiles: handleCreateSelectedStorylineProfiles,
-  } = createLayerExtractionHandlers({
-    config: storylineExtractionConfig,
-    entities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
-    isBusy: isExtractingStorylines,
-    messages: {
-      actionFailure: 'Не удалось создать линии истории из черновика.',
-      candidateSelectionEmpty: 'Выберите хотя бы одну линию истории.',
-      draftEmpty: 'Сначала заполните черновик истории.',
-      pipelineFailure: 'Не удалось найти линии истории в черновике.',
-      profileSelectionEmpty: 'Выберите хотя бы одну карточку.',
-    },
-    pipeline: storylineExtractionPipeline,
-    setIsBusy: setIsExtractingStorylines,
-    setPipeline: setStorylineExtractionPipeline,
-  });
-
-  function createLayerExtractionHandlers({
-    config,
-    entities,
-    isBusy,
-    messages,
-    pipeline,
-    setIsBusy,
-    setPipeline,
-  }: Pick<
-    StoryHubLayerExtractionHandlersInput<StoryLayerAssistantSession>,
-    'config' | 'entities' | 'isBusy' | 'messages' | 'pipeline' | 'setIsBusy' | 'setPipeline'
-  >): StoryHubLayerExtractionHandlers {
-    return createStoryHubLayerExtractionHandlers<StoryLayerAssistantSession>({
-      config,
-      createCreativeRuntimeSettings,
-      createEntity: window.infinity.storyCodex.createEntity,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      entities,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      isBusy,
-      listProfileFields: (input) => window.infinity.storyCodex.listProfileFields(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      messages,
-      pipeline,
-      project,
-      projectId: project.id,
-      sendToolMessage: sendStoryHubToolMessage,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy,
-      setMapLoadState,
-      setPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
 
   const {
     continueExtraction: handleContinueRelationExtraction,

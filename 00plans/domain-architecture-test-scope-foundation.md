@@ -284,6 +284,11 @@ Future small stages should happen in this order:
    `src/features/story/story-project-hub-relation-extraction-handlers.ts` with focused coverage in
    `tests/app/story-project-hub-relation-extraction-handlers.test.ts`; `src/features/story/StoryProjectHub.tsx`
    is now 772 lines and keeps React state ownership, `window.infinity` wrappers, current map snapshots, project
+   id, story setup draft, overlay binding and render composition. One hundred eighth frontend split completed:
+   Story Hub non-relation extraction handler-set construction now lives in
+   `src/features/story/story-project-hub-layer-extraction-handler-set.ts` with focused coverage in
+   `tests/app/story-project-hub-layer-extraction-handler-set.test.ts`; `src/features/story/StoryProjectHub.tsx`
+   is now 703 lines and keeps React state ownership, `window.infinity` wrappers, current map snapshots, project
    id, story setup draft, overlay binding and render composition. One hundred third backend
    split completed: Story Codex row-to-IPC DTO mapping
    now lives in `src/main/story/story-codex-dtos.ts` with focused coverage in
