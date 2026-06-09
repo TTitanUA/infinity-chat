@@ -387,7 +387,11 @@ Future small stages should happen in this order:
    Eighty-first shared split completed: Story parameter contracts now live in
    `src/shared/story-parameters-settings.ts` with focused coverage in
    `tests/shared/story-parameters-settings.test.ts`; `src/shared/story-settings.ts` is now 132 lines and keeps
-   compatibility re-exports plus project setup, mechanics and canvas layout schemas.
+   compatibility re-exports plus project setup, mechanics and canvas layout schemas. One hundred thirteenth
+   shared split completed: Story parameter vocabulary values, value types, metadata and NSFW genre list now
+   live in `src/shared/story-parameters-vocabulary.ts`, while
+   `src/shared/story-parameters-settings.ts` stays as the schema/default/legacy-normalization entrypoint and
+   re-exports vocabulary contracts for compatibility.
    Eighty-second frontend split completed: Story Draft Assistant window-backed runtime orchestration now lives
    in `src/features/story/story-draft-assistant-runtime.ts` with focused coverage in
    `tests/app/story-draft-assistant-runtime.test.ts`; `src/features/story/StoryDraftAssistantDrawer.tsx` is now

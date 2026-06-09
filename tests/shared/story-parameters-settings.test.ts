@@ -3,10 +3,21 @@ import {
   createDefaultStoryParameters,
   isStoryParameterGenreNsfw,
   normalizeStoryParameters,
+  storyParameterGenreValues,
   storyParameterGenreVocabulary,
   storyParameterNsfwGenreValues,
+  storyParameterPaceValues,
+  storyParameterPaceVocabulary,
+  storyParameterToneValues,
+  storyParameterToneVocabulary,
   storyParametersInputSchema,
 } from '@shared/story-parameters-settings';
+import {
+  storyParameterGenreVocabulary as directStoryParameterGenreVocabulary,
+  storyParameterNsfwGenreValues as directStoryParameterNsfwGenreValues,
+  storyParameterPaceVocabulary as directStoryParameterPaceVocabulary,
+  storyParameterToneVocabulary as directStoryParameterToneVocabulary,
+} from '@shared/story-parameters-vocabulary';
 
 describe('story parameters settings contracts', () => {
   it('creates current Story parameter defaults', () => {
@@ -67,5 +78,24 @@ describe('story parameters settings contracts', () => {
     expect(nsfwVocabularyValues).toEqual([...storyParameterNsfwGenreValues]);
     expect(isStoryParameterGenreNsfw('Эротика')).toBe(true);
     expect(isStoryParameterGenreNsfw('Слайс-оф-лайф')).toBe(false);
+  });
+
+  it('keeps vocabulary metadata aligned with schema value tuples', () => {
+    expect(storyParameterGenreVocabulary.map((entry) => entry.value)).toEqual([
+      ...storyParameterGenreValues,
+    ]);
+    expect(storyParameterToneVocabulary.map((entry) => entry.value)).toEqual([
+      ...storyParameterToneValues,
+    ]);
+    expect(storyParameterPaceVocabulary.map((entry) => entry.value)).toEqual([
+      ...storyParameterPaceValues,
+    ]);
+  });
+
+  it('keeps vocabulary available from the direct module and compatibility entrypoint', () => {
+    expect(storyParameterGenreVocabulary).toBe(directStoryParameterGenreVocabulary);
+    expect(storyParameterToneVocabulary).toBe(directStoryParameterToneVocabulary);
+    expect(storyParameterPaceVocabulary).toBe(directStoryParameterPaceVocabulary);
+    expect(storyParameterNsfwGenreValues).toBe(directStoryParameterNsfwGenreValues);
   });
 });
