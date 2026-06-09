@@ -76,7 +76,10 @@ Future small stages should happen in this order:
    `story-runtime-narrator-response.ts`; narrator-side subjective extraction now lives in
    `story-runtime-narrator-subjective.ts`; context-state read path now lives in
    `story-runtime-context-state.ts`; narrator diagnostics now live in
-   `story-runtime-narrator-trace.ts` and `story-runtime-narrator-journal.ts`.
+   `story-runtime-narrator-trace.ts` and `story-runtime-narrator-journal.ts`. Story scene completion review
+   apply-input merging now lives in `src/main/story/story-scene-completion-review-merge.ts`; the
+   `story-scenes-service.ts` facade is now 532 lines and keeps IPC parsing, validation, persistence,
+   approved item construction, semantic indexing and DTO mapping.
 4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior. First
    frontend slice completed: pure map/canvas types, node/edge builders, layout restore/serialize/min-size
    helpers, focus viewport and default labels now live in

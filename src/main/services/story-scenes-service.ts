@@ -4,12 +4,14 @@ import type { ProjectRow, SessionRow, StoryEventEntityRow, TimestampValue } from
 import type { Repositories } from '@main/db/repositories';
 import { mergeSessionStorySettings } from '@main/projects/session-configuration';
 import { buildStorySceneCompletionReview } from '@main/story/story-scene-completion';
+import {
+  mergeStoryCompletionReview,
+  toProjectCompletionMemoryType,
+} from '@main/story/story-scene-completion-review-merge';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
   storyCompletionReviewPacketSchema,
-  type StoryCompletionMemoryPromotion,
-  type StoryCompletionReviewApplyInput,
   type StoryCompletionReviewPacket,
 } from '@shared/story-completion';
 import {
@@ -253,12 +255,12 @@ export function createStoryScenesService(
         throw new RangeError('Пакет завершения сцены недоступен.');
       }
 
-      const mergedReview = mergeCompletionReview(review, parsed);
+      const mergedReview = mergeStoryCompletionReview(review, parsed);
       const memoryPromotions = mergedReview.memoryPromotions
         .filter((item) => item.decision === 'approved')
         .map((item) => ({
           id: createId(),
-          type: projectMemoryType(item.type),
+          type: toProjectCompletionMemoryType(item.type),
           content: item.content,
           priority: item.priority,
           pinned: item.pinned,
@@ -435,104 +437,6 @@ function readCompletionReview(
   }
 
   return storyCompletionReviewPacketSchema.parse(storySettings.completionReview);
-}
-
-function mergeCompletionReview(
-  review: StoryCompletionReviewPacket,
-  input: StoryCompletionReviewApplyInput,
-): StoryCompletionReviewPacket {
-  const memoryUpdates = new Map(input.memoryPromotions.map((item) => [item.id, item]));
-  const canonUpdates = new Map(input.canonEvents.map((item) => [item.id, item]));
-  const patchUpdates = new Map(input.patchNotes.map((item) => [item.id, item]));
-  assertKnownIds(
-    [...memoryUpdates.keys()],
-    new Set(review.memoryPromotions.map((item) => item.id)),
-    'memory promotion',
-  );
-  assertKnownIds(
-    [...canonUpdates.keys()],
-    new Set(review.canonEvents.map((item) => item.id)),
-    'canon event',
-  );
-  assertKnownIds(
-    [...patchUpdates.keys()],
-    new Set(review.patchNotes.map((item) => item.id)),
-    'patch note',
-  );
-
-  return storyCompletionReviewPacketSchema.parse({
-    ...review,
-    sceneSummary:
-      input.sceneSummary === undefined
-        ? review.sceneSummary
-        : {
-            ...review.sceneSummary,
-            ...input.sceneSummary,
-          },
-    memoryPromotions: review.memoryPromotions.map((item) => {
-      const update = memoryUpdates.get(item.id);
-
-      if (update === undefined) {
-        return item;
-      }
-
-      return {
-        ...item,
-        decision: update.decision,
-        ...(update.content === undefined ? {} : { content: update.content }),
-        ...(update.type === undefined ? {} : { type: update.type }),
-        ...(update.priority === undefined ? {} : { priority: update.priority }),
-        ...(update.pinned === undefined ? {} : { pinned: update.pinned }),
-      };
-    }),
-    canonEvents: review.canonEvents.map((item) => {
-      const update = canonUpdates.get(item.id);
-
-      if (update === undefined) {
-        return item;
-      }
-
-      return {
-        ...item,
-        decision: update.decision,
-        ...(update.summary === undefined ? {} : { summary: update.summary }),
-        ...(update.storyTime === undefined ? {} : { storyTime: update.storyTime }),
-        ...(update.sceneKey === undefined ? {} : { sceneKey: update.sceneKey }),
-        ...(update.entityLinks === undefined ? {} : { entityLinks: update.entityLinks }),
-      };
-    }),
-    patchNotes: review.patchNotes.map((item) => {
-      const update = patchUpdates.get(item.id);
-
-      if (update === undefined) {
-        return item;
-      }
-
-      return {
-        ...item,
-        decision: update.decision,
-        ...(update.summary === undefined ? {} : { summary: update.summary }),
-      };
-    }),
-  });
-}
-
-function assertKnownIds(
-  ids: readonly string[],
-  knownIds: ReadonlySet<string>,
-  label: string,
-): void {
-  const missingId = ids.find((id) => !knownIds.has(id));
-
-  if (missingId !== undefined) {
-    throw new RangeError(`Unknown completion ${label}: ${missingId}.`);
-  }
-}
-
-function projectMemoryType(
-  type: StoryCompletionMemoryPromotion['type'],
-): Exclude<StoryCompletionMemoryPromotion['type'], 'session-state'> | 'project-state' {
-  return type === 'session-state' ? 'project-state' : type;
 }
 
 function isStoryTurnRole(role: string): role is 'user' | 'assistant' {
