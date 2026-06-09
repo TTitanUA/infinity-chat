@@ -33,16 +33,10 @@ import {
 } from './story-project-hub-map-model';
 import type { StoryMapLoadState } from './story-project-hub-map-state';
 import { getStoryHubFlowEdgeClassName } from './story-project-hub-flow-renderers';
-import { runStoryHubManualCreateFlow } from './story-project-hub-manual-create-actions';
 import { createStoryHubLayerExtractionHandlerSet } from './story-project-hub-layer-extraction-handler-set';
 import { createStoryHubRelationExtractionHandlers } from './story-project-hub-relation-extraction-handlers';
-import { runStoryHubReadinessAuditFlow } from './story-project-hub-readiness-audit-actions';
-import {
-  cancelStoryHubRelationDelete,
-  confirmStoryHubRelationDelete,
-  requestStoryHubRelationDelete,
-  type StoryHubRelationDeleteStatus,
-} from './story-project-hub-relation-delete-actions';
+import { type StoryHubRelationDeleteStatus } from './story-project-hub-relation-delete-actions';
+import { createStoryProjectHubScreenActionHandlers } from './story-project-hub-screen-action-handlers';
 import {
   type CharacterExtractionPipelineState,
   type ReadinessAuditState,
@@ -310,76 +304,42 @@ export function StoryProjectHub({
       }),
     [navigate, project.id],
   );
-
-  async function handleSelectTemplate(): Promise<void> {
-    if (isSelectingTemplate) {
-      return;
-    }
-
-    setIsSelectingTemplate(true);
-    setSelectionError(null);
-
-    try {
-      await window.infinity.projects.selectStoryTemplate({
-        projectId: project.id,
-        templateId: 'slice-of-life',
-      });
-      await onProjectChanged();
-    } catch {
-      setSelectionError('Не удалось выбрать шаблон истории.');
-    } finally {
-      setIsSelectingTemplate(false);
-    }
-  }
-
-  function handleRelationDeleteRequest(relationId: string): void {
-    requestStoryHubRelationDelete({
-      relationId,
-      setRelationDeleteErrorMessage,
-      setRelationDeleteStatus,
-      setRelationDeleteTargetId,
-    });
-  }
-
-  function handleRelationDeleteCancel(): void {
-    cancelStoryHubRelationDelete({
-      relationDeleteStatus,
-      setRelationDeleteErrorMessage,
-      setRelationDeleteStatus,
-      setRelationDeleteTargetId,
-    });
-  }
-
-  async function handleRelationDeleteConfirm(): Promise<void> {
-    await confirmStoryHubRelationDelete({
+  const screenActionHandlers =
+    createStoryProjectHubScreenActionHandlers<StoryLayerAssistantSession>({
       archiveRelation: (input) => window.infinity.storyCodex.archiveRelation(input),
-      projectId: project.id,
+      createEntity: (input) => window.infinity.storyCodex.createEntity(input),
+      createLowPrecisionRuntimeSettings,
+      createScene: (input) => window.infinity.storyScenes.create(input),
+      createSession: (input) => window.infinity.sessions.create(input),
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      isCreatingEntity,
+      isRunningReadinessAudit,
+      isSelectingTemplate,
+      listEntities: (input) => window.infinity.storyCodex.listEntities(input),
+      listSessions: (input) => window.infinity.sessions.list(input),
+      mapLoadState,
+      onProjectChanged,
+      openCreatedScene: routeActions.openScene,
+      project,
       relationDeleteStatus,
       relationDeleteTarget,
-      setActionStatus: setRelationActionStatus,
+      selectStoryTemplate: (input) => window.infinity.projects.selectStoryTemplate(input),
+      sendToolMessage: sendStoryHubToolMessage,
+      setIsCreatingEntity,
+      setIsRunningReadinessAudit,
+      setIsSelectingTemplate,
+      setLayerActionStatus,
       setMapLoadState,
+      setReadinessAuditState,
+      setRelationActionStatus,
       setRelationDeleteErrorMessage,
       setRelationDeleteStatus,
       setRelationDeleteTargetId,
-    });
-  }
-
-  async function handleCreateEntity(layerId: StoryHubLayerId): Promise<void> {
-    await runStoryHubManualCreateFlow({
-      createEntity: (input) => window.infinity.storyCodex.createEntity(input),
-      createScene: (input) => window.infinity.storyScenes.create(input),
-      entities: mapLoadState.entities,
-      isCreatingEntity,
-      layerId,
-      openCreatedScene: routeActions.openScene,
-      projectId: project.id,
-      sessions: mapLoadState.sessions,
-      setActionStatus: setLayerActionStatus,
-      setIsCreatingEntity,
-      setMapLoadState,
       setSelectedNodeId,
+      setSelectionError,
+      storySetup,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
     });
-  }
 
   const layerExtractionHandlers =
     createStoryHubLayerExtractionHandlerSet<StoryLayerAssistantSession>({
@@ -454,32 +414,12 @@ export function StoryProjectHub({
       updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
     });
 
-  async function handleRunStoryReadinessAudit(): Promise<void> {
-    await runStoryHubReadinessAuditFlow({
-      createLowPrecisionRuntimeSettings,
-      createSession: (input) => window.infinity.sessions.create(input),
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      isBusy: isRunningReadinessAudit,
-      listEntities: (input) => window.infinity.storyCodex.listEntities(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      project,
-      projectId: project.id,
-      relations: mapLoadState.relations,
-      sendToolMessage: sendStoryHubToolMessage,
-      setActionStatus: setLayerActionStatus,
-      setIsBusy: setIsRunningReadinessAudit,
-      setReadinessAuditState,
-      storySetup,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
   if (templatePending) {
     return (
       <StoryTemplateSelectionScreen
         isSelectingTemplate={isSelectingTemplate}
         onProjectSettingsOpen={onProjectSettingsOpen}
-        onSelectTemplate={() => void handleSelectTemplate()}
+        onSelectTemplate={() => void screenActionHandlers.handleSelectTemplate()}
         projectTitle={project.title}
         selectionError={selectionError}
       />
@@ -596,7 +536,7 @@ export function StoryProjectHub({
         onCreateCharactersFromDraft={() =>
           void layerExtractionHandlers.characters.createFromDraft()
         }
-        onCreateEntity={() => void handleCreateEntity(activeLayer.id)}
+        onCreateEntity={() => void screenActionHandlers.handleCreateEntity(activeLayer.id)}
         onCreateGroupsFromDraft={() => void layerExtractionHandlers.groups.createFromDraft()}
         onCreateLocationsFromDraft={() => void layerExtractionHandlers.locations.createFromDraft()}
         onCreateRelationsFromDraft={(toolId) =>
@@ -618,11 +558,11 @@ export function StoryProjectHub({
           })
         }
         onReadinessAuditClose={() => setReadinessAuditState(null)}
-        onRelationDeleteCancel={handleRelationDeleteCancel}
-        onRelationDeleteConfirm={() => void handleRelationDeleteConfirm()}
-        onRelationDeleteRequest={handleRelationDeleteRequest}
+        onRelationDeleteCancel={screenActionHandlers.handleRelationDeleteCancel}
+        onRelationDeleteConfirm={() => void screenActionHandlers.handleRelationDeleteConfirm()}
+        onRelationDeleteRequest={screenActionHandlers.handleRelationDeleteRequest}
         onRelationOpen={routeActions.openRelation}
-        onRunReadinessAudit={() => void handleRunStoryReadinessAudit()}
+        onRunReadinessAudit={() => void screenActionHandlers.handleRunStoryReadinessAudit()}
         onSceneOpen={routeActions.openScene}
         onSelectedNodeClose={() => setSelectedNodeId(null)}
         onStorylineOpen={routeActions.openStoryline}

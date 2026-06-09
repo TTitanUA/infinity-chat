@@ -299,7 +299,12 @@ Future small stages should happen in this order:
    `src/features/story/story-project-hub-canvas-interactions.ts` with focused coverage in
    `tests/app/story-project-hub-canvas-interactions.test.ts`; `src/features/story/StoryProjectHub.tsx` is now
    640 lines and keeps React refs/state/effects, map loading, IPC-backed canvas layout save scheduling and
-   render composition. One hundred third backend
+   render composition. One hundred eleventh frontend split completed: Story Hub screen action handler
+   construction now lives in `src/features/story/story-project-hub-screen-action-handlers.ts` with focused
+   coverage in `tests/app/story-project-hub-screen-action-handlers.test.ts`;
+   `src/features/story/StoryProjectHub.tsx` is now 580 lines and below the warning threshold while keeping React
+   state/effects/refs, current snapshots, `window.infinity` wrappers, route actions, extraction handler-set
+   construction, render composition and overlay wiring. One hundred third backend
    split completed: Story Codex row-to-IPC DTO mapping
    now lives in `src/main/story/story-codex-dtos.ts` with focused coverage in
    `tests/main/story/story-codex-dtos.test.ts`; `src/main/services/story-codex-service.ts` is now 545 lines
