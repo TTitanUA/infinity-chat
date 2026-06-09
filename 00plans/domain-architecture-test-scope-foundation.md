@@ -418,6 +418,16 @@ Future small stages should happen in this order:
    `tests/app/story-scene-screen-model.test.ts`; `src/features/story/StorySceneScreen.tsx` is now 597 lines
    and keeps loading, React state/effects, assistant overlay lifecycle, proposal transitions, IPC-backed
    save/start/delete orchestration and assistant drawer wiring.
+   Ninety-ninth frontend split completed: Story Session screen header/action presentation now lives in
+   `src/features/story/session/StorySessionHeader.tsx`, screen view/dialog composition now lives in
+   `src/features/story/session/StorySessionScreenView.tsx` and
+   `src/features/story/session/StorySessionDialogs.tsx`, and screen error fallback normalization now lives in
+   `src/features/story/session/story-session-screen-errors.ts` with focused coverage in
+   `tests/app/story-session-header.test.tsx`, `tests/app/story-session-screen-view.test.tsx` and
+   `tests/app/story-session-screen-errors.test.ts`; `src/features/story/StorySessionScreen.tsx` is now 598
+   lines and keeps React Query loading/mutations, stream/cache updates, dialog state, role draft state,
+   completion review orchestration, subjective proposal review orchestration and all `window.infinity`
+   bindings.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

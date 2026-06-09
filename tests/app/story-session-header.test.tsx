@@ -1,0 +1,117 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import { StorySessionHeader } from '@features/story/session/StorySessionHeader';
+import type { SceneLengthSignals } from '@features/story/story-session-model';
+
+function lengthSignals(overrides: Partial<SceneLengthSignals> = {}): SceneLengthSignals {
+  return {
+    assistantCharCount: 120,
+    assistantWordCount: 18,
+    durationMinutes: 5,
+    stateDeltaCount: 2,
+    status: 'watch',
+    targetUnit: 'turns',
+    targetValue: 4,
+    userTurnCount: 3,
+    ...overrides,
+  };
+}
+
+describe('StorySessionHeader', () => {
+  it('renders active scene actions and emits callbacks', () => {
+    const onCompleteScene = vi.fn();
+    const onContextOpen = vi.fn();
+    const onOpenCodex = vi.fn();
+    const onOpenCompletionReview = vi.fn();
+    const onRoleOpen = vi.fn();
+    const onSubjectiveProposalInboxOpen = vi.fn();
+
+    render(
+      <StorySessionHeader
+        canCompleteScene
+        completionActionDisabled={false}
+        contextActionDisabled={false}
+        contextActionLabel="Контекст сцены: 12%"
+        isRoleActionDisabled={false}
+        lengthSignals={lengthSignals()}
+        onCompleteScene={onCompleteScene}
+        onContextOpen={onContextOpen}
+        onOpenCodex={onOpenCodex}
+        onOpenCompletionReview={onOpenCompletionReview}
+        onRoleOpen={onRoleOpen}
+        onSubjectiveProposalInboxOpen={onSubjectiveProposalInboxOpen}
+        pendingCompletionReviewAvailable={false}
+        pendingSubjectiveProposalActionLabel="Ревью психики: 2"
+        pendingSubjectiveProposalCount={2}
+        playerRoleLabel="Анна"
+        sessionPhase="playing"
+        title="Утро на кухне"
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Утро на кухне' })).toBeInTheDocument();
+    expect(screen.getByText('Сцена активна')).toBeInTheDocument();
+    expect(screen.getByText('Близко к цели')).toBeInTheDocument();
+    expect(screen.getByText('Ходов: 3')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Контекст сцены: 12%' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Роль: Анна' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть кодекс' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ревью психики: 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить сцену' }));
+
+    expect(onContextOpen).toHaveBeenCalledTimes(1);
+    expect(onRoleOpen).toHaveBeenCalledTimes(1);
+    expect(onOpenCodex).toHaveBeenCalledTimes(1);
+    expect(onSubjectiveProposalInboxOpen).toHaveBeenCalledTimes(1);
+    expect(onCompleteScene).toHaveBeenCalledTimes(1);
+    expect(onOpenCompletionReview).not.toHaveBeenCalled();
+  });
+
+  it('renders completed pending-review actions and honors disabled controls', () => {
+    const onCompleteScene = vi.fn();
+    const onContextOpen = vi.fn();
+    const onOpenCodex = vi.fn();
+    const onOpenCompletionReview = vi.fn();
+    const onRoleOpen = vi.fn();
+    const onSubjectiveProposalInboxOpen = vi.fn();
+
+    render(
+      <StorySessionHeader
+        canCompleteScene={false}
+        completionActionDisabled
+        contextActionDisabled
+        contextActionLabel="Контекст сцены: загрузка"
+        isRoleActionDisabled
+        lengthSignals={lengthSignals({ status: 'wrap' })}
+        onCompleteScene={onCompleteScene}
+        onContextOpen={onContextOpen}
+        onOpenCodex={onOpenCodex}
+        onOpenCompletionReview={onOpenCompletionReview}
+        onRoleOpen={onRoleOpen}
+        onSubjectiveProposalInboxOpen={onSubjectiveProposalInboxOpen}
+        pendingCompletionReviewAvailable
+        pendingSubjectiveProposalActionLabel="Ревью психики: 0"
+        pendingSubjectiveProposalCount={0}
+        playerRoleLabel="Наблюдатель"
+        sessionPhase="completed"
+        title="Финал"
+      />,
+    );
+
+    expect(screen.getByText('Сцена завершена')).toBeInTheDocument();
+    expect(screen.getByText('Пора подвязывать')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Контекст сцены: загрузка' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Роль: Наблюдатель' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Открыть завершение' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Контекст сцены: загрузка' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Роль: Наблюдатель' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть завершение' }));
+
+    expect(onContextOpen).not.toHaveBeenCalled();
+    expect(onRoleOpen).not.toHaveBeenCalled();
+    expect(onOpenCompletionReview).not.toHaveBeenCalled();
+  });
+});

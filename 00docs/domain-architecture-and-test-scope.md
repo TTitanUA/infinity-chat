@@ -144,7 +144,7 @@ Initial audit candidates:
 | `tests/main/services/story-scenes-service.test.ts`          |          832 | Warning; repository mocks and row factories moved out, keep future service scenarios workflow-focused.                                                                                                                                                      |
 | `tests/app/story-session-screen.test.tsx`                   |         1187 | Warning; shared session fixtures/render helpers moved out, split further only for focused workflow work.                                                                                                                                                    |
 | `tests/app/story-scene-preparation-screen.test.tsx`         |         1098 | Warning; shared UI helpers moved out, split further only for focused form or actor/controller workflow work.                                                                                                                                                |
-| `src/features/story/StorySessionScreen.tsx`                 |          716 | Role, debug, review inbox, transcript, and composer slices extracted; continue only with narrow session follow-ups.                                                                                                                                         |
+| `src/features/story/StorySessionScreen.tsx`                 |          598 | Ok; header, view/dialog composition, role, debug, review inbox, transcript, composer and error helper slices extracted; keep future edits focused on React Query, stream/cache updates, mutations and window-backed orchestration.                          |
 
 Completed frontend split: pure Story Hub map/canvas model logic now lives in
 `src/features/story/story-project-hub-map-model.ts`; `StoryProjectHub.tsx` keeps canvas state, IPC
@@ -217,6 +217,15 @@ Completed test split: shared Story session screen data fixtures, subjective prop
 fixtures and `renderStory` now live in `tests/app/story-session-screen-test-utils.tsx`;
 `tests/app/story-session-screen.test.tsx` is now in the warning range and keeps bridge setup plus UI workflow
 coverage.
+
+Completed frontend split: Story Session screen header, view composition, dialog composition and screen error
+fallback helpers now live in `src/features/story/session/StorySessionHeader.tsx`,
+`src/features/story/session/StorySessionScreenView.tsx`, `src/features/story/session/StorySessionDialogs.tsx`
+and `src/features/story/session/story-session-screen-errors.ts` with focused coverage in
+`tests/app/story-session-header.test.tsx`, `tests/app/story-session-screen-view.test.tsx` and
+`tests/app/story-session-screen-errors.test.ts`; `StorySessionScreen.tsx` keeps React Query loading/mutations,
+stream/cache updates, dialog state, role draft state, completion review orchestration, subjective proposal
+review orchestration and all `window.infinity` bindings.
 
 Completed test split: Story scenes service repository mocks, message/memory/session row factories and
 completion review fixtures now live in `tests/main/services/story-scenes-service-test-utils.ts`;

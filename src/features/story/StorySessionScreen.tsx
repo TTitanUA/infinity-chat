@@ -1,6 +1,4 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Brain, CheckCircle2, UserRound } from 'lucide-react';
-import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUiStore } from '@app/state';
 import { formatContextPercent } from '@features/chat/chat-context-state-model';
@@ -12,14 +10,12 @@ import {
   type MessagePagesData,
 } from '@features/chat/chat-message-pages';
 import { mergeChatStreamEvent, type ChatMessage } from '@features/chat/chat-message-model';
-import { ContextUsageDialog } from '@features/chat/ContextUsageDialog';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
 import { MessageTraceDialog } from '@features/chat/MessageTraceDialog';
 import { memoryQueryKeys } from '@features/memory/memory-query-keys';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import type { IpcRequest, IpcResponse, StoryStreamEvent, UserFacingError } from '@shared/ipc';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
-import { Badge, Button } from '@shared/ui';
 import {
   getSceneLengthSignals,
   getStoryCompletionReviewFromSession,
@@ -28,15 +24,8 @@ import {
   type StorySession,
 } from './story-session-model';
 import { storyCodexQueryKeys } from './story-codex-query-keys';
-import { StorySceneCompletionReviewDialog } from './StorySceneCompletionReviewDialog';
-import { StoryDebugDialog } from './session/StoryDebugDialog';
-import { StoryScenePlayerRoleDialog } from './session/StoryScenePlayerRoleDialog';
-import { StorySessionComposer } from './session/StorySessionComposer';
-import {
-  StorySessionLengthIndicator,
-  StorySessionTranscript,
-} from './session/StorySessionTranscript';
-import { StorySubjectiveProposalInboxDialog } from './session/StorySubjectiveProposalInboxDialog';
+import { StorySessionScreenView } from './session/StorySessionScreenView';
+import { toStorySessionUserFacingError } from './session/story-session-screen-errors';
 import {
   getScenePlayerRole,
   getSceneRoleModeLabel,
@@ -45,41 +34,23 @@ import {
 } from './session/story-scene-player-role';
 import { storyQueryKeys } from './story-query-keys';
 import type { SubjectiveProposalSourceFilter } from './story-subjective-inbox-model';
-import styles from './StorySessionScreen.module.css';
-
-type StorySessionScreenProps = {
-  readonly projectId: string;
-  readonly session: StorySession;
-  readonly sessionId: string;
-};
-
-type SendStoryActionInput = {
-  readonly content: string;
-  readonly selectedChoiceId?: string;
-};
-type SubjectiveProposalReviewAction = 'apply' | 'reject';
-type SubjectiveProposalReviewInput = {
-  readonly action: SubjectiveProposalReviewAction;
-  readonly proposalId: string;
-};
-type PendingSubjectiveProposalsQueryKey = readonly [
-  'storyRuntime',
-  'pendingSubjectiveProposals',
-  string,
-  string,
-];
-type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
 
 export function StorySessionScreen({
   projectId,
   session,
   sessionId,
-}: StorySessionScreenProps): JSX.Element {
+}: {
+  readonly projectId: string;
+  readonly session: StorySession;
+  readonly sessionId: string;
+}) {
   const queryClient = useQueryClient();
   const openOverlay = useUiStore((state) => state.openOverlay);
   const [sessionOverride, setSessionOverride] = useState<StorySession | null>(null);
   const [draft, setDraft] = useState('');
-  const [completionReview, setCompletionReview] = useState<CompletionReview | null>(null);
+  const [completionReview, setCompletionReview] = useState<NonNullable<
+    IpcResponse<'storyScenes:getCompletionReview'>
+  > | null>(null);
   const [isCompletionDialogOpen, setIsCompletionDialogOpen] = useState(false);
   const [completionError, setCompletionError] = useState<UserFacingError | null>(null);
   const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
@@ -100,7 +71,7 @@ export function StorySessionScreen({
     [projectId, sessionId],
   );
   const pendingSubjectiveProposalsQueryKey = useMemo(
-    () => getPendingSubjectiveProposalsQueryKey(projectId, sessionId),
+    () => ['storyRuntime', 'pendingSubjectiveProposals', projectId, sessionId] as const,
     [projectId, sessionId],
   );
   const currentSession = sessionOverride?.id === session.id ? sessionOverride : session;
@@ -197,7 +168,7 @@ export function StorySessionScreen({
   );
 
   const sendMutation = useMutation({
-    mutationFn: (input: SendStoryActionInput) => {
+    mutationFn: (input: { readonly content: string; readonly selectedChoiceId?: string }) => {
       const payload: IpcRequest<'storyRuntime:sendTurn'> = {
         projectId,
         sessionId,
@@ -210,7 +181,7 @@ export function StorySessionScreen({
       return window.infinity.storyRuntime.sendTurn(payload);
     },
     onError: (error) => {
-      setRuntimeError(toUserFacingError(error, 'Не удалось отправить действие.'));
+      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось отправить действие.'));
     },
     onSuccess: (result) => {
       setRuntimeError(null);
@@ -233,7 +204,7 @@ export function StorySessionScreen({
         assistantMessageId: message.id,
       }),
     onError: (error) => {
-      setRuntimeError(toUserFacingError(error, 'Не удалось сгенерировать варианты.'));
+      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось сгенерировать варианты.'));
     },
     onSuccess: (result) => {
       setRuntimeError(null);
@@ -246,7 +217,7 @@ export function StorySessionScreen({
   const completeMutation = useMutation({
     mutationFn: () => window.infinity.storyScenes.complete({ projectId, sessionId }),
     onError: (error) => {
-      setRuntimeError(toUserFacingError(error, 'Не удалось завершить сцену.'));
+      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось завершить сцену.'));
     },
     onSuccess: (result) => {
       setRuntimeError(null);
@@ -276,7 +247,9 @@ export function StorySessionScreen({
       });
     },
     onError: (error) => {
-      setCompletionError(toUserFacingError(error, 'Не удалось применить завершение сцены.'));
+      setCompletionError(
+        toStorySessionUserFacingError(error, 'Не удалось применить завершение сцены.'),
+      );
     },
     onSuccess: (result) => {
       setCompletionError(null);
@@ -304,7 +277,7 @@ export function StorySessionScreen({
         playerRoleMode: nextRole.playerRoleMode,
       }),
     onError: (error) => {
-      setRuntimeError(toUserFacingError(error, 'Не удалось обновить роль игрока.'));
+      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось обновить роль игрока.'));
     },
     onSuccess: (updatedSession) => {
       setRuntimeError(null);
@@ -315,7 +288,7 @@ export function StorySessionScreen({
     },
   });
   const subjectiveProposalReviewMutation = useMutation({
-    mutationFn: (input: SubjectiveProposalReviewInput) => {
+    mutationFn: (input: { readonly action: 'apply' | 'reject'; readonly proposalId: string }) => {
       const payload: IpcRequest<'storyRuntime:applySubjectiveProposal'> = {
         projectId,
         sessionId,
@@ -331,7 +304,7 @@ export function StorySessionScreen({
     },
     onError: (error) => {
       setSubjectiveProposalError(
-        toUserFacingError(error, 'Не удалось обработать субъективное предложение.'),
+        toStorySessionUserFacingError(error, 'Не удалось обработать субъективное предложение.'),
       );
     },
     onSuccess: (result, input) => {
@@ -341,7 +314,9 @@ export function StorySessionScreen({
 
       if (assistantMessage !== null) {
         queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
-          messagePagesContainMessage(current, assistantMessage.id)
+          current?.pages.some((page) =>
+            page.messages.some((message) => message.id === assistantMessage.id),
+          )
             ? upsertMessageIntoPages(current, assistantMessage)
             : current,
         );
@@ -472,244 +447,151 @@ export function StorySessionScreen({
     updatePlayerRoleMutation.mutate(roleDraft);
   }
 
-  return (
-    <section className={styles.screen} aria-labelledby="story-session-title">
-      <header className={styles.header}>
-        <div className={styles.titleBlock}>
-          <h1 className={styles.title} id="story-session-title">
-            {session.title}
-          </h1>
-          <p className={styles.subtitle}>
-            {sessionState.phase === 'completed' ? 'Сцена завершена' : 'Сцена активна'}
-          </p>
-        </div>
-        <div className={styles.headerActions}>
-          <Button
-            disabled={isContextActionDisabled}
-            onClick={() => setIsContextDialogOpen(true)}
-            variant="secondary"
-          >
-            {contextActionLabel}
-          </Button>
-          <Button
-            disabled={isReadOnly || updatePlayerRoleMutation.isPending}
-            onClick={handleRoleDialogOpen}
-            variant="secondary"
-          >
-            <UserRound aria-hidden="true" size={16} />
-            Роль: {playerRole.playerRoleLabel}
-          </Button>
-          <Button onClick={() => openOverlay('storyCodex')} variant="secondary">
-            <BookOpen aria-hidden="true" size={16} />
-            Открыть кодекс
-          </Button>
-          <Button
-            aria-label={pendingSubjectiveProposalActionLabel}
-            onClick={handleSubjectiveProposalInboxOpen}
-            variant="secondary"
-          >
-            <Brain aria-hidden="true" size={16} />
-            Ревью психики
-            <Badge className={styles.subjectiveInboxCount} tone="info">
-              {pendingSubjectiveProposalCount}
-            </Badge>
-          </Button>
-          {!isReadOnly && sessionState.isPlayable ? (
-            <Button
-              disabled={
-                sendMutation.isPending || choicesMutation.isPending || completeMutation.isPending
-              }
-              onClick={() => completeMutation.mutate()}
-              variant="secondary"
-            >
-              <CheckCircle2 aria-hidden="true" size={16} />
-              Завершить сцену
-            </Button>
-          ) : pendingCompletionReview !== null ? (
-            <Button
-              disabled={applyCompletionMutation.isPending}
-              onClick={() => {
-                setCompletionReview(pendingCompletionReview);
-                setCompletionError(null);
-                setIsCompletionDialogOpen(true);
-              }}
-              variant="secondary"
-            >
-              <CheckCircle2 aria-hidden="true" size={16} />
-              Открыть завершение
-            </Button>
-          ) : null}
-          <StorySessionLengthIndicator signals={lengthSignals} />
-        </div>
-      </header>
+  function handleOpenCompletionReview(): void {
+    if (pendingCompletionReview === null) {
+      return;
+    }
 
-      <div className={styles.body}>
-        <StorySessionTranscript
-          choicePendingForMessageId={
-            choicesMutation.isPending ? choicesMutation.variables?.id : null
-          }
-          isLoading={messagesQuery.isPending}
-          isReadOnly={isReadOnly}
-          latestAssistantId={latestAssistantId}
-          messages={messages}
-          onGenerateChoices={(target) => choicesMutation.mutate(target)}
-          onOpenDebug={handleDebugOpen}
-          onOpenTrace={setTraceMessage}
-          onSelectChoice={handleChoiceSelect}
-        />
-
-        <StorySessionComposer
-          draft={draft}
-          errorMessage={runtimeError?.message ?? null}
-          isReadOnly={isReadOnly}
-          isSending={sendMutation.isPending}
-          onDraftChange={setDraft}
-          onSubmit={handleSubmit}
-          playerRole={playerRole}
-        />
-      </div>
-
-      {debugMessage ? (
-        <StoryDebugDialog
-          message={debugMessage}
-          onApplySubjectiveProposal={(proposalId) =>
-            subjectiveProposalReviewMutation.mutate({ action: 'apply', proposalId })
-          }
-          onClose={handleDebugClose}
-          onRejectSubjectiveProposal={(proposalId) =>
-            subjectiveProposalReviewMutation.mutate({ action: 'reject', proposalId })
-          }
-          subjectiveProposalError={subjectiveProposalError}
-          subjectiveProposalPendingAction={
-            subjectiveProposalReviewMutation.isPending
-              ? (subjectiveProposalReviewMutation.variables?.action ?? null)
-              : null
-          }
-          subjectiveProposalPendingProposalId={
-            subjectiveProposalReviewMutation.isPending
-              ? (subjectiveProposalReviewMutation.variables?.proposalId ?? null)
-              : null
-          }
-        />
-      ) : null}
-      {isSubjectiveProposalInboxOpen ? (
-        <StorySubjectiveProposalInboxDialog
-          error={
-            pendingSubjectiveProposalsQuery.isError
-              ? toUserFacingError(
-                  pendingSubjectiveProposalsQuery.error,
-                  'Не удалось загрузить ревью психики.',
-                ).message
-              : null
-          }
-          isLoading={pendingSubjectiveProposalsQuery.isPending}
-          isRefreshing={pendingSubjectiveProposalsQuery.isFetching}
-          onApply={(proposalId) =>
-            subjectiveProposalReviewMutation.mutate({ action: 'apply', proposalId })
-          }
-          onClose={handleSubjectiveProposalInboxClose}
-          onReject={(proposalId) =>
-            subjectiveProposalReviewMutation.mutate({ action: 'reject', proposalId })
-          }
-          proposals={pendingSubjectiveProposalsQuery.data ?? []}
-          reviewError={subjectiveProposalError?.message ?? null}
-          reviewPendingAction={
-            subjectiveProposalReviewMutation.isPending
-              ? (subjectiveProposalReviewMutation.variables?.action ?? null)
-              : null
-          }
-          reviewPendingProposalId={
-            subjectiveProposalReviewMutation.isPending
-              ? (subjectiveProposalReviewMutation.variables?.proposalId ?? null)
-              : null
-          }
-          sourceFilter={subjectiveProposalSourceFilter}
-          storyEntityLabelById={storyEntityLabelById}
-          onSourceFilterChange={setSubjectiveProposalSourceFilter}
-        />
-      ) : null}
-      {isContextDialogOpen && contextQuery.data !== undefined ? (
-        <ContextUsageDialog
-          onClose={() => setIsContextDialogOpen(false)}
-          state={contextQuery.data}
-        />
-      ) : null}
-      {isRoleDialogOpen && roleDraft !== null ? (
-        <StoryScenePlayerRoleDialog
-          characters={charactersQuery.data ?? []}
-          error={
-            updatePlayerRoleMutation.isError
-              ? toUserFacingError(
-                  updatePlayerRoleMutation.error,
-                  'Не удалось обновить роль игрока.',
-                ).message
-              : null
-          }
-          isSaving={updatePlayerRoleMutation.isPending}
-          onCancel={() => {
-            setIsRoleDialogOpen(false);
-            setRoleDraft(null);
-          }}
-          onCharacterChange={handleRoleCharacterChange}
-          onModeChange={handleRoleModeChange}
-          onRoleChange={(patch) =>
-            setRoleDraft((current) => (current === null ? current : { ...current, ...patch }))
-          }
-          onSave={handleRoleSave}
-          role={roleDraft}
-        />
-      ) : null}
-      {traceMessage !== null && isMessageTraceUiEnabled() ? (
-        <MessageTraceDialog
-          assistantMessageId={traceMessage.id}
-          onClose={() => setTraceMessage(null)}
-          sessionId={sessionId}
-        />
-      ) : null}
-      {isCompletionDialogOpen && completionReview !== null ? (
-        <StorySceneCompletionReviewDialog
-          error={completionError}
-          isApplying={applyCompletionMutation.isPending}
-          onApply={(payload) => applyCompletionMutation.mutate(payload)}
-          onClose={() => setIsCompletionDialogOpen(false)}
-          review={completionReview}
-        />
-      ) : null}
-    </section>
-  );
-}
-
-function getPendingSubjectiveProposalsQueryKey(
-  projectId: string,
-  sessionId: string,
-): PendingSubjectiveProposalsQueryKey {
-  return ['storyRuntime', 'pendingSubjectiveProposals', projectId, sessionId];
-}
-
-function messagePagesContainMessage(
-  data: MessagePagesData | undefined,
-  messageId: string,
-): boolean {
-  return (
-    data?.pages.some((page) => page.messages.some((message) => message.id === messageId)) ?? false
-  );
-}
-
-function toUserFacingError(error: unknown, fallback: string): UserFacingError {
-  if (
-    typeof error === 'object' &&
-    error !== null &&
-    'userFacing' in error &&
-    typeof error.userFacing === 'object' &&
-    error.userFacing !== null &&
-    'message' in error.userFacing &&
-    typeof error.userFacing.message === 'string'
-  ) {
-    return error.userFacing as UserFacingError;
+    setCompletionReview(pendingCompletionReview);
+    setCompletionError(null);
+    setIsCompletionDialogOpen(true);
   }
 
-  return {
-    code: 'internal',
-    message: fallback,
-  };
+  return (
+    <StorySessionScreenView
+      composer={{
+        draft,
+        errorMessage: runtimeError?.message ?? null,
+        isReadOnly,
+        isSending: sendMutation.isPending,
+        onDraftChange: setDraft,
+        onSubmit: handleSubmit,
+        playerRole,
+      }}
+      dialogs={{
+        completion: {
+          error: completionError,
+          isApplying: applyCompletionMutation.isPending,
+          isOpen: isCompletionDialogOpen,
+          onApply: (payload) => applyCompletionMutation.mutate(payload),
+          onClose: () => setIsCompletionDialogOpen(false),
+          review: completionReview,
+        },
+        context: {
+          isOpen: isContextDialogOpen,
+          onClose: () => setIsContextDialogOpen(false),
+          state: contextQuery.data ?? null,
+        },
+        debug: {
+          message: debugMessage,
+          onApplySubjectiveProposal: (proposalId) =>
+            subjectiveProposalReviewMutation.mutate({ action: 'apply', proposalId }),
+          onClose: handleDebugClose,
+          onRejectSubjectiveProposal: (proposalId) =>
+            subjectiveProposalReviewMutation.mutate({ action: 'reject', proposalId }),
+          subjectiveProposalError,
+          subjectiveProposalPendingAction: subjectiveProposalReviewMutation.isPending
+            ? (subjectiveProposalReviewMutation.variables?.action ?? null)
+            : null,
+          subjectiveProposalPendingProposalId: subjectiveProposalReviewMutation.isPending
+            ? (subjectiveProposalReviewMutation.variables?.proposalId ?? null)
+            : null,
+        },
+        role: {
+          characters: charactersQuery.data ?? [],
+          error: updatePlayerRoleMutation.isError
+            ? toStorySessionUserFacingError(
+                updatePlayerRoleMutation.error,
+                'Не удалось обновить роль игрока.',
+              ).message
+            : null,
+          isOpen: isRoleDialogOpen,
+          isSaving: updatePlayerRoleMutation.isPending,
+          onCancel: () => {
+            setIsRoleDialogOpen(false);
+            setRoleDraft(null);
+          },
+          onCharacterChange: handleRoleCharacterChange,
+          onModeChange: handleRoleModeChange,
+          onRoleChange: (patch) =>
+            setRoleDraft((current) => (current === null ? current : { ...current, ...patch })),
+          onSave: handleRoleSave,
+          role: roleDraft,
+        },
+        subjectiveInbox: {
+          error: pendingSubjectiveProposalsQuery.isError
+            ? toStorySessionUserFacingError(
+                pendingSubjectiveProposalsQuery.error,
+                'Не удалось загрузить ревью психики.',
+              ).message
+            : null,
+          isLoading: pendingSubjectiveProposalsQuery.isPending,
+          isOpen: isSubjectiveProposalInboxOpen,
+          isRefreshing: pendingSubjectiveProposalsQuery.isFetching,
+          onApply: (proposalId) =>
+            subjectiveProposalReviewMutation.mutate({ action: 'apply', proposalId }),
+          onClose: handleSubjectiveProposalInboxClose,
+          onReject: (proposalId) =>
+            subjectiveProposalReviewMutation.mutate({ action: 'reject', proposalId }),
+          onSourceFilterChange: setSubjectiveProposalSourceFilter,
+          proposals: pendingSubjectiveProposalsQuery.data ?? [],
+          reviewError: subjectiveProposalError?.message ?? null,
+          reviewPendingAction: subjectiveProposalReviewMutation.isPending
+            ? (subjectiveProposalReviewMutation.variables?.action ?? null)
+            : null,
+          reviewPendingProposalId: subjectiveProposalReviewMutation.isPending
+            ? (subjectiveProposalReviewMutation.variables?.proposalId ?? null)
+            : null,
+          sourceFilter: subjectiveProposalSourceFilter,
+          storyEntityLabelById,
+        },
+        trace: {
+          dialog:
+            traceMessage !== null && isMessageTraceUiEnabled() ? (
+              <MessageTraceDialog
+                assistantMessageId={traceMessage.id}
+                onClose={() => setTraceMessage(null)}
+                sessionId={sessionId}
+              />
+            ) : null,
+        },
+      }}
+      header={{
+        canCompleteScene: !isReadOnly && sessionState.isPlayable,
+        completionActionDisabled:
+          !isReadOnly && sessionState.isPlayable
+            ? sendMutation.isPending || choicesMutation.isPending || completeMutation.isPending
+            : applyCompletionMutation.isPending,
+        contextActionDisabled: isContextActionDisabled,
+        contextActionLabel,
+        isRoleActionDisabled: isReadOnly || updatePlayerRoleMutation.isPending,
+        lengthSignals,
+        onCompleteScene: () => completeMutation.mutate(),
+        onContextOpen: () => setIsContextDialogOpen(true),
+        onOpenCodex: () => openOverlay('storyCodex'),
+        onOpenCompletionReview: handleOpenCompletionReview,
+        onRoleOpen: handleRoleDialogOpen,
+        onSubjectiveProposalInboxOpen: handleSubjectiveProposalInboxOpen,
+        pendingCompletionReviewAvailable: pendingCompletionReview !== null,
+        pendingSubjectiveProposalActionLabel,
+        pendingSubjectiveProposalCount,
+        playerRoleLabel: playerRole.playerRoleLabel,
+        sessionPhase: sessionState.phase,
+        title: session.title,
+      }}
+      transcript={{
+        choicePendingForMessageId: choicesMutation.isPending
+          ? (choicesMutation.variables?.id ?? null)
+          : null,
+        isLoading: messagesQuery.isPending,
+        isReadOnly,
+        latestAssistantId,
+        messages,
+        onGenerateChoices: (target) => choicesMutation.mutate(target),
+        onOpenDebug: handleDebugOpen,
+        onOpenTrace: setTraceMessage,
+        onSelectChoice: handleChoiceSelect,
+      }}
+    />
+  );
 }
