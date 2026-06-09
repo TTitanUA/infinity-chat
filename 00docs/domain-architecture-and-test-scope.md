@@ -114,6 +114,10 @@ npm run audit:story-files
 
 ## 5. Current Story Hotspots
 
+Current audit status (2026-06-09): `npm run audit:story-files` reports only `ok` rows; there are no
+Story code, test, or plan files in the warning, split-plan, or critical ranges. The historical rough/rework
+plan detail now lives in companion files linked from the short index plans.
+
 Initial audit candidates:
 
 | File                                                                   | Approx lines | Next action                                                                                                                                                                                                                                                                                                                                                                |

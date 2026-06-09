@@ -513,6 +513,12 @@ Future small stages should happen in this order:
    rows, entity lookup/upsert, assistant chat key and error fallback helpers. Focused coverage lives in
    `tests/app/story-character-profile-model.test.ts` and the existing
    `tests/app/story-character-screen-model.test.ts`.
+   One hundred seventeenth documentation split completed: oversized Story rough/rework plan detail now lives in
+   `00plans/ai-interactive-story-rework-defects.md`,
+   `00plans/ai-interactive-story-rework-completed-slices.md`,
+   `00plans/ai-interactive-story-rough-architecture.md` and
+   `00plans/ai-interactive-story-rough-stages-and-risks.md`; the short index plans stay below the warning
+   threshold and `npm run audit:story-files` now reports no Story warning, split-plan or critical files.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not

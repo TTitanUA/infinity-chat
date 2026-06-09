@@ -1,0 +1,148 @@
+# AI Interactive Story Rework Completed Repair Slices
+
+Source index: `00plans/ai-interactive-story-rework-plan.md`.
+
+## Completed Repair Slices
+
+### 2026-05-26 - Stage B/B2 First Slice
+
+Scope:
+
+- Removed the Story wizard settings step from project creation.
+- Story creation no longer sends premise, tone, player role, template, memory, or files from the wizard.
+- Story creation no longer creates a default scene/session.
+- Story creation now opens `/projects/:projectId`.
+- Added draft-first Story project setup state and `storySetup` DTO.
+- Added an initial Story Hub template gate with persisted `Slice of life` selection.
+- After template selection, Story Hub initially unlocked only the draft workspace placeholder.
+- Updated the Story E2E smoke flow to enter through template selection, then seed a test-only configured project and explicit scene for the existing runtime smoke path.
+- Generic Chat project hub behavior remains unchanged.
+
+Verification:
+
+- `npm run typecheck`
+- `npm run lint`
+- `npm run build`
+- `npm test -- tests/shared/ipc-contracts.test.ts tests/app/new-project-screen.test.tsx tests/app/project-screen.test.tsx tests/main/services/backend-services.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/services/story-runtime-service.test.ts`
+- `npx playwright test -c playwright.config.ts tests/e2e/ai-interactive-story-smoke.spec.ts --workers=1`
+- `npx prettier --check 00plans/ai-interactive-story-rework-plan.md src/features/projects/NewProjectScreen.tsx src/features/projects/ProjectScreen.tsx src/features/story/index.ts src/features/story/StoryProjectHub.module.css src/features/story/StoryProjectHub.tsx src/main/ipc/register-ipc-handlers.ts src/main/services/mappers.ts src/main/services/projects-service.ts src/preload/index.ts src/shared/ipc/contracts.ts src/shared/lib/electron-api.ts src/shared/story-settings.ts tests/app/new-project-screen.test.tsx tests/app/project-screen.test.tsx tests/e2e/ai-interactive-story-smoke.spec.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/services/backend-services.test.ts tests/main/services/story-runtime-service.test.ts tests/preload/domain-api.test.ts tests/shared/ipc-contracts.test.ts`
+
+Note: full `npm run format:check` is currently blocked by pre-existing formatting drift in files outside this slice.
+
+### 2026-05-26 - Stage B2/B3 Template Picker And Draft Entry Slice
+
+Scope:
+
+- Replaced the inline Story Hub template gate with a full-screen template picker.
+- Added left-side template list and right-side `Slice of life` details.
+- Removed inline draft placeholder/content from Story Hub.
+- Added a Story Hub control-panel tile for the draft.
+- Added a draft tile as the only visible Story Hub workspace entry after template selection.
+- Updated Story E2E smoke to enter through the full-screen template picker and continue after the draft tile appears.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx`
+- `npm run typecheck`
+- `npm run build`
+- `npx playwright test -c playwright.config.ts tests/e2e/ai-interactive-story-smoke.spec.ts --workers=1`
+
+### 2026-05-26 - Stage B3 Draft Screen And Assistant Slice
+
+Scope:
+
+- Replaced the rejected draft modal with a dedicated `/projects/:projectId/story/draft` route.
+- Added `StoryDraftScreen` with a Markdown editor and side AI assistant panel.
+- Added `projects:updateStoryDraft` contract, preload bridge, IPC handler, and project service method to persist `storySetup.draftMarkdown`.
+- Added persistent draft-assistant session creation/reuse on the draft screen.
+- Added assistant history loading from `messages:listPage`.
+- Wired assistant sends through `chatRuntime:sendMessage` and refreshes the session prompt with the current draft before sending.
+- Kept Story Hub as a control panel: it only navigates to the draft screen and does not render draft text inline.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/services/backend-services.test.ts`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run build`
+- `npm test`
+- `npx playwright test -c playwright.config.ts tests/e2e/ai-interactive-story-smoke.spec.ts --workers=1`
+
+### 2026-05-26 - Stage B3 Draft Assistant Sidebar And Settings Slice
+
+Scope:
+
+- Removed visible duplicate Markdown labels from the draft screen while keeping the editor accessible as `Markdown черновика`.
+- Moved the draft assistant out of the editor grid into a right sidebar that uses the shared shell side-drawer state.
+- Added a dedicated assistant drawer with persistent draft-assistant session history and the shared composer surface.
+- Added assistant provider/model controls plus temperature and Top P fields.
+- Added `project_ai_chat_settings` persistence keyed by project and chat key.
+- Added project AI chat settings IPC contracts, preload bridge, main IPC handlers, repository, and backend service.
+- Added runtime model/sampling overrides to `chatRuntime:sendMessage`.
+- Forwarded runtime `temperature` and `top_p` to OpenAI-compatible chat completions.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx tests/shared/ipc-contracts.test.ts tests/preload/domain-api.test.ts tests/main/ipc/register-ipc-handlers.test.ts tests/main/db/postgres-migration-runner.test.ts tests/main/db/repositories.test.ts tests/main/providers/openai-compatible-adapter.test.ts`
+- `npm run typecheck`
+
+### 2026-05-26 - Stage B3 Draft Assistant Canvas Tool Diff Slice
+
+Scope:
+
+- Added explicit assistant modes: `Обсудить` for normal chat and `Править` for canvas changes.
+- Rewrote the draft assistant prompt contract so small/local models are told not to call tools by default.
+- Added parsing for typed `draft.propose_patch` responses with `summary` and full `revisedMarkdown`.
+- Added a line-based draft diff model with per-hunk status and reconstruction of accepted/rejected changes.
+- Rendered tool proposals as reviewable canvas diffs in the main draft workbench.
+- Added per-hunk `Принять правку` / `Отклонить правку` controls plus accept-all/reject-all.
+- Sanitized tool-call assistant messages in the sidebar so the full revised Markdown is not dumped into chat.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx`
+- `npm run typecheck`
+- `npm run lint`
+
+### 2026-05-26 - Stage B3 Draft Assistant Chat Controls Slice
+
+Scope:
+
+- Added an in-chat pending indicator while the draft assistant request is running.
+- Disabled draft assistant send/regenerate/clear actions during active assistant operations.
+- Added regeneration for the latest assistant answer, using the current draft prompt and per-chat provider/model/sampling settings.
+- Extended `chatRuntime:regenerateAssistantMessage` to accept runtime model/sampling overrides.
+- Added a clear-chat flow that confirms deletion, recreates the service `draft-assistant` session, and preserves per-chat runtime settings.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx tests/shared/ipc-contracts.test.ts`
+- `npm run typecheck`
+- `npm run lint`
+
+### 2026-05-27 - Stage B2 Full-Canvas Story Hub Slice
+
+Scope:
+
+- Replaced the configured Story Hub tile panel with a full-canvas story map shell.
+- Installed `@xyflow/react` and moved the map mechanics to React Flow while keeping Story entity data and sidebar ownership in the Story Hub slice.
+- Added a custom Story node renderer, React Flow background grid, viewport fitting, panning/zoom controls, and typed edge styling.
+- Added icon-only layer controls for characters, locations, relations, scenes, and memory.
+- Moved the selected template and active layer badges into the compact Story Hub card.
+- Replaced the old top-right layer badges with a layer-level icon toolbox for AI and tools.
+- Added an on-demand layer tools sidebar that opens from the toolbox and switches between AI and tools modes.
+- Fixed the scope rule: node inspector AI/tools are per selected element, while the layer toolbox AI/tools are for all objects in the active layer.
+- Added candidate nodes per layer so the workflow can be evaluated before durable lore extraction exists.
+- Added on-demand quick node inspector sidebar with summary, AI, and tools tabs.
+- Kept the draft as a separate screen reachable from the hub rail.
+- Added a Story-specific project workspace mode so the hub can use the full available screen.
+- Ignored local `.superpowers/` visual-companion artifacts in git.
+
+Verification:
+
+- `npm test -- tests/app/project-screen.test.tsx`
+- `npm test -- tests/app/project-workspace-css.test.ts`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run build`
+- Browser smoke on `http://[::1]:5173/src/app/index.html#/projects/project-1` with a mocked Electron bridge: verified React Flow canvas rendering, layer switching, node inspector opening, compact hub card, layer toolbox placement, and no console errors.
