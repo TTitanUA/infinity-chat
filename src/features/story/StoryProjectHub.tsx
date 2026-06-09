@@ -2,10 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'rea
 import { useNavigate } from '@tanstack/react-router';
 import { applyNodeChanges, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { IpcResponse } from '@shared/ipc';
-import {
-  startStoryHubExtractionCandidateExpansion,
-  startStoryHubExtractionProfilePersistence,
-} from './story-project-hub-extraction-actions';
 import { createStoryProjectHubExtractionDialogBindings } from './story-project-hub-extraction-dialog-bindings';
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
 import {
@@ -43,9 +39,7 @@ import {
   type StoryHubLayerExtractionHandlers,
   type StoryHubLayerExtractionHandlersInput,
 } from './story-project-hub-layer-extraction-handlers';
-import { runStoryHubRelationCandidateExtractionFlow } from './story-project-hub-relation-candidate-extraction-actions';
-import { runStoryHubRelationProfileExpansionFlow } from './story-project-hub-relation-profile-expansion-actions';
-import { runStoryHubRelationProfilePersistenceFlow } from './story-project-hub-relation-profile-persistence-actions';
+import { createStoryHubRelationExtractionHandlers } from './story-project-hub-relation-extraction-handlers';
 import { runStoryHubReadinessAuditFlow } from './story-project-hub-readiness-audit-actions';
 import {
   cancelStoryHubRelationDelete,
@@ -53,7 +47,6 @@ import {
   requestStoryHubRelationDelete,
   type StoryHubRelationDeleteStatus,
 } from './story-project-hub-relation-delete-actions';
-import type { RelationToolId } from './story-project-hub-relation-tools';
 import {
   type CharacterExtractionPipelineState,
   type ReadinessAuditState,
@@ -563,6 +556,32 @@ export function StoryProjectHub({
     });
   }
 
+  const {
+    continueExtraction: handleContinueRelationExtraction,
+    createFromDraft: handleCreateRelationsFromDraft,
+    createSelectedProfiles: handleCreateSelectedRelationProfiles,
+  } = createStoryHubRelationExtractionHandlers<StoryLayerAssistantSession>({
+    createCreativeRuntimeSettings,
+    createLowPrecisionRuntimeSettings,
+    createRelation: (input) => window.infinity.storyCodex.createRelation(input),
+    draftMarkdown: storySetup.draftMarkdown,
+    ensureAssistantSession: ensureStoryLayerAssistantSession,
+    entities: mapLoadState.entities,
+    getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+    isBusy: isExtractingRelations,
+    listSessions: (input) => window.infinity.sessions.list(input),
+    pipeline: relationExtractionPipeline,
+    project,
+    projectId: project.id,
+    relations: mapLoadState.relations,
+    sendToolMessage: sendStoryHubToolMessage,
+    setActionStatus: setRelationActionStatus,
+    setIsBusy: setIsExtractingRelations,
+    setMapLoadState,
+    setPipeline: setRelationExtractionPipeline,
+    updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+  });
+
   async function handleRunStoryReadinessAudit(): Promise<void> {
     await runStoryHubReadinessAuditFlow({
       createLowPrecisionRuntimeSettings,
@@ -580,89 +599,6 @@ export function StoryProjectHub({
       setReadinessAuditState,
       storySetup,
       updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleCreateRelationsFromDraft(toolId: RelationToolId): Promise<void> {
-    await runStoryHubRelationCandidateExtractionFlow({
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      entities: mapLoadState.entities,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      isBusy: isExtractingRelations,
-      listSessions: (input) => window.infinity.sessions.list(input),
-      project,
-      projectId: project.id,
-      relations: mapLoadState.relations,
-      sendToolMessage: sendStoryHubToolMessage,
-      setActionStatus: setRelationActionStatus,
-      setIsBusy: setIsExtractingRelations,
-      setPipeline: setRelationExtractionPipeline,
-      toolId,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleContinueRelationExtraction(): Promise<void> {
-    if (relationExtractionPipeline?.stage !== 'selecting') {
-      return;
-    }
-
-    const selectedCandidates = startStoryHubExtractionCandidateExpansion(
-      relationExtractionPipeline,
-      'Выберите хотя бы одну связь.',
-      setRelationExtractionPipeline,
-      setIsExtractingRelations,
-    );
-
-    if (selectedCandidates === null) {
-      return;
-    }
-
-    await runStoryHubRelationProfileExpansionFlow({
-      createCreativeRuntimeSettings,
-      createLowPrecisionRuntimeSettings,
-      draftMarkdown: storySetup.draftMarkdown,
-      ensureAssistantSession: ensureStoryLayerAssistantSession,
-      entities: mapLoadState.entities,
-      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-      listSessions: (input) => window.infinity.sessions.list(input),
-      pipelineState: relationExtractionPipeline,
-      project,
-      projectId: project.id,
-      selectedCandidates,
-      sendToolMessage: sendStoryHubToolMessage,
-      setIsBusy: setIsExtractingRelations,
-      setPipeline: setRelationExtractionPipeline,
-      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-    });
-  }
-
-  async function handleCreateSelectedRelationProfiles(): Promise<void> {
-    if (relationExtractionPipeline?.stage !== 'review') {
-      return;
-    }
-
-    const selectedProfiles = startStoryHubExtractionProfilePersistence(
-      relationExtractionPipeline,
-      'Выберите хотя бы одну связь.',
-      setRelationExtractionPipeline,
-      setIsExtractingRelations,
-    );
-
-    if (selectedProfiles === null) {
-      return;
-    }
-
-    await runStoryHubRelationProfilePersistenceFlow({
-      createRelation: window.infinity.storyCodex.createRelation,
-      profiles: selectedProfiles,
-      projectId: project.id,
-      setActionStatus: setRelationActionStatus,
-      setIsBusy: setIsExtractingRelations,
-      setMapLoadState,
-      setPipeline: setRelationExtractionPipeline,
     });
   }
 
