@@ -111,9 +111,13 @@ describe('StorySessionTranscript', () => {
       />,
     );
 
+    expect(screen.getByText('Ход игрока')).toBeInTheDocument();
+    expect(screen.getAllByText('Нарратор')).toHaveLength(2);
     expect(screen.getByText('Я захожу на кухню.')).toBeInTheDocument();
     expect(screen.getByText('Анна ждет ответа.')).toBeInTheDocument();
     expect(screen.getByText('Нарратор оставляет паузу.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Варианты действия' })).toBeInTheDocument();
+    expect(screen.getByText('Я тихо стучу в дверь.')).toBeInTheDocument();
     const articles = screen.getAllByRole('article');
     const latestArticle = articles.at(-1);
 
@@ -127,7 +131,7 @@ describe('StorySessionTranscript', () => {
         name: 'Сгенерировать варианты',
       }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Постучать' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать вариант: Постучать' }));
 
     expect(onOpenDebug).toHaveBeenCalledWith(latestAssistant);
     expect(onGenerateChoices).toHaveBeenCalledWith(latestAssistant);
@@ -153,6 +157,7 @@ describe('StorySessionTranscript', () => {
     );
 
     expect(screen.getByText('Загрузка сцены')).toBeInTheDocument();
+    expect(screen.getByText('Подтягиваем последние ходы и состояние сцены.')).toBeInTheDocument();
 
     rerender(
       <StorySessionTranscript
@@ -165,7 +170,25 @@ describe('StorySessionTranscript', () => {
       />,
     );
 
-    expect(screen.getByText('Сцена готова')).toBeInTheDocument();
+    expect(screen.getByText('Сцена готова к первому ходу')).toBeInTheDocument();
+    expect(
+      screen.getByText('Начните действие от роли игрока, когда будете готовы.'),
+    ).toBeInTheDocument();
+
+    rerender(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={true}
+        latestAssistantId={null}
+        messages={[]}
+        {...callbacks}
+      />,
+    );
+
+    expect(
+      screen.getByText('Ходы сохранены для чтения, а новые действия закрыты.'),
+    ).toBeInTheDocument();
 
     rerender(
       <StorySessionTranscript
@@ -194,7 +217,7 @@ describe('StorySessionTranscript', () => {
     );
 
     expect(screen.queryByRole('button', { name: 'Обновить варианты' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Постучать' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Выбрать вариант: Постучать' })).toBeDisabled();
   });
 
   it('renders the scene length indicator labels and metrics', () => {
@@ -203,6 +226,6 @@ describe('StorySessionTranscript', () => {
     expect(screen.getByText('Близко к цели')).toBeInTheDocument();
     expect(screen.getByText('Ходов: 2')).toBeInTheDocument();
     expect(screen.getByText('Слов: 7')).toBeInTheDocument();
-    expect(screen.getByText('Дельт: 1')).toBeInTheDocument();
+    expect(screen.queryByText('Дельт: 1')).not.toBeInTheDocument();
   });
 });

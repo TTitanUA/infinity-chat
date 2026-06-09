@@ -128,7 +128,7 @@ describe('StorySessionScreen turn debug details', () => {
     expect(within(dialog).getByText(/snapshot-after/u)).toBeInTheDocument();
     expect(within(dialog).getByText(/delta-1/u)).toBeInTheDocument();
     expect(screen.getByText(/out of range/u)).toBeInTheDocument();
-    expect(screen.getByText(/Я тихо стучу в дверь/u)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Я тихо стучу в дверь/u)).toBeInTheDocument();
     expect(screen.getByText(/snapshot-choice/u)).toBeInTheDocument();
     expect(screen.getByText(/raw-choice-json/u)).toBeInTheDocument();
     expect(screen.getByText(/CH_ANNA_1/u)).toBeInTheDocument();

@@ -19,8 +19,8 @@
 
 .titleBlock {
   display: grid;
-  gap: 4px;
-  min-width: 220px;
+  gap: 6px;
+  min-width: min(100%, 260px);
 }
 
 .title {
@@ -40,9 +40,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 8px;
-  min-width: 220px;
+  min-width: 0;
   font-size: 0.82rem;
 }
 
@@ -104,6 +104,11 @@
   flex-direction: row-reverse;
 }
 
+.messageStatus {
+  color: #ffb4b4;
+  font-weight: 700;
+}
+
 .messageContent {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -135,6 +140,14 @@
   margin-top: 2px;
 }
 
+.choicePanelTitle {
+  margin: 0;
+  color: rgb(238 243 248 / 72%);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
 .choiceList {
   display: flex;
   flex-wrap: wrap;
@@ -142,10 +155,25 @@
 }
 
 .choiceButton {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
   justify-content: flex-start;
   max-width: 100%;
   white-space: normal;
   text-align: left;
+}
+
+.choiceLabel {
+  font-weight: 700;
+}
+
+.choiceActionPreview {
+  color: rgb(238 243 248 / 68%);
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
 }
 
 .composer {

@@ -72,8 +72,10 @@ describe('StorySessionScreen', () => {
     renderStory();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Сгенерировать варианты' }));
-    expect(await screen.findByRole('button', { name: 'Постучать' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Постучать' }));
+    expect(
+      await screen.findByRole('button', { name: 'Выбрать вариант: Постучать' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать вариант: Постучать' }));
 
     await waitFor(() => {
       expect(window.infinity.storyRuntime.generateChoices).toHaveBeenCalledWith({

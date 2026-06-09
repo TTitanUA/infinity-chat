@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { StorySessionHeader } from '@features/story/session/StorySessionHeader';
@@ -52,8 +52,10 @@ describe('StorySessionHeader', () => {
 
     expect(screen.getByRole('heading', { name: 'Утро на кухне' })).toBeInTheDocument();
     expect(screen.getByText('Сцена активна')).toBeInTheDocument();
-    expect(screen.getByText('Близко к цели')).toBeInTheDocument();
-    expect(screen.getByText('Ходов: 3')).toBeInTheDocument();
+    const titleBlock = screen.getByTestId('story-session-title-block');
+
+    expect(within(titleBlock).getByText('Близко к цели')).toBeInTheDocument();
+    expect(within(titleBlock).getByText('Ходов: 3')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Контекст сцены: 12%' }));
     fireEvent.click(screen.getByRole('button', { name: 'Роль: Анна' }));
@@ -101,7 +103,7 @@ describe('StorySessionHeader', () => {
     );
 
     expect(screen.getByText('Сцена завершена')).toBeInTheDocument();
-    expect(screen.getByText('Пора подвязывать')).toBeInTheDocument();
+    expect(screen.getByText('Можно завершать')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Контекст сцены: загрузка' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Роль: Наблюдатель' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Открыть завершение' })).toBeDisabled();

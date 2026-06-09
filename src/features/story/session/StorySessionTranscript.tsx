@@ -8,6 +8,12 @@ import {
   type SceneLengthSignals,
   type StoryChoice,
 } from '../story-session-model';
+import {
+  getSceneLengthPresentation,
+  getStoryChoicePresentation,
+  getStoryMessagePresentation,
+  getStoryTranscriptEmptyState,
+} from './story-session-play-model';
 import styles from '../StorySessionScreen.module.css';
 
 type StorySessionTranscriptProps = {
@@ -33,12 +39,16 @@ export function StorySessionTranscript({
   onOpenTrace,
   onSelectChoice,
 }: StorySessionTranscriptProps): JSX.Element {
+  const emptyState = getStoryTranscriptEmptyState({ isLoading, isReadOnly });
+
   return (
     <div className={styles.transcript} aria-live="polite">
-      {isLoading ? (
-        <EmptyState className={styles.empty} title="Загрузка сцены" />
-      ) : messages.length === 0 ? (
-        <EmptyState className={styles.empty} title="Сцена готова" />
+      {isLoading || messages.length === 0 ? (
+        <EmptyState
+          className={styles.empty}
+          description={emptyState.description}
+          title={emptyState.title}
+        />
       ) : (
         messages.map((message) => (
           <StoryMessageItem
@@ -79,6 +89,7 @@ function StoryMessageItem({
 }): JSX.Element {
   const isAssistant = message.role === 'assistant';
   const choices = getStoryChoicesFromMessage(message);
+  const messagePresentation = getStoryMessagePresentation(message);
   const isChoicePending = choicePendingForMessageId === message.id;
   const canGenerateChoices =
     !isReadOnly && isAssistant && message.status === 'complete' && message.id === latestAssistantId;
@@ -94,7 +105,10 @@ function StoryMessageItem({
         .join(' ')}
     >
       <div className={styles.messageHeader}>
-        <span>{isAssistant ? 'Нарратор' : 'Игрок'}</span>
+        <span>{messagePresentation.roleLabel}</span>
+        {messagePresentation.statusLabel ? (
+          <span className={styles.messageStatus}>{messagePresentation.statusLabel}</span>
+        ) : null}
         <span>{formatMessageTime(message.createdAt)}</span>
       </div>
       <div className={styles.messageContent}>{message.content}</div>
@@ -127,21 +141,30 @@ function StoryMessageItem({
       ) : null}
 
       {isAssistant && choices.length > 0 ? (
-        <div className={styles.choicePanel}>
+        <section className={styles.choicePanel} aria-label="Варианты действия">
+          <h2 className={styles.choicePanelTitle}>Варианты действия</h2>
           <div className={styles.choiceList}>
-            {choices.map((choice) => (
-              <Button
-                className={styles.choiceButton}
-                disabled={isReadOnly}
-                key={choice.id}
-                onClick={() => onSelectChoice(choice)}
-                variant="ghost"
-              >
-                {choice.label}
-              </Button>
-            ))}
+            {choices.map((choice) => {
+              const choicePresentation = getStoryChoicePresentation(choice);
+
+              return (
+                <Button
+                  aria-label={choicePresentation.ariaLabel}
+                  className={styles.choiceButton}
+                  disabled={isReadOnly}
+                  key={choice.id}
+                  onClick={() => onSelectChoice(choice)}
+                  variant="ghost"
+                >
+                  <span className={styles.choiceLabel}>{choicePresentation.label}</span>
+                  <span className={styles.choiceActionPreview}>
+                    {choicePresentation.actionPreview}
+                  </span>
+                </Button>
+              );
+            })}
           </div>
-        </div>
+        </section>
       ) : null}
     </article>
   );
@@ -152,23 +175,18 @@ export function StorySessionLengthIndicator({
 }: {
   readonly signals: SceneLengthSignals;
 }): JSX.Element {
-  const tone =
-    signals.status === 'wrap' ? 'warning' : signals.status === 'watch' ? 'info' : 'success';
-  const label =
-    signals.status === 'wrap'
-      ? 'Пора подвязывать'
-      : signals.status === 'watch'
-        ? 'Близко к цели'
-        : 'В пределах сцены';
+  const presentation = getSceneLengthPresentation(signals);
 
   return (
     <div className={styles.lengthBar} aria-label="Длина сцены">
-      <StatusChip dotLabel={label} tone={tone}>
-        {label}
+      <StatusChip dotLabel={presentation.label} tone={presentation.tone}>
+        {presentation.label}
       </StatusChip>
-      <span className={styles.lengthMetric}>Ходов: {signals.userTurnCount}</span>
-      <span className={styles.lengthMetric}>Слов: {signals.assistantWordCount}</span>
-      <span className={styles.lengthMetric}>Дельт: {signals.stateDeltaCount}</span>
+      {presentation.metrics.map((metric) => (
+        <span className={styles.lengthMetric} key={metric}>
+          {metric}
+        </span>
+      ))}
     </div>
   );
 }

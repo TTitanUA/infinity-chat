@@ -48,13 +48,14 @@ export function StorySessionHeader({
 }: StorySessionHeaderProps): JSX.Element {
   return (
     <header className={styles.header}>
-      <div className={styles.titleBlock}>
+      <div className={styles.titleBlock} data-testid="story-session-title-block">
         <h1 className={styles.title} id="story-session-title">
           {title}
         </h1>
         <p className={styles.subtitle}>
           {sessionPhase === 'completed' ? 'Сцена завершена' : 'Сцена активна'}
         </p>
+        <StorySessionLengthIndicator signals={lengthSignals} />
       </div>
       <div className={styles.headerActions}>
         <Button disabled={contextActionDisabled} onClick={onContextOpen} variant="secondary">
@@ -94,7 +95,6 @@ export function StorySessionHeader({
             Открыть завершение
           </Button>
         ) : null}
-        <StorySessionLengthIndicator signals={lengthSignals} />
       </div>
     </header>
   );

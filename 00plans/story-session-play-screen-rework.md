@@ -59,7 +59,7 @@ Boundaries:
 - Create: `tests/app/story-session-play-model.test.ts`
 - Modify: `00plans/story-session-play-screen-rework.md`
 
-- [ ] **Step 1: Write failing model tests**
+- [x] **Step 1: Write failing model tests**
 
 Add `tests/app/story-session-play-model.test.ts` covering these exact helpers:
 
@@ -98,7 +98,7 @@ getStoryChoicePresentation(choice({ label: 'Постучать', actionText: 'Я
 Use local fixture helpers `message`, `choice`, and `lengthSignals` patterned after
 `tests/app/story-session-transcript.test.tsx`.
 
-- [ ] **Step 2: Run the new test and verify RED**
+- [x] **Step 2: Run the new test and verify RED**
 
 Run:
 
@@ -108,7 +108,7 @@ npm test -- tests/app/story-session-play-model.test.ts
 
 Expected: FAIL because `story-session-play-model.ts` does not exist.
 
-- [ ] **Step 3: Implement the model helper**
+- [x] **Step 3: Implement the model helper**
 
 Create `src/features/story/session/story-session-play-model.ts` with:
 
@@ -142,7 +142,7 @@ Implement:
 - `getStoryChoicePresentation(choice)` trimming `label` and `actionText`; blank labels become
   `Вариант действия`.
 
-- [ ] **Step 4: Run model tests and verify GREEN**
+- [x] **Step 4: Run model tests and verify GREEN**
 
 Run:
 
@@ -152,7 +152,7 @@ npm test -- tests/app/story-session-play-model.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Update this plan checklist**
+- [x] **Step 5: Update this plan checklist**
 
 Mark Task 1 checkboxes `[x]` after the commands above pass.
 
@@ -165,7 +165,7 @@ Mark Task 1 checkboxes `[x]` after the commands above pass.
 - Modify: `tests/app/story-session-transcript.test.tsx`
 - Modify: `00plans/story-session-play-screen-rework.md`
 
-- [ ] **Step 1: Write failing transcript tests**
+- [x] **Step 1: Write failing transcript tests**
 
 Update `tests/app/story-session-transcript.test.tsx`:
 
@@ -178,7 +178,7 @@ Update `tests/app/story-session-transcript.test.tsx`:
 - Add a read-only empty-state rerender with `messages={[]}` and assert
   `Ходы сохранены для чтения, а новые действия закрыты.`.
 
-- [ ] **Step 2: Run transcript test and verify RED**
+- [x] **Step 2: Run transcript test and verify RED**
 
 Run:
 
@@ -189,7 +189,7 @@ npm test -- tests/app/story-session-transcript.test.tsx
 Expected: FAIL because the transcript does not yet render the new descriptions, choice heading, action preview,
 or aria label.
 
-- [ ] **Step 3: Update transcript rendering**
+- [x] **Step 3: Update transcript rendering**
 
 Modify `StorySessionTranscript.tsx`:
 
@@ -208,7 +208,7 @@ Modify `StorySessionTranscript.tsx`:
 - Keep `onSelectChoice(choice)` unchanged.
 - Update `StorySessionLengthIndicator` to use `getSceneLengthPresentation(signals)` and map returned metrics.
 
-- [ ] **Step 4: Update CSS for transcript hierarchy**
+- [x] **Step 4: Update CSS for transcript hierarchy**
 
 Modify `StorySessionScreen.module.css`:
 
@@ -219,7 +219,7 @@ Modify `StorySessionScreen.module.css`:
 - Add `.choiceLabel` and `.choiceActionPreview`.
 - Do not add nested card styling or move layout responsibility into the container.
 
-- [ ] **Step 5: Run transcript and model tests and verify GREEN**
+- [x] **Step 5: Run transcript and model tests and verify GREEN**
 
 Run:
 
@@ -229,7 +229,7 @@ npm test -- tests/app/story-session-play-model.test.ts tests/app/story-session-t
 
 Expected: PASS.
 
-- [ ] **Step 6: Update this plan checklist**
+- [x] **Step 6: Update this plan checklist**
 
 Mark Task 2 checkboxes `[x]` after the commands above pass.
 
@@ -243,7 +243,7 @@ Mark Task 2 checkboxes `[x]` after the commands above pass.
 - Modify: `tests/app/story-session-screen-view.test.tsx`
 - Modify: `00plans/story-session-play-screen-rework.md`
 
-- [ ] **Step 1: Write failing header tests**
+- [x] **Step 1: Write failing header tests**
 
 Update `tests/app/story-session-header.test.tsx`:
 
@@ -253,7 +253,7 @@ Update `tests/app/story-session-header.test.tsx`:
 - In the completed-scene test, replace the old `Пора подвязывать` assertion with `Можно завершать`.
 - Keep callback and disabled-control assertions unchanged.
 
-- [ ] **Step 2: Run header test and verify RED**
+- [x] **Step 2: Run header test and verify RED**
 
 Run:
 
@@ -263,7 +263,7 @@ npm test -- tests/app/story-session-header.test.tsx
 
 Expected: FAIL because the title block has no test id and the wrap label is still old.
 
-- [ ] **Step 3: Move length indicator into title block**
+- [x] **Step 3: Move length indicator into title block**
 
 Modify `StorySessionHeader.tsx`:
 
@@ -273,7 +273,7 @@ Modify `StorySessionHeader.tsx`:
 - Do not change action callbacks, disabled states, or labels for context, role, Codex, psyche review or
   completion.
 
-- [ ] **Step 4: Adjust header CSS**
+- [x] **Step 4: Adjust header CSS**
 
 Modify `StorySessionScreen.module.css`:
 
@@ -281,7 +281,7 @@ Modify `StorySessionScreen.module.css`:
 - Change `.lengthBar` to `justify-content: flex-start` and `min-width: 0`.
 - Keep `.headerActions` grouped on the right and responsive.
 
-- [ ] **Step 5: Run header/view/transcript tests and verify GREEN**
+- [x] **Step 5: Run header/view/transcript tests and verify GREEN**
 
 Run:
 
@@ -292,7 +292,7 @@ npm test -- tests/app/story-session-header.test.tsx tests/app/story-session-scre
 Expected: PASS. If `story-session-screen-view.test.tsx` fails because the choice button accessible name changed,
 update it to click `Выбрать вариант: ...` or assert visible choice text without loosening unrelated assertions.
 
-- [ ] **Step 6: Update this plan checklist**
+- [x] **Step 6: Update this plan checklist**
 
 Mark Task 3 checkboxes `[x]` after the commands above pass.
 
@@ -304,7 +304,7 @@ Mark Task 3 checkboxes `[x]` after the commands above pass.
 - Optionally modify: `00wiki/ai-interactive-story.md` only if this small copy/layout change needs user-facing
   docs. Prefer no wiki change if behavior is unchanged.
 
-- [ ] **Step 1: Run focused app tests**
+- [x] **Step 1: Run focused app tests**
 
 Run:
 
@@ -314,7 +314,7 @@ npm run test:story:ui
 
 Expected: PASS.
 
-- [ ] **Step 2: Run required Story gates**
+- [x] **Step 2: Run required Story gates**
 
 Run:
 
@@ -327,7 +327,7 @@ npm run build
 
 Expected: all PASS.
 
-- [ ] **Step 3: Run format, whitespace and file audit checks**
+- [x] **Step 3: Run format, whitespace and file audit checks**
 
 Run:
 
@@ -339,7 +339,7 @@ npm run audit:story-files
 
 Expected: all PASS, and `npm run audit:story-files` reports only `ok` rows.
 
-- [ ] **Step 4: Inspect the final diff**
+- [x] **Step 4: Inspect the final diff**
 
 Check:
 
@@ -351,7 +351,7 @@ Check:
 - length label no longer says `Пора подвязывать`;
 - files stay under warning thresholds.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 If all checks pass, commit:
 
