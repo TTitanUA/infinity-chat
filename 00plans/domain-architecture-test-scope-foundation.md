@@ -304,7 +304,11 @@ Future small stages should happen in this order:
    coverage in `tests/app/story-project-hub-screen-action-handlers.test.ts`;
    `src/features/story/StoryProjectHub.tsx` is now 580 lines and below the warning threshold while keeping React
    state/effects/refs, current snapshots, `window.infinity` wrappers, route actions, extraction handler-set
-   construction, render composition and overlay wiring. One hundred third backend
+   construction, render composition and overlay wiring. One hundred twelfth frontend split completed: Story Hub
+   canvas CSS now lives in `src/features/story/story-project-hub-canvas.module.css`, Story Hub React Flow
+   renderer CSS now lives in `src/features/story/story-project-hub-flow-renderers.module.css`, and
+   `src/features/story/StoryProjectHub.module.css` is now a wrapper-only `canvasHub` stylesheet below the
+   warning threshold. One hundred third backend
    split completed: Story Codex row-to-IPC DTO mapping
    now lives in `src/main/story/story-codex-dtos.ts` with focused coverage in
    `tests/main/story/story-codex-dtos.test.ts`; `src/main/services/story-codex-service.ts` is now 545 lines

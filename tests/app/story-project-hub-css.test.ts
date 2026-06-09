@@ -6,8 +6,16 @@ const storyProjectHubCss = readFileSync(
   resolve(process.cwd(), 'src/features/story/StoryProjectHub.module.css'),
   'utf8',
 );
+const storyProjectHubCanvasCss = readFileSync(
+  resolve(process.cwd(), 'src/features/story/story-project-hub-canvas.module.css'),
+  'utf8',
+);
 const storyProjectHubExtractionDialogsCss = readFileSync(
   resolve(process.cwd(), 'src/features/story/story-project-hub-extraction-dialogs.module.css'),
+  'utf8',
+);
+const storyProjectHubFlowRenderersCss = readFileSync(
+  resolve(process.cwd(), 'src/features/story/story-project-hub-flow-renderers.module.css'),
   'utf8',
 );
 const storyProjectHubSidebarsCss = readFileSync(
@@ -22,12 +30,33 @@ const storyProjectHubTemplateScreenCss = readFileSync(
 function readCssRule(css: string, selector: string): string {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  return (
-    css.match(new RegExp(`${escapedSelector}\\s*{(?<body>[^}]*)}`, 's'))?.groups?.body ?? ''
-  );
+  return css.match(new RegExp(`${escapedSelector}\\s*{(?<body>[^}]*)}`, 's'))?.groups?.body ?? '';
 }
 
 describe('Story Project Hub CSS', () => {
+  it('keeps canvas and React Flow renderer styles beside their owner modules', () => {
+    const canvasHubRule = readCssRule(storyProjectHubCss, '.canvasHub');
+    const mapCanvasRule = readCssRule(storyProjectHubCanvasCss, '.mapCanvas');
+    const canvasTitleRule = readCssRule(storyProjectHubCanvasCss, '.canvasTitle');
+    const flowControlsRule = readCssRule(storyProjectHubCanvasCss, '.flowControls');
+    const mapNodeRule = readCssRule(storyProjectHubFlowRenderersCss, '.mapNode');
+    const flowEdgeRule = readCssRule(storyProjectHubFlowRenderersCss, '.flowEdge');
+
+    expect(canvasHubRule).toMatch(
+      /(?:^|\n)\s*min-height:\s*calc\(100vh - var\(--top-bar-height\)\);/,
+    );
+    expect(storyProjectHubCss).not.toMatch(
+      /^\.(?:mapCanvas|canvasHeader|mapNode|mapGroup|flowEdge|hub|header|controlPanel|controlTile)\b/m,
+    );
+    expect(mapCanvasRule).toMatch(/(?:^|\n)\s*position:\s*relative;/);
+    expect(canvasTitleRule).toMatch(/(?:^|\n)\s*box-shadow:\s*var\(--shadow-soft\);/);
+    expect(flowControlsRule).toMatch(/(?:^|\n)\s*display:\s*grid;/);
+    expect(mapNodeRule).toMatch(/(?:^|\n)\s*width:\s*230px;/);
+    expect(flowEdgeRule).toMatch(
+      /(?:^|\n)\s*stroke:\s*color-mix\(in srgb,\s*var\(--color-accent\) 54%,\s*transparent\);/,
+    );
+  });
+
   it('keeps template selection in a centered workspace while the story canvas stays full bleed', () => {
     const canvasHubRule = readCssRule(storyProjectHubCss, '.canvasHub');
     const templateScreenRule = readCssRule(storyProjectHubTemplateScreenCss, '.templateScreen');

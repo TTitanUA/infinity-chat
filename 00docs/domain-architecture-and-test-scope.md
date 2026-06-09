@@ -129,7 +129,9 @@ Initial audit candidates:
 | `src/features/story/story-project-hub-derived-state.ts`                |          117 | Ok; owns window-free Story Hub setup fallback, map/layer/relation/selection/delete-target and initial-layout derived state.                                                                                                                                                                                                                                                |
 | `src/features/story/story-project-hub-relation-extraction-handlers.ts` |          241 | Ok; owns window-free relation extraction create-from-draft, continue and create-selected handler construction.                                                                                                                                                                                                                                                             |
 | `src/features/story/story-project-hub-layer-extraction-handler-set.ts` |          153 | Ok; owns window-free non-relation layer extraction handler-set construction, stable layer copy and source entity policy.                                                                                                                                                                                                                                                   |
-| `src/features/story/StoryProjectHub.module.css`                        |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                                                                                                                                                                       |
+| `src/features/story/StoryProjectHub.module.css`                        |            5 | Ok; wrapper-only CSS for the Story Hub container. Canvas shell and React Flow renderer styles live beside their owner modules.                                                                                                                                                                                                                                             |
+| `src/features/story/story-project-hub-canvas.module.css`               |          358 | Ok; owns Story Hub canvas shell CSS: layer rail, header/meta controls, React Flow shell, edge label buttons and canvas hint.                                                                                                                                                                                                                                               |
+| `src/features/story/story-project-hub-flow-renderers.module.css`       |          308 | Ok; owns Story Hub React Flow renderer CSS: group frames, node cards, handles and edge tone classes.                                                                                                                                                                                                                                                                       |
 | `src/features/story/StorySceneScreen.tsx`                              |          597 | Ok; pure model, window-free header/widgets/content and injected action helpers moved out, keep future edits focused on screen state, assistant overlay wiring, proposal transitions and IPC-backed save/start/delete orchestration.                                                                                                                                        |
 | `src/features/story/StorySceneAssistantDrawer.tsx`                     |          513 | Ok; pure scene assistant model helpers and drawer presentation moved out, keep future edits focused on React state, settings dialog lifecycle, persistence, stream handling and window-backed orchestration.                                                                                                                                                               |
 | `src/features/story/StoryDraftAssistantDrawer.tsx`                     |          598 | Ok; pure prompt/runtime/message model, quick-action UI, message-list presentation, runtime orchestration and settings patch derivation moved out, keep future edits focused on UI state, stream handling and event handlers.                                                                                                                                               |
@@ -424,8 +426,9 @@ orchestration.
 Completed frontend split: Story Hub extraction dialog CSS now lives in
 `src/features/story/story-project-hub-extraction-dialogs.module.css`, and Story Hub node inspector,
 layer/relation sidebars, delete relation dialog and readiness audit dialog CSS now lives in
-`src/features/story/story-project-hub-sidebars.module.css`; `StoryProjectHub.module.css` is now in the warning
-range and keeps shared canvas/template/map styling only.
+`src/features/story/story-project-hub-sidebars.module.css`; at that stage `StoryProjectHub.module.css` stayed
+in the warning range and kept shared canvas/template/map styling until the later canvas/flow CSS ownership
+split.
 
 Completed frontend split: Story Hub non-relation layer extraction config now lives in
 `src/features/story/story-project-hub-layer-extraction-config.ts`. It owns chat/session ids, codex kind ids,
@@ -570,14 +573,21 @@ Completed frontend split: Story Hub React Flow renderers now live in
 `src/features/story/story-project-hub-flow-renderers.ts`. It owns the exported `nodeTypes`/`edgeTypes` maps,
 while component-only renderer implementation lives in
 `src/features/story/story-project-hub-flow-renderer-components.tsx` and edge-tone class composition lives in
-`src/features/story/story-project-hub-flow-renderer-classes.ts`; `StoryProjectHub.tsx` keeps canvas data
+`src/features/story/story-project-hub-flow-renderer-classes.ts`; renderer CSS lives in
+`src/features/story/story-project-hub-flow-renderers.module.css`. `StoryProjectHub.tsx` keeps canvas data
 arrays, layout persistence, refs and interaction handlers.
 
 Completed frontend split: Story Hub canvas shell now lives in
 `src/features/story/story-project-hub-canvas.tsx`. It owns the layer rail, title/meta header, project/relation
-tool buttons, active-layer summary, React Flow shell, edge label buttons and canvas hint. `StoryProjectHub.tsx`
-keeps map data derivation, flow node/edge/label arrays, layout persistence, refs, routing callbacks and sidebar
-orchestration.
+tool buttons, active-layer summary, React Flow shell, edge label buttons and canvas hint. Its CSS lives in
+`src/features/story/story-project-hub-canvas.module.css`. `StoryProjectHub.tsx` keeps map data derivation, flow
+node/edge/label arrays, layout persistence, refs, routing callbacks and sidebar orchestration.
+
+Completed frontend split: Story Hub canvas and React Flow renderer styles now live beside their owner modules:
+`src/features/story/story-project-hub-canvas.module.css` owns canvas shell controls, React Flow shell styling,
+edge label buttons and responsive canvas rules, while
+`src/features/story/story-project-hub-flow-renderers.module.css` owns group frame, node card, handle and edge
+tone styling. `StoryProjectHub.module.css` is now wrapper-only for `canvasHub`.
 
 Completed frontend split: Story Hub canvas interaction handler construction now lives in
 `src/features/story/story-project-hub-canvas-interactions.ts`. It owns window-free layer group focus viewport

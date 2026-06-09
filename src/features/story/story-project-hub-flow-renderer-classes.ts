@@ -1,5 +1,5 @@
 import type { StoryMapEdge } from './story-project-hub-map-model';
-import styles from './StoryProjectHub.module.css';
+import styles from './story-project-hub-flow-renderers.module.css';
 
 export function getStoryHubFlowEdgeClassName(tone: StoryMapEdge['tone']): string {
   const toneClassName =

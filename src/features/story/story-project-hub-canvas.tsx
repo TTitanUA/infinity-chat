@@ -21,7 +21,7 @@ import {
 } from './story-project-hub-map-model';
 import { storyFlowEdgeTypes, storyFlowNodeTypes } from './story-project-hub-flow-renderers';
 import type { StoryHubLayer, StoryLayerSidebarMode } from './story-project-hub-ui';
-import styles from './StoryProjectHub.module.css';
+import styles from './story-project-hub-canvas.module.css';
 
 type StoryProjectHubLayerStat = {
   readonly count: number;

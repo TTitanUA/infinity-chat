@@ -15,7 +15,7 @@ import type {
   StoryFlowMapNode,
 } from './story-project-hub-map-model';
 import { getStoryHubFlowEdgeClassName } from './story-project-hub-flow-renderer-classes';
-import styles from './StoryProjectHub.module.css';
+import styles from './story-project-hub-flow-renderers.module.css';
 
 const storyGroupLayerFrameStyle = {
   background:
