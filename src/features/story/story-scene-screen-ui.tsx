@@ -1,8 +1,9 @@
 import type { JSX } from 'react';
-import { Check, ScrollText, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Bot, Check, Play, Save, ScrollText, Trash2, X } from 'lucide-react';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   Button,
+  IconButton,
   ModalBackdrop,
   ModalBody,
   ModalDialog,
@@ -11,6 +12,7 @@ import {
   StatusChip,
 } from '@shared/ui';
 import styles from './StoryCharacterScreen.module.css';
+import type { StorySceneScreenLoadStatus } from './story-scene-screen-content';
 import {
   describeScenePhase,
   isSceneReferenceSelected,
@@ -22,6 +24,104 @@ import type {
   SceneProfileProposalChange,
   StorySceneForm,
 } from './story-scene-proposals';
+
+type StorySceneScreenHeaderProps = {
+  readonly assistantOpen: boolean;
+  readonly deleteStatus: 'deleting' | 'error' | 'idle';
+  readonly isEditable: boolean;
+  readonly loadStatus: StorySceneScreenLoadStatus;
+  readonly onAssistantToggle: () => void;
+  readonly onBack: () => void;
+  readonly onDelete: () => void;
+  readonly onSave: () => void;
+  readonly onStart: () => void;
+  readonly projectTitle: string | null;
+  readonly saveErrorMessage: string;
+  readonly saveStatus: 'error' | 'idle' | 'saved' | 'saving';
+  readonly sessionLoaded: boolean;
+  readonly title: string;
+};
+
+export function StorySceneScreenHeader({
+  assistantOpen,
+  deleteStatus,
+  isEditable,
+  loadStatus,
+  onAssistantToggle,
+  onBack,
+  onDelete,
+  onSave,
+  onStart,
+  projectTitle,
+  saveErrorMessage,
+  saveStatus,
+  sessionLoaded,
+  title,
+}: StorySceneScreenHeaderProps): JSX.Element {
+  const actionDisabled = loadStatus !== 'loaded' || !isEditable || saveStatus === 'saving';
+
+  return (
+    <header className={styles.header}>
+      <div className={styles.titleBlock}>
+        <span className={styles.kicker}>
+          <ScrollText size={16} aria-hidden="true" />
+          Story scene
+        </span>
+        <h1 id="story-scene-title">{title}</h1>
+        <p>{projectTitle ?? 'Редактор сцены'}</p>
+      </div>
+      <div className={styles.actions}>
+        <IconButton label="Назад к пульту" onClick={onBack}>
+          <ArrowLeft size={17} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          aria-expanded={assistantOpen}
+          disabled={loadStatus !== 'loaded' || !isEditable}
+          label="AI ассистент"
+          onClick={onAssistantToggle}
+        >
+          <Bot size={17} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          disabled={loadStatus !== 'loaded' || !sessionLoaded || deleteStatus === 'deleting'}
+          label="Удалить сцену"
+          onClick={onDelete}
+        >
+          <Trash2 size={17} aria-hidden="true" />
+        </IconButton>
+        {saveStatus === 'saved' ? (
+          <StatusChip
+            className={styles.actionStatus}
+            dotLabel="Сохранено"
+            role="status"
+            tone="success"
+          >
+            Сохранено
+          </StatusChip>
+        ) : null}
+        {saveStatus === 'error' ? (
+          <StatusChip
+            className={styles.actionStatus}
+            dotLabel="Не сохранено"
+            role="alert"
+            title={saveErrorMessage || 'Не сохранено'}
+            tone="warning"
+          >
+            Не сохранено
+          </StatusChip>
+        ) : null}
+        <Button disabled={actionDisabled} onClick={onSave} variant="secondary">
+          <Save size={16} aria-hidden="true" />
+          Сохранить сцену
+        </Button>
+        <Button disabled={actionDisabled} onClick={onStart} variant="primary">
+          <Play size={16} aria-hidden="true" />
+          Запустить сцену
+        </Button>
+      </div>
+    </header>
+  );
+}
 
 export function DeleteSceneDialog({
   errorMessage,

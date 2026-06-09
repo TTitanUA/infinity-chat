@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  clearStorySceneValidationError,
   createAssistantProfile,
   createSceneAssistantChatKey,
   createSceneForm,
@@ -42,7 +43,12 @@ describe('story scene screen model', () => {
               playerRoleLabel: 'Герой',
               playerRoleMode: 'character',
               softLengthTarget: { unit: 'turns', value: 6, note: 'спокойный темп' },
-              references: { fileIds: ['file-1'], memoryItemIds: [], storyEntityIds: [], storyEventIds: [] },
+              references: {
+                fileIds: ['file-1'],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
             },
           },
         },
@@ -122,12 +128,8 @@ describe('story scene screen model', () => {
       storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
     ];
 
-    expect(updateSceneReferenceText('CH_HERO_1\nCH_MILA_1', 'CH_MILA_1', false)).toBe(
-      'CH_HERO_1',
-    );
-    expect(updateSceneReferenceText('CH_HERO_1', 'CH_MILA_1', true)).toBe(
-      'CH_HERO_1\nCH_MILA_1',
-    );
+    expect(updateSceneReferenceText('CH_HERO_1\nCH_MILA_1', 'CH_MILA_1', false)).toBe('CH_HERO_1');
+    expect(updateSceneReferenceText('CH_HERO_1', 'CH_MILA_1', true)).toBe('CH_HERO_1\nCH_MILA_1');
     expect(isSceneReferenceSelected('hero\nМила', characters[0]!)).toBe(true);
     expect(isSceneReferenceSelected('hero\nМила', characters[1]!)).toBe(true);
     expect(getSelectedParticipantCharacters('CH_MILA_1\nhero\nCH_MILA_1', characters)).toEqual([
@@ -140,9 +142,11 @@ describe('story scene screen model', () => {
   });
 
   it('reads scene phase and session kind defensively', () => {
-    expect(getStoryScenePhase(session({ settings: { story: { sessionKind: 'scene', phase: 'ready' } } }))).toBe(
-      'ready',
-    );
+    expect(
+      getStoryScenePhase(
+        session({ settings: { story: { sessionKind: 'scene', phase: 'ready' } } }),
+      ),
+    ).toBe('ready');
     expect(getStoryScenePhase(session({ settings: {} }))).toBe('draft');
     expect(isStorySceneSession(session())).toBe(true);
     expect(isStorySceneSession(session({ settings: { story: { sessionKind: 'chat' } } }))).toBe(
@@ -153,6 +157,20 @@ describe('story scene screen model', () => {
     expect(describeScenePhase('ready')).toBe('Готова');
     expect(describeScenePhase('unknown')).toBe('Черновик');
     expect(createSceneAssistantChatKey(' Scene 1 / Draft ')).toBe('story-scene-scene-1-draft');
+  });
+
+  it('clears one validation error while preserving unchanged error state', () => {
+    const errors = {
+      location: 'locationRequired',
+      participantsText: 'participantsRequired',
+    } as const;
+    const clearedErrors = clearStorySceneValidationError(errors, 'location');
+
+    expect(clearedErrors).toEqual({
+      participantsText: 'participantsRequired',
+    });
+    expect(clearedErrors).not.toBe(errors);
+    expect(clearStorySceneValidationError(errors, 'npcAgentsText')).toBe(errors);
   });
 });
 

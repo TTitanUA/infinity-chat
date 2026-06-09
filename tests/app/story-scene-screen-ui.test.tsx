@@ -8,6 +8,7 @@ import {
   SceneReferenceChecklist,
   SceneSummary,
   SceneValidationError,
+  StorySceneScreenHeader,
 } from '@features/story/story-scene-screen-ui';
 import type { SceneProfileProposal, StorySceneForm } from '@features/story/story-scene-proposals';
 
@@ -16,6 +17,108 @@ type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
 const timestamp = '2026-05-29T10:00:00.000Z';
 
 describe('story scene screen UI', () => {
+  it('renders scene header controls and emits action callbacks', () => {
+    const onAssistantToggle = vi.fn();
+    const onBack = vi.fn();
+    const onDelete = vi.fn();
+    const onSave = vi.fn();
+    const onStart = vi.fn();
+
+    const { rerender } = render(
+      <StorySceneScreenHeader
+        assistantOpen={false}
+        deleteStatus="idle"
+        isEditable
+        loadStatus="loaded"
+        onAssistantToggle={onAssistantToggle}
+        onBack={onBack}
+        onDelete={onDelete}
+        onSave={onSave}
+        onStart={onStart}
+        projectTitle="Пансионат у моря"
+        saveErrorMessage=""
+        saveStatus="saved"
+        sessionLoaded
+        title="Кухня утром"
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Кухня утром' })).toBeInTheDocument();
+    expect(screen.getByText('Story scene')).toBeInTheDocument();
+    expect(screen.getByText('Пансионат у моря')).toBeInTheDocument();
+    expect(screen.getByText('Сохранено')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Назад к пульту' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить сцену' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить сцену' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onAssistantToggle).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onStart).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <StorySceneScreenHeader
+        assistantOpen
+        deleteStatus="deleting"
+        isEditable={false}
+        loadStatus="error"
+        onAssistantToggle={onAssistantToggle}
+        onBack={onBack}
+        onDelete={onDelete}
+        onSave={onSave}
+        onStart={onStart}
+        projectTitle={null}
+        saveErrorMessage="Не удалось сохранить сцену."
+        saveStatus="error"
+        sessionLoaded={false}
+        title="Сцена"
+      />,
+    );
+
+    expect(screen.getByText('Редактор сцены')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'AI ассистент' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Удалить сцену' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Сохранить сцену' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Запустить сцену' })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Не сохранено');
+
+    fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить сцену' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить сцену' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
+
+    expect(onAssistantToggle).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onStart).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <StorySceneScreenHeader
+        assistantOpen={false}
+        deleteStatus="idle"
+        isEditable
+        loadStatus="loaded"
+        onAssistantToggle={onAssistantToggle}
+        onBack={onBack}
+        onDelete={onDelete}
+        onSave={onSave}
+        onStart={onStart}
+        projectTitle="Пансионат у моря"
+        saveErrorMessage=""
+        saveStatus="saving"
+        sessionLoaded
+        title="Кухня утром"
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Сохранить сцену' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Запустить сцену' })).toBeDisabled();
+  });
+
   it('renders scene reference checklist and emits refSlug selection changes', () => {
     const onToggle = vi.fn();
 

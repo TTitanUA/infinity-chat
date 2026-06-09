@@ -2,6 +2,7 @@ import {
   deriveStoryScenePreparationDraft,
   parseStorySceneTextList,
   type StoryScenePreparationDraft,
+  type StoryScenePreparationValidationErrors,
 } from '@features/projects/story-scene-preparation-model';
 import type { IpcResponse } from '@shared/ipc';
 import {
@@ -45,8 +46,7 @@ export const roleModeOptions = [
   readonly summary: string;
 }[];
 
-export const playerCharacterRoleInstructions =
-  'Игрок действует через выбранного персонажа сцены.';
+export const playerCharacterRoleInstructions = 'Игрок действует через выбранного персонажа сцены.';
 
 const unknownStoryEntityReferenceLabel = 'Неизвестная сущность';
 
@@ -171,8 +171,7 @@ export function describeParticipantText(
     characters.map((character) => [character.refSlug, formatStoryEntityRef(character)]),
   );
   const participants = parseStorySceneTextList(participantsText).map(
-    (item) =>
-      namesByRefSlug.get(item) ?? namesById.get(item) ?? unknownStoryEntityReferenceLabel,
+    (item) => namesByRefSlug.get(item) ?? namesById.get(item) ?? unknownStoryEntityReferenceLabel,
   );
 
   return participants.length > 0 ? participants.join(', ') : 'Участники пока не заданы.';
@@ -219,6 +218,20 @@ export function getErrorMessage(error: unknown, fallback: string): string {
   }
 
   return fallback;
+}
+
+export function clearStorySceneValidationError(
+  errors: StoryScenePreparationValidationErrors,
+  field: keyof StoryScenePreparationValidationErrors,
+): StoryScenePreparationValidationErrors {
+  if (!errors[field]) {
+    return errors;
+  }
+
+  const nextErrors = { ...errors };
+  delete nextErrors[field];
+
+  return nextErrors;
 }
 
 function getStorySettings(session: StorySceneSession | null): Record<string, unknown> | null {

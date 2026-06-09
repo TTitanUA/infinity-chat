@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { ArrowLeft, Bot, Play, Save, ScrollText, Trash2 } from 'lucide-react';
 import { selectActiveOverlay, useUiStore } from '@app/state';
 import {
   buildStoryScenePreparationPayload,
@@ -7,11 +6,12 @@ import {
   validateStoryScenePreparationDraft,
   type StoryScenePreparationValidationErrors,
 } from '@features/projects/story-scene-preparation-model';
-import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StorySceneAssistantDrawer } from './StorySceneAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
 import type { SceneProfilePatchToolCall } from './story-scene-assistant-tools';
+import { enableMissingSelectedCharacterAgents } from './story-scene-screen-actions';
 import {
+  clearStorySceneValidationError,
   createAssistantProfile,
   createSceneAssistantChatKey,
   createSceneForm,
@@ -32,7 +32,7 @@ import {
   StorySceneScreenContent,
   type StorySceneScreenLoadStatus,
 } from './story-scene-screen-content';
-import { DeleteSceneDialog } from './story-scene-screen-ui';
+import { DeleteSceneDialog, StorySceneScreenHeader } from './story-scene-screen-ui';
 import {
   applySceneProposalChange,
   createSceneProfileProposal,
@@ -357,10 +357,6 @@ export function StorySceneScreen({
     }
   }
 
-  async function handleSaveScene(): Promise<StorySceneSession | null> {
-    return saveScene({ requireValid: false });
-  }
-
   async function handleStartScene(): Promise<void> {
     if (form === null) {
       return;
@@ -388,10 +384,11 @@ export function StorySceneScreen({
         selectedEntityIds.add(agent.entityId);
       }
 
-      await ensureSelectedCharacterAgentsEnabled({
+      await enableMissingSelectedCharacterAgents({
         agents,
         projectId,
         selectedEntityIds: [...selectedEntityIds],
+        updateAgent: window.infinity.storyCharacterAgents.update,
       });
       const confirmedSession = await window.infinity.storyScenes.confirmPreparation({
         sessionId: sceneId,
@@ -525,73 +522,22 @@ export function StorySceneScreen({
 
   return (
     <section aria-labelledby="story-scene-title" className={styles.screen}>
-      <header className={styles.header}>
-        <div className={styles.titleBlock}>
-          <span className={styles.kicker}>
-            <ScrollText size={16} aria-hidden="true" />
-            Story scene
-          </span>
-          <h1 id="story-scene-title">{title}</h1>
-          <p>{project?.title ?? 'Редактор сцены'}</p>
-        </div>
-        <div className={styles.actions}>
-          <IconButton label="Назад к пульту" onClick={handleBack}>
-            <ArrowLeft size={17} aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            aria-expanded={assistantOpen}
-            disabled={loadStatus !== 'loaded' || !isEditable}
-            label="AI ассистент"
-            onClick={handleAssistantToggle}
-          >
-            <Bot size={17} aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            disabled={loadStatus !== 'loaded' || session === null || deleteStatus === 'deleting'}
-            label="Удалить сцену"
-            onClick={handleDeleteRequest}
-          >
-            <Trash2 size={17} aria-hidden="true" />
-          </IconButton>
-          {saveStatus === 'saved' ? (
-            <StatusChip
-              className={styles.actionStatus}
-              dotLabel="Сохранено"
-              role="status"
-              tone="success"
-            >
-              Сохранено
-            </StatusChip>
-          ) : null}
-          {saveStatus === 'error' ? (
-            <StatusChip
-              className={styles.actionStatus}
-              dotLabel="Не сохранено"
-              role="alert"
-              title={saveErrorMessage || 'Не сохранено'}
-              tone="warning"
-            >
-              Не сохранено
-            </StatusChip>
-          ) : null}
-          <Button
-            disabled={loadStatus !== 'loaded' || !isEditable || saveStatus === 'saving'}
-            onClick={() => void handleSaveScene()}
-            variant="secondary"
-          >
-            <Save size={16} aria-hidden="true" />
-            Сохранить сцену
-          </Button>
-          <Button
-            disabled={loadStatus !== 'loaded' || !isEditable || saveStatus === 'saving'}
-            onClick={() => void handleStartScene()}
-            variant="primary"
-          >
-            <Play size={16} aria-hidden="true" />
-            Запустить сцену
-          </Button>
-        </div>
-      </header>
+      <StorySceneScreenHeader
+        assistantOpen={assistantOpen}
+        deleteStatus={deleteStatus}
+        isEditable={isEditable}
+        loadStatus={loadStatus}
+        onAssistantToggle={handleAssistantToggle}
+        onBack={handleBack}
+        onDelete={handleDeleteRequest}
+        onSave={() => void saveScene({ requireValid: false })}
+        onStart={() => void handleStartScene()}
+        projectTitle={project?.title ?? null}
+        saveErrorMessage={saveErrorMessage}
+        saveStatus={saveStatus}
+        sessionLoaded={session !== null}
+        title={title}
+      />
 
       {saveStatus === 'error' && saveErrorMessage.length > 0 ? (
         <p className={styles.saveError} role="alert">
@@ -608,7 +554,7 @@ export function StorySceneScreen({
         onActorControllerChange={updateActorController}
         onAllProposalChangesStatus={handleAllProposalChanges}
         onClearValidationError={clearValidationError}
-        onFormSubmit={() => void handleSaveScene()}
+        onFormSubmit={() => void saveScene({ requireValid: false })}
         onNpcAgentReferenceChange={updateNpcAgentReference}
         onOpenScene={onOpenScene}
         onParticipantReferenceChange={updateParticipantReference}
@@ -644,45 +590,7 @@ export function StorySceneScreen({
       ) : null}
     </section>
   );
-
   function clearValidationError(field: keyof StoryScenePreparationValidationErrors): void {
-    setValidationErrors((current) => {
-      if (!current[field]) {
-        return current;
-      }
-
-      const nextErrors = { ...current };
-      delete nextErrors[field];
-
-      return nextErrors;
-    });
+    setValidationErrors((current) => clearStorySceneValidationError(current, field));
   }
-}
-
-async function ensureSelectedCharacterAgentsEnabled(input: {
-  readonly agents: readonly CharacterAgent[];
-  readonly projectId: string;
-  readonly selectedEntityIds: readonly string[];
-}): Promise<void> {
-  const selectedEntityIds = new Set(input.selectedEntityIds);
-  const agentsToEnable = input.agents.filter(
-    (agent) => selectedEntityIds.has(agent.entityId) && !agent.enabled && agent.id === null,
-  );
-
-  await Promise.all(
-    agentsToEnable.map((agent) =>
-      window.infinity.storyCharacterAgents.update({
-        projectId: input.projectId,
-        entityId: agent.entityId,
-        config: {
-          boundaries: agent.boundaries,
-          displayName: agent.displayName || agent.characterName,
-          enabled: true,
-          goals: agent.goals,
-          privateNotes: '',
-          publicPersona: agent.publicPersona || agent.characterSummary,
-        },
-      }),
-    ),
-  );
 }

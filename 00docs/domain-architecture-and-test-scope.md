@@ -125,7 +125,7 @@ Initial audit candidates:
 | `src/features/story/StoryCodexDrawer.tsx`                   |          583 | Ok; pure model helpers and draft dialog presentation moved out, keep future edits focused on React query/mutation binding, list rendering and draft state wiring.                                                                                           |
 | `src/features/story/StoryProjectHub.tsx`                    |          909 | Warning; hub model/prompt/parser/UI/config/runner/persistence/action/map-state/assistant/relation-delete/manual-create/template/content/flow-renderer/canvas/overlay/binding/handler slices extracted, keep remaining edits focused on state/orchestration. |
 | `src/features/story/StoryProjectHub.module.css`             |          829 | Warning; keep shared hub canvas/map/control styles here, while extracted template/dialog/sidebar UI CSS lives beside its components.                                                                                                                        |
-| `src/features/story/StorySceneScreen.tsx`                   |          689 | Warning; pure model, presentational UI blocks and screen content moved out, keep future edits focused on screen state, assistant overlay wiring and IPC-backed actions.                                                                                     |
+| `src/features/story/StorySceneScreen.tsx`                   |          597 | Ok; pure model, window-free header/widgets/content and injected action helpers moved out, keep future edits focused on screen state, assistant overlay wiring, proposal transitions and IPC-backed save/start/delete orchestration.                         |
 | `src/features/story/StorySceneAssistantDrawer.tsx`          |          513 | Ok; pure scene assistant model helpers and drawer presentation moved out, keep future edits focused on React state, settings dialog lifecycle, persistence, stream handling and window-backed orchestration.                                                |
 | `src/features/story/StoryDraftAssistantDrawer.tsx`          |          598 | Ok; pure prompt/runtime/message model, quick-action UI, message-list presentation, runtime orchestration and settings patch derivation moved out, keep future edits focused on UI state, stream handling and event handlers.                                |
 | `src/features/story/StoryCharacterAssistantDrawer.tsx`      |          548 | Ok; pure assistant kind/session/prompt/message model and drawer presentation moved out, keep future edits focused on settings dialog lifecycle, provider/model loading, stream handling and window-backed orchestration.                                    |
@@ -256,13 +256,19 @@ save/start/delete actions and JSX.
 
 Completed frontend split: Story Scene presentational UI now lives in
 `src/features/story/story-scene-screen-ui.tsx` with focused coverage in
-`tests/app/story-scene-screen-ui.test.tsx`; `StorySceneScreen.tsx` keeps loading, React state,
-assistant overlay wiring, IPC-backed save/start/delete actions and form orchestration.
+`tests/app/story-scene-screen-ui.test.tsx`; the module owns the window-free header/actions, delete scene dialog,
+reference checklist, actor controller controls, scene summary, inline proposal, proposal preview and validation
+error rendering.
 
 Completed frontend split: Story Scene screen content now lives in
 `src/features/story/story-scene-screen-content.tsx` with focused coverage in
-`tests/app/story-scene-screen-content.test.tsx`; `StorySceneScreen.tsx` keeps loading, React state, assistant
-overlay wiring, proposal application and IPC-backed save/start/delete actions.
+`tests/app/story-scene-screen-content.test.tsx`; `StorySceneScreen.tsx` keeps loading, React state/effects,
+assistant overlay lifecycle, proposal transitions and IPC-backed save/start/delete orchestration.
+
+Completed frontend split: Story Scene screen action helpers now live in
+`src/features/story/story-scene-screen-actions.ts` with focused coverage in
+`tests/app/story-scene-screen-actions.test.ts`; the module owns injected, window-free character-agent enabling
+for selected scene participants while `StorySceneScreen.tsx` supplies the `window.infinity` updater.
 
 Completed frontend split: Story Location pure model helpers now live in
 `src/features/story/story-location-screen-model.ts` with focused coverage in

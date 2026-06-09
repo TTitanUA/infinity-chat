@@ -310,9 +310,9 @@ Future small stages should happen in this order:
    assistant orchestration.
    Seventy-eighth frontend split completed: Story Scene screen content now lives in
    `src/features/story/story-scene-screen-content.tsx` with focused coverage in
-   `tests/app/story-scene-screen-content.test.tsx`; `src/features/story/StorySceneScreen.tsx` is now 689 lines
-   and keeps loading, React state, assistant overlay wiring, proposal application and IPC-backed
-   save/start/delete actions.
+   `tests/app/story-scene-screen-content.test.tsx`; `src/features/story/StorySceneScreen.tsx` was 689 lines
+   after that slice and kept loading, React state, assistant overlay wiring, proposal application and
+   IPC-backed save/start/delete actions until the later header/action helper split.
    Seventy-ninth frontend split completed: Story Codex Drawer draft dialog presentation now lives in
    `src/features/story/story-codex-drawer-dialogs.tsx` with focused coverage in
    `tests/app/story-codex-drawer-dialogs.test.tsx`; `src/features/story/StoryCodexDrawer.tsx` is now 583 lines,
@@ -410,6 +410,14 @@ Future small stages should happen in this order:
    `tests/app/story-parameters-screen-ui.test.tsx`; `src/features/story/StoryParametersScreen.tsx` is now 322
    lines and keeps project loading, React state/effects, assistant overlay lifecycle, proposal accept/reject
    transitions, IPC-backed save orchestration and assistant drawer wiring.
+   Ninety-eighth frontend split completed: Story Scene screen header presentation now lives in
+   `src/features/story/story-scene-screen-ui.tsx`, selected-character-agent enabling now lives in
+   `src/features/story/story-scene-screen-actions.ts`, and pure validation-error clearing lives in
+   `src/features/story/story-scene-screen-model.ts` with focused coverage in
+   `tests/app/story-scene-screen-ui.test.tsx`, `tests/app/story-scene-screen-actions.test.ts` and
+   `tests/app/story-scene-screen-model.test.ts`; `src/features/story/StorySceneScreen.tsx` is now 597 lines
+   and keeps loading, React state/effects, assistant overlay lifecycle, proposal transitions, IPC-backed
+   save/start/delete orchestration and assistant drawer wiring.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
