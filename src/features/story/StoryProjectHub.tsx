@@ -15,18 +15,14 @@ import {
   openStoryHubRelationsSidebar,
 } from './story-project-hub-navigation-actions';
 import { storyHubLayers } from './story-project-hub-content';
+import { createStoryProjectHubDerivedState } from './story-project-hub-derived-state';
 import { StoryProjectHubCanvas } from './story-project-hub-canvas';
 import { StoryProjectHubOverlays } from './story-project-hub-overlays';
 import { StoryTemplateSelectionScreen } from './story-project-hub-template-screen';
 import {
-  countStoryNodesByLayer,
   createFlowEdgeLabels,
-  createInitialStoryFlowNodes,
   createStoryCanvasLayoutFromFlowNodes,
   createStoryLayerFocusViewport,
-  createStoryMapEdges,
-  createStoryMapNodes,
-  createStoryMapSignature,
   enforceStoryFlowGroupMinSizes,
   getStoryLayerProfileKindId,
   isStoryFlowGroupNode,
@@ -59,7 +55,6 @@ import {
 } from './story-project-hub-relation-delete-actions';
 import type { RelationToolId } from './story-project-hub-relation-tools';
 import {
-  createRelationDeleteTarget,
   type CharacterExtractionPipelineState,
   type ReadinessAuditState,
   type RelationExtractionPipelineState,
@@ -69,19 +64,12 @@ import {
 import styles from './StoryProjectHub.module.css';
 
 type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
-type StorySetup = NonNullable<StoryProject['storySetup']>;
 type StoryLayerAssistantSession = IpcResponse<'sessions:list'>[number];
 
 type StoryProjectHubProps = {
   readonly onProjectChanged: () => Promise<void> | void;
   readonly onProjectSettingsOpen: () => void;
   readonly project: StoryProject;
-};
-
-const emptyStorySetup: StorySetup = {
-  draftMarkdown: '',
-  setupPhase: 'template-pending',
-  templateId: null,
 };
 
 type LocationExtractionPipelineState = CharacterExtractionPipelineState;
@@ -145,7 +133,6 @@ export function StoryProjectHub({
   const flowInstanceRef = useRef<ReactFlowInstance<StoryFlowNode, StoryFlowEdge> | null>(null);
   const layoutSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
-  const storySetup = project.storySetup ?? emptyStorySetup;
   const {
     createCreativeRuntimeSettings,
     createLowPrecisionRuntimeSettings,
@@ -164,51 +151,30 @@ export function StoryProjectHub({
       }),
     [],
   );
-  const templatePending = storySetup.templateId === null;
-  const storyMapNodes = useMemo(
+  const {
+    activeLayer,
+    activeRelations,
+    initialLayoutNodes,
+    layerStats,
+    relationDeleteTarget,
+    selectedNode,
+    storyMapEdges,
+    storyMapNodes,
+    storyMapSignature,
+    storySetup,
+    templatePending,
+  } = useMemo(
     () =>
-      createStoryMapNodes({
-        entities: mapLoadState.entities,
-        sessions: mapLoadState.sessions,
-        storySetup,
+      createStoryProjectHubDerivedState({
+        activeLayerId,
+        fallbackLayer: storyHubLayers[0]!,
+        layerDefinitions: storyHubLayers,
+        mapLoadState,
+        projectStorySetup: project.storySetup,
+        relationDeleteTargetId,
+        selectedNodeId,
       }),
-    [mapLoadState.entities, mapLoadState.sessions, storySetup],
-  );
-  const storyMapEdges = useMemo(
-    () => createStoryMapEdges({ nodes: storyMapNodes, relations: mapLoadState.relations }),
-    [mapLoadState.relations, storyMapNodes],
-  );
-  const activeLayer =
-    storyHubLayers.find((layer) => layer.id === activeLayerId) ?? storyHubLayers[0]!;
-  const layerStats = useMemo(
-    () =>
-      storyHubLayers.map((layer) => ({
-        count: countStoryNodesByLayer(layer.id, storyMapNodes),
-        layer,
-      })),
-    [storyMapNodes],
-  );
-  const activeRelations = useMemo(
-    () => mapLoadState.relations.filter((relation) => relation.status === 'active'),
-    [mapLoadState.relations],
-  );
-  const relationDeleteTarget = useMemo(
-    () =>
-      relationDeleteTargetId === null
-        ? null
-        : createRelationDeleteTarget({
-            entities: mapLoadState.entities,
-            relation:
-              activeRelations.find((relation) => relation.id === relationDeleteTargetId) ?? null,
-          }),
-    [activeRelations, mapLoadState.entities, relationDeleteTargetId],
-  );
-  const selectedNode = storyMapNodes.find((node) => node.id === selectedNodeId) ?? null;
-  const storyMapSignature = useMemo(() => createStoryMapSignature(storyMapNodes), [storyMapNodes]);
-  const storyCanvasLayout = storySetup.canvasLayout;
-  const initialLayoutNodes = useMemo(
-    () => createInitialStoryFlowNodes(storyMapNodes, storyCanvasLayout),
-    [storyMapNodes, storyCanvasLayout],
+    [activeLayerId, mapLoadState, project.storySetup, relationDeleteTargetId, selectedNodeId],
   );
   const [layoutState, setLayoutState] = useState<StoryFlowLayoutState>(() => ({
     nodes: initialLayoutNodes,
@@ -338,9 +304,7 @@ export function StoryProjectHub({
 
       setLayoutState((current) => {
         const currentNodes =
-          current.signature === storyMapSignature
-            ? current.nodes
-            : createInitialStoryFlowNodes(storyMapNodes, storyCanvasLayout);
+          current.signature === storyMapSignature ? current.nodes : initialLayoutNodes;
         const nodes = enforceStoryFlowGroupMinSizes(applyNodeChanges(changes, currentNodes));
 
         if (shouldPersistStoryFlowNodeChanges(changes)) {
@@ -357,7 +321,7 @@ export function StoryProjectHub({
         scheduleStoryCanvasLayoutSave(nextLayoutNodes);
       }
     },
-    [scheduleStoryCanvasLayoutSave, storyCanvasLayout, storyMapNodes, storyMapSignature],
+    [initialLayoutNodes, scheduleStoryCanvasLayoutSave, storyMapSignature],
   );
   const flowNodes = useMemo(
     () =>

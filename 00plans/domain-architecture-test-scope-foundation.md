@@ -275,7 +275,11 @@ Future small stages should happen in this order:
    `src/features/story/story-project-hub-navigation-actions.ts` with focused coverage in
    `tests/app/story-project-hub-navigation-actions.test.ts`; `src/features/story/StoryProjectHub.tsx` is now
    872 lines and keeps React state, `window.infinity` orchestration, extraction flows, map loading/layout,
-   relation deletion and render composition. One hundred third backend
+   relation deletion and render composition. One hundred sixth frontend split completed: Story Hub derived
+   state now lives in `src/features/story/story-project-hub-derived-state.ts` with focused coverage in
+   `tests/app/story-project-hub-derived-state.test.ts`; `src/features/story/StoryProjectHub.tsx` is now 836
+   lines and keeps React state/effects, refs, `window.infinity` orchestration, extraction flows, layout
+   persistence scheduling, relation deletion actions and render composition. One hundred third backend
    split completed: Story Codex row-to-IPC DTO mapping
    now lives in `src/main/story/story-codex-dtos.ts` with focused coverage in
    `tests/main/story/story-codex-dtos.test.ts`; `src/main/services/story-codex-service.ts` is now 545 lines
