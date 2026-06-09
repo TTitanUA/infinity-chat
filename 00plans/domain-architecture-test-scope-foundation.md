@@ -181,10 +181,10 @@ Future small stages should happen in this order:
    factories and completion review fixtures now live in
    `tests/main/services/story-scenes-service-test-utils.ts`; `tests/main/services/story-scenes-service.test.ts`
    is now 832 lines and in the warning range.
-   Forty-ninth frontend split completed: Story Character pure form/profile/proposal/relation model helpers now
-   live in `src/features/story/story-character-screen-model.ts` with focused coverage in
-   `tests/app/story-character-screen-model.test.ts`; `src/features/story/StoryCharacterScreen.tsx` is now 982
-   lines and in the warning range.
+   Forty-ninth frontend split completed: Story Character pure form/profile/proposal/relation model helpers were
+   first extracted into `src/features/story/story-character-screen-model.ts` with focused coverage in
+   `tests/app/story-character-screen-model.test.ts`; this boundary was refined again by the one hundredth
+   frontend split below.
    Fiftieth frontend split completed: Story Scene pure form/assistant-profile/reference/phase helpers now live
    in `src/features/story/story-scene-screen-model.ts` with focused coverage in
    `tests/app/story-scene-screen-model.test.ts`; `src/features/story/StorySceneScreen.tsx` is now 1310 lines
@@ -428,6 +428,14 @@ Future small stages should happen in this order:
    lines and keeps React Query loading/mutations, stream/cache updates, dialog state, role draft state,
    completion review orchestration, subjective proposal review orchestration and all `window.infinity`
    bindings.
+   One hundredth frontend split completed: Story Character profile/form/save helpers now live in
+   `src/features/story/story-character-profile-model.ts`, assistant patch proposal creation/application helpers
+   now live in `src/features/story/story-character-profile-proposal-model.ts`, shared field-key/importance/
+   age-token primitives now live in `src/features/story/story-character-profile-primitives.ts`, and
+   `src/features/story/story-character-screen-model.ts` is now a 127-line compatibility barrel plus relation
+   rows, entity lookup/upsert, assistant chat key and error fallback helpers. Focused coverage lives in
+   `tests/app/story-character-profile-model.test.ts` and the existing
+   `tests/app/story-character-screen-model.test.ts`.
 
 Each stage should run `npm run test:story`, `npm run typecheck`, `npm run lint`, and `npm run build`.
 Use `npm run test:story:ui` or `npm run test:story:shared` as extra narrowed lanes when a stage does not
