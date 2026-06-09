@@ -140,7 +140,8 @@ Initial audit candidates:
 | `src/features/story/story-character-profile-proposal-model.ts` |          243 | Ok; owns pure character assistant patch proposal creation and proposal application helpers.                                                                                                                                                                 |
 | `src/features/story/story-character-profile-primitives.ts`     |           89 | Ok; owns shared character profile field-key, importance and age-token primitives used by profile and proposal model helpers.                                                                                                                                |
 | `src/features/story/story-character-screen-model.ts`           |          127 | Ok; compatibility barrel for character model exports plus relation rows, entity lookup/upsert, assistant chat key and error fallback helpers.                                                                                                               |
-| `src/features/story/story-project-hub-flow-layout-model.ts`    |          643 | Warning; owns pure React Flow layout/viewport/serialization helpers, split only if canvas layout behavior grows further.                                                                                                                                    |
+| `src/features/story/story-project-hub-flow-layout-model.ts`    |          596 | Ok; owns pure React Flow layout types, group layout/min-size, saved canvas restore/serialize, edge-label geometry, persistence signals, type guards and active/selected flow node data updates.                                                             |
+| `src/features/story/story-project-hub-flow-viewport-model.ts`  |           57 | Ok; owns pure Story Hub flow layer focus viewport, group-node size fallback and canvas-number rounding helpers.                                                                                                                                             |
 | `src/features/story/story-project-hub-map-model.ts`            |          570 | Ok; owns pure Story data to map node/edge model helpers and re-exports flow layout helpers for compatibility.                                                                                                                                               |
 | `src/features/story/story-project-hub-relation-prompts.ts`     |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                                                                                                                                                |
 | `tests/main/services/story-runtime-service.*.test.ts`          |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                                                                                                                                                              |
@@ -155,9 +156,12 @@ orchestration and assistant/extraction flows.
 
 Completed frontend split: Story Hub React Flow layout model now lives in
 `src/features/story/story-project-hub-flow-layout-model.ts`. It owns `StoryFlow*` types, canvas size,
-group layout/min-size logic, saved canvas restore/serialize helpers, focus viewport calculation, edge-label
-geometry, layout persistence signals and active/selected flow node data updates. `story-project-hub-map-model.ts`
-now focuses on Story data to map nodes/edges, text helpers, default labels/titles and compatibility re-exports.
+group layout/min-size logic, saved canvas restore/serialize helpers, edge-label geometry, layout persistence
+signals and active/selected flow node data updates. Layer focus viewport calculation, group-node size fallback
+and canvas-number rounding now live in `src/features/story/story-project-hub-flow-viewport-model.ts`, with
+`story-project-hub-flow-layout-model.ts` re-exporting the public viewport helper for compatibility.
+`story-project-hub-map-model.ts` now focuses on Story data to map nodes/edges, text helpers, default
+labels/titles and compatibility re-exports.
 
 Completed frontend split: Story Hub relation tool ids, scout pass config, preconditions, allowed-scope text,
 runner prompt and tool-run truncation now live in `src/features/story/story-project-hub-relation-tools.ts`;

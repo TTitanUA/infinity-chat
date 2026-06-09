@@ -252,7 +252,11 @@ Future small stages should happen in this order:
    Sixty-fifth frontend split completed: Story Hub React Flow layout model now lives in
    `story-project-hub-flow-layout-model.ts` with focused coverage in
    `tests/app/story-project-hub-flow-layout-model.test.ts`; `src/features/story/story-project-hub-map-model.ts`
-   is now 570 lines and below the warning threshold.
+   is now 570 lines and below the warning threshold. One hundred first frontend split completed: Story Hub flow
+   layer focus viewport, group-node size fallback and canvas-number rounding helpers now live in
+   `src/features/story/story-project-hub-flow-viewport-model.ts`, while
+   `src/features/story/story-project-hub-flow-layout-model.ts` remains the compatibility entrypoint and is now
+   596 lines, below the warning threshold.
    Sixty-sixth shared split completed: Story scene session/preparation contracts now live in
    `src/shared/story-scene-settings.ts` with focused coverage in
    `tests/shared/story-scene-settings.test.ts`; `src/shared/story-settings.ts` is now 935 lines and focuses on
