@@ -146,6 +146,8 @@ Initial audit candidates:
 | `src/features/story/story-project-hub-relation-prompts.ts`     |          839 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                                                                                                                                                |
 | `src/features/story/story-relation-prompt-formatters.ts`       |          153 | Ok; owns relation prompt entity directory formatting and compact relation matrix participant rows.                                                                                                                                                          |
 | `src/features/story/story-relation-ai-tools.ts`                |          562 | Ok; owns relation validate-candidates tool-call parsing, refSlug resolution, scope filtering, dedupe and candidate id creation; keeps prompt formatter compatibility re-exports.                                                                            |
+| `src/main/services/story-codex-service.ts`                     |          545 | Ok; IPC facade for Story Codex entities/profile-fields/events/relations; pure row-to-IPC DTO mapping lives in `src/main/story/story-codex-dtos.ts`.                                                                                                         |
+| `src/main/story/story-codex-dtos.ts`                           |          130 | Ok; owns Story Codex entity-kind/entity/profile-field/event/relation DTO mapping, timestamp coercion, JSON cloning and the entity `refSlug` invariant.                                                                                                      |
 | `src/main/services/story-scenes-service.ts`                    |          532 | Ok; IPC facade for scene create/update/role/confirm/complete/review/apply orchestration; pure completion-review merge logic lives in `src/main/story`.                                                                                                      |
 | `src/main/story/story-scene-completion-review-merge.ts`        |          105 | Ok; owns pure scene completion review apply-input merging, unknown-id validation and `session-state` to `project-state` memory promotion mapping.                                                                                                           |
 | `tests/main/services/story-runtime-service.*.test.ts`          |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                                                                                                                                                              |
@@ -591,6 +593,12 @@ Completed backend split: Story scene completion review apply-input merging now l
 validation and `session-state` to `project-state` memory promotion mapping. `src/main/services/story-scenes-service.ts`
 keeps IPC parsing, session/project validation, repository persistence, approved memory/event construction,
 semantic event indexing and DTO mapping.
+
+Completed backend split: Story Codex row-to-IPC DTO mapping now lives in
+`src/main/story/story-codex-dtos.ts` with focused coverage in
+`tests/main/story/story-codex-dtos.test.ts`. `src/main/services/story-codex-service.ts` is now 545 lines and
+keeps IPC parsing, project/session/message/entity validation, repository orchestration and optional semantic
+indexing.
 
 Completed backend split: Story character profile field seed definitions now live in
 `src/main/story/story-profile-field-seeds-character.ts` with focused coverage in

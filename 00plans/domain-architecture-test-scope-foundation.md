@@ -79,7 +79,9 @@ Future small stages should happen in this order:
    `story-runtime-narrator-trace.ts` and `story-runtime-narrator-journal.ts`. Story scene completion review
    apply-input merging now lives in `src/main/story/story-scene-completion-review-merge.ts`; the
    `story-scenes-service.ts` facade is now 532 lines and keeps IPC parsing, validation, persistence,
-   approved item construction, semantic indexing and DTO mapping.
+   approved item construction, semantic indexing and DTO mapping. Story Codex row-to-IPC DTO mapping now lives
+   in `src/main/story/story-codex-dtos.ts`; `story-codex-service.ts` is now 545 lines and keeps IPC parsing,
+   project/session/message/entity validation, repository orchestration and optional semantic indexing.
 4. Split `StoryProjectHub.tsx` into hub map/layout/data/action modules before adding new hub behavior. First
    frontend slice completed: pure map/canvas types, node/edge builders, layout restore/serialize/min-size
    helpers, focus viewport and default labels now live in
@@ -263,7 +265,11 @@ Future small stages should happen in this order:
    entity directory formatting and compact relation matrix participant rows now live in
    `src/features/story/story-relation-prompt-formatters.ts`; `src/features/story/story-relation-ai-tools.ts`
    keeps compatibility re-exports and is now 562 lines, below the warning threshold, while focusing on relation
-   candidate parsing/resolution.
+   candidate parsing/resolution. One hundred third backend split completed: Story Codex row-to-IPC DTO mapping
+   now lives in `src/main/story/story-codex-dtos.ts` with focused coverage in
+   `tests/main/story/story-codex-dtos.test.ts`; `src/main/services/story-codex-service.ts` is now 545 lines
+   and keeps IPC parsing, project/session/message/entity validation, repository orchestration and optional
+   semantic indexing.
    Sixty-sixth shared split completed: Story scene session/preparation contracts now live in
    `src/shared/story-scene-settings.ts` with focused coverage in
    `tests/shared/story-scene-settings.test.ts`; `src/shared/story-settings.ts` is now 935 lines and focuses on

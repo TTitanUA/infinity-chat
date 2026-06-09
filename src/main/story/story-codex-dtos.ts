@@ -1,0 +1,129 @@
+import { decodeJson } from '@main/db/json';
+import type { StoryCodexEventWithLinks } from '@main/db/repositories';
+import type {
+  JsonValue as DatabaseJsonValue,
+  StoryEntityKindRow,
+  StoryEntityProfileFieldRow,
+  StoryEntityRow,
+  StoryEventEntityRow,
+  StoryRelationRow,
+  TimestampValue,
+} from '@main/db/schema';
+import type { IpcResponse, JsonValue } from '@shared/ipc';
+import { storyEntityKindIdSchema } from '@shared/story-codex';
+
+export function mapStoryCodexEntityKind(
+  row: StoryEntityKindRow,
+): IpcResponse<'storyCodex:listEntityKinds'>[number] {
+  return {
+    id: storyEntityKindIdSchema.parse(row.id),
+    label: row.label,
+    createdAt: timestampToIso(row.created_at),
+  };
+}
+
+export function mapStoryCodexEntity(
+  row: StoryEntityRow,
+): IpcResponse<'storyCodex:listEntities'>[number] {
+  if (row.ref_slug.trim().length === 0) {
+    throw new RangeError(`Story entity is missing ref_slug: ${row.id}.`);
+  }
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    kindId: row.kind_id,
+    refSlug: row.ref_slug,
+    label: row.label,
+    summary: row.summary,
+    visibility: row.visibility,
+    status: row.status,
+    attributes: decodeJson<JsonValue>(row.attributes_json),
+    createdAt: timestampToIso(row.created_at),
+    updatedAt: timestampToIso(row.updated_at),
+  };
+}
+
+export function mapStoryCodexProfileField(
+  row: StoryEntityProfileFieldRow,
+): IpcResponse<'storyCodex:listProfileFields'>[number] {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    kindId: storyEntityKindIdSchema.parse(row.kind_id),
+    key: row.key,
+    label: row.label,
+    description: row.description,
+    fieldType: row.field_type,
+    valueFormat: row.value_format,
+    storagePath: row.storage_path,
+    isSystem: row.is_system,
+    isEnabled: row.is_enabled,
+    isRequired: row.is_required,
+    aiEditable: row.ai_editable,
+    includeInContext: row.include_in_context,
+    sortOrder: row.sort_order,
+    promptHint: row.prompt_hint,
+    settings: decodeJson<JsonValue>(row.settings_json),
+    createdAt: timestampToIso(row.created_at),
+    updatedAt: timestampToIso(row.updated_at),
+  };
+}
+
+export function toStoryCodexDatabaseJsonValue(value: JsonValue): DatabaseJsonValue {
+  return JSON.parse(JSON.stringify(value)) as DatabaseJsonValue;
+}
+
+export function mapStoryCodexEvent(
+  row: StoryCodexEventWithLinks,
+): IpcResponse<'storyCodex:listEvents'>[number] {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    sessionId: row.session_id,
+    sceneKey: row.scene_key,
+    storyTime: row.story_time,
+    status: row.status,
+    summary: row.summary,
+    sourceMessageId: row.source_message_id,
+    attributes: decodeJson<JsonValue>(row.attributes_json),
+    entityLinks: row.entity_links.map(mapStoryCodexEventLink),
+    createdAt: timestampToIso(row.created_at),
+  };
+}
+
+function mapStoryCodexEventLink(
+  row: StoryEventEntityRow,
+): IpcResponse<'storyCodex:listEvents'>[number]['entityLinks'][number] {
+  return {
+    eventId: row.event_id,
+    entityId: row.entity_id,
+    role: row.role,
+  };
+}
+
+export function mapStoryCodexRelation(
+  row: StoryRelationRow,
+): IpcResponse<'storyCodex:listRelations'>[number] {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    sourceEntityId: row.source_entity_id,
+    targetEntityId: row.target_entity_id,
+    relationType: row.relation_type,
+    strength: row.strength,
+    status: row.status,
+    visibility: row.visibility,
+    attributes: decodeJson<JsonValue>(row.attributes_json),
+    createdAt: timestampToIso(row.created_at),
+    updatedAt: timestampToIso(row.updated_at),
+  };
+}
+
+function timestampToIso(value: TimestampValue): string {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+
+  return new Date(value).toISOString();
+}

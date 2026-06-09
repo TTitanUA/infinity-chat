@@ -1,18 +1,15 @@
-import { decodeJson } from '@main/db/json';
-import type { Repositories } from '@main/db/repositories';
-import type {
-  JsonValue as DatabaseJsonValue,
-  StoryEntityKindRow,
-  StoryEntityProfileFieldRow,
-  StoryEntityRow,
-  StoryEventEntityRow,
-  StoryRelationRow,
-  TimestampValue,
-} from '@main/db/schema';
-import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
-import { storyEntityKindIdSchema } from '@shared/story-codex';
-import type { StoryCodexEventWithLinks } from '@main/db/repositories';
+import type { Repositories, StoryCodexEventWithLinks } from '@main/db/repositories';
+import type { StoryEntityRow } from '@main/db/schema';
+import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
+import {
+  mapStoryCodexEntity,
+  mapStoryCodexEntityKind,
+  mapStoryCodexEvent,
+  mapStoryCodexProfileField,
+  mapStoryCodexRelation,
+  toStoryCodexDatabaseJsonValue,
+} from '@main/story/story-codex-dtos';
 
 export type StoryCodexService = {
   listEntityKinds(): Promise<IpcResponse<'storyCodex:listEntityKinds'>>;
@@ -75,7 +72,7 @@ export function createStoryCodexService(
     async listEntityKinds() {
       ipcContracts['storyCodex:listEntityKinds'].input.parse(undefined);
 
-      return (await repositories.storyCodex.listEntityKinds()).map(mapEntityKind);
+      return (await repositories.storyCodex.listEntityKinds()).map(mapStoryCodexEntityKind);
     },
 
     async listEntities(input) {
@@ -88,7 +85,7 @@ export function createStoryCodexService(
           ...(parsed.kindId === undefined ? {} : { kindId: parsed.kindId }),
           includeArchived: parsed.includeArchived,
         })
-      ).map(mapEntity);
+      ).map(mapStoryCodexEntity);
     },
 
     async createEntity(input) {
@@ -106,7 +103,7 @@ export function createStoryCodexService(
 
       await upsertStoryEntitySafely(repositories, dependencies.storyCanonSemanticIndexer, entity);
 
-      return mapEntity(entity);
+      return mapStoryCodexEntity(entity);
     },
 
     async updateEntity(input) {
@@ -125,7 +122,7 @@ export function createStoryCodexService(
 
       await upsertStoryEntitySafely(repositories, dependencies.storyCanonSemanticIndexer, entity);
 
-      return mapEntity(entity);
+      return mapStoryCodexEntity(entity);
     },
 
     async listProfileFields(input) {
@@ -138,7 +135,7 @@ export function createStoryCodexService(
           kindId: parsed.kindId,
           includeDisabled: parsed.includeDisabled,
         })
-      ).map(mapProfileField);
+      ).map(mapStoryCodexProfileField);
     },
 
     async createProfileField(input) {
@@ -155,8 +152,7 @@ export function createStoryCodexService(
       }
 
       const sortOrder =
-        parsed.sortOrder ??
-        Math.max(0, ...existingFields.map((field) => field.sort_order)) + 10;
+        parsed.sortOrder ?? Math.max(0, ...existingFields.map((field) => field.sort_order)) + 10;
       const [createdField] = await repositories.storyProfileFields.upsertFields({
         projectId: parsed.projectId,
         fields: [
@@ -172,7 +168,7 @@ export function createStoryCodexService(
             kindId: parsed.kindId,
             label: parsed.label,
             promptHint: parsed.promptHint,
-            settings: toDatabaseJsonValue(parsed.settings),
+            settings: toStoryCodexDatabaseJsonValue(parsed.settings),
             sortOrder,
             storagePath: `attributes.${parsed.key}`,
             valueFormat: parsed.valueFormat,
@@ -184,7 +180,7 @@ export function createStoryCodexService(
         throw new Error('Не удалось создать поле профиля.');
       }
 
-      return mapProfileField(createdField);
+      return mapStoryCodexProfileField(createdField);
     },
 
     async updateProfileField(input) {
@@ -203,7 +199,7 @@ export function createStoryCodexService(
         throw new RangeError('Системное поле профиля нельзя отключить.');
       }
 
-      return mapProfileField(
+      return mapStoryCodexProfileField(
         await repositories.storyProfileFields.updateField({
           projectId: parsed.projectId,
           fieldId: parsed.fieldId,
@@ -219,7 +215,7 @@ export function createStoryCodexService(
           ...(parsed.promptHint === undefined ? {} : { promptHint: parsed.promptHint }),
           ...(parsed.settings === undefined
             ? {}
-            : { settings: toDatabaseJsonValue(parsed.settings) }),
+            : { settings: toStoryCodexDatabaseJsonValue(parsed.settings) }),
         }),
       );
     },
@@ -237,7 +233,7 @@ export function createStoryCodexService(
         entity.id,
       );
 
-      return mapEntity(entity);
+      return mapStoryCodexEntity(entity);
     },
 
     async listEvents(input) {
@@ -254,7 +250,7 @@ export function createStoryCodexService(
           ...(parsed.sessionId === undefined ? {} : { sessionId: parsed.sessionId }),
           includeArchived: parsed.includeArchived,
         })
-      ).map(mapEvent);
+      ).map(mapStoryCodexEvent);
     },
 
     async createEvent(input) {
@@ -292,7 +288,7 @@ export function createStoryCodexService(
 
       await upsertStoryEventSafely(repositories, dependencies.storyCanonSemanticIndexer, event);
 
-      return mapEvent(event);
+      return mapStoryCodexEvent(event);
     },
 
     async updateEvent(input) {
@@ -334,7 +330,7 @@ export function createStoryCodexService(
 
       await upsertStoryEventSafely(repositories, dependencies.storyCanonSemanticIndexer, event);
 
-      return mapEvent(event);
+      return mapStoryCodexEvent(event);
     },
 
     async archiveEvent(input) {
@@ -350,7 +346,7 @@ export function createStoryCodexService(
         event.id,
       );
 
-      return mapEvent(event);
+      return mapStoryCodexEvent(event);
     },
 
     async listRelations(input) {
@@ -362,7 +358,7 @@ export function createStoryCodexService(
           projectId: parsed.projectId,
           includeArchived: parsed.includeArchived,
         })
-      ).map(mapRelation);
+      ).map(mapStoryCodexRelation);
     },
 
     async createRelation(input) {
@@ -373,7 +369,7 @@ export function createStoryCodexService(
         parsed.targetEntityId,
       ]);
 
-      return mapRelation(
+      return mapStoryCodexRelation(
         await repositories.storyCodex.createRelation({
           projectId: parsed.projectId,
           sourceEntityId: parsed.sourceEntityId,
@@ -390,7 +386,7 @@ export function createStoryCodexService(
       const parsed = ipcContracts['storyCodex:updateRelation'].input.parse(input);
       await requireStoryProject(repositories, parsed.projectId);
 
-      return mapRelation(
+      return mapStoryCodexRelation(
         await repositories.storyCodex.updateRelation({
           projectId: parsed.projectId,
           id: parsed.id,
@@ -407,7 +403,7 @@ export function createStoryCodexService(
       const parsed = ipcContracts['storyCodex:archiveRelation'].input.parse(input);
       await requireStoryProject(repositories, parsed.projectId);
 
-      return mapRelation(await repositories.storyCodex.archiveRelation(parsed));
+      return mapStoryCodexRelation(await repositories.storyCodex.archiveRelation(parsed));
     },
   };
 }
@@ -545,112 +541,4 @@ async function requireActiveEntities(
   if (missingId !== undefined) {
     throw new RangeError(`Сущность недоступна: ${missingId}.`);
   }
-}
-
-function mapEntityKind(row: StoryEntityKindRow): IpcResponse<'storyCodex:listEntityKinds'>[number] {
-  return {
-    id: storyEntityKindIdSchema.parse(row.id),
-    label: row.label,
-    createdAt: timestampToIso(row.created_at),
-  };
-}
-
-function mapEntity(row: StoryEntityRow): IpcResponse<'storyCodex:listEntities'>[number] {
-  if (row.ref_slug.trim().length === 0) {
-    throw new RangeError(`Story entity is missing ref_slug: ${row.id}.`);
-  }
-
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    kindId: row.kind_id,
-    refSlug: row.ref_slug,
-    label: row.label,
-    summary: row.summary,
-    visibility: row.visibility,
-    status: row.status,
-    attributes: decodeJson<JsonValue>(row.attributes_json),
-    createdAt: timestampToIso(row.created_at),
-    updatedAt: timestampToIso(row.updated_at),
-  };
-}
-
-function mapProfileField(
-  row: StoryEntityProfileFieldRow,
-): IpcResponse<'storyCodex:listProfileFields'>[number] {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    kindId: storyEntityKindIdSchema.parse(row.kind_id),
-    key: row.key,
-    label: row.label,
-    description: row.description,
-    fieldType: row.field_type,
-    valueFormat: row.value_format,
-    storagePath: row.storage_path,
-    isSystem: row.is_system,
-    isEnabled: row.is_enabled,
-    isRequired: row.is_required,
-    aiEditable: row.ai_editable,
-    includeInContext: row.include_in_context,
-    sortOrder: row.sort_order,
-    promptHint: row.prompt_hint,
-    settings: decodeJson<JsonValue>(row.settings_json),
-    createdAt: timestampToIso(row.created_at),
-    updatedAt: timestampToIso(row.updated_at),
-  };
-}
-
-function toDatabaseJsonValue(value: JsonValue): DatabaseJsonValue {
-  return JSON.parse(JSON.stringify(value)) as DatabaseJsonValue;
-}
-
-function mapEvent(row: StoryCodexEventWithLinks): IpcResponse<'storyCodex:listEvents'>[number] {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    sessionId: row.session_id,
-    sceneKey: row.scene_key,
-    storyTime: row.story_time,
-    status: row.status,
-    summary: row.summary,
-    sourceMessageId: row.source_message_id,
-    attributes: decodeJson<JsonValue>(row.attributes_json),
-    entityLinks: row.entity_links.map(mapEventLink),
-    createdAt: timestampToIso(row.created_at),
-  };
-}
-
-function mapEventLink(
-  row: StoryEventEntityRow,
-): IpcResponse<'storyCodex:listEvents'>[number]['entityLinks'][number] {
-  return {
-    eventId: row.event_id,
-    entityId: row.entity_id,
-    role: row.role,
-  };
-}
-
-function mapRelation(row: StoryRelationRow): IpcResponse<'storyCodex:listRelations'>[number] {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    sourceEntityId: row.source_entity_id,
-    targetEntityId: row.target_entity_id,
-    relationType: row.relation_type,
-    strength: row.strength,
-    status: row.status,
-    visibility: row.visibility,
-    attributes: decodeJson<JsonValue>(row.attributes_json),
-    createdAt: timestampToIso(row.created_at),
-    updatedAt: timestampToIso(row.updated_at),
-  };
-}
-
-function timestampToIso(value: TimestampValue): string {
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-
-  return new Date(value).toISOString();
 }
