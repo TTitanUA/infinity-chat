@@ -90,8 +90,9 @@ Future small stages should happen in this order:
    relation tool ids, scout pass config, preconditions, allowed-scope text, runner prompt and tool-run
    truncation now live in `src/features/story/story-project-hub-relation-tools.ts`; large relation prompt
    builders and extraction orchestration remain a future split. Third frontend slice completed: relation
-   scout/validation/profile prompt builders, audit matrices, existing-relation prompt formatting and the
-   relation normalization tool name now live in `src/features/story/story-project-hub-relation-prompts.ts`;
+   scout/validation/profile prompt builders, existing-relation prompt formatting and the relation normalization
+   tool name now live in `src/features/story/story-project-hub-relation-prompts.ts`; relation prompt category
+   rules and audit matrices now live in `src/features/story/story-project-hub-relation-prompt-rules.ts`;
    relation extraction orchestration remains a future split. Fourth frontend slice completed: non-relation layer
    prompt builders and response parsers now live behind `story-project-hub-layer-prompts.ts` and
    `story-project-hub-layer-parsers.ts`. Fifth frontend slice completed: relation profile normalization parsing
@@ -265,7 +266,12 @@ Future small stages should happen in this order:
    entity directory formatting and compact relation matrix participant rows now live in
    `src/features/story/story-relation-prompt-formatters.ts`; `src/features/story/story-relation-ai-tools.ts`
    keeps compatibility re-exports and is now 562 lines, below the warning threshold, while focusing on relation
-   candidate parsing/resolution. One hundred third backend split completed: Story Codex row-to-IPC DTO mapping
+   candidate parsing/resolution. One hundred fourth frontend split completed: Story Hub relation prompt category
+   rules and audit matrix formatting now live in `src/features/story/story-project-hub-relation-prompt-rules.ts`
+   with focused coverage in `tests/app/story-project-hub-relation-prompt-rules.test.ts`;
+   `src/features/story/story-project-hub-relation-prompts.ts` is now 456 lines and keeps public prompt builder
+   entrypoints, examples, scout result formatting and existing-relation formatting. One hundred third backend
+   split completed: Story Codex row-to-IPC DTO mapping
    now lives in `src/main/story/story-codex-dtos.ts` with focused coverage in
    `tests/main/story/story-codex-dtos.test.ts`; `src/main/services/story-codex-service.ts` is now 545 lines
    and keeps IPC parsing, project/session/message/entity validation, repository orchestration and optional
