@@ -159,6 +159,18 @@
   line-height: 1.25;
 }
 
+.choicePanelInactive .choicePanelTitle {
+  color: rgb(238 243 248 / 58%);
+}
+
+.choicePanelInactive .choiceButton {
+  border-color: rgb(255 255 255 / 8%);
+}
+
+.choicePanelInactive .choiceActionPreview {
+  color: rgb(238 243 248 / 58%);
+}
+
 .choiceList {
   display: flex;
   flex-wrap: wrap;

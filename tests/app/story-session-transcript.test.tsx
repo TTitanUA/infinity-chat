@@ -67,13 +67,18 @@ describe('StorySessionTranscript', () => {
     const onSelectChoice = vi.fn();
     const offeredChoice = choice();
     const olderAssistant = message({
-      id: 'assistant-with-choice',
+      id: 'assistant-older',
       content: 'Анна ждет ответа.',
       orderIndex: 1,
+    });
+    const latestAssistant = message({
+      id: 'assistant-latest',
+      content: 'Нарратор оставляет паузу.',
+      orderIndex: 2,
       metadata: {
         story: {
           choices: {
-            sourceAssistantMessageId: 'assistant-with-choice',
+            sourceAssistantMessageId: 'assistant-latest',
             stateSnapshotId: 'snapshot-choice',
             generatedAt: timestamp,
             rawText: 'raw-choice-json',
@@ -81,11 +86,6 @@ describe('StorySessionTranscript', () => {
           },
         },
       },
-    });
-    const latestAssistant = message({
-      id: 'assistant-latest',
-      content: 'Нарратор оставляет паузу.',
-      orderIndex: 2,
     });
 
     render(
@@ -128,7 +128,7 @@ describe('StorySessionTranscript', () => {
     );
     fireEvent.click(
       within(latestArticle as HTMLElement).getByRole('button', {
-        name: 'Сгенерировать варианты',
+        name: 'Обновить варианты',
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Выбрать вариант: Постучать' }));
@@ -136,6 +136,56 @@ describe('StorySessionTranscript', () => {
     expect(onOpenDebug).toHaveBeenCalledWith(latestAssistant);
     expect(onGenerateChoices).toHaveBeenCalledWith(latestAssistant);
     expect(onSelectChoice).toHaveBeenCalledWith(offeredChoice);
+  });
+
+  it('keeps choices from older narrator turns visible but not selectable', () => {
+    const onSelectChoice = vi.fn();
+    const staleChoice = choice({ label: 'Осмотреть кухню' });
+
+    render(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId="assistant-latest"
+        messages={[
+          message({
+            id: 'assistant-older',
+            content: 'Анна ждет ответа.',
+            orderIndex: 1,
+            metadata: {
+              story: {
+                choices: {
+                  sourceAssistantMessageId: 'assistant-older',
+                  stateSnapshotId: 'snapshot-choice',
+                  generatedAt: timestamp,
+                  rawText: 'raw-choice-json',
+                  choices: [staleChoice],
+                },
+              },
+            },
+          }),
+          message({
+            id: 'assistant-latest',
+            content: 'Нарратор оставляет паузу.',
+            orderIndex: 2,
+          }),
+        ]}
+        onGenerateChoices={vi.fn()}
+        onOpenDebug={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onSelectChoice={onSelectChoice}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Варианты прошлого хода' })).toBeInTheDocument();
+    const staleButton = screen.getByRole('button', {
+      name: 'Вариант прошлого хода: Осмотреть кухню',
+    });
+
+    expect(staleButton).toBeDisabled();
+    fireEvent.click(staleButton);
+    expect(onSelectChoice).not.toHaveBeenCalled();
   });
 
   it('renders loading, empty, and read-only states without exposing write actions', () => {
@@ -217,7 +267,7 @@ describe('StorySessionTranscript', () => {
     );
 
     expect(screen.queryByRole('button', { name: 'Обновить варианты' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Выбрать вариант: Постучать' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Сохраненный вариант: Постучать' })).toBeDisabled();
   });
 
   it('renders the scene length indicator labels and metrics', () => {

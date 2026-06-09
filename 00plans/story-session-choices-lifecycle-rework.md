@@ -64,19 +64,19 @@ Boundaries:
 
 **Owner:** Worker A, pure renderer model only.
 
-- [ ] Add `tests/app/story-session-choice-lifecycle-model.test.ts` with RED coverage for:
+- [x] Add `tests/app/story-session-choice-lifecycle-model.test.ts` with RED coverage for:
   - latest completed assistant choices are `current`, selectable, titled `Варианты действия`, and use
     `Выбрать вариант: <label>`;
   - older assistant choices are `stale`, not selectable, titled `Варианты прошлого хода`, and use
     `Вариант прошлого хода: <label>`;
   - read-only choices are not selectable and use `Сохраненный вариант: <label>`.
-- [ ] Create `src/features/story/session/story-session-choice-lifecycle-model.ts`.
-- [ ] Export a small function such as `getStoryChoiceGroupPresentation(input)` that receives
-      `isReadOnly`, `latestAssistantId`, `messageId`, and `messageStatus`.
-- [ ] Keep the helper pure, window-free and React-free.
-- [ ] Reuse `getStoryChoicePresentation` for label/action preview normalization instead of duplicating label
+- [x] Create `src/features/story/session/story-session-choice-lifecycle-model.ts`.
+- [x] Export a small function such as `getStoryChoiceGroupPresentation(input)` that receives
+      `hasLaterMessages`, `isReadOnly`, `latestAssistantId`, `messageId`, and `messageStatus`.
+- [x] Keep the helper pure, window-free and React-free.
+- [x] Reuse `getStoryChoicePresentation` for label/action preview normalization instead of duplicating label
       fallback logic.
-- [ ] Run:
+- [x] Run:
 
 ```powershell
 npm test -- tests/app/story-session-choice-lifecycle-model.test.ts
@@ -88,19 +88,19 @@ Expected: PASS.
 
 **Owner:** Worker B, transcript presentation only.
 
-- [ ] Update `StorySessionTranscript.tsx` to derive a choice group presentation for each assistant message
+- [x] Update `StorySessionTranscript.tsx` to derive a choice group presentation for each assistant message
       with stored choices.
-- [ ] Render the choice section title/`aria-label` from the lifecycle presentation.
-- [ ] Disable stale and read-only choice buttons.
-- [ ] Ensure stale choice buttons do not call `onSelectChoice`.
-- [ ] Keep choice generation available only on the latest completed narrator turn.
-- [ ] Add a muted CSS treatment for stale/read-only choice groups without changing layout dimensions or making
+- [x] Render the choice section title/`aria-label` from the lifecycle presentation.
+- [x] Disable stale and read-only choice buttons.
+- [x] Ensure stale choice buttons do not call `onSelectChoice`.
+- [x] Keep choice generation available only on the latest completed narrator turn.
+- [x] Add a muted CSS treatment for stale/read-only choice groups without changing layout dimensions or making
       nested card UI.
-- [ ] Update `tests/app/story-session-transcript.test.tsx`:
+- [x] Update `tests/app/story-session-transcript.test.tsx`:
   - current latest choices remain selectable and emit `onSelectChoice`;
   - older choices render as `Варианты прошлого хода`, are disabled, and do not emit `onSelectChoice`;
   - read-only choices remain disabled.
-- [ ] Run:
+- [x] Run:
 
 ```powershell
 npm test -- tests/app/story-session-choice-lifecycle-model.test.ts tests/app/story-session-transcript.test.tsx
@@ -112,15 +112,15 @@ Expected: PASS.
 
 **Owner:** Worker C, screen test only unless the test exposes a real container gap.
 
-- [ ] Add a focused test to `tests/app/story-session-screen.test.tsx` where
+- [x] Add a focused test to `tests/app/story-session-screen.test.tsx` where
       `window.infinity.storyRuntime.generateChoices` rejects with an IPC-style
       `{ userFacing: { code: 'invalid-json', message: 'Модель не вернула корректный JSON с вариантами действий.' } }`
       error.
-- [ ] Assert the existing runtime error surface shows that message.
-- [ ] Assert `storyRuntime.sendTurn` is not called and the freeform composer remains enabled.
-- [ ] Do not change backend runtime behavior unless existing tests prove the invalid JSON case no longer
+- [x] Assert the existing runtime error surface shows that message.
+- [x] Assert `storyRuntime.sendTurn` is not called and the freeform composer remains enabled.
+- [x] Do not change backend runtime behavior unless existing tests prove the invalid JSON case no longer
       preserves assistant metadata.
-- [ ] Run:
+- [x] Run:
 
 ```powershell
 npm test -- tests/app/story-session-screen.test.tsx tests/main/services/story-runtime-service.choices.test.ts
@@ -132,20 +132,20 @@ Expected: PASS.
 
 **Owner:** Lead integrator.
 
-- [ ] Inspect the combined diff:
+- [x] Inspect the combined diff:
   - no `window.infinity` in new helper modules;
   - no Electron/Node imports in renderer files;
   - no preload/IPC/backend service edits unless Task 3 found a real gap;
   - choices remain optional and freeform composer remains the default escape hatch;
   - stale choices cannot submit after later turns;
   - files remain below Story audit warning thresholds.
-- [ ] Run focused Story UI tests:
+- [x] Run focused Story UI tests:
 
 ```powershell
 npm run test:story:ui
 ```
 
-- [ ] Run required Story gates:
+- [x] Run required Story gates:
 
 ```powershell
 npm run typecheck
@@ -154,7 +154,7 @@ npm run test:story
 npm run build
 ```
 
-- [ ] Run format, whitespace and file audit checks:
+- [x] Run format, whitespace and file audit checks:
 
 ```powershell
 npm exec -- prettier --check src/features/story/session/story-session-choice-lifecycle-model.ts tests/app/story-session-choice-lifecycle-model.test.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx 00plans/story-session-choices-lifecycle-rework.md --ignore-unknown
@@ -164,7 +164,7 @@ npm run audit:story-files
 
 Expected: all PASS, and `npm run audit:story-files` reports only `ok` rows.
 
-- [ ] Commit implementation:
+- [x] Commit implementation:
 
 ```powershell
 git add src/features/story/session/story-session-choice-lifecycle-model.ts tests/app/story-session-choice-lifecycle-model.test.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx 00plans/story-session-choices-lifecycle-rework.md

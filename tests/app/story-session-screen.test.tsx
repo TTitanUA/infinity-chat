@@ -92,6 +92,34 @@ describe('StorySessionScreen', () => {
     });
   });
 
+  it('shows choice generation JSON errors without blocking freeform actions', async () => {
+    vi.mocked(window.infinity.storyRuntime.generateChoices).mockRejectedValueOnce({
+      userFacing: {
+        code: 'invalid-json',
+        message: 'Модель не вернула корректный JSON с вариантами действий.',
+      },
+    });
+
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Сгенерировать варианты' }));
+
+    expect(
+      await screen.findByText('Модель не вернула корректный JSON с вариантами действий.'),
+    ).toBeInTheDocument();
+    expect(window.infinity.storyRuntime.sendTurn).not.toHaveBeenCalled();
+
+    const composer = screen.getByLabelText('Действие игрока');
+    expect(composer).toBeEnabled();
+
+    fireEvent.change(composer, {
+      target: { value: 'Я пробую действовать без готовых вариантов.' },
+    });
+
+    expect(screen.getByRole('button', { name: 'Отправить действие' })).toBeEnabled();
+    expect(window.infinity.storyRuntime.sendTurn).not.toHaveBeenCalled();
+  });
+
   it('only exposes choice generation on the latest completed narrator turn', async () => {
     vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
       page([
@@ -109,6 +137,28 @@ describe('StorySessionScreen', () => {
     await screen.findByText('Последний ответ.');
 
     expect(screen.getAllByRole('button', { name: 'Сгенерировать варианты' })).toHaveLength(1);
+  });
+
+  it('hides choice generation after any later turn already exists', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([
+        message({ id: 'assistant-latest', orderIndex: 1, content: 'Последний ответ.' }),
+        message({
+          id: 'user-later',
+          role: 'user',
+          orderIndex: 2,
+          content: 'Я уже сделал следующий ход.',
+        }),
+      ]),
+    );
+
+    renderStory();
+
+    await screen.findByText('Я уже сделал следующий ход.');
+
+    expect(
+      screen.queryByRole('button', { name: 'Сгенерировать варианты' }),
+    ).not.toBeInTheDocument();
   });
 
   it('renders completed scenes as read-only', async () => {

@@ -8,9 +8,9 @@ import {
   type SceneLengthSignals,
   type StoryChoice,
 } from '../story-session-model';
+import { getStoryChoiceGroupPresentation } from './story-session-choice-lifecycle-model';
 import {
   getSceneLengthPresentation,
-  getStoryChoicePresentation,
   getStoryMessagePresentation,
   getStoryTranscriptEmptyState,
 } from './story-session-play-model';
@@ -50,9 +50,10 @@ export function StorySessionTranscript({
           title={emptyState.title}
         />
       ) : (
-        messages.map((message) => (
+        messages.map((message, index) => (
           <StoryMessageItem
             choicePendingForMessageId={choicePendingForMessageId}
+            hasLaterMessages={index < messages.length - 1}
             isReadOnly={isReadOnly}
             key={message.id}
             latestAssistantId={latestAssistantId}
@@ -70,6 +71,7 @@ export function StorySessionTranscript({
 
 function StoryMessageItem({
   choicePendingForMessageId,
+  hasLaterMessages,
   isReadOnly,
   latestAssistantId,
   message,
@@ -79,6 +81,7 @@ function StoryMessageItem({
   onSelectChoice,
 }: {
   readonly choicePendingForMessageId: string | null;
+  readonly hasLaterMessages: boolean;
   readonly isReadOnly: boolean;
   readonly latestAssistantId: string | null;
   readonly message: ChatMessage;
@@ -92,7 +95,22 @@ function StoryMessageItem({
   const messagePresentation = getStoryMessagePresentation(message);
   const isChoicePending = choicePendingForMessageId === message.id;
   const canGenerateChoices =
-    !isReadOnly && isAssistant && message.status === 'complete' && message.id === latestAssistantId;
+    !hasLaterMessages &&
+    !isReadOnly &&
+    isAssistant &&
+    message.status === 'complete' &&
+    message.id === latestAssistantId;
+  const choiceGroup =
+    isAssistant && choices.length > 0
+      ? getStoryChoiceGroupPresentation({
+          choices,
+          hasLaterMessages,
+          isReadOnly,
+          latestAssistantId,
+          messageId: message.id,
+          messageStatus: message.status,
+        })
+      : null;
 
   return (
     <article
@@ -140,20 +158,32 @@ function StoryMessageItem({
         </div>
       ) : null}
 
-      {isAssistant && choices.length > 0 ? (
-        <section className={styles.choicePanel} aria-label="Варианты действия">
-          <h2 className={styles.choicePanelTitle}>Варианты действия</h2>
+      {choiceGroup !== null ? (
+        <section
+          className={[
+            styles.choicePanel,
+            choiceGroup.isSelectable ? undefined : styles.choicePanelInactive,
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          aria-label={choiceGroup.ariaLabel}
+        >
+          <h2 className={styles.choicePanelTitle}>{choiceGroup.title}</h2>
           <div className={styles.choiceList}>
-            {choices.map((choice) => {
-              const choicePresentation = getStoryChoicePresentation(choice);
+            {choices.map((choice, index) => {
+              const choicePresentation = choiceGroup.choices[index];
 
-              return (
+              return choicePresentation === undefined ? null : (
                 <Button
                   aria-label={choicePresentation.ariaLabel}
                   className={styles.choiceButton}
-                  disabled={isReadOnly}
+                  disabled={!choicePresentation.isSelectable}
                   key={choice.id}
-                  onClick={() => onSelectChoice(choice)}
+                  onClick={() => {
+                    if (choicePresentation.isSelectable) {
+                      onSelectChoice(choice);
+                    }
+                  }}
                   variant="ghost"
                 >
                   <span className={styles.choiceLabel}>{choicePresentation.label}</span>
