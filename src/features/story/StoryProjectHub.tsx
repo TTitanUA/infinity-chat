@@ -1,17 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { applyNodeChanges, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
-import {
-  projectStoryCharacterPath,
-  projectStoryDraftPath,
-  projectStoryGroupPath,
-  projectStoryLocationPath,
-  projectStoryParametersPath,
-  projectStoryProfileFieldsPath,
-  projectStoryRelationPath,
-  projectStoryScenePath,
-  projectStoryStorylinePath,
-} from '@app/routing/routePaths';
 import type { IpcResponse } from '@shared/ipc';
 import {
   startStoryHubExtractionCandidateExpansion,
@@ -19,6 +8,12 @@ import {
 } from './story-project-hub-extraction-actions';
 import { createStoryProjectHubExtractionDialogBindings } from './story-project-hub-extraction-dialog-bindings';
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
+import {
+  createStoryProjectHubRouteActions,
+  openStoryHubLayerSidebar,
+  openStoryHubProfileFields,
+  openStoryHubRelationsSidebar,
+} from './story-project-hub-navigation-actions';
 import { storyHubLayers } from './story-project-hub-content';
 import { StoryProjectHubCanvas } from './story-project-hub-canvas';
 import { StoryProjectHubOverlays } from './story-project-hub-overlays';
@@ -392,6 +387,14 @@ export function StoryProjectHub({
     () => createFlowEdgeLabels({ edges: storyMapEdges, nodes: flowNodes }),
     [flowNodes, storyMapEdges],
   );
+  const routeActions = useMemo(
+    () =>
+      createStoryProjectHubRouteActions({
+        navigate,
+        projectId: project.id,
+      }),
+    [navigate, project.id],
+  );
 
   async function handleSelectTemplate(): Promise<void> {
     if (isSelectingTemplate) {
@@ -412,38 +415,6 @@ export function StoryProjectHub({
     } finally {
       setIsSelectingTemplate(false);
     }
-  }
-
-  function handleDraftOpen(): void {
-    void navigate({ to: projectStoryDraftPath(project.id) });
-  }
-
-  function handleParametersOpen(): void {
-    void navigate({ to: projectStoryParametersPath(project.id) });
-  }
-
-  function handleCharacterOpen(characterId: string): void {
-    void navigate({ to: projectStoryCharacterPath(project.id, characterId) });
-  }
-
-  function handleLocationOpen(locationId: string): void {
-    void navigate({ to: projectStoryLocationPath(project.id, locationId) });
-  }
-
-  function handleGroupOpen(groupId: string): void {
-    void navigate({ to: projectStoryGroupPath(project.id, groupId) });
-  }
-
-  function handleRelationOpen(relationId: string): void {
-    void navigate({ to: projectStoryRelationPath(project.id, relationId) });
-  }
-
-  function handleStorylineOpen(storylineId: string): void {
-    void navigate({ to: projectStoryStorylinePath(project.id, storylineId) });
-  }
-
-  function handleSceneOpen(sceneId: string): void {
-    void navigate({ to: projectStoryScenePath(project.id, sceneId) });
   }
 
   function handleRelationDeleteRequest(relationId: string): void {
@@ -478,20 +449,6 @@ export function StoryProjectHub({
     });
   }
 
-  function handleProfileFieldsOpen(layerId: StoryHubLayerId): void {
-    const kindId = getStoryLayerProfileKindId(layerId);
-
-    if (!kindId) {
-      setLayerActionStatus({
-        message: 'Для этого слоя пока нет единой схемы полей.',
-        tone: 'warning',
-      });
-      return;
-    }
-
-    void navigate({ to: projectStoryProfileFieldsPath(project.id, kindId) });
-  }
-
   async function handleCreateEntity(layerId: StoryHubLayerId): Promise<void> {
     await runStoryHubManualCreateFlow({
       createEntity: (input) => window.infinity.storyCodex.createEntity(input),
@@ -499,9 +456,7 @@ export function StoryProjectHub({
       entities: mapLoadState.entities,
       isCreatingEntity,
       layerId,
-      openCreatedScene: (sceneId) => {
-        void navigate({ to: projectStoryScenePath(project.id, sceneId) });
-      },
+      openCreatedScene: routeActions.openScene,
       projectId: project.id,
       sessions: mapLoadState.sessions,
       setActionStatus: setLayerActionStatus,
@@ -747,20 +702,6 @@ export function StoryProjectHub({
     });
   }
 
-  function openRelationsSidebar(): void {
-    setSelectedNodeId(null);
-    setLayerSidebarMode(null);
-    setRelationsSidebarOpen(true);
-    setRelationActionStatus(null);
-  }
-
-  function openLayerSidebar(mode: StoryLayerSidebarMode): void {
-    setSelectedNodeId(null);
-    setRelationsSidebarOpen(false);
-    setLayerSidebarMode(mode);
-    setLayerActionStatus(null);
-  }
-
   if (templatePending) {
     return (
       <StoryTemplateSelectionScreen
@@ -838,18 +779,33 @@ export function StoryProjectHub({
         isRelationsSidebarOpen={relationsSidebarOpen}
         layerStats={layerStats}
         mapStageRef={mapStageRef}
-        onDraftOpen={handleDraftOpen}
+        onDraftOpen={routeActions.openDraft}
         onFlowInit={(instance) => {
           flowInstanceRef.current = instance;
         }}
         onLayerSelect={handleLayerSelect}
-        onLayerSidebarOpen={openLayerSidebar}
+        onLayerSidebarOpen={(mode) =>
+          openStoryHubLayerSidebar({
+            mode,
+            setLayerActionStatus,
+            setLayerSidebarMode,
+            setRelationsSidebarOpen,
+            setSelectedNodeId,
+          })
+        }
         onNodeDeselect={() => setSelectedNodeId(null)}
         onNodesChange={handleNodesChange}
-        onParametersOpen={handleParametersOpen}
+        onParametersOpen={routeActions.openParameters}
         onProjectSettingsOpen={onProjectSettingsOpen}
-        onRelationOpen={handleRelationOpen}
-        onRelationsSidebarOpen={openRelationsSidebar}
+        onRelationOpen={routeActions.openRelation}
+        onRelationsSidebarOpen={() =>
+          openStoryHubRelationsSidebar({
+            setLayerSidebarMode,
+            setRelationActionStatus,
+            setRelationsSidebarOpen,
+            setSelectedNodeId,
+          })
+        }
         projectTitle={project.title}
       />
       <StoryProjectHubOverlays
@@ -871,7 +827,7 @@ export function StoryProjectHub({
         isRunningReadinessAudit={isRunningReadinessAudit}
         layerActionStatus={layerActionStatus}
         layerSidebarMode={layerSidebarMode}
-        onCharacterOpen={handleCharacterOpen}
+        onCharacterOpen={routeActions.openCharacter}
         onCloseLayerSidebar={() => setLayerSidebarMode(null)}
         onCloseRelationsSidebar={() => setRelationsSidebarOpen(false)}
         onCreateCanonFromDraft={() => void handleCreateCanonFromDraft()}
@@ -881,20 +837,27 @@ export function StoryProjectHub({
         onCreateLocationsFromDraft={() => void handleCreateLocationsFromDraft()}
         onCreateRelationsFromDraft={(toolId) => void handleCreateRelationsFromDraft(toolId)}
         onCreateStorylinesFromDraft={() => void handleCreateStorylinesFromDraft()}
-        onDraftOpen={handleDraftOpen}
-        onGroupOpen={handleGroupOpen}
+        onDraftOpen={routeActions.openDraft}
+        onGroupOpen={routeActions.openGroup}
         onLayerSidebarModeChange={setLayerSidebarMode}
-        onLocationOpen={handleLocationOpen}
-        onProfileFieldsOpen={() => handleProfileFieldsOpen(activeLayer.id)}
+        onLocationOpen={routeActions.openLocation}
+        onProfileFieldsOpen={() =>
+          openStoryHubProfileFields({
+            layerId: activeLayer.id,
+            navigate,
+            projectId: project.id,
+            setLayerActionStatus,
+          })
+        }
         onReadinessAuditClose={() => setReadinessAuditState(null)}
         onRelationDeleteCancel={handleRelationDeleteCancel}
         onRelationDeleteConfirm={() => void handleRelationDeleteConfirm()}
         onRelationDeleteRequest={handleRelationDeleteRequest}
-        onRelationOpen={handleRelationOpen}
+        onRelationOpen={routeActions.openRelation}
         onRunReadinessAudit={() => void handleRunStoryReadinessAudit()}
-        onSceneOpen={handleSceneOpen}
+        onSceneOpen={routeActions.openScene}
         onSelectedNodeClose={() => setSelectedNodeId(null)}
-        onStorylineOpen={handleStorylineOpen}
+        onStorylineOpen={routeActions.openStoryline}
         readinessAuditState={readinessAuditState}
         relationActionStatus={relationActionStatus}
         relationDeleteErrorMessage={relationDeleteErrorMessage}

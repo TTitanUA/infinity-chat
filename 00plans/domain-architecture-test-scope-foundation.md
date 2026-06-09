@@ -270,7 +270,12 @@ Future small stages should happen in this order:
    rules and audit matrix formatting now live in `src/features/story/story-project-hub-relation-prompt-rules.ts`
    with focused coverage in `tests/app/story-project-hub-relation-prompt-rules.test.ts`;
    `src/features/story/story-project-hub-relation-prompts.ts` is now 456 lines and keeps public prompt builder
-   entrypoints, examples, scout result formatting and existing-relation formatting. One hundred third backend
+   entrypoints, examples, scout result formatting and existing-relation formatting. One hundred fifth frontend
+   split completed: Story Hub route/sidebar opening action helpers now live in
+   `src/features/story/story-project-hub-navigation-actions.ts` with focused coverage in
+   `tests/app/story-project-hub-navigation-actions.test.ts`; `src/features/story/StoryProjectHub.tsx` is now
+   872 lines and keeps React state, `window.infinity` orchestration, extraction flows, map loading/layout,
+   relation deletion and render composition. One hundred third backend
    split completed: Story Codex row-to-IPC DTO mapping
    now lives in `src/main/story/story-codex-dtos.ts` with focused coverage in
    `tests/main/story/story-codex-dtos.test.ts`; `src/main/services/story-codex-service.ts` is now 545 lines

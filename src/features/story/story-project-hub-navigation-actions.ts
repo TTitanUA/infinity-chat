@@ -1,0 +1,122 @@
+import {
+  projectStoryCharacterPath,
+  projectStoryDraftPath,
+  projectStoryGroupPath,
+  projectStoryLocationPath,
+  projectStoryParametersPath,
+  projectStoryProfileFieldsPath,
+  projectStoryRelationPath,
+  projectStoryScenePath,
+  projectStoryStorylinePath,
+} from '@app/routing/routePaths';
+import { getStoryLayerProfileKindId, type StoryHubLayerId } from './story-project-hub-map-model';
+import type { StoryLayerActionStatus, StoryLayerSidebarMode } from './story-project-hub-ui';
+
+type StoryProjectHubNavigate = (input: { readonly to: string }) => unknown;
+type StoryProjectHubSetter<T> = (value: T) => void;
+
+export type StoryProjectHubRouteActions = {
+  readonly openCharacter: (characterId: string) => void;
+  readonly openDraft: () => void;
+  readonly openGroup: (groupId: string) => void;
+  readonly openLocation: (locationId: string) => void;
+  readonly openParameters: () => void;
+  readonly openRelation: (relationId: string) => void;
+  readonly openScene: (sceneId: string) => void;
+  readonly openStoryline: (storylineId: string) => void;
+};
+
+export function createStoryProjectHubRouteActions({
+  navigate,
+  projectId,
+}: {
+  readonly navigate: StoryProjectHubNavigate;
+  readonly projectId: string;
+}): StoryProjectHubRouteActions {
+  return {
+    openCharacter: (characterId) => {
+      void navigate({ to: projectStoryCharacterPath(projectId, characterId) });
+    },
+    openDraft: () => {
+      void navigate({ to: projectStoryDraftPath(projectId) });
+    },
+    openGroup: (groupId) => {
+      void navigate({ to: projectStoryGroupPath(projectId, groupId) });
+    },
+    openLocation: (locationId) => {
+      void navigate({ to: projectStoryLocationPath(projectId, locationId) });
+    },
+    openParameters: () => {
+      void navigate({ to: projectStoryParametersPath(projectId) });
+    },
+    openRelation: (relationId) => {
+      void navigate({ to: projectStoryRelationPath(projectId, relationId) });
+    },
+    openScene: (sceneId) => {
+      void navigate({ to: projectStoryScenePath(projectId, sceneId) });
+    },
+    openStoryline: (storylineId) => {
+      void navigate({ to: projectStoryStorylinePath(projectId, storylineId) });
+    },
+  };
+}
+
+export function openStoryHubProfileFields({
+  layerId,
+  navigate,
+  projectId,
+  setLayerActionStatus,
+}: {
+  readonly layerId: StoryHubLayerId;
+  readonly navigate: StoryProjectHubNavigate;
+  readonly projectId: string;
+  readonly setLayerActionStatus: StoryProjectHubSetter<StoryLayerActionStatus | null>;
+}): void {
+  const kindId = getStoryLayerProfileKindId(layerId);
+
+  if (!kindId) {
+    setLayerActionStatus({
+      message: 'Для этого слоя пока нет единой схемы полей.',
+      tone: 'warning',
+    });
+    return;
+  }
+
+  void navigate({ to: projectStoryProfileFieldsPath(projectId, kindId) });
+}
+
+export function openStoryHubRelationsSidebar({
+  setLayerSidebarMode,
+  setRelationActionStatus,
+  setRelationsSidebarOpen,
+  setSelectedNodeId,
+}: {
+  readonly setLayerSidebarMode: StoryProjectHubSetter<StoryLayerSidebarMode | null>;
+  readonly setRelationActionStatus: StoryProjectHubSetter<StoryLayerActionStatus | null>;
+  readonly setRelationsSidebarOpen: StoryProjectHubSetter<boolean>;
+  readonly setSelectedNodeId: StoryProjectHubSetter<string | null>;
+}): void {
+  setSelectedNodeId(null);
+  setLayerSidebarMode(null);
+  setRelationsSidebarOpen(true);
+  setRelationActionStatus(null);
+}
+
+export function openStoryHubLayerSidebar({
+  mode,
+  setLayerActionStatus,
+  setLayerSidebarMode,
+  setRelationsSidebarOpen,
+  setSelectedNodeId,
+}: {
+  readonly mode: StoryLayerSidebarMode;
+  readonly setLayerActionStatus: StoryProjectHubSetter<StoryLayerActionStatus | null>;
+  readonly setLayerSidebarMode: StoryProjectHubSetter<StoryLayerSidebarMode | null>;
+  readonly setRelationsSidebarOpen: StoryProjectHubSetter<boolean>;
+  readonly setSelectedNodeId: StoryProjectHubSetter<string | null>;
+}): void {
+  setSelectedNodeId(null);
+  setRelationsSidebarOpen(false);
+  setLayerSidebarMode(mode);
+  setLayerActionStatus(null);
+}
