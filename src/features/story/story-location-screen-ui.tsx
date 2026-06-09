@@ -11,6 +11,7 @@ import {
   ModalHeader,
   TextInput,
 } from '@shared/ui';
+import proposalStyles from './story-profile-proposal.module.css';
 import styles from './StoryCharacterScreen.module.css';
 import {
   describeProfileStatus,
@@ -280,7 +281,7 @@ export function LocationInlineProposal({
   readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
 }): JSX.Element {
   return (
-    <span className={styles.inlineProposal}>
+    <span className={proposalStyles.inlineProposal}>
       <span>{change.nextValue}</span>
       <button
         aria-label={`Принять поле ${change.field}`}
@@ -313,7 +314,7 @@ export function LocationProfileProposalPreview({
     return (
       <section
         aria-label="Предложенные правки профиля локации"
-        className={styles.proposal}
+        className={proposalStyles.proposal}
         role="region"
       >
         <p>Все предложенные правки разобраны.</p>
@@ -324,7 +325,7 @@ export function LocationProfileProposalPreview({
   return (
     <section
       aria-label="Предложенные правки профиля локации"
-      className={styles.proposal}
+      className={proposalStyles.proposal}
       role="region"
     >
       <header>
@@ -332,7 +333,7 @@ export function LocationProfileProposalPreview({
           <span className={styles.kicker}>AI правка</span>
           <h2>{proposal.summary}</h2>
         </div>
-        <div className={styles.proposalActions}>
+        <div className={proposalStyles.proposalActions}>
           <Button onClick={() => onAllChangesStatus(false)} type="button" variant="ghost">
             Отклонить
           </Button>
@@ -342,7 +343,7 @@ export function LocationProfileProposalPreview({
           </Button>
         </div>
       </header>
-      <ol className={styles.proposalList}>
+      <ol className={proposalStyles.proposalList}>
         {proposal.changes.map((change) => (
           <li key={change.id}>
             <div>
@@ -352,7 +353,7 @@ export function LocationProfileProposalPreview({
                 <span>+ {change.nextValue}</span>
               </p>
             </div>
-            <div className={styles.proposalFieldActions}>
+            <div className={proposalStyles.proposalFieldActions}>
               <IconButton
                 label={`Отклонить поле ${change.field}`}
                 onClick={() => onChangeStatus(change.id, false)}

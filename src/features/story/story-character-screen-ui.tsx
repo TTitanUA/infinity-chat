@@ -10,6 +10,7 @@ import {
   ModalHeader,
   TextInput,
 } from '@shared/ui';
+import proposalStyles from './story-profile-proposal.module.css';
 import styles from './StoryCharacterScreen.module.css';
 import {
   describeProfileStatus,
@@ -368,12 +369,12 @@ export function CharacterInlineProposal({
   readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
 }): JSX.Element {
   return (
-    <div className={styles.inlineProposal}>
+    <div className={proposalStyles.inlineProposal}>
       <div>
         <strong>AI предлагает</strong>
         <p>{change.nextValue || 'пусто'}</p>
       </div>
-      <div className={styles.inlineProposalActions}>
+      <div className={proposalStyles.inlineProposalActions}>
         <Button
           aria-label={`Отклонить поле ${change.label}`}
           onClick={() => onChangeStatus(change.id, false)}
@@ -409,15 +410,15 @@ export function CharacterProfileProposalPreview({
   return (
     <section
       aria-label="Предложенные правки профиля персонажа"
-      className={styles.proposal}
+      className={proposalStyles.proposal}
       role="region"
     >
-      <header className={styles.proposalHeader}>
+      <header className={proposalStyles.proposalHeader}>
         <div>
           <strong>{proposal.summary}</strong>
           <span>{proposal.changes.length} полей ожидают решения</span>
         </div>
-        <div className={styles.proposalActions}>
+        <div className={proposalStyles.proposalActions}>
           <Button onClick={() => onAllChangesStatus(false)} type="button" variant="ghost">
             <X size={16} aria-hidden="true" />
             Отклонить все
@@ -428,12 +429,12 @@ export function CharacterProfileProposalPreview({
           </Button>
         </div>
       </header>
-      <div className={styles.proposalList}>
+      <div className={proposalStyles.proposalList}>
         {proposal.changes.map((change) => (
-          <article className={styles.proposalChange} key={change.id}>
+          <article className={proposalStyles.proposalChange} key={change.id}>
             <header>
               <strong>{change.label}</strong>
-              <div className={styles.proposalActions}>
+              <div className={proposalStyles.proposalActions}>
                 <Button
                   aria-label={`Отклонить поле ${change.label}`}
                   onClick={() => onChangeStatus(change.id, false)}
@@ -454,12 +455,12 @@ export function CharacterProfileProposalPreview({
                 </Button>
               </div>
             </header>
-            <div className={styles.proposalDiff}>
-              <p className={styles.proposalBefore}>
+            <div className={proposalStyles.proposalDiff}>
+              <p className={proposalStyles.proposalBefore}>
                 <span>Было</span>
                 {change.previousValue || 'пусто'}
               </p>
-              <p className={styles.proposalAfter}>
+              <p className={proposalStyles.proposalAfter}>
                 <span>Стало</span>
                 {change.nextValue || 'пусто'}
               </p>

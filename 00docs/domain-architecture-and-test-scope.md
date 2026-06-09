@@ -285,6 +285,12 @@ coverage in `tests/app/story-character-screen-ui.test.tsx`; `StoryCharacterScree
 warning threshold and keeps loading, React state, assistant overlay wiring, IPC-backed save/delete actions,
 proposal application and relation-row derivation.
 
+Completed frontend split: shared Story profile proposal CSS now lives in
+`src/features/story/story-profile-proposal.module.css`. It owns proposal preview cards, inline proposal chips,
+diff grids and responsive proposal action layout for character, group, location and scene screen UI modules;
+`StoryCharacterScreen.module.css` keeps the shared screen shell, header/actions, form, sidebar, checklist and
+agent-control styles and is below the warning threshold.
+
 Completed frontend split: Story Relation pure model helpers now live in
 `src/features/story/story-relation-screen-model.ts` with focused coverage in
 `tests/app/story-relation-screen-model.test.ts`; `StoryRelationScreen.tsx` is now below the warning threshold
