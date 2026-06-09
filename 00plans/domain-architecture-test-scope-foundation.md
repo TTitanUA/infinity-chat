@@ -399,7 +399,11 @@ Future small stages should happen in this order:
    threshold. One hundred fifteenth frontend split completed: shared Story profile proposal CSS now lives in
    `src/features/story/story-profile-proposal.module.css`; `src/features/story/StoryCharacterScreen.module.css`
    is now 482 lines and keeps shared screen shell, header/actions, form, sidebar, checklist and agent-control
-   styles below the warning threshold.
+   styles below the warning threshold. One hundred sixteenth test split completed: Story session subjective
+   proposal debug parser coverage now lives in
+   `tests/app/story-session-subjective-proposals-model.test.ts`; `tests/app/story-session-model.test.ts` is now
+   401 lines and keeps the remaining session state, completion review, choices, mechanics, character-agent,
+   agentic and length-signal model coverage.
    Eighty-second frontend split completed: Story Draft Assistant window-backed runtime orchestration now lives
    in `src/features/story/story-draft-assistant-runtime.ts` with focused coverage in
    `tests/app/story-draft-assistant-runtime.test.ts`; `src/features/story/StoryDraftAssistantDrawer.tsx` is now

@@ -252,6 +252,13 @@ fixtures and `renderStory` now live in `tests/app/story-session-screen-test-util
 `tests/app/story-session-screen.test.tsx` is now in the warning range and keeps bridge setup plus UI workflow
 coverage.
 
+Completed test split: Story session subjective proposal debug parser coverage now lives in
+`tests/app/story-session-subjective-proposals-model.test.ts`. It owns sanitized subjective proposal debug
+payloads, lifecycle allowlist rejection, quality payload/private field rejection, forbidden private/raw field
+guards and malformed/legacy metadata coverage; `tests/app/story-session-model.test.ts` keeps the remaining
+session state, completion review, choices, mechanics, character-agent, agentic and length-signal model coverage
+and is below the warning threshold.
+
 Completed frontend split: Story Session screen header, view composition, dialog composition and screen error
 fallback helpers now live in `src/features/story/session/StorySessionHeader.tsx`,
 `src/features/story/session/StorySessionScreenView.tsx`, `src/features/story/session/StorySessionDialogs.tsx`
