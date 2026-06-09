@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createStoryProjectHubExtractionDialogBindings } from '@features/story/story-project-hub-extraction-dialog-bindings';
+import {
+  createStoryProjectHubExtractionDialogBindings,
+  createStoryProjectHubExtractionDialogBindingsFromHandlerSets,
+} from '@features/story/story-project-hub-extraction-dialog-bindings';
+import type { StoryHubLayerExtractionHandlerSet } from '@features/story/story-project-hub-layer-extraction-handler-set';
+import type { StoryHubRelationExtractionHandlers } from '@features/story/story-project-hub-relation-extraction-handlers';
 import type {
   CharacterExtractionPipelineState,
   RelationExtractionPipelineState,
@@ -109,3 +114,95 @@ describe('createStoryProjectHubExtractionDialogBindings', () => {
     expect(relation.setIsBusy).toHaveBeenCalledWith(false);
   });
 });
+
+describe('createStoryProjectHubExtractionDialogBindingsFromHandlerSets', () => {
+  it('maps layer and relation handler sets into dialog callbacks while preserving reset helpers', () => {
+    const layerHandlers = createLayerHandlerSet();
+    const relationHandlers = createRelationHandlers();
+    const character = createDialogStateInput(characterState);
+    const canon = createDialogStateInput();
+    const group = createDialogStateInput();
+    const location = createDialogStateInput();
+    const relation = createDialogStateInput(relationState);
+    const storyline = createDialogStateInput();
+
+    const bindings = createStoryProjectHubExtractionDialogBindingsFromHandlerSets({
+      canon,
+      character,
+      group,
+      layerHandlers,
+      location,
+      relation,
+      relationHandlers,
+      storyline,
+    });
+
+    for (const { binding, handlers } of [
+      { binding: bindings.canon, handlers: layerHandlers.canon },
+      { binding: bindings.character, handlers: layerHandlers.characters },
+      { binding: bindings.group, handlers: layerHandlers.groups },
+      { binding: bindings.location, handlers: layerHandlers.locations },
+      { binding: bindings.storyline, handlers: layerHandlers.storylines },
+    ]) {
+      vi.clearAllMocks();
+      binding.onContinue();
+      expect(handlers.continueExtraction).toHaveBeenCalledTimes(1);
+
+      vi.clearAllMocks();
+      binding.onCreateSelected();
+      expect(handlers.createSelectedProfiles).toHaveBeenCalledTimes(1);
+    }
+
+    vi.clearAllMocks();
+    bindings.relation.onContinue();
+    expect(relationHandlers.continueExtraction).toHaveBeenCalledTimes(1);
+
+    vi.clearAllMocks();
+    bindings.relation.onCreateSelected();
+    expect(relationHandlers.createSelectedProfiles).toHaveBeenCalledTimes(1);
+
+    bindings.character.onClose();
+    bindings.relation.onCandidateSelectionChange('relation-candidate-1', false);
+
+    expect(character.setPipeline).toHaveBeenCalledWith(null);
+    expect(character.setIsBusy).toHaveBeenCalledWith(false);
+    expect(relation.setPipeline).toHaveBeenCalledWith(expect.any(Function));
+  });
+});
+
+function createDialogStateInput<
+  TState extends CharacterExtractionPipelineState | RelationExtractionPipelineState,
+>(state: TState | null = null) {
+  return {
+    isBusy: state !== null,
+    setIsBusy: vi.fn(),
+    setPipeline: vi.fn(),
+    state,
+  };
+}
+
+function createLayerHandlerSet(): StoryHubLayerExtractionHandlerSet {
+  return {
+    canon: createLayerHandlers(),
+    characters: createLayerHandlers(),
+    groups: createLayerHandlers(),
+    locations: createLayerHandlers(),
+    storylines: createLayerHandlers(),
+  };
+}
+
+function createLayerHandlers() {
+  return {
+    continueExtraction: vi.fn(async () => undefined),
+    createFromDraft: vi.fn(async () => undefined),
+    createSelectedProfiles: vi.fn(async () => undefined),
+  };
+}
+
+function createRelationHandlers(): StoryHubRelationExtractionHandlers {
+  return {
+    continueExtraction: vi.fn(async () => undefined),
+    createFromDraft: vi.fn(async () => undefined),
+    createSelectedProfiles: vi.fn(async () => undefined),
+  };
+}

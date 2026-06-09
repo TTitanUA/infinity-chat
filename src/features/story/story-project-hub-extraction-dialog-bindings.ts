@@ -1,4 +1,6 @@
 import { createStoryHubExtractionCloseHandler } from './story-project-hub-extraction-actions';
+import type { StoryHubLayerExtractionHandlerSet } from './story-project-hub-layer-extraction-handler-set';
+import type { StoryHubRelationExtractionHandlers } from './story-project-hub-relation-extraction-handlers';
 import { createStoryHubExtractionSelectionHandlers } from './story-project-hub-selection-model';
 import type {
   CharacterExtractionPipelineState,
@@ -39,6 +41,11 @@ type CharacterDialogBindingInput =
   StoryProjectHubExtractionDialogBindingInput<CharacterExtractionPipelineState>;
 type RelationDialogBindingInput =
   StoryProjectHubExtractionDialogBindingInput<RelationExtractionPipelineState>;
+type CharacterDialogStateInput = Omit<
+  CharacterDialogBindingInput,
+  'onContinue' | 'onCreateSelected'
+>;
+type RelationDialogStateInput = Omit<RelationDialogBindingInput, 'onContinue' | 'onCreateSelected'>;
 
 export type StoryProjectHubExtractionDialogBindings = {
   readonly canon: StoryProjectHubExtractionDialogBinding<CharacterExtractionPipelineState>;
@@ -72,6 +79,59 @@ export function createStoryProjectHubExtractionDialogBindings({
     relation: createExtractionDialogBinding(relation),
     storyline: createExtractionDialogBinding(storyline),
   };
+}
+
+export function createStoryProjectHubExtractionDialogBindingsFromHandlerSets({
+  canon,
+  character,
+  group,
+  layerHandlers,
+  location,
+  relation,
+  relationHandlers,
+  storyline,
+}: {
+  readonly canon: CharacterDialogStateInput;
+  readonly character: CharacterDialogStateInput;
+  readonly group: CharacterDialogStateInput;
+  readonly layerHandlers: StoryHubLayerExtractionHandlerSet;
+  readonly location: CharacterDialogStateInput;
+  readonly relation: RelationDialogStateInput;
+  readonly relationHandlers: StoryHubRelationExtractionHandlers;
+  readonly storyline: CharacterDialogStateInput;
+}): StoryProjectHubExtractionDialogBindings {
+  return createStoryProjectHubExtractionDialogBindings({
+    canon: {
+      ...canon,
+      onContinue: () => void layerHandlers.canon.continueExtraction(),
+      onCreateSelected: () => void layerHandlers.canon.createSelectedProfiles(),
+    },
+    character: {
+      ...character,
+      onContinue: () => void layerHandlers.characters.continueExtraction(),
+      onCreateSelected: () => void layerHandlers.characters.createSelectedProfiles(),
+    },
+    group: {
+      ...group,
+      onContinue: () => void layerHandlers.groups.continueExtraction(),
+      onCreateSelected: () => void layerHandlers.groups.createSelectedProfiles(),
+    },
+    location: {
+      ...location,
+      onContinue: () => void layerHandlers.locations.continueExtraction(),
+      onCreateSelected: () => void layerHandlers.locations.createSelectedProfiles(),
+    },
+    relation: {
+      ...relation,
+      onContinue: () => void relationHandlers.continueExtraction(),
+      onCreateSelected: () => void relationHandlers.createSelectedProfiles(),
+    },
+    storyline: {
+      ...storyline,
+      onContinue: () => void layerHandlers.storylines.continueExtraction(),
+      onCreateSelected: () => void layerHandlers.storylines.createSelectedProfiles(),
+    },
+  });
 }
 
 function createExtractionDialogBinding<TState extends ExtractionPipelineState>({

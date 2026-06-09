@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'rea
 import { useNavigate } from '@tanstack/react-router';
 import { applyNodeChanges, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
 import type { IpcResponse } from '@shared/ipc';
-import { createStoryProjectHubExtractionDialogBindings } from './story-project-hub-extraction-dialog-bindings';
+import { createStoryProjectHubExtractionDialogBindingsFromHandlerSets } from './story-project-hub-extraction-dialog-bindings';
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
 import {
   createStoryProjectHubRouteActions,
@@ -412,106 +412,78 @@ export function StoryProjectHub({
     });
   }
 
-  const {
-    canon: {
-      continueExtraction: handleContinueCanonExtraction,
-      createFromDraft: handleCreateCanonFromDraft,
-      createSelectedProfiles: handleCreateSelectedCanonProfiles,
-    },
-    characters: {
-      continueExtraction: handleContinueCharacterExtraction,
-      createFromDraft: handleCreateCharactersFromDraft,
-      createSelectedProfiles: handleCreateSelectedCharacterProfiles,
-    },
-    groups: {
-      continueExtraction: handleContinueGroupExtraction,
-      createFromDraft: handleCreateGroupsFromDraft,
-      createSelectedProfiles: handleCreateSelectedGroupProfiles,
-    },
-    locations: {
-      continueExtraction: handleContinueLocationExtraction,
-      createFromDraft: handleCreateLocationsFromDraft,
-      createSelectedProfiles: handleCreateSelectedLocationProfiles,
-    },
-    storylines: {
-      continueExtraction: handleContinueStorylineExtraction,
-      createFromDraft: handleCreateStorylinesFromDraft,
-      createSelectedProfiles: handleCreateSelectedStorylineProfiles,
-    },
-  } = createStoryHubLayerExtractionHandlerSet<StoryLayerAssistantSession>({
-    canon: {
-      isBusy: isExtractingCanon,
-      pipeline: canonExtractionPipeline,
-      setIsBusy: setIsExtractingCanon,
-      setPipeline: setCanonExtractionPipeline,
-    },
-    character: {
-      isBusy: isExtractingCharacters,
-      pipeline: characterExtractionPipeline,
-      setIsBusy: setIsExtractingCharacters,
-      setPipeline: setCharacterExtractionPipeline,
-    },
-    createCreativeRuntimeSettings,
-    createEntity: (input) => window.infinity.storyCodex.createEntity(input),
-    createLowPrecisionRuntimeSettings,
-    draftMarkdown: storySetup.draftMarkdown,
-    ensureAssistantSession: ensureStoryLayerAssistantSession,
-    entities: mapLoadState.entities,
-    getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-    group: {
-      isBusy: isExtractingGroups,
-      pipeline: groupExtractionPipeline,
-      setIsBusy: setIsExtractingGroups,
-      setPipeline: setGroupExtractionPipeline,
-    },
-    listEntities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
-    listProfileFields: (input) => window.infinity.storyCodex.listProfileFields(input),
-    listSessions: (input) => window.infinity.sessions.list(input),
-    location: {
-      isBusy: isExtractingLocations,
-      pipeline: locationExtractionPipeline,
-      setIsBusy: setIsExtractingLocations,
-      setPipeline: setLocationExtractionPipeline,
-    },
-    project,
-    projectId: project.id,
-    sendToolMessage: sendStoryHubToolMessage,
-    setActionStatus: setLayerActionStatus,
-    setMapLoadState,
-    storyline: {
-      isBusy: isExtractingStorylines,
-      pipeline: storylineExtractionPipeline,
-      setIsBusy: setIsExtractingStorylines,
-      setPipeline: setStorylineExtractionPipeline,
-    },
-    updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-  });
+  const layerExtractionHandlers =
+    createStoryHubLayerExtractionHandlerSet<StoryLayerAssistantSession>({
+      canon: {
+        isBusy: isExtractingCanon,
+        pipeline: canonExtractionPipeline,
+        setIsBusy: setIsExtractingCanon,
+        setPipeline: setCanonExtractionPipeline,
+      },
+      character: {
+        isBusy: isExtractingCharacters,
+        pipeline: characterExtractionPipeline,
+        setIsBusy: setIsExtractingCharacters,
+        setPipeline: setCharacterExtractionPipeline,
+      },
+      createCreativeRuntimeSettings,
+      createEntity: (input) => window.infinity.storyCodex.createEntity(input),
+      createLowPrecisionRuntimeSettings,
+      draftMarkdown: storySetup.draftMarkdown,
+      ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities: mapLoadState.entities,
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      group: {
+        isBusy: isExtractingGroups,
+        pipeline: groupExtractionPipeline,
+        setIsBusy: setIsExtractingGroups,
+        setPipeline: setGroupExtractionPipeline,
+      },
+      listEntities: () => window.infinity.storyCodex.listEntities({ projectId: project.id }),
+      listProfileFields: (input) => window.infinity.storyCodex.listProfileFields(input),
+      listSessions: (input) => window.infinity.sessions.list(input),
+      location: {
+        isBusy: isExtractingLocations,
+        pipeline: locationExtractionPipeline,
+        setIsBusy: setIsExtractingLocations,
+        setPipeline: setLocationExtractionPipeline,
+      },
+      project,
+      projectId: project.id,
+      sendToolMessage: sendStoryHubToolMessage,
+      setActionStatus: setLayerActionStatus,
+      setMapLoadState,
+      storyline: {
+        isBusy: isExtractingStorylines,
+        pipeline: storylineExtractionPipeline,
+        setIsBusy: setIsExtractingStorylines,
+        setPipeline: setStorylineExtractionPipeline,
+      },
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+    });
 
-  const {
-    continueExtraction: handleContinueRelationExtraction,
-    createFromDraft: handleCreateRelationsFromDraft,
-    createSelectedProfiles: handleCreateSelectedRelationProfiles,
-  } = createStoryHubRelationExtractionHandlers<StoryLayerAssistantSession>({
-    createCreativeRuntimeSettings,
-    createLowPrecisionRuntimeSettings,
-    createRelation: (input) => window.infinity.storyCodex.createRelation(input),
-    draftMarkdown: storySetup.draftMarkdown,
-    ensureAssistantSession: ensureStoryLayerAssistantSession,
-    entities: mapLoadState.entities,
-    getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
-    isBusy: isExtractingRelations,
-    listSessions: (input) => window.infinity.sessions.list(input),
-    pipeline: relationExtractionPipeline,
-    project,
-    projectId: project.id,
-    relations: mapLoadState.relations,
-    sendToolMessage: sendStoryHubToolMessage,
-    setActionStatus: setRelationActionStatus,
-    setIsBusy: setIsExtractingRelations,
-    setMapLoadState,
-    setPipeline: setRelationExtractionPipeline,
-    updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
-  });
+  const relationExtractionHandlers =
+    createStoryHubRelationExtractionHandlers<StoryLayerAssistantSession>({
+      createCreativeRuntimeSettings,
+      createLowPrecisionRuntimeSettings,
+      createRelation: (input) => window.infinity.storyCodex.createRelation(input),
+      draftMarkdown: storySetup.draftMarkdown,
+      ensureAssistantSession: ensureStoryLayerAssistantSession,
+      entities: mapLoadState.entities,
+      getAssistantSettings: (input) => window.infinity.projectAiChats.getSettings(input),
+      isBusy: isExtractingRelations,
+      listSessions: (input) => window.infinity.sessions.list(input),
+      pipeline: relationExtractionPipeline,
+      project,
+      projectId: project.id,
+      relations: mapLoadState.relations,
+      sendToolMessage: sendStoryHubToolMessage,
+      setActionStatus: setRelationActionStatus,
+      setIsBusy: setIsExtractingRelations,
+      setMapLoadState,
+      setPipeline: setRelationExtractionPipeline,
+      updateSessionPrompt: updateStoryLayerAssistantSessionPrompt,
+    });
 
   async function handleRunStoryReadinessAudit(): Promise<void> {
     await runStoryHubReadinessAuditFlow({
@@ -545,51 +517,41 @@ export function StoryProjectHub({
     );
   }
 
-  const extractionDialogs = createStoryProjectHubExtractionDialogBindings({
+  const extractionDialogs = createStoryProjectHubExtractionDialogBindingsFromHandlerSets({
     canon: {
       isBusy: isExtractingCanon,
-      onContinue: () => void handleContinueCanonExtraction(),
-      onCreateSelected: () => void handleCreateSelectedCanonProfiles(),
       setIsBusy: setIsExtractingCanon,
       setPipeline: setCanonExtractionPipeline,
       state: canonExtractionPipeline,
     },
     character: {
       isBusy: isExtractingCharacters,
-      onContinue: () => void handleContinueCharacterExtraction(),
-      onCreateSelected: () => void handleCreateSelectedCharacterProfiles(),
       setIsBusy: setIsExtractingCharacters,
       setPipeline: setCharacterExtractionPipeline,
       state: characterExtractionPipeline,
     },
     group: {
       isBusy: isExtractingGroups,
-      onContinue: () => void handleContinueGroupExtraction(),
-      onCreateSelected: () => void handleCreateSelectedGroupProfiles(),
       setIsBusy: setIsExtractingGroups,
       setPipeline: setGroupExtractionPipeline,
       state: groupExtractionPipeline,
     },
+    layerHandlers: layerExtractionHandlers,
     location: {
       isBusy: isExtractingLocations,
-      onContinue: () => void handleContinueLocationExtraction(),
-      onCreateSelected: () => void handleCreateSelectedLocationProfiles(),
       setIsBusy: setIsExtractingLocations,
       setPipeline: setLocationExtractionPipeline,
       state: locationExtractionPipeline,
     },
     relation: {
       isBusy: isExtractingRelations,
-      onContinue: () => void handleContinueRelationExtraction(),
-      onCreateSelected: () => void handleCreateSelectedRelationProfiles(),
       setIsBusy: setIsExtractingRelations,
       setPipeline: setRelationExtractionPipeline,
       state: relationExtractionPipeline,
     },
+    relationHandlers: relationExtractionHandlers,
     storyline: {
       isBusy: isExtractingStorylines,
-      onContinue: () => void handleContinueStorylineExtraction(),
-      onCreateSelected: () => void handleCreateSelectedStorylineProfiles(),
       setIsBusy: setIsExtractingStorylines,
       setPipeline: setStorylineExtractionPipeline,
       state: storylineExtractionPipeline,
@@ -661,13 +623,19 @@ export function StoryProjectHub({
         onCharacterOpen={routeActions.openCharacter}
         onCloseLayerSidebar={() => setLayerSidebarMode(null)}
         onCloseRelationsSidebar={() => setRelationsSidebarOpen(false)}
-        onCreateCanonFromDraft={() => void handleCreateCanonFromDraft()}
-        onCreateCharactersFromDraft={() => void handleCreateCharactersFromDraft()}
+        onCreateCanonFromDraft={() => void layerExtractionHandlers.canon.createFromDraft()}
+        onCreateCharactersFromDraft={() =>
+          void layerExtractionHandlers.characters.createFromDraft()
+        }
         onCreateEntity={() => void handleCreateEntity(activeLayer.id)}
-        onCreateGroupsFromDraft={() => void handleCreateGroupsFromDraft()}
-        onCreateLocationsFromDraft={() => void handleCreateLocationsFromDraft()}
-        onCreateRelationsFromDraft={(toolId) => void handleCreateRelationsFromDraft(toolId)}
-        onCreateStorylinesFromDraft={() => void handleCreateStorylinesFromDraft()}
+        onCreateGroupsFromDraft={() => void layerExtractionHandlers.groups.createFromDraft()}
+        onCreateLocationsFromDraft={() => void layerExtractionHandlers.locations.createFromDraft()}
+        onCreateRelationsFromDraft={(toolId) =>
+          void relationExtractionHandlers.createFromDraft(toolId)
+        }
+        onCreateStorylinesFromDraft={() =>
+          void layerExtractionHandlers.storylines.createFromDraft()
+        }
         onDraftOpen={routeActions.openDraft}
         onGroupOpen={routeActions.openGroup}
         onLayerSidebarModeChange={setLayerSidebarMode}
