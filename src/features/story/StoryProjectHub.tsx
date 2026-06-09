@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { applyNodeChanges, type NodeChange, type ReactFlowInstance } from '@xyflow/react';
+import type { NodeChange, ReactFlowInstance } from '@xyflow/react';
 import type { IpcResponse } from '@shared/ipc';
+import {
+  createStoryProjectHubLayerFocusHandler,
+  createStoryProjectHubLayerSelectHandler,
+  createStoryProjectHubNodeSelectHandler,
+  createStoryProjectHubNodesChangeHandler,
+} from './story-project-hub-canvas-interactions';
 import { createStoryProjectHubExtractionDialogBindingsFromHandlerSets } from './story-project-hub-extraction-dialog-bindings';
 import { createStoryHubAssistantActions } from './story-project-hub-assistant-actions';
 import {
@@ -18,14 +24,9 @@ import { StoryTemplateSelectionScreen } from './story-project-hub-template-scree
 import {
   createFlowEdgeLabels,
   createStoryCanvasLayoutFromFlowNodes,
-  createStoryLayerFocusViewport,
-  enforceStoryFlowGroupMinSizes,
   getStoryLayerProfileKindId,
-  isStoryFlowGroupNode,
-  shouldPersistStoryFlowNodeChanges,
   updateStoryFlowNodeData,
   type StoryFlowEdge,
-  type StoryFlowGroupNode,
   type StoryFlowLayoutState,
   type StoryFlowNode,
   type StoryHubLayerId,
@@ -166,26 +167,14 @@ export function StoryProjectHub({
     layoutState.signature === storyMapSignature ? layoutState.nodes : initialLayoutNodes;
   const focusStoryLayerGroup = useCallback(
     (layerId: StoryHubLayerId): void => {
-      const groupNode = layoutNodes.find(
-        (node): node is StoryFlowGroupNode =>
-          isStoryFlowGroupNode(node) && node.data.layerId === layerId,
-      );
-
-      if (!groupNode || !flowInstanceRef.current) {
-        return;
-      }
-
-      const viewportSize = {
-        height: mapStageRef.current?.clientHeight ?? 820,
-        width: mapStageRef.current?.clientWidth ?? 1280,
-      };
-
-      void flowInstanceRef.current.setViewport({
-        ...createStoryLayerFocusViewport({
-          groupNode,
-          viewportSize,
+      createStoryProjectHubLayerFocusHandler({
+        getFlowInstance: () => flowInstanceRef.current,
+        getLayoutNodes: () => layoutNodes,
+        getViewportSize: () => ({
+          height: mapStageRef.current?.clientHeight ?? 820,
+          width: mapStageRef.current?.clientWidth ?? 1280,
         }),
-      });
+      })(layerId);
     },
     [layoutNodes],
   );
@@ -222,36 +211,6 @@ export function StoryProjectHub({
       cancelled = true;
     };
   }, [project.id, templatePending]);
-  const handleNodeSelect = useCallback(
-    (nodeId: string): void => {
-      const node = storyMapNodes.find((item) => item.id === nodeId);
-
-      if (!node) {
-        return;
-      }
-
-      setLayerSidebarMode(null);
-
-      if (node.layerId !== activeLayerId) {
-        setActiveLayerId(node.layerId);
-        setSelectedNodeId(null);
-        return;
-      }
-
-      setSelectedNodeId(nodeId);
-    },
-    [activeLayerId, storyMapNodes],
-  );
-  const handleLayerSelect = useCallback(
-    (layerId: StoryHubLayerId): void => {
-      setActiveLayerId(layerId);
-      focusStoryLayerGroup(layerId);
-      setSelectedNodeId(null);
-      setLayerSidebarMode(null);
-      setLayerActionStatus(null);
-    },
-    [focusStoryLayerGroup],
-  );
   useEffect(
     () => () => {
       if (layoutSaveTimeoutRef.current !== null) {
@@ -280,28 +239,38 @@ export function StoryProjectHub({
     },
     [project.id],
   );
+  const handleNodeSelect = useCallback(
+    (nodeId: string): void => {
+      createStoryProjectHubNodeSelectHandler({
+        activeLayerId,
+        setActiveLayerId,
+        setLayerSidebarMode,
+        setSelectedNodeId,
+        storyMapNodes,
+      })(nodeId);
+    },
+    [activeLayerId, storyMapNodes],
+  );
+  const handleLayerSelect = useCallback(
+    (layerId: StoryHubLayerId): void => {
+      createStoryProjectHubLayerSelectHandler({
+        focusLayerGroup: focusStoryLayerGroup,
+        setActiveLayerId,
+        setLayerActionStatus,
+        setLayerSidebarMode,
+        setSelectedNodeId,
+      })(layerId);
+    },
+    [focusStoryLayerGroup],
+  );
   const handleNodesChange = useCallback(
     (changes: NodeChange<StoryFlowNode>[]): void => {
-      let nextLayoutNodes: StoryFlowNode[] | null = null;
-
-      setLayoutState((current) => {
-        const currentNodes =
-          current.signature === storyMapSignature ? current.nodes : initialLayoutNodes;
-        const nodes = enforceStoryFlowGroupMinSizes(applyNodeChanges(changes, currentNodes));
-
-        if (shouldPersistStoryFlowNodeChanges(changes)) {
-          nextLayoutNodes = nodes;
-        }
-
-        return {
-          nodes,
-          signature: storyMapSignature,
-        };
-      });
-
-      if (nextLayoutNodes !== null) {
-        scheduleStoryCanvasLayoutSave(nextLayoutNodes);
-      }
+      createStoryProjectHubNodesChangeHandler({
+        initialLayoutNodes,
+        scheduleLayoutSave: scheduleStoryCanvasLayoutSave,
+        setLayoutState,
+        storyMapSignature,
+      })(changes);
     },
     [initialLayoutNodes, scheduleStoryCanvasLayoutSave, storyMapSignature],
   );

@@ -294,7 +294,12 @@ Future small stages should happen in this order:
    `src/features/story/story-project-hub-extraction-dialog-bindings.ts` with focused coverage in
    `tests/app/story-project-hub-extraction-dialog-bindings.test.ts`; `src/features/story/StoryProjectHub.tsx`
    is now 671 lines and keeps React state ownership, busy flags, pipeline setters, handler-set construction,
-   overlay composition, render composition and window-backed orchestration. One hundred third backend
+   overlay composition, render composition and window-backed orchestration. One hundred tenth frontend split
+   completed: Story Hub canvas interaction handler construction now lives in
+   `src/features/story/story-project-hub-canvas-interactions.ts` with focused coverage in
+   `tests/app/story-project-hub-canvas-interactions.test.ts`; `src/features/story/StoryProjectHub.tsx` is now
+   640 lines and keeps React refs/state/effects, map loading, IPC-backed canvas layout save scheduling and
+   render composition. One hundred third backend
    split completed: Story Codex row-to-IPC DTO mapping
    now lives in `src/main/story/story-codex-dtos.ts` with focused coverage in
    `tests/main/story/story-codex-dtos.test.ts`; `src/main/services/story-codex-service.ts` is now 545 lines
