@@ -143,7 +143,9 @@ Initial audit candidates:
 | `src/features/story/story-project-hub-flow-layout-model.ts`    |          596 | Ok; owns pure React Flow layout types, group layout/min-size, saved canvas restore/serialize, edge-label geometry, persistence signals, type guards and active/selected flow node data updates.                                                             |
 | `src/features/story/story-project-hub-flow-viewport-model.ts`  |           57 | Ok; owns pure Story Hub flow layer focus viewport, group-node size fallback and canvas-number rounding helpers.                                                                                                                                             |
 | `src/features/story/story-project-hub-map-model.ts`            |          570 | Ok; owns pure Story data to map node/edge model helpers and re-exports flow layout helpers for compatibility.                                                                                                                                               |
-| `src/features/story/story-project-hub-relation-prompts.ts`     |          835 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                                                                                                                                                |
+| `src/features/story/story-project-hub-relation-prompts.ts`     |          839 | Warning; owns relation scout/validation/profile prompts and matrices; keep future relation prompt work here.                                                                                                                                                |
+| `src/features/story/story-relation-prompt-formatters.ts`       |          153 | Ok; owns relation prompt entity directory formatting and compact relation matrix participant rows.                                                                                                                                                          |
+| `src/features/story/story-relation-ai-tools.ts`                |          562 | Ok; owns relation validate-candidates tool-call parsing, refSlug resolution, scope filtering, dedupe and candidate id creation; keeps prompt formatter compatibility re-exports.                                                                            |
 | `tests/main/services/story-runtime-service.*.test.ts`          |      930 max | Keep new runtime-service tests in workflow files; avoid recreating a monolith.                                                                                                                                                                              |
 | `tests/main/services/story-scenes-service.test.ts`             |          832 | Warning; repository mocks and row factories moved out, keep future service scenarios workflow-focused.                                                                                                                                                      |
 | `tests/app/story-session-screen.test.tsx`                      |         1187 | Warning; shared session fixtures/render helpers moved out, split further only for focused workflow work.                                                                                                                                                    |
@@ -179,6 +181,11 @@ candidate/profile response parsers now live behind `story-project-hub-layer-pars
 Completed frontend split: Story Hub relation profile normalization parsing now lives in
 `src/features/story/story-project-hub-relation-profile-parser.ts`; relation candidate parsing/resolution remains
 in `story-relation-ai-tools.ts`.
+
+Completed frontend split: Story relation prompt entity directory formatting and compact relation matrix
+participant rows now live in `src/features/story/story-relation-prompt-formatters.ts`;
+`story-relation-ai-tools.ts` keeps compatibility re-exports and now focuses on `relations.validate_candidates`
+parsing, refSlug resolution, relation-tool scope filtering, dedupe and candidate ids.
 
 Completed frontend split: Story Hub readiness audit system/user prompt construction and audit snapshot
 formatting now live in `src/features/story/story-project-hub-readiness-audit-prompts.ts`; readiness run

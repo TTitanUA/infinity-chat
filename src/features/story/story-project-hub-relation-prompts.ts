@@ -2,6 +2,8 @@ import type { IpcResponse } from '@shared/ipc';
 import {
   formatRelationMatrixParticipantCompact,
   formatStoryEntitiesForRelationPrompt,
+} from './story-relation-prompt-formatters';
+import {
   STORY_RELATIONS_VALIDATE_CANDIDATES_TOOL_NAME,
   type RelationExtractionCandidate,
 } from './story-relation-ai-tools';

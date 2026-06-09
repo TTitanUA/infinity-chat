@@ -1,8 +1,10 @@
 import type { JsonValue } from '@shared/ipc';
-import {
-  formatStoryEntityRef,
-  type StoryEntityRefLike,
-} from '@shared/story-entity-refs';
+import { formatStoryEntityRef, type StoryEntityRefLike } from '@shared/story-entity-refs';
+
+export {
+  formatRelationMatrixParticipantCompact,
+  formatStoryEntitiesForRelationPrompt,
+} from './story-relation-prompt-formatters';
 
 export const STORY_RELATIONS_VALIDATE_CANDIDATES_TOOL_NAME = 'relations.validate_candidates';
 
@@ -136,8 +138,14 @@ export function createRelationCandidatesFromToolCall({
   const candidates: RelationExtractionCandidate[] = [];
 
   for (const candidate of toolCall.candidates) {
-    const source = resolveStoryRelationEntityReference(candidate.sourceRefSlug, entityReferenceIndex);
-    const target = resolveStoryRelationEntityReference(candidate.targetRefSlug, entityReferenceIndex);
+    const source = resolveStoryRelationEntityReference(
+      candidate.sourceRefSlug,
+      entityReferenceIndex,
+    );
+    const target = resolveStoryRelationEntityReference(
+      candidate.targetRefSlug,
+      entityReferenceIndex,
+    );
     const relationType = normalizeInlineText(candidate.relationType);
 
     if (!source || !target || source.id === target.id || relationType.length === 0) {
@@ -164,7 +172,12 @@ export function createRelationCandidatesFromToolCall({
     seenRelations.add(comparableKey);
     candidates.push({
       evidence: candidate.evidence,
-      id: createRelationCandidateId(source.refSlug, target.refSlug, relationType, candidates.length),
+      id: createRelationCandidateId(
+        source.refSlug,
+        target.refSlug,
+        relationType,
+        candidates.length,
+      ),
       label: `${sourceLabel} -> ${targetLabel}: ${relationType}`,
       name: relationType,
       relationType,
@@ -179,57 +192,6 @@ export function createRelationCandidatesFromToolCall({
   }
 
   return candidates;
-}
-
-export function formatStoryEntitiesForRelationPrompt(
-  entities: readonly StoryRelationAiEntity[],
-): string {
-  const lines = entities
-    .filter((entity) => entity.status === 'active')
-    .map((entity) => {
-      const refEntity = toStoryRelationAiRefEntity(entity);
-      const attributes = toRecord(entity.attributes);
-      const name = getRecordString(attributes, 'name');
-      const summary =
-        normalizeInlineText(entity.summary) ||
-        getFirstRecordText(attributes, [
-          'role',
-          'function',
-          'members_summary',
-          'fact',
-          'summary',
-          'description',
-        ]);
-      const details = [
-        `${formatStoryEntityRef(refEntity)}`,
-        `refSlug=${entity.refSlug}`,
-        `type=${getStoryEntityTypeLabel(entity.kindId)}`,
-        `label=${entity.label}`,
-        name ? `name=${name}` : '',
-        summary ? `summary=${truncateStoryMapText(summary, 160)}` : '',
-      ]
-        .filter(Boolean)
-        .join(' | ');
-
-      return `- ${details}`;
-    });
-
-  return lines.length > 0 ? lines.join('\n') : '- нет';
-}
-
-export function formatRelationMatrixParticipantCompact(entity: StoryRelationAiEntity): string {
-  const attributes = toRecord(entity.attributes);
-  const name = getRecordString(attributes, 'name');
-  const details = [
-    formatStoryEntityRef(toStoryRelationAiRefEntity(entity)),
-    `refSlug=${entity.refSlug}`,
-    name && name !== entity.label ? `name=${name}` : '',
-    getStoryEntityTypeLabel(entity.kindId),
-  ]
-    .filter(Boolean)
-    .join(' | ');
-
-  return details;
 }
 
 export function createRelationCandidateComparableKey({
@@ -249,9 +211,7 @@ export function createRelationCandidateComparableKey({
   return `${orderedPair}::${normalizedType}`;
 }
 
-function readRelationToolCandidate(
-  value: unknown,
-): RelationToolCandidate | null {
+function readRelationToolCandidate(value: unknown): RelationToolCandidate | null {
   if (!isUnknownRecord(value)) {
     return null;
   }
@@ -334,7 +294,9 @@ function isCanonRelationScopePair(sourceKindId: string, targetKindId: string): b
 }
 
 function isCanonRelationScopeKind(kindId: string): boolean {
-  return kindId === 'character' || kindId === 'faction' || kindId === 'location' || kindId === 'rule';
+  return (
+    kindId === 'character' || kindId === 'faction' || kindId === 'location' || kindId === 'rule'
+  );
 }
 
 function toStoryRelationAiRefEntity(entity: StoryRelationAiEntity): StoryRelationAiRefEntity {
@@ -353,7 +315,10 @@ function createStoryRelationEntityReferenceIndex(
   const byRefSlug = new Map<string, StoryRelationAiRefEntity>();
   const byLabelOrName = new Map<string, StoryRelationAiRefEntity | null>();
 
-  const addLabelOrName = (reference: string | undefined, entity: StoryRelationAiRefEntity): void => {
+  const addLabelOrName = (
+    reference: string | undefined,
+    entity: StoryRelationAiRefEntity,
+  ): void => {
     if (reference === undefined || reference.length === 0) {
       return;
     }
@@ -401,37 +366,6 @@ function createRelationCandidateId(
     .replace(/^-+|-+$/gu, '');
 
   return `relation-candidate-${index}-${seed || 'relation'}`;
-}
-
-function getFirstRecordText(record: Record<string, JsonValue>, keys: readonly string[]): string {
-  return keys.map((key) => normalizeInlineText(getRecordString(record, key))).find(Boolean) ?? '';
-}
-
-function truncateStoryMapText(value: string, maxLength: number): string {
-  return value.length > maxLength ? `${value.slice(0, maxLength - 1).trimEnd()}…` : value;
-}
-
-function getStoryEntityTypeLabel(kindId: string): string {
-  switch (kindId) {
-    case 'character':
-      return 'персонаж';
-    case 'faction':
-      return 'группа';
-    case 'item':
-      return 'предмет';
-    case 'location':
-      return 'локация';
-    case 'magic-system':
-      return 'магия';
-    case 'quest':
-      return 'линия';
-    case 'rule':
-      return 'канон';
-    case 'species':
-      return 'вид';
-    default:
-      return 'сущность';
-  }
 }
 
 function readExpectedToolCallRecord(
@@ -580,11 +514,7 @@ function normalizeComparableText(value: string): string {
 
 function clampRelationStrengthValue(value: unknown): number {
   const parsed =
-    typeof value === 'number'
-      ? value
-      : typeof value === 'string'
-        ? Number.parseInt(value, 10)
-        : 0;
+    typeof value === 'number' ? value : typeof value === 'string' ? Number.parseInt(value, 10) : 0;
 
   if (!Number.isFinite(parsed)) {
     return 0;

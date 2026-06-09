@@ -256,7 +256,11 @@ Future small stages should happen in this order:
    layer focus viewport, group-node size fallback and canvas-number rounding helpers now live in
    `src/features/story/story-project-hub-flow-viewport-model.ts`, while
    `src/features/story/story-project-hub-flow-layout-model.ts` remains the compatibility entrypoint and is now
-   596 lines, below the warning threshold.
+   596 lines, below the warning threshold. One hundred second frontend split completed: Story relation prompt
+   entity directory formatting and compact relation matrix participant rows now live in
+   `src/features/story/story-relation-prompt-formatters.ts`; `src/features/story/story-relation-ai-tools.ts`
+   keeps compatibility re-exports and is now 562 lines, below the warning threshold, while focusing on relation
+   candidate parsing/resolution.
    Sixty-sixth shared split completed: Story scene session/preparation contracts now live in
    `src/shared/story-scene-settings.ts` with focused coverage in
    `tests/shared/story-scene-settings.test.ts`; `src/shared/story-settings.ts` is now 935 lines and focuses on
