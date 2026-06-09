@@ -2,7 +2,7 @@
 
 Дата: 2026-06-04
 
-Статус: active implementation plan.
+Статус: completed implementation record.
 
 Источник: `00docs/ai-interactive-story-agentic-runtime-pivot.md`.
 

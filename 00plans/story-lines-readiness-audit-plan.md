@@ -1,5 +1,9 @@
 # Story Lines And Scene Readiness Plan
 
+Status: completed implementation record. Current ownership and file-size guidance live in
+`00docs/domain-architecture-and-test-scope.md`; new scene/play work should start from the live rework plan and
+story-first guardrails.
+
 ## Цель
 
 Перед переходом к сценам добавить недостающий слой подготовки истории:

@@ -2,7 +2,7 @@
 
 Дата: 2026-06-04
 
-Обновлено: 2026-06-06 после story-first audit.
+Обновлено: 2026-06-10 после legacy-summary routing cleanup.
 
 Статус: дизайн pivot-а утвержден и остается источником правды для направления `AI Interactive Story`.
 Старые stage-планы после консолидации должны быть сведены в legacy summary и удалены из активного дерева
@@ -325,21 +325,20 @@ character-agent isolation tests
 
 Старые `AI Interactive Story` документы не должны оставаться активными конкурирующими источниками правды.
 
-После утверждения pivot-а нужно:
+После утверждения pivot-а legacy routing зафиксирован в
+`00docs/ai-interactive-story-legacy-summary.md`.
+
+Итоговое правило:
 
 ```text
-1. Создать legacy summary:
-   00docs/ai-interactive-story-legacy-summary.md
+1. Новая Story-работа стартует из pivot-а, subjective roadmap, story-first guardrails
+   и live rework plan.
 
-2. В summary сохранить:
-   - что было задумано старой моделью;
-   - что уже реализовано и может быть переиспользовано;
-   - что superseded новой моделью;
-   - какие решения больше не актуальны;
-   - список удаленных документов и их прежнее назначение.
+2. Старые rough/stage планы остаются историей и compatibility context.
+   Они не являются approval для новых mechanics-heavy или narrator-centered работ.
 
-3. Удалить оригинальные старые Story stage-планы из активного дерева,
-   чтобы не было двух параллельных истин.
+3. Физическое удаление старых stage-планов можно делать только отдельным docs cleanup,
+   после проверки ссылок. До удаления summary является маршрутизатором.
 ```
 
 Очевидные кандидаты на консолидацию:
@@ -362,7 +361,7 @@ character-agent isolation tests
 00plans/ai-interactive-story-stage-13-polish-docs-e2e.md
 ```
 
-Перед удалением нужно классифицировать соседние планы, которые могут быть не legacy runtime, а отдельными полезными workstreams:
+Соседние планы классифицированы в legacy summary:
 
 ```text
 00plans/ref-slug-ai-references-plan.md

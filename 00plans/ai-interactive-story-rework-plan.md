@@ -462,4 +462,11 @@ Acceptance:
 
 ## Next Action
 
-Evaluate `STORY-REWORK-010` in the app: tune the full-canvas Story Hub layout, decide whether the left layer rail feels right, then design the first real node workbench and lore extraction flow from the draft.
+Use `00docs/ai-interactive-story-legacy-summary.md` before picking the next Story implementation slice.
+`STORY-REWORK-010` and the Story lines/readiness work are now implementation history, not the next active
+task.
+
+Recommended next code stage: write a focused plan for the active scene/play experience against the current
+agentic runtime and story-first guardrails. Start from `Stage D - Play Screen Rework`, but treat old
+mechanics-heavy or narrator-centered details as superseded unless the new plan explicitly keeps them inside
+review-first Story boundaries.

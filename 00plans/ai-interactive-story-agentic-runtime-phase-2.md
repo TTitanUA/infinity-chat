@@ -1,5 +1,7 @@
 # Agentic Story Runtime Phase 2 Implementation Plan
 
+Status: completed implementation record.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make prepared scenes persist `sceneSetup.actors` from the scene preparation flow and verify replacement branches rerun the agentic runtime stages.

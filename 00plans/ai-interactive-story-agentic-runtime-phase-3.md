@@ -1,5 +1,7 @@
 # Agentic Story Runtime Phase 3 Implementation Plan
 
+Status: completed implementation record.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make actor controller assignment explicit in the scene editor and teach the scene assistant to propose the same assignment without exposing internal ids.
