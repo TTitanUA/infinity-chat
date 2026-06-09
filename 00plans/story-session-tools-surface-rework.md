@@ -61,7 +61,7 @@ Boundaries:
 - Create: `tests/app/story-session-tools-surface.test.tsx`
 - Modify: `00plans/story-session-tools-surface-rework.md`
 
-- [ ] **Step 1: Write failing tools-surface tests**
+- [x] **Step 1: Write failing tools-surface tests**
 
 Add `tests/app/story-session-tools-surface.test.tsx` with two tests:
 
@@ -105,7 +105,7 @@ expect(screen.getByRole('button', { name: 'Роль: Анна' })).toBeDisabled(
 expect(screen.getByRole('button', { name: 'Открыть завершение' })).toBeDisabled();
 ```
 
-- [ ] **Step 2: Run the new test and verify RED**
+- [x] **Step 2: Run the new test and verify RED**
 
 Run:
 
@@ -115,7 +115,7 @@ npm test -- tests/app/story-session-tools-surface.test.tsx
 
 Expected: FAIL because `StorySessionToolsSurface` does not exist.
 
-- [ ] **Step 3: Implement `StorySessionToolsSurface`**
+- [x] **Step 3: Implement `StorySessionToolsSurface`**
 
 Create `src/features/story/session/StorySessionToolsSurface.tsx`:
 
@@ -158,7 +158,7 @@ Render:
   - hidden otherwise.
 - Preserve all disabled states and callback props exactly.
 
-- [ ] **Step 4: Run tools-surface tests and verify GREEN**
+- [x] **Step 4: Run tools-surface tests and verify GREEN**
 
 Run:
 
@@ -168,7 +168,7 @@ npm test -- tests/app/story-session-tools-surface.test.tsx
 
 Expected: PASS.
 
-- [ ] **Step 5: Update this plan checklist**
+- [x] **Step 5: Update this plan checklist**
 
 Mark Task 1 checkboxes `[x]` after the commands above pass.
 
@@ -182,7 +182,7 @@ Mark Task 1 checkboxes `[x]` after the commands above pass.
 - Modify: `tests/app/story-session-screen-view.test.tsx`
 - Modify: `00plans/story-session-tools-surface-rework.md`
 
-- [ ] **Step 1: Write failing header/view tests**
+- [x] **Step 1: Write failing header/view tests**
 
 Update `tests/app/story-session-header.test.tsx`:
 
@@ -199,7 +199,7 @@ expect(within(toolbar).queryByText('Контекст сцены: 12%')).not.toBe
 Update `tests/app/story-session-screen-view.test.tsx` to assert the composed view renders the scene tools
 toolbar and still wires `Завершить сцену`.
 
-- [ ] **Step 2: Run header/view tests and verify RED**
+- [x] **Step 2: Run header/view tests and verify RED**
 
 Run:
 
@@ -209,7 +209,7 @@ npm test -- tests/app/story-session-header.test.tsx tests/app/story-session-scre
 
 Expected: FAIL until the header uses `StorySessionToolsSurface`.
 
-- [ ] **Step 3: Update `StorySessionHeader`**
+- [x] **Step 3: Update `StorySessionHeader`**
 
 Modify `StorySessionHeader.tsx`:
 
@@ -239,18 +239,19 @@ Modify `StorySessionHeader.tsx`:
 
 - Do not change header props, callbacks, disabled states, title, subtitle or length indicator placement.
 
-- [ ] **Step 4: Update CSS for compact tools**
+- [x] **Step 4: Update CSS for compact tools**
 
 Modify `StorySessionScreen.module.css`:
 
 - Replace `.headerActions` with `.headerTools` or keep `.headerActions` only if it is still used.
 - `.headerTools`: flex-wrap, justify-content flex-end, gap `8px`, min-width `min(100%, 220px)`.
 - `.headerToolButton`: stable `34px` icon button size through `IconButton`; do not add text labels inside.
+- `.headerToolButton`: `position: relative` so compact status badges can anchor to the icon button.
 - `.headerCompletionAction`: visible text button, max-width `100%`, wrapping-safe.
-- Keep `.subjectiveInboxCount` compact and centered.
+- `.subjectiveInboxCount`: absolutely positioned and compact for the `34px` icon button badge overlay.
 - In the existing mobile media query, change the header tools justification to `flex-start`.
 
-- [ ] **Step 5: Run header/view/tools tests and verify GREEN**
+- [x] **Step 5: Run header/view/tools tests and verify GREEN**
 
 Run:
 
@@ -260,7 +261,7 @@ npm test -- tests/app/story-session-tools-surface.test.tsx tests/app/story-sessi
 
 Expected: PASS.
 
-- [ ] **Step 6: Update this plan checklist**
+- [x] **Step 6: Update this plan checklist**
 
 Mark Task 2 checkboxes `[x]` after the commands above pass.
 
@@ -270,7 +271,7 @@ Mark Task 2 checkboxes `[x]` after the commands above pass.
 
 - Modify: `00plans/story-session-tools-surface-rework.md`
 
-- [ ] **Step 1: Run focused Story UI tests**
+- [x] **Step 1: Run focused Story UI tests**
 
 Run:
 
@@ -280,7 +281,7 @@ npm run test:story:ui
 
 Expected: PASS.
 
-- [ ] **Step 2: Run required Story gates**
+- [x] **Step 2: Run required Story gates**
 
 Run:
 
@@ -293,7 +294,7 @@ npm run build
 
 Expected: all PASS.
 
-- [ ] **Step 3: Run format, whitespace and file audit checks**
+- [x] **Step 3: Run format, whitespace and file audit checks**
 
 Run:
 
@@ -305,7 +306,7 @@ npm run audit:story-files
 
 Expected: all PASS, and `npm run audit:story-files` reports only `ok` rows.
 
-- [ ] **Step 4: Inspect final diff**
+- [x] **Step 4: Inspect final diff**
 
 Check:
 
@@ -317,7 +318,7 @@ Check:
 - completion/review action remains visible text;
 - files stay below audit warning thresholds.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 If all checks pass, commit:
 

@@ -56,11 +56,14 @@ describe('StorySessionHeader', () => {
 
     expect(within(titleBlock).getByText('Близко к цели')).toBeInTheDocument();
     expect(within(titleBlock).getByText('Ходов: 3')).toBeInTheDocument();
+    const toolbar = screen.getByRole('toolbar', { name: 'Инструменты сцены' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Контекст сцены: 12%' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Роль: Анна' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Открыть кодекс' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Ревью психики: 2' }));
+    expect(within(toolbar).queryByText('Контекст сцены: 12%')).not.toBeInTheDocument();
+
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Контекст сцены: 12%' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Роль: Анна' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Открыть кодекс' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Ревью психики: 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Завершить сцену' }));
 
     expect(onContextOpen).toHaveBeenCalledTimes(1);
@@ -104,13 +107,17 @@ describe('StorySessionHeader', () => {
 
     expect(screen.getByText('Сцена завершена')).toBeInTheDocument();
     expect(screen.getByText('Можно завершать')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Контекст сцены: загрузка' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Роль: Наблюдатель' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Открыть завершение' })).toBeDisabled();
+    const toolbar = screen.getByRole('toolbar', { name: 'Инструменты сцены' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Контекст сцены: загрузка' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Роль: Наблюдатель' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Открыть завершение' }));
+    expect(
+      within(toolbar).getByRole('button', { name: 'Контекст сцены: загрузка' }),
+    ).toBeDisabled();
+    expect(within(toolbar).getByRole('button', { name: 'Роль: Наблюдатель' })).toBeDisabled();
+    expect(within(toolbar).getByRole('button', { name: 'Открыть завершение' })).toBeDisabled();
+
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Контекст сцены: загрузка' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Роль: Наблюдатель' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Открыть завершение' }));
 
     expect(onContextOpen).not.toHaveBeenCalled();
     expect(onRoleOpen).not.toHaveBeenCalled();

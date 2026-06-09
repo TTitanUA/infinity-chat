@@ -1,9 +1,8 @@
-import { BookOpen, Brain, CheckCircle2, UserRound } from 'lucide-react';
 import type { JSX } from 'react';
-import { Badge, Button } from '@shared/ui';
 import type { SceneLengthSignals } from '../story-session-model';
 import styles from '../StorySessionScreen.module.css';
 import { StorySessionLengthIndicator } from './StorySessionTranscript';
+import { StorySessionToolsSurface } from './StorySessionToolsSurface';
 
 export type StorySessionHeaderProps = {
   readonly canCompleteScene: boolean;
@@ -57,45 +56,23 @@ export function StorySessionHeader({
         </p>
         <StorySessionLengthIndicator signals={lengthSignals} />
       </div>
-      <div className={styles.headerActions}>
-        <Button disabled={contextActionDisabled} onClick={onContextOpen} variant="secondary">
-          {contextActionLabel}
-        </Button>
-        <Button disabled={isRoleActionDisabled} onClick={onRoleOpen} variant="secondary">
-          <UserRound aria-hidden="true" size={16} />
-          Роль: {playerRoleLabel}
-        </Button>
-        <Button onClick={onOpenCodex} variant="secondary">
-          <BookOpen aria-hidden="true" size={16} />
-          Открыть кодекс
-        </Button>
-        <Button
-          aria-label={pendingSubjectiveProposalActionLabel}
-          onClick={onSubjectiveProposalInboxOpen}
-          variant="secondary"
-        >
-          <Brain aria-hidden="true" size={16} />
-          Ревью психики
-          <Badge className={styles.subjectiveInboxCount} tone="info">
-            {pendingSubjectiveProposalCount}
-          </Badge>
-        </Button>
-        {canCompleteScene ? (
-          <Button disabled={completionActionDisabled} onClick={onCompleteScene} variant="secondary">
-            <CheckCircle2 aria-hidden="true" size={16} />
-            Завершить сцену
-          </Button>
-        ) : pendingCompletionReviewAvailable ? (
-          <Button
-            disabled={completionActionDisabled}
-            onClick={onOpenCompletionReview}
-            variant="secondary"
-          >
-            <CheckCircle2 aria-hidden="true" size={16} />
-            Открыть завершение
-          </Button>
-        ) : null}
-      </div>
+      <StorySessionToolsSurface
+        canCompleteScene={canCompleteScene}
+        completionActionDisabled={completionActionDisabled}
+        contextActionDisabled={contextActionDisabled}
+        contextActionLabel={contextActionLabel}
+        isRoleActionDisabled={isRoleActionDisabled}
+        onCompleteScene={onCompleteScene}
+        onContextOpen={onContextOpen}
+        onOpenCodex={onOpenCodex}
+        onOpenCompletionReview={onOpenCompletionReview}
+        onRoleOpen={onRoleOpen}
+        onSubjectiveProposalInboxOpen={onSubjectiveProposalInboxOpen}
+        pendingCompletionReviewAvailable={pendingCompletionReviewAvailable}
+        pendingSubjectiveProposalActionLabel={pendingSubjectiveProposalActionLabel}
+        pendingSubjectiveProposalCount={pendingSubjectiveProposalCount}
+        playerRoleLabel={playerRoleLabel}
+      />
     </header>
   );
 }

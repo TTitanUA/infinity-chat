@@ -1,0 +1,118 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import '@shared/i18n';
+import {
+  StorySessionToolsSurface,
+  type StorySessionToolsSurfaceProps,
+} from '@features/story/session/StorySessionToolsSurface';
+
+function activeProps(
+  overrides: Partial<StorySessionToolsSurfaceProps> = {},
+): StorySessionToolsSurfaceProps {
+  return {
+    canCompleteScene: true,
+    completionActionDisabled: false,
+    contextActionDisabled: false,
+    contextActionLabel: 'Контекст сцены: 12%',
+    isRoleActionDisabled: false,
+    onCompleteScene: vi.fn(),
+    onContextOpen: vi.fn(),
+    onOpenCodex: vi.fn(),
+    onOpenCompletionReview: vi.fn(),
+    onRoleOpen: vi.fn(),
+    onSubjectiveProposalInboxOpen: vi.fn(),
+    pendingCompletionReviewAvailable: false,
+    pendingSubjectiveProposalActionLabel: 'Ревью психики: 2',
+    pendingSubjectiveProposalCount: 2,
+    playerRoleLabel: 'Анна',
+    ...overrides,
+  };
+}
+
+describe('StorySessionToolsSurface', () => {
+  it('renders active scene tools and emits callbacks', () => {
+    const onCompleteScene = vi.fn();
+    const onContextOpen = vi.fn();
+    const onOpenCodex = vi.fn();
+    const onOpenCompletionReview = vi.fn();
+    const onRoleOpen = vi.fn();
+    const onSubjectiveProposalInboxOpen = vi.fn();
+
+    render(
+      <StorySessionToolsSurface
+        {...activeProps({
+          onCompleteScene,
+          onContextOpen,
+          onOpenCodex,
+          onOpenCompletionReview,
+          onRoleOpen,
+          onSubjectiveProposalInboxOpen,
+        })}
+      />,
+    );
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Инструменты сцены' });
+
+    expect(
+      within(toolbar).getByRole('button', { name: 'Контекст сцены: 12%' }),
+    ).toBeInTheDocument();
+    expect(within(toolbar).getByRole('button', { name: 'Роль: Анна' })).toBeInTheDocument();
+    expect(within(toolbar).getByRole('button', { name: 'Открыть кодекс' })).toBeInTheDocument();
+    expect(within(toolbar).getByRole('button', { name: 'Ревью психики: 2' })).toBeInTheDocument();
+    expect(within(toolbar).getByText('2')).toBeInTheDocument();
+
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Контекст сцены: 12%' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Роль: Анна' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Открыть кодекс' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Ревью психики: 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить сцену' }));
+
+    expect(onContextOpen).toHaveBeenCalledTimes(1);
+    expect(onRoleOpen).toHaveBeenCalledTimes(1);
+    expect(onOpenCodex).toHaveBeenCalledTimes(1);
+    expect(onSubjectiveProposalInboxOpen).toHaveBeenCalledTimes(1);
+    expect(onCompleteScene).toHaveBeenCalledTimes(1);
+    expect(onOpenCompletionReview).not.toHaveBeenCalled();
+  });
+
+  it('opens the pending completion review when the review action is enabled', () => {
+    const onCompleteScene = vi.fn();
+    const onOpenCompletionReview = vi.fn();
+
+    render(
+      <StorySessionToolsSurface
+        {...activeProps({
+          canCompleteScene: false,
+          onCompleteScene,
+          onOpenCompletionReview,
+          pendingCompletionReviewAvailable: true,
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть завершение' }));
+
+    expect(onOpenCompletionReview).toHaveBeenCalledTimes(1);
+    expect(onCompleteScene).not.toHaveBeenCalled();
+  });
+
+  it('renders pending review state and honors disabled controls', () => {
+    render(
+      <StorySessionToolsSurface
+        {...activeProps({
+          canCompleteScene: false,
+          completionActionDisabled: true,
+          contextActionDisabled: true,
+          isRoleActionDisabled: true,
+          pendingCompletionReviewAvailable: true,
+          pendingSubjectiveProposalActionLabel: 'Ревью психики: 0',
+          pendingSubjectiveProposalCount: 0,
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Контекст сцены: 12%' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Роль: Анна' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Открыть завершение' })).toBeDisabled();
+  });
+});

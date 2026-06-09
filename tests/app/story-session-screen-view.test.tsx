@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { StorySessionScreenView } from '@features/story/session/StorySessionScreenView';
@@ -71,8 +71,9 @@ describe('StorySessionScreenView', () => {
     expect(screen.getByText('Анна ставит чашку на стол.')).toBeInTheDocument();
     expect(screen.getByText('Trace dialog placeholder')).toBeInTheDocument();
     expect(screen.getByLabelText('Действие игрока')).toHaveValue('Я спрашиваю Анну про записку.');
+    const toolbar = screen.getByRole('toolbar', { name: 'Инструменты сцены' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Завершить сцену' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Завершить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать варианты' }));
     fireEvent.click(screen.getByRole('button', { name: 'Отправить действие' }));
 
