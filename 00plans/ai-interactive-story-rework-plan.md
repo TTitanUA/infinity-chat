@@ -466,7 +466,10 @@ Use `00docs/ai-interactive-story-legacy-summary.md` before picking the next Stor
 `STORY-REWORK-010` and the Story lines/readiness work are now implementation history, not the next active
 task.
 
-Recommended next code stage: write a focused plan for the active scene/play experience against the current
-agentic runtime and story-first guardrails. Start from `Stage D - Play Screen Rework`, but treat old
-mechanics-heavy or narrator-centered details as superseded unless the new plan explicitly keeps them inside
-review-first Story boundaries.
+Stage D's first play-surface slice is complete: transcript copy, turn labels, choice previews and pacing
+placement now read more like a Story scene.
+
+Recommended next code stage: write a focused Stage D follow-up plan for the session tools surface. Keep the
+main read/act path clear, group secondary scene tools without changing runtime behavior, and verify narrow
+layout so the header does not collapse into button soup. Treat old mechanics-heavy or narrator-centered
+details as superseded unless the new plan explicitly keeps them inside review-first Story boundaries.

@@ -146,3 +146,26 @@ Verification:
 - `npm run lint`
 - `npm run build`
 - Browser smoke on `http://[::1]:5173/src/app/index.html#/projects/project-1` with a mocked Electron bridge: verified React Flow canvas rendering, layer switching, node inspector opening, compact hub card, layer toolbox placement, and no console errors.
+
+### 2026-06-10 - Stage D Play Surface First Slice
+
+Scope:
+
+- Added a window-free Story session play presentation model for transcript empty states, turn labels, choice previews and scene-length labels.
+- Reworked transcript copy so loading, empty and read-only states speak in Story scene language.
+- Changed player and narrator turn labels to `Ход игрока` and `Нарратор`.
+- Added a visible `Варианты действия` choice group with choice labels, action previews and accessible names like `Выбрать вариант: Постучать`.
+- Moved scene pacing from the crowded header action row into the title block.
+- Removed the old blunt wrap label `Пора подвязывать` in favor of `Можно завершать`.
+- Kept `StorySessionScreen.tsx` as the state/IPC container; the new model and presentation changes stay renderer-safe and window-free.
+
+Verification:
+
+- `npm run test:story:ui`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`
+- `npm exec -- prettier --check src/features/story/session/story-session-play-model.ts tests/app/story-session-play-model.test.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/session/StorySessionHeader.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-transcript.test.tsx tests/app/story-session-header.test.tsx tests/app/story-session-screen-view.test.tsx tests/app/story-session-screen.test.tsx tests/app/story-session-screen-turn-debug.test.tsx 00plans/story-session-play-screen-rework.md --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`
