@@ -169,3 +169,25 @@ Verification:
 - `npm exec -- prettier --check src/features/story/session/story-session-play-model.ts tests/app/story-session-play-model.test.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/session/StorySessionHeader.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-transcript.test.tsx tests/app/story-session-header.test.tsx tests/app/story-session-screen-view.test.tsx tests/app/story-session-screen.test.tsx tests/app/story-session-screen-turn-debug.test.tsx 00plans/story-session-play-screen-rework.md --ignore-unknown`
 - `git diff --check`
 - `npm run audit:story-files`
+
+### 2026-06-10 - Stage D Session Tools Surface Slice
+
+Scope:
+
+- Added a presentational Story session tools surface for compact secondary scene tools.
+- Moved context, role, codex, psyche and completion controls into a grouped icon-first toolbar.
+- Kept completion and review as the visible text action because it is part of the scene lifecycle, not just diagnostics.
+- Wired `StorySessionHeader` to delegate secondary controls to the new tools surface.
+- Added a compact pending psyche review badge without changing review lifecycle behavior.
+- Kept `StorySessionScreen.tsx`, runtime services, preload and IPC contracts untouched.
+
+Verification:
+
+- `npm run test:story:ui`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`
+- `npm exec -- prettier --check src/features/story/session/StorySessionToolsSurface.tsx tests/app/story-session-tools-surface.test.tsx src/features/story/session/StorySessionHeader.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-header.test.tsx tests/app/story-session-screen-view.test.tsx 00plans/story-session-tools-surface-rework.md --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`

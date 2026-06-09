@@ -466,10 +466,10 @@ Use `00docs/ai-interactive-story-legacy-summary.md` before picking the next Stor
 `STORY-REWORK-010` and the Story lines/readiness work are now implementation history, not the next active
 task.
 
-Stage D's first play-surface slice is complete: transcript copy, turn labels, choice previews and pacing
-placement now read more like a Story scene.
+Stage D's play-surface and session-tools slices are complete: the scene now reads more like an interactive
+story surface, and secondary tools are grouped away from the main read/act path.
 
-Recommended next code stage: write a focused Stage D follow-up plan for the session tools surface. Keep the
-main read/act path clear, group secondary scene tools without changing runtime behavior, and verify narrow
-layout so the header does not collapse into button soup. Treat old mechanics-heavy or narrator-centered
-details as superseded unless the new plan explicitly keeps them inside review-first Story boundaries.
+Recommended next code stage: write a focused Stage E choices lifecycle plan. Keep choices optional, attach
+each generated choice group to the narrator beat that produced it, prevent old choices from feeling current
+after later turns, preserve freeform action as the default path, and make invalid choice JSON fail
+gracefully without changing canon, memory, or Story runtime state outside the accepted scope.
