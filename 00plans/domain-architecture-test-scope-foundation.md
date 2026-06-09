@@ -391,7 +391,12 @@ Future small stages should happen in this order:
    shared split completed: Story parameter vocabulary values, value types, metadata and NSFW genre list now
    live in `src/shared/story-parameters-vocabulary.ts`, while
    `src/shared/story-parameters-settings.ts` stays as the schema/default/legacy-normalization entrypoint and
-   re-exports vocabulary contracts for compatibility.
+   re-exports vocabulary contracts for compatibility. One hundred fourteenth test split completed: Story Hub
+   extraction candidate discovery lifecycle coverage now lives in
+   `tests/app/story-project-hub-extraction-candidate-discovery-actions.test.ts`; the original
+   `tests/app/story-project-hub-extraction-actions.test.ts` is now 503 lines and keeps close, selection gate,
+   profile persistence, candidate expansion, progress and profile expansion result coverage below the warning
+   threshold.
    Eighty-second frontend split completed: Story Draft Assistant window-backed runtime orchestration now lives
    in `src/features/story/story-draft-assistant-runtime.ts` with focused coverage in
    `tests/app/story-draft-assistant-runtime.test.ts`; `src/features/story/StoryDraftAssistantDrawer.tsx` is now

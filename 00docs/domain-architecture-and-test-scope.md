@@ -717,6 +717,12 @@ and the NSFW genre list; `story-parameters-settings.ts` re-exports it for compat
 `src/shared/story-settings.ts` re-exports parameter and scene contracts for compatibility and now focuses on
 project setup, mechanics and canvas layout schemas.
 
+Completed test split: Story Hub extraction candidate discovery lifecycle coverage now lives in
+`tests/app/story-project-hub-extraction-candidate-discovery-actions.test.ts`. It owns draft-empty start guards,
+finding callbacks, candidate result state wiring and candidate discovery failure coverage; the original
+`tests/app/story-project-hub-extraction-actions.test.ts` keeps close, selection gate, profile persistence,
+candidate expansion, progress and profile expansion result coverage and is below the warning threshold.
+
 Completed frontend split: Story Codex Drawer pure model helpers now live in
 `src/features/story/story-codex-drawer-model.ts`. It owns entity/event/relation draft factories, empty drafts,
 agent-enable input construction, create/update save-input builders, event link normalization, relation strength
