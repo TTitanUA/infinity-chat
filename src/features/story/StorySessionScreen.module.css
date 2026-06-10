@@ -270,6 +270,43 @@
   gap: 10px;
 }
 
+.debugSection {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.debugSectionHeader {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.debugSectionTitle {
+  margin: 0;
+  color: rgb(238 243 248 / 82%);
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.debugSummaryList {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  color: rgb(238 243 248 / 66%);
+  font-size: 0.76rem;
+  line-height: 1.35;
+  list-style: none;
+}
+
+.debugSummaryItem {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .debugRow {
   display: grid;
   grid-template-columns: minmax(130px, 0.38fr) minmax(0, 1fr);

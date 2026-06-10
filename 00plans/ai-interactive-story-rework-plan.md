@@ -472,7 +472,10 @@ and generated choices no longer feel current after later turns. Stage E's backen
 also complete: stale, unknown, malformed, incomplete, and spoofed selected choices now fail before the player
 turn is appended.
 
-Recommended next code stage: write a focused Stage F first-slice plan for the Story debug/state surface. Keep
-runtime behavior unchanged, treat legacy `story.mechanics` metadata as reviewed/advisory scene state rather
-than game mechanics, group debug details into readable sections, preserve raw JSON as secondary inspection,
-and avoid changing canon, memory, state write paths, preload or IPC contracts.
+Stage F's first debug/state surface slice is complete: turn debug details now open as grouped story
+diagnostic sections with readable summaries, while raw payloads remain available for secondary inspection.
+
+Recommended next code stage: continue Stage F with a focused follow-up plan for clearer scene-state and
+proposal diagnostics. Keep runtime behavior unchanged, improve plain-language display for extraction errors,
+rejected scene-state changes and review status, preserve raw JSON as secondary inspection, and avoid changing
+canon, memory, state write paths, preload or IPC contracts.

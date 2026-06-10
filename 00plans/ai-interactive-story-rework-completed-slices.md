@@ -243,3 +243,32 @@ Verification:
 - `npm exec -- prettier --check src/main/story/story-runtime-send-turn.ts tests/main/story/story-runtime-send-turn.test.ts tests/main/services/story-runtime-service.choices.test.ts 00plans/story-selected-choice-backend-guard.md --ignore-unknown`
 - `git diff --check`
 - `npm run audit:story-files`
+
+### 2026-06-10 - Stage F Debug State Surface First Slice
+
+Scope:
+
+- Added a window-free Story debug sections model for grouped turn diagnostics.
+- Grouped the debug dialog into readable sections: `Состояние сцены`, `Варианты действия`,
+  `Agentic pipeline`, `Персонажные агенты`, and `Предложения психики`.
+- Kept raw JSON/debug payloads visible as secondary inspection under their existing raw labels.
+- Kept legacy `story.mechanics` displayed as scene state, including a clear empty state when no scene-state
+  metadata exists.
+- Added readable summaries for scene-state snapshots, rejected changes, generated choice count/state snapshot,
+  player action, planner beat, writer final text, character-agent runs and subjective proposal counts.
+- Preserved subjective proposal apply/reject controls, pending states and compact error rendering.
+- Preserved character-agent psyche signal display and debug entity-id display redaction.
+- Kept `StorySessionScreen.tsx`, runtime services, preload, IPC contracts, canon, memory and state write paths
+  untouched.
+
+Verification:
+
+- `npm test -- tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx`
+- `npm run test:story:ui`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`
+- `npm exec -- prettier --check src/features/story/session/story-debug-sections-model.ts tests/app/story-debug-sections-model.test.ts src/features/story/session/StoryDebugDialog.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-screen-turn-debug.test.tsx 00plans/story-debug-state-surface-rework.md --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`

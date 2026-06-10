@@ -1,5 +1,5 @@
 import { CheckCircle2, X } from 'lucide-react';
-import type { JSX } from 'react';
+import { Fragment, type JSX, type ReactNode } from 'react';
 import type { ChatMessage } from '@features/chat/chat-message-model';
 import type { UserFacingError } from '@shared/ipc';
 import {
@@ -27,6 +27,7 @@ import {
   formatDebugValue,
   readCharacterAgentDebugPsycheSignals,
 } from './story-debug-display';
+import { buildStoryDebugSections, type StoryDebugSection } from './story-debug-sections-model';
 
 type SubjectiveProposalReviewAction = 'apply' | 'reject';
 
@@ -52,6 +53,13 @@ export function StoryDebugDialog({
   const characterAgents = getStoryCharacterAgentsDebug(message);
   const choiceGeneration = getStoryChoiceGenerationDebug(message);
   const subjectiveProposals = getStorySubjectiveProposalsDebug(message);
+  const sections = buildStoryDebugSections({
+    agentic,
+    characterAgents,
+    choiceGeneration,
+    sceneState: mechanics,
+    subjectiveProposals,
+  });
   const titleId = 'story-debug-title';
 
   return (
@@ -60,31 +68,27 @@ export function StoryDebugDialog({
         <ModalHeader closeLabel="Закрыть" onClose={onClose} title="Детали хода" titleId={titleId} />
         <ModalBody>
           <div className={styles.debugList}>
-            {mechanics ? (
-              <DebugRow label="sceneState" value={mechanics} />
-            ) : (
-              <Badge tone="info">Состояние сцены не записано</Badge>
-            )}
-            {choiceGeneration ? (
-              <DebugRow label="choiceGeneration" value={choiceGeneration} />
-            ) : null}
-            {agentic ? <DebugRow label="agentic" value={agentic} /> : null}
-            {characterAgents ? (
-              <>
-                <DebugRow label="characterAgents" value={characterAgents} />
-                <CharacterAgentPsycheSignalsDebugBlock value={characterAgents} />
-              </>
-            ) : null}
-            {subjectiveProposals ? (
-              <SubjectiveProposalsDebugBlock
-                onApply={onApplySubjectiveProposal}
-                onReject={onRejectSubjectiveProposal}
-                reviewError={subjectiveProposalError?.message ?? null}
-                reviewPendingAction={subjectiveProposalPendingAction}
-                reviewPendingProposalId={subjectiveProposalPendingProposalId}
-                value={subjectiveProposals}
-              />
-            ) : null}
+            {sections.map((section) => (
+              <Fragment key={section.id}>
+                <DebugSection section={section}>
+                  {section.id === 'subjective-proposals' && subjectiveProposals ? (
+                    <SubjectiveProposalsDebugBlock
+                      onApply={onApplySubjectiveProposal}
+                      onReject={onRejectSubjectiveProposal}
+                      reviewError={subjectiveProposalError?.message ?? null}
+                      reviewPendingAction={subjectiveProposalPendingAction}
+                      reviewPendingProposalId={subjectiveProposalPendingProposalId}
+                      value={subjectiveProposals}
+                    />
+                  ) : (
+                    <DebugSectionRawBlock section={section} />
+                  )}
+                </DebugSection>
+                {section.id === 'character-agents' && characterAgents ? (
+                  <CharacterAgentPsycheSignalsDebugBlock value={characterAgents} />
+                ) : null}
+              </Fragment>
+            ))}
           </div>
         </ModalBody>
         <ModalFooter>
@@ -96,6 +100,52 @@ export function StoryDebugDialog({
       </ModalDialog>
     </ModalBackdrop>
   );
+}
+
+function DebugSection({
+  children,
+  section,
+}: {
+  readonly children: ReactNode;
+  readonly section: StoryDebugSection;
+}): JSX.Element {
+  const titleId = `story-debug-section-${section.id}`;
+
+  return (
+    <section aria-labelledby={titleId} className={styles.debugSection}>
+      <div className={styles.debugSectionHeader}>
+        <h3 className={styles.debugSectionTitle} id={titleId}>
+          {section.title}
+        </h3>
+        {section.summaryRows.length > 0 ? (
+          <ul className={styles.debugSummaryList}>
+            {section.summaryRows.map((row) => (
+              <li className={styles.debugSummaryItem} key={row}>
+                {row}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function DebugSectionRawBlock({
+  section,
+}: {
+  readonly section: StoryDebugSection;
+}): JSX.Element | null {
+  if (section.emptyText) {
+    return <Badge tone="info">{section.emptyText}</Badge>;
+  }
+
+  if (section.rawLabel && 'rawValue' in section) {
+    return <DebugRow label={section.rawLabel} value={section.rawValue} />;
+  }
+
+  return null;
 }
 
 function CharacterAgentPsycheSignalsDebugBlock({

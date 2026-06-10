@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildStoryDebugSections,
+  type StoryDebugSection,
+  type StoryDebugSectionId,
+} from '@features/story/session/story-debug-sections-model';
+import type {
+  StoryAgenticDebug,
+  StoryCharacterAgentsDebug,
+  StoryChoiceGenerationDebug,
+  StoryMechanicsDebug,
+  StorySubjectiveProposalsDebug,
+} from '@features/story/story-session-model';
+
+type BuildStoryDebugSectionsInput = Parameters<typeof buildStoryDebugSections>[0];
+
+function debugInput(
+  overrides: Partial<BuildStoryDebugSectionsInput> = {},
+): BuildStoryDebugSectionsInput {
+  return {
+    agentic: null,
+    characterAgents: null,
+    choiceGeneration: null,
+    sceneState: null,
+    subjectiveProposals: null,
+    ...overrides,
+  };
+}
+
+function findSection(
+  sections: readonly StoryDebugSection[],
+  id: StoryDebugSectionId,
+): StoryDebugSection {
+  const section = sections.find((candidate) => candidate.id === id);
+
+  expect(section).toBeDefined();
+
+  return section as StoryDebugSection;
+}
+
+describe('story debug sections model', () => {
+  it('builds a scene state section with snapshots, rejected changes and raw metadata', () => {
+    const sceneState: StoryMechanicsDebug = {
+      stateBeforeSnapshotId: 'snapshot-before',
+      stateAfterSnapshotId: 'snapshot-after',
+      rejectedChanges: [{ path: 'stats.energy', reason: 'out of range' }],
+    };
+
+    const section = findSection(buildStoryDebugSections(debugInput({ sceneState })), 'scene-state');
+
+    expect(section).toMatchObject({
+      id: 'scene-state',
+      title: 'Состояние сцены',
+      rawLabel: 'sceneState',
+    });
+    expect(section.summaryRows).toEqual(
+      expect.arrayContaining([
+        'Снимки: snapshot-before -> snapshot-after',
+        'Отклоненные изменения: 1',
+      ]),
+    );
+    expect(section.rawValue).toBe(sceneState);
+  });
+
+  it('builds an empty scene state section when scene state metadata is missing', () => {
+    const section = findSection(buildStoryDebugSections(debugInput()), 'scene-state');
+
+    expect(section).toMatchObject({
+      id: 'scene-state',
+      title: 'Состояние сцены',
+      summaryRows: [],
+      emptyText: 'Состояние сцены не записано',
+    });
+    expect(section).not.toHaveProperty('rawValue');
+  });
+
+  it('builds a choices section with parsed count and snapshot summary', () => {
+    const choiceGeneration: StoryChoiceGenerationDebug = {
+      stateSnapshotId: 'snapshot-choice',
+      choices: [
+        { id: 'choice-1', actionText: 'Я тихо стучу.' },
+        { id: 'choice-2', actionText: 'Я жду ответа.' },
+      ],
+    };
+
+    const section = findSection(
+      buildStoryDebugSections(debugInput({ choiceGeneration })),
+      'choices',
+    );
+
+    expect(section).toMatchObject({
+      id: 'choices',
+      title: 'Варианты действия',
+      rawLabel: 'choiceGeneration',
+    });
+    expect(section.summaryRows).toEqual(
+      expect.arrayContaining(['Вариантов: 2', 'Снимок: snapshot-choice']),
+    );
+  });
+
+  it('builds an agentic section with player action, planner beat and writer text', () => {
+    const agentic: StoryAgenticDebug = {
+      inputSplit: {
+        playerAction: 'Я ставлю чашку на стол.',
+      },
+      planner: {
+        beat: 'Анна проверяет реакцию героя.',
+      },
+      writer: {
+        finalText: 'Анна тихо спрашивает героя, давно ли он здесь.',
+      },
+    };
+
+    const section = findSection(buildStoryDebugSections(debugInput({ agentic })), 'agentic');
+
+    expect(section).toMatchObject({
+      id: 'agentic',
+      title: 'Agentic pipeline',
+      rawLabel: 'agentic',
+    });
+    expect(section.summaryRows).toEqual(
+      expect.arrayContaining([
+        'Действие игрока: Я ставлю чашку на стол.',
+        'Planner beat: Анна проверяет реакцию героя.',
+        'Финальный текст: Анна тихо спрашивает героя, давно ли он здесь.',
+      ]),
+    );
+  });
+
+  it('builds a character agents section with run count and actor identity', () => {
+    const characterAgents: StoryCharacterAgentsDebug = {
+      runs: [
+        {
+          runId: 'agent-run-1',
+          refSlug: 'CH_ANNA_1',
+          displayName: 'Анна',
+          status: 'ok',
+        },
+        {
+          runId: 'agent-run-2',
+          refSlug: 'CH_MAX_1',
+          status: 'ok',
+        },
+      ],
+    };
+
+    const section = findSection(
+      buildStoryDebugSections(debugInput({ characterAgents })),
+      'character-agents',
+    );
+
+    expect(section).toMatchObject({
+      id: 'character-agents',
+      title: 'Персонажные агенты',
+      rawLabel: 'characterAgents',
+    });
+    expect(section.summaryRows).toEqual(expect.arrayContaining(['Запусков: 2']));
+    expect(
+      section.summaryRows.some((row) => row.includes('Анна') && row.includes('CH_ANNA_1')),
+    ).toBe(true);
+  });
+
+  it('builds a subjective proposals section with status and item count', () => {
+    const subjectiveProposals: StorySubjectiveProposalsDebug = {
+      status: 'ok',
+      items: [
+        {
+          id: 'proposal-1',
+          holderEntityId: 'character-anna',
+          targetEntityId: 'character-max',
+          kind: 'sentiment',
+          stateKey: 'trust',
+          summary: 'Анна доверяет Максу чуть больше.',
+          confidence: 0.72,
+          source: 'agent',
+          status: 'pending',
+        },
+        {
+          id: 'proposal-2',
+          holderEntityId: 'character-anna',
+          targetEntityId: null,
+          kind: 'currentThought',
+          stateKey: 'default',
+          summary: 'Анна снова думает о письме.',
+          confidence: 0.66,
+          source: 'extractor',
+          status: 'pending',
+        },
+      ],
+    };
+
+    const section = findSection(
+      buildStoryDebugSections(debugInput({ subjectiveProposals })),
+      'subjective-proposals',
+    );
+
+    expect(section).toMatchObject({
+      id: 'subjective-proposals',
+      title: 'Предложения психики',
+      rawLabel: 'subjectiveProposals',
+    });
+    expect(section.summaryRows).toEqual(expect.arrayContaining(['Статус: ok', 'Предложений: 2']));
+  });
+});

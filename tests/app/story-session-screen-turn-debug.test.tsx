@@ -123,15 +123,30 @@ describe('StorySessionScreen turn debug details', () => {
     const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
 
     expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByText('Состояние сцены')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Снимки: snapshot-before -> snapshot-after'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Отклоненные изменения: 1')).toBeInTheDocument();
     expect(within(dialog).getByText('sceneState')).toBeInTheDocument();
-    expect(within(dialog).getByText(/snapshot-before/u)).toBeInTheDocument();
-    expect(within(dialog).getByText(/snapshot-after/u)).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/snapshot-before/u).length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText(/snapshot-after/u).length).toBeGreaterThan(0);
     expect(within(dialog).getByText(/delta-1/u)).toBeInTheDocument();
     expect(screen.getByText(/out of range/u)).toBeInTheDocument();
+    expect(within(dialog).getByText('Варианты действия')).toBeInTheDocument();
+    expect(within(dialog).getByText('Вариантов: 1')).toBeInTheDocument();
+    expect(within(dialog).getByText('Снимок: snapshot-choice')).toBeInTheDocument();
+    expect(within(dialog).getByText('choiceGeneration')).toBeInTheDocument();
     expect(within(dialog).getByText(/Я тихо стучу в дверь/u)).toBeInTheDocument();
-    expect(screen.getByText(/snapshot-choice/u)).toBeInTheDocument();
+    expect(screen.getAllByText(/snapshot-choice/u).length).toBeGreaterThan(0);
     expect(screen.getByText(/raw-choice-json/u)).toBeInTheDocument();
-    expect(screen.getByText(/CH_ANNA_1/u)).toBeInTheDocument();
+    expect(within(dialog).getByText('Персонажные агенты')).toBeInTheDocument();
+    expect(within(dialog).getByText('Запусков: 1')).toBeInTheDocument();
+    expect(within(dialog).getByText('Агенты: Анна (CH_ANNA_1)')).toBeInTheDocument();
+    expect(screen.getAllByText(/CH_ANNA_1/u).length).toBeGreaterThan(0);
+    expect(screen.getByText('Предложения психики')).toBeInTheDocument();
+    expect(screen.getByText('Статус: ok')).toBeInTheDocument();
+    expect(screen.getByText('Предложений: 2')).toBeInTheDocument();
     expect(screen.getByText('subjectiveProposals')).toBeInTheDocument();
     expect(screen.getAllByText(/proposal-1/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/subjective-holder-anna/u).length).toBeGreaterThan(0);
@@ -389,12 +404,21 @@ describe('StorySessionScreen turn debug details', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
 
+    expect(within(dialog).getByText('Agentic pipeline')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Действие игрока: Я ставлю чашку на стол.'),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Planner beat: Анна проверяет реакцию героя.'),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Финальный текст: Анна тихо спрашивает героя, давно ли он здесь.'),
+    ).toBeInTheDocument();
     expect(within(dialog).getByText('agentic')).toBeInTheDocument();
-    expect(within(dialog).getByText(/Анна проверяет реакцию героя/u)).toBeInTheDocument();
     expect(within(dialog).getByText(/разговор становится осторожнее/u)).toBeInTheDocument();
     expect(
-      within(dialog).getByText(/Анна тихо спрашивает героя, давно ли он здесь/u),
-    ).toBeInTheDocument();
+      within(dialog).getAllByText(/Анна тихо спрашивает героя, давно ли он здесь/u).length,
+    ).toBeGreaterThan(0);
     expect(within(dialog).getByText(/CH_ANNA_1/u)).toBeInTheDocument();
     expect(within(dialog).getByText(/playerSelfReport/u)).toBeInTheDocument();
     expect(
