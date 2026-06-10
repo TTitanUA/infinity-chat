@@ -52,6 +52,41 @@ describe('story debug display helpers', () => {
     expect(formatted).not.toContain('character-max');
   });
 
+  it('redacts character agent image intent target ids in raw debug display', () => {
+    const formatted = formatDebugValue({
+      imageIntent: {
+        audience: 'viewer',
+        targetEntityId: 'character-anna',
+        about: 'Анна мягко закрывает напряжение чашкой чая.',
+        aboutEntityId: 'character-anna',
+        desiredShift: 'warm but guarded',
+        method: 'hands near cup, eyes lowered',
+      },
+    });
+
+    expect(formatted).toContain('viewer');
+    expect(formatted).toContain('Анна мягко закрывает напряжение чашкой чая.');
+    expect(formatted).toContain('[internal story entity id]');
+    expect(formatted).not.toContain('character-anna');
+  });
+
+  it('preserves null character agent image intent ids in raw debug display', () => {
+    const formatted = formatDebugValue({
+      imageIntent: {
+        audience: 'self',
+        targetEntityId: null,
+        about: 'self',
+        aboutEntityId: null,
+        desiredShift: 'steady',
+        method: 'quiet posture',
+      },
+    });
+
+    expect(formatted).toContain('"targetEntityId": null');
+    expect(formatted).toContain('"aboutEntityId": null');
+    expect(formatted).not.toContain('[internal story entity id]');
+  });
+
   it('prefers sanitized psyche signals over raw run signals', () => {
     const run: StoryCharacterAgentsDebug['runs'][number] = {
       runId: 'agent-run-1',

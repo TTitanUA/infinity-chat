@@ -35,7 +35,11 @@ export function sanitizeDebugValueForDisplay(value: unknown): unknown {
   const sanitized: Record<string, unknown> = {};
 
   Object.entries(value).forEach(([key, item]) => {
-    if (storyEntityIdDebugFields.has(key) && shouldRedactDebugStoryEntityId(value, key)) {
+    if (
+      item !== null &&
+      storyEntityIdDebugFields.has(key) &&
+      shouldRedactDebugStoryEntityId(value, key)
+    ) {
       sanitized[key] = readDebugStoryEntityRefSlug(value, key) ?? '[internal story entity id]';
       return;
     }
@@ -51,6 +55,7 @@ const storyEntityIdDebugFields = new Set([
   'holderEntityId',
   'sourceEntityId',
   'targetEntityId',
+  'aboutEntityId',
   'playerRoleEntityId',
 ]);
 
@@ -59,6 +64,7 @@ const storyEntityRefSlugDebugFields: Readonly<Record<string, readonly string[]>>
   holderEntityId: ['holderRefSlug', 'refSlug'],
   sourceEntityId: ['sourceRefSlug', 'refSlug'],
   targetEntityId: ['targetRefSlug', 'refSlug'],
+  aboutEntityId: ['aboutRefSlug', 'refSlug'],
   playerRoleEntityId: ['playerRoleRefSlug', 'refSlug'],
 };
 
@@ -66,7 +72,8 @@ function shouldRedactDebugStoryEntityId(record: Record<string, unknown>, field: 
   return (
     hasDebugStoryEntityRefSlugSibling(record, field) ||
     isDebugStoryEntityReferenceShape(record) ||
-    isCharacterAgentIntentDebugShape(record)
+    isCharacterAgentIntentDebugShape(record) ||
+    isCharacterAgentImageIntentDebugShape(record)
   );
 }
 
@@ -92,6 +99,13 @@ function isCharacterAgentIntentDebugShape(record: Record<string, unknown>): bool
     'entityId' in record &&
     'displayName' in record &&
     ('intent' in record || 'publicIntent' in record || 'psycheSignals' in record)
+  );
+}
+
+function isCharacterAgentImageIntentDebugShape(record: Record<string, unknown>): boolean {
+  return (
+    ('targetEntityId' in record || 'aboutEntityId' in record) &&
+    ('audience' in record || 'about' in record || 'desiredShift' in record || 'method' in record)
   );
 }
 

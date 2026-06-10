@@ -403,3 +403,23 @@ Scope:
 Verification:
 
 - `npm test -- tests/app/story-scene-agent-clarity-model.test.ts tests/app/story-scene-screen-ui.test.tsx tests/app/story-scene-screen-content.test.tsx tests/app/story-scene-screen-actor-controllers.test.tsx tests/app/story-scene-preparation-assistant-tools.test.ts`
+
+### 2026-06-10 - Stage I Character Agent Debug Readability Slice
+
+Scope:
+
+- Added a window-free Story character-agent debug row model for sanitized intent summaries.
+- Rendered readable `characterAgentIntents` rows in turn debug details while keeping raw `characterAgents`
+  JSON as the secondary diagnostic block.
+- Showed actor identity, status, intent, speech/action, feeling/noticed, safe image-intent summary and psyche
+  signal count for each character-agent run.
+- Extended raw debug display redaction so character-agent image intent target/about ids do not leak internal
+  story entity ids.
+- Added renderer metadata parser coverage for forbidden `story.characterAgents` fields such as private prompts,
+  reasoning, provider prompts, messages and traces.
+- Kept runtime prompts, provider calls, preload, IPC contracts and character-agent persistence unchanged.
+
+Verification:
+
+- `npm exec -- vitest run tests/app/story-debug-display.test.ts tests/app/story-character-agent-debug-model.test.ts`
+- `npm exec -- vitest run tests/app/story-session-screen-turn-debug.test.tsx tests/app/story-session-model.test.ts`

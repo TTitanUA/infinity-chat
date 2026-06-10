@@ -24,7 +24,7 @@ Library.
 - Create: `src/features/story/session/story-character-agent-debug-model.ts`
 - Create: `tests/app/story-character-agent-debug-model.test.ts`
 
-- [ ] **Step 1: Write RED model tests**
+- [x] **Step 1: Write RED model tests**
 
 Add focused tests for a future `buildStoryCharacterAgentDebugRows` helper. Cover:
 
@@ -44,7 +44,7 @@ npm test -- tests/app/story-character-agent-debug-model.test.ts
 
 Expected: FAIL because the helper does not exist yet.
 
-- [ ] **Step 2: Implement the pure formatter**
+- [x] **Step 2: Implement the pure formatter**
 
 Create `buildStoryCharacterAgentDebugRows(characterAgents)` in the new model file. The module must be
 React-free, window-free, electron-free and node-free. Suggested exported row shape:
@@ -69,7 +69,7 @@ Image-intent summaries should use safe public fields such as audience, desired s
 raw target/internal ids in the readable row. Keep raw JSON available only through the existing secondary raw
 debug block.
 
-- [ ] **Step 3: Run GREEN model tests**
+- [x] **Step 3: Run GREEN model tests**
 
 Run:
 
@@ -87,7 +87,7 @@ Expected: PASS.
 - Modify: `src/features/story/StorySessionScreen.module.css`
 - Modify: `tests/app/story-session-screen-turn-debug.test.tsx`
 
-- [ ] **Step 1: Write RED dialog tests**
+- [x] **Step 1: Write RED dialog tests**
 
 Extend the existing turn-debug test so the character-agent section shows readable rows for sanitized agent
 intent without requiring the raw JSON block. Assert visible text for:
@@ -112,7 +112,7 @@ npm test -- tests/app/story-session-screen-turn-debug.test.tsx
 
 Expected: FAIL because the readable character-agent intent block is not rendered yet.
 
-- [ ] **Step 2: Render the readable rows**
+- [x] **Step 2: Render the readable rows**
 
 In `StoryDebugDialog.tsx`, import the model helper and add a `CharacterAgentIntentDebugBlock` near the existing
 character-agent debug section. Keep `characterAgentPsycheSignals` rendering intact because it is a focused
@@ -121,7 +121,7 @@ psyche proposal aid.
 Use restrained styling in `StorySessionScreen.module.css`: compact list rows, no nested cards, no large visual
 surface. Prefer existing debug row/list classes where possible.
 
-- [ ] **Step 3: Run GREEN dialog tests**
+- [x] **Step 3: Run GREEN dialog tests**
 
 Run:
 
@@ -137,7 +137,7 @@ Expected: PASS.
 
 - Modify: `tests/app/story-session-model.test.ts`
 
-- [ ] **Step 1: Write RED parser privacy tests if coverage is missing**
+- [x] **Step 1: Write RED parser privacy tests if coverage is missing**
 
 Extend `getStoryCharacterAgentsDebug` coverage for forbidden nested fields under `story.characterAgents`,
 including:
@@ -157,12 +157,12 @@ npm test -- tests/app/story-session-model.test.ts
 Expected: PASS if existing parser already rejects these fields, or FAIL if a missing forbidden key is found.
 If it passes immediately, do not change production code for this task.
 
-- [ ] **Step 2: Fix only if the RED test reveals a gap**
+- [x] **Step 2: Fix only if the RED test reveals a gap**
 
 If any forbidden field is accepted, update `containsForbiddenPrivateFields` in
 `src/features/story/story-session-model.ts` with the smallest matching rule and re-run the test.
 
-- [ ] **Step 3: Run GREEN parser tests**
+- [x] **Step 3: Run GREEN parser tests**
 
 Run:
 
@@ -180,7 +180,7 @@ Expected: PASS.
 - Modify: `00plans/ai-interactive-story-rework-completed-slices.md`
 - Modify: `00wiki/ai-interactive-story.md`
 
-- [ ] **Step 1: Verify the Story UI lane**
+- [x] **Step 1: Verify the Story UI lane**
 
 Run:
 
@@ -190,17 +190,17 @@ npm run test:story:ui
 
 Expected: PASS.
 
-- [ ] **Step 2: Update user-facing documentation**
+- [x] **Step 2: Update user-facing documentation**
 
 Update `00wiki/ai-interactive-story.md` so Character Agents mention that debug details show sanitized intent
 summaries, while private notes/prompts remain hidden and raw debug stays secondary.
 
-- [ ] **Step 3: Record implementation history**
+- [x] **Step 3: Record implementation history**
 
 Append a concise Stage I completed-slice note to `00plans/ai-interactive-story-rework-completed-slices.md`,
 then update `00plans/ai-interactive-story-rework-plan.md` Next Action so this slice is no longer active.
 
-- [ ] **Step 4: Run final gates**
+- [x] **Step 4: Run final gates**
 
 Run:
 
@@ -216,7 +216,7 @@ npm run build
 
 Expected: all commands PASS and `npm run audit:story-files` reports only `ok`.
 
-- [ ] **Step 5: Save KB ownership note**
+- [x] **Step 5: Save KB ownership note**
 
 Use `kb_remember` with `project_id="infinity-chat"` to record that
 `story-character-agent-debug-model.ts` owns readable sanitized character-agent debug rows, while

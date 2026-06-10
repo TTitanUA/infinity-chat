@@ -288,6 +288,38 @@ describe('story session model', () => {
     ).toBeNull();
   });
 
+  it.each([
+    ['privatePrompt', { privatePrompt: 'SECRET_AGENT_PROMPT' }],
+    ['privateReasoning', { privateReasoning: 'SECRET_AGENT_REASONING' }],
+    ['rawProviderPrompt', { rawProviderPrompt: 'SECRET_PROVIDER_PROMPT' }],
+    ['messages', { messages: [{ role: 'system', content: 'SECRET_AGENT_MESSAGE' }] }],
+    ['trace', { trace: { prompt: 'SECRET_AGENT_TRACE' } }],
+  ])('rejects character-agent debug metadata containing %s fields', (_label, privateFields) => {
+    expect(
+      getStoryCharacterAgentsDebug(
+        message({
+          metadata: {
+            story: {
+              characterAgents: {
+                runs: [
+                  {
+                    runId: 'agent-run-1',
+                    entityId: 'character-anna',
+                    refSlug: 'CH_ANNA_1',
+                    displayName: 'Анна',
+                    status: 'ok',
+                    publicIntent: 'Offer tea',
+                    ...privateFields,
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it('reads sanitized agentic debug metadata without requiring a fixed schema', () => {
     const agenticDebug = getStoryAgenticDebug(
       message({

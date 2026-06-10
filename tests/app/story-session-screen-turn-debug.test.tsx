@@ -59,7 +59,14 @@ describe('StorySessionScreen turn debug details', () => {
                       line: 'Хочешь чаю?',
                       feeling: 'осторожная забота',
                       noticed: 'Макс не спорит с ее заботой.',
-                      imageIntent: null,
+                      imageIntent: {
+                        audience: 'viewer',
+                        targetEntityId: 'character-anna',
+                        about: 'Анна мягко закрывает напряжение чашкой чая.',
+                        aboutEntityId: 'character-anna',
+                        desiredShift: 'warm but guarded',
+                        method: 'hands near cup, eyes lowered',
+                      },
                       publicIntent: 'Offer tea without explaining why.',
                       speech: 'Хочешь чаю?',
                       action: 'подвигает чашку',
@@ -163,6 +170,22 @@ describe('StorySessionScreen turn debug details', () => {
     expect(within(dialog).getByText('Персонажные агенты')).toBeInTheDocument();
     expect(within(dialog).getByText('Запусков: 1')).toBeInTheDocument();
     expect(within(dialog).getByText('Агенты: Анна (CH_ANNA_1)')).toBeInTheDocument();
+    expect(within(dialog).getByText('characterAgentIntents')).toBeInTheDocument();
+    expect(within(dialog).getByText('Анна (CH_ANNA_1)')).toBeInTheDocument();
+    expect(within(dialog).getByText('status: ok')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('intent: Offer tea without explaining why.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('speech: Хочешь чаю?')).toBeInTheDocument();
+    expect(within(dialog).getByText('action: подвигает чашку')).toBeInTheDocument();
+    expect(within(dialog).getByText('feeling: осторожная забота')).toBeInTheDocument();
+    expect(within(dialog).getByText('noticed: Макс не спорит с ее заботой.')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        'image: audience viewer; about Анна мягко закрывает напряжение чашкой чая.; shift warm but guarded; method hands near cup, eyes lowered',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('psyche signals: 1')).toBeInTheDocument();
     expect(screen.getAllByText(/CH_ANNA_1/u).length).toBeGreaterThan(0);
     expect(screen.getByText('Предложения психики')).toBeInTheDocument();
     expect(screen.getByText('Статус: ok')).toBeInTheDocument();
@@ -194,7 +217,7 @@ describe('StorySessionScreen turn debug details', () => {
       screen.getByText(/target subjective-target-max \/ confidence 0.82/u),
     ).toBeInTheDocument();
     expect(screen.getByText(/careful/u)).toBeInTheDocument();
-    expect(screen.getByText(/Offer tea without explaining why/u)).toBeInTheDocument();
+    expect(screen.getAllByText(/Offer tea without explaining why/u).length).toBeGreaterThan(0);
     expect(screen.queryByText(/character-anna/u)).not.toBeInTheDocument();
     expect(screen.queryByText(/SECRET_AGENT_NOTE/u)).not.toBeInTheDocument();
   });

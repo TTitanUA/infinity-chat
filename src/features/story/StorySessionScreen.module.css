@@ -481,6 +481,32 @@
   font-size: 0.82rem;
 }
 
+.characterAgentIntentList {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.characterAgentIntentItem {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+}
+
+.characterAgentIntentTitle {
+  font-weight: 700;
+}
+
+.characterAgentIntentMeta {
+  color: rgb(238 243 248 / 62%);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.74rem;
+}
+
 .characterAgentPsycheList {
   display: grid;
   gap: 8px;

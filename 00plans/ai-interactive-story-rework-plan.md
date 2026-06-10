@@ -506,8 +506,9 @@ Stage I's first Character Agent clarity slice is complete: scene preparation now
 player/AI controllers and character-agent availability while keeping runtime/provider behavior and private
 agent context unchanged.
 
-Active Stage I plan: `00plans/story-character-agent-debug-readability-slice.md`.
+Stage I's character-agent debug/readability slice is complete: turn debug details now show readable sanitized
+agent intent rows, raw debug display redacts character-agent image target ids, and renderer metadata parser
+coverage rejects private character-agent fields.
 
-Continue Stage I with a focused character-agent debug/readability slice. Show sanitized agent intent where it
-helps users understand a turn, verify renderer metadata never exposes private notes, and keep same-model
-limitations documented without adding noisy main-screen controls.
+Recommended next code stage: either finish Stage I with a small same-model limitation/code-doc clarity slice,
+or start Stage J's runtime prompt/narrative quality rework now that the Story loop surfaces are clearer.

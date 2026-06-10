@@ -27,6 +27,7 @@ import {
   formatDebugValue,
   readCharacterAgentDebugPsycheSignals,
 } from './story-debug-display';
+import { buildStoryCharacterAgentDebugRows } from './story-character-agent-debug-model';
 import { buildStoryDebugSections, type StoryDebugSection } from './story-debug-sections-model';
 
 type SubjectiveProposalReviewAction = 'apply' | 'reject';
@@ -80,6 +81,11 @@ export function StoryDebugDialog({
                       reviewPendingProposalId={subjectiveProposalPendingProposalId}
                       value={subjectiveProposals}
                     />
+                  ) : section.id === 'character-agents' && characterAgents ? (
+                    <>
+                      <CharacterAgentIntentDebugBlock value={characterAgents} />
+                      <DebugSectionRawBlock section={section} />
+                    </>
                   ) : (
                     <DebugSectionRawBlock section={section} />
                   )}
@@ -146,6 +152,44 @@ function DebugSectionRawBlock({
   }
 
   return null;
+}
+
+function CharacterAgentIntentDebugBlock({
+  value,
+}: {
+  readonly value: StoryCharacterAgentsDebug;
+}): JSX.Element | null {
+  const rows = buildStoryCharacterAgentDebugRows(value);
+
+  if (rows.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className={styles.debugRow}>
+      <span className={styles.debugKey}>characterAgentIntents</span>
+      <div className={styles.characterAgentIntentList}>
+        {rows.map((row) => (
+          <div className={styles.characterAgentIntentItem} key={row.id}>
+            <span className={styles.characterAgentIntentTitle}>{row.identity}</span>
+            <span className={styles.characterAgentIntentMeta}>status: {row.status}</span>
+            {row.intent ? <span>intent: {row.intent}</span> : null}
+            {row.speech ? <span>speech: {row.speech}</span> : null}
+            {row.action ? <span>action: {row.action}</span> : null}
+            {row.feeling ? <span>feeling: {row.feeling}</span> : null}
+            {row.noticed ? <span>noticed: {row.noticed}</span> : null}
+            {row.imageIntent ? <span>image: {row.imageIntent}</span> : null}
+            <span className={styles.characterAgentIntentMeta}>
+              psyche signals: {row.psycheSignalCount}
+            </span>
+            {row.error ? (
+              <span className={styles.characterAgentIntentMeta}>{row.error}</span>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function CharacterAgentPsycheSignalsDebugBlock({
