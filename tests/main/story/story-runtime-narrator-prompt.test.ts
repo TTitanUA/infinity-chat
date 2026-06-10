@@ -1,0 +1,172 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest';
+import type { ProjectRow, SessionRow } from '@main/db/schema';
+import { buildStoryNarratorSystemPrompt } from '@main/story/story-runtime-narrator-prompt';
+import type { StoryRuntimeEntityRef } from '@main/story/story-runtime-context';
+import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import type { StoryMechanicsState } from '@shared/story-state';
+import type {
+  StoryProjectSettings,
+  StoryScenePreparation,
+  StorySceneSessionSettings,
+} from '@shared/story-settings';
+
+describe('story runtime narrator prompt', () => {
+  it('starts with story narration contract before project and scene setup', () => {
+    const prompt = buildStoryNarratorSystemPrompt(promptFixture());
+
+    expect(prompt).toMatch(/^Ты русский нарратор интерактивной slice-of-life истории\./);
+    expect(prompt).toContain('Narrative contract:');
+    expect(prompt.indexOf('Narrative contract:')).toBeLessThan(
+      prompt.indexOf('Story project setup:'),
+    );
+    expect(prompt.indexOf('Story project setup:')).toBeLessThan(prompt.indexOf('Scene setup:'));
+    expect(prompt).toContain(
+      'scenePriorityPolicy: текущая Scene setup важнее общей памяти проекта, если они конфликтуют.',
+    );
+    expect(prompt).not.toContain('assistant should');
+  });
+
+  it('uses current scene player role policy label and ref over legacy project player role', () => {
+    const prompt = buildStoryNarratorSystemPrompt(promptFixture());
+
+    expect(prompt).toContain('legacyProjectPlayerRole: LEGACY_PLAYER_ROLE');
+    expect(prompt).toContain('playerRole.refSlug: CH_HERO_1');
+    expect(prompt).toContain('playerRole.label: SCENE_ROLE_LABEL');
+    expect(prompt).toContain(
+      'playerRolePolicy: текущая роль игрока берется из sceneSetup.playerRole и переопределяет legacyProjectPlayerRole.',
+    );
+  });
+
+  it('keeps choices debug and mechanics separate from visible prose', () => {
+    const prompt = buildStoryNarratorSystemPrompt(promptFixture());
+
+    expect(prompt).toContain('Choices генерируются отдельным служебным запросом');
+    expect(prompt).toContain('не печатай choices/scene-state/debug metadata');
+    expect(prompt).toContain('sceneStatePolicy: advisory continuity notes');
+    expect(prompt).toContain('keep mechanics and debug data as private constraints');
+    expect(prompt).toContain('keep choices out of narrator prose');
+    expect(prompt).not.toContain('unless the player explicitly asks');
+    expect(prompt).not.toContain('choices/mechanics/debug metadata');
+    expect(prompt).not.toContain('assistant should');
+  });
+});
+
+function promptFixture(): Parameters<typeof buildStoryNarratorSystemPrompt>[0] {
+  const project = {
+    id: 'project-1',
+  } as ProjectRow;
+  const session = {
+    id: 'session-1',
+  } as SessionRow;
+  const projectSettings: StoryProjectSettings = {
+    premise: 'PROJECT_PREMISE_MARKER',
+    tone: 'PROJECT_TONE_MARKER',
+    playerRole: 'LEGACY_PLAYER_ROLE',
+    narration: 'second-person',
+    responseMode: 'hybrid',
+    choicesPerTurn: 3,
+    showChoicesByDefault: true,
+    mechanics: {
+      profile: 'slice-of-life',
+      stats: [
+        {
+          id: 'curiosity',
+          label: 'Curiosity',
+          value: 2,
+          min: 0,
+          max: 5,
+        },
+      ],
+    },
+  };
+  const sceneSetup: StoryScenePreparation = {
+    confirmed: true,
+    confirmedAt: '2026-06-10T10:00:00.000Z',
+    location: 'SCENE_LOCATION_MARKER',
+    participants: ['hero-1', 'npc-1'],
+    actors: [
+      {
+        entityId: 'hero-1',
+        controller: 'player',
+        roleLabel: 'SCENE_ROLE_LABEL',
+        instructions: 'SCENE_ROLE_INSTRUCTIONS',
+      },
+      {
+        entityId: 'npc-1',
+        controller: 'ai-personal',
+        roleLabel: 'NPC_LABEL',
+        instructions: '',
+      },
+    ],
+    npcAgents: [{ entityId: 'npc-1', enabled: true, agentMode: 'manual' }],
+    openingSituation: 'SCENE_OPENING_MARKER',
+    possibleDevelopments: ['SCENE_DEVELOPMENT_MARKER'],
+    playerRoleMode: 'character',
+    playerRoleEntityId: 'hero-1',
+    playerRoleLabel: 'SCENE_ROLE_LABEL',
+    playerRoleInstructions: 'SCENE_ROLE_INSTRUCTIONS',
+    softLengthTarget: { unit: 'turns', value: 2, note: 'SOFT_LENGTH_NOTE' },
+    references: {
+      fileIds: ['file-1'],
+      memoryItemIds: ['memory-1'],
+      storyEntityIds: ['hero-1'],
+      storyEventIds: ['event-1'],
+    },
+  };
+  const sceneSettings: StorySceneSessionSettings = {
+    sessionKind: 'scene',
+    phase: 'playing',
+    preparationRequired: false,
+    sceneSetup,
+  };
+  const state: StoryMechanicsState = {
+    version: 1,
+    stats: [
+      {
+        id: 'curiosity',
+        label: 'Curiosity',
+        value: 3,
+        min: 0,
+        max: 5,
+      },
+    ],
+    flags: { debugFlag: true },
+    scene: {
+      location: 'SCENE_LOCATION_MARKER',
+      participants: ['hero-1', 'npc-1'],
+      timeBlock: 'evening',
+      toneTags: ['quiet'],
+      objective: 'Keep the scene intimate.',
+    },
+  };
+  const characterAgentIntents: StoryCharacterAgentIntent[] = [
+    {
+      entityId: 'npc-1',
+      status: 'ok',
+      publicIntent: 'NPC_INTENT_MARKER',
+      speech: null,
+      action: 'NPC_ACTION_MARKER',
+      visibleEmotion: 'calm',
+      publicConstraints: ['do not reveal private reasoning'],
+      imageIntent: null,
+      error: null,
+    },
+  ];
+  const storyEntityRefs: StoryRuntimeEntityRef[] = [
+    { id: 'hero-1', kindId: 'character', label: 'Hero', refSlug: 'CH_HERO_1' },
+    { id: 'npc-1', kindId: 'character', label: 'NPC', refSlug: 'CH_NPC_1' },
+  ];
+
+  return {
+    project,
+    projectSettings,
+    session,
+    sceneSettings,
+    sceneSetup,
+    state,
+    characterAgentIntents,
+    storyEntityRefs,
+  };
+}

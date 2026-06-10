@@ -449,3 +449,27 @@ Verification:
 - `npm run lint`
 - `npm run test:story`
 - `npm run build`
+
+### 2026-06-10 - Stage J Runtime Narrative Quality First Slice
+
+Scope:
+
+- Extracted narrator system prompt construction into `src/main/story/story-runtime-narrator-prompt.ts`.
+- Added direct prompt contract coverage for scene-first policy, player-role precedence, anti-chat prose and
+  choice/debug/mechanics separation.
+- Added in-memory Story runtime assembly coverage proving provider messages keep narrator prompt, Story canon,
+  recent turns and transient instructions in priority order.
+- Kept `story-runtime-service.ts`, IPC contracts, renderer UI, provider routing, durable Story state and
+  runtime orchestration behavior unchanged.
+
+Verification:
+
+- `npm exec -- vitest run tests/main/story/story-runtime-narrator-prompt.test.ts tests/main/story/story-runtime-assembly.test.ts tests/main/services/story-runtime-service.context-canon.test.ts`
+- `npm run test:story:runtime`
+- `npm exec -- prettier --check 00plans/story-runtime-narrative-quality-first-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/main/story/story-runtime-context.ts src/main/story/story-runtime-narrator-prompt.ts src/main/story/story-runtime-assembly.ts tests/main/story/story-runtime-narrator-prompt.test.ts tests/main/story/story-runtime-assembly.test.ts tests/main/services/story-runtime-service.context-canon.test.ts --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`

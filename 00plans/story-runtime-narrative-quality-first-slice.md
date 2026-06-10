@@ -25,7 +25,7 @@ small: no new settings, no renderer changes, no provider-specific branching, and
 - Create: `tests/main/story/story-runtime-narrator-prompt.test.ts`
 - Modify: `src/main/story/story-runtime-context.ts`
 
-- [ ] **Step 1: Write RED prompt contract tests**
+- [x] **Step 1: Write RED prompt contract tests**
 
 Create `tests/main/story/story-runtime-narrator-prompt.test.ts` and test the pure prompt builder directly.
 The tests should prove three things before production extraction exists:
@@ -86,7 +86,7 @@ npm exec -- vitest run tests/main/story/story-runtime-narrator-prompt.test.ts
 
 Expected: FAIL because `@main/story/story-runtime-narrator-prompt` does not exist yet.
 
-- [ ] **Step 2: Extract the existing builder and helpers**
+- [x] **Step 2: Extract the existing builder and helpers**
 
 Move the current private `buildStoryNarratorSystemPrompt` implementation and its prompt-formatting helpers out
 of `src/main/story/story-runtime-context.ts` into `src/main/story/story-runtime-narrator-prompt.ts`.
@@ -128,7 +128,7 @@ formatCharacterAgentIntentEntity;
 Update `story-runtime-context.ts` to import the exported builder and delete the moved private helpers. Do not
 change `buildStoryRuntimeContext` input/output or validation behavior.
 
-- [ ] **Step 3: Add the minimal Stage J prompt policy lines**
+- [x] **Step 3: Add the minimal Stage J prompt policy lines**
 
 Inside `buildStoryNarratorSystemPrompt`, keep existing marker lines and add a compact `Narrative contract:`
 block before `Story project setup:`:
@@ -149,7 +149,7 @@ Also add one explicit scene-priority line in the scene section:
 
 Do not add new DTOs, settings, provider options or UI copy.
 
-- [ ] **Step 4: Run GREEN prompt tests**
+- [x] **Step 4: Run GREEN prompt tests**
 
 Run:
 
@@ -166,7 +166,7 @@ Expected: PASS.
 - Create: `tests/main/story/story-runtime-assembly.test.ts`
 - Modify: `src/main/story/story-runtime-assembly.ts` only if the new test reveals a real ordering bug
 
-- [ ] **Step 1: Write RED/characterization assembly test**
+- [x] **Step 1: Write RED/characterization assembly test**
 
 Create `tests/main/story/story-runtime-assembly.test.ts` around `assembleStoryRuntimeContextWithReport`.
 Use direct in-memory fixtures instead of the DB-heavy service harness. The test should prove narrator provider
@@ -242,7 +242,7 @@ npm exec -- vitest run tests/main/story/story-runtime-assembly.test.ts
 Expected: PASS if the existing implementation already has the intended order. If it fails, fix the ordering
 in `story-runtime-assembly.ts` without changing segment ids or report shape.
 
-- [ ] **Step 2: Run focused runtime context tests**
+- [x] **Step 2: Run focused runtime context tests**
 
 Run:
 
@@ -261,7 +261,7 @@ Expected: PASS.
 - Modify: `00plans/ai-interactive-story-rework-completed-slices.md`
 - Modify: `00plans/story-runtime-narrative-quality-first-slice.md`
 
-- [ ] **Step 1: Update wiki runtime wording**
+- [x] **Step 1: Update wiki runtime wording**
 
 Add a concise `Runtime narration` paragraph near the scene/canon sections:
 
@@ -269,7 +269,7 @@ Add a concise `Runtime narration` paragraph near the scene/canon sections:
 Story runtime собирает narrator prompt как scene-first контракт: текущая подготовка сцены, роль игрока и видимый Story canon имеют приоритет над общей памятью проекта, choices генерируются отдельным запросом, а mechanics/debug данные остаются внутренними ограничениями для прозы.
 ```
 
-- [ ] **Step 2: Record implementation history**
+- [x] **Step 2: Record implementation history**
 
 Append a completed Stage J entry to `00plans/ai-interactive-story-rework-completed-slices.md` after the Stage I
 same-model clarity entry. Mention:
@@ -282,7 +282,7 @@ same-model clarity entry. Mention:
 Update `00plans/ai-interactive-story-rework-plan.md` so this first Stage J slice is complete and the next
 recommended Stage J slice can focus on response-quality failure handling or provider-output guardrails.
 
-- [ ] **Step 3: Save KB note**
+- [x] **Step 3: Save KB note**
 
 Use `kb_remember` with `project_id="infinity-chat"` after implementation. Record that:
 
@@ -298,7 +298,7 @@ story-runtime-narrator-response.ts should keep orchestration/provider streaming 
 
 - All files changed by Tasks 1-3.
 
-- [ ] **Step 1: Run focused tests**
+- [x] **Step 1: Run focused tests**
 
 Run:
 
@@ -308,7 +308,7 @@ npm exec -- vitest run tests/main/story/story-runtime-narrator-prompt.test.ts te
 
 Expected: PASS.
 
-- [ ] **Step 2: Run final gates**
+- [x] **Step 2: Run final gates**
 
 Run:
 
@@ -325,7 +325,7 @@ npm run build
 
 Expected: all commands PASS and `npm run audit:story-files` reports only `ok`.
 
-- [ ] **Step 3: Commit implementation**
+- [x] **Step 3: Commit implementation**
 
 Commit after verification:
 
