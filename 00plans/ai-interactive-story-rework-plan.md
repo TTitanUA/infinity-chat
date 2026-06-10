@@ -378,12 +378,15 @@ Purpose: keep agents powerful but optional and understandable.
 
 Likely files:
 
-- `src/features/projects/StoryScenePreparationScreen.tsx`
+- `src/features/story/StorySceneScreen.tsx`
+- `src/features/story/story-scene-screen-content.tsx`
+- `src/features/story/story-scene-screen-ui.tsx`
+- future focused model helpers under `src/features/story`
 - `src/features/story/StoryCodexDrawer.tsx`
 - `src/main/story/story-character-agent-runner.ts`
 - `src/main/services/story-character-agents-service.ts`
 - `src/shared/story-character-agents.ts`
-- `tests/app/story-scene-preparation-screen.test.tsx`
+- `tests/app/story-scene-screen-*.test.tsx`
 - `tests/main/services/story-character-agents-service.test.ts`
 
 Focus:
@@ -499,6 +502,9 @@ entities, events and relations; visibility/status options explain their canon ef
 values; and relation context uses the existing all-entities Codex list so non-character endpoints are resolved
 against the same visibility/status rules as backend canon context.
 
-Recommended next code stage: start Stage I with a focused Character Agent clarity plan. Make "agent enabled",
-"agent selected for this scene" and "character participates" distinct, keep private notes out of narrator and
-debug surfaces, and show sanitized agent intent only where it helps the user understand a scene turn.
+Active Stage I plan: `00plans/story-character-agent-clarity-slice.md`.
+
+Start with the renderer-only Character Agent clarity slice: make "agent enabled", "agent selected for this
+scene" and "character participates" distinct on the scene preparation screen, keep private notes out of
+narrator/debug surfaces, and leave runtime/provider behavior unchanged until the user-facing agent states are
+understandable.
