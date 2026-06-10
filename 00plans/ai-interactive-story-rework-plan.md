@@ -477,8 +477,11 @@ sections with readable summaries, raw payloads remain available for secondary in
 subjective proposal diagnostics now surface rejected changes, extraction errors, proposal review status counts
 and quality counts in plain language.
 
-Recommended next code stage: continue Stage F with `00plans/story-state-branching-integrity.md`, a focused
-rollback/regenerate integrity slice. Keep runtime story turns from creating new scene-state deltas, but lock
-legacy branch-linked state snapshots so deleting or replacing a branch restores the current scene-state
-snapshot through existing message/snapshot cascades. Avoid changing renderer, preload, IPC contracts, canon,
-memory, subjective proposal review or gameplay mechanics behavior.
+Stage F's branching integrity slice is complete: rollback and regenerate now have regression coverage proving
+legacy branch-linked scene-state deltas are removed with deleted branches and the current scene-state snapshot
+falls back to the remaining branch state through existing cascades.
+
+Recommended next code stage: start Stage G with a focused completion review plan. Make ending a scene feel like
+deciding what becomes canon: group scene summary, memory promotion, canon event and patch-note decisions into
+clear review sections, preserve explicit approve/reject behavior, and keep durable canon/memory writes behind
+the existing user-facing completion confirmation.

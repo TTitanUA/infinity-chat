@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const packageJson = require('../../../package.json') as {
@@ -58,7 +58,11 @@ async function importFileAudit(): Promise<FileAuditModule> {
 function listStoryTestFiles(directory: string): readonly string[] {
   return walkFiles(directory)
     .map((path) => path.replaceAll('\\', '/'))
-    .filter((path) => /^tests\/(?:app|shared)\/story-.*\.test\.(?:ts|tsx)$/.test(path))
+    .filter(
+      (path) =>
+        /^tests\/(?:app|shared)\/story-.*\.test\.(?:ts|tsx)$/.test(path) ||
+        /^tests\/main\/services\/story-.*\.test\.ts$/.test(path),
+    )
     .sort();
 }
 
@@ -68,6 +72,13 @@ function walkFiles(directory: string): readonly string[] {
 
     return entry.isDirectory() ? walkFiles(path) : [path];
   });
+}
+
+function mockDirent(name: string, directory = false): { isDirectory: () => boolean; name: string } {
+  return {
+    isDirectory: () => directory,
+    name,
+  };
 }
 
 describe('Story development workflow scripts', () => {
@@ -98,19 +109,8 @@ describe('Story development workflow scripts', () => {
   it('builds a serialized Story vitest command from a curated domain suite by default', async () => {
     const { buildVitestArgs, storyTestSuites } = await importStoryTestSuite();
 
-    expect(storyTestSuites.runtime).toEqual(
-      expect.arrayContaining([
-        'tests/main/story',
-        'tests/main/services/story-runtime-service.agentic-regeneration.test.ts',
-        'tests/main/services/story-runtime-service.agentic.test.ts',
-        'tests/main/services/story-runtime-service.canon-context.test.ts',
-        'tests/main/services/story-runtime-service.context-canon.test.ts',
-        'tests/main/services/story-runtime-service.subjective-extraction-gating.test.ts',
-        'tests/main/services/story-runtime-service.subjective-image-poise.test.ts',
-        'tests/main/services/story-runtime-service.subjective.test.ts',
-        'tests/main/services/story-scenes-service-completion.test.ts',
-        'tests/main/services/story-scenes-service.test.ts',
-      ]),
+    expect([...storyTestSuites.runtime].sort()).toEqual(
+      ['tests/main/story', ...listStoryTestFiles('tests/main/services')].sort(),
     );
     expect(storyTestSuites.app).toContain('tests/app/story-session-screen.test.tsx');
     expect(storyTestSuites.app).toContain(
@@ -180,6 +180,48 @@ describe('Story development workflow scripts', () => {
     expect(args).toContain('--fileParallelism=false');
     expect(args).toContain('--testTimeout=10000');
     expect(args).toEqual(expect.arrayContaining(storyTestSuites.all));
+  });
+
+  it('discovers runtime Story service tests from the services directory', async () => {
+    const actualFs = await vi.importActual<typeof import('node:fs')>('node:fs');
+
+    vi.doMock('node:fs', () => ({
+      ...actualFs,
+      readdirSync: (directory: unknown, options?: unknown) => {
+        const normalizedDirectory = String(directory).replaceAll('\\', '/');
+
+        if (normalizedDirectory.endsWith('/tests/main/services')) {
+          return [
+            mockDirent('story-fresh-runtime.test.ts'),
+            mockDirent('story-runtime-service.test-utils.ts'),
+            mockDirent('unrelated-service.test.ts'),
+          ];
+        }
+
+        if (
+          normalizedDirectory.endsWith('/tests/app') ||
+          normalizedDirectory.endsWith('/tests/shared')
+        ) {
+          return [];
+        }
+
+        return actualFs.readdirSync(directory as never, options as never);
+      },
+    }));
+
+    try {
+      const imported = (await import(
+        `${pathToFileURL(resolve(process.cwd(), 'scripts/story-test-suite.mjs')).href}?runtime-discovery`
+      )) as StoryTestSuiteModule;
+
+      expect(imported.storyTestSuites.runtime).toEqual([
+        'tests/main/story',
+        'tests/main/services/story-fresh-runtime.test.ts',
+      ]);
+    } finally {
+      vi.doUnmock('node:fs');
+      vi.resetModules();
+    }
   });
 
   it('can opt into parallel Story test execution for lightweight suites', async () => {

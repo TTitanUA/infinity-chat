@@ -298,3 +298,32 @@ Verification:
 - `npm exec -- prettier --check 00plans/ai-interactive-story-rework-completed-slices.md src/features/story/session/story-debug-sections-model.ts tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx --ignore-unknown`
 - `git diff --check`
 - `npm run audit:story-files`
+
+### 2026-06-10 - Stage F State Branching Integrity Slice
+
+Scope:
+
+- Added runtime service regression coverage for legacy branch-linked scene-state snapshots during Story
+  rollback and regenerate flows.
+- Proved rollback to a legacy user branch deletes forward branch messages and state deltas, restoring the
+  current scene-state snapshot to the remaining branch snapshot.
+- Proved regenerate deletes the targeted assistant branch and its linked state delta, restores the remaining
+  branch snapshot, and passes regenerate instructions only as transient provider input.
+- Confirmed regenerated and rollback-created narrator responses still do not write new `story.mechanics`
+  metadata while active story turns keep scene-state extraction disabled.
+- Switched Story runtime service test routing to discover `tests/main/services/story-*.test.ts` files so future
+  split Story service tests are automatically included in `npm run test:story`.
+- Kept production runtime code, renderer, preload, IPC contracts, canon, memory, subjective proposal review and
+  gameplay mechanics behavior untouched.
+
+Verification:
+
+- `npm test -- tests/main/packaging/story-dev-workflow-scripts.test.ts tests/main/services/story-runtime-service.scene-state-branching.test.ts tests/main/services/story-runtime-service.scene-state.test.ts tests/main/story/story-state-repository.test.ts tests/main/story/story-runtime-branching.test.ts`
+- `npm run test:story:runtime`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`
+- `npm exec -- prettier --check 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md scripts/story-test-suite.mjs tests/main/packaging/story-dev-workflow-scripts.test.ts tests/main/services/story-runtime-service.scene-state-branching.test.ts --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`
