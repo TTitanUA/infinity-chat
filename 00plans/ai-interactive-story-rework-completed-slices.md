@@ -191,3 +191,27 @@ Verification:
 - `npm exec -- prettier --check src/features/story/session/StorySessionToolsSurface.tsx tests/app/story-session-tools-surface.test.tsx src/features/story/session/StorySessionHeader.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-header.test.tsx tests/app/story-session-screen-view.test.tsx 00plans/story-session-tools-surface-rework.md --ignore-unknown`
 - `git diff --check`
 - `npm run audit:story-files`
+
+### 2026-06-10 - Stage E Choices Lifecycle Slice
+
+Scope:
+
+- Added a window-free Story session choice lifecycle presentation model.
+- Attached visible choice groups to their narrator beat as current, historical or saved/read-only choices.
+- Kept freeform player action available as the default escape hatch when choices exist or fail to generate.
+- Disabled stale choices after any later turn and guarded them from `onSelectChoice`.
+- Hid choice generation after any later turn already exists, matching backend latest-turn generation rules.
+- Added screen-level coverage for invalid choice JSON errors while keeping the composer usable.
+- Kept `StorySessionScreen.tsx`, runtime services, preload and IPC contracts untouched.
+
+Verification:
+
+- `npm test -- tests/app/story-session-choice-lifecycle-model.test.ts tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx tests/main/services/story-runtime-service.choices.test.ts`
+- `npm run test:story:ui`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`
+- `npm exec -- prettier --check src/features/story/session/story-session-choice-lifecycle-model.ts tests/app/story-session-choice-lifecycle-model.test.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx 00plans/story-session-choices-lifecycle-rework.md --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`
