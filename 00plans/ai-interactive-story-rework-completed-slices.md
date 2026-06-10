@@ -473,3 +473,28 @@ Verification:
 - `npm run lint`
 - `npm run test:story`
 - `npm run build`
+
+### 2026-06-10 - Stage J Narrator Output Guardrails Slice
+
+Scope:
+
+- Added a pure Story narrator output guardrail classifier for empty output, top-level JSON, fenced code,
+  inline choices and debug/state metadata.
+- Added an opt-in completed-content validation hook to the shared provider conversation runner.
+- Wired the guardrail only into `createStoryNarratorResponse`, before completed events and complete-message
+  persistence.
+- Preserved raw rejected provider text on the failed assistant message for diagnostics.
+- Skipped subjective proposal extraction and memory extraction after rejected narrator output.
+- Kept Chat behavior, IPC, renderer UI, provider routing, canon writes and durable Story state unchanged.
+
+Verification:
+
+- `npm exec -- vitest run tests/main/story/story-runtime-narrator-output-guardrails.test.ts tests/main/runtime/conversation-runner.test.ts tests/main/story/story-runtime-narrator-response.test.ts tests/main/services/story-runtime-service.turn-memory.test.ts`
+- `npm run test:story:runtime`
+- `npm exec -- prettier --check 00plans/story-runtime-narrator-output-guardrails-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/main/runtime/conversation-runner.ts src/main/story/story-runtime-narrator-response.ts src/main/story/story-runtime-narrator-output-guardrails.ts tests/main/runtime/conversation-runner.test.ts tests/main/story/story-runtime-narrator-output-guardrails.test.ts tests/main/story/story-runtime-narrator-response.test.ts tests/main/services/story-runtime-service.turn-memory.test.ts --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`

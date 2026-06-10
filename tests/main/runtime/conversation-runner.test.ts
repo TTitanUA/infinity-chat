@@ -359,4 +359,129 @@ describe('runProviderConversation', () => {
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'completed' }));
     expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'failed' }));
   });
+
+  it('keeps the completed lifecycle unchanged when no completed-content validator is provided', async () => {
+    const userMessage = messageRow({ id: 'user-1', role: 'user', content: 'Say hi' });
+    const assistantStreamingMessage = messageRow({
+      id: 'assistant-1',
+      role: 'assistant',
+      status: 'streaming',
+      content: '',
+      order_index: 1,
+      metadata_json: { runId: 'run-1' },
+    });
+    const updateMessage = vi.fn(async (input) =>
+      messageRow({
+        ...assistantStreamingMessage,
+        content: input.content ?? assistantStreamingMessage.content,
+        status: input.status ?? assistantStreamingMessage.status,
+        metadata_json: input.metadata ?? assistantStreamingMessage.metadata_json,
+        token_count: input.tokenCount ?? assistantStreamingMessage.token_count,
+      }),
+    );
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Done' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const emit = vi.fn<(event: ConversationStreamEvent) => void>();
+
+    await runProviderConversation({
+      repositories: { messages: { updateMessage } },
+      adapter,
+      runId: 'run-1',
+      userMessage,
+      assistantMessage: assistantStreamingMessage,
+      providerInput: {
+        providerId: 'provider-1',
+        model: 'model-1',
+        messages: [{ role: 'user', content: 'Say hi' }],
+        settings: {},
+      },
+      tokenizerRuntime: createTokenizerRuntime(),
+      tokenizerProfile: { kind: 'estimated' },
+      emit,
+    });
+
+    expect(emit.mock.calls.map(([event]) => event.type)).toEqual(['started', 'delta', 'completed']);
+  });
+
+  it('persists raw streamed content as an assistant error when completed-content validation fails', async () => {
+    const validationError = {
+      code: 'unavailable' as const,
+      message: 'Нарратор вернул JSON вместо прозы сцены.',
+    };
+    const userMessage = messageRow({ id: 'user-1', role: 'user', content: 'Say hi' });
+    const assistantStreamingMessage = messageRow({
+      id: 'assistant-1',
+      role: 'assistant',
+      status: 'streaming',
+      content: '',
+      order_index: 1,
+      metadata_json: { runId: 'run-1', providerId: 'provider-1' },
+    });
+    const updateMessage = vi.fn(async (input) =>
+      messageRow({
+        ...assistantStreamingMessage,
+        content: input.content ?? assistantStreamingMessage.content,
+        status: input.status ?? assistantStreamingMessage.status,
+        metadata_json: input.metadata ?? assistantStreamingMessage.metadata_json,
+        token_count: input.tokenCount ?? assistantStreamingMessage.token_count,
+      }),
+    );
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: '{"choices":[]}' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const emit = vi.fn<(event: ConversationStreamEvent) => void>();
+    const tokenizerRuntime = createTokenizerRuntime();
+
+    await expect(
+      runProviderConversation({
+        repositories: { messages: { updateMessage } },
+        adapter,
+        runId: 'run-1',
+        userMessage,
+        assistantMessage: assistantStreamingMessage,
+        providerInput: {
+          providerId: 'provider-1',
+          model: 'model-1',
+          messages: [{ role: 'user', content: 'Say hi' }],
+          settings: {},
+        },
+        tokenizerRuntime,
+        tokenizerProfile: { kind: 'estimated' },
+        emit,
+        validateCompletedContent: (content) =>
+          content === '{"choices":[]}' ? validationError : undefined,
+      }),
+    ).rejects.toThrow('Нарратор вернул JSON вместо прозы сцены.');
+
+    expect(tokenizerRuntime.countText).not.toHaveBeenCalled();
+    expect(emit.mock.calls.map(([event]) => event.type)).toEqual(['started', 'delta', 'failed']);
+    expect(updateMessage).toHaveBeenCalledWith({
+      id: 'assistant-1',
+      content: '{"choices":[]}',
+      status: 'error',
+      metadata: {
+        runId: 'run-1',
+        providerId: 'provider-1',
+        error: validationError,
+      },
+    });
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'failed',
+        assistantMessageId: 'assistant-1',
+        error: validationError,
+      }),
+    );
+  });
 });

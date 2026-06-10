@@ -63,6 +63,7 @@ import {
   recordStoryMemoryExtractionPolicyFailureJournal,
   type StoryRuntimeJournal,
 } from './story-runtime-narrator-journal';
+import { validateStoryNarratorOutput } from './story-runtime-narrator-output-guardrails';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
 
@@ -419,6 +420,7 @@ export async function createStoryNarratorResponse(input: {
       });
       await persistStoryTraceSafely(input.repositories, traceRecorder);
     },
+    validateCompletedContent: validateCompletedStoryNarratorContent,
   });
   let completedAssistantMessage =
     (await input.repositories.messages.getMessage(result.assistantMessage.id)) ??
@@ -563,6 +565,19 @@ function readMessageMetadata(message: MessageRow): Record<string, unknown> {
   }
 
   return metadata;
+}
+
+function validateCompletedStoryNarratorContent(content: string): {
+  readonly code: 'unavailable';
+  readonly message: string;
+} | null {
+  const validation = validateStoryNarratorOutput(content);
+
+  if (validation.ok) {
+    return null;
+  }
+
+  return { code: 'unavailable', message: validation.message };
 }
 
 function buildTurnStoryCanonSemanticQuery(userMessage: MessageRow): string {

@@ -519,9 +519,10 @@ Story domain module, direct prompt contract coverage locks scene-first/anti-chat
 and provider context assembly coverage locks narrator prompt, Story canon, recent turns and transient
 instructions in priority order.
 
-Active Stage J plan: `00plans/story-runtime-narrator-output-guardrails-slice.md`.
+Stage J's narrator output guardrails slice is complete: obvious non-story provider outputs - empty responses,
+service JSON/code blocks, inline choices and debug/state metadata - now fail as recoverable narrator turn
+errors before completed events. Bad output is preserved on the failed assistant message for diagnostics, while
+subjective extraction and memory extraction are skipped for that rejected turn.
 
-Continue Stage J with a narrator output guardrails slice. Make obvious non-story provider outputs - empty
-responses, service JSON/code blocks, inline choices and debug/state metadata - fail as recoverable narrator
-turn errors before completed events, while keeping Chat behavior, IPC, UI, provider routing and durable Story
-state unchanged.
+Recommended next Stage J slice: add softer narrative quality signals or retry UX around recoverable narrator
+failures, keeping prompt quality checks separate from hard protocol-shaped output guardrails.

@@ -275,4 +275,53 @@ describe('story runtime service turn memory', () => {
       await fixture.cleanup();
     }
   });
+
+  it('does not call story memory extraction policy when narrator output is rejected', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: '{"choices":["Открыть дверь"]}' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'enqueued' as const,
+        jobId: 'job-story-guardrail',
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        createTestProviderAdapterRegistry(() => fakeAdapter),
+        undefined,
+        { memoryExtractionPolicy },
+      );
+
+      await expect(
+        runtime.sendTurn(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Я делаю шаг вперед.',
+          },
+          vi.fn(),
+        ),
+      ).rejects.toMatchObject({
+        userFacing: {
+          code: 'unavailable',
+          message: 'Нарратор вернул JSON вместо прозы сцены.',
+        },
+      });
+
+      expect(memoryExtractionPolicy.afterAssistantCompletion).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

@@ -25,7 +25,7 @@ failure.
 - Create: `src/main/story/story-runtime-narrator-output-guardrails.ts`
 - Create: `tests/main/story/story-runtime-narrator-output-guardrails.test.ts`
 
-- [ ] **Step 1: Write RED classifier tests**
+- [x] **Step 1: Write RED classifier tests**
 
 Create `tests/main/story/story-runtime-narrator-output-guardrails.test.ts` with direct tests for
 `validateStoryNarratorOutput`.
@@ -86,7 +86,7 @@ npm exec -- vitest run tests/main/story/story-runtime-narrator-output-guardrails
 
 Expected: FAIL because the module does not exist yet.
 
-- [ ] **Step 2: Implement classifier**
+- [x] **Step 2: Implement classifier**
 
 Create `src/main/story/story-runtime-narrator-output-guardrails.ts`:
 
@@ -142,7 +142,7 @@ function rejected(
 
 Adjust regexes if needed to keep the tests conservative and readable.
 
-- [ ] **Step 3: Run GREEN classifier tests**
+- [x] **Step 3: Run GREEN classifier tests**
 
 Run:
 
@@ -159,12 +159,12 @@ Expected: PASS.
 - Modify: `src/main/runtime/conversation-runner.ts`
 - Create or modify: `tests/main/runtime/conversation-runner.test.ts`
 
-- [ ] **Step 1: Find or create runner test file**
+- [x] **Step 1: Find or create runner test file**
 
 If `tests/main/runtime/conversation-runner.test.ts` exists, append the new coverage there. If it does not
 exist, create it with focused in-memory mocks for `runProviderConversation`.
 
-- [ ] **Step 2: Write RED runner validation test**
+- [x] **Step 2: Write RED runner validation test**
 
 Add a test proving the new validator runs after streaming but before completion persistence/event emission.
 
@@ -225,7 +225,7 @@ npm exec -- vitest run tests/main/runtime/conversation-runner.test.ts
 
 Expected: FAIL because `validateCompletedContent` does not exist yet.
 
-- [ ] **Step 3: Implement optional validator hook**
+- [x] **Step 3: Implement optional validator hook**
 
 In `src/main/runtime/conversation-runner.ts` add:
 
@@ -268,7 +268,7 @@ if (validationError !== undefined && validationError !== null) {
 Update `conversationErrorToStreamError` so this error maps to its `userFacing` message instead of the generic
 provider failure. Existing ProviderError behavior must stay unchanged.
 
-- [ ] **Step 4: Run GREEN runner tests**
+- [x] **Step 4: Run GREEN runner tests**
 
 Run:
 
@@ -286,7 +286,7 @@ Expected: PASS.
 - Modify: `tests/main/story/story-runtime-narrator-response.test.ts`
 - Optionally modify: `tests/main/services/story-runtime-service.turn-memory.test.ts`
 
-- [ ] **Step 1: Write RED Story narrator integration tests**
+- [x] **Step 1: Write RED Story narrator integration tests**
 
 Add tests to `tests/main/story/story-runtime-narrator-response.test.ts` for at least:
 
@@ -340,7 +340,7 @@ npm exec -- vitest run tests/main/story/story-runtime-narrator-response.test.ts
 
 Expected: FAIL because Story does not pass the validator yet.
 
-- [ ] **Step 2: Wire guardrail into Story narrator response**
+- [x] **Step 2: Wire guardrail into Story narrator response**
 
 In `src/main/story/story-runtime-narrator-response.ts`, import `validateStoryNarratorOutput` and pass
 `validateCompletedContent` into `runProviderConversation`:
@@ -363,7 +363,7 @@ validateCompletedContent: (content) => {
 Do not alter Chat runtime, choice generation, agentic hidden JSON calls, character-agent hidden JSON calls or
 subjective extraction prompts.
 
-- [ ] **Step 3: Prove memory extraction is skipped**
+- [x] **Step 3: Prove memory extraction is skipped**
 
 If the narrator-response tests do not already cover this, add a focused test in
 `tests/main/services/story-runtime-service.turn-memory.test.ts` using a `memoryExtractionPolicy` mock and a
@@ -386,7 +386,7 @@ Expected: PASS.
 - Modify: `00plans/ai-interactive-story-rework-completed-slices.md`
 - Modify: `00plans/story-runtime-narrator-output-guardrails-slice.md`
 
-- [ ] **Step 1: Update wiki runtime wording**
+- [x] **Step 1: Update wiki runtime wording**
 
 Extend the runtime narration paragraph with:
 
@@ -394,7 +394,7 @@ Extend the runtime narration paragraph with:
 Если provider возвращает пустой ответ, служебный JSON/code block, inline choices или debug/state metadata вместо прозы, narrator turn помечается как failed/error, а память и subjective extraction для такого ответа не запускаются.
 ```
 
-- [ ] **Step 2: Record implementation history**
+- [x] **Step 2: Record implementation history**
 
 Append a completed Stage J entry to `00plans/ai-interactive-story-rework-completed-slices.md` after the
 runtime narrative quality first slice. Mention:
@@ -408,7 +408,7 @@ runtime narrative quality first slice. Mention:
 Update `00plans/ai-interactive-story-rework-plan.md` so this guardrail slice is complete and the next
 recommended Stage J slice can focus on softer narrative quality signals or response retry UX.
 
-- [ ] **Step 3: Save KB note**
+- [x] **Step 3: Save KB note**
 
 Use `kb_remember` with `project_id="infinity-chat"` after implementation. Record:
 
@@ -425,7 +425,7 @@ subjective proposal extraction.
 
 - All files changed by Tasks 1-4.
 
-- [ ] **Step 1: Run focused tests**
+- [x] **Step 1: Run focused tests**
 
 Run:
 
@@ -435,7 +435,7 @@ npm exec -- vitest run tests/main/story/story-runtime-narrator-output-guardrails
 
 Expected: PASS.
 
-- [ ] **Step 2: Run final gates**
+- [x] **Step 2: Run final gates**
 
 Run:
 
@@ -452,7 +452,7 @@ npm run build
 
 Expected: all commands PASS and `npm run audit:story-files` reports only `ok`.
 
-- [ ] **Step 3: Commit implementation**
+- [x] **Step 3: Commit implementation**
 
 Commit after verification:
 

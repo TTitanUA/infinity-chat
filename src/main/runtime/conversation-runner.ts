@@ -23,6 +23,18 @@ type ReadonlyUserFacingError = {
   readonly fieldErrors?: readonly { readonly path: string; readonly message: string }[];
 };
 
+export type CompletedContentValidationError = ReadonlyUserFacingError;
+
+export class ConversationContentValidationError extends Error {
+  readonly userFacing: CompletedContentValidationError;
+
+  constructor(userFacing: CompletedContentValidationError) {
+    super(userFacing.message);
+    this.name = 'ConversationContentValidationError';
+    this.userFacing = userFacing;
+  }
+}
+
 export type ConversationStreamEvent =
   | {
       readonly type: 'started';
@@ -98,6 +110,9 @@ export type RunProviderConversationInput = {
     readonly assistantMessage: MessageRow;
   }) => Promise<void> | void;
   readonly onProviderError?: (input: ProviderErrorHookInput) => Promise<void> | void;
+  readonly validateCompletedContent?: (
+    content: string,
+  ) => CompletedContentValidationError | null | undefined;
 };
 
 export type RunProviderConversationResult = {
@@ -155,6 +170,11 @@ export async function runProviderConversation(
         delta: event.delta,
         content,
       });
+    }
+
+    const validationError = input.validateCompletedContent?.(content);
+    if (validationError !== null && validationError !== undefined) {
+      throw new ConversationContentValidationError(validationError);
     }
 
     const assistantTokenCount = await safeCountTextWithProfile(tokenizerRuntime, {
@@ -243,9 +263,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function conversationErrorToStreamError(error: unknown): ConversationUserFacingError {
   const userFacing: ReadonlyUserFacingError =
-    error instanceof ProviderError
-      ? providerErrorToUserFacing(error)
-      : { code: 'unavailable', message: 'Не удалось получить ответ провайдера.' };
+    error instanceof ConversationContentValidationError
+      ? error.userFacing
+      : error instanceof ProviderError
+        ? providerErrorToUserFacing(error)
+        : { code: 'unavailable', message: 'Не удалось получить ответ провайдера.' };
 
   return {
     code: userFacing.code,

@@ -97,4 +97,203 @@ describe('story runtime narrator response use case', () => {
       await fixture.cleanup();
     }
   });
+
+  it('rejects whitespace-only narrator output and saves the assistant as an error', async () => {
+    const fakeAdapter = createStreamingAdapter([]);
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const preparedTurn = await prepareStorySendTurn({
+        repositories: fixture.backend.repositories,
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        content: 'Я заглядываю за фонтан.',
+      });
+      const emit = vi.fn();
+
+      await expect(
+        createStoryNarratorResponse({
+          repositories: fixture.backend.repositories,
+          adapterRegistry: createTestProviderAdapterRegistry(() => fakeAdapter),
+          contextDependencies: {},
+          project: preparedTurn.project,
+          session: preparedTurn.session,
+          userMessage: preparedTurn.userMessage,
+          emit,
+          responsePlan: preparedTurn.responsePlan,
+          runId: preparedTurn.runId,
+          storyEntities: preparedTurn.storyEntities,
+          storyEntityRefs: preparedTurn.storyEntityRefs,
+        }),
+      ).rejects.toMatchObject({
+        userFacing: {
+          code: 'unavailable',
+          message: 'Нарратор вернул пустой ответ.',
+        },
+      });
+
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const assistantMessage = messages.at(-1);
+
+      expect(assistantMessage).toMatchObject({
+        content: '',
+        status: 'error',
+        metadata: {
+          runId: preparedTurn.runId,
+          error: {
+            code: 'unavailable',
+            message: 'Нарратор вернул пустой ответ.',
+          },
+          story: { mode: 'interactive-story', turnKind: 'narrator' },
+        },
+      });
+      expect(assistantMessage?.metadata.story).not.toHaveProperty('subjectiveProposals');
+      expect(emit.mock.calls.map(([event]) => event.type)).toEqual(['started', 'failed']);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects top-level choices JSON while keeping raw assistant content', async () => {
+    const rawJson = '{"choices":["Открыть дверь","Позвать Анну"]}';
+    const fakeAdapter = createStreamingAdapter([rawJson]);
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const preparedTurn = await prepareStorySendTurn({
+        repositories: fixture.backend.repositories,
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        content: 'Я заглядываю за фонтан.',
+      });
+      const emit = vi.fn();
+
+      await expect(
+        createStoryNarratorResponse({
+          repositories: fixture.backend.repositories,
+          adapterRegistry: createTestProviderAdapterRegistry(() => fakeAdapter),
+          contextDependencies: {},
+          project: preparedTurn.project,
+          session: preparedTurn.session,
+          userMessage: preparedTurn.userMessage,
+          emit,
+          responsePlan: preparedTurn.responsePlan,
+          runId: preparedTurn.runId,
+          storyEntities: preparedTurn.storyEntities,
+          storyEntityRefs: preparedTurn.storyEntityRefs,
+        }),
+      ).rejects.toMatchObject({
+        userFacing: {
+          code: 'unavailable',
+          message: 'Нарратор вернул JSON вместо прозы сцены.',
+        },
+      });
+
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const assistantMessage = messages.at(-1);
+
+      expect(assistantMessage).toMatchObject({
+        content: rawJson,
+        status: 'error',
+        metadata: {
+          runId: preparedTurn.runId,
+          error: {
+            code: 'unavailable',
+            message: 'Нарратор вернул JSON вместо прозы сцены.',
+          },
+          story: { mode: 'interactive-story', turnKind: 'narrator' },
+        },
+      });
+      expect(assistantMessage?.metadata.story).not.toHaveProperty('subjectiveProposals');
+      expect(emit.mock.calls.map(([event]) => event.type)).toEqual(['started', 'delta', 'failed']);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects inline choices in narrator prose on the failed stream path', async () => {
+    const fakeAdapter = createStreamingAdapter(['Варианты действий:\n1. Открыть дверь']);
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const preparedTurn = await prepareStorySendTurn({
+        repositories: fixture.backend.repositories,
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        content: 'Я заглядываю за фонтан.',
+      });
+      const emit = vi.fn();
+
+      await expect(
+        createStoryNarratorResponse({
+          repositories: fixture.backend.repositories,
+          adapterRegistry: createTestProviderAdapterRegistry(() => fakeAdapter),
+          contextDependencies: {},
+          project: preparedTurn.project,
+          session: preparedTurn.session,
+          userMessage: preparedTurn.userMessage,
+          emit,
+          responsePlan: preparedTurn.responsePlan,
+          runId: preparedTurn.runId,
+          storyEntities: preparedTurn.storyEntities,
+          storyEntityRefs: preparedTurn.storyEntityRefs,
+        }),
+      ).rejects.toMatchObject({
+        userFacing: {
+          code: 'unavailable',
+          message: 'Нарратор вернул варианты действий внутри прозы.',
+        },
+      });
+
+      const messages = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const assistantMessage = messages.at(-1);
+
+      expect(assistantMessage).toMatchObject({
+        status: 'error',
+        metadata: {
+          error: {
+            code: 'unavailable',
+            message: 'Нарратор вернул варианты действий внутри прозы.',
+          },
+          story: { mode: 'interactive-story', turnKind: 'narrator' },
+        },
+      });
+      expect(assistantMessage?.metadata.story).not.toHaveProperty('subjectiveProposals');
+      expect(emit.mock.calls.map(([event]) => event.type)).toEqual(['started', 'delta', 'failed']);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });
+
+function createStreamingAdapter(chunks: readonly string[]): ProviderAdapter {
+  return {
+    kind: 'mock',
+    listModels: async () => [],
+    completeChat: vi.fn(async () => ({
+      content: '{}',
+      finishReason: 'stop',
+    })),
+    async *streamChat() {
+      for (const chunk of chunks) {
+        yield { type: 'delta' as const, delta: chunk };
+      }
+      yield { type: 'completed' as const, finishReason: 'stop' as const };
+    },
+  };
+}
