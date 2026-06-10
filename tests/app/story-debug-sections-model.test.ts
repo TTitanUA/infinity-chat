@@ -43,7 +43,11 @@ describe('story debug sections model', () => {
     const sceneState: StoryMechanicsDebug = {
       stateBeforeSnapshotId: 'snapshot-before',
       stateAfterSnapshotId: 'snapshot-after',
-      rejectedChanges: [{ path: 'stats.energy', reason: 'out of range' }],
+      rejectedChanges: [
+        { path: 'stats.energy', reason: 'out of range' },
+        { path: 'inventory.keys', reason: 'unknown item' },
+      ],
+      extractionError: 'Unable to parse scene delta.',
     };
 
     const section = findSection(buildStoryDebugSections(debugInput({ sceneState })), 'scene-state');
@@ -56,7 +60,10 @@ describe('story debug sections model', () => {
     expect(section.summaryRows).toEqual(
       expect.arrayContaining([
         'Снимки: snapshot-before -> snapshot-after',
-        'Отклоненные изменения: 1',
+        'Отклоненные изменения: 2',
+        'Отклонено: stats.energy - out of range',
+        'Еще отклонений: 1',
+        'Ошибка состояния: Unable to parse scene delta.',
       ]),
     );
     expect(section.rawValue).toBe(sceneState);
@@ -162,7 +169,8 @@ describe('story debug sections model', () => {
 
   it('builds a subjective proposals section with status and item count', () => {
     const subjectiveProposals: StorySubjectiveProposalsDebug = {
-      status: 'ok',
+      status: 'error',
+      error: 'Extractor timeout.',
       items: [
         {
           id: 'proposal-1',
@@ -184,9 +192,27 @@ describe('story debug sections model', () => {
           summary: 'Анна снова думает о письме.',
           confidence: 0.66,
           source: 'extractor',
-          status: 'pending',
+          status: 'applied',
+        },
+        {
+          id: 'proposal-3',
+          holderEntityId: 'character-max',
+          targetEntityId: 'character-anna',
+          kind: 'sentiment',
+          stateKey: 'doubt',
+          summary: 'Макс сомневается в словах Анны.',
+          confidence: 0.61,
+          source: 'manual',
+          status: 'rejected',
         },
       ],
+      quality: {
+        input: 5,
+        kept: 3,
+        suppressed: { confidence: 1, weak: 1, cap: 0 },
+        bySource: { manual: 1, agent: 1, extractor: 1, system: 0 },
+        byKind: { sentiment: 2, currentThought: 1 },
+      },
     };
 
     const section = findSection(
@@ -199,6 +225,15 @@ describe('story debug sections model', () => {
       title: 'Предложения психики',
       rawLabel: 'subjectiveProposals',
     });
-    expect(section.summaryRows).toEqual(expect.arrayContaining(['Статус: ok', 'Предложений: 2']));
+    expect(section.summaryRows).toEqual(
+      expect.arrayContaining([
+        'Статус: error',
+        'Предложений: 3',
+        'Статусы: pending 1, applied 1, rejected 1',
+        'Ошибка предложений: Extractor timeout.',
+        'Качество: kept 3 / input 5',
+        'Отфильтровано: confidence 1, weak 1, cap 0',
+      ]),
+    );
   });
 });

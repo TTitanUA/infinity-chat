@@ -22,6 +22,8 @@ export type StoryDebugSection = {
   readonly rawValue?: unknown;
 };
 
+const SUBJECTIVE_PROPOSAL_STATUS_ORDER = ['pending', 'applied', 'approved', 'rejected'] as const;
+
 export function buildStoryDebugSections(input: {
   readonly agentic: StoryAgenticDebug | null;
   readonly characterAgents: StoryCharacterAgentsDebug | null;
@@ -78,6 +80,13 @@ function buildSceneStateSection(sceneState: StoryMechanicsDebug | null): StoryDe
 
   if (Array.isArray(sceneState.rejectedChanges)) {
     summaryRows.push(`Отклоненные изменения: ${sceneState.rejectedChanges.length}`);
+    appendRejectedChangeSummary(summaryRows, sceneState.rejectedChanges);
+  }
+
+  const stateError = readFirstString(sceneState, ['error', 'extractionError']);
+
+  if (stateError) {
+    summaryRows.push(`Ошибка состояния: ${stateError}`);
   }
 
   return {
@@ -158,16 +167,106 @@ function buildCharacterAgentsSection(
 function buildSubjectiveProposalsSection(
   subjectiveProposals: StorySubjectiveProposalsDebug,
 ): StoryDebugSection {
+  const summaryRows: string[] = [
+    `Статус: ${subjectiveProposals.status}`,
+    `Предложений: ${subjectiveProposals.items.length}`,
+  ];
+  const statusSummary = buildSubjectiveProposalStatusSummary(subjectiveProposals.items);
+  const error = readString(subjectiveProposals.error);
+
+  if (statusSummary) {
+    summaryRows.push(statusSummary);
+  }
+
+  if (error) {
+    summaryRows.push(`Ошибка предложений: ${error}`);
+  }
+
+  appendSubjectiveProposalQualitySummary(summaryRows, subjectiveProposals.quality);
+
   return {
     id: 'subjective-proposals',
     title: 'Предложения психики',
-    summaryRows: [
-      `Статус: ${subjectiveProposals.status}`,
-      `Предложений: ${subjectiveProposals.items.length}`,
-    ],
+    summaryRows,
     rawLabel: 'subjectiveProposals',
     rawValue: subjectiveProposals,
   };
+}
+
+function appendRejectedChangeSummary(
+  summaryRows: string[],
+  rejectedChanges: readonly unknown[],
+): void {
+  const readableChange = rejectedChanges.filter(isRecord).map(formatRejectedChange).find(Boolean);
+
+  if (readableChange) {
+    summaryRows.push(`Отклонено: ${readableChange}`);
+  }
+
+  if (rejectedChanges.length > 1) {
+    summaryRows.push(`Еще отклонений: ${rejectedChanges.length - 1}`);
+  }
+}
+
+function formatRejectedChange(change: Record<string, unknown>): string | null {
+  const path = readString(change.path);
+  const reason = readString(change.reason);
+
+  if (path && reason) {
+    return `${path} - ${reason}`;
+  }
+
+  return path ?? reason;
+}
+
+function buildSubjectiveProposalStatusSummary(
+  items: readonly StorySubjectiveProposalsDebug['items'][number][],
+): string | null {
+  const counts = new Map<string, number>();
+
+  for (const item of items) {
+    const status = readString(item.status);
+
+    if (status) {
+      counts.set(status, (counts.get(status) ?? 0) + 1);
+    }
+  }
+
+  const statusParts = SUBJECTIVE_PROPOSAL_STATUS_ORDER.map((status) => {
+    const count = counts.get(status) ?? 0;
+
+    return count > 0 ? `${status} ${count}` : null;
+  }).filter((part): part is string => part !== null);
+
+  return statusParts.length > 0 ? `Статусы: ${statusParts.join(', ')}` : null;
+}
+
+function appendSubjectiveProposalQualitySummary(
+  summaryRows: string[],
+  quality: StorySubjectiveProposalsDebug['quality'],
+): void {
+  if (!isRecord(quality)) {
+    return;
+  }
+
+  const input = readNumber(quality.input);
+  const kept = readNumber(quality.kept);
+
+  if (input !== null && kept !== null) {
+    summaryRows.push(`Качество: kept ${kept} / input ${input}`);
+  }
+
+  if (!isRecord(quality.suppressed)) {
+    return;
+  }
+
+  const confidence = readNumber(quality.suppressed.confidence);
+  const weak = readNumber(quality.suppressed.weak);
+  const cap = readNumber(quality.suppressed.cap);
+
+  if (confidence !== null && weak !== null && cap !== null) {
+    summaryRows.push(`Отфильтровано: confidence ${confidence}, weak ${weak}, cap ${cap}`);
+  }
 }
 
 function formatCharacterAgentRunIdentity(
@@ -220,6 +319,10 @@ function readString(value: unknown): string | null {
   const trimmed = value.trim();
 
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function readNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

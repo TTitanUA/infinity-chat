@@ -272,3 +272,29 @@ Verification:
 - `npm exec -- prettier --check src/features/story/session/story-debug-sections-model.ts tests/app/story-debug-sections-model.test.ts src/features/story/session/StoryDebugDialog.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-screen-turn-debug.test.tsx 00plans/story-debug-state-surface-rework.md --ignore-unknown`
 - `git diff --check`
 - `npm run audit:story-files`
+
+### 2026-06-10 - Stage F Debug Diagnostics Summary Slice
+
+Scope:
+
+- Extended the window-free Story debug sections model with actionable scene-state diagnostics.
+- Kept scene-state snapshot and rejected-change count summaries, and added first rejected path/reason details
+  plus remaining rejected-change count.
+- Added scene-state extraction error summaries from sanitized debug metadata.
+- Extended subjective proposal summaries with deterministic review status counts, sanitized error text, kept/input
+  quality counts and suppressed-confidence/weak/cap counts.
+- Proved the Story debug dialog renders the new summary rows while preserving raw sanitized JSON blocks.
+- Kept `StoryDebugDialog.tsx`, `StorySessionScreen.tsx`, runtime services, preload, IPC contracts, canon, memory
+  and state write paths untouched.
+
+Verification:
+
+- `npm test -- tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx`
+- `npm run test:story:ui`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`
+- `npm exec -- prettier --check 00plans/ai-interactive-story-rework-completed-slices.md src/features/story/session/story-debug-sections-model.ts tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`

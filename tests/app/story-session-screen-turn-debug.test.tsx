@@ -107,9 +107,28 @@ describe('StorySessionScreen turn debug details', () => {
                     confidence: 0.51,
                     rationale: 'Он смотрит на стол слишком долго.',
                     source: 'extractor',
-                    status: 'pending',
+                    status: 'applied',
+                  },
+                  {
+                    id: 'proposal-3',
+                    holderEntityId: 'subjective-holder-anna',
+                    targetEntityId: 'subjective-target-max',
+                    kind: 'sentiment',
+                    stateKey: 'worry',
+                    summary: 'Анна опасается, что Макс скрывает ответ.',
+                    confidence: 0.44,
+                    rationale: 'Он отвечает слишком коротко.',
+                    source: 'manual',
+                    status: 'rejected',
                   },
                 ],
+                quality: {
+                  input: 5,
+                  kept: 3,
+                  suppressed: { confidence: 1, weak: 1, cap: 0 },
+                  bySource: { manual: 1, agent: 1, extractor: 1, system: 0 },
+                  byKind: { sentiment: 2, currentThought: 1 },
+                },
               },
             },
           },
@@ -128,11 +147,12 @@ describe('StorySessionScreen turn debug details', () => {
       within(dialog).getByText('Снимки: snapshot-before -> snapshot-after'),
     ).toBeInTheDocument();
     expect(within(dialog).getByText('Отклоненные изменения: 1')).toBeInTheDocument();
+    expect(within(dialog).getByText('Отклонено: stats.energy - out of range')).toBeInTheDocument();
     expect(within(dialog).getByText('sceneState')).toBeInTheDocument();
     expect(within(dialog).getAllByText(/snapshot-before/u).length).toBeGreaterThan(0);
     expect(within(dialog).getAllByText(/snapshot-after/u).length).toBeGreaterThan(0);
     expect(within(dialog).getByText(/delta-1/u)).toBeInTheDocument();
-    expect(screen.getByText(/out of range/u)).toBeInTheDocument();
+    expect(screen.getAllByText(/out of range/u).length).toBeGreaterThan(0);
     expect(within(dialog).getByText('Варианты действия')).toBeInTheDocument();
     expect(within(dialog).getByText('Вариантов: 1')).toBeInTheDocument();
     expect(within(dialog).getByText('Снимок: snapshot-choice')).toBeInTheDocument();
@@ -146,18 +166,25 @@ describe('StorySessionScreen turn debug details', () => {
     expect(screen.getAllByText(/CH_ANNA_1/u).length).toBeGreaterThan(0);
     expect(screen.getByText('Предложения психики')).toBeInTheDocument();
     expect(screen.getByText('Статус: ok')).toBeInTheDocument();
-    expect(screen.getByText('Предложений: 2')).toBeInTheDocument();
+    expect(screen.getByText('Предложений: 3')).toBeInTheDocument();
+    expect(screen.getByText('Статусы: pending 1, applied 1, rejected 1')).toBeInTheDocument();
+    expect(screen.getByText('Качество: kept 3 / input 5')).toBeInTheDocument();
+    expect(screen.getByText('Отфильтровано: confidence 1, weak 1, cap 0')).toBeInTheDocument();
     expect(screen.getByText('subjectiveProposals')).toBeInTheDocument();
     expect(screen.getAllByText(/proposal-1/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/proposal-3/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/subjective-holder-anna/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/subjective-target-max/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/pending/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/applied/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/rejected/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Анна доверяет Максу чуть больше/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/sentiment/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/0.68/u).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Она приняла чашку без спора/u).length).toBeGreaterThan(0);
     expect(screen.getByText('source: agent')).toBeInTheDocument();
     expect(screen.getByText('source: extractor')).toBeInTheDocument();
+    expect(screen.getByText('source: manual')).toBeInTheDocument();
     expect(screen.getByText('characterAgentPsycheSignals')).toBeInTheDocument();
     expect(screen.getByText(/signal: sentiment \/ trust/u)).toBeInTheDocument();
     expect(
