@@ -510,5 +510,8 @@ Stage I's character-agent debug/readability slice is complete: turn debug detail
 agent intent rows, raw debug display redacts character-agent image target ids, and renderer metadata parser
 coverage rejects private character-agent fields.
 
-Recommended next code stage: either finish Stage I with a small same-model limitation/code-doc clarity slice,
-or start Stage J's runtime prompt/narrative quality rework now that the Story loop surfaces are clearer.
+Active Stage I plan: `00plans/story-character-agent-same-model-clarity-slice.md`.
+
+Finish Stage I with a small same-model limitation/code-doc clarity slice. Lock that character-agent hidden
+passes use the same Story response-plan provider/model as the narrator in v1, make the limitation visible in
+low-noise scene-preparation copy and docs, and avoid adding per-character model routing or controls.
