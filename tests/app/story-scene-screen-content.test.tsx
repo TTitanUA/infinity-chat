@@ -78,7 +78,7 @@ describe('story scene screen content', () => {
     expect(screen.getByText('Дополнительные AI-персонажи')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Участники с контроллером AI уже действуют как AI-персонажи сцены. Этот список добавляет персонажей в AI-состав сцены.',
+        'Участники с контроллером AI уже действуют как AI-персонажи сцены. Этот список добавляет персонажей в AI-состав сцены; отдельные модели для персонажей здесь не выбираются.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('AI-агенты NPC')).not.toBeInTheDocument();

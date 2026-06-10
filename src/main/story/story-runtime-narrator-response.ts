@@ -211,6 +211,7 @@ export async function createStoryNarratorResponse(input: {
         ? await runStoryCharacterAgents({
             repositories: input.repositories,
             adapter,
+            // v1 hidden character-agent passes intentionally share the narrator response-plan model.
             providerId: provider.id,
             model: chatModel.provider_model_id,
             settings: providerSettings,

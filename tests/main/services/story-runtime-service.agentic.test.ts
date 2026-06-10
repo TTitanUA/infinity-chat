@@ -1,7 +1,11 @@
 ﻿// @vitest-environment node
 
 import { describe, expect, it, vi } from 'vitest';
-import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import type {
+  ProviderAdapter,
+  ProviderChatMessage,
+  ProviderChatStreamInput,
+} from '@main/providers/types';
 import { createStoryRepositories } from '@main/story/story-repositories';
 import {
   createBackendFixture,
@@ -14,11 +18,13 @@ import {
 describe('story runtime service agentic pipeline', () => {
   it('runs selected character agents before narrator and redacts private context from narrator metadata', async () => {
     const capturedMessages: ProviderChatMessage[][] = [];
+    const capturedProviderInputs: Array<Pick<ProviderChatStreamInput, 'providerId' | 'model'>> = [];
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
       async *streamChat(input) {
         capturedMessages.push([...input.messages]);
+        capturedProviderInputs.push({ providerId: input.providerId, model: input.model });
         const text = JSON.stringify(input.messages);
 
         if (text.includes('story character agent intent request')) {
@@ -133,12 +139,14 @@ describe('story runtime service agentic pipeline', () => {
         vi.fn(),
       );
       const serializedCalls = capturedMessages.map((messages) => JSON.stringify(messages));
-      const agentCalls = serializedCalls.filter((text) =>
-        text.includes('story character agent intent request'),
-      );
-      const narratorCall = serializedCalls.find((text) =>
+      const agentCallIndexes = serializedCalls
+        .map((text, index) => ({ index, text }))
+        .filter(({ text }) => text.includes('story character agent intent request'));
+      const agentCalls = agentCallIndexes.map(({ text }) => text);
+      const narratorCallIndex = serializedCalls.findIndex((text) =>
         text.includes('Sanitized character agent intents'),
       );
+      const narratorCall = serializedCalls[narratorCallIndex];
       const storedRuns =
         await fixture.backend.repositories.storyCharacterAgents.listRunsForAssistantMessage(
           result.assistantMessage.id,
@@ -166,6 +174,20 @@ describe('story runtime service agentic pipeline', () => {
       expect(narratorCall).not.toContain(boris.id);
       expect(narratorCall).not.toContain('PRIVATE_ANNA_SECRET');
       expect(narratorCall).not.toContain('PRIVATE_BORIS_SECRET');
+      expect(agentCallIndexes.map(({ index }) => capturedProviderInputs[index])).toEqual([
+        {
+          providerId: result.assistantMessage.metadata.providerId,
+          model: result.assistantMessage.metadata.providerModelId,
+        },
+        {
+          providerId: result.assistantMessage.metadata.providerId,
+          model: result.assistantMessage.metadata.providerModelId,
+        },
+      ]);
+      expect(capturedProviderInputs[narratorCallIndex]).toEqual({
+        providerId: result.assistantMessage.metadata.providerId,
+        model: result.assistantMessage.metadata.providerModelId,
+      });
       expect(storedRuns).toHaveLength(2);
       expect(storedRuns).toEqual(
         expect.arrayContaining([

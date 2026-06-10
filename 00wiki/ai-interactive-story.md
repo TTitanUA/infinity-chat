@@ -77,6 +77,8 @@ Character agents работают как управляемый AI-состав 
 
 Каждый агент получает только свой приватный контекст. Нарратор и debug-окно получают только очищенные публичные намерения: намерение, возможную реплику, действие, видимую эмоцию и публичные ограничения.
 
+В текущей версии character agents используют ту же provider/model selection, что и нарратор сцены; отдельной модели на персонажа пока нет.
+
 В debug-деталях хода character agents показываются сначала как читаемые sanitized intent rows: кто запускался,
 status, intent, speech/action, feeling/noticed, безопасный image-intent summary и количество psyche signals.
 Raw JSON остается вторичным диагностическим блоком, а внутренние story entity ids в agent intent/image intent

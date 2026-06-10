@@ -423,3 +423,29 @@ Verification:
 
 - `npm exec -- vitest run tests/app/story-debug-display.test.ts tests/app/story-character-agent-debug-model.test.ts`
 - `npm exec -- vitest run tests/app/story-session-screen-turn-debug.test.tsx tests/app/story-session-model.test.ts`
+
+### 2026-06-10 - Stage I Character Agent Same-Model Clarity Slice
+
+Scope:
+
+- Added runtime service regression coverage proving selected character-agent hidden intent passes and the
+  narrator writer call use the same Story response-plan provider/model.
+- Added a short runtime ownership comment documenting that v1 character-agent hidden passes intentionally share
+  the narrator response-plan model selection.
+- Clarified scene-preparation copy so additional AI-person selection does not imply separate per-character
+  model settings.
+- Documented the current same-provider/model limitation in the Story wiki.
+- Kept runtime routing behavior, provider settings, preload, IPC contracts, character-agent persistence and
+  private context handling unchanged.
+
+Verification:
+
+- `npm exec -- vitest run tests/main/services/story-runtime-service.agentic.test.ts tests/app/story-scene-screen-content.test.tsx`
+- `npm run test:story:ui`
+- `npm exec -- prettier --check 00plans/story-character-agent-same-model-clarity-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/story-scene-screen-content.tsx src/main/story/story-runtime-narrator-response.ts tests/app/story-scene-screen-content.test.tsx tests/main/services/story-runtime-service.agentic.test.ts --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`

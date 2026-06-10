@@ -23,7 +23,7 @@ selection and update docs so future work does not accidentally introduce or impl
 - Modify: `tests/main/services/story-runtime-service.agentic.test.ts`
 - Optionally modify: `src/main/story/story-runtime-narrator-response.ts`
 
-- [ ] **Step 1: Write RED runtime test**
+- [x] **Step 1: Write RED runtime test**
 
 Extend the first agentic runtime test to capture provider input metadata from `streamChat`. The future
 assertion should prove all character-agent intent calls and the narrator writer call use the same provider
@@ -72,14 +72,14 @@ npm exec -- vitest run tests/main/services/story-runtime-service.agentic.test.ts
 Expected: FAIL if the test is inserted before the fake adapter records provider input, or PASS immediately if
 the existing implementation already shares the model. If it passes immediately, do not change runtime behavior.
 
-- [ ] **Step 2: Add a code ownership comment only if helpful**
+- [x] **Step 2: Add a code ownership comment only if helpful**
 
 If the test passes without production changes, add at most one short comment near the `runStoryCharacterAgents`
 call in `story-runtime-narrator-response.ts` explaining that character-agent hidden passes intentionally use
 the same `responsePlan.modelSelection` as narrator in v1. Do not add new types, settings, DTOs, IPC fields or
 provider-routing branches.
 
-- [ ] **Step 3: Run GREEN runtime test**
+- [x] **Step 3: Run GREEN runtime test**
 
 Run:
 
@@ -96,7 +96,7 @@ Expected: PASS.
 - Modify: `src/features/story/story-scene-screen-content.tsx`
 - Modify: `tests/app/story-scene-screen-content.test.tsx`
 
-- [ ] **Step 1: Write RED UI copy test**
+- [x] **Step 1: Write RED UI copy test**
 
 Extend the existing `renders editable form and emits field, proposal and submit callbacks` test so the
 `Дополнительные AI-персонажи` helper copy also states that these AI characters use the scene/narrator model,
@@ -120,12 +120,12 @@ npm exec -- vitest run tests/app/story-scene-screen-content.test.tsx -t "renders
 
 Expected: FAIL because the copy does not mention the model limitation yet.
 
-- [ ] **Step 2: Update the helper copy**
+- [x] **Step 2: Update the helper copy**
 
 Change only the paragraph under `Дополнительные AI-персонажи`. Keep the section title, checklist aria-label,
 proposal rendering and event handlers unchanged. Do not add controls, pills, model pickers or settings dialogs.
 
-- [ ] **Step 3: Run GREEN UI test**
+- [x] **Step 3: Run GREEN UI test**
 
 Run:
 
@@ -144,7 +144,7 @@ Expected: PASS.
 - Modify: `00plans/ai-interactive-story-rework-completed-slices.md`
 - Modify: `00plans/story-character-agent-same-model-clarity-slice.md`
 
-- [ ] **Step 1: Update wiki**
+- [x] **Step 1: Update wiki**
 
 In the Character Agents section, add one concise sentence:
 
@@ -152,13 +152,13 @@ In the Character Agents section, add one concise sentence:
 В текущей версии character agents используют ту же provider/model selection, что и нарратор сцены; отдельной модели на персонажа пока нет.
 ```
 
-- [ ] **Step 2: Record implementation history**
+- [x] **Step 2: Record implementation history**
 
 Append a completed Stage I note to `00plans/ai-interactive-story-rework-completed-slices.md` after the debug
 readability entry. Then update `00plans/ai-interactive-story-rework-plan.md` so Stage I same-model clarity is
 complete and the next recommended stage is Stage J runtime prompt/narrative quality.
 
-- [ ] **Step 3: Save KB note**
+- [x] **Step 3: Save KB note**
 
 Use `kb_remember` with `project_id="infinity-chat"` after implementation. Record that
 `story-runtime-narrator-response.ts` owns the shared response-plan routing for character-agent hidden passes,
@@ -170,7 +170,7 @@ while scene preparation copy and wiki own the user-facing same-model limitation 
 
 - All files changed by Tasks 1-3.
 
-- [ ] **Step 1: Run focused tests**
+- [x] **Step 1: Run focused tests**
 
 Run:
 
@@ -180,7 +180,7 @@ npm exec -- vitest run tests/main/services/story-runtime-service.agentic.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 2: Run final gates**
+- [x] **Step 2: Run final gates**
 
 Run:
 
@@ -197,7 +197,7 @@ npm run build
 
 Expected: all commands PASS and `npm run audit:story-files` reports only `ok`.
 
-- [ ] **Step 3: Commit implementation**
+- [x] **Step 3: Commit implementation**
 
 Commit after verification:
 
