@@ -8,10 +8,10 @@
 character-agent availability without changing runtime behavior or exposing private agent context.
 
 **Architecture:** Start with a renderer-only clarity slice. The current preparation payload already treats
-each participant as an `ai-personal` actor unless the player controls that character; the separate NPC-agent
-list adds extra `ai-personal` actors that are not otherwise participants. Add a window-free descriptor model
-for those states, render it in the existing scene preparation content, and keep `StorySceneScreen.tsx` as the
-state/IPC container. Do not change preload, services, runtime prompts, character-agent persistence or debug
+each participant as an `ai-personal` actor unless the player controls that character; the `npcAgentsText`
+field remains the compatible backing field for additional AI character selection. Add a window-free descriptor
+model for those states, render it in the existing scene preparation content, and keep `StorySceneScreen.tsx` as
+the state/IPC container. Do not change preload, services, runtime prompts, character-agent persistence or debug
 metadata in this slice.
 
 **Tech Stack:** React, CSS Modules, shared Button/StatusChip primitives, TypeScript, Vitest, React Testing
@@ -26,7 +26,7 @@ Library.
 - Create: `src/features/story/story-scene-agent-clarity-model.ts`
 - Create: `tests/app/story-scene-agent-clarity-model.test.ts`
 
-- [ ] **Step 1: Write RED model tests**
+- [x] **Step 1: Write RED model tests**
 
 Add focused tests for a future `buildStorySceneAgentClarityRows` helper. Cover these states:
 
@@ -48,7 +48,7 @@ npm test -- tests/app/story-scene-agent-clarity-model.test.ts
 
 Expected: FAIL because the model does not exist yet.
 
-- [ ] **Step 2: Implement the pure descriptor model**
+- [x] **Step 2: Implement the pure descriptor model**
 
 Create a React-free, window-free helper that accepts characters, character-agent rows, `participantsText`,
 `npcAgentsText`, `playerRoleMode` and `playerRoleEntityId`.
@@ -64,7 +64,7 @@ Descriptor rows should include:
 
 Do not include `privateNotes`, raw prompts, provider payloads or hidden debug fields in the descriptor type.
 
-- [ ] **Step 3: Run GREEN model tests**
+- [x] **Step 3: Run GREEN model tests**
 
 Run:
 
@@ -85,7 +85,7 @@ Expected: PASS.
 - Modify: `tests/app/story-scene-screen-ui.test.tsx`
 - Modify: `tests/app/story-scene-screen-content.test.tsx`
 
-- [ ] **Step 1: Write RED UI tests**
+- [x] **Step 1: Write RED UI tests**
 
 Extend focused renderer tests so actor controller rows show the new status text while preserving the existing
 AI/player radio behavior. Assert that:
@@ -104,7 +104,7 @@ npm test -- tests/app/story-scene-screen-ui.test.tsx tests/app/story-scene-scree
 
 Expected: FAIL until the status descriptors are rendered.
 
-- [ ] **Step 2: Wire descriptors into scene content**
+- [x] **Step 2: Wire descriptors into scene content**
 
 Pass the existing `agents` state from `StorySceneScreen.tsx` into `StorySceneScreenContent`, derive descriptor
 rows in content, and pass the relevant participant rows into `ActorControllerControls`.
@@ -116,7 +116,7 @@ Keep the container boundary intact:
 - `story-scene-screen-ui.tsx` renders presentational controls;
 - the new descriptor model remains pure and window-free.
 
-- [ ] **Step 3: Render compact readable statuses**
+- [x] **Step 3: Render compact readable statuses**
 
 Add a small status line or chip group to each actor-controller row. The copy should explain what will happen
 when the scene starts without turning the form into a long tutorial.
@@ -124,7 +124,7 @@ when the scene starts without turning the form into a long tutorial.
 Do not change `handleStartScene`, `buildStoryScenePreparationPayload` or
 `enableMissingSelectedCharacterAgents` in this task.
 
-- [ ] **Step 4: Run GREEN UI tests**
+- [x] **Step 4: Run GREEN UI tests**
 
 Run:
 
@@ -143,13 +143,14 @@ Expected: PASS.
 - Modify: `src/features/story/StoryCharacterScreen.module.css`
 - Modify: `tests/app/story-scene-screen-content.test.tsx`
 
-- [ ] **Step 1: Write RED copy tests**
+- [x] **Step 1: Write RED copy tests**
 
 Add coverage proving the old `AI-агенты NPC` section no longer reads as the primary participant/agent toggle.
 Expected user-facing copy:
 
 - section label: `Дополнительные AI-персонажи`;
 - helper text explains that participants controlled by AI already run as scene AI characters;
+- helper text says the list adds characters to the scene AI cast without implying a persistence shape change;
 - the checklist still remains reversible and keeps the same callback behavior.
 
 Run:
@@ -160,13 +161,13 @@ npm test -- tests/app/story-scene-screen-content.test.tsx
 
 Expected: FAIL until the copy is updated.
 
-- [ ] **Step 2: Update copy without changing saved data shape**
+- [x] **Step 2: Update copy without changing saved data shape**
 
 Rename the visible section and `aria-label`, add concise helper text, and keep `form.npcAgentsText` as the
 backing field. Do not filter the checklist in this first slice; preserving the existing selection behavior is
 safer than changing payload semantics while the UI is being clarified.
 
-- [ ] **Step 3: Run GREEN copy tests**
+- [x] **Step 3: Run GREEN copy tests**
 
 Run:
 
@@ -184,7 +185,7 @@ Expected: PASS.
 - Modify: `00plans/ai-interactive-story-rework-completed-slices.md`
 - Modify: `00wiki/ai-interactive-story.md`
 
-- [ ] **Step 1: Verify the focused UI lane**
+- [x] **Step 1: Verify the focused UI lane**
 
 Run:
 
@@ -194,17 +195,17 @@ npm run test:story:ui
 
 Expected: PASS.
 
-- [ ] **Step 2: Update user-facing documentation**
+- [x] **Step 2: Update user-facing documentation**
 
 Update `00wiki/ai-interactive-story.md` so the scene preparation section describes the three distinct ideas:
 participants, player/AI controllers and additional AI characters.
 
-- [ ] **Step 3: Record implementation history**
+- [x] **Step 3: Record implementation history**
 
 Append a concise Stage I completed-slice note to `00plans/ai-interactive-story-rework-completed-slices.md`,
 then update `00plans/ai-interactive-story-rework-plan.md` Next Action so this slice is no longer active.
 
-- [ ] **Step 4: Run final gates**
+- [x] **Step 4: Run final gates**
 
 Run:
 
@@ -220,7 +221,7 @@ npm run build
 
 Expected: all commands PASS and `npm run audit:story-files` reports only `ok`.
 
-- [ ] **Step 5: Save KB ownership note**
+- [x] **Step 5: Save KB ownership note**
 
 Use `kb_remember` with `project_id="infinity-chat"` to record that
 `story-scene-agent-clarity-model.ts` owns scene agent/controller status descriptors, while

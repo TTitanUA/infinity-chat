@@ -543,6 +543,7 @@ describe('story scene assistant tools', () => {
     });
     expect(npcAgentsChange).toMatchObject({
       displayNextValue: 'Неизвестная сущность',
+      label: 'Дополнительные AI-персонажи',
       nextValue: 'CH_GHOST_1',
       validationError: 'Неизвестная ссылка на сущность истории.',
     });

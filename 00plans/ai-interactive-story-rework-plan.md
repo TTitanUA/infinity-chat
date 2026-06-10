@@ -502,9 +502,10 @@ entities, events and relations; visibility/status options explain their canon ef
 values; and relation context uses the existing all-entities Codex list so non-character endpoints are resolved
 against the same visibility/status rules as backend canon context.
 
-Active Stage I plan: `00plans/story-character-agent-clarity-slice.md`.
+Stage I's first Character Agent clarity slice is complete: scene preparation now distinguishes participants,
+player/AI controllers and character-agent availability while keeping runtime/provider behavior and private
+agent context unchanged.
 
-Start with the renderer-only Character Agent clarity slice: make "agent enabled", "agent selected for this
-scene" and "character participates" distinct on the scene preparation screen, keep private notes out of
-narrator/debug surfaces, and leave runtime/provider behavior unchanged until the user-facing agent states are
-understandable.
+Recommended next code stage: continue Stage I with a focused character-agent debug/readability slice. Show
+sanitized agent intent where it helps users understand a turn, verify renderer metadata never exposes private
+notes, and keep same-model limitations documented without adding noisy main-screen controls.

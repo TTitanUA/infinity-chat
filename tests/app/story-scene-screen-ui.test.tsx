@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import type { IpcResponse } from '@shared/ipc';
+import type { StorySceneAgentClarityRow } from '@features/story/story-scene-agent-clarity-model';
 import {
   ActorControllerControls,
   SceneProfileProposalPreview,
@@ -164,6 +165,61 @@ describe('story scene screen UI', () => {
     expect(onChange).toHaveBeenCalledWith(hero, 'player');
   });
 
+  it('renders actor controller status descriptors without changing radio behavior', () => {
+    const onChange = vi.fn();
+    const hero = character({ id: 'hero', label: 'Герой', refSlug: 'CH_HERO_1' });
+    const mila = character({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' });
+    const ren = character({ id: 'ren', label: 'Рен', refSlug: 'CH_REN_1' });
+
+    render(
+      <ActorControllerControls
+        agentRows={[
+          agentRow(hero, {
+            agentLabel: 'Агент включен',
+            agentDescription: 'Готов к скрытому персональному проходу.',
+            controllerLabel: 'Игрок управляет',
+            controllerDescription: 'AI-проход для этого персонажа не выбран.',
+            selectedForScene: false,
+            tone: 'muted',
+          }),
+          agentRow(mila, {
+            agentLabel: 'Агент включен',
+            agentDescription: 'Готов к скрытому персональному проходу.',
+            controllerLabel: 'AI-персонаж сцены',
+            controllerDescription: 'Нарратор получит отдельный intent персонажа.',
+            selectedForScene: true,
+            tone: 'success',
+          }),
+          agentRow(ren, {
+            agentLabel: 'Включится при запуске',
+            agentDescription: 'Черновой агент будет включен перед стартом сцены.',
+            controllerLabel: 'AI-персонаж сцены',
+            controllerDescription: 'Нарратор получит отдельный intent персонажа.',
+            selectedForScene: true,
+            tone: 'warning',
+          }),
+        ]}
+        characters={[hero, mila, ren]}
+        onChange={onChange}
+        playerRoleEntityId="hero"
+        playerRoleMode="character"
+      />,
+    );
+
+    expect(screen.getByText('Игрок управляет')).toBeInTheDocument();
+    expect(screen.getAllByText('AI-персонаж сцены')).toHaveLength(2);
+    expect(screen.getAllByText('Агент включен')).toHaveLength(2);
+    expect(screen.getByText('Включится при запуске')).toBeInTheDocument();
+    expect(screen.getByText('AI-проход для этого персонажа не выбран.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Черновой агент будет включен перед стартом сцены.'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Игрок управляет Мила (CH_MILA_1)'));
+
+    expect(onChange).toHaveBeenCalledWith(mila, 'player');
+  });
+
   it('renders proposal preview while disabling invalid accept actions', () => {
     const onAllChangesStatus = vi.fn();
     const onChangeStatus = vi.fn();
@@ -219,6 +275,41 @@ function character(overrides: Partial<CharacterEntity> = {}): CharacterEntity {
     createdAt: timestamp,
     updatedAt: timestamp,
     ...overrides,
+  };
+}
+
+function agentRow(
+  characterEntity: CharacterEntity,
+  {
+    agentDescription,
+    agentLabel,
+    controllerDescription,
+    controllerLabel,
+    selectedForScene,
+    tone,
+  }: {
+    readonly agentDescription: string;
+    readonly agentLabel: string;
+    readonly controllerDescription: string;
+    readonly controllerLabel: string;
+    readonly selectedForScene: boolean;
+    readonly tone: StorySceneAgentClarityRow['agentStatus']['tone'];
+  },
+): StorySceneAgentClarityRow {
+  return {
+    agentStatus: {
+      description: agentDescription,
+      label: agentLabel,
+      tone,
+    },
+    character: characterEntity,
+    controller: {
+      description: controllerDescription,
+      label: controllerLabel,
+      tone,
+    },
+    isParticipant: true,
+    selectedForScene,
   };
 }
 

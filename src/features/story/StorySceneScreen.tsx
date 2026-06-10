@@ -546,6 +546,7 @@ export function StorySceneScreen({
       ) : null}
 
       <StorySceneScreenContent
+        agents={agents}
         characters={characters}
         form={form}
         isEditable={isEditable}

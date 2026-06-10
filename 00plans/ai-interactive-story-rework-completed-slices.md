@@ -382,3 +382,24 @@ Verification:
 - `npm exec -- prettier --check 00plans/story-codex-context-clarity-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/StoryCodexDrawer.tsx src/features/story/StoryCodexDrawer.module.css src/features/story/story-codex-drawer-lists.tsx src/features/story/story-codex-drawer-model.ts src/features/story/story-codex-drawer-dialogs.tsx src/features/story/story-codex-query-keys.ts tests/app/story-codex-drawer-model.test.ts tests/app/story-codex-drawer-dialogs.test.tsx tests/app/story-codex-drawer-context.test.tsx tests/app/story-codex-drawer.test.tsx --ignore-unknown`
 - `git diff --check`
 - `npm run audit:story-files`
+
+### 2026-06-10 - Stage I Character Agent Clarity Slice
+
+Scope:
+
+- Added a window-free Story scene agent clarity model for participant/controller/agent availability rows.
+- Reworked actor controller rows so selected participants show whether the player controls them, whether they
+  run as AI-personal scene characters, and whether their character agent is enabled, auto-enabled on start or
+  saved-but-disabled.
+- Renamed the old `AI-агенты NPC` scene-preparation section to `Дополнительные AI-персонажи` and clarified
+  that AI-controlled participants already run as scene AI characters.
+- Kept `StorySceneScreen.tsx` as the typed `window.infinity` state/IPC container and passed loaded character
+  agents into presentational scene content.
+- Kept preload, services, runtime prompts, character-agent persistence, private notes and debug metadata
+  unchanged.
+- Updated scene proposal labels so assistant-suggested `npcAgentsText` changes use the same visible copy as
+  the screen.
+
+Verification:
+
+- `npm test -- tests/app/story-scene-agent-clarity-model.test.ts tests/app/story-scene-screen-ui.test.tsx tests/app/story-scene-screen-content.test.tsx tests/app/story-scene-screen-actor-controllers.test.tsx tests/app/story-scene-preparation-assistant-tools.test.ts`

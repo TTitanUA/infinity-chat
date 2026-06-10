@@ -21,6 +21,10 @@ import {
   type SceneRoleMode,
 } from './story-scene-screen-model';
 import type {
+  StorySceneAgentClarityRow,
+  StorySceneAgentClarityTone,
+} from './story-scene-agent-clarity-model';
+import type {
   SceneProfileProposal,
   SceneProfileProposalChange,
   StorySceneForm,
@@ -218,11 +222,13 @@ export function SceneReferenceChecklist({
 }
 
 export function ActorControllerControls({
+  agentRows = [],
   characters,
   onChange,
   playerRoleEntityId,
   playerRoleMode,
 }: {
+  readonly agentRows?: readonly StorySceneAgentClarityRow[];
   readonly characters: readonly CharacterEntity[];
   readonly onChange: (character: CharacterEntity, controller: 'ai-personal' | 'player') => void;
   readonly playerRoleEntityId: string | null;
@@ -232,16 +238,22 @@ export function ActorControllerControls({
     return null;
   }
 
+  const agentRowsByCharacterId = new Map(agentRows.map((row) => [row.character.id, row]));
+
   return (
     <div aria-label="Контроллеры участников" className={styles.actorControllers} role="group">
       {characters.map((character) => {
         const formattedRef = formatStoryEntityRef(character);
         const isPlayerControlled =
           playerRoleMode === 'character' && playerRoleEntityId === character.id;
+        const agentRow = agentRowsByCharacterId.get(character.id);
 
         return (
           <div className={styles.actorControllerRow} key={character.id}>
-            <strong>{formattedRef}</strong>
+            <div className={styles.actorControllerIdentity}>
+              <strong>{formattedRef}</strong>
+              {agentRow ? <ActorControllerStatus row={agentRow} /> : null}
+            </div>
             <div className={styles.actorControllerOptions}>
               <label>
                 <input
@@ -269,6 +281,35 @@ export function ActorControllerControls({
       })}
     </div>
   );
+}
+
+function ActorControllerStatus({ row }: { readonly row: StorySceneAgentClarityRow }): JSX.Element {
+  return (
+    <div className={styles.actorControllerStatus}>
+      <div className={styles.actorControllerChips}>
+        <StatusChip
+          dotLabel={row.controller.label}
+          title={row.controller.description}
+          tone={getStatusChipTone(row.controller.tone)}
+        >
+          {row.controller.label}
+        </StatusChip>
+        <StatusChip
+          dotLabel={row.agentStatus.label}
+          title={row.agentStatus.description}
+          tone={getStatusChipTone(row.agentStatus.tone)}
+        >
+          {row.agentStatus.label}
+        </StatusChip>
+      </div>
+      <small>{row.controller.description}</small>
+      <small>{row.agentStatus.description}</small>
+    </div>
+  );
+}
+
+function getStatusChipTone(tone: StorySceneAgentClarityTone): 'info' | 'success' | 'warning' {
+  return tone === 'muted' ? 'info' : tone;
 }
 
 export function SceneSummary({

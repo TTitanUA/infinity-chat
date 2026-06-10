@@ -50,6 +50,7 @@ describe('story scene screen content', () => {
     const onActorControllerChange = vi.fn();
     const onClearValidationError = vi.fn();
     const onFormSubmit = vi.fn();
+    const onNpcAgentReferenceChange = vi.fn();
     const onParticipantReferenceChange = vi.fn();
     const onProposalChangeStatus = vi.fn();
     const onRoleModeChange = vi.fn();
@@ -63,6 +64,7 @@ describe('story scene screen content', () => {
       onActorControllerChange,
       onClearValidationError,
       onFormSubmit,
+      onNpcAgentReferenceChange,
       onParticipantReferenceChange,
       onProposalChangeStatus,
       onRoleModeChange,
@@ -73,6 +75,13 @@ describe('story scene screen content', () => {
 
     expect(screen.getByRole('region', { name: 'Предложенные правки сцены' })).toBeInTheDocument();
     expect(screen.getByText('Кто на сцене')).toBeInTheDocument();
+    expect(screen.getByText('Дополнительные AI-персонажи')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Участники с контроллером AI уже действуют как AI-персонажи сцены. Этот список добавляет персонажей в AI-состав сцены.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('AI-агенты NPC')).not.toBeInTheDocument();
     expect(screen.getByText('Укажите место сцены.')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Название сцены'), {
@@ -80,6 +89,10 @@ describe('story scene screen content', () => {
     });
     fireEvent.click(screen.getAllByRole('button', { name: 'Принять поле Название' })[0]!);
     fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
+    const additionalAgents = screen.getByRole('group', {
+      name: 'Дополнительные AI-персонажи',
+    });
+    fireEvent.click(within(additionalAgents).getByLabelText('AI-персонаж Мила (CH_MILA_1)'));
     fireEvent.change(screen.getByLabelText('Режим роли игрока'), {
       target: { value: 'director' satisfies SceneRoleMode },
     });
@@ -91,6 +104,7 @@ describe('story scene screen content', () => {
     expect(onUpdateForm).toHaveBeenCalledWith({ title: 'Новая сцена' });
     expect(onProposalChangeStatus).toHaveBeenCalledWith('title-0', true);
     expect(onParticipantReferenceChange).toHaveBeenCalledWith('CH_MILA_1', true);
+    expect(onNpcAgentReferenceChange).toHaveBeenCalledWith('CH_MILA_1', true);
     expect(onRoleModeChange).toHaveBeenCalledWith('director');
     expect(onActorControllerChange).toHaveBeenCalledWith(hero, 'player');
     expect(onFormSubmit).toHaveBeenCalledTimes(1);
@@ -104,6 +118,7 @@ function renderContent(overrides: Partial<ComponentProps<typeof StorySceneScreen
 function content(overrides: Partial<ComponentProps<typeof StorySceneScreenContent>> = {}) {
   return (
     <StorySceneScreenContent
+      agents={[]}
       characters={[character()]}
       form={sceneForm()}
       isEditable

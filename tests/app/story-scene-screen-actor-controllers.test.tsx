@@ -47,7 +47,7 @@ describe('StorySceneScreen actor controllers', () => {
     expect(screen.queryByRole('textbox', { name: 'Участники сцены' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Участник Игрок (CH_PLAYER_1)'));
     fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
-    fireEvent.click(screen.getByLabelText('AI-агент Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByLabelText('AI-персонаж Мила (CH_MILA_1)'));
     fireEvent.change(screen.getByLabelText('Стартовая ситуация'), {
       target: { value: 'Чайник свистит.' },
     });
@@ -235,6 +235,66 @@ describe('StorySceneScreen actor controllers', () => {
     expect(window.infinity.storyScenes.confirmPreparation).toHaveBeenCalledWith({
       sessionId: 'session-1',
     });
+  });
+
+  it('shows character-agent status for AI-controlled participants', async () => {
+    mockBridge({
+      characterEntities: [
+        storyEntity({ id: 'player', label: 'Игрок', refSlug: 'CH_PLAYER_1' }),
+        storyEntity({ id: 'mila', label: 'Мила', refSlug: 'CH_MILA_1' }),
+        storyEntity({ id: 'ren', label: 'Рен', refSlug: 'CH_REN_1' }),
+      ],
+      characterAgents: [
+        characterAgent({
+          id: null,
+          entityId: 'player',
+          refSlug: 'CH_PLAYER_1',
+          characterName: 'Игрок',
+          displayName: 'Игрок',
+          enabled: false,
+        }),
+        characterAgent({
+          id: 'agent-mila',
+          entityId: 'mila',
+          refSlug: 'CH_MILA_1',
+          characterName: 'Мила',
+          displayName: 'Мила',
+          enabled: true,
+        }),
+        characterAgent({
+          id: 'agent-ren',
+          entityId: 'ren',
+          refSlug: 'CH_REN_1',
+          characterName: 'Рен',
+          displayName: 'Рен',
+          enabled: false,
+        }),
+      ],
+      loadedSession: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+          },
+        },
+      }),
+    });
+
+    renderStoryScene();
+
+    fireEvent.click(await screen.findByLabelText('Участник Игрок (CH_PLAYER_1)'));
+    fireEvent.click(screen.getByLabelText('Участник Мила (CH_MILA_1)'));
+    fireEvent.click(screen.getByLabelText('Участник Рен (CH_REN_1)'));
+    fireEvent.click(screen.getByLabelText('Игрок управляет Игрок (CH_PLAYER_1)'));
+
+    const actorControllers = screen.getByRole('group', { name: 'Контроллеры участников' });
+
+    expect(within(actorControllers).getByText('Игрок управляет')).toBeInTheDocument();
+    expect(within(actorControllers).getAllByText('AI-персонаж сцены')).toHaveLength(2);
+    expect(within(actorControllers).getByText('Агент включен')).toBeInTheDocument();
+    expect(within(actorControllers).getByText('Агент выключен')).toBeInTheDocument();
+    expect(within(actorControllers).getByText('AI не выбран')).toBeInTheDocument();
   });
 
   it('clears the player controller when removing that participant', async () => {

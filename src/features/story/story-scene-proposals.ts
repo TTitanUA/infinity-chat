@@ -128,7 +128,7 @@ export function createSceneProfileProposal(
   });
   addProposalChange(changes, {
     field: 'npcAgentsText',
-    label: 'AI-агенты NPC',
+    label: 'Дополнительные AI-персонажи',
     displayNextValue: npcAgentsProposal?.displayNextValue,
     displayPreviousValue: createReferenceTextDisplayValue(form.npcAgentsText, characterIndex),
     nextValue: npcAgentsProposal?.nextValue,

@@ -4,10 +4,12 @@ import { type StoryScenePreparationValidationErrors } from '@features/projects/s
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { Button, TextInput } from '@shared/ui';
 import styles from './StoryCharacterScreen.module.css';
+import { buildStorySceneAgentClarityRows } from './story-scene-agent-clarity-model';
 import {
   describeParticipantText,
   getSelectedParticipantCharacters,
   roleModeOptions,
+  type CharacterAgent,
   type CharacterEntity,
   type LocationEntity,
   type SceneRoleMode,
@@ -34,6 +36,7 @@ export type StorySceneScreenLoadStatus =
   | 'template-required';
 
 type StorySceneScreenContentProps = {
+  readonly agents: readonly CharacterAgent[];
   readonly characters: readonly CharacterEntity[];
   readonly form: StorySceneForm | null;
   readonly isEditable: boolean;
@@ -60,6 +63,7 @@ type StorySceneScreenContentProps = {
 };
 
 export function StorySceneScreenContent({
+  agents,
   characters,
   form,
   isEditable,
@@ -107,6 +111,14 @@ export function StorySceneScreenContent({
     form.participantsText,
     characters,
   );
+  const agentRows = buildStorySceneAgentClarityRows({
+    characterAgents: agents,
+    characters,
+    npcAgentsText: form.npcAgentsText,
+    participantsText: form.participantsText,
+    playerRoleEntityId: form.playerRoleEntityId,
+    playerRoleMode: form.playerRoleMode,
+  });
 
   if (!isEditable) {
     return (
@@ -231,18 +243,23 @@ export function StorySceneScreenContent({
             {renderInlineProposal('participantsText')}
           </div>
           <ActorControllerControls
+            agentRows={agentRows}
             characters={selectedParticipantCharacters}
             onChange={onActorControllerChange}
             playerRoleEntityId={form.playerRoleEntityId}
             playerRoleMode={form.playerRoleMode}
           />
           <div className={styles.field}>
-            <span>AI-агенты NPC</span>
+            <span>Дополнительные AI-персонажи</span>
+            <p>
+              Участники с контроллером AI уже действуют как AI-персонажи сцены. Этот список
+              добавляет персонажей в AI-состав сцены.
+            </p>
             <SceneReferenceChecklist
-              aria-label="AI-агенты NPC"
+              aria-label="Дополнительные AI-персонажи"
               emptyLabel="Сначала добавьте персонажей в проект."
               items={characters}
-              labelPrefix="AI-агент"
+              labelPrefix="AI-персонаж"
               onToggle={onNpcAgentReferenceChange}
               selectedText={form.npcAgentsText}
             />
