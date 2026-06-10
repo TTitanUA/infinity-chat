@@ -215,3 +215,31 @@ Verification:
 - `npm exec -- prettier --check src/features/story/session/story-session-choice-lifecycle-model.ts tests/app/story-session-choice-lifecycle-model.test.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx 00plans/story-session-choices-lifecycle-rework.md --ignore-unknown`
 - `git diff --check`
 - `npm run audit:story-files`
+
+### 2026-06-10 - Stage E Selected Choice Backend Guard Slice
+
+Scope:
+
+- Added a backend `selectedChoiceId` guard in the Story send-turn domain setup.
+- Validated selected generated choices before token counting, player-message append, or provider streaming.
+- Required the latest session message to be a completed assistant message with valid `story.choices`
+  metadata tied to that assistant message id.
+- Parsed stored choices through the shared `storyChoiceDtoSchema`.
+- Rejected unknown, stale, malformed, streaming/incomplete, and action-text-mismatched selected choices
+  before appending a player turn.
+- Compared selected choice action text to parsed `playerAction`, so player self-report and OOC blocks
+  remain compatible with selected choices.
+- Kept freeform player actions unchanged when no `selectedChoiceId` is supplied.
+- Kept `story-runtime-service.ts`, renderer, preload, IPC contracts, canon, memory, and mechanics state
+  untouched.
+
+Verification:
+
+- `npm test -- tests/main/story/story-runtime-send-turn.test.ts tests/main/services/story-runtime-service.choices.test.ts`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`
+- `npm exec -- prettier --check src/main/story/story-runtime-send-turn.ts tests/main/story/story-runtime-send-turn.test.ts tests/main/services/story-runtime-service.choices.test.ts 00plans/story-selected-choice-backend-guard.md --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`

@@ -468,9 +468,11 @@ task.
 
 Stage D's play-surface/session-tools slices and Stage E's choices lifecycle slice are complete: the scene now
 reads more like an interactive story surface, secondary tools are grouped away from the main read/act path,
-and generated choices no longer feel current after later turns.
+and generated choices no longer feel current after later turns. Stage E's backend selected-choice guard is
+also complete: stale, unknown, malformed, incomplete, and spoofed selected choices now fail before the player
+turn is appended.
 
-Recommended next code stage: write a focused Stage E backend guard plan for selected generated choices. Keep
-the renderer lifecycle behavior unchanged, validate `selectedChoiceId` in the Story send-turn domain path
-against the latest narrator beat, reject stale/unknown choice ids before appending the player turn, and avoid
-changing canon, memory, mechanics state, preload or IPC contracts.
+Recommended next code stage: write a focused Stage F first-slice plan for the Story debug/state surface. Keep
+runtime behavior unchanged, treat legacy `story.mechanics` metadata as reviewed/advisory scene state rather
+than game mechanics, group debug details into readable sections, preserve raw JSON as secondary inspection,
+and avoid changing canon, memory, state write paths, preload or IPC contracts.
