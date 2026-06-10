@@ -1,11 +1,19 @@
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
 
-export type StoryCodexCharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
+export type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
+export type StoryCodexCharacterEntity = StoryCodexEntity;
 export type StoryCodexEvent = IpcResponse<'storyCodex:listEvents'>[number];
 export type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
 export type StoryCodexCharacterAgent = IpcResponse<'storyCharacterAgents:list'>[number];
 export type StoryCodexActiveTab = 'characters' | 'events' | 'relations';
+export type StoryCodexContextTone = 'success' | 'warning' | 'muted';
+
+export type StoryCodexContextDescriptor = {
+  readonly description: string;
+  readonly label: string;
+  readonly tone: StoryCodexContextTone;
+};
 
 export type StoryCodexEventLinkDraft = {
   readonly entityId: string;
@@ -284,6 +292,146 @@ export function describeStoryCodexVisibility(visibility: StoryEntityVisibility):
   return 'Видно ассистенту';
 }
 
+export function describeStoryCodexEntityContext(
+  entity: StoryCodexCharacterEntity,
+): StoryCodexContextDescriptor {
+  if (entity.status !== 'active') {
+    return {
+      description: 'Архивная запись не используется при сборке текущего контекста.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    };
+  }
+
+  if (entity.visibility === 'private') {
+    return {
+      description: 'Приватная запись доступна для просмотра, но скрыта от нарратора.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    };
+  }
+
+  return {
+    description: 'Активная запись видна ассистенту и попадет в контекст нарратора.',
+    label: 'В контексте нарратора',
+    tone: 'success',
+  };
+}
+
+export function describeStoryCodexEventContext(
+  event: StoryCodexEvent,
+  currentSessionId: string | null,
+): StoryCodexContextDescriptor {
+  if (event.status === 'draft') {
+    return {
+      description: 'Черновое событие остается в Codex, но не входит в канон.',
+      label: 'Черновик',
+      tone: 'warning',
+    };
+  }
+
+  if (event.status === 'alternate') {
+    return {
+      description: 'Альтернативное событие сохранено как ветка и не входит в текущий канон.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    };
+  }
+
+  if (event.status === 'archived') {
+    return {
+      description: 'Архивное событие не используется при сборке текущего контекста.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    };
+  }
+
+  if (event.sessionId === null) {
+    return {
+      description: 'Канонное событие без сцены входит в общий канон проекта.',
+      label: 'В проектном каноне',
+      tone: 'success',
+    };
+  }
+
+  if (event.sessionId === currentSessionId) {
+    return {
+      description: 'Канонное событие текущей сцены доступно нарратору.',
+      label: 'В контексте сцены',
+      tone: 'success',
+    };
+  }
+
+  return {
+    description: 'Событие относится к другой сцене и не добавляется в текущий контекст.',
+    label: 'Другая сцена',
+    tone: 'muted',
+  };
+}
+
+export function describeStoryCodexRelationContext(
+  relation: StoryCodexRelation,
+  entitiesById: ReadonlyMap<string, StoryCodexEntity>,
+): StoryCodexContextDescriptor {
+  if (relation.status !== 'active' || relation.visibility === 'private') {
+    return {
+      description: 'Приватная или архивная связь остается в Codex, но скрыта от нарратора.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    };
+  }
+
+  const sourceEntity = entitiesById.get(relation.sourceEntityId);
+  const targetEntity = entitiesById.get(relation.targetEntityId);
+
+  if (
+    sourceEntity === undefined ||
+    targetEntity === undefined ||
+    !isStoryCodexEntityIncludedInNarratorContext(sourceEntity) ||
+    !isStoryCodexEntityIncludedInNarratorContext(targetEntity)
+  ) {
+    return {
+      description: 'Одна из связанных записей не входит в контекст нарратора.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    };
+  }
+
+  return {
+    description: 'Активная связь между видимыми записями попадает в контекст нарратора.',
+    label: 'В контексте нарратора',
+    tone: 'success',
+  };
+}
+
+export function getStoryCodexVisibilityOptionLabel(visibility: StoryEntityVisibility): string {
+  if (visibility === 'private') {
+    return 'private - hidden from narrator';
+  }
+
+  if (visibility === 'user-visible') {
+    return 'user-visible - narrator and player see this';
+  }
+
+  return 'assistant-visible - narrator sees this';
+}
+
+export function getStoryCodexEventStatusOptionLabel(status: StoryCodexEvent['status']): string {
+  if (status === 'draft') {
+    return 'draft - saved outside canon';
+  }
+
+  if (status === 'alternate') {
+    return 'alternate - kept as non-canon branch';
+  }
+
+  if (status === 'archived') {
+    return 'archived - hidden from narrator context';
+  }
+
+  return 'canon - enters Story canon';
+}
+
 export function firstPresentStoryCodexError(messages: readonly (string | null)[]): string | null {
   return messages.find((message): message is string => message !== null) ?? null;
 }
@@ -305,4 +453,8 @@ function toStoryCodexStrength(value: string): number {
   }
 
   return Math.max(-100, Math.min(100, parsed));
+}
+
+function isStoryCodexEntityIncludedInNarratorContext(entity: StoryCodexEntity): boolean {
+  return entity.status === 'active' && entity.visibility !== 'private';
 }

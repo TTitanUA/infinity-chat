@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import {
@@ -43,6 +43,18 @@ describe('story codex drawer dialogs', () => {
       />,
     );
 
+    const visibilitySelect = screen.getByLabelText('Видимость');
+    expect(
+      within(visibilitySelect).getByRole('option', {
+        name: 'assistant-visible - narrator sees this',
+      }),
+    ).toHaveValue('assistant-visible');
+    expect(
+      within(visibilitySelect).getByRole('option', {
+        name: 'private - hidden from narrator',
+      }),
+    ).toHaveValue('private');
+
     fireEvent.change(screen.getByLabelText('Название'), { target: { value: 'Мира' } });
     fireEvent.change(screen.getByLabelText('Краткое описание'), {
       target: { value: 'Новая соседка.' },
@@ -75,6 +87,16 @@ describe('story codex drawer dialogs', () => {
         onSubmit={onSubmit}
       />,
     );
+
+    const statusSelect = screen.getByLabelText('Статус');
+    expect(
+      within(statusSelect).getByRole('option', { name: 'canon - enters Story canon' }),
+    ).toHaveValue('canon');
+    expect(
+      within(statusSelect).getByRole('option', {
+        name: 'alternate - kept as non-canon branch',
+      }),
+    ).toHaveValue('alternate');
 
     fireEvent.change(screen.getByLabelText('Краткое описание'), {
       target: { value: 'Игрок заметил письмо.' },
@@ -117,6 +139,13 @@ describe('story codex drawer dialogs', () => {
         onSubmit={onSubmit}
       />,
     );
+
+    const visibilitySelect = screen.getByLabelText('Видимость');
+    expect(
+      within(visibilitySelect).getByRole('option', {
+        name: 'user-visible - narrator and player see this',
+      }),
+    ).toHaveValue('user-visible');
 
     fireEvent.change(screen.getByLabelText('Источник'), { target: { value: 'player' } });
     fireEvent.change(screen.getByLabelText('Цель'), { target: { value: 'character-anna' } });

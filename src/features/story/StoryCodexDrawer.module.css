@@ -105,6 +105,16 @@
   line-height: 1.4;
 }
 
+.contextBadge {
+  max-width: 100%;
+}
+
+.contextBadgeMuted {
+  border-color: var(--color-border);
+  background: color-mix(in srgb, var(--color-app-bg) 74%, transparent);
+  color: var(--color-text-subtle);
+}
+
 .rowTitleLine {
   display: flex;
   align-items: center;

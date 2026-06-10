@@ -353,3 +353,32 @@ Verification:
 - `npm exec -- prettier --check 00plans/story-completion-review-surface-rework.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/StorySceneCompletionReviewDialog.tsx src/features/story/StorySceneCompletionReviewDialog.module.css src/features/story/story-completion-review-sections-model.ts tests/app/story-completion-review-sections-model.test.ts tests/app/story-scene-completion-review-dialog.test.tsx tests/app/story-session-screen.test.tsx --ignore-unknown`
 - `git diff --check`
 - `npm run audit:story-files`
+
+### 2026-06-10 - Stage H Codex Context Clarity Slice
+
+Scope:
+
+- Added a window-free Story Codex context descriptor model for entity, event and relation rows.
+- Clarified narrator-context inclusion for active visible entities, project/current-scene canon events and
+  active visible relations whose endpoints are included.
+- Reworked Codex drawer rows to show context badges such as `В контексте нарратора`, `В контексте сцены`,
+  `В проектном каноне`, `Черновик` and `Не входит в контекст`.
+- Split Codex list presentation into `story-codex-drawer-lists.tsx` so `StoryCodexDrawer.tsx` stays focused on
+  state, React Query and typed `window.infinity` orchestration.
+- Loaded the existing all-entities Codex list for the relations tab so non-character endpoints are resolved
+  and evaluated against the same visibility/status rules as backend canon context.
+- Kept character creation, relation creation and every existing IPC/preload/service contract unchanged.
+- Added explanatory visibility/status option labels in Codex dialogs while preserving raw saved enum values.
+
+Verification:
+
+- `npm test -- tests/app/story-codex-drawer-model.test.ts tests/app/story-codex-drawer-context.test.tsx tests/app/story-codex-drawer-dialogs.test.tsx`
+- `npm test -- tests/app/story-codex-drawer.test.tsx tests/app/story-codex-drawer-context.test.tsx tests/app/story-codex-drawer-model.test.ts tests/app/story-codex-drawer-dialogs.test.tsx`
+- `npm run test:story:ui`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`
+- `npm exec -- prettier --check 00plans/story-codex-context-clarity-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/StoryCodexDrawer.tsx src/features/story/StoryCodexDrawer.module.css src/features/story/story-codex-drawer-lists.tsx src/features/story/story-codex-drawer-model.ts src/features/story/story-codex-drawer-dialogs.tsx src/features/story/story-codex-query-keys.ts tests/app/story-codex-drawer-model.test.ts tests/app/story-codex-drawer-dialogs.test.tsx tests/app/story-codex-drawer-context.test.tsx tests/app/story-codex-drawer.test.tsx --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`

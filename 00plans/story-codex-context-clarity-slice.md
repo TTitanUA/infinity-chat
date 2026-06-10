@@ -24,7 +24,7 @@ Testing Library.
 - Modify: `src/features/story/story-codex-drawer-model.ts`
 - Modify: `tests/app/story-codex-drawer-model.test.ts`
 
-- [ ] **Step 1: Write RED model tests**
+- [x] **Step 1: Write RED model tests**
 
 Add focused tests for these future helpers:
 
@@ -52,7 +52,7 @@ npm test -- tests/app/story-codex-drawer-model.test.ts
 
 Expected: FAIL because the helpers do not exist yet.
 
-- [ ] **Step 2: Implement the pure helpers**
+- [x] **Step 2: Implement the pure helpers**
 
 Add exported descriptor types and helpers to `story-codex-drawer-model.ts`. The descriptors should contain:
 
@@ -62,7 +62,7 @@ Add exported descriptor types and helpers to `story-codex-drawer-model.ts`. The 
 
 The module must remain React-free, window-free, electron-free and node-free.
 
-- [ ] **Step 3: Run GREEN model tests**
+- [x] **Step 3: Run GREEN model tests**
 
 Run:
 
@@ -78,9 +78,10 @@ Expected: PASS.
 
 - Modify: `src/features/story/StoryCodexDrawer.tsx`
 - Modify: `src/features/story/StoryCodexDrawer.module.css`
+- Create: `src/features/story/story-codex-drawer-lists.tsx`
 - Create: `tests/app/story-codex-drawer-context.test.tsx`
 
-- [ ] **Step 1: Write RED drawer UI tests**
+- [x] **Step 1: Write RED drawer UI tests**
 
 Create a focused render test for `StoryCodexDrawer` with a mocked `window.infinity` bridge. Render characters,
 events and relations that cover included and excluded context states. Assert that:
@@ -100,17 +101,19 @@ npm test -- tests/app/story-codex-drawer-context.test.tsx
 
 Expected: FAIL because the drawer does not render the new context badges yet.
 
-- [ ] **Step 2: Render model descriptors in list rows**
+- [x] **Step 2: Render model descriptors in list rows**
 
-Use the model helpers in `StoryCodexDrawer.tsx`:
+Use the model helpers through the drawer list presentation module:
 
 - character rows show visibility and context descriptor;
 - event rows show event status descriptor and current-session/project scope where relevant;
-- relation rows show relation context descriptor based on character endpoint visibility/status.
+- relation rows show relation context descriptor based on endpoint visibility/status.
 
-Keep row actions, archive/edit/agent enable behavior, query keys, and IPC calls unchanged.
+Keep `StoryCodexDrawer.tsx` as the state/IPC container, and keep row actions, archive/edit/agent enable
+behavior, and existing IPC contracts unchanged. Relation rows may load the existing all-entities list without
+`kindId` so non-character endpoints use the same inclusion rules as backend canon context.
 
-- [ ] **Step 3: Run GREEN drawer UI tests**
+- [x] **Step 3: Run GREEN drawer UI tests**
 
 Run:
 
@@ -127,7 +130,7 @@ Expected: PASS.
 - Modify: `src/features/story/story-codex-drawer-dialogs.tsx`
 - Modify: `tests/app/story-codex-drawer-dialogs.test.tsx`
 
-- [ ] **Step 1: Write RED dialog option tests**
+- [x] **Step 1: Write RED dialog option tests**
 
 Extend existing dialog tests so visibility/status selects render human-readable option labels that explain
 context effects, while emitted `onChange` values remain raw contract values:
@@ -144,12 +147,12 @@ npm test -- tests/app/story-codex-drawer-dialogs.test.tsx
 
 Expected: FAIL because option text is still raw enum values.
 
-- [ ] **Step 2: Use model option labels in dialogs**
+- [x] **Step 2: Use model option labels in dialogs**
 
 Import `getStoryCodexVisibilityOptionLabel` and `getStoryCodexEventStatusOptionLabel` from the model and use
 them for `<option>` text only. Do not change `<option value>`.
 
-- [ ] **Step 3: Run GREEN dialog tests**
+- [x] **Step 3: Run GREEN dialog tests**
 
 Run:
 
@@ -167,7 +170,7 @@ Expected: PASS.
 - Modify: `00plans/ai-interactive-story-rework-completed-slices.md`
 - Modify: `00wiki/ai-interactive-story.md`
 
-- [ ] **Step 1: Verify the Story UI lane**
+- [x] **Step 1: Verify the Story UI lane**
 
 Run:
 
@@ -177,22 +180,22 @@ npm run test:story:ui
 
 Expected: PASS.
 
-- [ ] **Step 2: Update user-facing documentation**
+- [x] **Step 2: Update user-facing documentation**
 
 Update `00wiki/ai-interactive-story.md` to mention that Codex rows now show narrator-context inclusion and that
 private/archived/draft/other-scene rows remain inspectable without entering current narrator context.
 
-- [ ] **Step 3: Record implementation history**
+- [x] **Step 3: Record implementation history**
 
 Append a concise completed-slice note to `00plans/ai-interactive-story-rework-completed-slices.md`, then
 update `00plans/ai-interactive-story-rework-plan.md` Next Action so this Stage H slice is no longer active.
 
-- [ ] **Step 4: Run final gates**
+- [x] **Step 4: Run final gates**
 
 Run:
 
 ```text
-npm exec -- prettier --check 00plans/story-codex-context-clarity-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/StoryCodexDrawer.tsx src/features/story/StoryCodexDrawer.module.css src/features/story/story-codex-drawer-model.ts src/features/story/story-codex-drawer-dialogs.tsx tests/app/story-codex-drawer-model.test.ts tests/app/story-codex-drawer-dialogs.test.tsx tests/app/story-codex-drawer-context.test.tsx --ignore-unknown
+npm exec -- prettier --check 00plans/story-codex-context-clarity-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/StoryCodexDrawer.tsx src/features/story/StoryCodexDrawer.module.css src/features/story/story-codex-drawer-lists.tsx src/features/story/story-codex-drawer-model.ts src/features/story/story-codex-drawer-dialogs.tsx tests/app/story-codex-drawer-model.test.ts tests/app/story-codex-drawer-dialogs.test.tsx tests/app/story-codex-drawer-context.test.tsx --ignore-unknown
 git diff --check
 npm run audit:story-files
 npm run typecheck
@@ -203,7 +206,7 @@ npm run build
 
 Expected: all commands PASS and `npm run audit:story-files` reports only `ok`.
 
-- [ ] **Step 5: Save KB ownership note**
+- [x] **Step 5: Save KB ownership note**
 
 Use `kb_remember` with `project_id="infinity-chat"` to record that `story-codex-drawer-model.ts` owns Codex
 context-presence labels and option copy, while `StoryCodexDrawer.tsx` owns renderer list placement and

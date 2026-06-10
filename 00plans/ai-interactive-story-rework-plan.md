@@ -494,4 +494,11 @@ Recommended next code stage: start Stage H with a focused Codex/canon clarity pl
 and visibility/status choices easier to understand during play, clarify what enters narrator context, and keep
 Codex as a drawer unless repeated use proves it needs a dedicated screen.
 
-Active Stage H plan: `00plans/story-codex-context-clarity-slice.md`.
+Stage H's Codex context clarity slice is complete: Codex rows now show narrator-context inclusion for
+entities, events and relations; visibility/status options explain their canon effect while preserving raw enum
+values; and relation context uses the existing all-entities Codex list so non-character endpoints are resolved
+against the same visibility/status rules as backend canon context.
+
+Recommended next code stage: start Stage I with a focused Character Agent clarity plan. Make "agent enabled",
+"agent selected for this scene" and "character participates" distinct, keep private notes out of narrator and
+debug surfaces, and show sanitized agent intent only where it helps the user understand a scene turn.

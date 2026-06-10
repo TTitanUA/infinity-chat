@@ -12,12 +12,14 @@ import {
   TextInput,
 } from '@shared/ui';
 import styles from './StoryCodexDrawer.module.css';
-import type {
-  StoryCodexCharacterEntity,
-  StoryCodexEntityDraft,
-  StoryCodexEventDraft,
-  StoryCodexEventLinkDraft,
-  StoryCodexRelationDraft,
+import {
+  getStoryCodexEventStatusOptionLabel,
+  getStoryCodexVisibilityOptionLabel,
+  type StoryCodexCharacterEntity,
+  type StoryCodexEntityDraft,
+  type StoryCodexEventDraft,
+  type StoryCodexEventLinkDraft,
+  type StoryCodexRelationDraft,
 } from './story-codex-drawer-model';
 
 export function EntityDraftDialog({
@@ -139,10 +141,10 @@ export function EventDraftDialog({
             }
             value={draft.status}
           >
-            <option value="draft">draft</option>
-            <option value="canon">canon</option>
-            <option value="alternate">alternate</option>
-            <option value="archived">archived</option>
+            <option value="draft">{getStoryCodexEventStatusOptionLabel('draft')}</option>
+            <option value="canon">{getStoryCodexEventStatusOptionLabel('canon')}</option>
+            <option value="alternate">{getStoryCodexEventStatusOptionLabel('alternate')}</option>
+            <option value="archived">{getStoryCodexEventStatusOptionLabel('archived')}</option>
           </select>
         </label>
         <EventLinksField
@@ -344,9 +346,11 @@ function VisibilityField({
         onChange={(event) => onChange(event.currentTarget.value as StoryEntityVisibility)}
         value={value}
       >
-        <option value="assistant-visible">assistant-visible</option>
-        <option value="user-visible">user-visible</option>
-        <option value="private">private</option>
+        <option value="assistant-visible">
+          {getStoryCodexVisibilityOptionLabel('assistant-visible')}
+        </option>
+        <option value="user-visible">{getStoryCodexVisibilityOptionLabel('user-visible')}</option>
+        <option value="private">{getStoryCodexVisibilityOptionLabel('private')}</option>
       </select>
     </label>
   );

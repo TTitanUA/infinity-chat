@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Bot, Pencil, Plus, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
 import type { IpcRequest } from '@shared/ipc';
-import { Badge, Button, EmptyState, IconButton, SegmentedControl, StatusChip } from '@shared/ui';
-import { formatStoryEntityRef } from '@shared/story-entity-refs';
+import { Button, IconButton, SegmentedControl, StatusChip } from '@shared/ui';
+import { CharacterList, EventList, RelationList } from './story-codex-drawer-lists';
 import {
   EntityDraftDialog,
   EventDraftDialog,
@@ -20,12 +20,10 @@ import {
   createStoryCodexEventDraft,
   createStoryCodexRelationDraft,
   createStoryCodexRelationEditDraft,
-  describeStoryCodexVisibility,
   emptyStoryCodexEntityDraft,
   emptyStoryCodexEventDraft,
   firstPresentStoryCodexError,
   type StoryCodexActiveTab,
-  type StoryCodexCharacterAgent,
   type StoryCodexCharacterEntity,
   type StoryCodexEntityDraft,
   type StoryCodexEvent,
@@ -70,6 +68,11 @@ export function StoryCodexDrawer({
     queryKey: storyCodexQueryKeys.relations(projectId),
     queryFn: () => window.infinity.storyCodex.listRelations({ projectId }),
   });
+  const relationEntitiesQuery = useQuery({
+    enabled: activeTab === 'relations',
+    queryKey: storyCodexQueryKeys.entities(projectId),
+    queryFn: () => window.infinity.storyCodex.listEntities({ projectId }),
+  });
 
   const characters = charactersQuery.data ?? [];
   const agentsByEntityId = useMemo(
@@ -80,6 +83,7 @@ export function StoryCodexDrawer({
   async function invalidateCharacters(): Promise<void> {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.characters(projectId) }),
+      queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.entities(projectId) }),
       queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.agents(projectId) }),
     ]);
   }
@@ -175,6 +179,7 @@ export function StoryCodexDrawer({
     agentsQuery.isError ? 'Не удалось загрузить агентов персонажей.' : null,
     eventsQuery.isError ? 'Не удалось загрузить события.' : null,
     relationsQuery.isError ? 'Не удалось загрузить связи.' : null,
+    relationEntitiesQuery.isError ? 'Не удалось загрузить сущности для связей.' : null,
     createEntityMutation.isError || updateEntityMutation.isError
       ? 'Не удалось сохранить персонажа.'
       : null,
@@ -290,12 +295,13 @@ export function StoryCodexDrawer({
           isLoading={eventsQuery.isLoading}
           onArchive={(event) => archiveEventMutation.mutate({ projectId, id: event.id })}
           onEdit={openEditEvent}
+          sessionId={sessionId}
         />
       ) : null}
       {activeTab === 'relations' ? (
         <RelationList
-          characters={characters}
-          isLoading={relationsQuery.isLoading}
+          entities={relationEntitiesQuery.data ?? characters}
+          isLoading={relationsQuery.isLoading || relationEntitiesQuery.isLoading}
           onArchive={(relation) => archiveRelationMutation.mutate({ projectId, id: relation.id })}
           onEdit={openEditRelation}
           relations={relationsQuery.data ?? []}
@@ -374,209 +380,5 @@ export function StoryCodexDrawer({
         />
       ) : null}
     </aside>
-  );
-}
-
-function CharacterList({
-  agentsByEntityId,
-  characters,
-  isLoading,
-  onArchive,
-  onEdit,
-  onEnableAgent,
-}: {
-  readonly agentsByEntityId: ReadonlyMap<string, StoryCodexCharacterAgent>;
-  readonly characters: readonly StoryCodexCharacterEntity[];
-  readonly isLoading: boolean;
-  readonly onArchive: (entity: StoryCodexCharacterEntity) => void;
-  readonly onEdit: (entity: StoryCodexCharacterEntity) => void;
-  readonly onEnableAgent: (entity: StoryCodexCharacterEntity) => void;
-}): JSX.Element {
-  if (isLoading) {
-    return <EmptyState className={styles.empty} title="Загрузка персонажей" />;
-  }
-
-  if (characters.length === 0) {
-    return <EmptyState className={styles.empty} title="Персонажей пока нет" />;
-  }
-
-  return (
-    <ol className={styles.list}>
-      {characters.map((entity) => {
-        const agent = agentsByEntityId.get(entity.id);
-
-        return (
-          <li className={styles.row} key={entity.id}>
-            <div className={styles.rowBody}>
-              <div className={styles.rowTitleLine}>
-                <h3>{entity.label}</h3>
-                <AgentStatus agent={agent} />
-              </div>
-              <p>{entity.summary || 'Описание не задано'}</p>
-              <span className={styles.meta}>{describeStoryCodexVisibility(entity.visibility)}</span>
-            </div>
-            <div className={styles.rowActions}>
-              {agent === undefined || agent.id === null ? (
-                <IconButton
-                  label={`Включить агента ${entity.label}`}
-                  onClick={() => onEnableAgent(entity)}
-                >
-                  <Bot aria-hidden="true" size={16} />
-                </IconButton>
-              ) : null}
-              <IconButton label={`Редактировать ${entity.label}`} onClick={() => onEdit(entity)}>
-                <Pencil aria-hidden="true" size={16} />
-              </IconButton>
-              <IconButton
-                label={`Архивировать ${entity.label}`}
-                onClick={() => onArchive(entity)}
-                tone="danger"
-              >
-                <Archive aria-hidden="true" size={16} />
-              </IconButton>
-            </div>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function AgentStatus({
-  agent,
-}: {
-  readonly agent: StoryCodexCharacterAgent | undefined;
-}): JSX.Element {
-  if (agent?.enabled === true) {
-    return (
-      <StatusChip dotLabel="Агент включен" tone="success">
-        Агент включен
-      </StatusChip>
-    );
-  }
-
-  if (agent !== undefined && agent.id !== null) {
-    return (
-      <StatusChip dotLabel="Агент отключен" tone="warning">
-        Агент отключен
-      </StatusChip>
-    );
-  }
-
-  return <Badge tone="info">Без агента</Badge>;
-}
-
-function EventList({
-  events,
-  isLoading,
-  onArchive,
-  onEdit,
-}: {
-  readonly events: readonly StoryCodexEvent[];
-  readonly isLoading: boolean;
-  readonly onArchive: (event: StoryCodexEvent) => void;
-  readonly onEdit: (event: StoryCodexEvent) => void;
-}): JSX.Element {
-  if (isLoading) {
-    return <EmptyState className={styles.empty} title="Загрузка событий" />;
-  }
-
-  if (events.length === 0) {
-    return <EmptyState className={styles.empty} title="Событий пока нет" />;
-  }
-
-  return (
-    <ol className={styles.list}>
-      {events.map((event) => (
-        <li className={styles.row} key={event.id}>
-          <div className={styles.rowBody}>
-            <div className={styles.rowTitleLine}>
-              <h3>{event.summary}</h3>
-              <Badge tone={event.status === 'canon' ? 'success' : 'info'}>{event.status}</Badge>
-            </div>
-            <span className={styles.meta}>
-              {[event.storyTime, event.sceneKey].filter(Boolean).join(' · ') || 'Без времени'}
-            </span>
-          </div>
-          <div className={styles.rowActions}>
-            <IconButton
-              label={`Редактировать событие ${event.summary}`}
-              onClick={() => onEdit(event)}
-            >
-              <Pencil aria-hidden="true" size={16} />
-            </IconButton>
-            <IconButton
-              label={`Архивировать событие ${event.summary}`}
-              onClick={() => onArchive(event)}
-              tone="danger"
-            >
-              <Archive aria-hidden="true" size={16} />
-            </IconButton>
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function RelationList({
-  characters,
-  isLoading,
-  onArchive,
-  onEdit,
-  relations,
-}: {
-  readonly characters: readonly StoryCodexCharacterEntity[];
-  readonly isLoading: boolean;
-  readonly onArchive: (relation: StoryCodexRelation) => void;
-  readonly onEdit: (relation: StoryCodexRelation) => void;
-  readonly relations: readonly StoryCodexRelation[];
-}): JSX.Element {
-  const characterNames = useMemo(
-    () => new Map(characters.map((character) => [character.id, formatStoryEntityRef(character)])),
-    [characters],
-  );
-
-  if (isLoading) {
-    return <EmptyState className={styles.empty} title="Загрузка связей" />;
-  }
-
-  if (relations.length === 0) {
-    return <EmptyState className={styles.empty} title="Связей пока нет" />;
-  }
-
-  return (
-    <ol className={styles.list}>
-      {relations.map((relation) => (
-        <li className={styles.row} key={relation.id}>
-          <div className={styles.rowBody}>
-            <div className={styles.rowTitleLine}>
-              <h3>{relation.relationType}</h3>
-              <Badge tone="info">{relation.strength}</Badge>
-            </div>
-            <span className={styles.meta}>
-              {characterNames.get(relation.sourceEntityId) ?? 'Неизвестная сущность'}
-              {' -> '}
-              {characterNames.get(relation.targetEntityId) ?? 'Неизвестная сущность'}
-            </span>
-          </div>
-          <div className={styles.rowActions}>
-            <IconButton
-              label={`Редактировать связь ${relation.relationType}`}
-              onClick={() => onEdit(relation)}
-            >
-              <Pencil aria-hidden="true" size={16} />
-            </IconButton>
-            <IconButton
-              label={`Архивировать связь ${relation.relationType}`}
-              onClick={() => onArchive(relation)}
-              tone="danger"
-            >
-              <Archive aria-hidden="true" size={16} />
-            </IconButton>
-          </div>
-        </li>
-      ))}
-    </ol>
   );
 }

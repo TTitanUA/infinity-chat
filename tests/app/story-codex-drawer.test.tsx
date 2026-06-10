@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { createInfinityQueryClient } from '@app/query';
 import { StoryCodexDrawer } from '@features/story/StoryCodexDrawer';
-import type { IpcResponse } from '@shared/ipc';
+import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
 const timestamp = '2026-05-25T10:00:00.000Z';
@@ -108,19 +108,23 @@ describe('StoryCodexDrawer', () => {
           createEntity: vi.fn().mockResolvedValue(entity({ id: 'character-new', name: 'Мира' })),
           createEvent: vi.fn().mockResolvedValue(event({ id: 'event-new' })),
           createRelation: vi.fn().mockResolvedValue(relation({ id: 'relation-new' })),
-          listEntities: vi.fn(async (input: { readonly kindId?: string }) =>
-            input.kindId === 'character'
-              ? [
-                  entity(),
-                  entity({
-                    id: 'character-player',
-                    label: 'Игрок',
-                    refSlug: 'CH_PLAYER_1',
-                    summary: '',
-                  }),
-                ]
-              : [],
-          ),
+          listEntities: vi.fn(async (input: IpcRequest<'storyCodex:listEntities'>) => {
+            const entities = [
+              entity(),
+              entity({
+                id: 'character-player',
+                label: 'Игрок',
+                refSlug: 'CH_PLAYER_1',
+                summary: '',
+              }),
+            ];
+
+            if (input.kindId === undefined) {
+              return entities;
+            }
+
+            return entities.filter((entity) => entity.kindId === input.kindId);
+          }),
           listEntityKinds: vi.fn().mockResolvedValue([
             { id: 'character', label: 'Character', createdAt: timestamp },
             { id: 'location', label: 'Location', createdAt: timestamp },

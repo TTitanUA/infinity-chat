@@ -8,10 +8,15 @@ import {
   createStoryCodexEventDraft,
   createStoryCodexRelationDraft,
   createStoryCodexRelationEditDraft,
+  describeStoryCodexEntityContext,
+  describeStoryCodexEventContext,
+  describeStoryCodexRelationContext,
   describeStoryCodexVisibility,
   emptyStoryCodexEntityDraft,
   emptyStoryCodexEventDraft,
   firstPresentStoryCodexError,
+  getStoryCodexEventStatusOptionLabel,
+  getStoryCodexVisibilityOptionLabel,
   normalizeStoryCodexEventLinks,
   type StoryCodexCharacterEntity,
   type StoryCodexEvent,
@@ -279,6 +284,119 @@ describe('story codex drawer model', () => {
     expect(describeStoryCodexVisibility('private')).toBe('Приватно');
     expect(firstPresentStoryCodexError([null, 'Не удалось сохранить персонажа.', null])).toBe(
       'Не удалось сохранить персонажа.',
+    );
+  });
+
+  it('describes whether entities enter narrator context', () => {
+    expect(describeStoryCodexEntityContext(entity())).toEqual({
+      description: 'Активная запись видна ассистенту и попадет в контекст нарратора.',
+      label: 'В контексте нарратора',
+      tone: 'success',
+    });
+    expect(describeStoryCodexEntityContext(entity({ visibility: 'user-visible' }))).toMatchObject({
+      label: 'В контексте нарратора',
+      tone: 'success',
+    });
+    expect(describeStoryCodexEntityContext(entity({ visibility: 'private' }))).toEqual({
+      description: 'Приватная запись доступна для просмотра, но скрыта от нарратора.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    });
+    expect(describeStoryCodexEntityContext(entity({ status: 'archived' }))).toEqual({
+      description: 'Архивная запись не используется при сборке текущего контекста.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    });
+  });
+
+  it('describes whether events enter project or current-scene context', () => {
+    expect(describeStoryCodexEventContext(event({ sessionId: null }), 'scene-1')).toEqual({
+      description: 'Канонное событие без сцены входит в общий канон проекта.',
+      label: 'В проектном каноне',
+      tone: 'success',
+    });
+    expect(describeStoryCodexEventContext(event({ sessionId: 'scene-1' }), 'scene-1')).toEqual({
+      description: 'Канонное событие текущей сцены доступно нарратору.',
+      label: 'В контексте сцены',
+      tone: 'success',
+    });
+    expect(describeStoryCodexEventContext(event({ status: 'draft' }), 'scene-1')).toEqual({
+      description: 'Черновое событие остается в Codex, но не входит в канон.',
+      label: 'Черновик',
+      tone: 'warning',
+    });
+    expect(describeStoryCodexEventContext(event({ status: 'alternate' }), 'scene-1')).toMatchObject(
+      {
+        label: 'Не входит в контекст',
+        tone: 'muted',
+      },
+    );
+    expect(describeStoryCodexEventContext(event({ status: 'archived' }), 'scene-1')).toMatchObject({
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    });
+    expect(describeStoryCodexEventContext(event({ sessionId: 'scene-2' }), 'scene-1')).toEqual({
+      description: 'Событие относится к другой сцене и не добавляется в текущий контекст.',
+      label: 'Другая сцена',
+      tone: 'muted',
+    });
+  });
+
+  it('describes relation context only when relation and both endpoints are included', () => {
+    const anna = entity();
+    const player = entity({
+      id: 'character-player',
+      label: 'Игрок',
+      refSlug: 'CH_PLAYER_1',
+      summary: '',
+    });
+    const entitiesById = new Map([
+      [anna.id, anna],
+      [player.id, player],
+    ]);
+
+    expect(describeStoryCodexRelationContext(relation(), entitiesById)).toEqual({
+      description: 'Активная связь между видимыми записями попадает в контекст нарратора.',
+      label: 'В контексте нарратора',
+      tone: 'success',
+    });
+    expect(
+      describeStoryCodexRelationContext(relation({ visibility: 'private' }), entitiesById),
+    ).toEqual({
+      description: 'Приватная или архивная связь остается в Codex, но скрыта от нарратора.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    });
+    expect(
+      describeStoryCodexRelationContext(
+        relation(),
+        new Map([
+          [anna.id, anna],
+          [player.id, entity({ ...player, visibility: 'private' })],
+        ]),
+      ),
+    ).toEqual({
+      description: 'Одна из связанных записей не входит в контекст нарратора.',
+      label: 'Не входит в контекст',
+      tone: 'muted',
+    });
+  });
+
+  it('keeps raw option values at the start and explains context effects', () => {
+    expect(getStoryCodexVisibilityOptionLabel('assistant-visible')).toBe(
+      'assistant-visible - narrator sees this',
+    );
+    expect(getStoryCodexVisibilityOptionLabel('user-visible')).toBe(
+      'user-visible - narrator and player see this',
+    );
+    expect(getStoryCodexVisibilityOptionLabel('private')).toBe('private - hidden from narrator');
+    expect(getStoryCodexEventStatusOptionLabel('canon')).toBe('canon - enters Story canon');
+    expect(getStoryCodexEventStatusOptionLabel('draft')).toBe('draft - saved outside canon');
+    expect(getStoryCodexEventStatusOptionLabel('alternate')).toBe(
+      'alternate - kept as non-canon branch',
+    );
+    expect(getStoryCodexEventStatusOptionLabel('archived')).toBe(
+      'archived - hidden from narrator context',
     );
   });
 });
