@@ -519,6 +519,9 @@ Story domain module, direct prompt contract coverage locks scene-first/anti-chat
 and provider context assembly coverage locks narrator prompt, Story canon, recent turns and transient
 instructions in priority order.
 
-Recommended next Stage J slice: focus on response-quality failure handling or provider-output guardrails.
-Keep the runtime story-mode contract intact while making invalid, empty, partial or visibly non-story provider
-responses easier to detect, surface and recover from.
+Active Stage J plan: `00plans/story-runtime-narrator-output-guardrails-slice.md`.
+
+Continue Stage J with a narrator output guardrails slice. Make obvious non-story provider outputs - empty
+responses, service JSON/code blocks, inline choices and debug/state metadata - fail as recoverable narrator
+turn errors before completed events, while keeping Chat behavior, IPC, UI, provider routing and durable Story
+state unchanged.
