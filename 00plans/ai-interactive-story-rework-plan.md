@@ -514,6 +514,8 @@ Stage I's character-agent same-model clarity slice is complete: runtime coverage
 hidden passes to the same Story response-plan provider/model as the narrator, scene preparation states that
 separate per-character models are not selected there, and the wiki documents the v1 limitation.
 
-Recommended next code stage: start Stage J with a focused runtime prompt and narrative quality plan. Audit the
-narrator prompt for tone, role, scene setup priority and anti-chat behavior; ensure Story project settings and
-scene preparation shape runtime output in the intended order; and keep choices as a separate compact request.
+Active Stage J plan: `00plans/story-runtime-narrative-quality-first-slice.md`.
+
+Start Stage J with the runtime narrative quality first slice. Extract and test the narrator prompt contract,
+lock scene-first/anti-chat/choice-separation policy in a focused Story domain module, and add provider context
+ordering coverage without changing IPC, UI, provider routing or durable Story state behavior.
