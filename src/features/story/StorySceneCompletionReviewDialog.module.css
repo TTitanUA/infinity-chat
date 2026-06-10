@@ -4,11 +4,11 @@
   min-width: min(720px, 86vw);
 }
 
-.field {
-  display: grid;
-  gap: 6px;
-  color: rgb(238 243 248 / 72%);
+.intro {
+  margin: 0;
+  color: rgb(238 243 248 / 78%);
   font-size: 0.84rem;
+  line-height: 1.45;
 }
 
 .textarea {
@@ -26,13 +26,40 @@
 
 .section {
   display: grid;
-  gap: 8px;
+  gap: 10px;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.sectionTitleGroup {
+  display: grid;
+  gap: 4px;
 }
 
 .section h3 {
   margin: 0;
   color: rgb(238 243 248 / 82%);
   font-size: 0.92rem;
+}
+
+.sectionDescription {
+  margin: 0;
+  color: rgb(238 243 248 / 58%);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.sectionCounter {
+  flex: 0 0 auto;
+  color: rgb(238 243 248 / 66%);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: right;
 }
 
 .items {
@@ -82,5 +109,13 @@
 @media (max-width: 720px) {
   .content {
     min-width: 0;
+  }
+
+  .sectionHeader {
+    display: grid;
+  }
+
+  .sectionCounter {
+    text-align: left;
   }
 }

@@ -23,7 +23,7 @@ patch note sections with clear durable-effect copy and existing approve/reject/e
 - Create: `src/features/story/story-completion-review-sections-model.ts`
 - Create: `tests/app/story-completion-review-sections-model.test.ts`
 
-- [ ] **Step 1: Write RED model tests**
+- [x] **Step 1: Write RED model tests**
 
 Add tests for a future `buildCompletionReviewSections(review)` helper that returns four sections in this
 order:
@@ -48,7 +48,7 @@ npm test -- tests/app/story-completion-review-sections-model.test.ts
 
 Expected: FAIL because `story-completion-review-sections-model.ts` does not exist.
 
-- [ ] **Step 2: Implement the model**
+- [x] **Step 2: Implement the model**
 
 Create `src/features/story/story-completion-review-sections-model.ts` with:
 
@@ -60,7 +60,7 @@ Create `src/features/story/story-completion-review-sections-model.ts` with:
 The module must import only shared Story completion types, must not import React, CSS, `window`, `electron`,
 or `@shared/ui`, and must not mutate the review packet.
 
-- [ ] **Step 3: Run GREEN model tests**
+- [x] **Step 3: Run GREEN model tests**
 
 Run:
 
@@ -79,7 +79,7 @@ Expected: PASS.
 - Create: `tests/app/story-scene-completion-review-dialog.test.tsx`
 - Modify: `tests/app/story-session-screen.test.tsx`
 
-- [ ] **Step 1: Write RED dialog tests**
+- [x] **Step 1: Write RED dialog tests**
 
 Create focused component coverage that renders `StorySceneCompletionReviewDialog` directly with a review
 packet containing:
@@ -107,7 +107,7 @@ npm test -- tests/app/story-scene-completion-review-dialog.test.tsx
 
 Expected: FAIL because the new intro/counters are not rendered yet.
 
-- [ ] **Step 2: Update the dialog UI**
+- [x] **Step 2: Update the dialog UI**
 
 Use `buildCompletionReviewSections` and `countApprovedCompletionReviewItems` in
 `StorySceneCompletionReviewDialog.tsx`. Keep the existing local editable state and the existing `onApply`
@@ -121,12 +121,12 @@ payload shape. Render each section with:
 Disable every item checkbox and textarea while `isApplying` is true. Keep the shared `ModalBackdrop`,
 `ModalDialog`, `ModalHeader`, `ModalBody`, `ModalFooter` and `Button` primitives.
 
-- [ ] **Step 3: Keep session orchestration behavior covered**
+- [x] **Step 3: Keep session orchestration behavior covered**
 
 Adjust the existing completion review assertions in `tests/app/story-session-screen.test.tsx` only where
 accessible labels changed. Do not add new IPC behavior to `StorySessionScreen.tsx`.
 
-- [ ] **Step 4: Run GREEN UI tests**
+- [x] **Step 4: Run GREEN UI tests**
 
 Run:
 
@@ -144,7 +144,7 @@ Expected: PASS.
 - Modify: `00plans/ai-interactive-story-rework-completed-slices.md`
 - Modify: `00wiki/ai-interactive-story.md`
 
-- [ ] **Step 1: Verify the Story UI lane**
+- [x] **Step 1: Verify the Story UI lane**
 
 Run:
 
@@ -154,19 +154,19 @@ npm run test:story:ui
 
 Expected: PASS with all Story UI tests green.
 
-- [ ] **Step 2: Update user-facing documentation**
+- [x] **Step 2: Update user-facing documentation**
 
 Update `00wiki/ai-interactive-story.md` to describe the completion review as sectioned canon decisions:
 scene summary, memory promotion, canon events and patch notes. Keep the durable canon rule explicit:
 approved items are promoted only after the user confirms the review.
 
-- [ ] **Step 3: Record implementation history**
+- [x] **Step 3: Record implementation history**
 
 Append a concise completed-slice note to `00plans/ai-interactive-story-rework-completed-slices.md`, then
 update `00plans/ai-interactive-story-rework-plan.md` Next Action so Stage G is no longer the active next
 slice.
 
-- [ ] **Step 4: Run final gates**
+- [x] **Step 4: Run final gates**
 
 Run:
 
@@ -182,7 +182,7 @@ npm run build
 
 Expected: all commands PASS and `npm run audit:story-files` reports only `ok`.
 
-- [ ] **Step 5: Save KB ownership note**
+- [x] **Step 5: Save KB ownership note**
 
 Use `kb_remember` with `project_id="infinity-chat"` to record that
 `story-completion-review-sections-model.ts` owns completion review section metadata and counts, while

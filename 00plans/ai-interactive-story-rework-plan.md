@@ -486,4 +486,10 @@ deciding what becomes canon: group scene summary, memory promotion, canon event 
 clear review sections, preserve explicit approve/reject behavior, and keep durable canon/memory writes behind
 the existing user-facing completion confirmation.
 
-Active Stage G plan: `00plans/story-completion-review-surface-rework.md`.
+Stage G's completion review surface slice is complete: scene completion review now shows sectioned canon
+decisions with counts for scene summary, memory promotion, canon events and patch notes while preserving the
+existing explicit apply confirmation and backend promotion behavior.
+
+Recommended next code stage: start Stage H with a focused Codex/canon clarity plan. Make manual canon entries
+and visibility/status choices easier to understand during play, clarify what enters narrator context, and keep
+Codex as a drawer unless repeated use proves it needs a dedicated screen.

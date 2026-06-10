@@ -327,3 +327,29 @@ Verification:
 - `npm exec -- prettier --check 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md scripts/story-test-suite.mjs tests/main/packaging/story-dev-workflow-scripts.test.ts tests/main/services/story-runtime-service.scene-state-branching.test.ts --ignore-unknown`
 - `git diff --check`
 - `npm run audit:story-files`
+
+### 2026-06-10 - Stage G Completion Review Surface Slice
+
+Scope:
+
+- Added a window-free Story completion review section model for scene summary, memory promotion, canon event
+  and patch-note counts.
+- Reworked `StorySceneCompletionReviewDialog` into sectioned canon-decision groups with durable-effect copy and
+  per-section selected counters.
+- Kept rejected memory/canon/patch items visible in the packet review instead of filtering them out.
+- Kept the existing local edit state and `storyScenes:applyCompletionReview` payload shape unchanged.
+- Disabled every review checkbox and textarea while the apply action is pending.
+- Kept `StorySessionScreen.tsx`, backend services, preload, IPC contracts and durable canon/memory write logic
+  untouched.
+
+Verification:
+
+- `npm test -- tests/app/story-completion-review-sections-model.test.ts tests/app/story-scene-completion-review-dialog.test.tsx tests/app/story-session-screen.test.tsx`
+- `npm run test:story:ui`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`
+- `npm exec -- prettier --check 00plans/story-completion-review-surface-rework.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/StorySceneCompletionReviewDialog.tsx src/features/story/StorySceneCompletionReviewDialog.module.css src/features/story/story-completion-review-sections-model.ts tests/app/story-completion-review-sections-model.test.ts tests/app/story-scene-completion-review-dialog.test.tsx tests/app/story-session-screen.test.tsx --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`

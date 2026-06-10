@@ -1,0 +1,111 @@
+import type { StoryCompletionReviewPacket } from '@shared/story-completion';
+
+type CompletionReviewDecision = StoryCompletionReviewPacket['sceneSummary']['decision'];
+
+export type CompletionReviewSectionId =
+  | 'scene-summary'
+  | 'memory-promotions'
+  | 'canon-events'
+  | 'patch-notes';
+
+export type CompletionReviewSectionSummary = {
+  readonly id: CompletionReviewSectionId;
+  readonly title: string;
+  readonly approvedCount: number;
+  readonly totalCount: number;
+  readonly description: string;
+  readonly counterLabel: string;
+};
+
+export type CompletionReviewSectionSummaries = readonly [
+  CompletionReviewSectionSummary,
+  CompletionReviewSectionSummary,
+  CompletionReviewSectionSummary,
+  CompletionReviewSectionSummary,
+];
+
+export type CompletionReviewSectionInput = {
+  readonly sceneSummary: {
+    readonly decision: CompletionReviewDecision;
+  };
+  readonly memoryPromotions: readonly CompletionReviewDecisionItem[];
+  readonly canonEvents: readonly CompletionReviewDecisionItem[];
+  readonly patchNotes: readonly CompletionReviewDecisionItem[];
+};
+
+type SectionDefinition = {
+  readonly title: string;
+  readonly description: string;
+};
+
+type CompletionReviewDecisionItem = {
+  readonly decision: CompletionReviewDecision;
+};
+
+const sectionDefinitions = {
+  'scene-summary': {
+    title: 'Итог сцены',
+    description: 'Краткий итог сцены сохранится как опора для продолжения истории.',
+  },
+  'memory-promotions': {
+    title: 'Память',
+    description: 'Одобренные пункты станут долговременной памятью проекта.',
+  },
+  'canon-events': {
+    title: 'Канон',
+    description: 'Одобренные события попадут в долговременный канон истории.',
+  },
+  'patch-notes': {
+    title: 'Patch notes',
+    description: 'Patch notes не становятся каноном, но сохраняют объяснение правок.',
+  },
+} satisfies Record<CompletionReviewSectionId, SectionDefinition>;
+
+export function buildCompletionReviewSections(
+  review: CompletionReviewSectionInput,
+): CompletionReviewSectionSummaries {
+  return [
+    createSection('scene-summary', review.sceneSummary.decision === 'approved' ? 1 : 0, 1),
+    createSection(
+      'memory-promotions',
+      countApprovedItems(review.memoryPromotions),
+      review.memoryPromotions.length,
+    ),
+    createSection(
+      'canon-events',
+      countApprovedItems(review.canonEvents),
+      review.canonEvents.length,
+    ),
+    createSection('patch-notes', countApprovedItems(review.patchNotes), review.patchNotes.length),
+  ];
+}
+
+export function countApprovedCompletionReviewItems(review: CompletionReviewSectionInput): number {
+  return (
+    (review.sceneSummary.decision === 'approved' ? 1 : 0) +
+    countApprovedItems(review.memoryPromotions) +
+    countApprovedItems(review.canonEvents) +
+    countApprovedItems(review.patchNotes)
+  );
+}
+
+function createSection(
+  id: CompletionReviewSectionId,
+  approvedCount: number,
+  totalCount: number,
+): CompletionReviewSectionSummary {
+  const definition = sectionDefinitions[id];
+
+  return {
+    id,
+    title: definition.title,
+    approvedCount,
+    totalCount,
+    description: definition.description,
+    counterLabel: `${definition.title}: ${approvedCount}/${totalCount} выбрано`,
+  };
+}
+
+function countApprovedItems(items: readonly CompletionReviewDecisionItem[]): number {
+  return items.filter((item) => item.decision === 'approved').length;
+}

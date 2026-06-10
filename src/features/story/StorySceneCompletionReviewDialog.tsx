@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import type { IpcRequest, IpcResponse, UserFacingError } from '@shared/ipc';
@@ -10,6 +10,11 @@ import {
   ModalFooter,
   ModalHeader,
 } from '@shared/ui';
+import {
+  buildCompletionReviewSections,
+  countApprovedCompletionReviewItems,
+  type CompletionReviewSectionSummary,
+} from './story-completion-review-sections-model';
 import styles from './StorySceneCompletionReviewDialog.module.css';
 
 type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
@@ -65,13 +70,20 @@ export function StorySceneCompletionReviewDialog({
       summary: item.summary,
     })),
   );
+  const reviewDraft = useMemo(
+    () => ({
+      sceneSummary,
+      memoryPromotions,
+      canonEvents,
+      patchNotes,
+    }),
+    [canonEvents, memoryPromotions, patchNotes, sceneSummary],
+  );
+  const [sceneSummarySection, memoryPromotionsSection, canonEventsSection, patchNotesSection] =
+    useMemo(() => buildCompletionReviewSections(reviewDraft), [reviewDraft]);
   const approvedCount = useMemo(
-    () =>
-      (sceneSummary.decision === 'approved' ? 1 : 0) +
-      memoryPromotions.filter((item) => item.decision === 'approved').length +
-      canonEvents.filter((item) => item.decision === 'approved').length +
-      patchNotes.filter((item) => item.decision === 'approved').length,
-    [canonEvents, memoryPromotions, patchNotes, sceneSummary.decision],
+    () => countApprovedCompletionReviewItems(reviewDraft),
+    [reviewDraft],
   );
 
   function submit(): void {
@@ -95,42 +107,36 @@ export function StorySceneCompletionReviewDialog({
         <ModalBody>
           <div className={styles.content}>
             {error ? <p className={styles.error}>{error.message}</p> : null}
-            <label className={styles.checkboxLabel}>
-              <input
+            <p className={styles.intro}>Выберите, что станет каноном для следующих сцен.</p>
+            <CompletionSection section={sceneSummarySection}>
+              <ReviewItem
                 checked={sceneSummary.decision === 'approved'}
                 disabled={isApplying}
-                onChange={(event) =>
+                label="Утвердить итог сцены"
+                onCheckedChange={(decision) =>
                   setSceneSummary((current) => ({
                     ...current,
-                    decision: event.currentTarget.checked ? 'approved' : 'rejected',
+                    decision,
                   }))
                 }
-                type="checkbox"
-              />
-              <span>Утвердить итог сцены</span>
-            </label>
-            <label className={styles.field}>
-              <span>Итог сцены</span>
-              <textarea
-                aria-label="Итог сцены"
-                className={styles.textarea}
-                disabled={isApplying}
-                onChange={(event) =>
+                onTextChange={(text) =>
                   setSceneSummary((current) => ({
                     ...current,
-                    text: event.currentTarget.value,
+                    text,
                   }))
                 }
+                textAreaLabel="Итог сцены"
                 value={sceneSummary.text}
               />
-            </label>
-            <CompletionSection title="Память">
+            </CompletionSection>
+            <CompletionSection section={memoryPromotionsSection}>
               {memoryPromotions.length === 0 ? (
                 <p className={styles.quiet}>Нет предложений памяти.</p>
               ) : (
                 memoryPromotions.map((item) => (
                   <ReviewItem
                     checked={item.decision === 'approved'}
+                    disabled={isApplying}
                     key={item.id}
                     label={`Память: ${item.content}`}
                     onCheckedChange={(decision) =>
@@ -153,13 +159,14 @@ export function StorySceneCompletionReviewDialog({
                 ))
               )}
             </CompletionSection>
-            <CompletionSection title="Канон">
+            <CompletionSection section={canonEventsSection}>
               {canonEvents.length === 0 ? (
                 <p className={styles.quiet}>Нет предложений канона.</p>
               ) : (
                 canonEvents.map((item) => (
                   <ReviewItem
                     checked={item.decision === 'approved'}
+                    disabled={isApplying}
                     key={item.id}
                     label={`Канон: ${item.summary}`}
                     onCheckedChange={(decision) =>
@@ -182,13 +189,14 @@ export function StorySceneCompletionReviewDialog({
                 ))
               )}
             </CompletionSection>
-            <CompletionSection title="Patch notes">
+            <CompletionSection section={patchNotesSection}>
               {patchNotes.length === 0 ? (
                 <p className={styles.quiet}>Нет patch notes.</p>
               ) : (
                 patchNotes.map((item) => (
                   <ReviewItem
                     checked={item.decision === 'approved'}
+                    disabled={isApplying}
                     key={item.id}
                     label={`Patch note: ${item.summary}`}
                     onCheckedChange={(decision) =>
@@ -231,14 +239,20 @@ export function StorySceneCompletionReviewDialog({
 
 function CompletionSection({
   children,
-  title,
+  section,
 }: {
-  readonly children: JSX.Element | readonly JSX.Element[];
-  readonly title: string;
+  readonly children: ReactNode;
+  readonly section: CompletionReviewSectionSummary;
 }): JSX.Element {
   return (
     <section className={styles.section}>
-      <h3>{title}</h3>
+      <div className={styles.sectionHeader}>
+        <div className={styles.sectionTitleGroup}>
+          <h3>{section.title}</h3>
+          <p className={styles.sectionDescription}>{section.description}</p>
+        </div>
+        <span className={styles.sectionCounter}>{section.counterLabel}</span>
+      </div>
       <div className={styles.items}>{children}</div>
     </section>
   );
@@ -246,6 +260,7 @@ function CompletionSection({
 
 function ReviewItem({
   checked,
+  disabled,
   label,
   onCheckedChange,
   onTextChange,
@@ -253,6 +268,7 @@ function ReviewItem({
   value,
 }: {
   readonly checked: boolean;
+  readonly disabled: boolean;
   readonly label: string;
   readonly onCheckedChange: (decision: Decision) => void;
   readonly onTextChange: (value: string) => void;
@@ -264,6 +280,7 @@ function ReviewItem({
       <label className={styles.checkboxLabel}>
         <input
           checked={checked}
+          disabled={disabled}
           onChange={(event) =>
             onCheckedChange(event.currentTarget.checked ? 'approved' : 'rejected')
           }
@@ -274,6 +291,7 @@ function ReviewItem({
       <textarea
         aria-label={textAreaLabel}
         className={styles.textarea}
+        disabled={disabled}
         onChange={(event) => onTextChange(event.currentTarget.value)}
         value={value}
       />
