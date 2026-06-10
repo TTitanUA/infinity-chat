@@ -485,3 +485,5 @@ Recommended next code stage: start Stage G with a focused completion review plan
 deciding what becomes canon: group scene summary, memory promotion, canon event and patch-note decisions into
 clear review sections, preserve explicit approve/reject behavior, and keep durable canon/memory writes behind
 the existing user-facing completion confirmation.
+
+Active Stage G plan: `00plans/story-completion-review-surface-rework.md`.
