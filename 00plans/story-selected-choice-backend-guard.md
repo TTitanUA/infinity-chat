@@ -44,7 +44,9 @@ Accepted scope:
 - If `selectedChoiceId` is present, the latest session message before append must be a completed assistant
   message with valid `story.choices.choices`.
 - The selected id must exist in that latest assistant choice list.
-- The submitted `content.trim()` must match the selected choice `actionText.trim()`.
+- The parsed player action (`splitStoryAgenticInput(content).playerAction.trim()`) must match the
+  selected choice `actionText.trim()`, so self-report and OOC blocks remain compatible with selected
+  choices.
 - Invalid, stale or spoofed selected choices throw before appending a user message.
 - This slice is not a repository transaction/concurrency refactor.
 
@@ -59,11 +61,11 @@ Accepted scope:
 
 **Owner:** Worker A, backend Story domain only.
 
-- [ ] Add RED tests to `tests/main/story/story-runtime-send-turn.test.ts`:
+- [x] Add RED tests to `tests/main/story/story-runtime-send-turn.test.ts`:
   - `accepts selected choices only from the latest narrator beat`;
   - `rejects selected choice ids from stale narrator beats before appending a player turn`;
-  - `rejects selected choice ids whose action text does not match the submitted content`.
-- [ ] Use helper metadata shaped like:
+  - `rejects selected choice ids whose action text does not match the parsed player action`.
+- [x] Use helper metadata shaped like:
 
 ```ts
 metadata: {
@@ -91,7 +93,7 @@ metadata: {
 }
 ```
 
-- [ ] Verify RED:
+- [x] Verify RED:
 
 ```powershell
 npm test -- tests/main/story/story-runtime-send-turn.test.ts
@@ -100,7 +102,7 @@ npm test -- tests/main/story/story-runtime-send-turn.test.ts
 Expected: the new rejection tests fail because `prepareStorySendTurn` currently stores any
 `selectedChoiceId`.
 
-- [ ] Implement a small helper inside `src/main/story/story-runtime-send-turn.ts`:
+- [x] Implement a small helper inside `src/main/story/story-runtime-send-turn.ts`:
   - import `decodeJson` from `@main/db/json`;
   - import `storyChoiceDtoSchema` from `@shared/ipc`;
   - load recent messages with `repositories.messages.listRecentMessages(session.id, 100)` only when
@@ -109,13 +111,13 @@ Expected: the new rejection tests fail because `prepareStorySendTurn` currently 
   - require `story.choices.sourceAssistantMessageId === latestAssistant.id`;
   - parse `story.choices.choices` with `storyChoiceDtoSchema.array().safeParse`;
   - require selected id match;
-  - require trimmed selected action text to match trimmed submitted content;
+  - require trimmed selected action text to match trimmed parsed `playerAction`;
   - throw `RangeError('Выбранный вариант действия больше недоступен.')` for stale/unknown/malformed choice
     metadata;
   - throw `RangeError('Выбранный вариант не совпадает с действием игрока.')` for content mismatch.
-- [ ] Call the helper in `prepareStorySendTurn` after scene/entity validation and before token counting and
+- [x] Call the helper in `prepareStorySendTurn` after scene/entity validation and before token counting and
       `appendMessage`.
-- [ ] Verify GREEN:
+- [x] Verify GREEN:
 
 ```powershell
 npm test -- tests/main/story/story-runtime-send-turn.test.ts
@@ -127,11 +129,11 @@ Expected: PASS.
 
 **Owner:** Worker B, Story runtime service tests only unless Task 1 exposes a real service gap.
 
-- [ ] Update `tests/main/services/story-runtime-service.choices.test.ts` so the existing
+- [x] Update `tests/main/services/story-runtime-service.choices.test.ts` so the existing
       `persists the selected generated choice id on the player turn metadata` test seeds a latest completed
       assistant message with valid `story.choices.choices` before calling `storyRuntime.sendTurn`.
-- [ ] Add a service-level test proving an unknown selected choice id rejects and does not append a player turn.
-- [ ] Verify:
+- [x] Add a service-level test proving an unknown selected choice id rejects and does not append a player turn.
+- [x] Verify:
 
 ```powershell
 npm test -- tests/main/services/story-runtime-service.choices.test.ts
@@ -143,19 +145,19 @@ Expected: PASS.
 
 **Owner:** Lead integrator.
 
-- [ ] Inspect the combined diff:
+- [x] Inspect the combined diff:
   - no renderer, preload, IPC contract, canon, memory or mechanics state edits;
   - `story-runtime-service.ts` remains a facade;
   - freeform `sendTurn` without `selectedChoiceId` stays unchanged;
   - selected choices must come from the latest completed assistant message;
   - rejected selected choices do not append a player message.
-- [ ] Run focused backend tests:
+- [x] Run focused backend tests:
 
 ```powershell
 npm test -- tests/main/story/story-runtime-send-turn.test.ts tests/main/services/story-runtime-service.choices.test.ts
 ```
 
-- [ ] Run required Story gates:
+- [x] Run required Story gates:
 
 ```powershell
 npm run typecheck
@@ -164,7 +166,7 @@ npm run test:story
 npm run build
 ```
 
-- [ ] Run format, whitespace and file audit checks:
+- [x] Run format, whitespace and file audit checks:
 
 ```powershell
 npm exec -- prettier --check src/main/story/story-runtime-send-turn.ts tests/main/story/story-runtime-send-turn.test.ts tests/main/services/story-runtime-service.choices.test.ts 00plans/story-selected-choice-backend-guard.md --ignore-unknown
@@ -174,7 +176,7 @@ npm run audit:story-files
 
 Expected: all PASS, and `npm run audit:story-files` reports only `ok` rows.
 
-- [ ] Commit implementation:
+- [x] Commit implementation:
 
 ```powershell
 git add src/main/story/story-runtime-send-turn.ts tests/main/story/story-runtime-send-turn.test.ts tests/main/services/story-runtime-service.choices.test.ts 00plans/story-selected-choice-backend-guard.md

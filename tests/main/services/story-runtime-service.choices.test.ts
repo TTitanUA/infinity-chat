@@ -11,6 +11,67 @@ import {
   setStorySettings,
 } from './story-runtime-service.test-harness';
 
+type TestStoryChoice = {
+  readonly id: string;
+  readonly label: string;
+  readonly actionText: string;
+  readonly tags: readonly string[];
+  readonly risk: string | null;
+  readonly tone: string;
+  readonly mechanicHooks: Record<string, unknown>;
+  readonly rationale: string;
+  readonly createdAt: string;
+};
+
+function storyChoice(overrides: Partial<TestStoryChoice> = {}): TestStoryChoice {
+  return {
+    id: 'choice-knock',
+    label: 'Постучать',
+    actionText: 'Я тихо стучу в дверь.',
+    tags: ['careful'],
+    risk: null,
+    tone: 'quiet',
+    mechanicHooks: {},
+    rationale: 'Мягкий бытовой ход.',
+    createdAt: '2026-05-25T10:01:00.000Z',
+    ...overrides,
+  };
+}
+
+async function appendLatestAssistantWithChoices(
+  fixture: Awaited<ReturnType<typeof createBackendFixture>>,
+  project: Awaited<ReturnType<typeof createMockStoryProject>>,
+  choices: readonly TestStoryChoice[] = [storyChoice()],
+) {
+  await fixture.backend.repositories.messages.appendMessage({
+    projectId: project.project.id,
+    sessionId: project.defaultSession.id,
+    role: 'user',
+    content: 'Я прислушиваюсь у двери.',
+  });
+  const assistant = await fixture.backend.repositories.messages.appendMessage({
+    projectId: project.project.id,
+    sessionId: project.defaultSession.id,
+    role: 'assistant',
+    content: 'За дверью кто-то тихо переставляет чашку.',
+  });
+
+  return fixture.backend.repositories.messages.updateMessage({
+    id: assistant.id,
+    metadata: {
+      story: {
+        choices: {
+          sourceAssistantMessageId: assistant.id,
+          stateSnapshotId: 'snapshot-after-turn',
+          generatedAt: '2026-05-25T10:01:00.000Z',
+          rawText: JSON.stringify({ choices }),
+          choices,
+        },
+      },
+    },
+  });
+}
+
 describe('story runtime service choices', () => {
   it('persists the selected generated choice id on the player turn metadata', async () => {
     const fakeAdapter: ProviderAdapter = {
@@ -26,6 +87,7 @@ describe('story runtime service choices', () => {
     try {
       const project = await createMockStoryProject(fixture.backend);
       await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      await appendLatestAssistantWithChoices(fixture, project);
 
       await fixture.backend.services.storyRuntime.sendTurn(
         {
@@ -40,14 +102,64 @@ describe('story runtime service choices', () => {
         sessionId: project.defaultSession.id,
         limit: 10,
       });
+      const playerTurn = messages.find((message) => message.content === 'Я тихо стучу в дверь.');
 
-      expect(messages[0]?.metadata).toMatchObject({
+      expect(playerTurn?.metadata).toMatchObject({
         story: {
           mode: 'interactive-story',
           selectedChoiceId: 'choice-knock',
           turnKind: 'player-action',
         },
       });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects unknown selected choice ids before appending a player turn or streaming', async () => {
+    const streamChat = vi.fn(async function* () {
+      yield { type: 'delta', delta: '' };
+      throw new Error('Provider stream should not be called for an unknown selected choice.');
+    });
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      streamChat,
+    };
+    const getAdapter = vi.fn(() => fakeAdapter);
+    const fixture = await createBackendFixture({ get: getAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      await appendLatestAssistantWithChoices(fixture, project);
+      const messagesBefore = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      await expect(
+        fixture.backend.services.storyRuntime.sendTurn(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Я выбираю несуществующий вариант.',
+            selectedChoiceId: 'choice-unknown',
+          },
+          vi.fn(),
+        ),
+      ).rejects.toThrow('Выбранный вариант действия больше недоступен.');
+
+      const messagesAfter = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+
+      expect(messagesAfter.map((message) => message.id)).toEqual(
+        messagesBefore.map((message) => message.id),
+      );
+      expect(getAdapter).not.toHaveBeenCalled();
+      expect(streamChat).not.toHaveBeenCalled();
     } finally {
       await fixture.cleanup();
     }
