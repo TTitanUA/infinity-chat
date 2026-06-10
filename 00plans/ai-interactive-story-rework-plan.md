@@ -472,10 +472,13 @@ and generated choices no longer feel current after later turns. Stage E's backen
 also complete: stale, unknown, malformed, incomplete, and spoofed selected choices now fail before the player
 turn is appended.
 
-Stage F's first debug/state surface slice is complete: turn debug details now open as grouped story
-diagnostic sections with readable summaries, while raw payloads remain available for secondary inspection.
+Stage F's debug/state surface slices are complete: turn debug details now open as grouped story diagnostic
+sections with readable summaries, raw payloads remain available for secondary inspection, and scene-state plus
+subjective proposal diagnostics now surface rejected changes, extraction errors, proposal review status counts
+and quality counts in plain language.
 
-Recommended next code stage: continue Stage F with a focused follow-up plan for clearer scene-state and
-proposal diagnostics. Keep runtime behavior unchanged, improve plain-language display for extraction errors,
-rejected scene-state changes and review status, preserve raw JSON as secondary inspection, and avoid changing
-canon, memory, state write paths, preload or IPC contracts.
+Recommended next code stage: continue Stage F with `00plans/story-state-branching-integrity.md`, a focused
+rollback/regenerate integrity slice. Keep runtime story turns from creating new scene-state deltas, but lock
+legacy branch-linked state snapshots so deleting or replacing a branch restores the current scene-state
+snapshot through existing message/snapshot cascades. Avoid changing renderer, preload, IPC contracts, canon,
+memory, subjective proposal review or gameplay mechanics behavior.
