@@ -493,3 +493,5 @@ existing explicit apply confirmation and backend promotion behavior.
 Recommended next code stage: start Stage H with a focused Codex/canon clarity plan. Make manual canon entries
 and visibility/status choices easier to understand during play, clarify what enters narrator context, and keep
 Codex as a drawer unless repeated use proves it needs a dedicated screen.
+
+Active Stage H plan: `00plans/story-codex-context-clarity-slice.md`.
