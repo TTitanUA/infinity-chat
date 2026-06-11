@@ -4,7 +4,7 @@
 
 Статус: Stage 1 acceptance spec for v2 planning.
 
-Источник: `00plans/ai-interactive-story-rough-plan.md`.
+Источник: старый rough plan, archived in git history after the `00plans` cleanup.
 
 Stage 6.18 note (2026-06-06): this is a historical MVP spec. Mechanics-heavy wording here is superseded
 by `00docs/ai-interactive-story-story-first-guardrails.md` and the agentic/subjective runtime docs. New

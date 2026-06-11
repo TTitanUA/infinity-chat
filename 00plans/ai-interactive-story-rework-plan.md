@@ -1,6 +1,6 @@
 # AI Interactive Story Rework Plan
 
-> Status: live rework plan, started 2026-05-26.
+> Status: completed rework plan, started 2026-05-26, closed 2026-06-11.
 >
 > This plan replaces the completed 13-stage delivery plan as the working document for fixing the shipped Story MVP. The old plans describe what was built; this plan describes how to make it feel good enough to use.
 
@@ -466,10 +466,11 @@ Closure:
 - Future Story work should start from a new defect, backlog item, or roadmap document instead of extending this
   completed rework plan in place.
 
-## Related Rework Logs
+## Plan Archive Note
 
-- Defect log: `00plans/ai-interactive-story-rework-defects.md`.
-- Completed repair slices: `00plans/ai-interactive-story-rework-completed-slices.md`.
+This file is the final retained `00plans` index for the completed AI Interactive Story rework. Historical
+per-slice implementation plans, defect logs and rough plans were removed from `00plans` after completion; git
+history keeps their detailed records if a future audit needs them.
 
 ## Next Action
 

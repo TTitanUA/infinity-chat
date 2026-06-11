@@ -14,7 +14,7 @@
 - `F:\projects\simple-story\00docs\NPC_PSYCHE_AND_KNOWLEDGE_DESIGN.md`
 - `F:\projects\simple-story\00docs\CONTEXT_AND_NPC_DESIGN.md`
 - `00docs/ai-interactive-story-story-first-guardrails.md`
-- текущие `infinity-chat` Story планы и runtime stages.
+- `00plans/ai-interactive-story-rework-plan.md` as the retained completed rework index.
 
 ## 1. Pivot Summary
 
@@ -325,51 +325,26 @@ character-agent isolation tests
 
 Старые `AI Interactive Story` документы не должны оставаться активными конкурирующими источниками правды.
 
-После утверждения pivot-а legacy routing зафиксирован в
-`00docs/ai-interactive-story-legacy-summary.md`.
+После утверждения pivot-а legacy routing был зафиксирован в
+`00docs/ai-interactive-story-legacy-summary.md`. После завершения Story rework подробные stage-планы удалены
+из активного `00plans`; их история остается в git history, а текущий retained index - это
+`00plans/ai-interactive-story-rework-plan.md`.
 
 Итоговое правило:
 
 ```text
 1. Новая Story-работа стартует из pivot-а, subjective roadmap, story-first guardrails
-   и live rework plan.
+   и завершенного rework-plan как исторического индекса.
 
-2. Старые rough/stage планы остаются историей и compatibility context.
+2. Старые rough/stage планы остаются историей в git history и compatibility context.
    Они не являются approval для новых mechanics-heavy или narrator-centered работ.
 
-3. Физическое удаление старых stage-планов можно делать только отдельным docs cleanup,
-   после проверки ссылок. До удаления summary является маршрутизатором.
+3. Если будущая работа нуждается в новом плане, она должна создать свежий focused plan или обновить
+   соответствующую roadmap/docs страницу, а не восстанавливать старый stage-план как активный источник.
 ```
 
-Очевидные кандидаты на консолидацию:
-
-```text
-00docs/ai-interactive-story-product-spec.md
-00plans/ai-interactive-story-rough-plan.md
-00plans/ai-interactive-story-stage-1-product-spec-and-acceptance.md
-00plans/ai-interactive-story-stage-2-enable-story-project-creation.md
-00plans/ai-interactive-story-stage-3-scene-preparation.md
-00plans/ai-interactive-story-stage-4-story-runtime-skeleton.md
-00plans/ai-interactive-story-stage-5-lightweight-mechanics-state.md
-00plans/ai-interactive-story-stage-6-story-ui-mvp.md
-00plans/ai-interactive-story-stage-7-character-agent-mvp.md
-00plans/ai-interactive-story-stage-8-codex-read-write-ui.md
-00plans/ai-interactive-story-stage-9-story-context-runtime.md
-00plans/ai-interactive-story-stage-10-scene-completion-canon-update.md
-00plans/ai-interactive-story-stage-11-session-memory-extraction.md
-00plans/ai-interactive-story-stage-12-narrative-semantic-retrieval.md
-00plans/ai-interactive-story-stage-13-polish-docs-e2e.md
-```
-
-Соседние планы классифицированы в legacy summary:
-
-```text
-00plans/ref-slug-ai-references-plan.md
-00plans/story-groups-faction-implementation-plan.md
-00plans/story-profile-fields-implementation-plan.md
-00plans/story-lines-readiness-audit-plan.md
-00plans/story-scenes-editor-role-plan.md
-```
+Удаленные per-stage планы не должны возвращаться в `00plans` как активные TODO. При необходимости их можно
+смотреть через git history.
 
 ## 10. Implementation Phases
 
