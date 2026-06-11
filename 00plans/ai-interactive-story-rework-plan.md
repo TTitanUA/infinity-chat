@@ -532,5 +532,11 @@ Stage J's narrative quality diagnostics slice is complete: low-quality but valid
 soft `story.narrativeQuality` metadata and a `Качество прозы` debug section without failing the turn, skipping
 memory, or suppressing subjective extraction.
 
-Recommended next Stage J slice: use the accumulated diagnostics for prompt tuning or optional user-facing
-quality controls, while keeping advisory quality signals separate from hard output guardrails.
+Stage J's narrator prompt tuning slice is complete: the narrator prompt now covers the same soft failure
+families tracked by diagnostics - chat framing, model/meta commentary and instruction echo - plus
+player-action request drift as prompt policy, while removing echo-prone diagnostic phrases from the visible
+policy text.
+
+Recommended next Stage J slice: either add lightweight aggregation for recent narrative-quality warnings in
+developer/debug surfaces, or move to another Story runtime quality defect only after real generated turns show
+which warning family still recurs.

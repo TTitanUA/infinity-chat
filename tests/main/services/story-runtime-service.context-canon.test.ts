@@ -100,7 +100,10 @@ describe('story runtime service context and canon', () => {
       expect(systemText).not.toContain(anna.id);
       expect(systemText).not.toContain(guard.id);
       expect(systemText).not.toContain(reference.id);
-      expect(systemText).toContain('не печатай choices/scene-state/debug metadata');
+      expect(systemText).toContain(
+        'не выводи варианты действий, состояние сцены, debug-поля или metadata',
+      );
+      expect(systemText).not.toContain('choices/scene-state/debug metadata');
       expect(systemText).not.toContain('choices/mechanics/debug metadata');
       expect(systemText).toContain('Choices генерируются отдельным служебным запросом');
       expect(capturedMessages[0]).toContainEqual({ role: 'user', content: 'Я говорю с Анной.' });

@@ -552,3 +552,30 @@ Verification:
 - `npm run lint`
 - `npm run test:story`
 - `npm run build`
+
+### 2026-06-11 - Stage J Narrator Prompt Tuning Slice
+
+Scope:
+
+- Tuned the Story narrator system prompt against the advisory narrative-quality diagnostics introduced in the
+  previous slice.
+- Added an explicit `Narrative quality policy` before project and scene setup, covering assistant/chat
+  acknowledgements, model/AI/meta commentary, instruction echo and player-action-as-request drift.
+- Replaced echo-prone prompt phrases such as `choices/scene-state/debug metadata` and `keep choices out` with
+  less copyable Russian policy text while preserving choices, mechanics and debug separation.
+- Kept prompt tuning separate from hard output guardrails: diagnostics remain soft metadata and recoverable
+  narrator failures still come only from the existing guardrail classifier.
+- Kept renderer, preload, IPC, provider routing, memory extraction, subjective extraction and durable Story
+  state behavior unchanged.
+
+Verification:
+
+- `npm exec -- vitest run tests/main/story/story-runtime-narrator-prompt.test.ts tests/main/story/story-runtime-narrative-quality.test.ts tests/main/story/story-runtime-narrator-response.test.ts`
+- `npm exec -- vitest run tests/main/services/story-runtime-service.context-canon.test.ts`
+- `npm exec -- prettier --check 00plans/story-runtime-narrator-prompt-tuning-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/main/story/story-runtime-narrator-prompt.ts tests/main/story/story-runtime-narrator-prompt.test.ts tests/main/services/story-runtime-service.context-canon.test.ts --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`

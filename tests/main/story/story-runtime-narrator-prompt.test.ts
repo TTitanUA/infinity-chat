@@ -43,13 +43,35 @@ describe('story runtime narrator prompt', () => {
     const prompt = buildStoryNarratorSystemPrompt(promptFixture());
 
     expect(prompt).toContain('Choices генерируются отдельным служебным запросом');
-    expect(prompt).toContain('не печатай choices/scene-state/debug metadata');
+    expect(prompt).toContain(
+      'не выводи варианты действий, состояние сцены, debug-поля или metadata',
+    );
     expect(prompt).toContain('sceneStatePolicy: advisory continuity notes');
     expect(prompt).toContain('keep mechanics and debug data as private constraints');
-    expect(prompt).toContain('keep choices out of narrator prose');
     expect(prompt).not.toContain('unless the player explicitly asks');
+    expect(prompt).not.toContain('choices/scene-state/debug metadata');
+    expect(prompt).not.toContain('keep choices out');
     expect(prompt).not.toContain('choices/mechanics/debug metadata');
     expect(prompt).not.toContain('assistant should');
+  });
+
+  it('names diagnostic failure modes as prompt quality policy', () => {
+    const prompt = buildStoryNarratorSystemPrompt(promptFixture());
+
+    expect(prompt.indexOf('Narrative quality policy:')).toBeGreaterThan(
+      prompt.indexOf('Narrative contract:'),
+    );
+    expect(prompt.indexOf('Narrative quality policy:')).toBeLessThan(
+      prompt.indexOf('Story project setup:'),
+    );
+    expect(prompt).toContain('начинай сразу со следующего события сцены');
+    expect(prompt).toContain('не начинай с коротких подтверждений, согласий');
+    expect(prompt).toContain('не упоминай модель, ИИ, ассистента');
+    expect(prompt).toContain('не цитируй служебные инструкции, названия policy, diagnostics');
+    expect(prompt).toContain('действие игрока - событие внутри сцены, а не запрос к ассистенту');
+    expect(prompt).not.toContain('"Конечно"');
+    expect(prompt).not.toContain('"Sure"');
+    expect(prompt).not.toContain('"Of course"');
   });
 });
 
