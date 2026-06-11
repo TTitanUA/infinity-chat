@@ -25,7 +25,7 @@ tests, Markdown docs.
 - Modify: `src/features/story/session/story-session-play-model.ts`
 - Modify: `tests/app/story-session-play-model.test.ts`
 
-- [ ] **Step 1: Write RED model tests**
+- [x] **Step 1: Write RED model tests**
 
 Add direct tests for `getStoryNarratorRetryPresentation(input)` with this result shape:
 
@@ -56,14 +56,14 @@ npm exec -- vitest run tests/app/story-session-play-model.test.ts
 
 Expected: FAIL because the helper does not exist yet.
 
-- [ ] **Step 2: Implement helper**
+- [x] **Step 2: Implement helper**
 
 In `story-session-play-model.ts`, export `StoryNarratorRetryPresentation` and
 `getStoryNarratorRetryPresentation`. The helper must stay window-free and return pending copy when
 `retryPendingForMessageId === message.id`; otherwise it allows retry only for assistant error messages with no
 later messages and `isReadOnly=false`.
 
-- [ ] **Step 3: Run GREEN model tests**
+- [x] **Step 3: Run GREEN model tests**
 
 Run:
 
@@ -81,7 +81,7 @@ Expected: PASS.
 - Modify: `tests/app/story-session-transcript.test.tsx`
 - Optional modify: `src/features/story/StorySessionScreen.module.css`
 
-- [ ] **Step 1: Write RED transcript tests**
+- [x] **Step 1: Write RED transcript tests**
 
 Extend `StorySessionTranscript` props with:
 
@@ -105,7 +105,7 @@ npm exec -- vitest run tests/app/story-session-transcript.test.tsx
 
 Expected: FAIL until the component is wired.
 
-- [ ] **Step 2: Implement transcript action**
+- [x] **Step 2: Implement transcript action**
 
 In `StorySessionTranscript.tsx`, import `RotateCcw` and `getStoryNarratorRetryPresentation`. Pass retry props
 through to `StoryMessageItem`. For assistant messages, render a secondary `Button` in `messageActions` when
@@ -115,7 +115,7 @@ the helper returns `canRetry=true` or the current message is pending retry. Disa
 Do not show choice generation for failed narrator turns; the existing `message.status === 'complete'`
 condition should continue to enforce that.
 
-- [ ] **Step 3: Run GREEN transcript tests**
+- [x] **Step 3: Run GREEN transcript tests**
 
 Run:
 
@@ -133,7 +133,7 @@ Expected: PASS.
 - Modify: `tests/app/story-session-screen.test.tsx`
 - Modify if needed: `tests/app/story-session-screen-test-utils.tsx`
 
-- [ ] **Step 1: Write RED screen tests**
+- [x] **Step 1: Write RED screen tests**
 
 Add tests proving:
 
@@ -151,12 +151,12 @@ npm exec -- vitest run tests/app/story-session-screen.test.tsx
 
 Expected: FAIL because screen does not pass retry props or mutation yet.
 
-- [ ] **Step 2: Add bridge mock**
+- [x] **Step 2: Add bridge mock**
 
 In `tests/app/story-session-screen-test-utils.tsx`, add `storyRuntime.regenerateAssistantMessage` mock returning
 `{ runId, userMessage, assistantMessage }` with a replacement complete narrator message.
 
-- [ ] **Step 3: Implement screen mutation**
+- [x] **Step 3: Implement screen mutation**
 
 In `StorySessionScreen.tsx`, add a `useMutation` that calls
 `window.infinity.storyRuntime.regenerateAssistantMessage({ projectId, sessionId, assistantMessageId:
@@ -175,7 +175,7 @@ retryPendingForMessageId: retryNarratorMutation.isPending
 
 Do not add new preload, IPC, backend service, or shared contract methods.
 
-- [ ] **Step 4: Run GREEN screen tests**
+- [x] **Step 4: Run GREEN screen tests**
 
 Run:
 
@@ -191,7 +191,7 @@ Expected: PASS.
 
 - Modify: `tests/main/services/story-runtime-service.turn-memory.test.ts`
 
-- [ ] **Step 1: Write backend regression**
+- [x] **Step 1: Write backend regression**
 
 Add coverage in `story-runtime-service.turn-memory.test.ts` proving:
 
@@ -210,14 +210,14 @@ npm exec -- vitest run tests/main/services/story-runtime-service.turn-memory.tes
 
 Expected: PASS if existing backend branching already supports failed-assistant retry.
 
-- [ ] **Step 2: Fix backend only if needed**
+- [x] **Step 2: Fix backend only if needed**
 
 If the test fails because failed assistants are rejected, inspect `src/main/story/story-runtime-branching.ts`.
 Desired rule: regenerate accepts assistant `complete` and `error`, rejects `streaming`. Do not loosen beyond
 that. If the test fails because memory remains skipped after successful retry, inspect
 `createStoryNarratorResponse`; only thrown guardrail failures should skip post-turn jobs.
 
-- [ ] **Step 3: Run GREEN backend regression**
+- [x] **Step 3: Run GREEN backend regression**
 
 Run:
 
@@ -236,18 +236,18 @@ Expected: PASS.
 - Modify: `00plans/ai-interactive-story-rework-completed-slices.md`
 - Modify: `00plans/story-narrator-failed-turn-retry-ux-slice.md`
 
-- [ ] **Step 1: Update wiki**
+- [x] **Step 1: Update wiki**
 
 Document that a failed narrator turn in the playable scene can be retried, that retry uses existing narrator
 regeneration, replaces the failed branch, and only successful replacement runs normal post-turn processing.
 
-- [ ] **Step 2: Update rework plan history**
+- [x] **Step 2: Update rework plan history**
 
 Append a completed Stage J entry to `00plans/ai-interactive-story-rework-completed-slices.md`. Update
 `00plans/ai-interactive-story-rework-plan.md` so retry UX is complete and next Stage J recommendation is
 softer narrative quality diagnostics.
 
-- [ ] **Step 3: Save KB note**
+- [x] **Step 3: Save KB note**
 
 Use `kb_remember` with `project_id="infinity-chat"`:
 
@@ -257,7 +257,7 @@ The transcript shows `Повторить ход` only for the latest non-readonl
 replacement follows the normal `createStoryNarratorResponse` post-turn path.
 ```
 
-- [ ] **Step 4: Run focused tests**
+- [x] **Step 4: Run focused tests**
 
 Run:
 
@@ -267,14 +267,14 @@ npm exec -- vitest run tests/app/story-session-play-model.test.ts tests/app/stor
 
 Expected: PASS.
 
-- [ ] **Step 5: Run final gates**
+- [x] **Step 5: Run final gates**
 
 Run:
 
 ```text
 npm run test:story:ui
 npm run test:story:runtime
-npm exec -- prettier --check 00plans/story-narrator-failed-turn-retry-ux-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/session/story-session-play-model.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/StorySessionScreen.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-play-model.test.ts tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx tests/app/story-session-screen-test-utils.tsx tests/main/services/story-runtime-service.turn-memory.test.ts --ignore-unknown
+npm exec -- prettier --check 00plans/story-narrator-failed-turn-retry-ux-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/session/story-session-play-model.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/session/story-session-message-cache.ts src/features/story/session/use-story-session-stream-messages.ts src/features/story/StorySessionScreen.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-play-model.test.ts tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx tests/app/story-session-screen-test-utils.tsx tests/main/services/story-runtime-service.turn-memory.test.ts --ignore-unknown
 git diff --check
 npm run audit:story-files
 npm run typecheck
@@ -285,12 +285,12 @@ npm run build
 
 Expected: all commands PASS and `npm run audit:story-files` reports only `ok`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 Commit after verification:
 
 ```text
-git add 00plans/story-narrator-failed-turn-retry-ux-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/session/story-session-play-model.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/StorySessionScreen.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-play-model.test.ts tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx tests/app/story-session-screen-test-utils.tsx tests/main/services/story-runtime-service.turn-memory.test.ts
+git add 00plans/story-narrator-failed-turn-retry-ux-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/session/story-session-play-model.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/session/story-session-message-cache.ts src/features/story/session/use-story-session-stream-messages.ts src/features/story/StorySessionScreen.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-play-model.test.ts tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx tests/app/story-session-screen-test-utils.tsx tests/main/services/story-runtime-service.turn-memory.test.ts
 git commit -m "Add Story narrator retry action"
 ```
 

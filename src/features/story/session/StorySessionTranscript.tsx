@@ -1,4 +1,4 @@
-import { Bug, RefreshCw, Route, Sparkles } from 'lucide-react';
+import { Bug, RefreshCw, RotateCcw, Route, Sparkles } from 'lucide-react';
 import type { JSX } from 'react';
 import { formatMessageTime, type ChatMessage } from '@features/chat/chat-message-model';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
@@ -11,6 +11,7 @@ import {
 import { getStoryChoiceGroupPresentation } from './story-session-choice-lifecycle-model';
 import {
   getSceneLengthPresentation,
+  getStoryNarratorRetryPresentation,
   getStoryMessagePresentation,
   getStoryTranscriptEmptyState,
 } from './story-session-play-model';
@@ -25,7 +26,9 @@ type StorySessionTranscriptProps = {
   readonly onGenerateChoices: (message: ChatMessage) => void;
   readonly onOpenDebug: (message: ChatMessage) => void;
   readonly onOpenTrace: (message: ChatMessage) => void;
+  readonly onRetryNarratorTurn: (message: ChatMessage) => void;
   readonly onSelectChoice: (choice: StoryChoice) => void;
+  readonly retryPendingForMessageId: string | null;
 };
 
 export function StorySessionTranscript({
@@ -37,7 +40,9 @@ export function StorySessionTranscript({
   onGenerateChoices,
   onOpenDebug,
   onOpenTrace,
+  onRetryNarratorTurn,
   onSelectChoice,
+  retryPendingForMessageId,
 }: StorySessionTranscriptProps): JSX.Element {
   const emptyState = getStoryTranscriptEmptyState({ isLoading, isReadOnly });
 
@@ -61,7 +66,9 @@ export function StorySessionTranscript({
             onGenerateChoices={onGenerateChoices}
             onOpenDebug={onOpenDebug}
             onOpenTrace={onOpenTrace}
+            onRetryNarratorTurn={onRetryNarratorTurn}
             onSelectChoice={onSelectChoice}
+            retryPendingForMessageId={retryPendingForMessageId}
           />
         ))
       )}
@@ -78,7 +85,9 @@ function StoryMessageItem({
   onGenerateChoices,
   onOpenDebug,
   onOpenTrace,
+  onRetryNarratorTurn,
   onSelectChoice,
+  retryPendingForMessageId,
 }: {
   readonly choicePendingForMessageId: string | null;
   readonly hasLaterMessages: boolean;
@@ -88,7 +97,9 @@ function StoryMessageItem({
   readonly onGenerateChoices: (message: ChatMessage) => void;
   readonly onOpenDebug: (message: ChatMessage) => void;
   readonly onOpenTrace: (message: ChatMessage) => void;
+  readonly onRetryNarratorTurn: (message: ChatMessage) => void;
   readonly onSelectChoice: (choice: StoryChoice) => void;
+  readonly retryPendingForMessageId: string | null;
 }): JSX.Element {
   const isAssistant = message.role === 'assistant';
   const choices = getStoryChoicesFromMessage(message);
@@ -100,6 +111,14 @@ function StoryMessageItem({
     isAssistant &&
     message.status === 'complete' &&
     message.id === latestAssistantId;
+  const retryPresentation = getStoryNarratorRetryPresentation({
+    hasLaterMessages,
+    isReadOnly,
+    message,
+    retryPendingForMessageId,
+  });
+  const showRetryAction =
+    isAssistant && (retryPresentation.canRetry || retryPendingForMessageId === message.id);
   const choiceGroup =
     isAssistant && choices.length > 0
       ? getStoryChoiceGroupPresentation({
@@ -141,6 +160,21 @@ function StoryMessageItem({
           <IconButton label="Детали хода" onClick={() => onOpenDebug(message)}>
             <Bug aria-hidden="true" size={16} />
           </IconButton>
+          {showRetryAction ? (
+            <Button
+              aria-label={retryPresentation.ariaLabel}
+              disabled={!retryPresentation.canRetry}
+              onClick={() => {
+                if (retryPresentation.canRetry) {
+                  onRetryNarratorTurn(message);
+                }
+              }}
+              variant="secondary"
+            >
+              <RotateCcw aria-hidden="true" size={16} />
+              {retryPresentation.label}
+            </Button>
+          ) : null}
           {canGenerateChoices ? (
             <Button
               disabled={isChoicePending}

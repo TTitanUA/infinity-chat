@@ -64,6 +64,7 @@ describe('StorySessionTranscript', () => {
     const onGenerateChoices = vi.fn();
     const onOpenDebug = vi.fn();
     const onOpenTrace = vi.fn();
+    const onRetryNarratorTurn = vi.fn();
     const onSelectChoice = vi.fn();
     const offeredChoice = choice();
     const olderAssistant = message({
@@ -107,7 +108,9 @@ describe('StorySessionTranscript', () => {
         onGenerateChoices={onGenerateChoices}
         onOpenDebug={onOpenDebug}
         onOpenTrace={onOpenTrace}
+        onRetryNarratorTurn={onRetryNarratorTurn}
         onSelectChoice={onSelectChoice}
+        retryPendingForMessageId={null}
       />,
     );
 
@@ -136,6 +139,117 @@ describe('StorySessionTranscript', () => {
     expect(onOpenDebug).toHaveBeenCalledWith(latestAssistant);
     expect(onGenerateChoices).toHaveBeenCalledWith(latestAssistant);
     expect(onSelectChoice).toHaveBeenCalledWith(offeredChoice);
+  });
+
+  it('renders a retry action for the latest failed narrator turn', () => {
+    const onRetryNarratorTurn = vi.fn();
+    const failedAssistant = message({
+      id: 'assistant-failed',
+      status: 'error',
+      content: 'Не удалось продолжить сцену.',
+      orderIndex: 1,
+    });
+
+    render(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId="assistant-failed"
+        messages={[
+          message({
+            id: 'user-1',
+            role: 'user',
+            content: 'Я открываю дверь.',
+            orderIndex: 0,
+          }),
+          failedAssistant,
+        ]}
+        onGenerateChoices={vi.fn()}
+        onOpenDebug={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onRetryNarratorTurn={onRetryNarratorTurn}
+        onSelectChoice={vi.fn()}
+        retryPendingForMessageId={null}
+      />,
+    );
+
+    const retryButton = screen.getByRole('button', { name: 'Повторить ход нарратора' });
+
+    expect(
+      screen.queryByRole('button', { name: 'Сгенерировать варианты' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(retryButton);
+    expect(onRetryNarratorTurn).toHaveBeenCalledWith(failedAssistant);
+  });
+
+  it('does not render a retry action for older failed narrator turns', () => {
+    const failedAssistant = message({
+      id: 'assistant-failed',
+      status: 'error',
+      content: 'Не удалось продолжить сцену.',
+      orderIndex: 1,
+    });
+
+    render(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId="assistant-latest"
+        messages={[
+          failedAssistant,
+          message({
+            id: 'assistant-latest',
+            content: 'Сцена уже продолжилась.',
+            orderIndex: 2,
+          }),
+        ]}
+        onGenerateChoices={vi.fn()}
+        onOpenDebug={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onRetryNarratorTurn={vi.fn()}
+        onSelectChoice={vi.fn()}
+        retryPendingForMessageId={null}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', { name: 'Повторить ход нарратора' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('renders a disabled pending retry action for the matching narrator turn', () => {
+    const onRetryNarratorTurn = vi.fn();
+    const failedAssistant = message({
+      id: 'assistant-failed',
+      status: 'error',
+      content: 'Не удалось продолжить сцену.',
+      orderIndex: 1,
+    });
+
+    render(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId="assistant-failed"
+        messages={[failedAssistant]}
+        onGenerateChoices={vi.fn()}
+        onOpenDebug={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onRetryNarratorTurn={onRetryNarratorTurn}
+        onSelectChoice={vi.fn()}
+        retryPendingForMessageId="assistant-failed"
+      />,
+    );
+
+    const pendingButton = screen.getByRole('button', { name: 'Повторяем ход нарратора' });
+
+    expect(pendingButton).toBeDisabled();
+    expect(pendingButton).toHaveTextContent('Повторяем...');
+    fireEvent.click(pendingButton);
+    expect(onRetryNarratorTurn).not.toHaveBeenCalled();
   });
 
   it('keeps choices from older narrator turns visible but not selectable', () => {
@@ -174,7 +288,9 @@ describe('StorySessionTranscript', () => {
         onGenerateChoices={vi.fn()}
         onOpenDebug={vi.fn()}
         onOpenTrace={vi.fn()}
+        onRetryNarratorTurn={vi.fn()}
         onSelectChoice={onSelectChoice}
+        retryPendingForMessageId={null}
       />,
     );
 
@@ -193,7 +309,9 @@ describe('StorySessionTranscript', () => {
       onGenerateChoices: vi.fn(),
       onOpenDebug: vi.fn(),
       onOpenTrace: vi.fn(),
+      onRetryNarratorTurn: vi.fn(),
       onSelectChoice: vi.fn(),
+      retryPendingForMessageId: null,
     };
     const { rerender } = render(
       <StorySessionTranscript

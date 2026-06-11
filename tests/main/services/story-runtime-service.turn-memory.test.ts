@@ -324,4 +324,113 @@ describe('story runtime service turn memory', () => {
       await fixture.cleanup();
     }
   });
+
+  it('runs normal memory extraction when regenerating a failed narrator JSON guardrail turn', async () => {
+    let attempt = 0;
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        attempt += 1;
+
+        if (attempt === 1) {
+          yield { type: 'delta', delta: '{"choices":["Открыть дверь"]}' };
+        } else {
+          yield { type: 'delta', delta: 'Анна открывает дверь и ждет ответа.' };
+        }
+
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const memoryExtractionPolicy = {
+      afterAssistantCompletion: vi.fn(async () => ({
+        status: 'enqueued' as const,
+        jobId: 'job-story-retry',
+      })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        createTestProviderAdapterRegistry(() => fakeAdapter),
+        undefined,
+        { memoryExtractionPolicy },
+      );
+      const firstEmit = vi.fn();
+
+      await expect(
+        runtime.sendTurn(
+          {
+            projectId: project.project.id,
+            sessionId: project.defaultSession.id,
+            content: 'Я открываю дверь.',
+          },
+          firstEmit,
+        ),
+      ).rejects.toMatchObject({
+        userFacing: {
+          code: 'unavailable',
+          message: 'Нарратор вернул JSON вместо прозы сцены.',
+        },
+      });
+
+      const afterFailedAttempt = await fixture.backend.services.messages.listRecent({
+        sessionId: project.defaultSession.id,
+        limit: 10,
+      });
+      const failedAssistant = afterFailedAttempt.find((message) => message.role === 'assistant');
+
+      expect(attempt).toBe(1);
+      expect(firstEmit.mock.calls.map(([event]) => event.type)).toEqual([
+        'started',
+        'delta',
+        'failed',
+      ]);
+      expect(failedAssistant).toMatchObject({
+        role: 'assistant',
+        status: 'error',
+        content: '{"choices":["Открыть дверь"]}',
+        metadata: expect.objectContaining({
+          error: {
+            code: 'unavailable',
+            message: 'Нарратор вернул JSON вместо прозы сцены.',
+          },
+        }),
+      });
+      expect(memoryExtractionPolicy.afterAssistantCompletion).not.toHaveBeenCalled();
+
+      const regenerateResult = await runtime.regenerateAssistantMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: failedAssistant!.id,
+        },
+        vi.fn(),
+      );
+
+      expect(attempt).toBe(2);
+      expect(regenerateResult.assistantMessage).toMatchObject({
+        role: 'assistant',
+        status: 'complete',
+        content: 'Анна открывает дверь и ждет ответа.',
+      });
+      expect(regenerateResult.assistantMessage.id).not.toBe(failedAssistant!.id);
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledTimes(1);
+      expect(memoryExtractionPolicy.afterAssistantCompletion).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        runId: regenerateResult.runId,
+        userMessageId: regenerateResult.userMessage.id,
+        assistantMessageId: regenerateResult.assistantMessage.id,
+        memoryEnabled: true,
+        source: 'story-narrator-turn',
+        candidateScopeType: 'session',
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

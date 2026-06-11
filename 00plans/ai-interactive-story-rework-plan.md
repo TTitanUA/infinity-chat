@@ -524,5 +524,9 @@ service JSON/code blocks, inline choices and debug/state metadata - now fail as 
 errors before completed events. Bad output is preserved on the failed assistant message for diagnostics, while
 subjective extraction and memory extraction are skipped for that rejected turn.
 
-Recommended next Stage J slice: add softer narrative quality signals or retry UX around recoverable narrator
-failures, keeping prompt quality checks separate from hard protocol-shaped output guardrails.
+Stage J's narrator failed-turn retry UX slice is complete: the latest failed narrator turn can be retried from
+the transcript through the existing `storyRuntime:regenerateAssistantMessage` path, with replacement messages
+upserted into the play screen and normal post-turn jobs resuming only after successful replacement prose.
+
+Recommended next Stage J slice: add softer narrative quality diagnostics for low-quality but valid prose,
+keeping those signals separate from hard protocol-shaped output guardrails and recoverable retry UX.

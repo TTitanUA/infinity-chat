@@ -538,6 +538,21 @@ export function setupStorySessionScreenTestBridge(
           }),
           choices: [choice()],
         })),
+        regenerateAssistantMessage: vi.fn(async () => ({
+          runId: 'run-retry-1',
+          userMessage: message({
+            id: 'user-1',
+            role: 'user',
+            content: 'Я захожу на кухню.',
+            orderIndex: 0,
+          }),
+          assistantMessage: message({
+            id: 'assistant-retry-1',
+            content: 'Анна продолжает сцену без сбоя.',
+            orderIndex: 1,
+            status: 'complete',
+          }),
+        })),
         onStreamEvent: vi.fn((listener: (event: StoryStreamEvent) => void) => {
           storySessionScreenStreamListener = listener;
           return () => undefined;

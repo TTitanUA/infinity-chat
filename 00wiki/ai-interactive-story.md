@@ -63,6 +63,8 @@ Story runtime собирает narrator prompt как scene-first контрак
 
 Если provider возвращает пустой ответ, служебный JSON/code block, inline choices или debug/state metadata вместо прозы, narrator turn помечается как failed/error, а память и subjective extraction для такого ответа не запускаются.
 
+В playable-сцене последний failed/error ход нарратора можно повторить. Повтор использует существующую narrator regeneration ветку, заменяет failed branch и запускает обычную post-turn обработку только после успешной replacement-прозы.
+
 ## Варианты действий
 
 Для завершенного ответа нарратора можно отдельно сгенерировать варианты действий. Они сохраняются в metadata ответа, не добавляются в прозу нарратора и могут быть выбраны как следующий ход игрока.

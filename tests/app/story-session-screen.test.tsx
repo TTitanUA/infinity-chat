@@ -120,6 +120,65 @@ describe('StorySessionScreen', () => {
     expect(window.infinity.storyRuntime.sendTurn).not.toHaveBeenCalled();
   });
 
+  it('retries a failed narrator turn and shows the replacement content', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([
+        message({ id: 'user-1', role: 'user', content: 'Я захожу на кухню.', orderIndex: 0 }),
+        message({
+          id: 'assistant-failed',
+          orderIndex: 1,
+          status: 'error',
+          content: 'Не удалось сгенерировать ответ нарратора.',
+        }),
+      ]),
+    );
+
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Повторить ход нарратора' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.regenerateAssistantMessage).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        assistantMessageId: 'assistant-failed',
+      });
+    });
+    expect(await screen.findByText('Анна продолжает сцену без сбоя.')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Не удалось сгенерировать ответ нарратора.'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows retry errors while leaving the failed narrator turn visible', async () => {
+    vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
+      page([
+        message({ id: 'user-1', role: 'user', content: 'Я захожу на кухню.', orderIndex: 0 }),
+        message({
+          id: 'assistant-failed',
+          orderIndex: 1,
+          status: 'error',
+          content: 'Не удалось сгенерировать ответ нарратора.',
+        }),
+      ]),
+    );
+    vi.mocked(window.infinity.storyRuntime.regenerateAssistantMessage).mockRejectedValueOnce({
+      userFacing: {
+        code: 'retry-failed',
+        message: 'Повторный ход тоже сорвался.',
+      },
+    });
+
+    renderStory();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Повторить ход нарратора' }));
+
+    expect(await screen.findByText('Повторный ход тоже сорвался.')).toBeInTheDocument();
+    expect(screen.getByText('Не удалось сгенерировать ответ нарратора.')).toBeInTheDocument();
+  });
+
   it('only exposes choice generation on the latest completed narrator turn', async () => {
     vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
       page([

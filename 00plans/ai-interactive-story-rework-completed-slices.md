@@ -498,3 +498,31 @@ Verification:
 - `npm run lint`
 - `npm run test:story`
 - `npm run build`
+
+### 2026-06-11 - Stage J Narrator Failed Turn Retry UX Slice
+
+Scope:
+
+- Added a retry action for the latest failed narrator turn in the playable Story transcript.
+- Reused the existing `storyRuntime:regenerateAssistantMessage` IPC/preload/backend path instead of adding a
+  new command.
+- Kept retry eligibility in a window-free Story session presentation helper and kept `StorySessionScreen.tsx`
+  as the typed `window.infinity` mutation/cache container.
+- Upserted successful replacement user/assistant messages into the transcript cache and refreshed context plus
+  pending subjective proposal state.
+- Preserved failed retry attempts as visible runtime errors while leaving the failed narrator turn in place.
+- Added backend regression coverage proving a successful retry after a guardrail failure can run normal memory
+  extraction for the replacement narrator turn.
+
+Verification:
+
+- `npm exec -- vitest run tests/app/story-session-play-model.test.ts tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx tests/main/services/story-runtime-service.turn-memory.test.ts`
+- `npm run test:story:ui`
+- `npm run test:story:runtime`
+- `npm exec -- prettier --check 00plans/story-narrator-failed-turn-retry-ux-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/features/story/session/story-session-play-model.ts src/features/story/session/StorySessionTranscript.tsx src/features/story/session/story-session-message-cache.ts src/features/story/session/use-story-session-stream-messages.ts src/features/story/StorySessionScreen.tsx src/features/story/StorySessionScreen.module.css tests/app/story-session-play-model.test.ts tests/app/story-session-transcript.test.tsx tests/app/story-session-screen.test.tsx tests/app/story-session-screen-test-utils.tsx tests/main/services/story-runtime-service.turn-memory.test.ts --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`

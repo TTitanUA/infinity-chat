@@ -1,20 +1,18 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useUiStore } from '@app/state';
 import { formatContextPercent } from '@features/chat/chat-context-state-model';
 import {
   flattenMessagePages,
-  seedMessageWindow,
-  upsertMessageIntoPages,
   type MessagePage,
   type MessagePagesData,
 } from '@features/chat/chat-message-pages';
-import { mergeChatStreamEvent, type ChatMessage } from '@features/chat/chat-message-model';
+import type { ChatMessage } from '@features/chat/chat-message-model';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
 import { MessageTraceDialog } from '@features/chat/MessageTraceDialog';
 import { memoryQueryKeys } from '@features/memory/memory-query-keys';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
-import type { IpcRequest, IpcResponse, StoryStreamEvent, UserFacingError } from '@shared/ipc';
+import type { IpcRequest, IpcResponse, UserFacingError } from '@shared/ipc';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   getSceneLengthSignals,
@@ -25,6 +23,12 @@ import {
 } from './story-session-model';
 import { storyCodexQueryKeys } from './story-codex-query-keys';
 import { StorySessionScreenView } from './session/StorySessionScreenView';
+import {
+  replaceStoryRuntimeTurnBranch,
+  upsertExistingStoryRuntimeMessage,
+  upsertStoryRuntimeAssistantMessage,
+  upsertStoryRuntimeTurnMessages,
+} from './session/story-session-message-cache';
 import { toStorySessionUserFacingError } from './session/story-session-screen-errors';
 import {
   getScenePlayerRole,
@@ -32,6 +36,7 @@ import {
   type ScenePlayerRoleDraft,
   type ScenePlayerRoleMode,
 } from './session/story-scene-player-role';
+import { useStorySessionStreamMessages } from './session/use-story-session-stream-messages';
 import { storyQueryKeys } from './story-query-keys';
 import type { SubjectiveProposalSourceFilter } from './story-subjective-inbox-model';
 
@@ -189,10 +194,7 @@ export function StorySessionScreen({
       invalidateContextState();
       void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
-        upsertMessageIntoPages(
-          upsertMessageIntoPages(current, result.userMessage),
-          result.assistantMessage,
-        ),
+        upsertStoryRuntimeTurnMessages(current, result),
       );
     },
   });
@@ -210,7 +212,26 @@ export function StorySessionScreen({
       setRuntimeError(null);
       invalidateContextState();
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
-        upsertMessageIntoPages(current, result.assistantMessage),
+        upsertStoryRuntimeAssistantMessage(current, result.assistantMessage),
+      );
+    },
+  });
+  const retryNarratorMutation = useMutation({
+    mutationFn: (message: ChatMessage) =>
+      window.infinity.storyRuntime.regenerateAssistantMessage({
+        projectId,
+        sessionId,
+        assistantMessageId: message.id,
+      }),
+    onError: (error) => {
+      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось повторить ход нарратора.'));
+    },
+    onSuccess: (result) => {
+      setRuntimeError(null);
+      invalidateContextState();
+      void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
+      queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
+        replaceStoryRuntimeTurnBranch(current, result),
       );
     },
   });
@@ -314,11 +335,7 @@ export function StorySessionScreen({
 
       if (assistantMessage !== null) {
         queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
-          current?.pages.some((page) =>
-            page.messages.some((message) => message.id === assistantMessage.id),
-          )
-            ? upsertMessageIntoPages(current, assistantMessage)
-            : current,
+          upsertExistingStoryRuntimeMessage(current, assistantMessage),
         );
         setDebugMessage((current) =>
           current?.id === assistantMessage.id ? assistantMessage : current,
@@ -333,33 +350,13 @@ export function StorySessionScreen({
     },
   });
 
-  useEffect(() => {
-    return window.infinity.storyRuntime.onStreamEvent((event: StoryStreamEvent) => {
-      const current = queryClient.getQueryData<MessagePagesData>(queryKey);
-      const currentMessages = flattenMessagePages(current);
-      const result = mergeChatStreamEvent(currentMessages, event, { projectId, sessionId });
-
-      if (result.messages === currentMessages) {
-        return;
-      }
-
-      queryClient.setQueryData<MessagePagesData>(
-        queryKey,
-        seedMessageWindow({
-          messages: [...result.messages],
-          pageInfo: {
-            oldestOrderIndex: result.messages[0]?.orderIndex ?? null,
-            newestOrderIndex: result.messages.at(-1)?.orderIndex ?? null,
-            hasMoreBefore: current?.pages.some((page) => page.pageInfo.hasMoreBefore) ?? false,
-            hasMoreAfter: current?.pages.some((page) => page.pageInfo.hasMoreAfter) ?? false,
-          },
-        }),
-      );
-      if (event.type === 'completed' || event.type === 'failed') {
-        invalidateContextState();
-      }
-    });
-  }, [invalidateContextState, projectId, queryClient, queryKey, sessionId]);
+  useStorySessionStreamMessages({
+    onFinalEvent: invalidateContextState,
+    projectId,
+    queryClient,
+    queryKey,
+    sessionId,
+  });
 
   function handleSubmit(): void {
     const content = draft.trim();
@@ -590,7 +587,11 @@ export function StorySessionScreen({
         onGenerateChoices: (target) => choicesMutation.mutate(target),
         onOpenDebug: handleDebugOpen,
         onOpenTrace: setTraceMessage,
+        onRetryNarratorTurn: (target) => retryNarratorMutation.mutate(target),
         onSelectChoice: handleChoiceSelect,
+        retryPendingForMessageId: retryNarratorMutation.isPending
+          ? (retryNarratorMutation.variables?.id ?? null)
+          : null,
       }}
     />
   );

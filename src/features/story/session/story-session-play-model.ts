@@ -23,9 +23,22 @@ export type StoryChoicePresentation = {
   readonly ariaLabel: string;
 };
 
+export type StoryNarratorRetryPresentation = {
+  readonly canRetry: boolean;
+  readonly label: string;
+  readonly ariaLabel: string;
+};
+
 type StoryTranscriptEmptyStateInput = {
   readonly isLoading: boolean;
   readonly isReadOnly: boolean;
+};
+
+type StoryNarratorRetryPresentationInput = {
+  readonly hasLaterMessages: boolean;
+  readonly isReadOnly: boolean;
+  readonly message: ChatMessage;
+  readonly retryPendingForMessageId: string | null;
 };
 
 export function getStoryTranscriptEmptyState(
@@ -82,5 +95,27 @@ export function getStoryChoicePresentation(choice: StoryChoice): StoryChoicePres
     label,
     actionPreview,
     ariaLabel: `Выбрать вариант: ${label}`,
+  };
+}
+
+export function getStoryNarratorRetryPresentation(
+  input: StoryNarratorRetryPresentationInput,
+): StoryNarratorRetryPresentation {
+  if (input.retryPendingForMessageId === input.message.id) {
+    return {
+      canRetry: false,
+      label: 'Повторяем...',
+      ariaLabel: 'Повторяем ход нарратора',
+    };
+  }
+
+  return {
+    canRetry:
+      input.message.role === 'assistant' &&
+      input.message.status === 'error' &&
+      !input.hasLaterMessages &&
+      !input.isReadOnly,
+    label: 'Повторить ход',
+    ariaLabel: 'Повторить ход нарратора',
   };
 }

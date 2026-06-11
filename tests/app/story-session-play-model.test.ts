@@ -3,6 +3,7 @@ import {
   getSceneLengthPresentation,
   getStoryChoicePresentation,
   getStoryMessagePresentation,
+  getStoryNarratorRetryPresentation,
   getStoryTranscriptEmptyState,
 } from '@features/story/session/story-session-play-model';
 import type { ChatMessage } from '@features/chat/chat-message-model';
@@ -114,6 +115,96 @@ describe('story-session-play-model', () => {
       label: 'Постучать',
       actionPreview: 'Я тихо стучу в дверь.',
       ariaLabel: 'Выбрать вариант: Постучать',
+    });
+  });
+
+  it('allows retry for the latest editable failed narrator turn', () => {
+    expect(
+      getStoryNarratorRetryPresentation({
+        hasLaterMessages: false,
+        isReadOnly: false,
+        message: message({ role: 'assistant', status: 'error' }),
+        retryPendingForMessageId: null,
+      }),
+    ).toEqual({
+      canRetry: true,
+      label: 'Повторить ход',
+      ariaLabel: 'Повторить ход нарратора',
+    });
+  });
+
+  it('returns pending retry copy for the matching message', () => {
+    expect(
+      getStoryNarratorRetryPresentation({
+        hasLaterMessages: false,
+        isReadOnly: false,
+        message: message({ id: 'assistant-pending', role: 'assistant', status: 'error' }),
+        retryPendingForMessageId: 'assistant-pending',
+      }),
+    ).toEqual({
+      canRetry: false,
+      label: 'Повторяем...',
+      ariaLabel: 'Повторяем ход нарратора',
+    });
+  });
+
+  it('does not allow retry for user messages', () => {
+    expect(
+      getStoryNarratorRetryPresentation({
+        hasLaterMessages: false,
+        isReadOnly: false,
+        message: message({ role: 'user', status: 'error' }),
+        retryPendingForMessageId: null,
+      }),
+    ).toEqual({
+      canRetry: false,
+      label: 'Повторить ход',
+      ariaLabel: 'Повторить ход нарратора',
+    });
+  });
+
+  it('does not allow retry for completed narrator turns', () => {
+    expect(
+      getStoryNarratorRetryPresentation({
+        hasLaterMessages: false,
+        isReadOnly: false,
+        message: message({ role: 'assistant', status: 'complete' }),
+        retryPendingForMessageId: null,
+      }),
+    ).toEqual({
+      canRetry: false,
+      label: 'Повторить ход',
+      ariaLabel: 'Повторить ход нарратора',
+    });
+  });
+
+  it('does not allow retry for older failed narrator turns', () => {
+    expect(
+      getStoryNarratorRetryPresentation({
+        hasLaterMessages: true,
+        isReadOnly: false,
+        message: message({ role: 'assistant', status: 'error' }),
+        retryPendingForMessageId: null,
+      }),
+    ).toEqual({
+      canRetry: false,
+      label: 'Повторить ход',
+      ariaLabel: 'Повторить ход нарратора',
+    });
+  });
+
+  it('does not allow retry for read-only failed narrator turns', () => {
+    expect(
+      getStoryNarratorRetryPresentation({
+        hasLaterMessages: false,
+        isReadOnly: true,
+        message: message({ role: 'assistant', status: 'error' }),
+        retryPendingForMessageId: null,
+      }),
+    ).toEqual({
+      canRetry: false,
+      label: 'Повторить ход',
+      ariaLabel: 'Повторить ход нарратора',
     });
   });
 });
