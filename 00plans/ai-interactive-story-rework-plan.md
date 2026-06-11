@@ -528,5 +528,9 @@ Stage J's narrator failed-turn retry UX slice is complete: the latest failed nar
 the transcript through the existing `storyRuntime:regenerateAssistantMessage` path, with replacement messages
 upserted into the play screen and normal post-turn jobs resuming only after successful replacement prose.
 
-Recommended next Stage J slice: add softer narrative quality diagnostics for low-quality but valid prose,
-keeping those signals separate from hard protocol-shaped output guardrails and recoverable retry UX.
+Stage J's narrative quality diagnostics slice is complete: low-quality but valid narrator prose now receives
+soft `story.narrativeQuality` metadata and a `Качество прозы` debug section without failing the turn, skipping
+memory, or suppressing subjective extraction.
+
+Recommended next Stage J slice: use the accumulated diagnostics for prompt tuning or optional user-facing
+quality controls, while keeping advisory quality signals separate from hard output guardrails.

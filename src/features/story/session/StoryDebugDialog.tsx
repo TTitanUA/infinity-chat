@@ -17,6 +17,7 @@ import {
   getStoryCharacterAgentsDebug,
   getStoryChoiceGenerationDebug,
   getStoryMechanicsDebug,
+  getStoryNarrativeQualityDebug,
   getStorySubjectiveProposalsDebug,
   type StoryCharacterAgentsDebug,
   type StorySubjectiveProposalsDebug,
@@ -53,11 +54,13 @@ export function StoryDebugDialog({
   const agentic = getStoryAgenticDebug(message);
   const characterAgents = getStoryCharacterAgentsDebug(message);
   const choiceGeneration = getStoryChoiceGenerationDebug(message);
+  const narrativeQuality = getStoryNarrativeQualityDebug(message);
   const subjectiveProposals = getStorySubjectiveProposalsDebug(message);
   const sections = buildStoryDebugSections({
     agentic,
     characterAgents,
     choiceGeneration,
+    narrativeQuality,
     sceneState: mechanics,
     subjectiveProposals,
   });

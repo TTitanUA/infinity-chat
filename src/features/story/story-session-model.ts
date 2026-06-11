@@ -29,6 +29,7 @@ export type StoryMechanicsDebug = Record<string, unknown>;
 export type StoryChoiceGenerationDebug = Record<string, unknown>;
 export type StoryCharacterAgentsDebug = z.output<typeof storyCharacterAgentsDebugSchema>;
 export type StoryAgenticDebug = Record<string, unknown>;
+export type StoryNarrativeQualityDebug = z.output<typeof storyNarrativeQualityDebugSchema>;
 export type StorySubjectiveProposalDebugItem = z.output<
   typeof storySubjectiveProposalDebugItemSchema
 >;
@@ -115,6 +116,21 @@ const storySubjectiveProposalsDebugSchema = z
     items: z.array(storySubjectiveProposalDebugItemSchema),
     error: trimmedDebugStringSchema.max(1_000).optional(),
     quality: storySubjectiveProposalQualitySchema.optional(),
+  })
+  .strict();
+
+const storyNarrativeQualitySignalSchema = z
+  .object({
+    id: z.enum(['too-short', 'chatty-assistant', 'meta-commentary', 'instruction-echo']),
+    severity: z.enum(['info', 'warning']),
+    message: trimmedDebugStringSchema,
+  })
+  .strict();
+
+const storyNarrativeQualityDebugSchema = z
+  .object({
+    status: z.literal('warning'),
+    signals: z.array(storyNarrativeQualitySignalSchema),
   })
   .strict();
 
@@ -208,6 +224,21 @@ export function getStorySubjectiveProposalsDebug(
   }
 
   const parsed = storySubjectiveProposalsDebugSchema.safeParse(subjectiveProposals);
+
+  return parsed.success ? parsed.data : null;
+}
+
+export function getStoryNarrativeQualityDebug(
+  message: StoryMessage,
+): StoryNarrativeQualityDebug | null {
+  const story = readRecord(readRecord(message.metadata).story);
+  const narrativeQuality = story.narrativeQuality;
+
+  if (!isRecord(narrativeQuality) || containsForbiddenPrivateFields(narrativeQuality)) {
+    return null;
+  }
+
+  const parsed = storyNarrativeQualityDebugSchema.safeParse(narrativeQuality);
 
   return parsed.success ? parsed.data : null;
 }

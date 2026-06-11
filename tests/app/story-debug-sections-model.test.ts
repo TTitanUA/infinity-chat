@@ -9,6 +9,7 @@ import type {
   StoryCharacterAgentsDebug,
   StoryChoiceGenerationDebug,
   StoryMechanicsDebug,
+  StoryNarrativeQualityDebug,
   StorySubjectiveProposalsDebug,
 } from '@features/story/story-session-model';
 
@@ -21,6 +22,7 @@ function debugInput(
     agentic: null,
     characterAgents: null,
     choiceGeneration: null,
+    narrativeQuality: null,
     sceneState: null,
     subjectiveProposals: null,
     ...overrides,
@@ -235,5 +237,41 @@ describe('story debug sections model', () => {
         'Отфильтровано: confidence 1, weak 1, cap 0',
       ]),
     );
+  });
+
+  it('builds a narrative quality section with status, signal ids and messages', () => {
+    const narrativeQuality: StoryNarrativeQualityDebug = {
+      status: 'warning',
+      signals: [
+        {
+          id: 'too-short',
+          severity: 'warning',
+          message: 'Ответ слишком короткий.',
+        },
+        {
+          id: 'chatty-assistant',
+          severity: 'info',
+          message: 'Ответ начинается как чат-помощник.',
+        },
+      ],
+    };
+
+    const section = findSection(
+      buildStoryDebugSections(debugInput({ narrativeQuality })),
+      'narrative-quality',
+    );
+
+    expect(section).toMatchObject({
+      id: 'narrative-quality',
+      title: 'Качество прозы',
+      rawLabel: 'narrativeQuality',
+    });
+    expect(section.summaryRows).toEqual([
+      'Статус: warning',
+      'Сигналы: too-short, chatty-assistant',
+      'warning: Ответ слишком короткий.',
+      'info: Ответ начинается как чат-помощник.',
+    ]);
+    expect(section.rawValue).toBe(narrativeQuality);
   });
 });

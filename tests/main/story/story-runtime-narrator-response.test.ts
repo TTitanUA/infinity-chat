@@ -22,8 +22,8 @@ describe('story runtime narrator response use case', () => {
         finishReason: 'stop',
       })),
       async *streamChat() {
-        yield { type: 'delta', delta: 'Нарратор ' };
-        yield { type: 'delta', delta: 'отвечает из домена.' };
+        yield { type: 'delta', delta: 'Фонтан отвечает низким эхом, ' };
+        yield { type: 'delta', delta: 'и за каменным бортиком вспыхивает тонкая синяя искра.' };
         yield { type: 'completed', finishReason: 'stop' };
       },
     };
@@ -61,7 +61,7 @@ describe('story runtime narrator response use case', () => {
       expect(result.runId).toBe(preparedTurn.runId);
       expect(messages.map((message) => message.content)).toEqual([
         'Я заглядываю за фонтан.',
-        'Нарратор отвечает из домена.',
+        'Фонтан отвечает низким эхом, и за каменным бортиком вспыхивает тонкая синяя искра.',
       ]);
       expect(result.userMessage).toMatchObject({
         id: preparedTurn.userMessage.id,
@@ -72,7 +72,8 @@ describe('story runtime narrator response use case', () => {
         },
       });
       expect(result.assistantMessage).toMatchObject({
-        content: 'Нарратор отвечает из домена.',
+        content:
+          'Фонтан отвечает низким эхом, и за каменным бортиком вспыхивает тонкая синяя искра.',
         status: 'complete',
         metadata: {
           runId: preparedTurn.runId,
@@ -87,9 +88,70 @@ describe('story runtime narrator response use case', () => {
           },
         },
       });
+      expect(result.assistantMessage.metadata.story).not.toHaveProperty('narrativeQuality');
       expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
         'started',
         'delta',
+        'delta',
+        'completed',
+      ]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('stores soft narrative quality diagnostics without failing the narrator turn', async () => {
+    const fakeAdapter = createStreamingAdapter(['Конечно, я могу продолжить сцену.']);
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const preparedTurn = await prepareStorySendTurn({
+        repositories: fixture.backend.repositories,
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        content: 'Я заглядываю за фонтан.',
+      });
+      const emit = vi.fn();
+
+      const result = await createStoryNarratorResponse({
+        repositories: fixture.backend.repositories,
+        adapterRegistry: createTestProviderAdapterRegistry(() => fakeAdapter),
+        contextDependencies: {},
+        project: preparedTurn.project,
+        session: preparedTurn.session,
+        userMessage: preparedTurn.userMessage,
+        emit,
+        responsePlan: preparedTurn.responsePlan,
+        runId: preparedTurn.runId,
+        storyEntities: preparedTurn.storyEntities,
+        storyEntityRefs: preparedTurn.storyEntityRefs,
+      });
+
+      expect(result.assistantMessage).toMatchObject({
+        content: 'Конечно, я могу продолжить сцену.',
+        status: 'complete',
+        metadata: {
+          runId: preparedTurn.runId,
+          story: {
+            mode: 'interactive-story',
+            turnKind: 'narrator',
+            narrativeQuality: {
+              status: 'warning',
+            },
+            subjectiveProposals: {
+              status: 'skipped',
+              items: [],
+            },
+          },
+        },
+      });
+      expect(
+        result.assistantMessage.metadata.story.narrativeQuality.signals.map((signal) => signal.id),
+      ).toContain('chatty-assistant');
+      expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
+        'started',
         'delta',
         'completed',
       ]);

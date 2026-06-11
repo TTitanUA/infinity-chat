@@ -3,6 +3,7 @@ import type {
   StoryCharacterAgentsDebug,
   StoryChoiceGenerationDebug,
   StoryMechanicsDebug,
+  StoryNarrativeQualityDebug,
   StorySubjectiveProposalsDebug,
 } from '../story-session-model';
 
@@ -11,6 +12,7 @@ export type StoryDebugSectionId =
   | 'choices'
   | 'agentic'
   | 'character-agents'
+  | 'narrative-quality'
   | 'subjective-proposals';
 
 export type StoryDebugSection = {
@@ -28,6 +30,7 @@ export function buildStoryDebugSections(input: {
   readonly agentic: StoryAgenticDebug | null;
   readonly characterAgents: StoryCharacterAgentsDebug | null;
   readonly choiceGeneration: StoryChoiceGenerationDebug | null;
+  readonly narrativeQuality: StoryNarrativeQualityDebug | null;
   readonly sceneState: StoryMechanicsDebug | null;
   readonly subjectiveProposals: StorySubjectiveProposalsDebug | null;
 }): readonly StoryDebugSection[] {
@@ -43,6 +46,10 @@ export function buildStoryDebugSections(input: {
 
   if (input.characterAgents) {
     sections.push(buildCharacterAgentsSection(input.characterAgents));
+  }
+
+  if (input.narrativeQuality) {
+    sections.push(buildNarrativeQualitySection(input.narrativeQuality));
   }
 
   if (input.subjectiveProposals) {
@@ -161,6 +168,29 @@ function buildCharacterAgentsSection(
     summaryRows,
     rawLabel: 'characterAgents',
     rawValue: characterAgents,
+  };
+}
+
+function buildNarrativeQualitySection(
+  narrativeQuality: StoryNarrativeQualityDebug,
+): StoryDebugSection {
+  const signalIds = narrativeQuality.signals.map((signal) => signal.id);
+  const summaryRows = [`Статус: ${narrativeQuality.status}`];
+
+  if (signalIds.length > 0) {
+    summaryRows.push(`Сигналы: ${signalIds.join(', ')}`);
+  }
+
+  for (const signal of narrativeQuality.signals) {
+    summaryRows.push(`${signal.severity}: ${signal.message}`);
+  }
+
+  return {
+    id: 'narrative-quality',
+    title: 'Качество прозы',
+    summaryRows,
+    rawLabel: 'narrativeQuality',
+    rawValue: narrativeQuality,
   };
 }
 

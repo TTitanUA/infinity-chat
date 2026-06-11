@@ -38,6 +38,21 @@ describe('StorySessionScreen turn debug details', () => {
                 rawText: 'raw-choice-json',
                 choices: [choice()],
               },
+              narrativeQuality: {
+                status: 'warning',
+                signals: [
+                  {
+                    id: 'too-short',
+                    severity: 'warning',
+                    message: 'Ответ слишком короткий для полноценной сцены.',
+                  },
+                  {
+                    id: 'chatty-assistant',
+                    severity: 'info',
+                    message: 'Ответ начинается как чат-помощник.',
+                  },
+                ],
+              },
               characterAgents: {
                 runs: [
                   {
@@ -167,6 +182,11 @@ describe('StorySessionScreen turn debug details', () => {
     expect(within(dialog).getByText(/Я тихо стучу в дверь/u)).toBeInTheDocument();
     expect(screen.getAllByText(/snapshot-choice/u).length).toBeGreaterThan(0);
     expect(screen.getByText(/raw-choice-json/u)).toBeInTheDocument();
+    expect(within(dialog).getByText('Качество прозы')).toBeInTheDocument();
+    expect(within(dialog).getByText('Статус: warning')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('warning: Ответ слишком короткий для полноценной сцены.'),
+    ).toBeInTheDocument();
     expect(within(dialog).getByText('Персонажные агенты')).toBeInTheDocument();
     expect(within(dialog).getByText('Запусков: 1')).toBeInTheDocument();
     expect(within(dialog).getByText('Агенты: Анна (CH_ANNA_1)')).toBeInTheDocument();

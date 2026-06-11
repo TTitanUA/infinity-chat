@@ -8,6 +8,7 @@ import {
   getStoryChoiceGenerationDebug,
   getStoryChoicesFromMessage,
   getStoryMechanicsDebug,
+  getStoryNarrativeQualityDebug,
   getStorySessionState,
 } from '@features/story/story-session-model';
 
@@ -383,6 +384,106 @@ describe('story session model', () => {
       },
     });
     expect(getStoryAgenticDebug(message({ metadata: { story: { agentic: [] } } }))).toBeNull();
+  });
+
+  it('reads sanitized narrative quality warning metadata', () => {
+    expect(
+      getStoryNarrativeQualityDebug(
+        message({
+          metadata: {
+            story: {
+              narrativeQuality: {
+                status: 'warning',
+                signals: [
+                  {
+                    id: 'too-short',
+                    severity: 'warning',
+                    message: '  Ответ слишком короткий.  ',
+                  },
+                  {
+                    id: 'chatty-assistant',
+                    severity: 'info',
+                    message: 'Ответ начинается как чат-помощник.',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toEqual({
+      status: 'warning',
+      signals: [
+        {
+          id: 'too-short',
+          severity: 'warning',
+          message: 'Ответ слишком короткий.',
+        },
+        {
+          id: 'chatty-assistant',
+          severity: 'info',
+          message: 'Ответ начинается как чат-помощник.',
+        },
+      ],
+    });
+  });
+
+  it('rejects malformed and private narrative quality metadata', () => {
+    expect(
+      getStoryNarrativeQualityDebug(
+        message({
+          metadata: {
+            story: {
+              narrativeQuality: {
+                status: 'ok',
+                signals: [],
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      getStoryNarrativeQualityDebug(
+        message({
+          metadata: {
+            story: {
+              narrativeQuality: {
+                status: 'warning',
+                signals: [
+                  {
+                    id: 'unknown-signal',
+                    severity: 'warning',
+                    message: 'Unknown signal.',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      getStoryNarrativeQualityDebug(
+        message({
+          metadata: {
+            story: {
+              narrativeQuality: {
+                status: 'warning',
+                rawPrompt: 'SECRET_PROVIDER_PROMPT',
+                signals: [
+                  {
+                    id: 'too-short',
+                    severity: 'warning',
+                    message: 'Ответ слишком короткий.',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
   });
 
   it.each([

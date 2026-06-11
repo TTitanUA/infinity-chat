@@ -25,7 +25,7 @@ the renderer state/IPC container; debug parsing and presentation stay window-fre
 - Create: `tests/main/story/story-runtime-narrative-quality.test.ts`
 - Modify: `00plans/story-runtime-narrative-quality-diagnostics-slice.md`
 
-- [ ] **Step 1: Write RED classifier tests**
+- [x] **Step 1: Write RED classifier tests**
 
 Add tests for a pure classifier with this public API:
 
@@ -67,7 +67,7 @@ npm exec -- vitest run tests/main/story/story-runtime-narrative-quality.test.ts
 
 Expected: FAIL because the module does not exist.
 
-- [ ] **Step 2: Implement classifier**
+- [x] **Step 2: Implement classifier**
 
 Create `story-runtime-narrative-quality.ts`. Keep it deterministic, dependency-free and non-throwing. Use
 simple Russian/English phrase checks and small thresholds; this is diagnostic-only, not moderation or safety.
@@ -83,7 +83,7 @@ Rules:
 
 Return `status: 'warning'` when at least one signal exists, otherwise `ok`.
 
-- [ ] **Step 3: Run GREEN classifier tests**
+- [x] **Step 3: Run GREEN classifier tests**
 
 Run:
 
@@ -101,7 +101,7 @@ Expected: PASS.
 - Modify: `tests/main/story/story-runtime-narrator-response.test.ts`
 - Modify: `00plans/story-runtime-narrative-quality-diagnostics-slice.md`
 
-- [ ] **Step 1: Write RED runtime test**
+- [x] **Step 1: Write RED runtime test**
 
 Add a test proving a completed but low-quality narrator response still succeeds and stores diagnostics:
 
@@ -128,7 +128,7 @@ npm exec -- vitest run tests/main/story/story-runtime-narrator-response.test.ts
 
 Expected: FAIL because diagnostics are not persisted.
 
-- [ ] **Step 2: Wire diagnostics after provider completion**
+- [x] **Step 2: Wire diagnostics after provider completion**
 
 In `story-runtime-narrator-response.ts`, import `evaluateStoryNarrativeQuality` and add a small local merge
 helper:
@@ -162,7 +162,7 @@ assistant message into `updateStoryNarratorSubjectiveProposalMetadata`, so later
 Do not call the classifier inside `validateCompletedStoryNarratorContent`; soft diagnostics must not fail the
 turn, skip memory, or suppress subjective extraction.
 
-- [ ] **Step 3: Run GREEN runtime tests**
+- [x] **Step 3: Run GREEN runtime tests**
 
 Run:
 
@@ -184,7 +184,7 @@ Expected: PASS.
 - Modify: `tests/app/story-session-screen-turn-debug.test.tsx`
 - Modify: `00plans/story-runtime-narrative-quality-diagnostics-slice.md`
 
-- [ ] **Step 1: Write RED renderer/model tests**
+- [x] **Step 1: Write RED renderer/model tests**
 
 Add a sanitized parser to `story-session-model.ts`:
 
@@ -224,7 +224,7 @@ npm exec -- vitest run tests/app/story-session-model.test.ts tests/app/story-deb
 
 Expected: FAIL until parser and section wiring exist.
 
-- [ ] **Step 2: Implement parser and debug section**
+- [x] **Step 2: Implement parser and debug section**
 
 Add `getStoryNarrativeQualityDebug` beside the existing Story debug metadata readers. Update
 `StoryDebugDialog.tsx` to pass the parsed value into `buildStoryDebugSections`. Keep all parsing/presentation
@@ -233,7 +233,7 @@ helpers window-free.
 `buildStoryDebugSections` should append the narrative-quality section only when diagnostics exist. It should
 not show anything on clean/absent metadata.
 
-- [ ] **Step 3: Run GREEN renderer tests**
+- [x] **Step 3: Run GREEN renderer tests**
 
 Run:
 
@@ -252,13 +252,13 @@ Expected: PASS.
 - Modify: `00plans/ai-interactive-story-rework-completed-slices.md`
 - Modify: `00plans/story-runtime-narrative-quality-diagnostics-slice.md`
 
-- [ ] **Step 1: Update docs**
+- [x] **Step 1: Update docs**
 
 Document that Stage J now records soft narrative quality diagnostics for valid prose without failing turns.
 Update the rework plan so the next Stage J recommendation is prompt tuning or user-facing quality controls
 based on diagnostics, not another hard guardrail.
 
-- [ ] **Step 2: Save KB note**
+- [x] **Step 2: Save KB note**
 
 Save a KB location note with `project_id="infinity-chat"`:
 
@@ -272,7 +272,7 @@ completed warning turns, and displayed in Story turn debug through `getStoryNarr
 `buildStoryDebugSections`.
 ```
 
-- [ ] **Step 3: Run focused tests**
+- [x] **Step 3: Run focused tests**
 
 Run:
 
@@ -282,14 +282,14 @@ npm exec -- vitest run tests/main/story/story-runtime-narrative-quality.test.ts 
 
 Expected: PASS.
 
-- [ ] **Step 4: Run final gates**
+- [x] **Step 4: Run final gates**
 
 Run:
 
 ```powershell
 npm run test:story:ui
 npm run test:story:runtime
-npm exec -- prettier --check 00plans/story-runtime-narrative-quality-diagnostics-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/main/story/story-runtime-narrative-quality.ts src/main/story/story-runtime-narrator-response.ts src/features/story/story-session-model.ts src/features/story/session/story-debug-sections-model.ts src/features/story/session/StoryDebugDialog.tsx tests/main/story/story-runtime-narrative-quality.test.ts tests/main/story/story-runtime-narrator-response.test.ts tests/app/story-session-model.test.ts tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx --ignore-unknown
+npm exec -- prettier --check 00plans/story-runtime-narrative-quality-diagnostics-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/main/story/story-runtime-narrative-quality.ts src/main/story/story-runtime-narrator-quality-metadata.ts src/main/story/story-runtime-narrator-response.ts src/features/story/story-session-model.ts src/features/story/session/story-debug-sections-model.ts src/features/story/session/StoryDebugDialog.tsx tests/main/story/story-runtime-narrative-quality.test.ts tests/main/story/story-runtime-narrator-response.test.ts tests/app/story-session-model.test.ts tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx --ignore-unknown
 git diff --check
 npm run audit:story-files
 npm run typecheck
@@ -300,12 +300,12 @@ npm run build
 
 Expected: all PASS and `audit:story-files` shows only `ok`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run:
 
 ```powershell
-git add 00plans/story-runtime-narrative-quality-diagnostics-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/main/story/story-runtime-narrative-quality.ts src/main/story/story-runtime-narrator-response.ts src/features/story/story-session-model.ts src/features/story/session/story-debug-sections-model.ts src/features/story/session/StoryDebugDialog.tsx tests/main/story/story-runtime-narrative-quality.test.ts tests/main/story/story-runtime-narrator-response.test.ts tests/app/story-session-model.test.ts tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx
+git add 00plans/story-runtime-narrative-quality-diagnostics-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/main/story/story-runtime-narrative-quality.ts src/main/story/story-runtime-narrator-quality-metadata.ts src/main/story/story-runtime-narrator-response.ts src/features/story/story-session-model.ts src/features/story/session/story-debug-sections-model.ts src/features/story/session/StoryDebugDialog.tsx tests/main/story/story-runtime-narrative-quality.test.ts tests/main/story/story-runtime-narrator-response.test.ts tests/app/story-session-model.test.ts tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx
 git commit -m "Add Story narrative quality diagnostics"
 ```
 

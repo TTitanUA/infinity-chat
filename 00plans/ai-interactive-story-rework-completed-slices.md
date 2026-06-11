@@ -526,3 +526,29 @@ Verification:
 - `npm run lint`
 - `npm run test:story`
 - `npm run build`
+
+### 2026-06-11 - Stage J Narrative Quality Diagnostics Slice
+
+Scope:
+
+- Added a pure Story narrator narrative-quality classifier for advisory `too-short`, `chatty-assistant`,
+  `meta-commentary` and `instruction-echo` signals.
+- Persisted warning diagnostics as compact sanitized `metadata.story.narrativeQuality` only on completed
+  narrator turns.
+- Kept diagnostics separate from hard output guardrails: valid prose still completes normally, memory
+  extraction remains scheduled, and subjective proposal extraction still runs.
+- Parsed `narrativeQuality` metadata in the renderer with private/raw field rejection.
+- Added a `Качество прозы` section to Story turn debug details while keeping raw diagnostics secondary.
+
+Verification:
+
+- `npm exec -- vitest run tests/main/story/story-runtime-narrative-quality.test.ts tests/main/story/story-runtime-narrator-response.test.ts tests/app/story-session-model.test.ts tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx`
+- `npm run test:story:ui`
+- `npm run test:story:runtime`
+- `npm exec -- prettier --check 00plans/story-runtime-narrative-quality-diagnostics-slice.md 00plans/ai-interactive-story-rework-plan.md 00plans/ai-interactive-story-rework-completed-slices.md 00wiki/ai-interactive-story.md src/main/story/story-runtime-narrative-quality.ts src/main/story/story-runtime-narrator-quality-metadata.ts src/main/story/story-runtime-narrator-response.ts src/features/story/story-session-model.ts src/features/story/session/story-debug-sections-model.ts src/features/story/session/StoryDebugDialog.tsx tests/main/story/story-runtime-narrative-quality.test.ts tests/main/story/story-runtime-narrator-response.test.ts tests/app/story-session-model.test.ts tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx --ignore-unknown`
+- `git diff --check`
+- `npm run audit:story-files`
+- `npm run typecheck`
+- `npm run lint`
+- `npm run test:story`
+- `npm run build`

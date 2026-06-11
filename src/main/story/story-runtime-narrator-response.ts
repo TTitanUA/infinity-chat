@@ -64,6 +64,7 @@ import {
   type StoryRuntimeJournal,
 } from './story-runtime-narrator-journal';
 import { validateStoryNarratorOutput } from './story-runtime-narrator-output-guardrails';
+import { updateStoryNarrativeQualityMetadata } from './story-runtime-narrator-quality-metadata';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
 
@@ -425,6 +426,10 @@ export async function createStoryNarratorResponse(input: {
   let completedAssistantMessage =
     (await input.repositories.messages.getMessage(result.assistantMessage.id)) ??
     assistantStreamingMessage;
+  completedAssistantMessage = await updateStoryNarrativeQualityMetadata({
+    repositories: input.repositories,
+    assistantMessage: completedAssistantMessage,
+  });
   if (agenticFrame !== null) {
     completedAssistantMessage = await input.repositories.messages.updateMessage({
       id: completedAssistantMessage.id,
