@@ -138,6 +138,7 @@ export async function runStoryCharacterAgents(
         entityId: agent.entity_id,
         displayName,
         privateNotes: agent.private_notes,
+        storyEntityRefs,
       });
       const run = await input.repositories.storyCharacterAgents.createRun({
         turnRunId: input.turnRunId,
@@ -283,10 +284,17 @@ function parseAgentIntent(
     readonly entityId: string;
     readonly displayName: string;
     readonly privateNotes: string;
+    readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
   },
 ): StoryCharacterAgentIntent {
   const json = parseJsonObjectFromProviderText(rawText);
-  const generated = generatedIntentSchema.parse(normalizeGeneratedCharacterAgentIntentJson(json));
+  const generated = generatedIntentSchema.parse(
+    normalizeGeneratedCharacterAgentIntentJson(json, {
+      holderEntityId: input.entityId,
+      holderDisplayName: input.displayName,
+      entityRefs: input.storyEntityRefs,
+    }),
+  );
   const publicIntent = generated.publicIntent || generated.intent;
   const speech = generated.speech ?? generated.line;
   const visibleEmotion = generated.visibleEmotion ?? generated.feeling;
