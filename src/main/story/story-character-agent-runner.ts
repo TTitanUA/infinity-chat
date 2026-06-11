@@ -13,6 +13,7 @@ import {
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import type { JsonValue } from '@shared/ipc';
 import { readStoryAgenticActors } from './story-agentic-runtime';
+import { normalizeGeneratedCharacterAgentIntentJson } from './story-character-agent-intent-normalizer';
 import { buildStorySubjectiveContextByHolder } from './story-subjective-context';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
@@ -285,7 +286,7 @@ function parseAgentIntent(
   },
 ): StoryCharacterAgentIntent {
   const json = parseJsonObjectFromProviderText(rawText);
-  const generated = generatedIntentSchema.parse(json);
+  const generated = generatedIntentSchema.parse(normalizeGeneratedCharacterAgentIntentJson(json));
   const publicIntent = generated.publicIntent || generated.intent;
   const speech = generated.speech ?? generated.line;
   const visibleEmotion = generated.visibleEmotion ?? generated.feeling;

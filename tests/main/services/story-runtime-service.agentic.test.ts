@@ -39,12 +39,14 @@ describe('story runtime service agentic pipeline', () => {
                 noticed: 'PRIVATE_ANNA_SECRET на столе',
                 imageIntent: {
                   audience: 'игрок PRIVATE_ANNA_SECRET',
+                  targetEntityId: '',
                   about: 'self',
+                  aboutEntityId: '',
                   desiredShift: 'казаться спокойной PRIVATE_ANNA_SECRET',
                   method: 'чай без объяснений PRIVATE_ANNA_SECRET',
                   privateReasoning: 'PRIVATE_ANNA_SECRET should stay hidden',
                 },
-                publicConstraints: ['не раскрывать письмо', 'PRIVATE_ANNA_SECRET'],
+                publicConstraints: 'не раскрывать письмо PRIVATE_ANNA_SECRET',
                 privateReasoning: 'PRIVATE_ANNA_SECRET should stay hidden',
               }),
             };
@@ -210,6 +212,7 @@ describe('story runtime service agentic pipeline', () => {
                 desiredShift: 'казаться спокойной [redacted]',
                 method: 'чай без объяснений [redacted]',
               },
+              publicConstraints: ['не раскрывать письмо [redacted]'],
             }),
           }),
           expect.objectContaining({
