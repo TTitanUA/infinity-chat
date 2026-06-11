@@ -541,5 +541,9 @@ Stage J's narrative quality debug summary slice is complete: Story turn debug de
 10 completed narrator turns already loaded in the transcript, showing inspected turn count, warning turn count
 and deterministic signal counts without adding IPC, preload or backend storage.
 
-Recommended next Stage J slice: use the debug summary during real generated scenes to identify recurring
-warning families, then tune the prompt/classifier only for signals that still appear in practice.
+Stage J's real-provider closure pass is complete: real Story smoke scenes were run with
+`gemma4-26b-a4b-uncensored-hauhaucs-balanced` after the narrator quality and character-agent normalization
+slices. The character-agent private-notes scene completed 2 turns with all personal agent runs `ok`; the
+narrative-quality pressure scene completed 2 turns with no `chatty-assistant`, `meta-commentary` or
+`instruction-echo` signals; both scenes reported no mechanics errors. Stage J is closed unless a future
+real-scene defect produces a new recurring runtime/narrative-quality signal.
