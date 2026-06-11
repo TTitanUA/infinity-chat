@@ -18,6 +18,7 @@ export type StorySessionDialogsProps = {
   };
   readonly debug: {
     readonly message: ComponentProps<typeof StoryDebugDialog>['message'] | null;
+    readonly messages: ComponentProps<typeof StoryDebugDialog>['messages'];
     readonly onApplySubjectiveProposal: ComponentProps<
       typeof StoryDebugDialog
     >['onApplySubjectiveProposal'];

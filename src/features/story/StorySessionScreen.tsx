@@ -360,7 +360,6 @@ export function StorySessionScreen({
 
   function handleSubmit(): void {
     const content = draft.trim();
-
     if (!content || isReadOnly || sendMutation.isPending) {
       return;
     }
@@ -481,6 +480,7 @@ export function StorySessionScreen({
         },
         debug: {
           message: debugMessage,
+          messages,
           onApplySubjectiveProposal: (proposalId) =>
             subjectiveProposalReviewMutation.mutate({ action: 'apply', proposalId }),
           onClose: handleDebugClose,

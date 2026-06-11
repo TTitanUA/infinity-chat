@@ -579,3 +579,18 @@ Verification:
 - `npm run lint`
 - `npm run test:story`
 - `npm run build`
+
+### 2026-06-11 - Stage J Narrative Quality Debug Summary Slice
+
+Scope:
+
+- Added renderer-side `getStoryNarrativeQualitySummary` over the latest 10 completed assistant turns already
+  loaded in the transcript, reusing the sanitized `narrativeQuality` parser.
+- Added `Качество прозы за последние ходы` to Story turn debug details with inspected/warning/signal counts,
+  without changing the selected-turn `Качество прозы` section or adding IPC/preload/backend storage.
+
+Verification:
+
+- Focused: `npm exec -- vitest run tests/app/story-session-model.test.ts tests/app/story-session-narrative-quality-summary-model.test.ts tests/app/story-debug-sections-model.test.ts tests/app/story-session-screen-turn-debug.test.tsx`
+- Final gates: Prettier touched files, `git diff --check`, `npm run audit:story-files`, `npm run typecheck`,
+  `npm run lint`, `npm run test:story`, `npm run build`.

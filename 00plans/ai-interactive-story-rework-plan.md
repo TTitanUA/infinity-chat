@@ -537,6 +537,9 @@ families tracked by diagnostics - chat framing, model/meta commentary and instru
 player-action request drift as prompt policy, while removing echo-prone diagnostic phrases from the visible
 policy text.
 
-Recommended next Stage J slice: either add lightweight aggregation for recent narrative-quality warnings in
-developer/debug surfaces, or move to another Story runtime quality defect only after real generated turns show
-which warning family still recurs.
+Stage J's narrative quality debug summary slice is complete: Story turn debug details now aggregate the last
+10 completed narrator turns already loaded in the transcript, showing inspected turn count, warning turn count
+and deterministic signal counts without adding IPC, preload or backend storage.
+
+Recommended next Stage J slice: use the debug summary during real generated scenes to identify recurring
+warning families, then tune the prompt/classifier only for signals that still appear in practice.

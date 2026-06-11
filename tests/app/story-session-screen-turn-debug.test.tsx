@@ -21,7 +21,31 @@ describe('StorySessionScreen turn debug details', () => {
     vi.mocked(window.infinity.messages.listPage).mockResolvedValueOnce(
       page([
         message({
+          id: 'assistant-quality-prior',
+          orderIndex: 0,
+          metadata: {
+            story: {
+              narrativeQuality: {
+                status: 'warning',
+                signals: [
+                  {
+                    id: 'instruction-echo',
+                    severity: 'warning',
+                    message: 'Ответ повторяет служебную инструкцию.',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+        message({
+          id: 'assistant-quality-clean',
+          orderIndex: 1,
+          metadata: {},
+        }),
+        message({
           id: 'assistant-debug',
+          orderIndex: 2,
           metadata: {
             story: {
               mechanics: {
@@ -159,7 +183,8 @@ describe('StorySessionScreen turn debug details', () => {
     );
 
     renderStory();
-    fireEvent.click(await screen.findByRole('button', { name: 'Детали хода' }));
+    const debugButtons = await screen.findAllByRole('button', { name: 'Детали хода' });
+    fireEvent.click(debugButtons.at(-1)!);
 
     const dialog = screen.getByRole('dialog', { name: 'Детали хода' });
 
@@ -186,6 +211,12 @@ describe('StorySessionScreen turn debug details', () => {
     expect(within(dialog).getByText('Статус: warning')).toBeInTheDocument();
     expect(
       within(dialog).getByText('warning: Ответ слишком короткий для полноценной сцены.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Качество прозы за последние ходы')).toBeInTheDocument();
+    expect(within(dialog).getByText('Проверено ходов: 3')).toBeInTheDocument();
+    expect(within(dialog).getByText('Ходов с предупреждениями: 2')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Сигналы: too-short 1, chatty-assistant 1, instruction-echo 1'),
     ).toBeInTheDocument();
     expect(within(dialog).getByText('Персонажные агенты')).toBeInTheDocument();
     expect(within(dialog).getByText('Запусков: 1')).toBeInTheDocument();

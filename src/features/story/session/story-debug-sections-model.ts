@@ -4,6 +4,7 @@ import type {
   StoryChoiceGenerationDebug,
   StoryMechanicsDebug,
   StoryNarrativeQualityDebug,
+  StoryNarrativeQualitySummary,
   StorySubjectiveProposalsDebug,
 } from '../story-session-model';
 
@@ -13,6 +14,7 @@ export type StoryDebugSectionId =
   | 'agentic'
   | 'character-agents'
   | 'narrative-quality'
+  | 'narrative-quality-summary'
   | 'subjective-proposals';
 
 export type StoryDebugSection = {
@@ -31,6 +33,7 @@ export function buildStoryDebugSections(input: {
   readonly characterAgents: StoryCharacterAgentsDebug | null;
   readonly choiceGeneration: StoryChoiceGenerationDebug | null;
   readonly narrativeQuality: StoryNarrativeQualityDebug | null;
+  readonly narrativeQualitySummary: StoryNarrativeQualitySummary | null;
   readonly sceneState: StoryMechanicsDebug | null;
   readonly subjectiveProposals: StorySubjectiveProposalsDebug | null;
 }): readonly StoryDebugSection[] {
@@ -50,6 +53,10 @@ export function buildStoryDebugSections(input: {
 
   if (input.narrativeQuality) {
     sections.push(buildNarrativeQualitySection(input.narrativeQuality));
+  }
+
+  if (input.narrativeQualitySummary && input.narrativeQualitySummary.inspectedTurnCount > 0) {
+    sections.push(buildNarrativeQualitySummarySection(input.narrativeQualitySummary));
   }
 
   if (input.subjectiveProposals) {
@@ -191,6 +198,28 @@ function buildNarrativeQualitySection(
     summaryRows,
     rawLabel: 'narrativeQuality',
     rawValue: narrativeQuality,
+  };
+}
+
+function buildNarrativeQualitySummarySection(
+  narrativeQualitySummary: StoryNarrativeQualitySummary,
+): StoryDebugSection {
+  const summaryRows = [
+    `Проверено ходов: ${narrativeQualitySummary.inspectedTurnCount}`,
+    `Ходов с предупреждениями: ${narrativeQualitySummary.warningTurnCount}`,
+  ];
+  const signalSummary = narrativeQualitySummary.signalCounts
+    .map((signal) => `${signal.id} ${signal.count}`)
+    .join(', ');
+
+  if (signalSummary.length > 0) {
+    summaryRows.push(`Сигналы: ${signalSummary}`);
+  }
+
+  return {
+    id: 'narrative-quality-summary',
+    title: 'Качество прозы за последние ходы',
+    summaryRows,
   };
 }
 

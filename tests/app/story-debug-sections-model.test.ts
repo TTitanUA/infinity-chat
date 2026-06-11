@@ -10,6 +10,7 @@ import type {
   StoryChoiceGenerationDebug,
   StoryMechanicsDebug,
   StoryNarrativeQualityDebug,
+  StoryNarrativeQualitySummary,
   StorySubjectiveProposalsDebug,
 } from '@features/story/story-session-model';
 
@@ -23,6 +24,7 @@ function debugInput(
     characterAgents: null,
     choiceGeneration: null,
     narrativeQuality: null,
+    narrativeQualitySummary: null,
     sceneState: null,
     subjectiveProposals: null,
     ...overrides,
@@ -273,5 +275,32 @@ describe('story debug sections model', () => {
       'info: Ответ начинается как чат-помощник.',
     ]);
     expect(section.rawValue).toBe(narrativeQuality);
+  });
+
+  it('builds a recent narrative quality summary section with signal counts', () => {
+    const narrativeQualitySummary: StoryNarrativeQualitySummary = {
+      inspectedTurnCount: 10,
+      warningTurnCount: 3,
+      signalCounts: [
+        { id: 'chatty-assistant', count: 2 },
+        { id: 'instruction-echo', count: 1 },
+      ],
+    };
+
+    const section = findSection(
+      buildStoryDebugSections(debugInput({ narrativeQualitySummary })),
+      'narrative-quality-summary',
+    );
+
+    expect(section).toMatchObject({
+      id: 'narrative-quality-summary',
+      title: 'Качество прозы за последние ходы',
+    });
+    expect(section.summaryRows).toEqual([
+      'Проверено ходов: 10',
+      'Ходов с предупреждениями: 3',
+      'Сигналы: chatty-assistant 2, instruction-echo 1',
+    ]);
+    expect(section).not.toHaveProperty('rawValue');
   });
 });

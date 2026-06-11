@@ -18,6 +18,7 @@ import {
   getStoryChoiceGenerationDebug,
   getStoryMechanicsDebug,
   getStoryNarrativeQualityDebug,
+  getStoryNarrativeQualitySummary,
   getStorySubjectiveProposalsDebug,
   type StoryCharacterAgentsDebug,
   type StorySubjectiveProposalsDebug,
@@ -34,6 +35,7 @@ import { buildStoryDebugSections, type StoryDebugSection } from './story-debug-s
 type SubjectiveProposalReviewAction = 'apply' | 'reject';
 
 export function StoryDebugDialog({
+  messages,
   message,
   onApplySubjectiveProposal,
   onClose,
@@ -42,6 +44,7 @@ export function StoryDebugDialog({
   subjectiveProposalPendingAction,
   subjectiveProposalPendingProposalId,
 }: {
+  readonly messages: readonly ChatMessage[];
   readonly message: ChatMessage;
   readonly onApplySubjectiveProposal: (proposalId: string) => void;
   readonly onClose: () => void;
@@ -55,12 +58,14 @@ export function StoryDebugDialog({
   const characterAgents = getStoryCharacterAgentsDebug(message);
   const choiceGeneration = getStoryChoiceGenerationDebug(message);
   const narrativeQuality = getStoryNarrativeQualityDebug(message);
+  const narrativeQualitySummary = getStoryNarrativeQualitySummary(messages);
   const subjectiveProposals = getStorySubjectiveProposalsDebug(message);
   const sections = buildStoryDebugSections({
     agentic,
     characterAgents,
     choiceGeneration,
     narrativeQuality,
+    narrativeQualitySummary,
     sceneState: mechanics,
     subjectiveProposals,
   });

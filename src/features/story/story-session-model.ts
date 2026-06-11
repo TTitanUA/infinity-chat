@@ -30,6 +30,15 @@ export type StoryChoiceGenerationDebug = Record<string, unknown>;
 export type StoryCharacterAgentsDebug = z.output<typeof storyCharacterAgentsDebugSchema>;
 export type StoryAgenticDebug = Record<string, unknown>;
 export type StoryNarrativeQualityDebug = z.output<typeof storyNarrativeQualityDebugSchema>;
+export type StoryNarrativeQualitySignalId = StoryNarrativeQualityDebug['signals'][number]['id'];
+export type StoryNarrativeQualitySummary = {
+  readonly inspectedTurnCount: number;
+  readonly warningTurnCount: number;
+  readonly signalCounts: readonly {
+    readonly id: StoryNarrativeQualitySignalId;
+    readonly count: number;
+  }[];
+};
 export type StorySubjectiveProposalDebugItem = z.output<
   typeof storySubjectiveProposalDebugItemSchema
 >;
@@ -133,6 +142,13 @@ const storyNarrativeQualityDebugSchema = z
     signals: z.array(storyNarrativeQualitySignalSchema),
   })
   .strict();
+const STORY_NARRATIVE_QUALITY_SUMMARY_LIMIT = 10;
+const STORY_NARRATIVE_QUALITY_SIGNAL_ORDER: readonly StoryNarrativeQualitySignalId[] = [
+  'too-short',
+  'chatty-assistant',
+  'meta-commentary',
+  'instruction-echo',
+];
 
 export function getStorySessionState(session: StorySession): StorySessionState {
   const storySettings = parseStorySessionSettings(session.settings);
@@ -241,6 +257,40 @@ export function getStoryNarrativeQualityDebug(
   const parsed = storyNarrativeQualityDebugSchema.safeParse(narrativeQuality);
 
   return parsed.success ? parsed.data : null;
+}
+
+export function getStoryNarrativeQualitySummary(
+  messages: readonly StoryMessage[],
+): StoryNarrativeQualitySummary {
+  const recentAssistantTurns = messages
+    .filter((message) => message.role === 'assistant' && message.status === 'complete')
+    .sort((left, right) => left.orderIndex - right.orderIndex)
+    .slice(-STORY_NARRATIVE_QUALITY_SUMMARY_LIMIT);
+  const signalCounts = new Map<StoryNarrativeQualitySignalId, number>();
+  let warningTurnCount = 0;
+
+  for (const message of recentAssistantTurns) {
+    const debug = getStoryNarrativeQualityDebug(message);
+
+    if (debug === null) {
+      continue;
+    }
+
+    warningTurnCount += 1;
+
+    for (const signal of debug.signals) {
+      signalCounts.set(signal.id, (signalCounts.get(signal.id) ?? 0) + 1);
+    }
+  }
+
+  return {
+    inspectedTurnCount: recentAssistantTurns.length,
+    warningTurnCount,
+    signalCounts: STORY_NARRATIVE_QUALITY_SIGNAL_ORDER.map((id) => ({
+      id,
+      count: signalCounts.get(id) ?? 0,
+    })).filter((entry) => entry.count > 0),
+  };
 }
 
 export function getSceneLengthSignals(
