@@ -458,6 +458,14 @@ Acceptance:
 - Wiki matches shipped behavior after user-facing changes.
 - This plan records completed fixes and remaining issues.
 
+Closure:
+
+- Stage K is complete for this rework cycle. The completed repair slices recorded their focused and final
+  verification gates, the Story wiki was updated where shipped behavior changed, and the final Stage J closure
+  pass confirmed the runtime/narrative-quality fixes with real generated scenes.
+- Future Story work should start from a new defect, backlog item, or roadmap document instead of extending this
+  completed rework plan in place.
+
 ## Related Rework Logs
 
 - Defect log: `00plans/ai-interactive-story-rework-defects.md`.
