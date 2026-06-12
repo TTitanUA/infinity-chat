@@ -60,9 +60,9 @@ npm run docker:manual:down
 Manual-профиль по умолчанию:
 
 - `userData`: `%LOCALAPPDATA%\Infinity Chat Manual Dev`;
-- Postgres: `127.0.0.1:17004`, database `infinity_chat_manual`;
-- Qdrant: `127.0.0.1:17005`;
-- file-vault: `127.0.0.1:17006`.
+- Postgres: `127.0.0.1:17101`, database `infinity_chat_manual`;
+- Qdrant: `127.0.0.1:17102`;
+- file-vault: `127.0.0.1:17103`.
 
 Для локальных переопределений можно выставить env-переменные перед запуском `docker:manual:*` и
 `dev:manual`: `INFINITY_USER_DATA_PATH`, `INFINITY_POSTGRES_PORT`, `INFINITY_POSTGRES_DB`,

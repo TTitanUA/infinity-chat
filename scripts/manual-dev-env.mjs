@@ -13,9 +13,9 @@ function defaultUserDataPath() {
 }
 
 export function buildManualDevEnv(baseEnv = process.env) {
-  const postgresPort = baseEnv.INFINITY_POSTGRES_PORT ?? '17004';
-  const qdrantPort = baseEnv.INFINITY_QDRANT_PORT ?? '17005';
-  const fileVaultPort = baseEnv.INFINITY_FILE_VAULT_PORT ?? '17006';
+  const postgresPort = baseEnv.INFINITY_POSTGRES_PORT ?? '17101';
+  const qdrantPort = baseEnv.INFINITY_QDRANT_PORT ?? '17102';
+  const fileVaultPort = baseEnv.INFINITY_FILE_VAULT_PORT ?? '17103';
   const userDataPath = baseEnv.INFINITY_USER_DATA_PATH ?? defaultUserDataPath();
 
   mkdirSync(userDataPath, { recursive: true });
