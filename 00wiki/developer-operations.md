@@ -27,6 +27,48 @@ npm run docker:dev:down
 - file-vault: `127.0.0.1:17003`;
 - pgAdmin dev-only: `127.0.0.1:17004`.
 
+## Manual dev stack
+
+Для ручного тестирования чувствительных сценариев используйте отдельный manual-профиль. Он не использует
+обычный `userData`, Postgres database, Qdrant storage или file-vault volume.
+
+Запуск изолированных сервисов:
+
+```powershell
+npm run docker:manual:up
+```
+
+Запуск Electron dev-приложения в manual-профиле:
+
+```powershell
+npm run dev:manual
+```
+
+Проверка и логи:
+
+```powershell
+npm run docker:manual:ps
+npm run docker:manual:logs
+```
+
+Остановка:
+
+```powershell
+npm run docker:manual:down
+```
+
+Manual-профиль по умолчанию:
+
+- `userData`: `%LOCALAPPDATA%\Infinity Chat Manual Dev`;
+- Postgres: `127.0.0.1:17004`, database `infinity_chat_manual`;
+- Qdrant: `127.0.0.1:17005`;
+- file-vault: `127.0.0.1:17006`.
+
+Для локальных переопределений можно выставить env-переменные перед запуском `docker:manual:*` и
+`dev:manual`: `INFINITY_USER_DATA_PATH`, `INFINITY_POSTGRES_PORT`, `INFINITY_POSTGRES_DB`,
+`INFINITY_QDRANT_URL`, `INFINITY_FILE_VAULT_URL`, `INFINITY_FILE_VAULT_TOKEN`. Не коммитьте реальные
+локальные значения; `.env.*` уже игнорируется git.
+
 ## Проверки перед релизом
 
 ```powershell

@@ -2,6 +2,7 @@ type E2eRuntimeEnv = {
   readonly [key: string]: string | undefined;
   readonly INFINITY_E2E?: string;
   readonly INFINITY_E2E_FILE_PICKER_PATHS?: string;
+  readonly INFINITY_MANUAL_DEV?: string;
   readonly INFINITY_USER_DATA_PATH?: string;
 };
 
@@ -19,6 +20,21 @@ export function configureE2eUserDataPath(
   env: E2eRuntimeEnv = process.env,
 ): void {
   if (env.INFINITY_E2E !== '1' || !env.INFINITY_USER_DATA_PATH) {
+    return;
+  }
+
+  app.setPath('userData', env.INFINITY_USER_DATA_PATH);
+}
+
+export function configureRuntimeUserDataPath(
+  app: UserDataPathApp,
+  env: E2eRuntimeEnv = process.env,
+): void {
+  if (env.INFINITY_E2E !== '1' && env.INFINITY_MANUAL_DEV !== '1') {
+    return;
+  }
+
+  if (!env.INFINITY_USER_DATA_PATH) {
     return;
   }
 

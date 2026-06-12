@@ -140,6 +140,7 @@ function restoreEnvValue(key: string, value: string | undefined): void {
 describe('main process renderer loading', () => {
   const originalRendererUrl = process.env.ELECTRON_RENDERER_URL;
   const originalE2e = process.env.INFINITY_E2E;
+  const originalManualDev = process.env.INFINITY_MANUAL_DEV;
   const originalUserDataPath = process.env.INFINITY_USER_DATA_PATH;
 
   beforeEach(() => {
@@ -152,6 +153,7 @@ describe('main process renderer loading', () => {
   afterEach(() => {
     restoreEnvValue('ELECTRON_RENDERER_URL', originalRendererUrl);
     restoreEnvValue('INFINITY_E2E', originalE2e);
+    restoreEnvValue('INFINITY_MANUAL_DEV', originalManualDev);
     restoreEnvValue('INFINITY_USER_DATA_PATH', originalUserDataPath);
   });
 
@@ -228,6 +230,23 @@ describe('main process renderer loading', () => {
     expect(electronMock.app.setPath).toHaveBeenCalledWith(
       'userData',
       'F:\\tmp\\infinity-e2e-user-data',
+    );
+    expect(backendMock.createMainBackend.mock.invocationCallOrder[0]).toBeGreaterThan(
+      electronMock.app.setPath.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
+  it('uses a manual dev userData path override before backend initialization', async () => {
+    process.env.ELECTRON_RENDERER_URL = 'http://127.0.0.1:5199';
+    process.env.INFINITY_MANUAL_DEV = '1';
+    process.env.INFINITY_USER_DATA_PATH = 'F:\\tmp\\infinity-manual-user-data';
+
+    await import('../../src/main/index');
+    await waitForMainStartup();
+
+    expect(electronMock.app.setPath).toHaveBeenCalledWith(
+      'userData',
+      'F:\\tmp\\infinity-manual-user-data',
     );
     expect(backendMock.createMainBackend.mock.invocationCallOrder[0]).toBeGreaterThan(
       electronMock.app.setPath.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,

@@ -1,0 +1,49 @@
+import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+function defaultUserDataPath() {
+  const localAppData = process.env.LOCALAPPDATA;
+
+  if (localAppData && localAppData.trim().length > 0) {
+    return join(localAppData, 'Infinity Chat Manual Dev');
+  }
+
+  return join(homedir(), '.infinity-chat', 'manual-dev');
+}
+
+export function buildManualDevEnv(baseEnv = process.env) {
+  const postgresPort = baseEnv.INFINITY_POSTGRES_PORT ?? '17004';
+  const qdrantPort = baseEnv.INFINITY_QDRANT_PORT ?? '17005';
+  const fileVaultPort = baseEnv.INFINITY_FILE_VAULT_PORT ?? '17006';
+  const userDataPath = baseEnv.INFINITY_USER_DATA_PATH ?? defaultUserDataPath();
+
+  mkdirSync(userDataPath, { recursive: true });
+
+  return {
+    ...baseEnv,
+    INFINITY_MANUAL_DEV: '1',
+    INFINITY_USER_DATA_PATH: userDataPath,
+    INFINITY_POSTGRES_HOST: baseEnv.INFINITY_POSTGRES_HOST ?? '127.0.0.1',
+    INFINITY_POSTGRES_PORT: postgresPort,
+    INFINITY_POSTGRES_DB: baseEnv.INFINITY_POSTGRES_DB ?? 'infinity_chat_manual',
+    INFINITY_POSTGRES_USER: baseEnv.INFINITY_POSTGRES_USER ?? 'infinity_manual',
+    INFINITY_POSTGRES_PASSWORD: baseEnv.INFINITY_POSTGRES_PASSWORD ?? 'infinity_manual_dev',
+    INFINITY_QDRANT_URL: baseEnv.INFINITY_QDRANT_URL ?? `http://127.0.0.1:${qdrantPort}`,
+    INFINITY_QDRANT_PORT: qdrantPort,
+    INFINITY_FILE_VAULT_URL: baseEnv.INFINITY_FILE_VAULT_URL ?? `http://127.0.0.1:${fileVaultPort}`,
+    INFINITY_FILE_VAULT_PORT: fileVaultPort,
+    INFINITY_FILE_VAULT_TOKEN:
+      baseEnv.INFINITY_FILE_VAULT_TOKEN ?? 'infinity-manual-file-vault-token',
+  };
+}
+
+export function printManualDevSummary(env, stream = process.stdout) {
+  stream.write('Infinity Chat manual dev environment\n');
+  stream.write(`  userData: ${env.INFINITY_USER_DATA_PATH}\n`);
+  stream.write(
+    `  postgres: ${env.INFINITY_POSTGRES_HOST}:${env.INFINITY_POSTGRES_PORT}/${env.INFINITY_POSTGRES_DB}\n`,
+  );
+  stream.write(`  qdrant: ${env.INFINITY_QDRANT_URL}\n`);
+  stream.write(`  file-vault: ${env.INFINITY_FILE_VAULT_URL}\n`);
+}

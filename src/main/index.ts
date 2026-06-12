@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createMainBackend } from '@main/backend';
-import { configureE2eUserDataPath, getE2eOpenDialogSelection } from '@main/e2e-runtime';
+import { configureRuntimeUserDataPath, getE2eOpenDialogSelection } from '@main/e2e-runtime';
 import { registerIpcHandlers } from '@main/ipc/register-ipc-handlers';
 import type { MainBackend } from '@main/backend';
 import type { AppInfo, WindowState } from '@shared/lib/electron-api';
@@ -143,7 +143,7 @@ ipcMain.handle('window:get-state', (event): WindowState => {
   return getWindowState(windowFromEvent(event));
 });
 
-configureE2eUserDataPath(app);
+configureRuntimeUserDataPath(app);
 
 app.whenReady().then(async () => {
   mainBackend = await createMainBackend({ userDataPath: app.getPath('userData') });
