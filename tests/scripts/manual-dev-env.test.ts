@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildManualDevEnv } from '../../scripts/manual-dev-env.mjs';
+import { buildManualDevEnv, createNpmRunCommand } from '../../scripts/manual-dev-env.mjs';
 
 const tempDirs: string[] = [];
 
@@ -62,6 +62,20 @@ describe('manual dev environment', () => {
       INFINITY_POSTGRES_DB: 'custom_manual',
       INFINITY_QDRANT_URL: 'http://127.0.0.1:17002',
       INFINITY_FILE_VAULT_URL: 'http://127.0.0.1:17003',
+    });
+  });
+
+  it('wraps npm script execution through cmd on Windows', () => {
+    expect(createNpmRunCommand('dev', 'win32')).toEqual({
+      command: 'cmd.exe',
+      args: ['/d', '/s', '/c', 'npm run dev'],
+    });
+  });
+
+  it('runs npm directly outside Windows', () => {
+    expect(createNpmRunCommand('dev', 'linux')).toEqual({
+      command: 'npm',
+      args: ['run', 'dev'],
     });
   });
 });

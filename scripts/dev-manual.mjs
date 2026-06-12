@@ -1,12 +1,16 @@
 import { spawn } from 'node:child_process';
-import { buildManualDevEnv, printManualDevSummary } from './manual-dev-env.mjs';
+import {
+  buildManualDevEnv,
+  createNpmRunCommand,
+  printManualDevSummary,
+} from './manual-dev-env.mjs';
 
 const env = buildManualDevEnv();
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const npmRun = createNpmRunCommand('dev');
 
 printManualDevSummary(env);
 
-const child = spawn(npmCommand, ['run', 'dev'], {
+const child = spawn(npmRun.command, npmRun.args, {
   env,
   stdio: 'inherit',
 });

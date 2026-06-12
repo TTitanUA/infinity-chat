@@ -38,6 +38,20 @@ export function buildManualDevEnv(baseEnv = process.env) {
   };
 }
 
+export function createNpmRunCommand(scriptName, platform = process.platform) {
+  if (platform === 'win32') {
+    return {
+      command: 'cmd.exe',
+      args: ['/d', '/s', '/c', `npm run ${scriptName}`],
+    };
+  }
+
+  return {
+    command: 'npm',
+    args: ['run', scriptName],
+  };
+}
+
 export function printManualDevSummary(env, stream = process.stdout) {
   stream.write('Infinity Chat manual dev environment\n');
   stream.write(`  userData: ${env.INFINITY_USER_DATA_PATH}\n`);
