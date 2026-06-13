@@ -172,6 +172,17 @@ export function createRepositoriesMock(
   };
   const summaries = {
     listStorySceneCheckpoints: vi.fn(async () => input.sceneCheckpoints ?? []),
+    createSummary: vi.fn(async (createInput) =>
+      sceneCheckpointSummary({
+        id: 'checkpoint-completion-tail',
+        project_id: createInput.projectId,
+        session_id: createInput.sessionId ?? null,
+        content: createInput.content,
+        range_start_message_id: createInput.rangeStartMessageId ?? null,
+        range_end_message_id: createInput.rangeEndMessageId ?? null,
+        metadata_json: createInput.metadata ?? {},
+      }),
+    ),
   };
   const sessions = {
     createSession: vi.fn(async (createInput) =>
@@ -198,6 +209,7 @@ export function createRepositoriesMock(
     memory,
     messages,
     sessions,
+    summaries,
     storyCodex,
     storyCompletion,
     storyState,

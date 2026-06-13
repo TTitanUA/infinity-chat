@@ -26,6 +26,7 @@ type PendingSubjectiveProposalKeyLike = {
   readonly target_entity_id: string | null;
   readonly kind: StorySubjectiveProposalDraft['kind'];
   readonly state_key: string;
+  readonly proposed_value_json?: unknown;
 };
 
 export function createPsycheSignalProposalDrafts(
@@ -133,18 +134,35 @@ export function dedupeStorySubjectiveProposalDrafts<T extends SubjectiveProposal
 export function dedupeStorySubjectiveProposalDraftsAgainstPendingProposals<
   T extends SubjectiveProposalKeyDraftLike,
 >(drafts: readonly T[], pendingProposals: readonly PendingSubjectiveProposalKeyLike[]): T[] {
-  const pendingKeys = new Set(
-    pendingProposals.map((proposal) =>
-      buildStorySubjectiveProposalDraftKey({
-        holderEntityId: proposal.holder_entity_id,
-        targetEntityId: proposal.target_entity_id,
-        kind: proposal.kind,
-        stateKey: proposal.state_key,
-      }),
-    ),
-  );
+  const pendingIdentityOnlyKeys = new Set<string>();
+  const pendingExactKeys = new Set<string>();
 
-  return drafts.filter((draft) => !pendingKeys.has(buildStorySubjectiveProposalDraftKey(draft)));
+  for (const proposal of pendingProposals) {
+    const identityKey = buildStorySubjectiveProposalDraftKey({
+      holderEntityId: proposal.holder_entity_id,
+      targetEntityId: proposal.target_entity_id,
+      kind: proposal.kind,
+      stateKey: proposal.state_key,
+    });
+
+    if (Object.hasOwn(proposal, 'proposed_value_json')) {
+      pendingExactKeys.add(
+        buildStorySubjectiveProposalExactPendingKey(identityKey, proposal.proposed_value_json),
+      );
+      continue;
+    }
+
+    pendingIdentityOnlyKeys.add(identityKey);
+  }
+
+  return drafts.filter((draft) => {
+    const identityKey = buildStorySubjectiveProposalDraftKey(draft);
+
+    return (
+      !pendingIdentityOnlyKeys.has(identityKey) &&
+      !pendingExactKeys.has(buildStorySubjectiveProposalExactDraftKey(identityKey, draft))
+    );
+  });
 }
 
 export function buildStorySubjectiveProposalDraftKey(
@@ -156,4 +174,44 @@ export function buildStorySubjectiveProposalDraftKey(
     draftLike.kind,
     draftLike.stateKey,
   ].join('\u0000');
+}
+
+function buildStorySubjectiveProposalExactDraftKey(
+  identityKey: string,
+  draft: SubjectiveProposalKeyDraftLike,
+): string {
+  const value = 'proposedValue' in draft ? draft.proposedValue : undefined;
+
+  return buildStorySubjectiveProposalExactPendingKey(identityKey, value);
+}
+
+function buildStorySubjectiveProposalExactPendingKey(
+  identityKey: string,
+  proposedValue: unknown,
+): string {
+  return `${identityKey}\u0000${stableStringify(normalizeStableValue(proposedValue))}`;
+}
+
+function normalizeStableValue(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return value.trim().replace(/\s+/gu, ' ');
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(normalizeStableValue);
+  }
+
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, entry]) => [key, normalizeStableValue(entry)]),
+    );
+  }
+
+  return value;
+}
+
+function stableStringify(value: unknown): string {
+  return JSON.stringify(value);
 }

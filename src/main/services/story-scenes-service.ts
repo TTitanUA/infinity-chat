@@ -1,12 +1,21 @@
 import { decodeJson } from '@main/db/json';
 import { createId } from '@main/db/ids';
-import type { ProjectRow, SessionRow, StoryEventEntityRow, TimestampValue } from '@main/db/schema';
+import type {
+  MessageRow,
+  ProjectRow,
+  SessionRow,
+  StoryEventEntityRow,
+  SummaryRow,
+  TimestampValue,
+} from '@main/db/schema';
 import type { Repositories } from '@main/db/repositories';
 import { mergeSessionStorySettings } from '@main/projects/session-configuration';
 import {
   buildStorySceneCompletionReview,
   mapStorySceneCheckpointSummariesForCompletion,
 } from '@main/story/story-scene-completion';
+import { selectStorySceneCheckpointRange } from '@main/story/story-scene-checkpoint-ranges';
+import type { StorySceneCheckpointSummarizer } from '@main/story/story-scene-checkpoint-summarizer';
 import {
   mergeStoryCompletionReview,
   toProjectCompletionMemoryType,
@@ -50,6 +59,7 @@ export type StoryScenesService = {
 
 export type StoryScenesServiceDependencies = {
   readonly storyCanonSemanticIndexer?: StoryCanonSemanticIndexer;
+  readonly storySceneCheckpointSummarizer?: StorySceneCheckpointSummarizer;
 };
 
 export function createStoryScenesService(
@@ -197,12 +207,6 @@ export function createStoryScenesService(
         }
 
         const recentMessages = await repositories.messages.listRecentMessages(session.id, 100);
-        const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(
-          await repositories.summaries.listStorySceneCheckpoints({
-            projectId: parsed.projectId,
-            sessionId: session.id,
-          }),
-        );
         const latestTurnMessage = [...recentMessages]
           .reverse()
           .find((message) => message.status === 'complete' && isStoryTurnRole(message.role));
@@ -210,6 +214,20 @@ export function createStoryScenesService(
         if (latestTurnMessage?.role === 'user') {
           throw new RangeError('Дождитесь ответа нарратора перед завершением сцены.');
         }
+
+        const checkpointRows = await ensureCompletionTailCheckpoint({
+          repositories,
+          summarizer: dependencies.storySceneCheckpointSummarizer,
+          projectId: parsed.projectId,
+          sessionId: session.id,
+          messages: recentMessages,
+          checkpoints: await repositories.summaries.listStorySceneCheckpoints({
+            projectId: parsed.projectId,
+            sessionId: session.id,
+          }),
+        });
+        const checkpointSummaries =
+          mapStorySceneCheckpointSummariesForCompletion(checkpointRows);
 
         const completedAt = new Date().toISOString();
         const review = storyCompletionReviewPacketSchema.parse(
@@ -364,6 +382,114 @@ export function createStoryScenesService(
         approvedCanonEvents: persisted.storyEvents.map(mapEvent),
       };
     },
+  };
+}
+
+async function ensureCompletionTailCheckpoint(input: {
+  readonly repositories: Repositories;
+  readonly summarizer: StorySceneCheckpointSummarizer | undefined;
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly messages: readonly MessageRow[];
+  readonly checkpoints: readonly SummaryRow[];
+}): Promise<readonly SummaryRow[]> {
+  if (input.summarizer === undefined) {
+    return input.checkpoints;
+  }
+
+  const range = selectStorySceneCheckpointRange({
+    latestCheckpointEndMessageId: input.checkpoints.at(-1)?.range_end_message_id ?? null,
+    messages: input.messages,
+    minClosedTurns: 1,
+    mode: 'completion',
+  });
+
+  if (range === null) {
+    return input.checkpoints;
+  }
+
+  if (
+    input.checkpoints.some(
+      (checkpoint) =>
+        checkpoint.range_start_message_id === range.rangeStartMessageId &&
+        checkpoint.range_end_message_id === range.rangeEndMessageId,
+    )
+  ) {
+    return input.checkpoints;
+  }
+
+  const messages = selectRangeMessages(input.messages, range);
+
+  if (messages.length === 0) {
+    return input.checkpoints;
+  }
+
+  const summary = await input.summarizer.summarize({
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+    messages,
+  });
+  const checkpoint = await input.repositories.summaries.createSummary({
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+    kind: 'range',
+    content: summary.content,
+    rangeStartMessageId: range.rangeStartMessageId,
+    rangeEndMessageId: range.rangeEndMessageId,
+    metadata: buildCompletionTailCheckpointMetadata(input.sessionId, range),
+  });
+
+  return [...input.checkpoints, checkpoint];
+}
+
+function selectRangeMessages(
+  messages: readonly MessageRow[],
+  range: {
+    readonly rangeStartMessageId: string;
+    readonly rangeEndMessageId: string;
+  },
+): MessageRow[] {
+  const start = messages.find((message) => message.id === range.rangeStartMessageId);
+  const end = messages.find((message) => message.id === range.rangeEndMessageId);
+
+  if (start === undefined || end === undefined || start.order_index > end.order_index) {
+    return [];
+  }
+
+  return [...messages]
+    .filter(
+      (message) =>
+        message.status === 'complete' &&
+        isStoryTurnRole(message.role) &&
+        message.order_index >= start.order_index &&
+        message.order_index <= end.order_index,
+    )
+    .sort((left, right) => left.order_index - right.order_index);
+}
+
+function buildCompletionTailCheckpointMetadata(
+  sessionId: string,
+  range: {
+    readonly rangeStartMessageId: string;
+    readonly rangeEndMessageId: string;
+    readonly turnStart: number;
+    readonly turnEnd: number;
+  },
+): Record<string, unknown> {
+  return {
+    domain: 'story-scene-checkpoint',
+    formatVersion: 1,
+    reviewStatus: 'pending',
+    editedByUser: false,
+    excludedFromCompletion: false,
+    sceneId: sessionId,
+    turnStart: range.turnStart,
+    turnEnd: range.turnEnd,
+    messageStartId: range.rangeStartMessageId,
+    messageEndId: range.rangeEndMessageId,
+    sealed: true,
+    source: 'completion',
+    memoryExtractComparison: [],
   };
 }
 

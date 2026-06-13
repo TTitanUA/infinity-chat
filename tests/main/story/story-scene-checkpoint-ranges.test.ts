@@ -77,6 +77,31 @@ describe('story scene checkpoint ranges', () => {
       turnEnd: 1,
     });
   });
+
+  it('selects the full final tail in completion mode', () => {
+    const range = selectStorySceneCheckpointRange({
+      latestCheckpointEndMessageId: 'assistant-2',
+      messages: [
+        message('user-1', 'user', 0),
+        message('assistant-1', 'assistant', 1),
+        message('user-2', 'user', 2),
+        message('assistant-2', 'assistant', 3),
+        message('user-3', 'user', 4),
+        message('assistant-3', 'assistant', 5),
+        message('user-4', 'user', 6),
+        message('assistant-4', 'assistant', 7),
+      ],
+      minClosedTurns: 1,
+      mode: 'completion',
+    });
+
+    expect(range).toEqual({
+      rangeStartMessageId: 'user-3',
+      rangeEndMessageId: 'assistant-4',
+      turnStart: 3,
+      turnEnd: 4,
+    });
+  });
 });
 
 function message(id: string, role: 'user' | 'assistant', orderIndex: number): MessageRow {

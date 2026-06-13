@@ -338,10 +338,59 @@ describe('generalized subjective proposal draft dedupe helpers', () => {
     ).toEqual([unrelatedExtractorDraft]);
   });
 
-  it('dedupes new drafts against already pending review proposals', () => {
+  it('keeps a new pending-slot revision when its proposed value changed', () => {
+    const changedDraft = subjectiveDraft({
+      kind: 'phantom',
+      stateKey: 'image:actor-max',
+      proposedValue: {
+        summary: 'Max now looks calmer to the player.',
+        evidence: ['Max lowers his voice.'],
+        confidence: 0.72,
+        polarity: 0.2,
+        band: null,
+        details: { source: 'imagePoise' },
+      },
+    });
+    const unrelatedDraft = subjectiveDraft({
+      kind: 'belief',
+      stateKey: 'surface-read',
+    });
+
+    expect(
+      dedupeStorySubjectiveProposalDraftsAgainstPendingProposals(
+        [changedDraft, unrelatedDraft],
+        [
+          {
+            holder_entity_id: 'actor-max',
+            target_entity_id: 'actor-player',
+            kind: 'phantom',
+            state_key: 'image:actor-max',
+            proposed_value_json: {
+              summary: 'Max looks tense to the player.',
+              evidence: ['Max avoids eye contact.'],
+              confidence: 0.7,
+              polarity: -0.2,
+              band: null,
+              details: { source: 'imagePoise' },
+            },
+          } as PendingSubjectiveProposalForTest,
+        ],
+      ),
+    ).toEqual([changedDraft, unrelatedDraft]);
+  });
+
+  it('dedupes exact new drafts against already pending review proposals', () => {
     const duplicateDraft = subjectiveDraft({
       kind: 'phantom',
       stateKey: 'image:actor-max',
+      proposedValue: {
+        summary: 'Max looks tense to the player.',
+        evidence: ['Max avoids eye contact.'],
+        confidence: 0.7,
+        polarity: -0.2,
+        band: null,
+        details: { source: 'imagePoise' },
+      },
     });
     const unrelatedDraft = subjectiveDraft({
       kind: 'belief',
@@ -357,7 +406,8 @@ describe('generalized subjective proposal draft dedupe helpers', () => {
             target_entity_id: 'actor-player',
             kind: 'phantom',
             state_key: 'image:actor-max',
-          },
+            proposed_value_json: duplicateDraft.proposedValue,
+          } as PendingSubjectiveProposalForTest,
         ],
       ),
     ).toEqual([unrelatedDraft]);
@@ -434,3 +484,11 @@ function subjectiveDraft(
     ...overrides,
   };
 }
+
+type PendingSubjectiveProposalForTest = {
+  readonly holder_entity_id: string;
+  readonly target_entity_id: string | null;
+  readonly kind: StorySubjectiveProposalDraft['kind'];
+  readonly state_key: string;
+  readonly proposed_value_json: unknown;
+};

@@ -153,14 +153,19 @@ function buildSceneSummary(input: {
   readonly storySettings: StorySceneSessionSettings;
 }): string {
   const setup = input.storySettings.sceneSetup;
-  const latest = input.messages
-    .slice(-4)
-    .map((message) => `${message.role === 'assistant' ? 'Нарратор' : 'Игрок'}: ${message.content}`)
-    .join('\n');
+  const hasCheckpointSummaries = input.checkpointSummaries.length > 0;
+  const latest = hasCheckpointSummaries
+    ? ''
+    : input.messages
+        .slice(-4)
+        .map(
+          (message) => `${message.role === 'assistant' ? 'Нарратор' : 'Игрок'}: ${message.content}`,
+        )
+        .join('\n');
   const heading = setup?.location ? `${input.sessionTitle}: ${setup.location}` : input.sessionTitle;
   const opening = setup?.openingSituation ? `Старт: ${setup.openingSituation}` : '';
   const checkpointSummary =
-    input.checkpointSummaries.length === 0
+    !hasCheckpointSummaries
       ? ''
       : [
           'Сжатые фрагменты сцены:',
@@ -168,10 +173,9 @@ function buildSceneSummary(input: {
             (checkpoint, index) => `${index + 1}. ${checkpoint.content}`,
           ),
         ].join('\n');
-  const latestLabel = input.checkpointSummaries.length === 0 ? '' : 'Последние ходы:';
 
   return (
-    [heading, opening, checkpointSummary, latestLabel, latest].filter(Boolean).join('\n').trim() ||
+    [heading, opening, checkpointSummary, latest].filter(Boolean).join('\n').trim() ||
     input.sessionTitle
   );
 }

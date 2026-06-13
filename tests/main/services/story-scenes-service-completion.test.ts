@@ -152,6 +152,125 @@ describe('story scenes service completion', () => {
     expect(result.review.sceneSummary.text).not.toContain('Исключённая сводка');
   });
 
+  it('creates and uses a completion tail checkpoint before building the review', async () => {
+    const { repositories, summaries } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      recentMessages: [
+        messageRow({ id: 'user-1', role: 'user', content: 'Артем смотрит в окно.', order_index: 0 }),
+        messageRow({
+          id: 'assistant-1',
+          role: 'assistant',
+          content: 'Алина осторожно начинает разговор.',
+          order_index: 1,
+        }),
+        messageRow({ id: 'user-2', role: 'user', content: 'Артем отвечает резко.', order_index: 2 }),
+        messageRow({
+          id: 'assistant-2',
+          role: 'assistant',
+          content: 'Алина не спорит и делает паузу.',
+          order_index: 3,
+        }),
+        messageRow({
+          id: 'user-3',
+          role: 'user',
+          content: 'Артем предлагает выйти в тамбур.',
+          order_index: 4,
+        }),
+        messageRow({
+          id: 'assistant-3',
+          role: 'assistant',
+          content: 'Алина соглашается проветриться.',
+          order_index: 5,
+        }),
+        messageRow({
+          id: 'user-4',
+          role: 'user',
+          content: 'Артем молча идет к двери.',
+          order_index: 6,
+        }),
+        messageRow({
+          id: 'assistant-4',
+          role: 'assistant',
+          content: 'Алина идет рядом, сохраняя осторожную надежду.',
+          order_index: 7,
+        }),
+      ],
+      sceneCheckpoints: [
+        sceneCheckpointSummary({
+          id: 'checkpoint-background',
+          content: 'Алина пытается начать разговор, но Артем отвечает резко.',
+          range_start_message_id: 'user-1',
+          range_end_message_id: 'assistant-2',
+          metadata_json: {
+            domain: 'story-scene-checkpoint',
+            formatVersion: 1,
+            reviewStatus: 'approved',
+            editedByUser: false,
+            excludedFromCompletion: false,
+            source: 'background',
+            turnStart: 1,
+            turnEnd: 2,
+            messageStartId: 'user-1',
+            messageEndId: 'assistant-2',
+            sealed: true,
+            memoryExtractComparison: [],
+          },
+        }),
+      ],
+    });
+    const storySceneCheckpointSummarizer = {
+      summarize: vi.fn(async () => ({
+        content: 'Артем предлагает выйти в тамбур, и Алина принимает это как шанс снизить напряжение.',
+      })),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCheckpointSummarizer });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(storySceneCheckpointSummarizer.summarize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        messages: [
+          expect.objectContaining({ id: 'user-3' }),
+          expect.objectContaining({ id: 'assistant-3' }),
+          expect.objectContaining({ id: 'user-4' }),
+          expect.objectContaining({ id: 'assistant-4' }),
+        ],
+      }),
+    );
+    expect(summaries.createSummary).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        kind: 'range',
+        content:
+          'Артем предлагает выйти в тамбур, и Алина принимает это как шанс снизить напряжение.',
+        rangeStartMessageId: 'user-3',
+        rangeEndMessageId: 'assistant-4',
+        metadata: expect.objectContaining({
+          domain: 'story-scene-checkpoint',
+          source: 'completion',
+          turnStart: 3,
+          turnEnd: 4,
+          messageStartId: 'user-3',
+          messageEndId: 'assistant-4',
+        }),
+      }),
+    );
+    expect(result.review.source.summaryId).toBe('checkpoint-completion-tail');
+    expect(result.review.sceneSummary.text).toContain(
+      'Алина пытается начать разговор, но Артем отвечает резко.',
+    );
+    expect(result.review.sceneSummary.text).toContain(
+      'Артем предлагает выйти в тамбур, и Алина принимает это как шанс снизить напряжение.',
+    );
+    expect(result.review.sceneSummary.text).not.toContain('Артем молча идет к двери.');
+  });
+
   it('completion review excludes stale memory candidates whose source message is gone', async () => {
     const { repositories } = createRepositoriesMock({
       session: readySceneSessionRow(),

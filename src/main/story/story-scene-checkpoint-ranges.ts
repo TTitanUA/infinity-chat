@@ -34,7 +34,8 @@ export function selectStorySceneCheckpointRange(input: {
     return null;
   }
 
-  const selectedTurns = availableTurns.slice(0, minClosedTurns);
+  const selectedTurns =
+    input.mode === 'completion' ? availableTurns : availableTurns.slice(0, minClosedTurns);
   const firstTurn = selectedTurns[0];
   const lastTurn = selectedTurns.at(-1);
 

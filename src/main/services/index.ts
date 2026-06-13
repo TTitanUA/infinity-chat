@@ -55,6 +55,7 @@ import {
   createStorySceneCheckpointRunner,
   type StorySceneCheckpointRunner,
 } from '@main/story/story-scene-checkpoint-runner';
+import { createStorySceneCheckpointSummarizer } from '@main/story/story-scene-checkpoint-summarizer';
 import { claimAndRunStorySceneCheckpointJob } from '@main/story/story-scene-checkpoint-worker';
 import { createAppSettingsService } from './app-settings-service';
 import { createFilesService } from './files-service';
@@ -356,6 +357,10 @@ export function createBackendServices(
     },
   });
   const storySceneCheckpoints = createStorySceneCheckpointsService(repositories, { jobQueue });
+  const storySceneCheckpointSummarizer = createStorySceneCheckpointSummarizer({
+    repositories,
+    adapterRegistry: providerAdapters,
+  });
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -406,6 +411,7 @@ export function createBackendServices(
     storySceneCheckpoints,
     storyScenes: createStoryScenesService(repositories, {
       ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
+      storySceneCheckpointSummarizer,
     }),
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
       memoryExtractionPolicy,
