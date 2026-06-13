@@ -406,7 +406,7 @@ describe('story scenes service', () => {
   });
 
   it('resets generated scene data and reopens preparation editing', async () => {
-    const { repositories, storySceneReset } = createRepositoriesMock({
+    const { repositories, messages, storySceneReset } = createRepositoriesMock({
       session: sessionRow({
         last_message_at: timestamp,
         settings_json: {
@@ -449,6 +449,7 @@ describe('story scenes service', () => {
         },
       },
     });
+    expect(messages.withSessionMessageOrderLock).not.toHaveBeenCalled();
     expect(result.lastMessageAt).toBeNull();
     expect(result.settings).toMatchObject({
       custom: { keep: true },
