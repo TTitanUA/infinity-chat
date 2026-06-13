@@ -21,6 +21,13 @@ type SubjectiveProposalKeyDraftLike = Pick<
   'holderEntityId' | 'targetEntityId' | 'kind' | 'stateKey'
 >;
 
+type PendingSubjectiveProposalKeyLike = {
+  readonly holder_entity_id: string;
+  readonly target_entity_id: string | null;
+  readonly kind: StorySubjectiveProposalDraft['kind'];
+  readonly state_key: string;
+};
+
 export function createPsycheSignalProposalDrafts(
   input: CreatePsycheSignalProposalDraftsInput,
 ): PsycheSignalProposalDraft[] {
@@ -121,6 +128,23 @@ export function dedupeStorySubjectiveProposalDrafts<T extends SubjectiveProposal
   }
 
   return dedupedDrafts;
+}
+
+export function dedupeStorySubjectiveProposalDraftsAgainstPendingProposals<
+  T extends SubjectiveProposalKeyDraftLike,
+>(drafts: readonly T[], pendingProposals: readonly PendingSubjectiveProposalKeyLike[]): T[] {
+  const pendingKeys = new Set(
+    pendingProposals.map((proposal) =>
+      buildStorySubjectiveProposalDraftKey({
+        holderEntityId: proposal.holder_entity_id,
+        targetEntityId: proposal.target_entity_id,
+        kind: proposal.kind,
+        stateKey: proposal.state_key,
+      }),
+    ),
+  );
+
+  return drafts.filter((draft) => !pendingKeys.has(buildStorySubjectiveProposalDraftKey(draft)));
 }
 
 export function buildStorySubjectiveProposalDraftKey(

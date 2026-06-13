@@ -20,6 +20,7 @@ import {
   createPsycheSignalProposalDrafts,
   dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts,
   dedupeStorySubjectiveProposalDrafts,
+  dedupeStorySubjectiveProposalDraftsAgainstPendingProposals,
 } from './story-psyche-signal-proposals';
 import type { StoryAgenticPipelineFrame } from './story-agentic-runtime';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
@@ -157,7 +158,15 @@ export async function updateStoryNarratorSubjectiveProposalMetadata(input: {
         deterministicDrafts,
       ),
     ];
-    const policyResult = applyStorySubjectiveProposalQualityPolicy(drafts);
+    const pendingProposals = await input.repositories.storySubjective.listPendingProposals({
+      projectId: input.project.id,
+      sessionId: input.session.id,
+    });
+    const pendingFilteredDrafts = dedupeStorySubjectiveProposalDraftsAgainstPendingProposals(
+      drafts,
+      pendingProposals,
+    );
+    const policyResult = applyStorySubjectiveProposalQualityPolicy(pendingFilteredDrafts);
     subjectiveProposalQuality = policyResult.quality;
     const qualityDrafts = policyResult.drafts as RuntimeSubjectiveProposalDraft[];
 

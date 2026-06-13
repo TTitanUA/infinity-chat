@@ -39,7 +39,7 @@ describe('createImagePoiseProposalDrafts', () => {
         kind: 'phantom',
         stateKey: 'image:actor-max',
         proposedValue: {
-          summary: 'Hero may read Max as indifferent to the late hour',
+          summary: 'Hero может воспринимать Max как indifferent to the late hour',
           evidence: ['short answer and steady eye contact'],
           confidence: 0.58,
           polarity: 0,
@@ -55,10 +55,43 @@ describe('createImagePoiseProposalDrafts', () => {
             },
           },
         },
-        rationale: 'Visible image management may shape an audience phantom.',
+        rationale: 'Видимая работа с образом может изменить фантом аудитории.',
         source: 'system',
       },
     ]);
+  });
+
+  it('keeps image poise user-facing text in Russian for Cyrillic scene labels', () => {
+    const drafts = createImagePoiseProposalDrafts({
+      characterAgentIntents: [
+        characterIntent({
+          entityId: 'actor-sister',
+          displayName: 'Алина',
+          imageIntent: validImageIntent({
+            audience: 'Артем',
+            targetEntityId: 'actor-player',
+            desiredShift: 'спокойную наставницу, а не конкурента',
+            method: 'говорит ровно и не повышает голос',
+          }),
+        }),
+      ],
+      storyEntityRefs: [
+        { id: 'actor-player', kindId: 'character', label: 'Артем', refSlug: 'CH_PROTAGONIST_1' },
+        { id: 'actor-sister', kindId: 'character', label: 'Алина', refSlug: 'CH_SESTRA_1' },
+      ],
+      holderEntityIds: ['actor-sister'],
+      presentEntityIds: ['actor-player', 'actor-sister'],
+    });
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.proposedValue.summary).toBe(
+      'Артем может воспринимать Алина как спокойную наставницу, а не конкурента',
+    );
+    expect(drafts[0]?.rationale).toBe(
+      'Видимая работа с образом может изменить фантом аудитории.',
+    );
+    expect(drafts[0]?.proposedValue.summary).not.toMatch(/\bmay read\b|\bas\b/iu);
+    expect(drafts[0]?.rationale).not.toMatch(/\bvisible\b|\baudience phantom\b/iu);
   });
 
   it('uses a known present about entity as the phantom target', () => {
@@ -84,7 +117,7 @@ describe('createImagePoiseProposalDrafts', () => {
       kind: 'phantom',
       stateKey: 'image:actor-ari',
       proposedValue: {
-        summary: 'Hero may read Ari as the one who can keep the secret',
+        summary: 'Hero может воспринимать Ari как the one who can keep the secret',
       },
     });
   });
@@ -167,7 +200,7 @@ describe('createImagePoiseProposalDrafts', () => {
           targetEntityId: 'actor-max',
           kind: 'phantom',
           stateKey: 'image:actor-max',
-          summary: 'Hero may read Max as appear indifferent.',
+          summary: 'Hero может воспринимать Max как Appear indifferent.',
           confidence: 0.59,
         }),
       ],
@@ -194,7 +227,7 @@ describe('createImagePoiseProposalDrafts', () => {
           targetEntityId: 'actor-max',
           kind: 'phantom',
           stateKey: 'image:actor-max',
-          summary: 'Hero may read Max as openly rattled.',
+          summary: 'Hero может воспринимать Max как openly rattled.',
           confidence: 0.74,
         }),
       ],
@@ -228,7 +261,7 @@ describe('createImagePoiseProposalDrafts', () => {
           targetEntityId: 'actor-max',
           kind: 'phantom',
           stateKey: 'image:actor-max',
-          summary: 'Hero may read Max as openly rattled.',
+          summary: 'Hero может воспринимать Max как openly rattled.',
           confidence: 0.74,
         }),
       ],
@@ -272,8 +305,10 @@ describe('createImagePoiseProposalDrafts', () => {
     });
 
     expect(drafts).toHaveLength(1);
-    expect(drafts[0]?.proposedValue.summary).toBe('Hero may read Max as PRIVATE_SECRET in control');
-    expect(drafts[0]?.proposedValue.summary).toContain('may read');
+    expect(drafts[0]?.proposedValue.summary).toBe(
+      'Hero может воспринимать Max как PRIVATE_SECRET in control',
+    );
+    expect(drafts[0]?.proposedValue.summary).toContain('может воспринимать');
     expect(drafts[0]?.proposedValue.summary).not.toContain('is PRIVATE_SECRET');
     expect(drafts[0]?.proposedValue.evidence).toEqual(['keeps both hands visible']);
     expect(drafts[0]?.proposedValue.details).toEqual({

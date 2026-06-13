@@ -7,6 +7,7 @@ import {
   dedupeExtractorDraftsAgainstPsycheSignalDrafts,
   dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts,
   dedupeStorySubjectiveProposalDrafts,
+  dedupeStorySubjectiveProposalDraftsAgainstPendingProposals,
 } from '@main/story/story-psyche-signal-proposals';
 import type { StorySubjectiveProposalDraft } from '@main/story/story-subjective-proposal-extractor';
 import type { StoryRuntimeEntityRef } from '@main/story/story-runtime-context';
@@ -335,6 +336,31 @@ describe('generalized subjective proposal draft dedupe helpers', () => {
         [coveredDraft],
       ),
     ).toEqual([unrelatedExtractorDraft]);
+  });
+
+  it('dedupes new drafts against already pending review proposals', () => {
+    const duplicateDraft = subjectiveDraft({
+      kind: 'phantom',
+      stateKey: 'image:actor-max',
+    });
+    const unrelatedDraft = subjectiveDraft({
+      kind: 'belief',
+      stateKey: 'surface-read',
+    });
+
+    expect(
+      dedupeStorySubjectiveProposalDraftsAgainstPendingProposals(
+        [duplicateDraft, unrelatedDraft],
+        [
+          {
+            holder_entity_id: 'actor-max',
+            target_entity_id: 'actor-player',
+            kind: 'phantom',
+            state_key: 'image:actor-max',
+          },
+        ],
+      ),
+    ).toEqual([unrelatedDraft]);
   });
 });
 

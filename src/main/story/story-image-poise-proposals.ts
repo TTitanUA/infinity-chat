@@ -108,7 +108,7 @@ export function createImagePoiseProposalDrafts(
       kind: 'phantom',
       stateKey: `image:${aboutTargetId}`,
       proposedValue: {
-        summary: `${audienceLabel} may read ${aboutLabel} as ${desiredShift}`,
+        summary: `${audienceLabel} может воспринимать ${aboutLabel} как ${desiredShift}`,
         evidence: [method],
         confidence,
         polarity: 0,
@@ -124,7 +124,7 @@ export function createImagePoiseProposalDrafts(
           },
         },
       },
-      rationale: 'Visible image management may shape an audience phantom.',
+      rationale: 'Видимая работа с образом может изменить фантом аудитории.',
       source: 'system',
     });
   }

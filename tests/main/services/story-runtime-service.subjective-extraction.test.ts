@@ -270,7 +270,7 @@ describe('story runtime service subjective extraction', () => {
         user_message_id: result.userMessage.id,
         assistant_message_id: result.assistantMessage.id,
         proposed_value_json: expect.objectContaining({
-          summary: 'Nora may read Max as appear indifferent to Nora',
+          summary: 'Nora может воспринимать Max как appear indifferent to Nora',
           evidence: ['short answer'],
           confidence: 0.64,
           polarity: 0,
@@ -278,8 +278,6 @@ describe('story runtime service subjective extraction', () => {
           details: {
             source: 'imagePoise',
             attemptHolderEntityId: max.id,
-            method: 'short answer',
-            desiredShift: 'appear indifferent to Nora',
             evidenceSignals: {
               method: true,
               publicSurfaceCount: 3,
@@ -288,7 +286,7 @@ describe('story runtime service subjective extraction', () => {
             },
           },
         }),
-        rationale: 'Visible image management may shape an audience phantom.',
+        rationale: 'Видимая работа с образом может изменить фантом аудитории.',
       });
       expect(extractorProposal).toMatchObject({
         project_id: project.project.id,
@@ -424,10 +422,10 @@ describe('story runtime service subjective extraction', () => {
             targetEntityId: max.id,
             kind: 'phantom',
             stateKey: `image:${max.id}`,
-            summary: 'Nora may read Max as appear indifferent to Nora',
+            summary: 'Nora может воспринимать Max как appear indifferent to Nora',
             confidence: 0.64,
             source: 'system',
-            rationale: 'Visible image management may shape an audience phantom.',
+            rationale: 'Видимая работа с образом может изменить фантом аудитории.',
             status: 'pending',
           },
           {
