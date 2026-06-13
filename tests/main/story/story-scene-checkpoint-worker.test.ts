@@ -48,7 +48,8 @@ async function createSceneRange(
     projectId: project.id,
     sessionId: session.id,
     role: 'user',
-    content: 'Артем смотрит в окно.',
+    content:
+      'Артем смотрит в окно.\n(Я: SECRET_PLAYER_SELF_FOR_WORKER)\n(OOC: SECRET_DIRECTOR_FOR_WORKER)',
   });
   await repositories.messages.appendMessage({
     projectId: project.id,
@@ -125,6 +126,12 @@ describe('story scene checkpoint worker', () => {
             expect.objectContaining({ id: assistant2.id }),
           ]),
         }),
+      );
+      expect(JSON.stringify(summarizer.summarize.mock.calls[0]?.[0].messages)).not.toContain(
+        'SECRET_PLAYER_SELF_FOR_WORKER',
+      );
+      expect(JSON.stringify(summarizer.summarize.mock.calls[0]?.[0].messages)).not.toContain(
+        'SECRET_DIRECTOR_FOR_WORKER',
       );
       expect(checkpoints).toHaveLength(1);
       expect(checkpoints[0]).toMatchObject({

@@ -18,7 +18,7 @@ import {
 import { mapMessage } from '@main/services/mappers';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { parseMemorySettings } from '@shared/memory-settings';
-import { splitStoryAgenticInput } from '@shared/story-agentic-input';
+import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import { storyMechanicsStateSchema } from '@shared/story-state';
 import { buildStoryCanonContext } from './story-canon-context';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
@@ -70,6 +70,10 @@ import {
 } from './story-runtime-narrator-journal';
 import { validateStoryNarratorOutput } from './story-runtime-narrator-output-guardrails';
 import { updateStoryNarrativeQualityMetadata } from './story-runtime-narrator-quality-metadata';
+import {
+  projectStoryMessagesForPublicTranscript,
+  projectStoryUserInput,
+} from './story-message-projection';
 
 export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
 
@@ -108,15 +112,19 @@ export async function createStoryNarratorResponse(input: {
     project: input.project,
     session: input.session,
   });
-  const inputSplit = splitStoryAgenticInput(input.userMessage.content);
+  const inputProjection = projectStoryUserInput(input.userMessage.content);
+  const inputSplit: StoryAgenticInputSplit = {
+    rawInput: inputProjection.rawInput,
+    playerAction: inputProjection.playerAction,
+    playerSelfReport: inputProjection.playerSelfReport,
+    oocDirective: inputProjection.oocDirective,
+  };
   const agenticActors = readStoryAgenticActors(preparedSceneContext.sceneSetup);
   const isAgenticRuntime = hasStoryAgenticActors(preparedSceneContext.sceneSetup);
-  const runtimeUserMessage = isAgenticRuntime
-    ? ({
-        ...input.userMessage,
-        content: inputSplit.playerAction,
-      } satisfies MessageRow)
-    : input.userMessage;
+  const runtimeUserMessage = {
+    ...input.userMessage,
+    content: inputProjection.publicTranscript,
+  } satisfies MessageRow;
   const stateBeforeSnapshot = await loadOrCreateCurrentStoryStateSnapshot({
     repositories: input.repositories,
     project: input.project,
@@ -176,6 +184,7 @@ export async function createStoryNarratorResponse(input: {
       input.session.id,
       50,
     );
+    const publicRecentMessages = projectStoryMessagesForPublicTranscript(recentMessages);
     providerSettings = decodeJson<JsonValue>(provider.settings_json);
     tokenizerRuntime =
       input.contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
@@ -240,7 +249,7 @@ export async function createStoryNarratorResponse(input: {
             userMessage: runtimeUserMessage,
             narratorAssistantMessageId: assistantStreamingMessage.id,
             turnRunId: runId,
-            recentMessages: recentMessages.filter(
+            recentMessages: publicRecentMessages.filter(
               (message) => message.id !== assistantStreamingMessage.id,
             ),
             sceneSetup: sceneSetupForCharacterAgents,
@@ -317,8 +326,14 @@ export async function createStoryNarratorResponse(input: {
             role: 'user',
             content: buildStoryAgenticWriterInstruction(agenticFrame),
           } as const satisfies ProviderChatMessage);
+    const directorOocInstruction =
+      agenticWriterInstructionMessage !== null || inputProjection.directorOoc.trim().length === 0
+        ? null
+        : `Режиссерская инструкция пользователя для текущего хода: ${inputProjection.directorOoc}`;
     const transientInstructionMessage =
-      input.transientInstruction === undefined && agenticWriterInstructionMessage === null
+      input.transientInstruction === undefined &&
+      agenticWriterInstructionMessage === null &&
+      directorOocInstruction === null
         ? null
         : ({
             role: 'user',
@@ -326,22 +341,16 @@ export async function createStoryNarratorResponse(input: {
               input.transientInstruction === undefined
                 ? null
                 : `Инструкция для перегенерации ответа: ${input.transientInstruction}`,
+              directorOocInstruction,
               agenticWriterInstructionMessage?.content,
             ]
               .filter((entry): entry is string => entry !== null && entry !== undefined)
               .join('\n\n'),
           } as const satisfies ProviderChatMessage);
-    const recentMessagesForContext = isAgenticRuntime
-      ? recentMessages.map((message) =>
-          message.id === input.userMessage.id
-            ? { ...message, content: getVisibleAgenticUserMessageContent(inputSplit) }
-            : message,
-        )
-      : recentMessages;
     const context = await assembleStoryRuntimeContextWithReport({
       project: input.project,
       session: input.session,
-      recentMessages: recentMessagesForContext,
+      recentMessages: publicRecentMessages,
       selectedModelContextWindow: chatModel.context_window,
       tokenizerRuntime,
       tokenizerProfile,
@@ -566,22 +575,6 @@ function mergeStoryAgenticMetadata(
       },
     },
   };
-}
-
-function getVisibleAgenticUserMessageContent(
-  inputSplit: StoryAgenticPipelineFrame['input'],
-): string {
-  if (inputSplit.playerAction.trim().length > 0) {
-    return inputSplit.playerAction;
-  }
-
-  if (inputSplit.playerSelfReport.trim().length > 0) {
-    return inputSplit.oocDirective.trim().length > 0
-      ? '[player self-report and OOC directive only]'
-      : '[player self-report only]';
-  }
-
-  return '[OOC directive only]';
 }
 
 function readMessageMetadata(message: MessageRow): Record<string, unknown> {

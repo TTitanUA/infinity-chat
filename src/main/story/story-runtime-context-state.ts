@@ -27,6 +27,7 @@ import {
   loadStoryRuntimeProfileFields,
 } from './story-runtime-profile-context';
 import { loadCurrentOrInitialStoryStatePreview } from './story-runtime-state';
+import { projectStoryMessagesForPublicTranscript } from './story-message-projection';
 
 export type StoryRuntimeContextStateDependencies = {
   readonly storyCanonSemanticRetriever?: StoryCanonSemanticRetriever;
@@ -96,7 +97,7 @@ export async function getStoryRuntimeContextState(input: {
       modelSelection: responsePlan.modelSelection,
       project,
       session,
-      recentMessages,
+      recentMessages: projectStoryMessagesForPublicTranscript(recentMessages),
       tokenizerRuntime,
       tokenizerProfile,
       state,

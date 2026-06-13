@@ -14,6 +14,10 @@ import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import type { JsonValue } from '@shared/ipc';
 import { readStoryAgenticActors } from './story-agentic-runtime';
 import { normalizeGeneratedCharacterAgentIntentJson } from './story-character-agent-intent-normalizer';
+import {
+  projectStoryMessageForPublicTranscript,
+  projectStoryUserContentForPublicTranscript,
+} from './story-message-projection';
 import { buildStorySubjectiveContextByHolder } from './story-subjective-context';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
@@ -276,7 +280,7 @@ function buildAgentMessages(input: {
     {
       role: 'user',
       content: [
-        `Player action: ${input.userMessage.content}`,
+        `Player action: ${projectStoryUserContentForPublicTranscript(input.userMessage.content)}`,
         '',
         'Recent public transcript:',
         formatRecentMessages(input.recentMessages),
@@ -458,7 +462,11 @@ function formatRecentMessages(messages: readonly MessageRow[]): string {
 
   return messages
     .slice(-12)
-    .map((message) => `${message.role}: ${message.content}`)
+    .map((message) => {
+      const projectedMessage = projectStoryMessageForPublicTranscript(message);
+
+      return `${projectedMessage.role}: ${projectedMessage.content}`;
+    })
     .join('\n');
 }
 

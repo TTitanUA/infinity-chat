@@ -5,6 +5,7 @@ import type { JsonValue, MessageRow } from '@main/db/schema';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime-setup';
+import { projectStoryMessageForMemoryVisible } from './story-message-projection';
 
 export type StorySceneCheckpointSummarizerInput = {
   readonly projectId: string;
@@ -84,7 +85,13 @@ export function buildStorySceneCheckpointPrompt(
   input: StorySceneCheckpointSummarizerInput,
 ): string {
   const transcript = input.messages
-    .map((message) => `${message.role === 'user' ? 'Игрок' : 'Нарратор'}: ${message.content}`)
+    .map((message) => {
+      const projectedMessage = projectStoryMessageForMemoryVisible(message);
+
+      return `${projectedMessage.role === 'user' ? 'Игрок' : 'Нарратор'}: ${
+        projectedMessage.content
+      }`;
+    })
     .join('\n\n');
 
   return [

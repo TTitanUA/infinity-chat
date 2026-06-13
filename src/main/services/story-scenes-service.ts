@@ -14,6 +14,7 @@ import {
   buildStorySceneCompletionReview,
   mapStorySceneCheckpointSummariesForCompletion,
 } from '@main/story/story-scene-completion';
+import { projectStoryMessagesForMemoryVisible } from '@main/story/story-message-projection';
 import { selectStorySceneCheckpointRange } from '@main/story/story-scene-checkpoint-ranges';
 import type { StorySceneCheckpointSummarizer } from '@main/story/story-scene-checkpoint-summarizer';
 import {
@@ -459,7 +460,7 @@ async function ensureCompletionTailCheckpoint(input: {
   const summary = await input.summarizer.summarize({
     projectId: input.projectId,
     sessionId: input.sessionId,
-    messages,
+    messages: projectStoryMessagesForMemoryVisible(messages),
   });
   const checkpoint = await input.repositories.summaries.createSummary({
     projectId: input.projectId,

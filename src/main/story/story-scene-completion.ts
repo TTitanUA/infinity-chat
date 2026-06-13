@@ -8,6 +8,7 @@ import type {
   StoryCompletionReviewPacket,
 } from '@shared/story-completion';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
+import { projectStoryMessageForMemoryVisible } from './story-message-projection';
 
 export type BuildStorySceneCompletionReviewInput = {
   readonly projectId: string;
@@ -158,9 +159,13 @@ function buildSceneSummary(input: {
     ? ''
     : input.messages
         .slice(-4)
-        .map(
-          (message) => `${message.role === 'assistant' ? 'Нарратор' : 'Игрок'}: ${message.content}`,
-        )
+        .map((message) => {
+          const projectedMessage = projectStoryMessageForMemoryVisible(message);
+
+          return `${projectedMessage.role === 'assistant' ? 'Нарратор' : 'Игрок'}: ${
+            projectedMessage.content
+          }`;
+        })
         .join('\n');
   const heading = setup?.location ? `${input.sessionTitle}: ${setup.location}` : input.sessionTitle;
   const opening = setup?.openingSituation ? `Старт: ${setup.openingSituation}` : '';

@@ -5,6 +5,7 @@ import { storySceneCheckpointJobType } from '@main/services/story-scene-checkpoi
 import type { StorySceneCheckpointSummarizer } from './story-scene-checkpoint-summarizer';
 import { createStorySceneCheckpointSummarizer } from './story-scene-checkpoint-summarizer';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import { projectStoryMessagesForMemoryVisible } from './story-message-projection';
 
 export type StorySceneCheckpointWorkerResult =
   | {
@@ -104,7 +105,7 @@ export async function claimAndRunStorySceneCheckpointJob(
     const summary = await summarizer.summarize({
       projectId: details.projectId,
       sessionId: details.sessionId,
-      messages,
+      messages: projectStoryMessagesForMemoryVisible(messages),
       ...(details.instructions === undefined ? {} : { instructions: details.instructions }),
     });
 

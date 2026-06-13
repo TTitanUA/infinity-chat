@@ -19,6 +19,10 @@ import {
   validatePreparedStorySceneEntityRefs,
 } from './story-runtime-context';
 import {
+  projectStoryMessageForPublicTranscript,
+  projectStoryMessagesForPublicTranscript,
+} from './story-message-projection';
+import {
   loadPreparedStoryScene,
   loadProjectStoryEntities,
   mapStoryEntityRefs,
@@ -95,6 +99,7 @@ export async function generateStoryChoices(
   }
 
   const recentMessages = await input.repositories.messages.listRecentMessages(session.id, 100);
+  const publicRecentMessages = projectStoryMessagesForPublicTranscript(recentMessages);
 
   if (recentMessages.some((message) => message.order_index > assistantMessage.order_index)) {
     throw new RangeError('Варианты можно генерировать только для последнего ответа нарратора.');
@@ -137,7 +142,7 @@ export async function generateStoryChoices(
     project,
     session,
     entities: storyEntities,
-    semanticQuery: buildChoiceStoryCanonSemanticQuery(recentMessages, assistantMessage),
+    semanticQuery: buildChoiceStoryCanonSemanticQuery(publicRecentMessages, assistantMessage),
     ...(input.storyCanonSemanticRetriever === undefined
       ? {}
       : { semanticRetriever: input.storyCanonSemanticRetriever }),
@@ -152,7 +157,7 @@ export async function generateStoryChoices(
   const context = await assembleStoryRuntimeContextWithReport({
     project,
     session,
-    recentMessages: recentMessages.slice(-50),
+    recentMessages: publicRecentMessages.slice(-50),
     selectedModelContextWindow: chatModel.context_window,
     tokenizerRuntime,
     tokenizerProfile,
@@ -338,7 +343,14 @@ function buildChoiceStoryCanonSemanticQuery(
         message.order_index < assistantMessage.order_index,
     );
 
-  return [previousUserMessage?.content, assistantMessage.content].filter(Boolean).join('\n');
+  return [
+    previousUserMessage === undefined
+      ? undefined
+      : projectStoryMessageForPublicTranscript(previousUserMessage).content,
+    assistantMessage.content,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

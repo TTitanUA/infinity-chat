@@ -14,6 +14,7 @@ import {
   createAdapter,
   createRunMock,
   getSystemPrompt,
+  getUserPrompt,
   project,
   recentMessages,
   sceneSetup,
@@ -151,6 +152,57 @@ describe('runStoryCharacterAgents', () => {
       }),
     );
     expect(JSON.stringify(createRun.mock.calls[0]?.[0].trace)).not.toContain('Ari trusts Bea');
+  });
+
+  it('does not expose player private self-report or OOC in NPC public transcript context', async () => {
+    const createRun = createRunMock();
+    const repositories = {
+      storyCharacterAgents: {
+        listEnabledByEntityIds: vi.fn(async () => [agent]),
+        createRun,
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+      },
+    } as unknown as Repositories;
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const adapter = createAdapter(capturedMessages);
+
+    await runStoryCharacterAgents({
+      repositories,
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      userMessage: {
+        ...userMessage,
+        content: 'Hero glances at Max.\n(Я: SECRET_PLAYER_SELF)\n(OOC: SECRET_DIRECTOR_NOTE)',
+      },
+      narratorAssistantMessageId: 'message-assistant-1',
+      turnRunId: 'turn-run-1',
+      recentMessages: [
+        ...recentMessages,
+        {
+          ...userMessage,
+          id: 'message-old-user-1',
+          content: 'Hero closes the bag.\n(Я: SECRET_OLD_SELF)\n(OOC: SECRET_OLD_OOC)',
+        },
+      ],
+      sceneSetup,
+      state,
+      storyEntityRefs,
+    });
+
+    const userPrompt = getUserPrompt(capturedMessages[0]);
+
+    expect(userPrompt).toContain('Player action: Hero glances at Max.');
+    expect(userPrompt).toContain('user: Hero closes the bag.');
+    expect(userPrompt).not.toContain('SECRET_PLAYER_SELF');
+    expect(userPrompt).not.toContain('SECRET_DIRECTOR_NOTE');
+    expect(userPrompt).not.toContain('SECRET_OLD_SELF');
+    expect(userPrompt).not.toContain('SECRET_OLD_OOC');
   });
 
   it('passes sectioned subjective read-path context with private prompt semantics and count-only trace', async () => {

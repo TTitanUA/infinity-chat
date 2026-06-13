@@ -116,6 +116,37 @@ describe('story scenes service completion', () => {
     expect(promotedCandidateIds).not.toContain('candidate-project-global');
   });
 
+  it('builds fallback completion summary from public transcript only', async () => {
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      recentMessages: [
+        messageRow({
+          id: 'user-1',
+          role: 'user',
+          content:
+            'Артем садится у окна.\n(Я: SECRET_PLAYER_SELF_FOR_COMPLETION)\n(OOC: SECRET_DIRECTOR_FOR_COMPLETION)',
+          order_index: 0,
+        }),
+        messageRow({
+          id: 'assistant-1',
+          role: 'assistant',
+          content: 'Алина открывает книгу.',
+          order_index: 1,
+        }),
+      ],
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.sceneSummary.text).toContain('Игрок: Артем садится у окна.');
+    expect(result.review.sceneSummary.text).not.toContain('SECRET_PLAYER_SELF_FOR_COMPLETION');
+    expect(result.review.sceneSummary.text).not.toContain('SECRET_DIRECTOR_FOR_COMPLETION');
+  });
+
   it('uses approved scene checkpoint summaries as the completion summary backbone', async () => {
     const { repositories } = createRepositoriesMock({
       session: readySceneSessionRow(),
@@ -173,7 +204,8 @@ describe('story scenes service completion', () => {
         messageRow({
           id: 'user-3',
           role: 'user',
-          content: 'Артем предлагает выйти в тамбур.',
+          content:
+            'Артем предлагает выйти в тамбур.\n(Я: SECRET_PLAYER_SELF_FOR_TAIL)\n(OOC: SECRET_DIRECTOR_FOR_TAIL)',
           order_index: 4,
         }),
         messageRow({
@@ -242,6 +274,12 @@ describe('story scenes service completion', () => {
         ],
       }),
     );
+    expect(
+      JSON.stringify(storySceneCheckpointSummarizer.summarize.mock.calls[0]?.[0].messages),
+    ).not.toContain('SECRET_PLAYER_SELF_FOR_TAIL');
+    expect(
+      JSON.stringify(storySceneCheckpointSummarizer.summarize.mock.calls[0]?.[0].messages),
+    ).not.toContain('SECRET_DIRECTOR_FOR_TAIL');
     expect(summaries.createSummary).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: 'story-project-1',

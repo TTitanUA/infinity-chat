@@ -3,6 +3,7 @@ import { decodeJson } from '@main/db/json';
 import type { JsonValue, MessageRow, ProviderModelRow, ProviderRow } from '@main/db/schema';
 import type { PostgresJobQueue } from '@main/jobs/postgres-job-queue';
 import { resolveRuntimeChatModel } from '@main/chat/runtime-model-selection';
+import { projectStoryMessagesForMemoryVisible } from '@main/story/story-message-projection';
 import { candidateReviewConfidenceThreshold, parseMemorySettings } from '@shared/memory-settings';
 import { storySceneSessionSettingsSchema } from '@shared/story-settings';
 import {
@@ -233,7 +234,7 @@ async function validateStoryExtractionJob(
 
   return {
     status: 'fresh',
-    sourceMessages: [userMessage, assistantMessage],
+    sourceMessages: projectStoryMessagesForMemoryVisible([userMessage, assistantMessage]),
     fallbackSourceMessageId: assistantMessage.id,
   };
 }

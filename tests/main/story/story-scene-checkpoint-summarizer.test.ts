@@ -31,7 +31,12 @@ describe('story scene checkpoint summarizer', () => {
       projectId: 'project-1',
       sessionId: 'session-1',
       messages: [
-        message({ id: 'u1', role: 'user', content: 'Артем молчит у окна.' }),
+        message({
+          id: 'u1',
+          role: 'user',
+          content:
+            'Артем молчит у окна.\n(Я: SECRET_PLAYER_SELF_FOR_CHECKPOINT)\n(OOC: SECRET_DIRECTOR_FOR_CHECKPOINT)',
+        }),
         message({ id: 'a1', role: 'assistant', content: 'Алина замечает его раздражение.' }),
       ],
     });
@@ -40,6 +45,8 @@ describe('story scene checkpoint summarizer', () => {
     expect(promptText).toContain('Пиши только по-русски');
     expect(promptText).toContain('Игрок: Артем молчит у окна.');
     expect(promptText).toContain('Нарратор: Алина замечает его раздражение.');
+    expect(promptText).not.toContain('SECRET_PLAYER_SELF_FOR_CHECKPOINT');
+    expect(promptText).not.toContain('SECRET_DIRECTOR_FOR_CHECKPOINT');
     expect(promptText).not.toContain('user:');
     expect(promptText).not.toContain('assistant:');
   });

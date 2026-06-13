@@ -40,7 +40,8 @@ describe('story runtime choices use case', () => {
         projectId: project.project.id,
         sessionId: project.defaultSession.id,
         role: 'user',
-        content: 'Я подхожу к двери.',
+        content:
+          'Я подхожу к двери.\n(Я: SECRET_PLAYER_SELF_FOR_CHOICES)\n(OOC: SECRET_DIRECTOR_FOR_CHOICES)',
       });
       const assistant = await fixture.backend.repositories.messages.appendMessage({
         projectId: project.project.id,
@@ -66,6 +67,9 @@ describe('story runtime choices use case', () => {
 
       expect(completeChat).toHaveBeenCalledTimes(1);
       expect(capturedMessages[0]?.some((message) => message.content.includes('JSON'))).toBe(true);
+      expect(JSON.stringify(capturedMessages[0])).toContain('Я подхожу к двери.');
+      expect(JSON.stringify(capturedMessages[0])).not.toContain('SECRET_PLAYER_SELF_FOR_CHOICES');
+      expect(JSON.stringify(capturedMessages[0])).not.toContain('SECRET_DIRECTOR_FOR_CHOICES');
       expect(JSON.stringify(capturedMessages[0])).toContain(
         'mechanicHooks - legacy compatibility field',
       );

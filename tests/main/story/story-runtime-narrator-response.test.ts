@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it, vi } from 'vitest';
-import type { ProviderAdapter } from '@main/providers/types';
+import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import { createStoryNarratorResponse } from '@main/story/story-runtime-narrator-response';
 import { prepareStorySendTurn } from '@main/story/story-runtime-send-turn';
 import {
@@ -95,6 +95,77 @@ describe('story runtime narrator response use case', () => {
         'delta',
         'completed',
       ]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('projects player input before building narrator provider context', async () => {
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat: vi.fn(async () => ({
+        content: '{}',
+        finishReason: 'stop',
+      })),
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        yield { type: 'delta', delta: 'Алина смотрит на Артема внимательнее.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'user',
+        content:
+          'Артем закрывает телефон.\n(Я: SECRET_PREVIOUS_SELF_FOR_NARRATOR)\n(OOC: SECRET_PREVIOUS_OOC_FOR_NARRATOR)',
+      });
+      await fixture.backend.repositories.messages.appendMessage({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        role: 'assistant',
+        content: 'Алина делает вид, что читает.',
+      });
+      const preparedTurn = await prepareStorySendTurn({
+        repositories: fixture.backend.repositories,
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+        content:
+          'Я спрашиваю Алину о дороге.\n(Я: SECRET_CURRENT_SELF_FOR_NARRATOR)\n(OOC: SECRET_CURRENT_OOC_FOR_NARRATOR)',
+      });
+
+      const result = await createStoryNarratorResponse({
+        repositories: fixture.backend.repositories,
+        adapterRegistry: createTestProviderAdapterRegistry(() => fakeAdapter),
+        contextDependencies: {},
+        project: preparedTurn.project,
+        session: preparedTurn.session,
+        userMessage: preparedTurn.userMessage,
+        emit: vi.fn(),
+        responsePlan: preparedTurn.responsePlan,
+        runId: preparedTurn.runId,
+        storyEntities: preparedTurn.storyEntities,
+        storyEntityRefs: preparedTurn.storyEntityRefs,
+      });
+      const serializedProviderMessages = JSON.stringify(capturedMessages[0]);
+
+      expect(result.userMessage.content).toContain('SECRET_CURRENT_SELF_FOR_NARRATOR');
+      expect(serializedProviderMessages).toContain('Артем закрывает телефон.');
+      expect(serializedProviderMessages).toContain('Я спрашиваю Алину о дороге.');
+      expect(serializedProviderMessages).toContain('SECRET_CURRENT_OOC_FOR_NARRATOR');
+      expect(serializedProviderMessages).toContain('Режиссерская инструкция пользователя');
+      expect(serializedProviderMessages).not.toContain('SECRET_PREVIOUS_SELF_FOR_NARRATOR');
+      expect(serializedProviderMessages).not.toContain('SECRET_PREVIOUS_OOC_FOR_NARRATOR');
+      expect(serializedProviderMessages).not.toContain('SECRET_CURRENT_SELF_FOR_NARRATOR');
+      expect(serializedProviderMessages).not.toContain('(Я:');
+      expect(serializedProviderMessages).not.toContain('(OOC:');
     } finally {
       await fixture.cleanup();
     }
