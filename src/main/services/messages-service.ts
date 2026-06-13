@@ -3,13 +3,9 @@ import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import { mapMessage } from './mappers';
 
 export type MessagesService = {
-  listRecent(
-    input: IpcRequest<'messages:listRecent'>,
-  ): Promise<IpcResponse<'messages:listRecent'>>;
+  listRecent(input: IpcRequest<'messages:listRecent'>): Promise<IpcResponse<'messages:listRecent'>>;
   listPage(input: IpcRequest<'messages:listPage'>): Promise<IpcResponse<'messages:listPage'>>;
-  getAround(
-    input: IpcRequest<'messages:getAround'>,
-  ): Promise<IpcResponse<'messages:getAround'>>;
+  getAround(input: IpcRequest<'messages:getAround'>): Promise<IpcResponse<'messages:getAround'>>;
   search(input: IpcRequest<'messages:search'>): Promise<IpcResponse<'messages:search'>>;
   append(input: IpcRequest<'messages:append'>): Promise<IpcResponse<'messages:append'>>;
   update(input: IpcRequest<'messages:update'>): Promise<IpcResponse<'messages:update'>>;

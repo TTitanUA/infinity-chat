@@ -257,26 +257,26 @@ export function StoryGroupScreen({
         ? current
         : {
             ...current,
-            attributes: {
-              ...current.attributes,
-              ...patch,
-            },
+            attributes: mergeAttributePatch(current.attributes, patch),
           },
     );
     setSaveErrorMessage('');
     setSaveStatus('idle');
   }
 
-  function handleProfileProposal(toolCall: GroupProfilePatchToolCall): void {
+  function handleProfileProposal(toolCall: GroupProfilePatchToolCall): boolean {
     if (form === null) {
-      return;
+      return false;
     }
 
     const proposal = createGroupProfileProposal(toolCall, form, activeProfileFieldDefinitions);
 
     if (proposal !== null) {
       setProfileProposal(proposal);
+      return true;
     }
+
+    return false;
   }
 
   function handleProposalChangeStatus(changeId: string, accepted: boolean): void {
@@ -459,4 +459,19 @@ export function StoryGroupScreen({
       />
     );
   }
+}
+
+function mergeAttributePatch<TAttributes extends Record<string, string>>(
+  attributes: TAttributes,
+  patch: Partial<TAttributes>,
+): TAttributes {
+  const next: Record<string, string> = { ...attributes };
+
+  Object.entries(patch).forEach(([key, value]) => {
+    if (typeof value === 'string') {
+      next[key] = value;
+    }
+  });
+
+  return next as TAttributes;
 }

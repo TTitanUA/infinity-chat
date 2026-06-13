@@ -13,6 +13,7 @@ export type StoryProfileFieldInput = {
   readonly description: string;
   readonly fieldType: StoryEntityProfileFieldRow['field_type'];
   readonly includeInContext: boolean;
+  readonly genderScope?: StoryEntityProfileFieldRow['gender_scope'];
   readonly isEnabled: boolean;
   readonly isRequired: boolean;
   readonly isSystem: boolean;
@@ -41,7 +42,9 @@ export type UpdateStoryProfileFieldInput = {
   readonly aiEditable?: boolean;
   readonly description?: string;
   readonly fieldId: string;
+  readonly fieldType?: StoryEntityProfileFieldRow['field_type'];
   readonly includeInContext?: boolean;
+  readonly genderScope?: StoryEntityProfileFieldRow['gender_scope'];
   readonly isEnabled?: boolean;
   readonly isRequired?: boolean;
   readonly label?: string;
@@ -49,6 +52,7 @@ export type UpdateStoryProfileFieldInput = {
   readonly promptHint?: string;
   readonly settings?: JsonValue;
   readonly sortOrder?: number;
+  readonly valueFormat?: StoryEntityProfileFieldRow['value_format'];
 };
 
 export type StoryProfileFieldsRepository = {
@@ -111,6 +115,7 @@ export function createStoryProfileFieldsRepository(
             is_required: field.isRequired,
             ai_editable: field.aiEditable,
             include_in_context: field.includeInContext,
+            gender_scope: field.genderScope ?? 'all',
             sort_order: field.sortOrder,
             prompt_hint: field.promptHint,
             settings_json: jsonb(field.settings),
@@ -123,6 +128,7 @@ export function createStoryProfileFieldsRepository(
             ai_editable: eb.ref('excluded.ai_editable'),
             description: eb.ref('excluded.description'),
             field_type: eb.ref('excluded.field_type'),
+            gender_scope: eb.ref('excluded.gender_scope'),
             include_in_context: eb.ref('excluded.include_in_context'),
             is_required: eb.ref('excluded.is_required'),
             label: eb.ref('excluded.label'),
@@ -146,6 +152,8 @@ export function createStoryProfileFieldsRepository(
         .set({
           ...(input.aiEditable === undefined ? {} : { ai_editable: input.aiEditable }),
           ...(input.description === undefined ? {} : { description: input.description }),
+          ...(input.fieldType === undefined ? {} : { field_type: input.fieldType }),
+          ...(input.genderScope === undefined ? {} : { gender_scope: input.genderScope }),
           ...(input.includeInContext === undefined
             ? {}
             : { include_in_context: input.includeInContext }),
@@ -155,6 +163,7 @@ export function createStoryProfileFieldsRepository(
           ...(input.promptHint === undefined ? {} : { prompt_hint: input.promptHint }),
           ...(input.settings === undefined ? {} : { settings_json: jsonb(input.settings) }),
           ...(input.sortOrder === undefined ? {} : { sort_order: input.sortOrder }),
+          ...(input.valueFormat === undefined ? {} : { value_format: input.valueFormat }),
           updated_at: nowIso(),
         })
         .where('project_id', '=', input.projectId)

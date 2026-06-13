@@ -62,6 +62,7 @@ export function mapStoryCodexProfileField(
     isRequired: row.is_required,
     aiEditable: row.ai_editable,
     includeInContext: row.include_in_context,
+    genderScope: row.gender_scope,
     sortOrder: row.sort_order,
     promptHint: row.prompt_hint,
     settings: decodeJson<JsonValue>(row.settings_json),

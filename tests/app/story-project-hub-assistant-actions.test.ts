@@ -102,13 +102,12 @@ describe('story-project-hub-assistant-actions', () => {
   });
 
   it('creates a marked layer assistant session when none exists', async () => {
-    const createSession = vi.fn<[IpcRequest<'sessions:create'>], Promise<Session>>(
-      async (input) =>
-        session({
-          id: 'session-created',
-          settings: input.settings,
-          title: input.title,
-        }),
+    const createSession = vi.fn<[IpcRequest<'sessions:create'>], Promise<Session>>(async (input) =>
+      session({
+        id: 'session-created',
+        settings: input.settings,
+        title: input.title,
+      }),
     );
 
     const ensuredSession = await ensureStoryHubLayerAssistantSession({

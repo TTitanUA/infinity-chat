@@ -64,6 +64,7 @@ describe('StorySessionTranscript', () => {
     const onGenerateChoices = vi.fn();
     const onOpenDebug = vi.fn();
     const onOpenTrace = vi.fn();
+    const onRegenerateNarratorTurn = vi.fn();
     const onRetryNarratorTurn = vi.fn();
     const onSelectChoice = vi.fn();
     const offeredChoice = choice();
@@ -108,8 +109,10 @@ describe('StorySessionTranscript', () => {
         onGenerateChoices={onGenerateChoices}
         onOpenDebug={onOpenDebug}
         onOpenTrace={onOpenTrace}
+        onRegenerateNarratorTurn={onRegenerateNarratorTurn}
         onRetryNarratorTurn={onRetryNarratorTurn}
         onSelectChoice={onSelectChoice}
+        regeneratePendingForMessageId={null}
         retryPendingForMessageId={null}
       />,
     );
@@ -141,6 +144,124 @@ describe('StorySessionTranscript', () => {
     expect(onSelectChoice).toHaveBeenCalledWith(offeredChoice);
   });
 
+  it('renders regenerate action only for the latest completed narrator turn', () => {
+    const onRegenerateNarratorTurn = vi.fn();
+    const olderAssistant = message({
+      id: 'assistant-older',
+      content: 'Старый ответ.',
+      orderIndex: 1,
+    });
+    const latestAssistant = message({
+      id: 'assistant-latest',
+      content: 'Последний ответ.',
+      orderIndex: 2,
+    });
+
+    render(
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId="assistant-latest"
+        messages={[olderAssistant, latestAssistant]}
+        onGenerateChoices={vi.fn()}
+        onOpenDebug={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onRegenerateNarratorTurn={onRegenerateNarratorTurn}
+        onRetryNarratorTurn={vi.fn()}
+        onSelectChoice={vi.fn()}
+        regeneratePendingForMessageId={null}
+        retryPendingForMessageId={null}
+      />,
+    );
+
+    const [olderArticle, latestArticle] = screen.getAllByRole('article');
+
+    expect(olderArticle).toBeDefined();
+    expect(latestArticle).toBeDefined();
+    expect(
+      within(olderArticle as HTMLElement).queryByRole('button', {
+        name: 'Перегенерировать ответ',
+      }),
+    ).not.toBeInTheDocument();
+
+    const regenerateButton = within(latestArticle as HTMLElement).getByRole('button', {
+      name: 'Перегенерировать ответ',
+    });
+
+    fireEvent.click(regenerateButton);
+    expect(onRegenerateNarratorTurn).toHaveBeenCalledWith(latestAssistant);
+  });
+
+  it('shows pending choice generation copy for new and existing variants', () => {
+    const offeredChoice = choice();
+    const assistantWithoutChoices = message({
+      id: 'assistant-without-choices',
+      content: 'Нарратор оставляет паузу.',
+    });
+    const assistantWithChoices = message({
+      id: 'assistant-with-choices',
+      content: 'Нарратор оставляет паузу.',
+      metadata: {
+        story: {
+          choices: {
+            sourceAssistantMessageId: 'assistant-with-choices',
+            stateSnapshotId: 'snapshot-choice',
+            generatedAt: timestamp,
+            rawText: 'raw-choice-json',
+            choices: [offeredChoice],
+          },
+        },
+      },
+    });
+    const callbacks = {
+      onGenerateChoices: vi.fn(),
+      onOpenDebug: vi.fn(),
+      onOpenTrace: vi.fn(),
+      onRegenerateNarratorTurn: vi.fn(),
+      onRetryNarratorTurn: vi.fn(),
+      onSelectChoice: vi.fn(),
+      regeneratePendingForMessageId: null,
+      retryPendingForMessageId: null,
+    };
+
+    const { rerender } = render(
+      <StorySessionTranscript
+        choicePendingForMessageId="assistant-without-choices"
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId="assistant-without-choices"
+        messages={[assistantWithoutChoices]}
+        {...callbacks}
+      />,
+    );
+
+    const generatePendingButton = screen.getByRole('button', {
+      name: 'Генерируем варианты...',
+    });
+
+    expect(generatePendingButton).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Сгенерировать варианты' })).not.toBeInTheDocument();
+
+    rerender(
+      <StorySessionTranscript
+        choicePendingForMessageId="assistant-with-choices"
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId="assistant-with-choices"
+        messages={[assistantWithChoices]}
+        {...callbacks}
+      />,
+    );
+
+    const refreshPendingButton = screen.getByRole('button', {
+      name: 'Обновляем варианты...',
+    });
+
+    expect(refreshPendingButton).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Обновить варианты' })).not.toBeInTheDocument();
+  });
+
   it('renders a retry action for the latest failed narrator turn', () => {
     const onRetryNarratorTurn = vi.fn();
     const failedAssistant = message({
@@ -168,8 +289,10 @@ describe('StorySessionTranscript', () => {
         onGenerateChoices={vi.fn()}
         onOpenDebug={vi.fn()}
         onOpenTrace={vi.fn()}
+        onRegenerateNarratorTurn={vi.fn()}
         onRetryNarratorTurn={onRetryNarratorTurn}
         onSelectChoice={vi.fn()}
+        regeneratePendingForMessageId={null}
         retryPendingForMessageId={null}
       />,
     );
@@ -208,8 +331,10 @@ describe('StorySessionTranscript', () => {
         onGenerateChoices={vi.fn()}
         onOpenDebug={vi.fn()}
         onOpenTrace={vi.fn()}
+        onRegenerateNarratorTurn={vi.fn()}
         onRetryNarratorTurn={vi.fn()}
         onSelectChoice={vi.fn()}
+        regeneratePendingForMessageId={null}
         retryPendingForMessageId={null}
       />,
     );
@@ -238,8 +363,10 @@ describe('StorySessionTranscript', () => {
         onGenerateChoices={vi.fn()}
         onOpenDebug={vi.fn()}
         onOpenTrace={vi.fn()}
+        onRegenerateNarratorTurn={vi.fn()}
         onRetryNarratorTurn={onRetryNarratorTurn}
         onSelectChoice={vi.fn()}
+        regeneratePendingForMessageId={null}
         retryPendingForMessageId="assistant-failed"
       />,
     );
@@ -288,8 +415,10 @@ describe('StorySessionTranscript', () => {
         onGenerateChoices={vi.fn()}
         onOpenDebug={vi.fn()}
         onOpenTrace={vi.fn()}
+        onRegenerateNarratorTurn={vi.fn()}
         onRetryNarratorTurn={vi.fn()}
         onSelectChoice={onSelectChoice}
+        regeneratePendingForMessageId={null}
         retryPendingForMessageId={null}
       />,
     );
@@ -309,8 +438,10 @@ describe('StorySessionTranscript', () => {
       onGenerateChoices: vi.fn(),
       onOpenDebug: vi.fn(),
       onOpenTrace: vi.fn(),
+      onRegenerateNarratorTurn: vi.fn(),
       onRetryNarratorTurn: vi.fn(),
       onSelectChoice: vi.fn(),
+      regeneratePendingForMessageId: null,
       retryPendingForMessageId: null,
     };
     const { rerender } = render(

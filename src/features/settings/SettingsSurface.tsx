@@ -57,11 +57,7 @@ export function SettingsSurface({ onBack }: SettingsSurfaceProps): JSX.Element {
           );
         })}
       </nav>
-      <SettingsPanel
-        activeTab={activeTab}
-        currentMode={mode}
-        onModeSelect={handleModeSelect}
-      />
+      <SettingsPanel activeTab={activeTab} currentMode={mode} onModeSelect={handleModeSelect} />
     </section>
   );
 }

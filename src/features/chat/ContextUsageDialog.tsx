@@ -143,9 +143,7 @@ function ContextReportView({
                   value: formatReportTokenCount(segment.tokenCountAfter, unavailableLabel),
                 })}
               </span>
-              <span>
-                {segment.included ? t('chat.contextIncluded') : t('chat.contextDropped')}
-              </span>
+              <span>{segment.included ? t('chat.contextIncluded') : t('chat.contextDropped')}</span>
               {segment.budget === null ? null : (
                 <span>{t('chat.contextBudget', { value: formatTokenCount(segment.budget) })}</span>
               )}

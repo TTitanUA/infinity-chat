@@ -99,9 +99,7 @@ describe('story draft assistant drawer model', () => {
         }),
       ),
     ).toBe(true);
-    expect(isDraftAssistantSession(session({ settings: { storyDraftAssistant: {} } }))).toBe(
-      false,
-    );
+    expect(isDraftAssistantSession(session({ settings: { storyDraftAssistant: {} } }))).toBe(false);
     expect(isDraftAssistantSession(session({ settings: null }))).toBe(false);
   });
 
@@ -150,9 +148,7 @@ function storyProject(overrides: Partial<StoryProject> = {}): StoryProject {
   };
 }
 
-function assistantSettings(
-  overrides: Partial<ProjectAiChatSettings> = {},
-): ProjectAiChatSettings {
+function assistantSettings(overrides: Partial<ProjectAiChatSettings> = {}): ProjectAiChatSettings {
   return {
     chatKey: 'story-draft',
     chatModelId: 'model-chat',

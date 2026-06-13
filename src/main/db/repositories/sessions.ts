@@ -84,10 +84,7 @@ export function createSessionsRepository(db: Kysely<InfinityDatabase>): Sessions
         updateQuery = updateQuery.set({ settings_json: jsonb(input.settings) });
       }
 
-      return updateQuery
-        .where('id', '=', input.id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
+      return updateQuery.where('id', '=', input.id).returningAll().executeTakeFirstOrThrow();
     },
 
     async deleteSession(id) {

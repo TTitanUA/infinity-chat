@@ -3,12 +3,7 @@ import type { IpcResponse } from '@shared/ipc';
 export type PendingSubjectiveProposal =
   IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>[number];
 
-export type SubjectiveProposalSourceFilter =
-  | 'all'
-  | 'manual'
-  | 'agent'
-  | 'system'
-  | 'extractor';
+export type SubjectiveProposalSourceFilter = 'all' | 'manual' | 'agent' | 'system' | 'extractor';
 
 export type SubjectiveProposalSourceFilterOption = {
   readonly id: SubjectiveProposalSourceFilter;
@@ -22,15 +17,38 @@ export type SubjectiveProposalInboxGroup = {
 };
 
 const sourceFilterDefinitions = [
-  { id: 'all', label: 'All' },
-  { id: 'manual', label: 'Manual' },
-  { id: 'agent', label: 'Agent' },
-  { id: 'system', label: 'System' },
-  { id: 'extractor', label: 'Extractor' },
+  { id: 'all' },
+  { id: 'manual' },
+  { id: 'agent' },
+  { id: 'system' },
+  { id: 'extractor' },
 ] satisfies readonly {
   readonly id: SubjectiveProposalSourceFilter;
-  readonly label: string;
 }[];
+
+const sourceLabels = {
+  agent: 'Агент',
+  all: 'Все',
+  extractor: 'Извлечение',
+  manual: 'Вручную',
+  system: 'Система',
+} satisfies Record<SubjectiveProposalSourceFilter, string>;
+
+const statusLabels = {
+  applied: 'Применено',
+  approved: 'Одобрено',
+  pending: 'Ожидает',
+  rejected: 'Отклонено',
+} satisfies Record<PendingSubjectiveProposal['status'], string>;
+
+const kindLabels = {
+  belief: 'Убеждение',
+  currentThought: 'Текущая мысль',
+  desiredImage: 'Желаемый образ',
+  drive: 'Мотивация',
+  phantom: 'Фантом',
+  sentiment: 'Отношение',
+} satisfies Record<PendingSubjectiveProposal['kind'], string>;
 
 export function getSubjectiveProposalSourceFilterOptions(
   proposals: readonly PendingSubjectiveProposal[],
@@ -52,7 +70,7 @@ export function getSubjectiveProposalSourceFilterOptions(
   return sourceFilterDefinitions.map((definition) => ({
     ...definition,
     count: counts[definition.id],
-    label: `${definition.label} ${counts[definition.id]}`,
+    label: `${formatSubjectiveProposalSourceLabel(definition.id)} ${counts[definition.id]}`,
   }));
 }
 
@@ -79,6 +97,45 @@ export function formatSubjectiveProposalApplyHintLabel(
   }
 
   return null;
+}
+
+export function formatSubjectiveProposalSourceLabel(
+  source: SubjectiveProposalSourceFilter,
+): string {
+  return sourceLabels[source];
+}
+
+export function formatSubjectiveProposalStatusLabel(
+  status: PendingSubjectiveProposal['status'],
+): string {
+  return statusLabels[status];
+}
+
+export function formatSubjectiveProposalKindLabel(
+  kind: PendingSubjectiveProposal['kind'],
+): string {
+  return kindLabels[kind];
+}
+
+export function formatSubjectiveProposalStateKeyLabel(stateKey: string): string {
+  return stateKey === 'default' ? 'основной слот' : `слот: ${stateKey}`;
+}
+
+export function formatSubjectiveProposalRouteLabel(
+  proposal: PendingSubjectiveProposal,
+  formatEntity: (id: string | null, options?: { readonly selfLabel?: string }) => string,
+): string {
+  const holderLabel = formatEntity(proposal.holderEntityId);
+
+  if (isSubjectiveProposalSelfScopedKind(proposal.kind)) {
+    return `Внутреннее: ${holderLabel}`;
+  }
+
+  return `${holderLabel} -> ${formatEntity(proposal.targetEntityId, { selfLabel: 'себя' })}`;
+}
+
+function isSubjectiveProposalSelfScopedKind(kind: PendingSubjectiveProposal['kind']): boolean {
+  return kind === 'currentThought' || kind === 'drive';
 }
 
 export function groupSubjectiveInboxProposals(

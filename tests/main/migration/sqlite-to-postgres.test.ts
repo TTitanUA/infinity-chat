@@ -383,7 +383,10 @@ async function createLegacySqliteDb(
   };
 }
 
-async function countRows(db: ReturnType<typeof createPostgresKysely>, table: ImportTable): Promise<number> {
+async function countRows(
+  db: ReturnType<typeof createPostgresKysely>,
+  table: ImportTable,
+): Promise<number> {
   const row = await db
     .selectFrom(table)
     .select(({ fn }) => fn.countAll<number>().as('count'))
@@ -393,218 +396,238 @@ async function countRows(db: ReturnType<typeof createPostgresKysely>, table: Imp
 }
 
 describe('importSqliteToPostgres', () => {
-  it('imports legacy SQLite rows into Postgres and skips duplicates on rerun', async () => {
-    const legacy = await createLegacySqliteDb();
-    const fixture = await createPostgresTestDb();
-    const postgresDb = createPostgresKysely(fixture.pool);
+  it(
+    'imports legacy SQLite rows into Postgres and skips duplicates on rerun',
+    async () => {
+      const legacy = await createLegacySqliteDb();
+      const fixture = await createPostgresTestDb();
+      const postgresDb = createPostgresKysely(fixture.pool);
 
-    try {
-      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      try {
+        await runPostgresMigrations(fixture.pool, postgresMigrations);
 
-      const firstImport = await importSqliteToPostgres({
-        sqliteDbPath: legacy.dbPath,
-        postgresDb,
-      });
-
-      expect(firstImport).toEqual({
-        appSettings: 1,
-        providers: 1,
-        providerModels: 2,
-        projects: 1,
-        sessions: 1,
-        messages: 2,
-        files: 1,
-        backgroundJobs: 1,
-        memoryItems: 1,
-        memoryEvents: 1,
-        memoryCandidates: 1,
-        summaries: 1,
-      });
-
-      await expect(Promise.all([
-        countRows(postgresDb, 'app_settings'),
-        countRows(postgresDb, 'providers'),
-        countRows(postgresDb, 'provider_models'),
-        countRows(postgresDb, 'projects'),
-        countRows(postgresDb, 'sessions'),
-        countRows(postgresDb, 'messages'),
-        countRows(postgresDb, 'files'),
-        countRows(postgresDb, 'background_jobs'),
-        countRows(postgresDb, 'memory_items'),
-        countRows(postgresDb, 'memory_events'),
-        countRows(postgresDb, 'memory_candidates'),
-        countRows(postgresDb, 'summaries'),
-      ])).resolves.toEqual([1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1]);
-
-      const provider = await postgresDb
-        .selectFrom('providers')
-        .selectAll()
-        .where('id', '=', 'provider-legacy')
-        .executeTakeFirstOrThrow();
-      const model = await postgresDb
-        .selectFrom('provider_models')
-        .selectAll()
-        .where('id', '=', 'model-chat')
-        .executeTakeFirstOrThrow();
-      const project = await postgresDb
-        .selectFrom('projects')
-        .selectAll()
-        .where('id', '=', 'project-legacy')
-        .executeTakeFirstOrThrow();
-      const file = await postgresDb
-        .selectFrom('files')
-        .selectAll()
-        .where('id', '=', 'file-legacy')
-        .executeTakeFirstOrThrow();
-      const job = await postgresDb
-        .selectFrom('background_jobs')
-        .selectAll()
-        .where('id', '=', 'job-legacy')
-        .executeTakeFirstOrThrow();
-      const memoryItem = await postgresDb
-        .selectFrom('memory_items')
-        .selectAll()
-        .where('id', '=', 'memory-item-legacy')
-        .executeTakeFirstOrThrow();
-      const summary = await postgresDb
-        .selectFrom('summaries')
-        .selectAll()
-        .where('id', '=', 'summary-legacy')
-        .executeTakeFirstOrThrow();
-
-      expect(provider).toMatchObject({
-        enabled: false,
-        settings_json: { headers: { 'x-legacy': 'yes' } },
-      });
-      expect(model).toMatchObject({
-        provider_model_id: 'Legacy Chat',
-        display_name: 'Legacy Chat',
-        name: 'Legacy Chat',
-        supports_streaming: true,
-        supports_vision: false,
-        supports_embeddings: false,
-      });
-      expect(project).toMatchObject({
-        nsfw: true,
-        tags_json: ['legacy', 'import'],
-        settings_json: { temperature: 0.7 },
-      });
-      expect(file).toMatchObject({
-        storage_key: null,
-        kind: 'unknown',
-        metadata_json: { pages: 1 },
-      });
-      expect(job).toMatchObject({
-        priority: 0,
-        attempts: 0,
-        max_attempts: 3,
-        details_json: { chunks: 3 },
-        error_json: null,
-        result_json: null,
-      });
-      expect(memoryItem).toMatchObject({
-        pinned: true,
-        metadata_json: { source: 'legacy' },
-      });
-      expect(summary).toMatchObject({
-        metadata_json: { messageCount: 2 },
-      });
-      expect(new Date(project.created_at).toISOString()).toBe('2026-01-02T03:04:12.000Z');
-
-      const secondImport = await importSqliteToPostgres({
-        sqliteDbPath: legacy.dbPath,
-        postgresDb,
-      });
-
-      expect(secondImport).toEqual({
-        appSettings: 0,
-        providers: 0,
-        providerModels: 0,
-        projects: 0,
-        sessions: 0,
-        messages: 0,
-        files: 0,
-        backgroundJobs: 0,
-        memoryItems: 0,
-        memoryEvents: 0,
-        memoryCandidates: 0,
-        summaries: 0,
-      });
-    } finally {
-      await postgresDb.destroy();
-      await fixture.cleanup();
-      await legacy.cleanup();
-    }
-  }, postgresTestTimeoutMs);
-
-  it('rejects non-string legacy JSON values and rolls back earlier table imports', async () => {
-    const legacy = await createLegacySqliteDb((db) => {
-      db.prepare("UPDATE files SET metadata_json = X'7B7D' WHERE id = 'file-legacy'").run();
-    });
-    const fixture = await createPostgresTestDb();
-    const postgresDb = createPostgresKysely(fixture.pool);
-
-    try {
-      await runPostgresMigrations(fixture.pool, postgresMigrations);
-
-      await expect(
-        importSqliteToPostgres({
+        const firstImport = await importSqliteToPostgres({
           sqliteDbPath: legacy.dbPath,
           postgresDb,
-        }),
-      ).rejects.toThrow(/files\.metadata_json.*file-legacy.*blob/i);
+        });
 
-      await expect(Promise.all([
-        countRows(postgresDb, 'app_settings'),
-        countRows(postgresDb, 'providers'),
-        countRows(postgresDb, 'provider_models'),
-        countRows(postgresDb, 'projects'),
-        countRows(postgresDb, 'sessions'),
-        countRows(postgresDb, 'messages'),
-        countRows(postgresDb, 'files'),
-      ])).resolves.toEqual([0, 0, 0, 0, 0, 0, 0]);
-    } finally {
-      await postgresDb.destroy();
-      await fixture.cleanup();
-      await legacy.cleanup();
-    }
-  }, postgresTestTimeoutMs);
+        expect(firstImport).toEqual({
+          appSettings: 1,
+          providers: 1,
+          providerModels: 2,
+          projects: 1,
+          sessions: 1,
+          messages: 2,
+          files: 1,
+          backgroundJobs: 1,
+          memoryItems: 1,
+          memoryEvents: 1,
+          memoryCandidates: 1,
+          summaries: 1,
+        });
 
-  it('rejects invalid legacy boolean values and rolls back earlier table imports', async () => {
-    const legacy = await createLegacySqliteDb((db) => {
-      db.exec('PRAGMA ignore_check_constraints = ON;');
-      db.prepare("UPDATE providers SET enabled = 2 WHERE id = 'provider-legacy'").run();
-      db.exec('PRAGMA ignore_check_constraints = OFF;');
-    });
-    const fixture = await createPostgresTestDb();
-    const postgresDb = createPostgresKysely(fixture.pool);
+        await expect(
+          Promise.all([
+            countRows(postgresDb, 'app_settings'),
+            countRows(postgresDb, 'providers'),
+            countRows(postgresDb, 'provider_models'),
+            countRows(postgresDb, 'projects'),
+            countRows(postgresDb, 'sessions'),
+            countRows(postgresDb, 'messages'),
+            countRows(postgresDb, 'files'),
+            countRows(postgresDb, 'background_jobs'),
+            countRows(postgresDb, 'memory_items'),
+            countRows(postgresDb, 'memory_events'),
+            countRows(postgresDb, 'memory_candidates'),
+            countRows(postgresDb, 'summaries'),
+          ]),
+        ).resolves.toEqual([1, 1, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1]);
 
-    try {
-      await runPostgresMigrations(fixture.pool, postgresMigrations);
+        const provider = await postgresDb
+          .selectFrom('providers')
+          .selectAll()
+          .where('id', '=', 'provider-legacy')
+          .executeTakeFirstOrThrow();
+        const model = await postgresDb
+          .selectFrom('provider_models')
+          .selectAll()
+          .where('id', '=', 'model-chat')
+          .executeTakeFirstOrThrow();
+        const project = await postgresDb
+          .selectFrom('projects')
+          .selectAll()
+          .where('id', '=', 'project-legacy')
+          .executeTakeFirstOrThrow();
+        const file = await postgresDb
+          .selectFrom('files')
+          .selectAll()
+          .where('id', '=', 'file-legacy')
+          .executeTakeFirstOrThrow();
+        const job = await postgresDb
+          .selectFrom('background_jobs')
+          .selectAll()
+          .where('id', '=', 'job-legacy')
+          .executeTakeFirstOrThrow();
+        const memoryItem = await postgresDb
+          .selectFrom('memory_items')
+          .selectAll()
+          .where('id', '=', 'memory-item-legacy')
+          .executeTakeFirstOrThrow();
+        const summary = await postgresDb
+          .selectFrom('summaries')
+          .selectAll()
+          .where('id', '=', 'summary-legacy')
+          .executeTakeFirstOrThrow();
 
-      await expect(
-        importSqliteToPostgres({
+        expect(provider).toMatchObject({
+          enabled: false,
+          settings_json: { headers: { 'x-legacy': 'yes' } },
+        });
+        expect(model).toMatchObject({
+          provider_model_id: 'Legacy Chat',
+          display_name: 'Legacy Chat',
+          name: 'Legacy Chat',
+          supports_streaming: true,
+          supports_vision: false,
+          supports_embeddings: false,
+        });
+        expect(project).toMatchObject({
+          nsfw: true,
+          tags_json: ['legacy', 'import'],
+          settings_json: { temperature: 0.7 },
+        });
+        expect(file).toMatchObject({
+          storage_key: null,
+          kind: 'unknown',
+          metadata_json: { pages: 1 },
+        });
+        expect(job).toMatchObject({
+          priority: 0,
+          attempts: 0,
+          max_attempts: 3,
+          details_json: { chunks: 3 },
+          error_json: null,
+          result_json: null,
+        });
+        expect(memoryItem).toMatchObject({
+          pinned: true,
+          metadata_json: { source: 'legacy' },
+        });
+        expect(summary).toMatchObject({
+          metadata_json: { messageCount: 2 },
+        });
+        expect(new Date(project.created_at).toISOString()).toBe('2026-01-02T03:04:12.000Z');
+
+        const secondImport = await importSqliteToPostgres({
           sqliteDbPath: legacy.dbPath,
           postgresDb,
-        }),
-      ).rejects.toThrow(/providers\.enabled.*provider-legacy/i);
+        });
 
-      await expect(Promise.all([
-        countRows(postgresDb, 'app_settings'),
-        countRows(postgresDb, 'providers'),
-        countRows(postgresDb, 'provider_models'),
-      ])).resolves.toEqual([0, 0, 0]);
-    } finally {
-      await postgresDb.destroy();
-      await fixture.cleanup();
-      await legacy.cleanup();
-    }
-  }, postgresTestTimeoutMs);
+        expect(secondImport).toEqual({
+          appSettings: 0,
+          providers: 0,
+          providerModels: 0,
+          projects: 0,
+          sessions: 0,
+          messages: 0,
+          files: 0,
+          backgroundJobs: 0,
+          memoryItems: 0,
+          memoryEvents: 0,
+          memoryCandidates: 0,
+          summaries: 0,
+        });
+      } finally {
+        await postgresDb.destroy();
+        await fixture.cleanup();
+        await legacy.cleanup();
+      }
+    },
+    postgresTestTimeoutMs,
+  );
 
-  it('imports large legacy message tables without exceeding Postgres parameter limits', async () => {
-    const legacy = await createLegacySqliteDb((db) => {
-      db.exec('BEGIN;');
-      const insertMessage = db.prepare(`
+  it(
+    'rejects non-string legacy JSON values and rolls back earlier table imports',
+    async () => {
+      const legacy = await createLegacySqliteDb((db) => {
+        db.prepare("UPDATE files SET metadata_json = X'7B7D' WHERE id = 'file-legacy'").run();
+      });
+      const fixture = await createPostgresTestDb();
+      const postgresDb = createPostgresKysely(fixture.pool);
+
+      try {
+        await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+        await expect(
+          importSqliteToPostgres({
+            sqliteDbPath: legacy.dbPath,
+            postgresDb,
+          }),
+        ).rejects.toThrow(/files\.metadata_json.*file-legacy.*blob/i);
+
+        await expect(
+          Promise.all([
+            countRows(postgresDb, 'app_settings'),
+            countRows(postgresDb, 'providers'),
+            countRows(postgresDb, 'provider_models'),
+            countRows(postgresDb, 'projects'),
+            countRows(postgresDb, 'sessions'),
+            countRows(postgresDb, 'messages'),
+            countRows(postgresDb, 'files'),
+          ]),
+        ).resolves.toEqual([0, 0, 0, 0, 0, 0, 0]);
+      } finally {
+        await postgresDb.destroy();
+        await fixture.cleanup();
+        await legacy.cleanup();
+      }
+    },
+    postgresTestTimeoutMs,
+  );
+
+  it(
+    'rejects invalid legacy boolean values and rolls back earlier table imports',
+    async () => {
+      const legacy = await createLegacySqliteDb((db) => {
+        db.exec('PRAGMA ignore_check_constraints = ON;');
+        db.prepare("UPDATE providers SET enabled = 2 WHERE id = 'provider-legacy'").run();
+        db.exec('PRAGMA ignore_check_constraints = OFF;');
+      });
+      const fixture = await createPostgresTestDb();
+      const postgresDb = createPostgresKysely(fixture.pool);
+
+      try {
+        await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+        await expect(
+          importSqliteToPostgres({
+            sqliteDbPath: legacy.dbPath,
+            postgresDb,
+          }),
+        ).rejects.toThrow(/providers\.enabled.*provider-legacy/i);
+
+        await expect(
+          Promise.all([
+            countRows(postgresDb, 'app_settings'),
+            countRows(postgresDb, 'providers'),
+            countRows(postgresDb, 'provider_models'),
+          ]),
+        ).resolves.toEqual([0, 0, 0]);
+      } finally {
+        await postgresDb.destroy();
+        await fixture.cleanup();
+        await legacy.cleanup();
+      }
+    },
+    postgresTestTimeoutMs,
+  );
+
+  it(
+    'imports large legacy message tables without exceeding Postgres parameter limits',
+    async () => {
+      const legacy = await createLegacySqliteDb((db) => {
+        db.exec('BEGIN;');
+        const insertMessage = db.prepare(`
         INSERT INTO messages (
           id,
           project_id,
@@ -621,40 +644,42 @@ describe('importSqliteToPostgres', () => {
         VALUES (?, 'project-legacy', 'session-legacy', ?, 'user', 'complete', ?, '{}', 1, ?, ?)
       `);
 
-      try {
-        for (let index = 2; index < largeMessageCount; index += 1) {
-          insertMessage.run(
-            `message-bulk-${index}`,
-            index,
-            `Bulk legacy message ${index}`,
-            '2026-01-03T00:00:00.000Z',
-            '2026-01-03T00:00:00.000Z',
-          );
+        try {
+          for (let index = 2; index < largeMessageCount; index += 1) {
+            insertMessage.run(
+              `message-bulk-${index}`,
+              index,
+              `Bulk legacy message ${index}`,
+              '2026-01-03T00:00:00.000Z',
+              '2026-01-03T00:00:00.000Z',
+            );
+          }
+
+          db.exec('COMMIT;');
+        } catch (error) {
+          db.exec('ROLLBACK;');
+          throw error;
         }
-
-        db.exec('COMMIT;');
-      } catch (error) {
-        db.exec('ROLLBACK;');
-        throw error;
-      }
-    });
-    const fixture = await createPostgresTestDb();
-    const postgresDb = createPostgresKysely(fixture.pool);
-
-    try {
-      await runPostgresMigrations(fixture.pool, postgresMigrations);
-
-      const result = await importSqliteToPostgres({
-        sqliteDbPath: legacy.dbPath,
-        postgresDb,
       });
+      const fixture = await createPostgresTestDb();
+      const postgresDb = createPostgresKysely(fixture.pool);
 
-      expect(result.messages).toBe(largeMessageCount);
-      await expect(countRows(postgresDb, 'messages')).resolves.toBe(largeMessageCount);
-    } finally {
-      await postgresDb.destroy();
-      await fixture.cleanup();
-      await legacy.cleanup();
-    }
-  }, postgresTestTimeoutMs);
+      try {
+        await runPostgresMigrations(fixture.pool, postgresMigrations);
+
+        const result = await importSqliteToPostgres({
+          sqliteDbPath: legacy.dbPath,
+          postgresDb,
+        });
+
+        expect(result.messages).toBe(largeMessageCount);
+        await expect(countRows(postgresDb, 'messages')).resolves.toBe(largeMessageCount);
+      } finally {
+        await postgresDb.destroy();
+        await fixture.cleanup();
+        await legacy.cleanup();
+      }
+    },
+    postgresTestTimeoutMs,
+  );
 });

@@ -40,6 +40,12 @@ import { useStorySessionStreamMessages } from './session/use-story-session-strea
 import { storyQueryKeys } from './story-query-keys';
 import type { SubjectiveProposalSourceFilter } from './story-subjective-inbox-model';
 
+type NarratorRegenerationRequest = {
+  readonly kind: 'regenerate' | 'retry';
+  readonly message: ChatMessage;
+  readonly instructions?: string;
+};
+
 export function StorySessionScreen({
   projectId,
   session,
@@ -62,6 +68,7 @@ export function StorySessionScreen({
   const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
+  const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
   const [isSubjectiveProposalInboxOpen, setIsSubjectiveProposalInboxOpen] = useState(false);
   const [subjectiveProposalSourceFilter, setSubjectiveProposalSourceFilter] =
     useState<SubjectiveProposalSourceFilter>('all');
@@ -185,12 +192,15 @@ export function StorySessionScreen({
 
       return window.infinity.storyRuntime.sendTurn(payload);
     },
+    onMutate: () => {
+      setRuntimeError(null);
+      setDraft('');
+    },
     onError: (error) => {
       setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось отправить действие.'));
     },
     onSuccess: (result) => {
       setRuntimeError(null);
-      setDraft('');
       invalidateContextState();
       void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
@@ -216,18 +226,30 @@ export function StorySessionScreen({
       );
     },
   });
-  const retryNarratorMutation = useMutation({
-    mutationFn: (message: ChatMessage) =>
-      window.infinity.storyRuntime.regenerateAssistantMessage({
+  const regenerateNarratorMutation = useMutation({
+    mutationFn: (input: NarratorRegenerationRequest) => {
+      const instructions = input.instructions?.trim();
+
+      return window.infinity.storyRuntime.regenerateAssistantMessage({
         projectId,
         sessionId,
-        assistantMessageId: message.id,
-      }),
-    onError: (error) => {
-      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось повторить ход нарратора.'));
+        assistantMessageId: input.message.id,
+        ...(instructions ? { instructions } : {}),
+      });
+    },
+    onError: (error, input) => {
+      setRuntimeError(
+        toStorySessionUserFacingError(
+          error,
+          input.kind === 'retry'
+            ? 'Не удалось повторить ход нарратора.'
+            : 'Не удалось перегенерировать ответ.',
+        ),
+      );
     },
     onSuccess: (result) => {
       setRuntimeError(null);
+      setRegeneratingMessage(null);
       invalidateContextState();
       void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
@@ -360,7 +382,7 @@ export function StorySessionScreen({
 
   function handleSubmit(): void {
     const content = draft.trim();
-    if (!content || isReadOnly || sendMutation.isPending) {
+    if (!content || isReadOnly || sendMutation.isPending || regenerateNarratorMutation.isPending) {
       return;
     }
 
@@ -368,7 +390,7 @@ export function StorySessionScreen({
   }
 
   function handleChoiceSelect(choice: StoryChoice): void {
-    if (isReadOnly || sendMutation.isPending) {
+    if (isReadOnly || sendMutation.isPending || regenerateNarratorMutation.isPending) {
       return;
     }
 
@@ -388,6 +410,33 @@ export function StorySessionScreen({
     subjectiveProposalReviewMutation.reset();
     setSubjectiveProposalError(null);
     setDebugMessage(null);
+  }
+
+  function handleRegenerateDialogOpen(message: ChatMessage): void {
+    regenerateNarratorMutation.reset();
+    setRuntimeError(null);
+    setRegeneratingMessage(message);
+  }
+
+  function handleRegenerateDialogClose(): void {
+    if (regenerateNarratorMutation.isPending) {
+      return;
+    }
+
+    regenerateNarratorMutation.reset();
+    setRegeneratingMessage(null);
+  }
+
+  function handleRegenerateSubmit(instructions: string): void {
+    if (regeneratingMessage === null || regenerateNarratorMutation.isPending) {
+      return;
+    }
+
+    regenerateNarratorMutation.mutate({
+      kind: 'regenerate',
+      message: regeneratingMessage,
+      instructions,
+    });
   }
 
   function handleSubjectiveProposalInboxOpen(): void {
@@ -459,7 +508,7 @@ export function StorySessionScreen({
         draft,
         errorMessage: runtimeError?.message ?? null,
         isReadOnly,
-        isSending: sendMutation.isPending,
+        isSending: sendMutation.isPending || regenerateNarratorMutation.isPending,
         onDraftChange: setDraft,
         onSubmit: handleSubmit,
         playerRole,
@@ -515,6 +564,22 @@ export function StorySessionScreen({
           onSave: handleRoleSave,
           role: roleDraft,
         },
+        regenerate: {
+          error:
+            regenerateNarratorMutation.isError &&
+            regenerateNarratorMutation.variables?.kind === 'regenerate'
+              ? toStorySessionUserFacingError(
+                  regenerateNarratorMutation.error,
+                  'Не удалось перегенерировать ответ.',
+                ).message
+              : null,
+          isOpen: regeneratingMessage !== null,
+          isSaving:
+            regenerateNarratorMutation.isPending &&
+            regenerateNarratorMutation.variables?.kind === 'regenerate',
+          onClose: handleRegenerateDialogClose,
+          onSubmit: handleRegenerateSubmit,
+        },
         subjectiveInbox: {
           error: pendingSubjectiveProposalsQuery.isError
             ? toStorySessionUserFacingError(
@@ -557,7 +622,10 @@ export function StorySessionScreen({
         canCompleteScene: !isReadOnly && sessionState.isPlayable,
         completionActionDisabled:
           !isReadOnly && sessionState.isPlayable
-            ? sendMutation.isPending || choicesMutation.isPending || completeMutation.isPending
+            ? sendMutation.isPending ||
+              choicesMutation.isPending ||
+              completeMutation.isPending ||
+              regenerateNarratorMutation.isPending
             : applyCompletionMutation.isPending,
         contextActionDisabled: isContextActionDisabled,
         contextActionLabel,
@@ -587,10 +655,19 @@ export function StorySessionScreen({
         onGenerateChoices: (target) => choicesMutation.mutate(target),
         onOpenDebug: handleDebugOpen,
         onOpenTrace: setTraceMessage,
-        onRetryNarratorTurn: (target) => retryNarratorMutation.mutate(target),
+        onRegenerateNarratorTurn: handleRegenerateDialogOpen,
+        onRetryNarratorTurn: (target) =>
+          regenerateNarratorMutation.mutate({ kind: 'retry', message: target }),
         onSelectChoice: handleChoiceSelect,
-        retryPendingForMessageId: retryNarratorMutation.isPending
-          ? (retryNarratorMutation.variables?.id ?? null)
+        regeneratePendingForMessageId:
+          regenerateNarratorMutation.isPending &&
+          regenerateNarratorMutation.variables?.kind === 'regenerate'
+            ? (regenerateNarratorMutation.variables.message.id ?? null)
+            : null,
+        retryPendingForMessageId:
+          regenerateNarratorMutation.isPending &&
+          regenerateNarratorMutation.variables?.kind === 'retry'
+            ? (regenerateNarratorMutation.variables.message.id ?? null)
           : null,
       }}
     />

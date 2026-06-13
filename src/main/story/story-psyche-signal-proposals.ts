@@ -55,7 +55,7 @@ export function createPsycheSignalProposalDrafts(
           details: { source: 'psycheSignal' },
         },
         rationale:
-          signal.rationale.length === 0 ? 'NPC psyche self-report.' : signal.rationale,
+          signal.rationale.length === 0 ? 'Самоотчет психики персонажа.' : signal.rationale,
         source: 'agent',
       };
 
@@ -96,9 +96,7 @@ export function dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts<
   extractorDrafts: readonly T[],
   deterministicDrafts: readonly SubjectiveProposalKeyDraftLike[],
 ): T[] {
-  const deterministicKeys = new Set(
-    deterministicDrafts.map(buildStorySubjectiveProposalDraftKey),
-  );
+  const deterministicKeys = new Set(deterministicDrafts.map(buildStorySubjectiveProposalDraftKey));
 
   return extractorDrafts.filter(
     (draft) => !deterministicKeys.has(buildStorySubjectiveProposalDraftKey(draft)),

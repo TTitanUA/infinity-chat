@@ -159,6 +159,34 @@ describe('story-project-hub-layer-parsers', () => {
     expect(normalized?.attributes).not.toHaveProperty('clothing');
   });
 
+  it('keeps character gender as a core attribute when custom profile fields are present', () => {
+    const normalized = parseCharacterProfileNormalizationToolCall(
+      JSON.stringify({
+        tool: 'characters.normalize_profile',
+        character: {
+          favorite_color: 'нежно-голубой',
+          gender: 'женский',
+          label: 'Алиса',
+          name: 'Алиса',
+          summary: 'Подруга главного героя.',
+        },
+      }),
+      [
+        profileField({
+          key: 'favorite_color',
+          storagePath: 'attributes.favorite_color',
+        }),
+      ],
+    );
+
+    expect(normalized?.attributes).toMatchObject({
+      favorite_color: 'нежно-голубой',
+      gender: 'Женщина',
+      name: 'Алиса',
+      profileStatus: 'candidate',
+    });
+  });
+
   it('pins group and storyline profiles to selected fallback candidates', () => {
     const group = parseGroupProfileNormalizationToolCall(
       JSON.stringify({

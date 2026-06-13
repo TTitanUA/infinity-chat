@@ -97,4 +97,37 @@ describe('story-project-hub-relation-profile-parser', () => {
       targetEntityId: 'location-house',
     });
   });
+
+  it('keeps the candidate relation type when normalization repeats only endpoint labels', () => {
+    const normalized = parseRelationProfileNormalizationToolCall(
+      JSON.stringify({
+        tool: STORY_RELATIONS_NORMALIZE_TOOL_NAME,
+        relation: {
+          dynamics: 'Алина старается быть опорой Артему, но раздражается на его инфантильность.',
+          relationType: 'Сестра и Протагонист',
+          strength: 60,
+          summary: 'Алина и Артем связаны как брат и сестра.',
+        },
+      }),
+      candidate({
+        evidence: 'Артем и Алина едут в деревню как брат и сестра.',
+        label: 'Артем (CH_PROTAGONIST_1) -> Алина (CH_SESTRA_1): брат/сестра',
+        name: 'брат/сестра',
+        relationType: 'брат/сестра',
+        sourceEntityId: 'character-protagonist',
+        sourceLabel: 'Артем (CH_PROTAGONIST_1)',
+        sourceRefSlug: 'CH_PROTAGONIST_1',
+        targetEntityId: 'character-sister',
+        targetLabel: 'Алина (CH_SESTRA_1)',
+        targetRefSlug: 'CH_SESTRA_1',
+      }),
+    );
+
+    expect(normalized).toMatchObject({
+      label: 'Артем (CH_PROTAGONIST_1) -> Алина (CH_SESTRA_1): брат/сестра',
+      relationType: 'брат/сестра',
+      sourceEntityId: 'character-protagonist',
+      targetEntityId: 'character-sister',
+    });
+  });
 });

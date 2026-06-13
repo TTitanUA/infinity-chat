@@ -204,11 +204,7 @@ function readEnumList(
   maxItems: number,
 ): readonly string[] | undefined {
   const rawItems =
-    typeof value === 'string'
-      ? value.split(/[,;\n]/gu)
-      : Array.isArray(value)
-        ? value
-        : [];
+    typeof value === 'string' ? value.split(/[,;\n]/gu) : Array.isArray(value) ? value : [];
   const selected = uniqueNonEmpty(
     rawItems
       .filter((item): item is string => typeof item === 'string')

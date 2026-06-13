@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   getSceneLengthPresentation,
+  getStoryChoiceGenerationActionPresentation,
   getStoryChoicePresentation,
   getStoryMessagePresentation,
+  getStoryNarratorRegeneratePresentation,
   getStoryNarratorRetryPresentation,
   getStoryTranscriptEmptyState,
 } from '@features/story/session/story-session-play-model';
@@ -75,16 +77,35 @@ describe('story-session-play-model', () => {
 
   it('returns message labels and status copy', () => {
     expect(getStoryMessagePresentation(message({ role: 'user' }))).toEqual({
+      content: 'Анна ставит чашку на стол.',
+      isPendingPlaceholder: false,
       roleLabel: 'Ход игрока',
       statusLabel: null,
     });
     expect(getStoryMessagePresentation(message({ role: 'assistant' }))).toEqual({
+      content: 'Анна ставит чашку на стол.',
+      isPendingPlaceholder: false,
       roleLabel: 'Нарратор',
       statusLabel: null,
     });
     expect(getStoryMessagePresentation(message({ role: 'assistant', status: 'error' }))).toEqual({
+      content: 'Анна ставит чашку на стол.',
+      isPendingPlaceholder: false,
       roleLabel: 'Нарратор',
       statusLabel: 'Ошибка хода',
+    });
+  });
+
+  it('returns pending narrator copy while the streamed message has no text', () => {
+    expect(
+      getStoryMessagePresentation(
+        message({ role: 'assistant', status: 'streaming', content: '' }),
+      ),
+    ).toEqual({
+      content: 'Нарратор готовит ответ...',
+      isPendingPlaceholder: true,
+      roleLabel: 'Нарратор',
+      statusLabel: 'Пишет ответ',
     });
   });
 
@@ -118,6 +139,33 @@ describe('story-session-play-model', () => {
     });
   });
 
+  it('returns choice generation action copy by choices and pending state', () => {
+    expect(getStoryChoiceGenerationActionPresentation({ hasChoices: false, isPending: false }))
+      .toEqual({
+        icon: 'sparkles',
+        isPending: false,
+        label: 'Сгенерировать варианты',
+      });
+    expect(getStoryChoiceGenerationActionPresentation({ hasChoices: true, isPending: false }))
+      .toEqual({
+        icon: 'refresh',
+        isPending: false,
+        label: 'Обновить варианты',
+      });
+    expect(getStoryChoiceGenerationActionPresentation({ hasChoices: false, isPending: true }))
+      .toEqual({
+        icon: 'refresh',
+        isPending: true,
+        label: 'Генерируем варианты...',
+      });
+    expect(getStoryChoiceGenerationActionPresentation({ hasChoices: true, isPending: true }))
+      .toEqual({
+        icon: 'refresh',
+        isPending: true,
+        label: 'Обновляем варианты...',
+      });
+  });
+
   it('allows retry for the latest editable failed narrator turn', () => {
     expect(
       getStoryNarratorRetryPresentation({
@@ -145,6 +193,53 @@ describe('story-session-play-model', () => {
       canRetry: false,
       label: 'Повторяем...',
       ariaLabel: 'Повторяем ход нарратора',
+    });
+  });
+
+  it('allows regenerate only for the latest editable completed narrator turn', () => {
+    expect(
+      getStoryNarratorRegeneratePresentation({
+        hasLaterMessages: false,
+        isReadOnly: false,
+        latestAssistantId: 'assistant-1',
+        message: message({ id: 'assistant-1', role: 'assistant', status: 'complete' }),
+        regeneratePendingForMessageId: null,
+      }),
+    ).toEqual({
+      canRegenerate: true,
+      label: 'Перегенерировать ответ',
+      ariaLabel: 'Перегенерировать ответ',
+    });
+    expect(
+      getStoryNarratorRegeneratePresentation({
+        hasLaterMessages: true,
+        isReadOnly: false,
+        latestAssistantId: 'assistant-1',
+        message: message({ id: 'assistant-1', role: 'assistant', status: 'complete' }),
+        regeneratePendingForMessageId: null,
+      }).canRegenerate,
+    ).toBe(false);
+    expect(
+      getStoryNarratorRegeneratePresentation({
+        hasLaterMessages: false,
+        isReadOnly: false,
+        latestAssistantId: 'assistant-2',
+        message: message({ id: 'assistant-1', role: 'assistant', status: 'complete' }),
+        regeneratePendingForMessageId: null,
+      }).canRegenerate,
+    ).toBe(false);
+    expect(
+      getStoryNarratorRegeneratePresentation({
+        hasLaterMessages: false,
+        isReadOnly: false,
+        latestAssistantId: 'assistant-1',
+        message: message({ id: 'assistant-1', role: 'assistant', status: 'complete' }),
+        regeneratePendingForMessageId: 'assistant-1',
+      }),
+    ).toEqual({
+      canRegenerate: false,
+      label: 'Перегенерируем...',
+      ariaLabel: 'Перегенерируем ответ',
     });
   });
 

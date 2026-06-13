@@ -83,7 +83,10 @@ export function buildDraftDiscussionPrompt(project: StoryProject, draftMarkdown:
   ].join('\n\n');
 }
 
-export function buildDraftCreativePatchPrompt(project: StoryProject, draftMarkdown: string): string {
+export function buildDraftCreativePatchPrompt(
+  project: StoryProject,
+  draftMarkdown: string,
+): string {
   return [
     'Ты творческий редактор Markdown-черновика интерактивной истории.',
     'Сделай качественную литературную правку по запросу пользователя.',

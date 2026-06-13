@@ -364,6 +364,7 @@ function storyProfileField(overrides: Partial<StoryProfileField> = {}): StoryPro
     createdAt: '2026-05-18T07:55:00.000Z',
     description: 'Поле профиля персонажа.',
     fieldType: 'tag_list',
+    genderScope: 'all',
     id: 'field-appearance',
     includeInContext: true,
     isEnabled: true,
@@ -1025,6 +1026,9 @@ function renderProjectRoute({
           ...('description' in input && input.description !== undefined
             ? { description: input.description }
             : {}),
+          ...('fieldType' in input && input.fieldType !== undefined
+            ? { fieldType: input.fieldType }
+            : {}),
           ...('isEnabled' in input && input.isEnabled !== undefined
             ? { isEnabled: input.isEnabled }
             : {}),
@@ -1045,6 +1049,9 @@ function renderProjectRoute({
             : {}),
           ...('settings' in input && input.settings !== undefined
             ? { settings: input.settings }
+            : {}),
+          ...('valueFormat' in input && input.valueFormat !== undefined
+            ? { valueFormat: input.valueFormat }
             : {}),
           updatedAt: '2026-05-18T08:00:00.000Z',
         } satisfies StoryProfileField;
@@ -2723,9 +2730,7 @@ describe('ProjectScreen', () => {
       await screen.findByRole('heading', { name: 'Примирение брата и сестры' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Зачем нужна линия истории')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Линия истории держит долгую драматическую нить/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Линия истории держит долгую драматическую нить/i)).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'dramatic_question' }), {
       target: { value: 'Смогут ли брат и сестра вернуть доверие?' },
@@ -2940,7 +2945,7 @@ describe('ProjectScreen', () => {
                 label: 'Алиса',
                 summary: '14 лет, старшая сестра и отличница.',
                 age: '14 лет',
-                gender: 'женский',
+                gender: 'Женщина',
                 appearance: 'карие глаза; темные волосы до плеч; тонкие черты лица',
                 clothing: 'аккуратная светлая блузка; темная юбка',
                 role: 'старшая сестра; отличница',
@@ -2956,7 +2961,7 @@ describe('ProjectScreen', () => {
                 label: 'Бабушка',
                 summary: 'Хозяйка дома и хранительница семейного тепла.',
                 age: 'пожилая',
-                gender: 'женский',
+                gender: 'Женщина',
                 appearance: 'седые волосы собраны в пучок; мягкие морщины; теплый взгляд',
                 clothing: 'домашний фартук; шерстяная кофта',
                 role: 'хозяйка дома; хранительница семейной памяти',
@@ -3915,8 +3920,7 @@ describe('ProjectScreen', () => {
                 {
                   name: 'Старый секрет деревни',
                   label: 'Старый секрет деревни',
-                  evidence:
-                    'В деревне есть старый секрет, о котором знают только коренные жители.',
+                  evidence: 'В деревне есть старый секрет, о котором знают только коренные жители.',
                 },
               ],
             }),
@@ -3984,7 +3988,9 @@ describe('ProjectScreen', () => {
 
     expect(await within(dialog).findByText('Профилирование')).toBeInTheDocument();
     expect(await within(dialog).findByText('Проверка перед добавлением')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Добавить карточку Родители не едут в деревню')).toBeChecked();
+    expect(
+      within(dialog).getByLabelText('Добавить карточку Родители не едут в деревню'),
+    ).toBeChecked();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Добавить выбранных' }));
 
     await waitFor(() => {
@@ -4024,13 +4030,17 @@ describe('ProjectScreen', () => {
     expect(candidateValidationPrompt).toMatch(/валидатор/iu);
     expect(candidateValidationPrompt).toMatch(/Текстовый результат первого прохода/iu);
     expect(candidateValidationPrompt).toMatch(/Финал не решен/iu);
-    expect(candidateValidationPrompt).toMatch(/отношения и динамика между персонажами не являются каноном/iu);
+    expect(candidateValidationPrompt).toMatch(
+      /отношения и динамика между персонажами не являются каноном/iu,
+    );
     const normalizationPrompt =
       sessionsUpdate.mock.calls
         .map(([input]) => input.settings.prompts?.systemPrompt)
         .find((systemPrompt) => systemPrompt?.includes('canon.normalize_profile')) ?? '';
 
-    expect(normalizationPrompt).toMatch(/name и label должны быть ровно "Родители не едут в деревню"/iu);
+    expect(normalizationPrompt).toMatch(
+      /name и label должны быть ровно "Родители не едут в деревню"/iu,
+    );
     expect(chatRuntimeSendMessage).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -4091,7 +4101,9 @@ describe('ProjectScreen', () => {
     expect(
       await screen.findByRole('button', { name: 'Родители не едут в деревню' }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Родители остаются в городе' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Родители остаются в городе' }),
+    ).not.toBeInTheDocument();
     expect(screen.getByText('Создано фактов канона: 1')).toBeInTheDocument();
   });
 
@@ -4337,7 +4349,9 @@ describe('ProjectScreen', () => {
 
     expect(candidateSearchPrompt).toMatch(/первый, черновой проход/iu);
     expect(candidateSearchPrompt).toMatch(/не возвращай JSON/iu);
-    expect(candidateSearchPrompt).toMatch(/не являются персонажами, группами, локациями или каноном/iu);
+    expect(candidateSearchPrompt).toMatch(
+      /не являются персонажами, группами, локациями или каноном/iu,
+    );
     const candidateValidationPrompt =
       sessionsUpdate.mock.calls
         .map(([input]) => input.settings.prompts?.systemPrompt)
@@ -4536,8 +4550,9 @@ describe('ProjectScreen', () => {
     const auditSystemPrompt =
       sessionsUpdate.mock.calls
         .map(([input]) => input.settings.prompts?.systemPrompt)
-        .find((systemPrompt) => systemPrompt?.includes('аудитор готовности интерактивной истории')) ??
-      '';
+        .find((systemPrompt) =>
+          systemPrompt?.includes('аудитор готовности интерактивной истории'),
+        ) ?? '';
 
     expect(auditSystemPrompt.length).toBeLessThanOrEqual(30000);
     expect(auditSystemPrompt).toMatch(/жанров[а-яё]+ динамик[а-яё]+/iu);
@@ -4555,7 +4570,9 @@ describe('ProjectScreen', () => {
       }),
     );
     const auditUserPrompt = chatRuntimeSendMessage.mock.calls[0]?.[0].content ?? '';
-    expect(auditUserPrompt).toMatch(/Персонажи:\n- Максим \(CH_MAKSIM_1\): 12 лет, протагонист\./iu);
+    expect(auditUserPrompt).toMatch(
+      /Персонажи:\n- Максим \(CH_MAKSIM_1\): 12 лет, протагонист\./iu,
+    );
     expect(auditUserPrompt).not.toContain('missing-internal-location');
   });
 
@@ -4610,7 +4627,9 @@ describe('ProjectScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Открыть связь брат и сестра' }));
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/projects/project-1/story/relations/relation-siblings');
+      expect(router.state.location.pathname).toBe(
+        '/projects/project-1/story/relations/relation-siblings',
+      );
     });
     expect(await screen.findByRole('heading', { name: 'Редактор связи' })).toBeInTheDocument();
     expect(screen.getAllByRole('option', { name: 'Максим (CH_MAKSIM_1)' })).toHaveLength(2);
@@ -4729,7 +4748,9 @@ describe('ProjectScreen', () => {
     });
     expect(screen.queryByRole('dialog', { name: 'Удалить связь?' })).not.toBeInTheDocument();
     expect(within(sidebar).queryByText('брат/сестра')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Открыть связь брат/сестра' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Открыть связь брат/сестра' }),
+    ).not.toBeInTheDocument();
     expect(within(sidebar).getByText('Связь удалена.')).toBeInTheDocument();
   });
 
@@ -4753,8 +4774,12 @@ describe('ProjectScreen', () => {
     expect(
       within(sidebar).queryByRole('button', { name: 'Создать связи из черновика' }),
     ).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole('button', { name: 'Создать связи персонажей' })).toBeInTheDocument();
-    expect(within(sidebar).getByRole('button', { name: 'Создать связи групп' })).toBeInTheDocument();
+    expect(
+      within(sidebar).getByRole('button', { name: 'Создать связи персонажей' }),
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).getByRole('button', { name: 'Создать связи групп' }),
+    ).toBeInTheDocument();
     expect(
       within(sidebar).getByRole('button', {
         name: 'Создать связи персонажей/групп с локациями',
@@ -4763,7 +4788,9 @@ describe('ProjectScreen', () => {
     expect(
       within(sidebar).getByRole('button', { name: 'Создать связи между локациями' }),
     ).toBeInTheDocument();
-    expect(within(sidebar).getByRole('button', { name: 'Создать связи канона' })).toBeInTheDocument();
+    expect(
+      within(sidebar).getByRole('button', { name: 'Создать связи канона' }),
+    ).toBeInTheDocument();
   });
 
   it('extracts only character-to-character draft relations through the character relation tool', async () => {
@@ -4926,124 +4953,125 @@ describe('ProjectScreen', () => {
         projectValue: project({
           title: 'Тихий город',
           type: 'interactive-story',
-        storySetup: {
-          setupPhase: 'drafting',
-          templateId: 'slice-of-life',
-          draftMarkdown: [
-            'Максим обижен на Алину, потому что родители уделяют ей больше внимания.',
-            'Алина хочет вернуть прежнюю близость с братом.',
-            'Они каждый год ездят в деревню к бабушке с дедушкой.',
-            'В деревне дети живут в доме бабушки и дедушки.',
-          ].join('\n'),
-        },
-      }),
-      sessionsValue: [],
-      storyCodexCreateRelation,
-      storyCodexEntitiesValue: [maxim, alina, grandma, grandpa, family, house],
-      storyCodexRelationsValue: [relationWithMissingEndpoint],
-      chatRuntimeSendMessage: async (input) => {
-        sendIndex += 1;
-        let content = '{}';
+          storySetup: {
+            setupPhase: 'drafting',
+            templateId: 'slice-of-life',
+            draftMarkdown: [
+              'Максим обижен на Алину, потому что родители уделяют ей больше внимания.',
+              'Алина хочет вернуть прежнюю близость с братом.',
+              'Они каждый год ездят в деревню к бабушке с дедушкой.',
+              'В деревне дети живут в доме бабушки и дедушки.',
+            ].join('\n'),
+          },
+        }),
+        sessionsValue: [],
+        storyCodexCreateRelation,
+        storyCodexEntitiesValue: [maxim, alina, grandma, grandpa, family, house],
+        storyCodexRelationsValue: [relationWithMissingEndpoint],
+        chatRuntimeSendMessage: async (input) => {
+          sendIndex += 1;
+          let content = '{}';
 
-        if (sendIndex === 1) {
-          content = [
-            'social_relations',
-            '- Максим -> Алина: брат/сестра',
-            '- Максим -> Семья: член семьи',
-            '- Алина -> Семья: член семьи',
-            '- Максим -> Дом бабушки: живет летом',
-          ].join('\n');
-        } else if (sendIndex === 2) {
-          content = [
-            'family_kinship_audit',
-            '- Бабушка -> Максим: бабушка/внук',
-            '- Бабушка -> Алина: бабушка/внучка',
-            '- Дедушка -> Максим: дедушка/внук',
-            '- Дедушка -> Алина: дедушка/внучка',
-          ].join('\n');
-        } else if (sendIndex === 3) {
-          content = [
-            'character_pair_audit',
-            '- Бабушка -> Дедушка: супруги и хозяева дома',
-            '- Максим -> Алина: брат/сестра',
-            '- Максим -> Дом бабушки: живет летом',
-          ].join('\n');
-        } else if (sendIndex === 4) {
-          content = JSON.stringify({
-            tool: 'relations.validate_candidates',
-            summary: 'Собрал связи персонажей из профильных проходов.',
-            candidates: [
-              ...normalizedRelations.map((relation) => ({
-                evidence: relation.evidence,
-                relationType: relation.relationType,
-                sourceRefSlug: relation.sourceRefSlug,
-                strength: relation.strength,
-                targetRefSlug: relation.targetRefSlug,
-              })),
-              {
-                dynamics: 'дом принадлежит семейной системе; место общего быта и каникул',
-                evidence: 'Бабушка с дедушкой принимают детей в деревне каждый год.',
-                relationType: 'семейный дом',
-                sourceRefSlug: 'GR_FAMILY_1',
-                strength: 70,
-                summary: 'Дом бабушки является семейной базой каникул.',
-                targetRefSlug: 'LOC_HOUSE_1',
-                tension: 'внутри уютного дома скрывается деревенский секрет',
-              },
-              {
-                dynamics: 'родственная принадлежность; летняя опека; зависимость детей от взрослых',
-                evidence: 'Максим и Алина каждый год ездят к бабушке с дедушкой.',
-                relationType: 'член семьи',
-                sourceRefSlug: 'CH_MAKSIM_1',
-                strength: 75,
-                summary: 'Максим принадлежит к семейной системе каникул.',
-                targetRefSlug: 'GR_FAMILY_1',
-                tension: 'родительское внимание к Алине отражается на семье',
-              },
-              {
-                dynamics: 'летняя база; зависимость от быта бабушкиного дома; старт истории',
-                evidence: 'Дети каждый год ездят в деревню к бабушке с дедушкой.',
-                relationType: 'живет летом',
-                sourceRefSlug: 'CH_MAKSIM_1',
-                strength: 55,
-                summary: 'Максим живет летом в доме бабушки.',
-                targetRefSlug: 'LOC_HOUSE_1',
-                tension: 'дом становится местом конфликта и тайны',
-              },
-              {
-                sourceRefSlug: 'location-house',
-                targetRefSlug: 'missing-village',
-                relationType: 'находится в деревне',
-                evidence: 'Деревня не заведена как сущность.',
-                strength: 20,
-              },
-            ],
-          });
-        } else {
-          const profileIndex = Math.floor((sendIndex - 5) / 2);
-          const relation = normalizedRelations[profileIndex];
-
-          if (relation && (sendIndex - 5) % 2 === 0) {
+          if (sendIndex === 1) {
             content = [
-              `${relation.summary}`,
-              `Динамика: ${relation.dynamics}.`,
-              `Напряжение: ${relation.tension}.`,
+              'social_relations',
+              '- Максим -> Алина: брат/сестра',
+              '- Максим -> Семья: член семьи',
+              '- Алина -> Семья: член семьи',
+              '- Максим -> Дом бабушки: живет летом',
             ].join('\n');
-          } else if (relation) {
+          } else if (sendIndex === 2) {
+            content = [
+              'family_kinship_audit',
+              '- Бабушка -> Максим: бабушка/внук',
+              '- Бабушка -> Алина: бабушка/внучка',
+              '- Дедушка -> Максим: дедушка/внук',
+              '- Дедушка -> Алина: дедушка/внучка',
+            ].join('\n');
+          } else if (sendIndex === 3) {
+            content = [
+              'character_pair_audit',
+              '- Бабушка -> Дедушка: супруги и хозяева дома',
+              '- Максим -> Алина: брат/сестра',
+              '- Максим -> Дом бабушки: живет летом',
+            ].join('\n');
+          } else if (sendIndex === 4) {
             content = JSON.stringify({
-              tool: 'relations.normalize_profile',
-              summary: 'Связь нормализована.',
-              relation,
+              tool: 'relations.validate_candidates',
+              summary: 'Собрал связи персонажей из профильных проходов.',
+              candidates: [
+                ...normalizedRelations.map((relation) => ({
+                  evidence: relation.evidence,
+                  relationType: relation.relationType,
+                  sourceRefSlug: relation.sourceRefSlug,
+                  strength: relation.strength,
+                  targetRefSlug: relation.targetRefSlug,
+                })),
+                {
+                  dynamics: 'дом принадлежит семейной системе; место общего быта и каникул',
+                  evidence: 'Бабушка с дедушкой принимают детей в деревне каждый год.',
+                  relationType: 'семейный дом',
+                  sourceRefSlug: 'GR_FAMILY_1',
+                  strength: 70,
+                  summary: 'Дом бабушки является семейной базой каникул.',
+                  targetRefSlug: 'LOC_HOUSE_1',
+                  tension: 'внутри уютного дома скрывается деревенский секрет',
+                },
+                {
+                  dynamics:
+                    'родственная принадлежность; летняя опека; зависимость детей от взрослых',
+                  evidence: 'Максим и Алина каждый год ездят к бабушке с дедушкой.',
+                  relationType: 'член семьи',
+                  sourceRefSlug: 'CH_MAKSIM_1',
+                  strength: 75,
+                  summary: 'Максим принадлежит к семейной системе каникул.',
+                  targetRefSlug: 'GR_FAMILY_1',
+                  tension: 'родительское внимание к Алине отражается на семье',
+                },
+                {
+                  dynamics: 'летняя база; зависимость от быта бабушкиного дома; старт истории',
+                  evidence: 'Дети каждый год ездят в деревню к бабушке с дедушкой.',
+                  relationType: 'живет летом',
+                  sourceRefSlug: 'CH_MAKSIM_1',
+                  strength: 55,
+                  summary: 'Максим живет летом в доме бабушки.',
+                  targetRefSlug: 'LOC_HOUSE_1',
+                  tension: 'дом становится местом конфликта и тайны',
+                },
+                {
+                  sourceRefSlug: 'location-house',
+                  targetRefSlug: 'missing-village',
+                  relationType: 'находится в деревне',
+                  evidence: 'Деревня не заведена как сущность.',
+                  strength: 20,
+                },
+              ],
             });
-          }
-        }
+          } else {
+            const profileIndex = Math.floor((sendIndex - 5) / 2);
+            const relation = normalizedRelations[profileIndex];
 
-        return {
-          assistantMessage: message({
-            content,
-            id: `assistant-relations-pipeline-${sendIndex}`,
-            orderIndex: sendIndex,
-            role: 'assistant',
+            if (relation && (sendIndex - 5) % 2 === 0) {
+              content = [
+                `${relation.summary}`,
+                `Динамика: ${relation.dynamics}.`,
+                `Напряжение: ${relation.tension}.`,
+              ].join('\n');
+            } else if (relation) {
+              content = JSON.stringify({
+                tool: 'relations.normalize_profile',
+                summary: 'Связь нормализована.',
+                relation,
+              });
+            }
+          }
+
+          return {
+            assistantMessage: message({
+              content,
+              id: `assistant-relations-pipeline-${sendIndex}`,
+              orderIndex: sendIndex,
+              role: 'assistant',
               sessionId: input.sessionId,
             }),
             runId: `run-relations-${sendIndex}`,
@@ -5080,19 +5108,29 @@ describe('ProjectScreen', () => {
       ),
     ).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1): брат/сестра'),
+      within(dialog).getByLabelText(
+        'Добавить Максим (CH_MAKSIM_1) -> Алина (CH_ALINA_1): брат/сестра',
+      ),
     ).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Бабушка (CH_GRANDMA_1) -> Максим (CH_MAKSIM_1): бабушка/внук'),
+      within(dialog).getByLabelText(
+        'Добавить Бабушка (CH_GRANDMA_1) -> Максим (CH_MAKSIM_1): бабушка/внук',
+      ),
     ).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Бабушка (CH_GRANDMA_1) -> Алина (CH_ALINA_1): бабушка/внучка'),
+      within(dialog).getByLabelText(
+        'Добавить Бабушка (CH_GRANDMA_1) -> Алина (CH_ALINA_1): бабушка/внучка',
+      ),
     ).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Дедушка (CH_GRANDPA_1) -> Максим (CH_MAKSIM_1): дедушка/внук'),
+      within(dialog).getByLabelText(
+        'Добавить Дедушка (CH_GRANDPA_1) -> Максим (CH_MAKSIM_1): дедушка/внук',
+      ),
     ).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Дедушка (CH_GRANDPA_1) -> Алина (CH_ALINA_1): дедушка/внучка'),
+      within(dialog).getByLabelText(
+        'Добавить Дедушка (CH_GRANDPA_1) -> Алина (CH_ALINA_1): дедушка/внучка',
+      ),
     ).toBeChecked();
     expect(within(dialog).queryByText('Максим -> Семья')).not.toBeInTheDocument();
     expect(within(dialog).queryByText('Максим -> Дом бабушки')).not.toBeInTheDocument();
@@ -5190,8 +5228,12 @@ describe('ProjectScreen', () => {
     expect(candidateValidationPrompt).toMatch(/refSlug=CH_MAKSIM_1/iu);
     expect(candidateValidationPrompt).toMatch(/sourceRefSlug.*точн[а-яё]+ refSlug/iu);
     expect(candidateValidationPrompt).toMatch(/targetRefSlug.*точн[а-яё]+ refSlug/iu);
-    expect(candidateValidationPrompt).not.toMatch(/sourceEntityId|targetEntityId|id=character-maxim/iu);
-    expect(candidateValidationPrompt).not.toMatch(/sourceRefSlug.*метк[а-яё]+|targetRefSlug.*метк[а-яё]+/iu);
+    expect(candidateValidationPrompt).not.toMatch(
+      /sourceEntityId|targetEntityId|id=character-maxim/iu,
+    );
+    expect(candidateValidationPrompt).not.toMatch(
+      /sourceRefSlug.*метк[а-яё]+|targetRefSlug.*метк[а-яё]+/iu,
+    );
     expect(candidateValidationPrompt).not.toContain('missing-internal-location');
     expect(candidateValidationPrompt).toMatch(/Не придумывай сущности/iu);
     expect(candidateValidationPrompt).toMatch(/Режим тула связей: characters/iu);
@@ -5214,7 +5256,9 @@ describe('ProjectScreen', () => {
 
     expect(relationProfileNormalizationPrompt).toMatch(/sourceRefSlug.*CH_GRANDMA_1/iu);
     expect(relationProfileNormalizationPrompt).toMatch(/targetRefSlug.*CH_GRANDPA_1/iu);
-    expect(relationProfileNormalizationPrompt).not.toMatch(/или используй человеческ[а-яё]+ метк/iu);
+    expect(relationProfileNormalizationPrompt).not.toMatch(
+      /или используй человеческ[а-яё]+ метк/iu,
+    );
     expect(storyCodexCreateRelation.mock.calls.map(([input]) => input)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -5557,10 +5601,14 @@ describe('ProjectScreen', () => {
 
     expect(await within(dialog).findByText('Выбор кандидатов')).toBeInTheDocument();
     expect(
-      within(dialog).getByLabelText('Добавить Максим (CH_MAKSIM_1) -> Семья Максима (GR_FAMILY_1): член семьи'),
+      within(dialog).getByLabelText(
+        'Добавить Максим (CH_MAKSIM_1) -> Семья Максима (GR_FAMILY_1): член семьи',
+      ),
     ).toBeChecked();
     expect(
-      within(dialog).getByLabelText('Добавить Алина (CH_ALINA_1) -> Семья Максима (GR_FAMILY_1): член семьи'),
+      within(dialog).getByLabelText(
+        'Добавить Алина (CH_ALINA_1) -> Семья Максима (GR_FAMILY_1): член семьи',
+      ),
     ).toBeChecked();
     expect(
       within(dialog).getByLabelText(
@@ -6007,7 +6055,8 @@ describe('ProjectScreen', () => {
     );
     expect(
       storyCodexCreateRelation.mock.calls.some(
-        ([input]) => input.sourceEntityId === 'rule-secret' && input.targetEntityId === 'location-forest',
+        ([input]) =>
+          input.sourceEntityId === 'rule-secret' && input.targetEntityId === 'location-forest',
       ),
     ).toBe(false);
     expect(
@@ -6303,7 +6352,8 @@ describe('ProjectScreen', () => {
     );
     expect(
       storyCodexCreateRelation.mock.calls.some(
-        ([input]) => input.sourceEntityId === 'character-maxim' && input.targetEntityId === 'location-house',
+        ([input]) =>
+          input.sourceEntityId === 'character-maxim' && input.targetEntityId === 'location-house',
       ),
     ).toBe(false);
     expect(screen.getByText(`Создано связей: ${normalizedRelations.length}`)).toBeInTheDocument();
@@ -6588,7 +6638,9 @@ describe('ProjectScreen', () => {
     expect(canonPrompt).toMatch(/Матрица канон.*сущность/iu);
     expect(canonPrompt).toMatch(/Секрет деревни.*Лес/iu);
     expect(canonPrompt).toMatch(/Секрет деревни.*Коренные жители/iu);
-    expect(canonPrompt).toMatch(/Родители остаются в городе.*Максим|Максим.*Родители остаются в городе/iu);
+    expect(canonPrompt).toMatch(
+      /Родители остаются в городе.*Максим|Максим.*Родители остаются в городе/iu,
+    );
     expect(candidateValidationPrompt).toMatch(/Режим тула связей: canon/iu);
     expect(candidateValidationPrompt).toMatch(/canon_relations/iu);
     expect(candidateValidationPrompt).toMatch(/sourceRefSlug или targetRefSlug.*канон/iu);
@@ -6745,9 +6797,9 @@ describe('ProjectScreen', () => {
     });
 
     expect(Math.max(...sessionPromptLengths)).toBeLessThanOrEqual(30000);
-    expect(Math.max(...chatRuntimeSendMessage.mock.calls.map(([input]) => input.content.length))).toBeLessThanOrEqual(
-      30000,
-    );
+    expect(
+      Math.max(...chatRuntimeSendMessage.mock.calls.map(([input]) => input.content.length)),
+    ).toBeLessThanOrEqual(30000);
     expect(promptTexts.some((text) => text.includes('Матрица канон ↔ сущность'))).toBe(true);
     expect(promptTexts.some((text) => text.includes('Канон 14'))).toBe(true);
   });
@@ -6853,9 +6905,9 @@ describe('ProjectScreen', () => {
       .filter((length) => length > 0);
 
     expect(Math.max(...promptLengths)).toBeLessThanOrEqual(30000);
-    expect(Math.max(...chatRuntimeSendMessage.mock.calls.map(([input]) => input.content.length))).toBeLessThanOrEqual(
-      30000,
-    );
+    expect(
+      Math.max(...chatRuntimeSendMessage.mock.calls.map(([input]) => input.content.length)),
+    ).toBeLessThanOrEqual(30000);
   });
 
   it('focuses inactive Story Hub nodes by switching to their layer first', async () => {
@@ -7030,10 +7082,10 @@ describe('ProjectScreen', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText('missing-internal-location')).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'goals' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Цели' }), {
       target: { value: 'помириться с сестрой; не признавать это напрямую' },
     });
-    fireEvent.change(screen.getByRole('textbox', { name: 'manners' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Манеры' }), {
       target: { value: 'колючие шутки; быстро смущается когда его слышат' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить персонажа' }));
@@ -7426,9 +7478,9 @@ describe('ProjectScreen', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Максим' })).toBeInTheDocument();
-    expect(await screen.findByRole('textbox', { name: 'age' })).toBeInTheDocument();
-    expect(await screen.findByRole('textbox', { name: 'goals' })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'appearance' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'Возраст' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'Цели' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Внешность' })).not.toBeInTheDocument();
     expect(storyCodexListProfileFields).toHaveBeenCalledWith({
       projectId: 'project-1',
       kindId: 'character',
@@ -7499,7 +7551,7 @@ describe('ProjectScreen', () => {
       }),
     });
 
-    expect(await screen.findByRole('textbox', { name: 'appearance' })).toHaveValue(
+    expect(await screen.findByRole('textbox', { name: 'Внешность' })).toHaveValue(
       'худощавое телосложение; русые взъерошенные волосы; карие глаза; загорелая кожа; острый подбородок',
     );
     fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
@@ -7650,10 +7702,10 @@ describe('ProjectScreen', () => {
 
     fireEvent.click(within(proposal).getByRole('button', { name: 'Принять поле appearance' }));
 
-    expect(screen.getByRole('textbox', { name: 'appearance' })).toHaveValue(
+    expect(screen.getByRole('textbox', { name: 'Внешность' })).toHaveValue(
       'худощавое телосложение; русые взъерошенные волосы; карие глаза',
     );
-    expect(screen.getByRole('textbox', { name: 'age' })).toHaveValue('12 лет');
+    expect(screen.getByRole('textbox', { name: 'Возраст' })).toHaveValue('12 лет');
   });
 
   it('uses the entity ref label instead of a source id for blank character assistant titles', async () => {
@@ -8267,8 +8319,9 @@ describe('ProjectScreen', () => {
     const proposal = await screen.findByRole('region', {
       name: 'Предложенные параметры истории',
     });
-    expect(within(proposal).getByText('Черновик задает семейную мистику с медленным темпом.'))
-      .toBeInTheDocument();
+    expect(
+      within(proposal).getByText('Черновик задает семейную мистику с медленным темпом.'),
+    ).toBeInTheDocument();
     fireEvent.click(within(proposal).getByRole('button', { name: 'Принять все' }));
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить параметры' }));
 
@@ -8331,9 +8384,19 @@ describe('ProjectScreen', () => {
     ).toBeInTheDocument();
     expect(await screen.findByText('Метка')).toBeInTheDocument();
     expect(await screen.findByText('Внешность')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Включить Метка' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Отключить Метка' })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Включить Внешность' }));
+    const appearanceCard = screen.getByText('Внешность').closest('article');
+
+    expect(appearanceCard).not.toBeNull();
+    expect(within(appearanceCard as HTMLElement).queryByText('Включено')).not.toBeInTheDocument();
+    expect(
+      within(appearanceCard as HTMLElement).getByRole('button', {
+        name: 'Редактировать Внешность',
+      }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Отключить Внешность' }));
 
     await waitFor(() => {
       expect(storyCodexUpdateProfileField).toHaveBeenCalledWith({
@@ -8344,8 +8407,267 @@ describe('ProjectScreen', () => {
     });
   });
 
+  it('opens an existing profile field for editing and saves its typed settings', async () => {
+    const { router, storyCodexUpdateProfileField } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/profile-fields/character'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик уже есть.',
+        },
+      }),
+      sessionsValue: [],
+      storyProfileFieldsValue: [
+        storyProfileField({
+          description: 'Оценка внешней привлекательности персонажа.',
+          fieldType: 'number',
+          id: 'field-attractiveness',
+          key: 'attractiveness_level',
+          label: 'Уровень привлекательности',
+          promptHint: 'Введите число от 1 до 10.',
+          settings: {
+            max: 10,
+            min: 1,
+            step: 1,
+            unit: 'ур.',
+          },
+          sortOrder: 190,
+          storagePath: 'attributes.attractiveness_level',
+          valueFormat: 'number',
+        }),
+      ],
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Поля профиля: Персонажи' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Редактировать Уровень привлекательности' }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Редактирование поля: Персонажи' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Ключ поля' })).toBeDisabled();
+    expect(screen.getByDisplayValue('attractiveness_level')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Максимум' })).toHaveValue('10');
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Название поля' }), {
+      target: { value: 'Уровень харизмы' },
+    });
+    fireEvent.change(screen.getByLabelText('Тип поля'), {
+      target: { value: 'select' },
+    });
+    fireEvent.change(screen.getByLabelText('Формат значения'), {
+      target: { value: 'enum_many' },
+    });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Варианты выбора' }), {
+      target: { value: 'низкий\nсредний\nвысокий' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Подсказка AI' }), {
+      target: { value: 'Выберите один или несколько уровней харизмы.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить поле профиля' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateProfileField).toHaveBeenCalledWith({
+        aiEditable: true,
+        description: 'Оценка внешней привлекательности персонажа.',
+        fieldId: 'field-attractiveness',
+        fieldType: 'select',
+        includeInContext: true,
+        isRequired: false,
+        label: 'Уровень харизмы',
+        projectId: 'project-1',
+        promptHint: 'Выберите один или несколько уровней харизмы.',
+        settings: { options: ['низкий', 'средний', 'высокий'] },
+        valueFormat: 'enum_many',
+      });
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        '/projects/project-1/story/profile-fields/character',
+      );
+    });
+    expect(await screen.findByText('Уровень харизмы')).toBeInTheDocument();
+  });
+
+  it('saves a profile field label without resending unchanged schema fields', async () => {
+    const { storyCodexUpdateProfileField } = renderProjectRoute({
+      initialEntries: [
+        '/projects/project-1/story/profile-fields/character/field-attractiveness/edit',
+      ],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик уже есть.',
+        },
+      }),
+      sessionsValue: [],
+      storyProfileFieldsValue: [
+        storyProfileField({
+          description: 'Оценка внешней привлекательности персонажа.',
+          fieldType: 'number',
+          id: 'field-attractiveness',
+          key: 'attractiveness_level',
+          label: 'Уровень привлекательности',
+          promptHint: 'Введите число от 1 до 10.',
+          settings: {
+            max: 10,
+            min: 1,
+            step: 1,
+            unit: 'ур.',
+          },
+          sortOrder: 190,
+          storagePath: 'attributes.attractiveness_level',
+          valueFormat: 'number',
+        }),
+      ],
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Редактирование поля: Персонажи' }),
+    ).toBeInTheDocument();
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Название поля' }), {
+      target: { value: 'Привлекательность' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить поле профиля' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateProfileField).toHaveBeenCalled();
+    });
+    const input = storyCodexUpdateProfileField.mock.calls.at(-1)?.[0];
+
+    expect(input).toMatchObject({
+      fieldId: 'field-attractiveness',
+      label: 'Привлекательность',
+      projectId: 'project-1',
+    });
+    expect(input).not.toHaveProperty('fieldType');
+    expect(input).not.toHaveProperty('settings');
+    expect(input).not.toHaveProperty('valueFormat');
+  });
+
+  it('lets the profile field assistant update the shared edit form', async () => {
+    const { chatRuntimeSendMessage, storyCodexUpdateProfileField } = renderProjectRoute({
+      initialEntries: [
+        '/projects/project-1/story/profile-fields/character/field-attractiveness/edit',
+      ],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик уже есть.',
+        },
+      }),
+      sessionsValue: [],
+      storyProfileFieldsValue: [
+        storyProfileField({
+          description: 'Оценка внешней привлекательности персонажа.',
+          fieldType: 'number',
+          id: 'field-attractiveness',
+          key: 'attractiveness_level',
+          label: 'Уровень привлекательности',
+          promptHint: 'Введите число от 1 до 10.',
+          settings: {
+            max: 10,
+            min: 1,
+            step: 1,
+            unit: 'ур.',
+          },
+          sortOrder: 190,
+          storagePath: 'attributes.attractiveness_level',
+          valueFormat: 'number',
+        }),
+      ],
+      chatRuntimeSendMessage: async (input) => ({
+        assistantMessage: message({
+          content: JSON.stringify({
+            tool: 'profile_field.propose_create',
+            arguments: {
+              summary: 'Поле лучше описывать как харизму.',
+              field: {
+                description: 'Как быстро персонаж вызывает симпатию у окружающих.',
+                fieldType: 'select',
+                key: 'charisma_level',
+                label: 'Уровень харизмы',
+                promptHint: 'Выбери один или несколько устойчивых уровней харизмы.',
+                settings: { options: ['низкий', 'средний', 'высокий'] },
+                valueFormat: 'enum_many',
+              },
+            },
+          }),
+          id: 'assistant-message',
+          orderIndex: 1,
+          sessionId: input.sessionId,
+        }),
+        runId: 'run-1',
+        userMessage: message({
+          content: input.content,
+          id: 'user-message',
+          role: 'user',
+          sessionId: input.sessionId,
+        }),
+      }),
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Редактирование поля: Персонажи' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'AI ассистент' }));
+    const drawer = await screen.findByRole('complementary', {
+      name: 'AI ассистент редактирования поля',
+    });
+
+    fireEvent.change(within(drawer).getByRole('textbox', { name: 'Сообщение ассистенту' }), {
+      target: { value: 'Переделай поле в харизму с вариантами' },
+    });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => {
+      expect(chatRuntimeSendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: 'Переделай поле в харизму с вариантами',
+        }),
+      );
+    });
+    expect(await screen.findByDisplayValue('Уровень харизмы')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Ключ поля' })).toHaveValue('attractiveness_level');
+    expect(await screen.findByRole('textbox', { name: 'Варианты выбора' })).toHaveValue(
+      'низкий\nсредний\nвысокий',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить поле профиля' }));
+
+    await waitFor(() => {
+      expect(storyCodexUpdateProfileField).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: 'Как быстро персонаж вызывает симпатию у окружающих.',
+          fieldId: 'field-attractiveness',
+          fieldType: 'select',
+          label: 'Уровень харизмы',
+          promptHint: 'Выбери один или несколько устойчивых уровней харизмы.',
+          settings: { options: ['низкий', 'средний', 'высокий'] },
+          valueFormat: 'enum_many',
+        }),
+      );
+    });
+    expect(storyCodexUpdateProfileField.mock.calls.at(-1)?.[0]).not.toHaveProperty('key');
+  });
+
   it('creates a custom character profile field from the profile fields screen', async () => {
-    const { storyCodexCreateProfileField } = renderProjectRoute({
+    const { router, storyCodexCreateProfileField } = renderProjectRoute({
       initialEntries: ['/projects/project-1/story/profile-fields/character'],
       projectValue: project({
         title: 'Тихий город',
@@ -8364,6 +8686,15 @@ describe('ProjectScreen', () => {
     ).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Добавить поле' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        '/projects/project-1/story/profile-fields/character/create',
+      );
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Создание поля: Персонажи' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Для пола')).toHaveValue('all');
     fireEvent.change(screen.getByRole('textbox', { name: 'Название поля' }), {
       target: { value: 'Боевой стиль' },
     });
@@ -8374,10 +8705,13 @@ describe('ProjectScreen', () => {
       target: { value: 'Короткие теги о том, как персонаж действует в конфликте.' },
     });
     fireEvent.change(screen.getByLabelText('Тип поля'), {
-      target: { value: 'tag_list' },
+      target: { value: 'select' },
     });
     fireEvent.change(screen.getByLabelText('Формат значения'), {
-      target: { value: 'compact_tags' },
+      target: { value: 'enum_one' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Варианты выбора' }), {
+      target: { value: 'Фехтование\nМагия' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Создать поле профиля' }));
 
@@ -8385,7 +8719,8 @@ describe('ProjectScreen', () => {
       expect(storyCodexCreateProfileField).toHaveBeenCalledWith({
         aiEditable: true,
         description: 'Короткие теги о том, как персонаж действует в конфликте.',
-        fieldType: 'tag_list',
+        fieldType: 'select',
+        genderScope: 'all',
         includeInContext: true,
         isEnabled: true,
         isRequired: false,
@@ -8394,13 +8729,104 @@ describe('ProjectScreen', () => {
         label: 'Боевой стиль',
         projectId: 'project-1',
         promptHint: '',
-        settings: {},
-        valueFormat: 'compact_tags',
+        settings: { options: ['Фехтование', 'Магия'] },
+        valueFormat: 'enum_one',
       });
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        '/projects/project-1/story/profile-fields/character',
+      );
     });
     expect(await screen.findByText('Боевой стиль')).toBeInTheDocument();
     expect(screen.getByText('combat_style')).toBeInTheDocument();
-    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
+  });
+
+  it('lets the profile field assistant fill the separate create form', async () => {
+    const { chatRuntimeSendMessage, storyCodexCreateProfileField } = renderProjectRoute({
+      initialEntries: ['/projects/project-1/story/profile-fields/character/create'],
+      projectValue: project({
+        title: 'Тихий город',
+        type: 'interactive-story',
+        storySetup: {
+          setupPhase: 'drafting',
+          templateId: 'slice-of-life',
+          draftMarkdown: 'Черновик уже есть.',
+        },
+      }),
+      sessionsValue: [],
+      chatRuntimeSendMessage: async (input) => ({
+        assistantMessage: message({
+          content: JSON.stringify({
+            tool: 'profile_field.propose_create',
+            arguments: {
+              summary: 'Нужно поле для выбора боевого стиля.',
+              field: {
+                description: 'Как персонаж решает конфликт.',
+                fieldType: 'select',
+                key: 'combat_style',
+                label: 'Боевой стиль',
+                promptHint: 'Выбери один устойчивый стиль.',
+                settings: { options: ['Фехтование', 'Магия'] },
+                valueFormat: 'enum_one',
+              },
+            },
+          }),
+          id: 'assistant-message',
+          orderIndex: 1,
+          sessionId: input.sessionId,
+        }),
+        runId: 'run-1',
+        userMessage: message({
+          content: input.content,
+          id: 'user-message',
+          role: 'user',
+          sessionId: input.sessionId,
+        }),
+      }),
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Создание поля: Персонажи' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'AI ассистент' }));
+    const drawer = await screen.findByRole('complementary', {
+      name: 'AI ассистент создания поля',
+    });
+
+    fireEvent.change(within(drawer).getByRole('textbox', { name: 'Сообщение ассистенту' }), {
+      target: { value: 'Нужно поле для боевого стиля' },
+    });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Отправить' }));
+
+    await waitFor(() => {
+      expect(chatRuntimeSendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: 'Нужно поле для боевого стиля',
+        }),
+      );
+    });
+    expect(await screen.findByDisplayValue('Боевой стиль')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('combat_style')).toBeInTheDocument();
+    expect(screen.getByLabelText('Для пола')).toHaveValue('all');
+    expect(await screen.findByRole('textbox', { name: 'Варианты выбора' })).toHaveValue(
+      'Фехтование\nМагия',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Создать поле профиля' }));
+
+    await waitFor(() => {
+      expect(storyCodexCreateProfileField).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fieldType: 'select',
+          key: 'combat_style',
+          label: 'Боевой стиль',
+          settings: { options: ['Фехтование', 'Магия'] },
+          valueFormat: 'enum_one',
+        }),
+      );
+    });
   });
 
   it('saves the story draft from its own screen', async () => {
@@ -8678,8 +9104,9 @@ describe('ProjectScreen', () => {
 
     const diff = await screen.findByRole('region', { name: 'Предложенные правки черновика' });
 
-    expect(within(diff).getByText('Исправил орфографию и подозрительную замену имени.'))
-      .toBeInTheDocument();
+    expect(
+      within(diff).getByText('Исправил орфографию и подозрительную замену имени.'),
+    ).toBeInTheDocument();
     expect(within(diff).getByText(`- ${originalDraft}`)).toBeInTheDocument();
     expect(within(diff).getByText(`+ ${revisedDraft}`)).toBeInTheDocument();
   });

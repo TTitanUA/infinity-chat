@@ -162,7 +162,9 @@ export function createJournalService(options: JournalServiceOptions): JournalSer
       await Promise.all(sinks.map((sink) => sink.flush?.() ?? Promise.resolve()));
     },
     async dispose() {
-      await Promise.all(sinks.map((sink) => sink.dispose?.() ?? sink.flush?.() ?? Promise.resolve()));
+      await Promise.all(
+        sinks.map((sink) => sink.dispose?.() ?? sink.flush?.() ?? Promise.resolve()),
+      );
     },
   };
 }
@@ -185,7 +187,9 @@ function sanitizeEntry(entry: RawJournalEntry): JournalEntry {
     ...(entry.correlationId === undefined ? {} : { correlationId: entry.correlationId }),
     ...(entry.durationMs === undefined ? {} : { durationMs: entry.durationMs }),
     details: toJsonValue(redactJournalValue(entry.details)),
-    ...(entry.payload === undefined ? {} : { payload: toJsonValue(redactJournalValue(entry.payload)) }),
+    ...(entry.payload === undefined
+      ? {}
+      : { payload: toJsonValue(redactJournalValue(entry.payload)) }),
     ...(entry.error === undefined ? {} : { error: toJsonValue(redactJournalValue(entry.error)) }),
   };
 }

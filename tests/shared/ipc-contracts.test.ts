@@ -2219,6 +2219,7 @@ describe('shared IPC contracts', () => {
       isRequired: true,
       aiEditable: true,
       includeInContext: true,
+      genderScope: 'all',
       sortOrder: 20,
       promptHint: 'Используй это имя в нарративе.',
       settings: {},
@@ -2320,24 +2321,51 @@ describe('shared IPC contracts', () => {
       includeDisabled: false,
     });
     expect(
+      ipcContracts['storyCodex:createProfileField'].input.parse({
+        projectId: 'project-1',
+        kindId: 'character',
+        key: 'pregnancy_notes',
+        label: '  Беременность  ',
+        fieldType: 'short_text',
+        valueFormat: 'free_text',
+        genderScope: 'female',
+      }),
+    ).toMatchObject({
+      projectId: 'project-1',
+      kindId: 'character',
+      key: 'pregnancy_notes',
+      label: 'Беременность',
+      fieldType: 'short_text',
+      valueFormat: 'free_text',
+      genderScope: 'female',
+    });
+    expect(
       ipcContracts['storyCodex:updateProfileField'].input.parse({
         projectId: 'project-1',
         fieldId: 'field-name',
         label: '  Имя персонажа  ',
+        fieldType: 'select',
+        valueFormat: 'enum_many',
+        genderScope: 'male',
         isEnabled: true,
         aiEditable: false,
         includeInContext: true,
         sortOrder: 30,
         promptHint: '  Используй в тексте.  ',
+        settings: { options: ['герой', 'соперник'] },
       }),
     ).toMatchObject({
       projectId: 'project-1',
       fieldId: 'field-name',
       label: 'Имя персонажа',
+      fieldType: 'select',
+      valueFormat: 'enum_many',
+      genderScope: 'male',
       aiEditable: false,
       includeInContext: true,
       sortOrder: 30,
       promptHint: 'Используй в тексте.',
+      settings: { options: ['герой', 'соперник'] },
     });
     expect(
       ipcContracts['storyCodex:updateEntity'].input.safeParse({

@@ -64,9 +64,7 @@ export function createFileContextRetriever(
       const scoreByVectorId = new Map(hits.map((hit) => [hit.id, hit.score]));
       const chunks = rows
         .filter((row) => row.project_id === input.projectId)
-        .filter(
-          (row) => referencedFileIdSet.size === 0 || referencedFileIdSet.has(row.file_id),
-        )
+        .filter((row) => referencedFileIdSet.size === 0 || referencedFileIdSet.has(row.file_id))
         .filter((row) => row.session_id === null || row.session_id === input.sessionId)
         .slice(0, MAX_CONTEXT_CHUNKS)
         .map((row) => ({

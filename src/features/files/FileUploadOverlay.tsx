@@ -88,10 +88,7 @@ export function FileUploadOverlay({
 
   return (
     <ModalBackdrop className={styles.backdrop}>
-      <ModalDialog
-        className={styles.surface}
-        labelledBy="files-title"
-      >
+      <ModalDialog className={styles.surface} labelledBy="files-title">
         <ModalHeader
           closeLabel={t('files.close')}
           onClose={onClose}

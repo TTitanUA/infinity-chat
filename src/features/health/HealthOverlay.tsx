@@ -13,10 +13,7 @@ export function HealthOverlay({ onClose }: HealthOverlayProps): JSX.Element {
 
   return (
     <ModalBackdrop className={styles.backdropVariant}>
-      <ModalDialog
-        className={styles.overlaySurface}
-        labelledBy="health-title"
-      >
+      <ModalDialog className={styles.overlaySurface} labelledBy="health-title">
         <ModalHeader
           closeLabel={t('routes.health.close')}
           onClose={onClose}

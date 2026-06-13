@@ -6,29 +6,32 @@ export type StorylineEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 
 export type StorylineProfileStatus = 'candidate' | 'confirmed' | 'draft';
-export type StorylineProfileFieldKey =
-  | 'beats'
-  | 'dramatic_question'
-  | 'engine'
-  | 'entry_point'
-  | 'extras'
-  | 'related_entities'
-  | 'resolution_options'
-  | 'stakes'
-  | 'state';
+export type StorylineProfileFieldKey = string;
 
-export type StorylineAttributesDraft = Record<StorylineProfileFieldKey, string> & {
+export type StorylineAttributesDraft = {
+  readonly beats: string;
+  readonly dramatic_question: string;
+  readonly engine: string;
+  readonly entry_point: string;
+  readonly extras: string;
+  readonly related_entities: string;
+  readonly resolution_options: string;
+  readonly stakes: string;
+  readonly state: string;
   readonly status: StorylineProfileStatus;
-};
+} & Record<string, string>;
 
 export type StorylineProfileFieldDefinition = {
   readonly aiEditable?: boolean;
   readonly description: string;
+  readonly fieldType?: ProfileFieldSchema['fieldType'];
   readonly includeInContext?: boolean;
   readonly key: StorylineProfileFieldKey;
   readonly label: string;
   readonly promptHint?: string;
   readonly rows?: number;
+  readonly settings?: ProfileFieldSchema['settings'];
+  readonly valueFormat?: ProfileFieldSchema['valueFormat'];
 };
 
 export type StorylineForm = {
@@ -152,26 +155,22 @@ export function createActiveProfileFieldDefinitions(
 ): readonly StorylineProfileFieldDefinition[] {
   const definitions = sortProfileFields(fields)
     .filter((field) => field.storagePath === `attributes.${field.key}`)
-    .flatMap((field) => {
-      const key = toStorylineProfileFieldKey(field.key);
-
-      if (key === null) {
-        return [];
-      }
-
+    .map((field) => {
+      const key = field.key;
       const fallbackDefinition = profileFieldDefinitions.find((item) => item.key === key);
 
-      return [
-        {
-          aiEditable: field.aiEditable,
-          description: field.description || fallbackDefinition?.description || '',
-          includeInContext: field.includeInContext,
-          key,
-          label: field.label || fallbackDefinition?.label || key,
-          promptHint: field.promptHint,
-          ...(fallbackDefinition?.rows === undefined ? {} : { rows: fallbackDefinition.rows }),
-        },
-      ];
+      return {
+        aiEditable: field.aiEditable,
+        description: field.description || fallbackDefinition?.description || '',
+        fieldType: field.fieldType,
+        includeInContext: field.includeInContext,
+        key,
+        label: field.label || fallbackDefinition?.label || key,
+        promptHint: field.promptHint,
+        settings: field.settings,
+        valueFormat: field.valueFormat,
+        ...(fallbackDefinition?.rows === undefined ? {} : { rows: fallbackDefinition.rows }),
+      };
     });
 
   return definitions.length > 0 ? definitions : profileFieldDefinitions;
@@ -201,10 +200,23 @@ export function createStorylineAttributes({
     delete attributes[key];
   });
   storylineProfileFieldKeys.forEach((key) => {
-    const value = draft[key].trim();
+    const value = (draft[key] ?? '').trim();
 
     if (value.length > 0) {
       attributes[key] = value;
+    } else {
+      delete attributes[key];
+    }
+  });
+  Object.entries(draft).forEach(([key, value]) => {
+    if (isReservedStorylineDraftKey(key) || isKnownStorylineProfileFieldKey(key)) {
+      return;
+    }
+
+    const trimmedValue = value.trim();
+
+    if (trimmedValue.length > 0) {
+      attributes[key] = trimmedValue;
     } else {
       delete attributes[key];
     }
@@ -266,7 +278,7 @@ function getStorylineNarrativeName(entity: StorylineEntity): string {
 function normalizeStorylineAttributes(value: JsonValue | undefined): StorylineAttributesDraft {
   const record = toRecord(value);
 
-  return {
+  const normalized: StorylineAttributesDraft = {
     beats: getRecordString(record, 'beats') || getRecordString(record, 'progression'),
     dramatic_question:
       getRecordString(record, 'dramatic_question') || getRecordString(record, 'question'),
@@ -286,6 +298,16 @@ function normalizeStorylineAttributes(value: JsonValue | undefined): StorylineAt
     state: getRecordString(record, 'state') || getRecordString(record, 'status') || 'черновик',
     status: normalizeProfileStatus(getRecordString(record, 'profileStatus')),
   };
+
+  Object.entries(record).forEach(([key, value]) => {
+    if (isReservedStorylineDraftKey(key) || isKnownStorylineProfileFieldKey(key)) {
+      return;
+    }
+
+    normalized[key] = getJsonValueString(value);
+  });
+
+  return normalized;
 }
 
 function normalizeProfileStatus(value: string): StorylineProfileStatus {
@@ -300,17 +322,21 @@ function normalizeProfileStatus(value: string): StorylineProfileStatus {
   return 'candidate';
 }
 
-function isStorylineProfileFieldKey(value: string): value is StorylineProfileFieldKey {
+function isKnownStorylineProfileFieldKey(value: string): boolean {
   return storylineProfileFieldKeys.some((fieldKey) => fieldKey === value);
 }
 
-function toStorylineProfileFieldKey(value: string): StorylineProfileFieldKey | null {
-  return isStorylineProfileFieldKey(value) ? value : null;
+function isReservedStorylineDraftKey(key: string): boolean {
+  return ['name', 'profileStatus', 'sourceNodeId', 'status', 'storyLineProfileVersion'].includes(
+    key,
+  );
 }
 
 function getRecordString(record: Record<string, JsonValue>, key: string): string {
-  const value = record[key];
+  return getJsonValueString(record[key]);
+}
 
+function getJsonValueString(value: JsonValue | undefined): string {
   if (typeof value === 'string') {
     return value;
   }

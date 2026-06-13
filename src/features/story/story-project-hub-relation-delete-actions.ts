@@ -1,8 +1,5 @@
 import type { IpcRequest } from '@shared/ipc';
-import {
-  removeStoryHubMapRelation,
-  type StoryMapLoadState,
-} from './story-project-hub-map-state';
+import { removeStoryHubMapRelation, type StoryMapLoadState } from './story-project-hub-map-state';
 
 export type StoryHubRelationDeleteStatus = 'deleting' | 'error' | 'idle';
 

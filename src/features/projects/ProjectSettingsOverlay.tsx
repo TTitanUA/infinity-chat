@@ -228,9 +228,7 @@ function ProjectSettingsOverlayBody({
   );
   const availableProjectSettingsTabs = useMemo(
     () =>
-      allowPromptTab
-        ? projectSettingsTabs
-        : projectSettingsTabs.filter((tab) => tab !== 'prompts'),
+      allowPromptTab ? projectSettingsTabs : projectSettingsTabs.filter((tab) => tab !== 'prompts'),
     [allowPromptTab],
   );
   const selectedModels = providerSelectionsQuery.data?.selectedModels ?? [];
@@ -396,9 +394,7 @@ function ProjectSettingsOverlayBody({
       ) : (
         <ModalDialog
           className={isPromptEditorOpen ? styles.wideSurface : styles.surface}
-          labelledBy={
-            isPromptEditorOpen ? 'project-system-prompt-title' : 'project-settings-title'
-          }
+          labelledBy={isPromptEditorOpen ? 'project-system-prompt-title' : 'project-settings-title'}
         >
           {isPromptEditorOpen ? (
             <PromptEditorContent
@@ -425,11 +421,7 @@ function ProjectSettingsOverlayBody({
                 titleId="project-settings-title"
               />
               <ModalBody className={styles.body}>
-                <nav
-                  className={styles.tabs}
-                  aria-label={t('projectSettings.title')}
-                  role="tablist"
-                >
+                <nav className={styles.tabs} aria-label={t('projectSettings.title')} role="tablist">
                   {availableProjectSettingsTabs.map((tab) => (
                     <button
                       aria-selected={activeTab === tab}

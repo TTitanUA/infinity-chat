@@ -72,6 +72,7 @@ describe('story location screen model', () => {
       profileField({
         key: 'unknown_field',
         isEnabled: true,
+        label: 'Unknown custom',
         sortOrder: 5,
         storagePath: 'attributes.unknown_field',
       }),
@@ -83,13 +84,21 @@ describe('story location screen model', () => {
       }),
     ]);
 
-    expect(activeDefinitions.map((field) => field.key)).toEqual(['secrets', 'visual']);
+    expect(activeDefinitions.map((field) => field.key)).toEqual([
+      'unknown_field',
+      'secrets',
+      'visual',
+    ]);
     expect(activeDefinitions[0]).toMatchObject({
+      key: 'unknown_field',
+      label: 'Unknown custom',
+    });
+    expect(activeDefinitions[1]).toMatchObject({
       aiEditable: false,
       includeInContext: false,
       key: 'secrets',
     });
-    expect(activeDefinitions[1]).toMatchObject({
+    expect(activeDefinitions[2]).toMatchObject({
       description: 'Видимые детали.',
       key: 'visual',
       promptHint: 'compact SD prompt',

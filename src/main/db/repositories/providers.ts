@@ -134,8 +134,11 @@ export function createProvidersRepository(db: Kysely<InfinityDatabase>): Provide
 
     async getModel(id) {
       return (
-        (await db.selectFrom('provider_models').selectAll().where('id', '=', id).executeTakeFirst()) ??
-        null
+        (await db
+          .selectFrom('provider_models')
+          .selectAll()
+          .where('id', '=', id)
+          .executeTakeFirst()) ?? null
       );
     },
 

@@ -240,10 +240,7 @@ export function StoryStorylineScreen({
         ? current
         : {
             ...current,
-            attributes: {
-              ...current.attributes,
-              ...patch,
-            },
+            attributes: mergeAttributePatch(current.attributes, patch),
           },
     );
     setSaveErrorMessage('');
@@ -452,7 +449,7 @@ export function StoryStorylineScreen({
                       updateAttributes({ [field.key]: event.currentTarget.value })
                     }
                     rows={field.rows ?? 2}
-                    value={form.attributes[field.key]}
+                    value={form.attributes[field.key] ?? ''}
                   />
                 )}
               </label>
@@ -498,6 +495,21 @@ export function StoryStorylineScreen({
       </main>
     );
   }
+}
+
+function mergeAttributePatch<TAttributes extends Record<string, string>>(
+  attributes: TAttributes,
+  patch: Partial<TAttributes>,
+): TAttributes {
+  const next: Record<string, string> = { ...attributes };
+
+  Object.entries(patch).forEach(([key, value]) => {
+    if (typeof value === 'string') {
+      next[key] = value;
+    }
+  });
+
+  return next as TAttributes;
 }
 
 function DeleteStorylineDialog({

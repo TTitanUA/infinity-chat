@@ -171,7 +171,10 @@ describe('memory service lifecycle', () => {
       },
     );
     expect(memory.addMemoryEvent).not.toHaveBeenCalled();
-    expect(projects.withProjectIndexingLock).toHaveBeenCalledWith('project-1', expect.any(Function));
+    expect(projects.withProjectIndexingLock).toHaveBeenCalledWith(
+      'project-1',
+      expect.any(Function),
+    );
     expect(memoryIndex.upsertItem).toHaveBeenCalledWith(item);
   });
 
@@ -194,7 +197,10 @@ describe('memory service lifecycle', () => {
       }),
     ).resolves.toMatchObject({ id: item.id });
 
-    expect(projects.withProjectIndexingLock).toHaveBeenCalledWith('project-1', expect.any(Function));
+    expect(projects.withProjectIndexingLock).toHaveBeenCalledWith(
+      'project-1',
+      expect.any(Function),
+    );
     expect(memoryIndex.upsertItem).not.toHaveBeenCalled();
   });
 
@@ -479,9 +485,9 @@ describe('memory service lifecycle', () => {
     const { memory, service } = createService();
     vi.mocked(memory.listActiveMemory).mockResolvedValue([]);
 
-    await expect(
-      service.listActive({ scopeType: 'file', sourceFileId: 'file-1' }),
-    ).rejects.toThrow(/projectId/i);
+    await expect(service.listActive({ scopeType: 'file', sourceFileId: 'file-1' })).rejects.toThrow(
+      /projectId/i,
+    );
     expect(memory.listActiveMemory).not.toHaveBeenCalled();
   });
 

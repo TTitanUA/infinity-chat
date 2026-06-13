@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
+  buildProfileFieldSettings,
   createEmptyProfileFieldForm,
+  createProfileFieldFormFromField,
+  createProfileFieldFormWithFieldType,
   createProfileFieldKeySuggestion,
+  describeProfileFieldGenderScope,
   describeFieldType,
   describeProfileFieldValueFormat,
   fieldTypeOptions,
+  getValueFormatOptionsForFieldType,
   getProfileFieldsErrorMessage,
   getProfileFieldsKindLabel,
   isProfileFieldKey,
   normalizeProfileFieldsKindId,
   sortProfileFields,
+  validateNewProfileFieldForm,
   valueFormatOptions,
 } from '@features/story/story-profile-fields-screen-model';
 
@@ -37,9 +43,150 @@ describe('story profile fields screen model', () => {
       isRequired: false,
       key: '',
       label: '',
+      genderScope: 'all',
       promptHint: '',
+      settings: {
+        numberMax: '',
+        numberMin: '',
+        numberStep: '',
+        numberUnit: '',
+        selectOptionsText: '',
+        tagSeparator: '; ',
+      },
       valueFormat: 'compact_tags',
     });
+  });
+
+  it('keeps value format and settings aligned with the selected field type', () => {
+    const baseForm = {
+      ...createEmptyProfileFieldForm(),
+      valueFormat: 'compact_tags',
+    };
+    const selectForm = createProfileFieldFormWithFieldType(baseForm, 'select');
+    const numberForm = createProfileFieldFormWithFieldType(baseForm, 'number');
+    const textForm = createProfileFieldFormWithFieldType(baseForm, 'short_text');
+
+    expect(selectForm).toMatchObject({ fieldType: 'select', valueFormat: 'enum_one' });
+    expect(numberForm).toMatchObject({ fieldType: 'number', valueFormat: 'number' });
+    expect(textForm).toMatchObject({ fieldType: 'short_text', valueFormat: 'free_text' });
+    expect(getValueFormatOptionsForFieldType('select').map((option) => option.value)).toEqual([
+      'enum_one',
+      'enum_many',
+    ]);
+    expect(getValueFormatOptionsForFieldType('tag_list').map((option) => option.value)).toEqual([
+      'compact_tags',
+      'sd_visual_tags',
+    ]);
+  });
+
+  it('creates an editable form draft from an existing profile field', () => {
+    expect(
+      createProfileFieldFormFromField(
+        profileField({
+          aiEditable: false,
+          description: 'Оценка внешней привлекательности персонажа.',
+          fieldType: 'number',
+          includeInContext: false,
+          isRequired: true,
+          genderScope: 'female',
+          key: 'attractiveness_level',
+          label: 'Уровень привлекательности',
+          promptHint: 'Введите число от 1 до 10.',
+          settings: {
+            max: 10,
+            min: 1,
+            step: 1,
+            unit: 'ур.',
+          },
+          valueFormat: 'number',
+        }),
+      ),
+    ).toEqual({
+      aiEditable: false,
+      description: 'Оценка внешней привлекательности персонажа.',
+      fieldType: 'number',
+      includeInContext: false,
+      isRequired: true,
+      genderScope: 'female',
+      key: 'attractiveness_level',
+      label: 'Уровень привлекательности',
+      promptHint: 'Введите число от 1 до 10.',
+      settings: {
+        numberMax: '10',
+        numberMin: '1',
+        numberStep: '1',
+        numberUnit: 'ур.',
+        selectOptionsText: '',
+        tagSeparator: '; ',
+      },
+      valueFormat: 'number',
+    });
+
+    expect(
+      createProfileFieldFormFromField(
+        profileField({
+          fieldType: 'select',
+          settings: { options: ['Фехтование', 'Магия'] },
+          valueFormat: 'enum_many',
+        }),
+      ).settings.selectOptionsText,
+    ).toBe('Фехтование\nМагия');
+  });
+
+  it('builds typed profile field settings and validates required type-specific values', () => {
+    const selectForm = {
+      ...createProfileFieldFormWithFieldType(createEmptyProfileFieldForm(), 'select'),
+      key: 'combat_style',
+      label: 'Боевой стиль',
+      settings: {
+        ...createEmptyProfileFieldForm().settings,
+        selectOptionsText: 'Фехтование\nМагия\nФехтование',
+      },
+    };
+    const numberForm = {
+      ...createProfileFieldFormWithFieldType(createEmptyProfileFieldForm(), 'number'),
+      key: 'power_level',
+      label: 'Уровень силы',
+      settings: {
+        ...createEmptyProfileFieldForm().settings,
+        numberMax: '10',
+        numberMin: '1',
+        numberStep: '0.5',
+        numberUnit: 'ур.',
+      },
+    };
+    const tagForm = {
+      ...createEmptyProfileFieldForm(),
+      key: 'personality',
+      label: 'Характер',
+      settings: {
+        ...createEmptyProfileFieldForm().settings,
+        tagSeparator: '|',
+      },
+    };
+
+    expect(buildProfileFieldSettings(selectForm)).toEqual({
+      options: ['Фехтование', 'Магия'],
+    });
+    expect(buildProfileFieldSettings(numberForm)).toEqual({
+      max: 10,
+      min: 1,
+      step: 0.5,
+      unit: 'ур.',
+    });
+    expect(buildProfileFieldSettings(tagForm)).toEqual({ separator: '|' });
+    expect(
+      validateNewProfileFieldForm({
+        ...selectForm,
+        settings: { ...selectForm.settings, selectOptionsText: '' },
+      }),
+    ).toBe('Добавьте хотя бы один вариант выбора.');
+    expect(
+      validateNewProfileFieldForm({
+        ...numberForm,
+        settings: { ...numberForm.settings, numberMin: '10', numberMax: '1' },
+      }),
+    ).toBe('Минимум не может быть больше максимума.');
   });
 
   it('suggests latin snake case keys and validates profile field keys', () => {
@@ -73,6 +220,9 @@ describe('story profile fields screen model', () => {
     expect(describeFieldType('select')).toBe('выбор');
     expect(describeProfileFieldValueFormat('sd_visual_tags')).toBe('SD visual');
     expect(describeProfileFieldValueFormat('range')).toBe('диапазон');
+    expect(describeProfileFieldGenderScope('all')).toBe('Все');
+    expect(describeProfileFieldGenderScope('male')).toBe('Мужчина');
+    expect(describeProfileFieldGenderScope('female')).toBe('Женщина');
     expect(getProfileFieldsErrorMessage(new Error('Нет доступа.'))).toBe('Нет доступа.');
     expect(getProfileFieldsErrorMessage('plain failure')).toBe('Не удалось обновить поле профиля.');
   });
@@ -93,6 +243,7 @@ function profileField(overrides: Partial<StoryProfileField> = {}): StoryProfileF
     isRequired: false,
     aiEditable: true,
     includeInContext: true,
+    genderScope: 'all',
     isEnabled: true,
     promptHint: '',
     sortOrder: 10,

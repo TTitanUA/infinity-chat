@@ -4,8 +4,7 @@ const localPath = '[local-path]';
 const openAiKeyPattern = /\bsk-[A-Za-z0-9_-]{8,}\b/g;
 const bearerPattern = /\bBearer\s+[A-Za-z0-9._~+/=-]+\b/gi;
 const authorizationHeaderPattern = /\bAuthorization\s*:\s*Bearer\s+[A-Za-z0-9._~+/=-]+\b/gi;
-const windowsAbsolutePathPattern =
-  /\b[A-Za-z]:[\\/](?:[^<>:"|?*\r\n]+[\\/])*[^<>:"|?*\r\n]*/g;
+const windowsAbsolutePathPattern = /\b[A-Za-z]:[\\/](?:[^<>:"|?*\r\n]+[\\/])*[^<>:"|?*\r\n]*/g;
 const posixAbsolutePathPattern =
   /(?<![:\w])\/(?:Users|home|var|tmp|private|Volumes|mnt|opt)\/[^\s"'`<>]+/g;
 const credentialUrlSchemes = new Set([

@@ -103,6 +103,17 @@ describe('StorySubjectiveProposalInboxDialog', () => {
 
     expect(within(dialog).getByText('Анна (CH_ANNA_1)')).toBeInTheDocument();
     expect(within(dialog).getByText('Анна доверяет Максу чуть больше.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Анна (CH_ANNA_1) -> Макс (CH_MAX_1)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Внутреннее: Анна (CH_ANNA_1)')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Агент').length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText('Ожидает').length).toBeGreaterThan(0);
+    expect(within(dialog).getByText('Отношение / слот: trust')).toBeInTheDocument();
+    expect(within(dialog).getByText('Текущая мысль / слот: surface-thought')).toBeInTheDocument();
+    expect(within(dialog).getByText('уверенность 0.68')).toBeInTheDocument();
+    expect(within(dialog).getByText('подтверждений 1')).toBeInTheDocument();
+    expect(within(dialog).queryByText('self')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('confidence 0.68')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('evidence 1')).not.toBeInTheDocument();
 
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Применить' })[0]);
 
@@ -119,7 +130,7 @@ describe('StorySubjectiveProposalInboxDialog', () => {
     expect(within(dialog).getByText('Анна думает о недосказанном письме.')).toBeInTheDocument();
     expect(within(dialog).queryByText('Анна доверяет Максу чуть больше.')).not.toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Agent 1' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Агент 1' }));
 
     expect(onSourceFilterChange).toHaveBeenCalledWith('agent');
   });

@@ -339,6 +339,11 @@ export interface StoryEntityProfileFieldsTable {
   is_required: BooleanColumn;
   ai_editable: BooleanColumn;
   include_in_context: BooleanColumn;
+  gender_scope: ColumnType<
+    'all' | 'male' | 'female',
+    'all' | 'male' | 'female' | undefined,
+    'all' | 'male' | 'female'
+  >;
   sort_order: ColumnType<number, number | undefined, number>;
   prompt_hint: string;
   settings_json: JsonColumn;

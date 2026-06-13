@@ -17,9 +17,7 @@ const storySetup = (overrides: Partial<StorySetup> = {}): StorySetup => ({
   ...overrides,
 });
 
-const assistantSettings = (
-  overrides: Partial<AssistantSettings> = {},
-): AssistantSettings => ({
+const assistantSettings = (overrides: Partial<AssistantSettings> = {}): AssistantSettings => ({
   chatKey: 'story-readiness-audit',
   chatModelId: 'model-chat',
   createdAt: '2026-06-07T00:00:00.000Z',

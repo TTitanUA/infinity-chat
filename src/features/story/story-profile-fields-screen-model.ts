@@ -3,15 +3,26 @@ import { storyEntityKindIdSchema, type StoryEntityKindId } from '@shared/story-c
 
 export type StoryProfileField = IpcResponse<'storyCodex:listProfileFields'>[number];
 
+export type NewProfileFieldSettingsForm = {
+  readonly numberMax: string;
+  readonly numberMin: string;
+  readonly numberStep: string;
+  readonly numberUnit: string;
+  readonly selectOptionsText: string;
+  readonly tagSeparator: string;
+};
+
 export type NewProfileFieldForm = {
   readonly aiEditable: boolean;
   readonly description: string;
   readonly fieldType: StoryProfileField['fieldType'];
+  readonly genderScope: StoryProfileField['genderScope'];
   readonly includeInContext: boolean;
   readonly isRequired: boolean;
   readonly key: string;
   readonly label: string;
   readonly promptHint: string;
+  readonly settings: NewProfileFieldSettingsForm;
   readonly valueFormat: StoryProfileField['valueFormat'];
 };
 
@@ -33,6 +44,15 @@ export const valueFormatOptions = [
 ] satisfies readonly {
   readonly label: string;
   readonly value: StoryProfileField['valueFormat'];
+}[];
+
+export const genderScopeOptions = [
+  { label: 'Все', value: 'all' },
+  { label: 'Мужчина', value: 'male' },
+  { label: 'Женщина', value: 'female' },
+] satisfies readonly {
+  readonly label: string;
+  readonly value: StoryProfileField['genderScope'];
 }[];
 
 const kindLabels: Record<StoryEntityKindId, string> = {
@@ -63,13 +83,178 @@ export function createEmptyProfileFieldForm(): NewProfileFieldForm {
     aiEditable: true,
     description: '',
     fieldType: 'tag_list',
+    genderScope: 'all',
     includeInContext: true,
     isRequired: false,
     key: '',
     label: '',
     promptHint: '',
+    settings: createEmptyProfileFieldSettingsForm(),
     valueFormat: 'compact_tags',
   };
+}
+
+export function createEmptyProfileFieldSettingsForm(): NewProfileFieldSettingsForm {
+  return {
+    numberMax: '',
+    numberMin: '',
+    numberStep: '',
+    numberUnit: '',
+    selectOptionsText: '',
+    tagSeparator: '; ',
+  };
+}
+
+export function createProfileFieldFormWithFieldType(
+  form: NewProfileFieldForm,
+  fieldType: StoryProfileField['fieldType'],
+): NewProfileFieldForm {
+  return {
+    ...form,
+    fieldType,
+    valueFormat: getDefaultValueFormatForFieldType(fieldType),
+  };
+}
+
+export function createProfileFieldFormFromField(field: StoryProfileField): NewProfileFieldForm {
+  const settings = getProfileFieldSettingsObject(field.settings);
+  let formSettings = createEmptyProfileFieldSettingsForm();
+
+  if (field.fieldType === 'number') {
+    formSettings = {
+      ...formSettings,
+      numberMax: stringifySettingValue(settings.max),
+      numberMin: stringifySettingValue(settings.min),
+      numberStep: stringifySettingValue(settings.step),
+      numberUnit: stringifySettingValue(settings.unit),
+    };
+  }
+
+  if (field.fieldType === 'select') {
+    formSettings = {
+      ...formSettings,
+      selectOptionsText: Array.isArray(settings.options)
+        ? settings.options
+            .filter((option): option is string => typeof option === 'string')
+            .join('\n')
+        : '',
+    };
+  }
+
+  if (field.fieldType === 'tag_list') {
+    formSettings = {
+      ...formSettings,
+      tagSeparator:
+        typeof settings.separator === 'string' && settings.separator.length > 0
+          ? settings.separator
+          : formSettings.tagSeparator,
+    };
+  }
+
+  return {
+    aiEditable: field.aiEditable,
+    description: field.description,
+    fieldType: field.fieldType,
+    genderScope: field.genderScope,
+    includeInContext: field.includeInContext,
+    isRequired: field.isRequired,
+    key: field.key,
+    label: field.label,
+    promptHint: field.promptHint,
+    settings: formSettings,
+    valueFormat: field.valueFormat,
+  };
+}
+
+export function getDefaultValueFormatForFieldType(
+  fieldType: StoryProfileField['fieldType'],
+): StoryProfileField['valueFormat'] {
+  if (fieldType === 'short_text') {
+    return 'free_text';
+  }
+
+  if (fieldType === 'number') {
+    return 'number';
+  }
+
+  if (fieldType === 'select') {
+    return 'enum_one';
+  }
+
+  return 'compact_tags';
+}
+
+export function getValueFormatOptionsForFieldType(
+  fieldType: StoryProfileField['fieldType'],
+): readonly (typeof valueFormatOptions)[number][] {
+  const allowedFormats = getAllowedValueFormatsForFieldType(fieldType);
+
+  return allowedFormats
+    .map((format) => valueFormatOptions.find((option) => option.value === format))
+    .filter((option): option is (typeof valueFormatOptions)[number] => option !== undefined);
+}
+
+export function validateNewProfileFieldForm(form: NewProfileFieldForm): string | null {
+  const label = form.label.trim();
+  const key = form.key.trim();
+
+  if (label.length === 0) {
+    return 'Укажите название поля.';
+  }
+
+  if (!isProfileFieldKey(key)) {
+    return 'Ключ поля должен быть в формате latin_snake_case.';
+  }
+
+  if (
+    form.fieldType === 'select' &&
+    parseSelectOptions(form.settings.selectOptionsText).length === 0
+  ) {
+    return 'Добавьте хотя бы один вариант выбора.';
+  }
+
+  if (form.fieldType === 'number') {
+    const min = parseOptionalNumber(form.settings.numberMin);
+    const max = parseOptionalNumber(form.settings.numberMax);
+    const step = parseOptionalNumber(form.settings.numberStep);
+
+    if (min === null || max === null || step === null) {
+      return 'Числовые настройки должны быть числами.';
+    }
+
+    if (min !== undefined && max !== undefined && min > max) {
+      return 'Минимум не может быть больше максимума.';
+    }
+
+    if (step !== undefined && step <= 0) {
+      return 'Шаг должен быть больше нуля.';
+    }
+  }
+
+  return null;
+}
+
+export function buildProfileFieldSettings(
+  form: NewProfileFieldForm,
+): Record<string, number | string | readonly string[]> {
+  if (form.fieldType === 'select') {
+    return { options: parseSelectOptions(form.settings.selectOptionsText) };
+  }
+
+  if (form.fieldType === 'number') {
+    return compactSettings({
+      max: parseOptionalNumber(form.settings.numberMax),
+      min: parseOptionalNumber(form.settings.numberMin),
+      step: parseOptionalNumber(form.settings.numberStep),
+      unit: normalizeOptionalString(form.settings.numberUnit),
+    });
+  }
+
+  if (form.fieldType === 'tag_list') {
+    return { separator: form.settings.tagSeparator.trim() || '; ' };
+  }
+
+  return {};
 }
 
 export function createProfileFieldKeySuggestion(value: string): string {
@@ -138,6 +323,90 @@ export function describeProfileFieldValueFormat(value: StoryProfileField['valueF
   }
 
   return 'диапазон';
+}
+
+export function describeProfileFieldGenderScope(value: StoryProfileField['genderScope']): string {
+  return genderScopeOptions.find((option) => option.value === value)?.label ?? 'Все';
+}
+
+function getAllowedValueFormatsForFieldType(
+  fieldType: StoryProfileField['fieldType'],
+): readonly StoryProfileField['valueFormat'][] {
+  if (fieldType === 'short_text') {
+    return ['free_text'];
+  }
+
+  if (fieldType === 'tag_list') {
+    return ['compact_tags', 'sd_visual_tags'];
+  }
+
+  if (fieldType === 'number') {
+    return ['number', 'range'];
+  }
+
+  return ['enum_one', 'enum_many'];
+}
+
+function parseSelectOptions(value: string): readonly string[] {
+  return uniqueNonEmpty(value.split(/\r?\n/gu));
+}
+
+function parseOptionalNumber(value: string): number | null | undefined {
+  const normalized = value.trim().replace(',', '.');
+
+  if (normalized.length === 0) {
+    return undefined;
+  }
+
+  const parsed = Number(normalized);
+
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function normalizeOptionalString(value: string): string | undefined {
+  const normalized = value.trim();
+
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+function compactSettings(
+  settings: Record<string, number | string | null | undefined>,
+): Record<string, number | string> {
+  return Object.fromEntries(
+    Object.entries(settings).filter((entry): entry is [string, number | string] => {
+      const value = entry[1];
+
+      return typeof value === 'number' || typeof value === 'string';
+    }),
+  );
+}
+
+function getProfileFieldSettingsObject(
+  value: StoryProfileField['settings'],
+): Record<string, unknown> {
+  const candidate: unknown = value;
+
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    return {};
+  }
+
+  return candidate as Record<string, unknown>;
+}
+
+function stringifySettingValue(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  return '';
+}
+
+function uniqueNonEmpty(values: readonly string[]): readonly string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
 export function getProfileFieldsErrorMessage(error: unknown): string {

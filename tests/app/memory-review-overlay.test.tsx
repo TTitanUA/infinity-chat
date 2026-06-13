@@ -376,7 +376,9 @@ describe('MemoryReviewDrawer', () => {
   it('renders project-level memory without session-only context debug or extraction', async () => {
     renderDrawer({ sessionId: null });
 
-    expect(await screen.findByRole('complementary', { name: 'Память проекта' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('complementary', { name: 'Память проекта' }),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(window.infinity.memory.listProjectMemory).toHaveBeenCalledWith({
         projectId: 'project-1',

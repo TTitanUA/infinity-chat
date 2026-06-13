@@ -249,15 +249,15 @@ async function countMessagesEstimatedFallback(
 
 function isTokenIdArray(value: unknown): value is readonly number[] {
   return (
-    Array.isArray(value) &&
-    value.every((tokenId) => Number.isInteger(tokenId) && tokenId >= 0)
+    Array.isArray(value) && value.every((tokenId) => Number.isInteger(tokenId) && tokenId >= 0)
   );
 }
 
 async function loadDefaultHfTokenizer(
   profile: Extract<TokenizerProfile, { readonly kind: 'hf' }>,
 ): Promise<HfTokenizer> {
-  const { AutoTokenizer } = (await import('@huggingface/transformers')) as unknown as HfTokenizerModule;
+  const { AutoTokenizer } =
+    (await import('@huggingface/transformers')) as unknown as HfTokenizerModule;
 
   return AutoTokenizer.from_pretrained(profile.tokenizerId, {
     ...(profile.revision === undefined ? {} : { revision: profile.revision }),

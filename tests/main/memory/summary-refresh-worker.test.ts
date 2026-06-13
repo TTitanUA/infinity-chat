@@ -133,42 +133,46 @@ function createWorkerHarness(options: {
       listCompletedMessagesBeforeRecentWindow: vi.fn(async () => [...(options.messages ?? [])]),
     },
     summaries: {
-      replaceActiveSessionSummary: vi.fn(async (input: {
-        readonly projectId: string;
-        readonly sessionId: string;
-        readonly content: string;
-        readonly rangeStartMessageId?: string | null;
-        readonly rangeEndMessageId?: string | null;
-        readonly metadata?: unknown;
-      }) => {
-        for (const row of storedSummaries) {
-          if (
-            row.project_id === input.projectId &&
-            row.session_id === input.sessionId &&
-            row.kind === 'session' &&
-            row.status === 'active'
-          ) {
-            (row as { status: SummaryRow['status'] }).status = 'stale';
+      replaceActiveSessionSummary: vi.fn(
+        async (input: {
+          readonly projectId: string;
+          readonly sessionId: string;
+          readonly content: string;
+          readonly rangeStartMessageId?: string | null;
+          readonly rangeEndMessageId?: string | null;
+          readonly metadata?: unknown;
+        }) => {
+          for (const row of storedSummaries) {
+            if (
+              row.project_id === input.projectId &&
+              row.session_id === input.sessionId &&
+              row.kind === 'session' &&
+              row.status === 'active'
+            ) {
+              (row as { status: SummaryRow['status'] }).status = 'stale';
+            }
           }
-        }
 
-        const row = summary({
-          id: `summary-${storedSummaries.length + 1}`,
-          project_id: input.projectId,
-          session_id: input.sessionId,
-          content: input.content,
-          range_start_message_id: input.rangeStartMessageId ?? null,
-          range_end_message_id: input.rangeEndMessageId ?? null,
-          metadata_json: input.metadata as SummaryRow['metadata_json'],
-        });
-        storedSummaries.push(row);
+          const row = summary({
+            id: `summary-${storedSummaries.length + 1}`,
+            project_id: input.projectId,
+            session_id: input.sessionId,
+            content: input.content,
+            range_start_message_id: input.rangeStartMessageId ?? null,
+            range_end_message_id: input.rangeEndMessageId ?? null,
+            metadata_json: input.metadata as SummaryRow['metadata_json'],
+          });
+          storedSummaries.push(row);
 
-        return row;
-      }),
-      getActiveSessionSummary: vi.fn(async (sessionId: string) =>
-        storedSummaries.find(
-          (row) => row.session_id === sessionId && row.kind === 'session' && row.status === 'active',
-        ) ?? null,
+          return row;
+        },
+      ),
+      getActiveSessionSummary: vi.fn(
+        async (sessionId: string) =>
+          storedSummaries.find(
+            (row) =>
+              row.session_id === sessionId && row.kind === 'session' && row.status === 'active',
+          ) ?? null,
       ),
       listProjectSummaries: vi.fn(async (projectId: string) =>
         storedSummaries.filter((row) => row.project_id === projectId),

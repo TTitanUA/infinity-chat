@@ -1,0 +1,167 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest';
+import type { StoryEntityProfileFieldRow, StoryEntityRow } from '@main/db/schema';
+import { buildStoryRuntimeProfileContext } from '@main/story/story-runtime-profile-context';
+
+const timestamp = '2026-06-12T10:00:00.000Z';
+
+describe('story runtime profile context', () => {
+  it('formats enabled in-context field schemas and scene entity values', () => {
+    const context = buildStoryRuntimeProfileContext({
+      entities: [
+        storyEntity({
+          attributes_json: {
+            attractiveness_level: 7,
+            combat_style: 'Фехтование',
+            private_note: 'не показывать',
+          },
+          id: 'character-hero',
+          kind_id: 'character',
+          label: 'Hero',
+          ref_slug: 'CH_HERO_1',
+        }),
+        storyEntity({
+          attributes_json: { attractiveness_level: 10 },
+          id: 'character-private',
+          label: 'Private',
+          ref_slug: 'CH_PRIVATE_1',
+          visibility: 'private',
+        }),
+      ],
+      profileFields: [
+        profileField({
+          field_type: 'number',
+          key: 'attractiveness_level',
+          label: 'Уровень выразительности',
+          settings_json: { max: 10, min: 1, step: 1, unit: 'ур.' },
+          value_format: 'number',
+        }),
+        profileField({
+          field_type: 'select',
+          key: 'combat_style',
+          label: 'Боевой стиль',
+          settings_json: { options: ['Фехтование', 'Магия'] },
+          sort_order: 20,
+          storage_path: 'attributes.combat_style',
+          value_format: 'enum_one',
+        }),
+        profileField({
+          include_in_context: false,
+          key: 'private_note',
+          label: 'Private note',
+        }),
+      ],
+      sceneEntityIds: ['character-hero', 'character-private'],
+    });
+
+    expect(context).toContain('Story profile context:');
+    expect(context).toContain(
+      '- attractiveness_level (Уровень выразительности): type=number; format=number; required=false; settings=min=1, max=10, step=1, unit=ур.',
+    );
+    expect(context).toContain('settings=options=[Фехтование | Магия]');
+    expect(context).toContain(
+      '- Hero (CH_HERO_1) [character]: attractiveness_level=7; combat_style=Фехтование',
+    );
+    expect(context).not.toContain('CH_PRIVATE_1');
+    expect(context).not.toContain('private_note');
+  });
+
+  it('filters character profile fields by entity gender scope in runtime context', () => {
+    const context = buildStoryRuntimeProfileContext({
+      entities: [
+        storyEntity({
+          attributes_json: {
+            beard_style: 'короткая щетина',
+            gender: 'мужской',
+            pregnancy_notes: 'не должно попасть',
+          },
+          id: 'character-artem',
+          label: 'Артем',
+          ref_slug: 'CH_ARTEM_1',
+        }),
+        storyEntity({
+          attributes_json: {
+            beard_style: 'не должно попасть',
+            gender: 'женский',
+            pregnancy_notes: 'на третьем месяце',
+          },
+          id: 'character-alina',
+          label: 'Алина',
+          ref_slug: 'CH_ALINA_1',
+        }),
+      ],
+      profileFields: [
+        profileField({
+          gender_scope: 'male',
+          key: 'beard_style',
+          label: 'Борода',
+          storage_path: 'attributes.beard_style',
+        }),
+        profileField({
+          gender_scope: 'female',
+          key: 'pregnancy_notes',
+          label: 'Беременность',
+          sort_order: 20,
+          storage_path: 'attributes.pregnancy_notes',
+        }),
+      ],
+      sceneEntityIds: ['character-artem', 'character-alina'],
+    });
+
+    expect(context).toContain('- beard_style (Борода):');
+    expect(context).toContain('- pregnancy_notes (Беременность):');
+    expect(context).toContain(
+      '- Алина (CH_ALINA_1) [character]: pregnancy_notes=на третьем месяце',
+    );
+    expect(context).toContain('- Артем (CH_ARTEM_1) [character]: beard_style=короткая щетина');
+    expect(context).not.toContain('Алина (CH_ALINA_1) [character]: beard_style=');
+    expect(context).not.toContain('Артем (CH_ARTEM_1) [character]: pregnancy_notes=');
+    expect(context).not.toContain('не должно попасть');
+  });
+});
+
+function storyEntity(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
+  return {
+    attributes_json: {},
+    created_at: timestamp,
+    id: 'character-hero',
+    kind_id: 'character',
+    label: 'Hero',
+    project_id: 'project-1',
+    ref_slug: 'CH_HERO_1',
+    status: 'active',
+    summary: '',
+    updated_at: timestamp,
+    visibility: 'assistant-visible',
+    ...overrides,
+  };
+}
+
+function profileField(
+  overrides: Partial<StoryEntityProfileFieldRow> = {},
+): StoryEntityProfileFieldRow {
+  return {
+    ai_editable: true,
+    created_at: timestamp,
+    description: '',
+    field_type: 'short_text',
+    gender_scope: 'all',
+    id: 'field-attractiveness',
+    include_in_context: true,
+    is_enabled: true,
+    is_required: false,
+    is_system: false,
+    key: 'attractiveness_level',
+    kind_id: 'character',
+    label: 'Уровень выразительности',
+    project_id: 'project-1',
+    prompt_hint: '',
+    settings_json: {},
+    sort_order: 10,
+    storage_path: 'attributes.attractiveness_level',
+    updated_at: timestamp,
+    value_format: 'free_text',
+    ...overrides,
+  };
+}

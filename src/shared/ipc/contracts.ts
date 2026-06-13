@@ -799,10 +799,13 @@ export const updateStoryProfileFieldInputSchema = storyProfileFieldPatchSchema
     const hasUpdate =
       input.label !== undefined ||
       input.description !== undefined ||
+      input.fieldType !== undefined ||
+      input.valueFormat !== undefined ||
       input.isEnabled !== undefined ||
       input.isRequired !== undefined ||
       input.aiEditable !== undefined ||
       input.includeInContext !== undefined ||
+      input.genderScope !== undefined ||
       input.sortOrder !== undefined ||
       input.promptHint !== undefined ||
       input.settings !== undefined;

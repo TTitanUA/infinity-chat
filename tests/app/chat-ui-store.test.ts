@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  selectChatDraft,
-  selectIsMessageStreaming,
-  useChatUiStore,
-} from '@features/chat/state';
+import { selectChatDraft, selectIsMessageStreaming, useChatUiStore } from '@features/chat/state';
 
 describe('useChatUiStore', () => {
   afterEach(() => {

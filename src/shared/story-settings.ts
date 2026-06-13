@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { storyParametersInputSchema } from './story-parameters-settings';
+import {
+  normalizeStoryParameters,
+  storyParametersInputSchema,
+  type StoryParameters,
+} from './story-parameters-settings';
 
 export * from './story-scene-settings';
 export * from './story-parameters-settings';
@@ -129,3 +133,89 @@ export const storyProjectSetupDtoSchema = storyProjectDraftSettingsSchema
 export type StoryProjectDraftSettings = z.output<typeof storyProjectDraftSettingsSchema>;
 export type StoryProjectSetupDto = z.output<typeof storyProjectSetupDtoSchema>;
 export type StoryCanvasLayout = z.output<typeof storyCanvasLayoutSchema>;
+
+const fallbackRuntimePremise =
+  'Черновик истории пока не заполнен; опирайся на подготовку сцены и кодекс истории.';
+const scenePlayerRoleRuntimeFallback = 'Текущая роль игрока задается подготовкой сцены.';
+
+export function normalizeStoryProjectRuntimeSettings(value: unknown): StoryProjectSettings {
+  const configured = storyProjectSettingsSchema.safeParse(value);
+
+  if (configured.success) {
+    return configured.data;
+  }
+
+  const draft = storyProjectDraftSettingsSchema.safeParse(isRecord(value) ? value : {});
+  const draftSettings = draft.success ? draft.data : storyProjectDraftSettingsSchema.parse({});
+  const parameters = normalizeStoryParameters(draftSettings.parameters);
+
+  return storyProjectSettingsSchema.parse({
+    genre: 'slice-of-life',
+    premise: createRuntimePremise(draftSettings),
+    tone: createRuntimeTone(parameters),
+    playerRole: scenePlayerRoleRuntimeFallback,
+    narration: mapStoryParameterNarration(parameters.perspective),
+    responseMode: mapStoryParameterResponseMode(parameters.agencyMode),
+    choicesPerTurn: parameters.agencyMode === 'open' ? 0 : 3,
+    showChoicesByDefault: parameters.agencyMode !== 'open',
+    mechanics: storyMechanicsSettingsSchema.parse({}),
+    characterAgentsEnabled: false,
+    memoryEnabled: draftSettings.memoryEnabled,
+    filesEnabled: draftSettings.filesEnabled,
+  });
+}
+
+function createRuntimePremise(settings: StoryProjectDraftSettings): string {
+  const premise = limitProjectSettingText(settings.draftMarkdown, 5000);
+
+  return premise.length > 0 ? premise : fallbackRuntimePremise;
+}
+
+function createRuntimeTone(parameters: StoryParameters): string {
+  return limitProjectSettingText(
+    [
+      `Жанры: ${parameters.genres.join(', ')}.`,
+      `Тон: ${parameters.toneTags.join(', ')}.`,
+      `Темп: ${parameters.pace}.`,
+      `Детальность: ${parameters.detailLevel}.`,
+      `Рейтинг: ${parameters.rating}.`,
+      `Правило жанра: ${parameters.genreDynamics.narratorRule}`,
+      parameters.notes.length > 0 ? `Заметки: ${parameters.notes}` : '',
+    ].join(' '),
+    1000,
+  );
+}
+
+function mapStoryParameterNarration(
+  perspective: StoryParameters['perspective'],
+): StoryProjectSettings['narration'] {
+  if (perspective === 'first-person' || perspective === 'second-person') {
+    return perspective;
+  }
+
+  return 'third-person';
+}
+
+function mapStoryParameterResponseMode(
+  agencyMode: StoryParameters['agencyMode'],
+): StoryProjectSettings['responseMode'] {
+  if (agencyMode === 'guided') {
+    return 'choices';
+  }
+
+  if (agencyMode === 'open') {
+    return 'freeform';
+  }
+
+  return 'hybrid';
+}
+
+function limitProjectSettingText(value: string, maxLength: number): string {
+  const trimmed = value.trim();
+
+  return trimmed.length > maxLength ? trimmed.slice(0, maxLength).trimEnd() : trimmed;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

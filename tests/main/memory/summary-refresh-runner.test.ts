@@ -5,7 +5,10 @@ import { createSummaryRefreshRunner } from '@main/memory/summary-refresh-runner'
 
 describe('summary refresh runner', () => {
   it('shares one active claim across concurrent runOnce calls', async () => {
-    const claimAndRun = vi.fn().mockResolvedValueOnce({ status: 'refreshed' }).mockResolvedValue(null);
+    const claimAndRun = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'refreshed' })
+      .mockResolvedValue(null);
     const runner = createSummaryRefreshRunner({
       claimAndRun,
       intervalMs: 1000,

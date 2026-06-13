@@ -45,6 +45,7 @@ describe('story character assistant drawer UI', () => {
         onRegenerate={() => undefined}
         onRequestClear={onRequestClear}
         onSubmit={onSubmit}
+        proposalMessageStatuses={{}}
         requestPending={false}
         runtimeError="Не удалось отправить сообщение ассистенту."
         settingsOpen={false}
@@ -97,6 +98,7 @@ describe('story character assistant drawer UI', () => {
         onRegenerate={() => undefined}
         onRequestClear={() => undefined}
         onSubmit={(event) => event.preventDefault()}
+        proposalMessageStatuses={{}}
         requestPending
         runtimeError={null}
         settingsOpen={false}
@@ -125,6 +127,7 @@ describe('story character assistant drawer UI', () => {
         onClearCancel={onClearCancel}
         onClearConfirm={onClearConfirm}
         onRegenerate={() => undefined}
+        proposalMessageStatuses={{}}
         requestPending={false}
       />,
     );
@@ -163,6 +166,7 @@ describe('story character assistant drawer UI', () => {
         onClearCancel={() => undefined}
         onClearConfirm={() => undefined}
         onRegenerate={onRegenerate}
+        proposalMessageStatuses={{}}
         requestPending={false}
       />,
     );
@@ -224,6 +228,7 @@ describe('story character assistant drawer UI', () => {
           onClearCancel={() => undefined}
           onClearConfirm={() => undefined}
           onRegenerate={() => undefined}
+          proposalMessageStatuses={{}}
           requestPending={false}
         />,
       );
@@ -232,6 +237,99 @@ describe('story character assistant drawer UI', () => {
       expect(screen.getByText(expectedCopy)).toBeInTheDocument();
     },
   );
+
+  it('renders a no-op profile proposal status when the screen has no applicable changes', () => {
+    render(
+      <StoryCharacterAssistantMessageList
+        assistantKind="character"
+        clearRequested={false}
+        isRegenerating={false}
+        isSending={false}
+        latestAssistantMessageId={null}
+        loadStatus="loaded"
+        messages={[
+          message({
+            content: JSON.stringify({
+              name: 'Артем',
+              summary: 'Заполнено имя персонажа.',
+              tool: 'character.propose_profile_patch',
+            }),
+            id: 'assistant-noop',
+            role: 'assistant',
+          }),
+        ]}
+        onClearCancel={() => undefined}
+        onClearConfirm={() => undefined}
+        onRegenerate={() => undefined}
+        proposalMessageStatuses={{ 'assistant-noop': 'empty' }}
+        requestPending={false}
+      />,
+    );
+
+    expect(screen.getByText('Заполнено имя персонажа.')).toBeInTheDocument();
+    expect(screen.getByText('Применимых изменений в текущей карточке нет.')).toBeInTheDocument();
+  });
+
+  it('renders character agent tool proposals with separate copy and no-op status', () => {
+    const { rerender } = render(
+      <StoryCharacterAssistantMessageList
+        assistantKind="character"
+        clearRequested={false}
+        isRegenerating={false}
+        isSending={false}
+        latestAssistantMessageId={null}
+        loadStatus="loaded"
+        messages={[
+          message({
+            content: JSON.stringify({
+              publicPersona: 'Говорит коротко и держит сцену.',
+              summary: 'Заполнить агента персонажа.',
+              tool: 'character.propose_agent_patch',
+            }),
+            id: 'assistant-agent',
+            role: 'assistant',
+          }),
+        ]}
+        onClearCancel={() => undefined}
+        onClearConfirm={() => undefined}
+        onRegenerate={() => undefined}
+        proposalMessageStatuses={{}}
+        requestPending={false}
+      />,
+    );
+
+    expect(screen.getByText('Заполнить агента персонажа.')).toBeInTheDocument();
+    expect(screen.getByText('Предложены правки агента персонажа.')).toBeInTheDocument();
+
+    rerender(
+      <StoryCharacterAssistantMessageList
+        assistantKind="character"
+        clearRequested={false}
+        isRegenerating={false}
+        isSending={false}
+        latestAssistantMessageId={null}
+        loadStatus="loaded"
+        messages={[
+          message({
+            content: JSON.stringify({
+              publicPersona: 'Говорит коротко и держит сцену.',
+              summary: 'Заполнить агента персонажа.',
+              tool: 'character.propose_agent_patch',
+            }),
+            id: 'assistant-agent',
+            role: 'assistant',
+          }),
+        ]}
+        onClearCancel={() => undefined}
+        onClearConfirm={() => undefined}
+        onRegenerate={() => undefined}
+        proposalMessageStatuses={{ 'assistant-agent': 'empty' }}
+        requestPending={false}
+      />,
+    );
+
+    expect(screen.getByText('Применимых изменений в текущем агенте нет.')).toBeInTheDocument();
+  });
 
   it('renders loading, error and pending states', () => {
     const { rerender } = render(
@@ -246,6 +344,7 @@ describe('story character assistant drawer UI', () => {
         onClearCancel={() => undefined}
         onClearConfirm={() => undefined}
         onRegenerate={() => undefined}
+        proposalMessageStatuses={{}}
         requestPending={false}
       />,
     );
@@ -264,6 +363,7 @@ describe('story character assistant drawer UI', () => {
         onClearCancel={() => undefined}
         onClearConfirm={() => undefined}
         onRegenerate={() => undefined}
+        proposalMessageStatuses={{}}
         requestPending
       />,
     );

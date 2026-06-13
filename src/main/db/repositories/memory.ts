@@ -283,9 +283,7 @@ async function lockExtractionCandidateKey(
   executor: MemoryDbExecutor,
   extractionKey: string,
 ): Promise<void> {
-  await sql`SELECT pg_advisory_xact_lock(1947337042, hashtext(${extractionKey}))`.execute(
-    executor,
-  );
+  await sql`SELECT pg_advisory_xact_lock(1947337042, hashtext(${extractionKey}))`.execute(executor);
 }
 
 function eventPayloadWithMemoryItemId(
@@ -456,7 +454,10 @@ async function insertMemoryEvent(
     .executeTakeFirstOrThrow();
 }
 
-function eventForMemoryItem(input: AddMemoryEventInput, memoryItem: MemoryItemRow): AddMemoryEventInput {
+function eventForMemoryItem(
+  input: AddMemoryEventInput,
+  memoryItem: MemoryItemRow,
+): AddMemoryEventInput {
   return {
     eventType: input.eventType,
     memoryItemId: input.memoryItemId ?? memoryItem.id,

@@ -42,6 +42,28 @@ export function parseDraftAssistantRoute(content: string): DraftAssistantRoute |
   return null;
 }
 
+export function inferExplicitDraftPatchRoute(content: string): DraftAssistantRoute | null {
+  const instruction = content.trim();
+
+  if (instruction.length === 0 || isLikelyDiscussionRequest(instruction)) {
+    return null;
+  }
+
+  const normalized = normalizeRouteText(instruction);
+  const tokens = tokenizeRouteText(normalized);
+  const hasPatchVerb = tokens.some((token) => explicitPatchVerbs.has(token));
+  const hasDraftTarget = tokens.some((token) => explicitPatchTargets.has(token));
+
+  if (!hasPatchVerb || !hasDraftTarget) {
+    return null;
+  }
+
+  return {
+    intent: 'patch',
+    instruction,
+  };
+}
+
 function getJsonCandidates(content: string): string[] {
   const trimmed = content.trim();
   const candidates = trimmed.length === 0 ? [] : [trimmed];
@@ -153,6 +175,88 @@ function normalizeDraftAssistantIntent(value: string | null): DraftAssistantInte
 
   return null;
 }
+
+function isLikelyDiscussionRequest(content: string): boolean {
+  const normalized = normalizeRouteText(content);
+  const firstToken = tokenizeRouteText(normalized)[0] ?? '';
+
+  return (
+    discussionLeadTokens.has(firstToken) ||
+    normalized.includes('можно ли') ||
+    normalized.includes('что думаешь') ||
+    normalized.includes('посоветуй') ||
+    normalized.includes('предложи варианты') ||
+    normalized.includes('оцени') ||
+    normalized.includes('объясни') ||
+    normalized.includes('стоит ли') ||
+    normalized.includes('надо ли')
+  );
+}
+
+function normalizeRouteText(value: string): string {
+  return value.replace(/\s+/gu, ' ').trim().toLowerCase();
+}
+
+function tokenizeRouteText(value: string): string[] {
+  return value.split(/[^\p{L}\p{N}_-]+/u).filter(Boolean);
+}
+
+const explicitPatchVerbs = new Set([
+  'добавь',
+  'добавить',
+  'дополни',
+  'дополнить',
+  'доработай',
+  'доработать',
+  'исправь',
+  'исправить',
+  'обнови',
+  'обновить',
+  'отредактируй',
+  'перепиши',
+  'переписать',
+  'переработай',
+  'переработать',
+  'переформатируй',
+  'расширь',
+  'расширить',
+  'сократи',
+  'сократить',
+  'структурируй',
+  'структурировать',
+  'убери',
+  'удали',
+  'удалить',
+  'улучши',
+  'улучшить',
+]);
+
+const explicitPatchTargets = new Set([
+  'markdown',
+  'абзац',
+  'главу',
+  'главы',
+  'канвас',
+  'опечатки',
+  'орфографию',
+  'ошибки',
+  'пунктуацию',
+  'раздел',
+  'сцену',
+  'сцены',
+  'стиль',
+  'текст',
+  'указания',
+  'указаниям',
+  'установки',
+  'установкам',
+  'финал',
+  'черновик',
+  'черновика',
+  'черновике',
+]);
+
+const discussionLeadTokens = new Set(['как', 'какие', 'какой', 'какую', 'почему']);
 
 function readString(value: unknown): string | null {
   return typeof value === 'string' ? value : null;

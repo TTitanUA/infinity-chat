@@ -37,11 +37,11 @@ export function StorySessionComposer({
       {errorMessage ? <p className={styles.runtimeError}>{errorMessage}</p> : null}
       <ComposerBase
         aria-label="Действие игрока"
-        className={styles.composerSurface}
         disabled={isReadOnly || isSending}
         onChange={(event) => onDraftChange(event.currentTarget.value)}
         onKeyDown={handleKeyDown}
         placeholder={isReadOnly ? 'Сцена завершена' : getSceneComposerPlaceholder(playerRole)}
+        surfaceClassName={styles.composerSurface}
         trailingActions={
           <IconButton
             className={styles.composerActions}

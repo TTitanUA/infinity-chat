@@ -77,6 +77,98 @@ describe('story relation AI tools', () => {
     });
   });
 
+  it('uses narrative character names instead of role labels in relation candidate labels', () => {
+    const protagonist = entity({
+      attributes: { name: 'Артем' } satisfies Record<string, JsonValue>,
+      id: 'character-protagonist',
+      label: 'Протагонист',
+      refSlug: 'CH_PROTAGONIST_1',
+    });
+    const sister = entity({
+      attributes: { name: 'Алина' } satisfies Record<string, JsonValue>,
+      id: 'character-sister',
+      label: 'Сестра',
+      refSlug: 'CH_SESTRA_1',
+    });
+    const toolCall = parseRelationCandidateToolCall(
+      JSON.stringify({
+        candidates: [
+          {
+            evidence: 'Артем и Алина едут в деревню как брат и сестра.',
+            relationType: 'брат/сестра',
+            sourceRefSlug: 'CH_PROTAGONIST_1',
+            strength: 80,
+            targetRefSlug: 'CH_SESTRA_1',
+          },
+        ],
+        tool: 'relations.validate_candidates',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+
+    const candidates = createRelationCandidatesFromToolCall({
+      entities: [protagonist, sister],
+      relationTool: tool(),
+      relations: [],
+      toolCall: toolCall!,
+    });
+
+    expect(candidates[0]).toMatchObject({
+      label: 'Артем (CH_PROTAGONIST_1) -> Алина (CH_SESTRA_1): брат/сестра',
+      sourceLabel: 'Артем (CH_PROTAGONIST_1)',
+      targetLabel: 'Алина (CH_SESTRA_1)',
+    });
+    expect(candidates[0]?.label).not.toContain('Протагонист');
+    expect(candidates[0]?.label).not.toContain('Сестра');
+  });
+
+  it('rejects relation types that only repeat endpoint labels or names', () => {
+    const protagonist = entity({
+      attributes: { name: 'Артем' } satisfies Record<string, JsonValue>,
+      id: 'character-protagonist',
+      label: 'Протагонист',
+      refSlug: 'CH_PROTAGONIST_1',
+    });
+    const sister = entity({
+      attributes: { name: 'Алина' } satisfies Record<string, JsonValue>,
+      id: 'character-sister',
+      label: 'Сестра',
+      refSlug: 'CH_SESTRA_1',
+    });
+    const toolCall = parseRelationCandidateToolCall(
+      JSON.stringify({
+        candidates: [
+          {
+            evidence: 'Артем и Алина едут в деревню как брат и сестра.',
+            relationType: 'Сестра и Протагонист',
+            sourceRefSlug: 'CH_PROTAGONIST_1',
+            strength: 80,
+            targetRefSlug: 'CH_SESTRA_1',
+          },
+          {
+            evidence: 'Артем и Алина едут в деревню как брат и сестра.',
+            relationType: 'Артем и Алина',
+            sourceRefSlug: 'CH_PROTAGONIST_1',
+            strength: 80,
+            targetRefSlug: 'CH_SESTRA_1',
+          },
+        ],
+        tool: 'relations.validate_candidates',
+      }),
+    );
+
+    expect(toolCall).not.toBeNull();
+    expect(
+      createRelationCandidatesFromToolCall({
+        entities: [protagonist, sister],
+        relationTool: tool(),
+        relations: [],
+        toolCall: toolCall!,
+      }),
+    ).toEqual([]);
+  });
+
   it('rejects ambiguous legacy labels and names', () => {
     const maxim = entity();
     const firstShadow = entity({
@@ -331,7 +423,8 @@ describe('story relation AI tools', () => {
       }),
     ]);
 
-    expect(directory).toContain('Максим (CH_MAKSIM_1)');
+    expect(directory).toContain('Макс (CH_MAKSIM_1)');
+    expect(directory).toContain('label=Максим');
     expect(directory).toContain('refSlug=CH_MAKSIM_1');
     expect(directory).not.toContain('id=character-maxim');
   });

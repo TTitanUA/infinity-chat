@@ -100,8 +100,7 @@ export function validateProviderForm(form: ProviderFormState): ProviderFormError
     }
 
     if (!form.externalDataNoticeAccepted) {
-      errors.externalDataNoticeAccepted =
-        'Подтвердите отправку данных внешнему провайдеру.';
+      errors.externalDataNoticeAccepted = 'Подтвердите отправку данных внешнему провайдеру.';
     }
   }
 

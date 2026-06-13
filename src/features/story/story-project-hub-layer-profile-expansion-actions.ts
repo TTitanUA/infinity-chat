@@ -37,37 +37,34 @@ type StoryHubLayerProfileExpansionRunner<TSession extends StoryHubLayerProfileSe
   input: StoryHubLayerProfileExpansionInput<TSession>,
 ) => Promise<StoryHubLayerProfileExpansionResult>;
 
-export type StoryHubLayerProfileExpansionFlowInput<
-  TSession extends StoryHubLayerProfileSession,
-> = Pick<
-  StoryHubLayerProfileExpansionInput<TSession>,
-  | 'createCreativeRuntimeSettings'
-  | 'createLowPrecisionRuntimeSettings'
-  | 'draftMarkdown'
-  | 'ensureAssistantSession'
-  | 'project'
-  | 'projectId'
-  | 'selectedCandidates'
-  | 'sendToolMessage'
-  | 'updateSessionPrompt'
-> & {
-  readonly config: StoryHubLayerExtractionConfig;
-  readonly getAssistantSettings: (input: {
-    readonly chatKey: string;
-    readonly projectId: string;
-  }) => Promise<StoryHubLayerProfileExpansionInput<TSession>['assistantSettings']>;
-  readonly listProfileFields: (input: {
-    readonly kindId: StoryHubLayerExtractionConfig['profileKindId'];
-    readonly projectId: string;
-  }) => Promise<StoryHubLayerProfileExpansionInput<TSession>['profileFields']>;
-  readonly listSessions: (input: {
-    readonly projectId: string;
-  }) => Promise<readonly TSession[]>;
-  readonly pipelineState: StoryHubLayerProfileExpansionPipelineState;
-  readonly runProfileExpansion?: StoryHubLayerProfileExpansionRunner<TSession>;
-  readonly setIsBusy: StoryHubLayerProfileExpansionBusyResetter;
-  readonly setPipeline: StoryHubLayerProfileExpansionPipelineSetter;
-};
+export type StoryHubLayerProfileExpansionFlowInput<TSession extends StoryHubLayerProfileSession> =
+  Pick<
+    StoryHubLayerProfileExpansionInput<TSession>,
+    | 'createCreativeRuntimeSettings'
+    | 'createLowPrecisionRuntimeSettings'
+    | 'draftMarkdown'
+    | 'ensureAssistantSession'
+    | 'project'
+    | 'projectId'
+    | 'selectedCandidates'
+    | 'sendToolMessage'
+    | 'updateSessionPrompt'
+  > & {
+    readonly config: StoryHubLayerExtractionConfig;
+    readonly getAssistantSettings: (input: {
+      readonly chatKey: string;
+      readonly projectId: string;
+    }) => Promise<StoryHubLayerProfileExpansionInput<TSession>['assistantSettings']>;
+    readonly listProfileFields: (input: {
+      readonly kindId: StoryHubLayerExtractionConfig['profileKindId'];
+      readonly projectId: string;
+    }) => Promise<StoryHubLayerProfileExpansionInput<TSession>['profileFields']>;
+    readonly listSessions: (input: { readonly projectId: string }) => Promise<readonly TSession[]>;
+    readonly pipelineState: StoryHubLayerProfileExpansionPipelineState;
+    readonly runProfileExpansion?: StoryHubLayerProfileExpansionRunner<TSession>;
+    readonly setIsBusy: StoryHubLayerProfileExpansionBusyResetter;
+    readonly setPipeline: StoryHubLayerProfileExpansionPipelineSetter;
+  };
 
 export async function runStoryHubLayerProfileExpansionFlow<
   TSession extends StoryHubLayerProfileSession,

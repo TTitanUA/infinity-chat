@@ -58,6 +58,7 @@ describe('story storyline screen model', () => {
       profileField({
         key: 'unknown_field',
         isEnabled: true,
+        label: 'Unknown custom',
         sortOrder: 5,
         storagePath: 'attributes.unknown_field',
       }),
@@ -86,14 +87,22 @@ describe('story storyline screen model', () => {
       }),
     ]);
 
-    expect(activeDefinitions.map((field) => field.key)).toEqual(['beats', 'engine']);
+    expect(activeDefinitions.map((field) => field.key)).toEqual([
+      'unknown_field',
+      'beats',
+      'engine',
+    ]);
     expect(activeDefinitions[0]).toMatchObject({
+      key: 'unknown_field',
+      label: 'Unknown custom',
+    });
+    expect(activeDefinitions[1]).toMatchObject({
       aiEditable: false,
       includeInContext: false,
       key: 'beats',
       rows: 3,
     });
-    expect(activeDefinitions[1]).toMatchObject({
+    expect(activeDefinitions[2]).toMatchObject({
       description: 'Что толкает линию вперед.',
       key: 'engine',
       label: 'Движок линии',

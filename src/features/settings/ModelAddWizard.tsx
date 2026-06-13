@@ -67,7 +67,10 @@ export function ModelAddWizard({
   );
   const hasCandidateQuery = candidateValue.trim().length > 0;
   const suggestions = useMemo(
-    () => (hasCandidateQuery ? filterModelCandidates(compatibleCandidates, candidateValue).slice(0, 6) : []),
+    () =>
+      hasCandidateQuery
+        ? filterModelCandidates(compatibleCandidates, candidateValue).slice(0, 6)
+        : [],
     [compatibleCandidates, candidateValue, hasCandidateQuery],
   );
   const activeSuggestion =
@@ -195,7 +198,9 @@ export function ModelAddWizard({
               <Search size={16} aria-hidden="true" />
               <TextInput
                 aria-label={t('routes.settings.modelWizardProviderModelId')}
-                aria-activedescendant={activeSuggestion ? getSuggestionOptionId(activeSuggestion) : undefined}
+                aria-activedescendant={
+                  activeSuggestion ? getSuggestionOptionId(activeSuggestion) : undefined
+                }
                 aria-autocomplete="list"
                 aria-controls={hasCandidateQuery ? suggestionsListboxId : undefined}
                 aria-expanded={suggestions.length > 0}
@@ -224,9 +229,7 @@ export function ModelAddWizard({
                       role="option"
                       title={candidate.providerModelId}
                     >
-                      <span className={styles.modelSuggestionKey}>
-                        {candidate.providerModelId}
-                      </span>
+                      <span className={styles.modelSuggestionKey}>{candidate.providerModelId}</span>
                     </li>
                   ))}
                 </ul>
@@ -239,10 +242,7 @@ export function ModelAddWizard({
             {error ? <strong className={styles.fieldError}>{error}</strong> : null}
           </ModalBody>
         ) : (
-          <form
-            className={styles.modelWizardForm}
-            onSubmit={submitForm}
-          >
+          <form className={styles.modelWizardForm} onSubmit={submitForm}>
             <ModalBody className={styles.modelWizardBody}>
               <span className={styles.modelWizardStep}>
                 {t('routes.settings.modelWizardStep', { step })}
@@ -260,10 +260,7 @@ export function ModelAddWizard({
                   value={displayName}
                 />
               </Field>
-              <Field
-                help={getTokenLimitHelp(modelType)}
-                label={getTokenLimitLabel(modelType)}
-              >
+              <Field help={getTokenLimitHelp(modelType)} label={getTokenLimitLabel(modelType)}>
                 <TextInput
                   aria-label={getTokenLimitLabel(modelType)}
                   inputMode="numeric"

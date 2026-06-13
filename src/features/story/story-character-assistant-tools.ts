@@ -1,4 +1,5 @@
 export const CHARACTER_PROFILE_PATCH_TOOL_NAME = 'character.propose_profile_patch';
+export const CHARACTER_AGENT_PATCH_TOOL_NAME = 'character.propose_agent_patch';
 
 const CHARACTER_PROFILE_PATCH_FIELD_KEYS = [
   'appearance',
@@ -28,6 +29,20 @@ export type CharacterProfilePatchToolCall = {
   readonly summary: string;
 };
 
+export type CharacterAgentPatch = {
+  readonly boundaries?: string;
+  readonly displayName?: string;
+  readonly enabled?: boolean;
+  readonly goals?: string;
+  readonly privateNotes?: string;
+  readonly publicPersona?: string;
+};
+
+export type CharacterAgentPatchToolCall = {
+  readonly patch: CharacterAgentPatch;
+  readonly summary: string;
+};
+
 export function parseCharacterProfilePatchToolCall(
   content: string,
 ): CharacterProfilePatchToolCall | null {
@@ -36,6 +51,23 @@ export function parseCharacterProfilePatchToolCall(
   for (const candidate of candidates) {
     const parsed = parseJson(candidate);
     const toolCall = readCharacterProfilePatchToolCall(parsed);
+
+    if (toolCall !== null) {
+      return toolCall;
+    }
+  }
+
+  return null;
+}
+
+export function parseCharacterAgentPatchToolCall(
+  content: string,
+): CharacterAgentPatchToolCall | null {
+  const candidates = getJsonCandidates(content);
+
+  for (const candidate of candidates) {
+    const parsed = parseJson(candidate);
+    const toolCall = readCharacterAgentPatchToolCall(parsed);
 
     if (toolCall !== null) {
       return toolCall;
@@ -141,6 +173,69 @@ function readCharacterProfilePatchToolCall(value: unknown): CharacterProfilePatc
   };
 }
 
+function readCharacterAgentPatchToolCall(value: unknown): CharacterAgentPatchToolCall | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const toolName = readString(value.tool) ?? readString(value.name);
+
+  if (toolName !== CHARACTER_AGENT_PATCH_TOOL_NAME) {
+    return null;
+  }
+
+  const argumentsValue = isRecord(value.arguments)
+    ? value.arguments
+    : isRecord(value.input)
+      ? value.input
+      : value;
+  const patchValue = isRecord(argumentsValue.patch)
+    ? argumentsValue.patch
+    : isRecord(argumentsValue.agentPatch)
+      ? argumentsValue.agentPatch
+      : argumentsValue;
+  const summary = readString(argumentsValue.summary) ?? readString(patchValue.summary);
+
+  if (summary === null) {
+    return null;
+  }
+
+  const boundaries =
+    readListText(patchValue.boundaries) ?? readListText(patchValue.boundariesText);
+  const displayName =
+    readScalarString(patchValue.displayName) ?? readScalarString(patchValue.display_name);
+  const enabled = readBoolean(patchValue.enabled);
+  const goals = readListText(patchValue.goals) ?? readListText(patchValue.goalsText);
+  const privateNotes =
+    readScalarString(patchValue.privateNotes) ?? readScalarString(patchValue.private_notes);
+  const publicPersona =
+    readScalarString(patchValue.publicPersona) ?? readScalarString(patchValue.public_persona);
+  const patch: CharacterAgentPatch = {
+    ...(boundaries === null ? {} : { boundaries }),
+    ...(displayName === null ? {} : { displayName }),
+    ...(enabled === null ? {} : { enabled }),
+    ...(goals === null ? {} : { goals }),
+    ...(privateNotes === null ? {} : { privateNotes }),
+    ...(publicPersona === null ? {} : { publicPersona }),
+  };
+
+  if (
+    patch.boundaries === undefined &&
+    patch.displayName === undefined &&
+    patch.enabled === undefined &&
+    patch.goals === undefined &&
+    patch.privateNotes === undefined &&
+    patch.publicPersona === undefined
+  ) {
+    return null;
+  }
+
+  return {
+    patch,
+    summary,
+  };
+}
+
 function readProfileRecordFromPatch(patchValue: Record<string, unknown>): Record<string, string> {
   const profile: Record<string, string> = {};
   const nestedSources = [
@@ -161,12 +256,41 @@ function readProfileRecordFromPatch(patchValue: Record<string, unknown>): Record
 
 function readDirectProfileFields(record: Record<string, unknown>): Record<string, string> {
   const profile: Record<string, string> = {};
+  const reservedKeys = new Set([
+    'arguments',
+    'characterSummary',
+    'description',
+    'fields',
+    'importance',
+    'input',
+    'name',
+    'patch',
+    'profile',
+    'profilePatch',
+    'profileStatus',
+    'status',
+    'summary',
+    'summaryText',
+    'tool',
+    'visibility',
+  ]);
 
   CHARACTER_PROFILE_PATCH_FIELD_KEYS.forEach((key) => {
     const value = readScalarString(record[key]);
 
     if (value !== null) {
       profile[key] = value;
+    }
+  });
+  Object.entries(record).forEach(([key, value]) => {
+    if (reservedKeys.has(key) || !isProfileFieldKeyLike(key)) {
+      return;
+    }
+
+    const fieldValue = readScalarString(value);
+
+    if (fieldValue !== null) {
+      profile[key] = fieldValue;
     }
   });
 
@@ -214,6 +338,45 @@ function readScalarString(value: unknown): string | null {
   return null;
 }
 
+function readListText(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) =>
+        typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean'
+          ? String(item)
+          : '',
+      )
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  return readScalarString(value);
+}
+
+function readBoolean(value: unknown): boolean | null {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLocaleLowerCase('ru-RU');
+
+    if (['true', '1', 'yes', 'да', 'включен', 'включить'].includes(normalized)) {
+      return true;
+    }
+
+    if (['false', '0', 'no', 'нет', 'выключен', 'выключить'].includes(normalized)) {
+      return false;
+    }
+  }
+
+  return null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isProfileFieldKeyLike(value: string): boolean {
+  return /^[a-z][a-z0-9_]*$/u.test(value);
 }

@@ -17,6 +17,7 @@ export function buildStoryNarratorSystemPrompt(input: {
   readonly sceneSetup: StoryScenePreparation;
   readonly state?: StoryMechanicsState;
   readonly characterAgentIntents?: readonly StoryCharacterAgentIntent[];
+  readonly storyProfileContext?: string | null;
   readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
 }): string {
   const { projectSettings, sceneSetup, sceneSettings } = input;
@@ -77,9 +78,16 @@ export function buildStoryNarratorSystemPrompt(input: {
     'playerRolePolicy: текущая роль игрока берется из sceneSetup.playerRole и переопределяет legacyProjectPlayerRole.',
     `softLengthTarget: ${formatSoftLengthTarget(sceneSetup)}`,
     `referenceIds: ${formatReferences(sceneSetup, entityRefIndex)}`,
+    ...formatStoryProfileContext(input.storyProfileContext),
     ...formatCharacterAgentIntents(input.characterAgentIntents, entityRefIndex),
     ...formatCurrentMechanicsState(input.state, entityRefIndex),
   ].join('\n');
+}
+
+function formatStoryProfileContext(context: string | null | undefined): string[] {
+  const trimmed = context?.trim();
+
+  return trimmed === undefined || trimmed.length === 0 ? [] : ['', trimmed];
 }
 
 function formatMechanicsStats(settings: StoryProjectSettings): string {

@@ -2,6 +2,7 @@ import type { Repositories, StoryCodexEventWithLinks } from '@main/db/repositori
 import type { StoryEntityRow } from '@main/db/schema';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
+import type { StoryProfileFieldGenderScope } from '@shared/story-profile-fields';
 import {
   mapStoryCodexEntity,
   mapStoryCodexEntityKind,
@@ -141,6 +142,7 @@ export function createStoryCodexService(
     async createProfileField(input) {
       const parsed = ipcContracts['storyCodex:createProfileField'].input.parse(input);
       await requireStoryProject(repositories, parsed.projectId);
+      requireCharacterProfileFieldGenderScope(parsed.kindId, parsed.genderScope);
       const existingFields = await repositories.storyProfileFields.listFields({
         projectId: parsed.projectId,
         kindId: parsed.kindId,
@@ -160,6 +162,7 @@ export function createStoryCodexService(
             aiEditable: parsed.aiEditable,
             description: parsed.description,
             fieldType: parsed.fieldType,
+            genderScope: parsed.genderScope,
             includeInContext: parsed.includeInContext,
             isEnabled: parsed.isEnabled,
             isRequired: parsed.isRequired,
@@ -199,12 +202,29 @@ export function createStoryCodexService(
         throw new RangeError('Системное поле профиля нельзя отключить.');
       }
 
+      if (
+        existing.is_system &&
+        (parsed.fieldType !== undefined ||
+          parsed.valueFormat !== undefined ||
+          parsed.genderScope !== undefined)
+      ) {
+        throw new RangeError(
+          'Системному полю профиля нельзя менять тип, формат или гендерную область.',
+        );
+      }
+
+      if (parsed.genderScope !== undefined) {
+        requireCharacterProfileFieldGenderScope(existing.kind_id, parsed.genderScope);
+      }
+
       return mapStoryCodexProfileField(
         await repositories.storyProfileFields.updateField({
           projectId: parsed.projectId,
           fieldId: parsed.fieldId,
           ...(parsed.label === undefined ? {} : { label: parsed.label }),
           ...(parsed.description === undefined ? {} : { description: parsed.description }),
+          ...(parsed.fieldType === undefined ? {} : { fieldType: parsed.fieldType }),
+          ...(parsed.genderScope === undefined ? {} : { genderScope: parsed.genderScope }),
           ...(parsed.isEnabled === undefined ? {} : { isEnabled: parsed.isEnabled }),
           ...(parsed.isRequired === undefined ? {} : { isRequired: parsed.isRequired }),
           ...(parsed.aiEditable === undefined ? {} : { aiEditable: parsed.aiEditable }),
@@ -216,6 +236,7 @@ export function createStoryCodexService(
           ...(parsed.settings === undefined
             ? {}
             : { settings: toStoryCodexDatabaseJsonValue(parsed.settings) }),
+          ...(parsed.valueFormat === undefined ? {} : { valueFormat: parsed.valueFormat }),
         }),
       );
     },
@@ -418,6 +439,17 @@ async function requireStoryProject(repositories: Repositories, projectId: string
   if (project.type !== 'interactive-story') {
     throw new RangeError('Проект не является интерактивной историей.');
   }
+}
+
+function requireCharacterProfileFieldGenderScope(
+  kindId: StoryEntityRow['kind_id'],
+  genderScope: StoryProfileFieldGenderScope,
+): void {
+  if (kindId === 'character' || genderScope === 'all') {
+    return;
+  }
+
+  throw new RangeError('Гендерное разделение полей профиля доступно только для персонажей.');
 }
 
 async function upsertStoryEntitySafely(

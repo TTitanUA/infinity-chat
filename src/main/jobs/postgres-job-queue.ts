@@ -322,10 +322,7 @@ export function createPostgresJobQueue(
         });
       }
 
-      const updated = await updateQuery
-        .where('id', '=', jobId)
-        .returningAll()
-        .executeTakeFirst();
+      const updated = await updateQuery.where('id', '=', jobId).returningAll().executeTakeFirst();
 
       if (updated !== undefined) {
         return updated;

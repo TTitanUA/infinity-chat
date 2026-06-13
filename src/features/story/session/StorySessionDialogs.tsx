@@ -4,6 +4,7 @@ import { ContextUsageDialog as ContextUsageDialogComponent } from '@features/cha
 import type { StorySceneCompletionReviewDialog } from '../StorySceneCompletionReviewDialog';
 import { StorySceneCompletionReviewDialog as StorySceneCompletionReviewDialogComponent } from '../StorySceneCompletionReviewDialog';
 import { StoryDebugDialog } from './StoryDebugDialog';
+import { StoryRegenerateNarratorDialog } from './StoryRegenerateNarratorDialog';
 import { StoryScenePlayerRoleDialog } from './StoryScenePlayerRoleDialog';
 import { StorySubjectiveProposalInboxDialog } from './StorySubjectiveProposalInboxDialog';
 
@@ -40,6 +41,9 @@ export type StorySessionDialogsProps = {
     readonly isOpen: boolean;
     readonly role: ComponentProps<typeof StoryScenePlayerRoleDialog>['role'] | null;
   };
+  readonly regenerate: ComponentProps<typeof StoryRegenerateNarratorDialog> & {
+    readonly isOpen: boolean;
+  };
   readonly subjectiveInbox: ComponentProps<typeof StorySubjectiveProposalInboxDialog> & {
     readonly isOpen: boolean;
   };
@@ -52,6 +56,7 @@ export function StorySessionDialogs({
   completion,
   context,
   debug,
+  regenerate,
   role,
   subjectiveInbox,
   trace,
@@ -66,6 +71,7 @@ export function StorySessionDialogs({
       {role.isOpen && role.role !== null ? (
         <StoryScenePlayerRoleDialog {...role} role={role.role} />
       ) : null}
+      {regenerate.isOpen ? <StoryRegenerateNarratorDialog {...regenerate} /> : null}
       {trace.dialog}
       {completion.isOpen && completion.review !== null ? (
         <StorySceneCompletionReviewDialogComponent {...completion} review={completion.review} />

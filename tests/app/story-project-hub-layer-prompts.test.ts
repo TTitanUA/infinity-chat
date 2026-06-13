@@ -3,6 +3,8 @@ import {
   STORY_GROUP_NORMALIZE_TOOL_NAME,
   STORY_LOCATION_VALIDATE_CANDIDATES_TOOL_NAME,
   createCharacterCandidateSearchSystemPrompt,
+  createCharacterCandidateValidationSystemPrompt,
+  createCharacterProfileNormalizationSystemPrompt,
   createGroupProfileNormalizationSystemPrompt,
   createLocationCandidateValidationSystemPrompt,
   createStorylineCandidateSearchSystemPrompt,
@@ -37,6 +39,7 @@ const profileField = (
   key: 'summary',
   label: 'Summary',
   promptHint: '',
+  settings: {},
   sortOrder: 10,
   valueFormat: 'plain',
   ...overrides,
@@ -69,6 +72,38 @@ describe('story-project-hub-layer-prompts', () => {
     expect(prompt).toContain('Существующие персонажи: Ника / Вероника');
     expect(prompt).toContain('Проект: Лето у реки');
     expect(prompt).toContain('Ника спорит с Максимом');
+  });
+
+  it('tells character extraction to keep real names out of role labels', () => {
+    const validationPrompt = createCharacterCandidateValidationSystemPrompt({
+      draftMarkdown: 'Протагонист Артем едет в деревню с сестрой Алиной.',
+      entities: [],
+      project: { title: 'Лето у реки' },
+      scoutText: '- Протагонист\n- Сестра',
+    });
+    const normalizationPrompt = createCharacterProfileNormalizationSystemPrompt({
+      candidate: {
+        evidence: 'сестра Алина',
+        id: 'candidate-alina',
+        label: 'Алина',
+        name: 'Алина',
+      },
+      profileFields: [],
+      profileProse: 'Алина - старшая сестра Артема.',
+    });
+
+    expect(validationPrompt).toContain(
+      'Если рядом с ролью есть имя, name и label должны быть именем, а роль перенеси в evidence или будущий профиль.',
+    );
+    expect(validationPrompt).toContain(
+      'Не возвращай role-only name/label вроде "Протагонист", "Сестра", "Брат", если в черновике есть имя этого персонажа.',
+    );
+    expect(normalizationPrompt).toContain(
+      'Не записывай роль персонажа в name или label: "Протагонист", "Сестра", "Брат" идут в role, а не в имя.',
+    );
+    expect(normalizationPrompt).toContain(
+      'Если профиль говорит "Алина - сестра Артема", name и label должны остаться "Алина".',
+    );
   });
 
   it('builds location validation prompts with tool name and semantic split rules', () => {
@@ -142,8 +177,55 @@ describe('story-project-hub-layer-prompts', () => {
       ]),
     ).toBe(
       [
-        '- key=name; label=Name; type=text; format=plain; required=false',
-        '- key=visual; label=Visual; type=long-text; format=sd-friendly; required=true; hint=No abstractions.; description=Only visible features.',
+        '- name (Name): type=text; format=plain; required=false; settings=none',
+        '- visual (Visual): type=long-text; format=sd-friendly; required=true; settings=none; description=Only visible features.; aiHint=No abstractions.',
+      ].join('\n'),
+    );
+  });
+
+  it('includes typed field settings for all custom profile field kinds', () => {
+    expect(
+      formatStoryProfileFieldsForPrompt([
+        profileField({
+          description: 'Оценка внешней выразительности персонажа.',
+          fieldType: 'number',
+          key: 'attractiveness_level',
+          label: 'Уровень выразительности',
+          promptHint: 'Заполняй числом от 1 до 10.',
+          settings: { max: 10, min: 1, step: 1, unit: 'ур.' },
+          sortOrder: 1,
+          valueFormat: 'number',
+        }),
+        profileField({
+          fieldType: 'select',
+          key: 'combat_style',
+          label: 'Боевой стиль',
+          settings: { options: ['Фехтование', 'Магия'] },
+          sortOrder: 2,
+          valueFormat: 'enum_one',
+        }),
+        profileField({
+          fieldType: 'tag_list',
+          key: 'motifs',
+          label: 'Мотивы',
+          settings: { separator: '; ' },
+          sortOrder: 3,
+          valueFormat: 'compact_tags',
+        }),
+        profileField({
+          fieldType: 'short_text',
+          key: 'nickname',
+          label: 'Прозвище',
+          sortOrder: 4,
+          valueFormat: 'free_text',
+        }),
+      ]),
+    ).toBe(
+      [
+        '- attractiveness_level (Уровень выразительности): type=number; format=number; required=false; settings=min=1, max=10, step=1, unit=ур.; description=Оценка внешней выразительности персонажа.; aiHint=Заполняй числом от 1 до 10.',
+        '- combat_style (Боевой стиль): type=select; format=enum_one; required=false; settings=options=[Фехтование | Магия]',
+        '- motifs (Мотивы): type=tag_list; format=compact_tags; required=false; settings=separator="; "',
+        '- nickname (Прозвище): type=short_text; format=free_text; required=false; settings=none',
       ].join('\n'),
     );
   });

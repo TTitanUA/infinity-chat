@@ -64,10 +64,7 @@ export function createFilesRepository(db: Kysely<InfinityDatabase>): FilesReposi
       updated_at: nowIso(),
     };
 
-    let updateQuery = db
-      .updateTable('files')
-      .set(update)
-      .where('id', '=', input.id);
+    let updateQuery = db.updateTable('files').set(update).where('id', '=', input.id);
 
     if (input.metadataPatch !== undefined) {
       updateQuery = updateQuery.set({

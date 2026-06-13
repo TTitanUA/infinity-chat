@@ -21,6 +21,11 @@ import {
   resolveStoryResponsePlan,
   resolveTokenizerProfile,
 } from './story-runtime-setup';
+import {
+  buildStoryRuntimeProfileContext,
+  collectStoryProfileContextSceneEntityIds,
+  loadStoryRuntimeProfileFields,
+} from './story-runtime-profile-context';
 import { loadCurrentOrInitialStoryStatePreview } from './story-runtime-state';
 
 export type StoryRuntimeContextStateDependencies = {
@@ -57,6 +62,16 @@ export async function getStoryRuntimeContextState(input: {
     });
     const storyEntities = await loadProjectStoryEntities(input.repositories, project);
     const storyEntityRefs = mapStoryEntityRefs(storyEntities);
+    const storyProfileFields = await loadStoryRuntimeProfileFields({
+      kindIds: storyEntities.map((entity) => entity.kind_id),
+      projectId: project.id,
+      repositories: input.repositories,
+    });
+    const storyProfileContext = buildStoryRuntimeProfileContext({
+      entities: storyEntities,
+      profileFields: storyProfileFields,
+      sceneEntityIds: collectStoryProfileContextSceneEntityIds(preparedSceneContext.sceneSetup),
+    });
 
     validatePreparedStorySceneEntityRefs({
       sceneSetup: preparedSceneContext.sceneSetup,
@@ -86,6 +101,7 @@ export async function getStoryRuntimeContextState(input: {
       tokenizerProfile,
       state,
       storyEntityRefs,
+      storyProfileContext,
       storyCanonContextMessage: storyCanonContext.message,
       latestAssemblyReport,
     });

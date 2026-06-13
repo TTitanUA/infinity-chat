@@ -1,5 +1,8 @@
 import type { IpcResponse } from '@shared/ipc';
-import { formatStoryEntitiesForRelationPrompt } from './story-relation-prompt-formatters';
+import {
+  formatStoryEntitiesForRelationPrompt,
+  formatStoryRelationEntityReference,
+} from './story-relation-prompt-formatters';
 import {
   STORY_RELATIONS_VALIDATE_CANDIDATES_TOOL_NAME,
   type RelationExtractionCandidate,
@@ -28,9 +31,9 @@ type StoryProject = Pick<NonNullable<IpcResponse<'projects:get'>>, 'title'>;
 export const STORY_RELATIONS_NORMALIZE_TOOL_NAME = 'relations.normalize_profile';
 
 function formatRelationEntityReference(
-  entity: Pick<StoryCodexEntity, 'label' | 'refSlug'>,
+  entity: Pick<StoryCodexEntity, 'attributes' | 'label' | 'refSlug'>,
 ): string {
-  return `${entity.label} (${entity.refSlug})`;
+  return formatStoryRelationEntityReference(entity);
 }
 
 export function createRelationCandidateSearchSystemPrompt({
@@ -316,6 +319,7 @@ export function createRelationCandidateValidationSystemPrompt({
     '- Не создавай дублей существующих связей и дублей внутри candidates.',
     '- Один candidate = одна атомарная связь между двумя сущностями.',
     '- relationType держи коротким: "брат и сестра", "место лета", "конфликт", "хранит секрет".',
+    '- relationType описывает тип связи, а не имена или роли участников. Не используй "Сестра и Протагонист" или "Артем и Алина" как relationType; для родства пиши "брат/сестра".',
     '- strength - целое число от -100 до 100. Отрицательное значение для конфликта, положительное для близости/союза/принадлежности, 0 для нейтральной связи.',
     ...createRelationValidationCategoryRules(relationTool.passIds),
     '- Если scout-проход вернул строки SKIP, не включай их в candidates.',
@@ -407,6 +411,7 @@ export function createRelationProfileNormalizationSystemPrompt({
     '- Не вкладывай arguments, profile, attributes, patch или другие глубокие объекты. Допустима глубина только tool -> relation -> scalar field.',
     '- sourceRefSlug и targetRefSlug должны быть ровно как в примере: точные refSlug кандидата. Не придумывай id и не меняй направление.',
     '- relationType должен быть коротким и не должен превращаться в длинную прозу.',
+    '- Не превращай relationType в имена или роли участников: оставь тип связи из кандидата, например "брат/сестра", "конфликт", "место жизни".',
     '- strength должен быть целым числом от -100 до 100.',
     '- В JSON не возвращай storyRelationProfileVersion и profileStatus: приложение добавит системные поля само.',
     '',
@@ -423,7 +428,7 @@ export function formatExistingRelationsForPrompt(
   entities: readonly StoryCodexEntity[],
 ): string {
   const entityLabelById = new Map(
-    entities.map((entity) => [entity.id, `${entity.label} (${entity.refSlug})`] as const),
+    entities.map((entity) => [entity.id, formatStoryRelationEntityReference(entity)] as const),
   );
 
   return relations

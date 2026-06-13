@@ -7,6 +7,8 @@ export type StoryTranscriptEmptyState = {
 };
 
 export type StoryMessagePresentation = {
+  readonly content: string;
+  readonly isPendingPlaceholder: boolean;
   readonly roleLabel: string;
   readonly statusLabel: string | null;
 };
@@ -23,8 +25,20 @@ export type StoryChoicePresentation = {
   readonly ariaLabel: string;
 };
 
+export type StoryChoiceGenerationActionPresentation = {
+  readonly icon: 'refresh' | 'sparkles';
+  readonly isPending: boolean;
+  readonly label: string;
+};
+
 export type StoryNarratorRetryPresentation = {
   readonly canRetry: boolean;
+  readonly label: string;
+  readonly ariaLabel: string;
+};
+
+export type StoryNarratorRegeneratePresentation = {
+  readonly canRegenerate: boolean;
   readonly label: string;
   readonly ariaLabel: string;
 };
@@ -39,6 +53,14 @@ type StoryNarratorRetryPresentationInput = {
   readonly isReadOnly: boolean;
   readonly message: ChatMessage;
   readonly retryPendingForMessageId: string | null;
+};
+
+type StoryNarratorRegeneratePresentationInput = {
+  readonly hasLaterMessages: boolean;
+  readonly isReadOnly: boolean;
+  readonly latestAssistantId: string | null;
+  readonly message: ChatMessage;
+  readonly regeneratePendingForMessageId: string | null;
 };
 
 export function getStoryTranscriptEmptyState(
@@ -65,9 +87,21 @@ export function getStoryTranscriptEmptyState(
 }
 
 export function getStoryMessagePresentation(message: ChatMessage): StoryMessagePresentation {
+  const isPendingPlaceholder =
+    message.role === 'assistant' &&
+    message.status === 'streaming' &&
+    message.content.trim().length === 0;
+
   return {
+    content: isPendingPlaceholder ? 'Нарратор готовит ответ...' : message.content,
+    isPendingPlaceholder,
     roleLabel: message.role === 'user' ? 'Ход игрока' : 'Нарратор',
-    statusLabel: message.status === 'error' ? 'Ошибка хода' : null,
+    statusLabel:
+      message.status === 'error'
+        ? 'Ошибка хода'
+        : isPendingPlaceholder
+          ? 'Пишет ответ'
+          : null,
   };
 }
 
@@ -98,6 +132,25 @@ export function getStoryChoicePresentation(choice: StoryChoice): StoryChoicePres
   };
 }
 
+export function getStoryChoiceGenerationActionPresentation(input: {
+  readonly hasChoices: boolean;
+  readonly isPending: boolean;
+}): StoryChoiceGenerationActionPresentation {
+  if (input.isPending) {
+    return {
+      icon: 'refresh',
+      isPending: true,
+      label: input.hasChoices ? 'Обновляем варианты...' : 'Генерируем варианты...',
+    };
+  }
+
+  return {
+    icon: input.hasChoices ? 'refresh' : 'sparkles',
+    isPending: false,
+    label: input.hasChoices ? 'Обновить варианты' : 'Сгенерировать варианты',
+  };
+}
+
 export function getStoryNarratorRetryPresentation(
   input: StoryNarratorRetryPresentationInput,
 ): StoryNarratorRetryPresentation {
@@ -117,5 +170,28 @@ export function getStoryNarratorRetryPresentation(
       !input.isReadOnly,
     label: 'Повторить ход',
     ariaLabel: 'Повторить ход нарратора',
+  };
+}
+
+export function getStoryNarratorRegeneratePresentation(
+  input: StoryNarratorRegeneratePresentationInput,
+): StoryNarratorRegeneratePresentation {
+  if (input.regeneratePendingForMessageId === input.message.id) {
+    return {
+      canRegenerate: false,
+      label: 'Перегенерируем...',
+      ariaLabel: 'Перегенерируем ответ',
+    };
+  }
+
+  return {
+    canRegenerate:
+      input.message.role === 'assistant' &&
+      input.message.status === 'complete' &&
+      !input.hasLaterMessages &&
+      !input.isReadOnly &&
+      input.message.id === input.latestAssistantId,
+    label: 'Перегенерировать ответ',
+    ariaLabel: 'Перегенерировать ответ',
   };
 }

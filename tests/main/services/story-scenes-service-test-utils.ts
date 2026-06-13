@@ -238,7 +238,9 @@ export function messageRow(overrides: Partial<MessageRow> = {}): MessageRow {
   };
 }
 
-export function memoryCandidateRow(overrides: Partial<MemoryCandidateRow> = {}): MemoryCandidateRow {
+export function memoryCandidateRow(
+  overrides: Partial<MemoryCandidateRow> = {},
+): MemoryCandidateRow {
   return {
     id: 'candidate-1',
     scope_type: 'session',

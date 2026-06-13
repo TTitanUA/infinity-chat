@@ -1,5 +1,11 @@
 import { ipcRenderer } from 'electron';
-import { InfinityApiError, type IpcChannel, type IpcEnvelope, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import {
+  InfinityApiError,
+  type IpcChannel,
+  type IpcEnvelope,
+  type IpcRequest,
+  type IpcResponse,
+} from '@shared/ipc';
 
 export async function invokeDomain<C extends IpcChannel>(
   channel: C,

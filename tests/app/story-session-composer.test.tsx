@@ -1,8 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { StorySessionComposer } from '@features/story/session/StorySessionComposer';
 import type { ScenePlayerRoleDraft } from '@features/story/session/story-scene-player-role';
+
+const storySessionScreenCss = readFileSync(
+  resolve(process.cwd(), 'src/features/story/StorySessionScreen.module.css'),
+  'utf8',
+);
 
 function playerRole(overrides: Partial<ScenePlayerRoleDraft> = {}): ScenePlayerRoleDraft {
   return {
@@ -43,6 +50,32 @@ describe('StorySessionComposer', () => {
 
     expect(onDraftChange).toHaveBeenCalledWith('Я ставлю чашку на стол.');
     expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the scene composer surface full-width with actions aligned inside it', () => {
+    render(
+      <StorySessionComposer
+        draft=""
+        errorMessage={null}
+        isReadOnly={false}
+        isSending={false}
+        onDraftChange={() => undefined}
+        onSubmit={() => undefined}
+        playerRole={playerRole()}
+      />,
+    );
+
+    const input = screen.getByLabelText('Действие игрока');
+    const surface = input.parentElement;
+
+    expect(surface?.className).toContain('composerSurface');
+    expect(input.className).not.toContain('composerSurface');
+    expect(screen.getByRole('button', { name: 'Отправить действие' }).className).toContain(
+      'composerActions',
+    );
+    expect(storySessionScreenCss).toMatch(
+      /\.composerSurface\s*{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*auto;/s,
+    );
   });
 
   it('disables sending blank, pending, and read-only actions while showing runtime errors', () => {

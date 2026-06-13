@@ -28,7 +28,10 @@ export async function claimAndRunFileIngestionJob(
   }
 
   if (job.file_id === null) {
-    await dependencies.jobQueue.fail(job.id, new Error('Claimed file.ingest job is missing file_id.'));
+    await dependencies.jobQueue.fail(
+      job.id,
+      new Error('Claimed file.ingest job is missing file_id.'),
+    );
 
     return null;
   }

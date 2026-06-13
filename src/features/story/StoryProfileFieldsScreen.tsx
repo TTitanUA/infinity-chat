@@ -1,21 +1,16 @@
-import { useEffect, useMemo, useState, type FormEvent, type JSX } from 'react';
-import { ArrowLeft, Database, Lock, Plus, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
+import { ArrowLeft, Database, Lock, Pencil, Plus, SlidersHorizontal } from 'lucide-react';
 import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import styles from './StoryProfileFieldsScreen.module.css';
 import {
-  createEmptyProfileFieldForm,
-  createProfileFieldKeySuggestion,
   describeFieldType,
+  describeProfileFieldGenderScope,
   describeProfileFieldValueFormat,
-  fieldTypeOptions,
   getProfileFieldsErrorMessage,
   getProfileFieldsKindLabel,
-  isProfileFieldKey,
   normalizeProfileFieldsKindId,
   sortProfileFields,
-  valueFormatOptions,
-  type NewProfileFieldForm,
   type StoryProfileField,
 } from './story-profile-fields-screen-model';
 
@@ -26,22 +21,21 @@ type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 type StoryProfileFieldsScreenProps = {
   readonly kindId: string;
   readonly onBackToProject: () => Promise<void> | void;
+  readonly onCreateField: () => Promise<void> | void;
+  readonly onEditField: (fieldId: string) => Promise<void> | void;
   readonly projectId: string;
 };
 
 export function StoryProfileFieldsScreen({
   kindId,
   onBackToProject,
+  onCreateField,
+  onEditField,
   projectId,
 }: StoryProfileFieldsScreenProps): JSX.Element {
   const normalizedKindId = useMemo(() => normalizeProfileFieldsKindId(kindId), [kindId]);
   const [fields, setFields] = useState<readonly StoryProfileField[]>([]);
-  const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
-  const [isNewFieldKeyTouched, setIsNewFieldKeyTouched] = useState(false);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
-  const [newFieldForm, setNewFieldForm] = useState<NewProfileFieldForm>(() =>
-    createEmptyProfileFieldForm(),
-  );
   const [project, setProject] = useState<StoryProject | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
@@ -116,6 +110,14 @@ export function StoryProfileFieldsScreen({
     void onBackToProject();
   }
 
+  function handleCreateOpen(): void {
+    void onCreateField();
+  }
+
+  function handleEditOpen(fieldId: string): void {
+    void onEditField(fieldId);
+  }
+
   async function handleFieldEnabledChange(field: StoryProfileField, isEnabled: boolean) {
     if (field.isSystem || saveStatus === 'saving') {
       return;
@@ -143,69 +145,6 @@ export function StoryProfileFieldsScreen({
     }
   }
 
-  async function handleCreateField(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-
-    if (normalizedKindId === null || saveStatus === 'saving') {
-      return;
-    }
-
-    const label = newFieldForm.label.trim();
-    const key = newFieldForm.key.trim();
-    const description = newFieldForm.description.trim();
-    const promptHint = newFieldForm.promptHint.trim();
-
-    if (label.length === 0) {
-      setSaveErrorMessage('Укажите название поля.');
-      setSaveStatus('error');
-      return;
-    }
-
-    if (!isProfileFieldKey(key)) {
-      setSaveErrorMessage('Ключ поля должен быть в формате latin_snake_case.');
-      setSaveStatus('error');
-      return;
-    }
-
-    setSaveStatus('saving');
-    setSaveErrorMessage('');
-
-    try {
-      const createdField = await window.infinity.storyCodex.createProfileField({
-        aiEditable: newFieldForm.aiEditable,
-        description,
-        fieldType: newFieldForm.fieldType,
-        includeInContext: newFieldForm.includeInContext,
-        isEnabled: true,
-        isRequired: newFieldForm.isRequired,
-        key,
-        kindId: normalizedKindId,
-        label,
-        projectId,
-        promptHint,
-        settings: {},
-        valueFormat: newFieldForm.valueFormat,
-      });
-
-      setFields((current) => sortProfileFields([...current, createdField]));
-      setNewFieldForm(createEmptyProfileFieldForm());
-      setIsCreateFormOpen(false);
-      setIsNewFieldKeyTouched(false);
-      setSaveStatus('saved');
-    } catch (error) {
-      setSaveErrorMessage(getProfileFieldsErrorMessage(error));
-      setSaveStatus('error');
-    }
-  }
-
-  function handleNewFieldLabelChange(value: string): void {
-    setNewFieldForm((current) => ({
-      ...current,
-      key: isNewFieldKeyTouched ? current.key : createProfileFieldKeySuggestion(value),
-      label: value,
-    }));
-  }
-
   return (
     <section aria-labelledby="story-profile-fields-title" className={styles.screen}>
       <header className={styles.header}>
@@ -219,13 +158,7 @@ export function StoryProfileFieldsScreen({
         </div>
         <div className={styles.actions}>
           {loadStatus === 'loaded' ? (
-            <Button
-              onClick={() => {
-                setIsCreateFormOpen((current) => !current);
-                setSaveErrorMessage('');
-                setSaveStatus('idle');
-              }}
-            >
+            <Button onClick={handleCreateOpen}>
               <Plus size={16} aria-hidden="true" />
               Добавить поле
             </Button>
@@ -287,186 +220,13 @@ export function StoryProfileFieldsScreen({
     return (
       <main className={styles.layout}>
         <div className={styles.fieldsColumn}>
-          {isCreateFormOpen ? (
-            <form
-              aria-label="Новое поле профиля"
-              className={styles.createFieldForm}
-              onSubmit={(event) => void handleCreateField(event)}
-            >
-              <header>
-                <div>
-                  <span className={styles.kicker}>custom field</span>
-                  <h2>Новое поле</h2>
-                </div>
-              </header>
-              <div className={styles.formGrid}>
-                <label className={styles.formField}>
-                  <span>Название поля</span>
-                  <input
-                    onChange={(event) => handleNewFieldLabelChange(event.currentTarget.value)}
-                    placeholder="Например: Боевой стиль"
-                    value={newFieldForm.label}
-                  />
-                </label>
-                <label className={styles.formField}>
-                  <span>Ключ поля</span>
-                  <input
-                    onChange={(event) => {
-                      const { value } = event.currentTarget;
-
-                      setIsNewFieldKeyTouched(true);
-                      setNewFieldForm((current) => ({
-                        ...current,
-                        key: value,
-                      }));
-                    }}
-                    placeholder="combat_style"
-                    value={newFieldForm.key}
-                  />
-                </label>
-                <label className={styles.formField}>
-                  <span>Тип поля</span>
-                  <select
-                    onChange={(event) => {
-                      const { value } = event.currentTarget;
-
-                      setNewFieldForm((current) => ({
-                        ...current,
-                        fieldType: value as StoryProfileField['fieldType'],
-                      }));
-                    }}
-                    value={newFieldForm.fieldType}
-                  >
-                    {fieldTypeOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={styles.formField}>
-                  <span>Формат значения</span>
-                  <select
-                    onChange={(event) => {
-                      const { value } = event.currentTarget;
-
-                      setNewFieldForm((current) => ({
-                        ...current,
-                        valueFormat: value as StoryProfileField['valueFormat'],
-                      }));
-                    }}
-                    value={newFieldForm.valueFormat}
-                  >
-                    {valueFormatOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label className={styles.formField}>
-                <span>Описание поля</span>
-                <textarea
-                  onChange={(event) => {
-                    const { value } = event.currentTarget;
-
-                    setNewFieldForm((current) => ({
-                      ...current,
-                      description: value,
-                    }));
-                  }}
-                  placeholder="Что хранится в этом поле и как его заполнять."
-                  rows={3}
-                  value={newFieldForm.description}
-                />
-              </label>
-              <label className={styles.formField}>
-                <span>Подсказка AI</span>
-                <textarea
-                  onChange={(event) => {
-                    const { value } = event.currentTarget;
-
-                    setNewFieldForm((current) => ({
-                      ...current,
-                      promptHint: value,
-                    }));
-                  }}
-                  placeholder="Опциональная инструкция для ассистентов."
-                  rows={2}
-                  value={newFieldForm.promptHint}
-                />
-              </label>
-              <div className={styles.formToggles}>
-                <label className={styles.toggle}>
-                  <input
-                    checked={newFieldForm.aiEditable}
-                    onChange={(event) => {
-                      const { checked } = event.currentTarget;
-
-                      setNewFieldForm((current) => ({
-                        ...current,
-                        aiEditable: checked,
-                      }));
-                    }}
-                    type="checkbox"
-                  />
-                  <span>AI может править</span>
-                </label>
-                <label className={styles.toggle}>
-                  <input
-                    checked={newFieldForm.includeInContext}
-                    onChange={(event) => {
-                      const { checked } = event.currentTarget;
-
-                      setNewFieldForm((current) => ({
-                        ...current,
-                        includeInContext: checked,
-                      }));
-                    }}
-                    type="checkbox"
-                  />
-                  <span>Добавлять в контекст</span>
-                </label>
-                <label className={styles.toggle}>
-                  <input
-                    checked={newFieldForm.isRequired}
-                    onChange={(event) => {
-                      const { checked } = event.currentTarget;
-
-                      setNewFieldForm((current) => ({
-                        ...current,
-                        isRequired: checked,
-                      }));
-                    }}
-                    type="checkbox"
-                  />
-                  <span>Обязательное</span>
-                </label>
-              </div>
-              <div className={styles.formActions}>
-                <Button disabled={saveStatus === 'saving'} type="submit" variant="primary">
-                  Создать поле профиля
-                </Button>
-                <Button
-                  disabled={saveStatus === 'saving'}
-                  onClick={() => {
-                    setIsCreateFormOpen(false);
-                    setNewFieldForm(createEmptyProfileFieldForm());
-                    setIsNewFieldKeyTouched(false);
-                  }}
-                >
-                  Отмена
-                </Button>
-              </div>
-            </form>
-          ) : null}
           <section aria-label="Список полей профиля" className={styles.fieldGrid}>
             {fields.map((field) => (
               <ProfileFieldCard
                 disabled={saveStatus === 'saving'}
                 field={field}
                 key={field.id}
+                onEdit={() => handleEditOpen(field.id)}
                 onEnabledChange={(isEnabled) => void handleFieldEnabledChange(field, isEnabled)}
               />
             ))}
@@ -500,10 +260,12 @@ export function StoryProfileFieldsScreen({
 function ProfileFieldCard({
   disabled,
   field,
+  onEdit,
   onEnabledChange,
 }: {
   readonly disabled: boolean;
   readonly field: StoryProfileField;
+  readonly onEdit: () => void;
   readonly onEnabledChange: (isEnabled: boolean) => void;
 }): JSX.Element {
   return (
@@ -513,16 +275,23 @@ function ProfileFieldCard({
           <span className={styles.fieldKey}>{field.key}</span>
           <h2>{field.label}</h2>
         </div>
-        <label className={styles.toggle}>
-          <input
-            aria-label={`Включить ${field.label}`}
-            checked={field.isEnabled}
-            disabled={field.isSystem || disabled}
-            onChange={(event) => onEnabledChange(event.currentTarget.checked)}
-            type="checkbox"
-          />
-          <span>{field.isEnabled ? 'Включено' : 'Отключено'}</span>
-        </label>
+        <div className={styles.fieldCardActions}>
+          <IconButton disabled={disabled} label={`Редактировать ${field.label}`} onClick={onEdit}>
+            <Pencil size={15} aria-hidden="true" />
+          </IconButton>
+          <label
+            className={styles.fieldCardToggle}
+            title={field.isEnabled ? 'Отключить поле' : 'Включить поле'}
+          >
+            <input
+              aria-label={`${field.isEnabled ? 'Отключить' : 'Включить'} ${field.label}`}
+              checked={field.isEnabled}
+              disabled={field.isSystem || disabled}
+              onChange={(event) => onEnabledChange(event.currentTarget.checked)}
+              type="checkbox"
+            />
+          </label>
+        </div>
       </header>
       {field.description.length > 0 ? <p>{field.description}</p> : null}
       <div className={styles.badges} aria-label="Свойства поля">
@@ -535,6 +304,9 @@ function ProfileFieldCard({
           </span>
         ) : null}
         {field.isRequired ? <span>обязательное</span> : null}
+        {field.kindId === 'character' ? (
+          <span>{describeProfileFieldGenderScope(field.genderScope)}</span>
+        ) : null}
         {field.aiEditable ? <span>AI</span> : null}
         {field.includeInContext ? <span>контекст</span> : null}
       </div>

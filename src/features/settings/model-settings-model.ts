@@ -186,9 +186,7 @@ export function createAddProviderModelInput(
   }
 
   const rerankerSettings =
-    input.modelType === 'reranker'
-      ? toRerankerSettingsInput(input.rerankerSettings)
-      : undefined;
+    input.modelType === 'reranker' ? toRerankerSettingsInput(input.rerankerSettings) : undefined;
 
   if (input.modelType === 'reranker' && rerankerSettings === null) {
     return null;

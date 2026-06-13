@@ -1,8 +1,15 @@
 import { mergeMessage } from '@features/chat/chat-message-model';
 import type { IpcRequest, IpcResponse } from '@shared/ipc';
 import {
+  formatStoryProfileFieldPromptBlock,
+  type StoryProfilePromptJsonValue,
+} from '@shared/story-profile-field-prompts';
+import {
+  CHARACTER_AGENT_PATCH_TOOL_NAME,
   CHARACTER_PROFILE_PATCH_TOOL_NAME,
+  parseCharacterAgentPatchToolCall,
   parseCharacterProfilePatchToolCall,
+  type CharacterAgentPatchToolCall,
   type CharacterProfilePatchToolCall,
 } from './story-character-assistant-tools';
 import {
@@ -28,8 +35,19 @@ export type EntityProfilePatchToolCall =
   | CharacterProfilePatchToolCall
   | GroupProfilePatchToolCall
   | LocationProfilePatchToolCall;
+export type EntityAgentPatchToolCall = CharacterAgentPatchToolCall;
+
+export type StoryCharacterAssistantAgentProfile = {
+  readonly boundariesText: string;
+  readonly displayName: string;
+  readonly enabled: boolean;
+  readonly goalsText: string;
+  readonly privateNotes?: string;
+  readonly publicPersona: string;
+};
 
 export type StoryCharacterAssistantProfile = {
+  readonly agent?: StoryCharacterAssistantAgentProfile;
   readonly description: string;
   readonly fields: readonly StoryCharacterAssistantProfileField[];
   readonly displayName: string;
@@ -45,9 +63,13 @@ export type StoryCharacterAssistantProfile = {
 export type StoryCharacterAssistantProfileField = {
   readonly aiEditable: boolean;
   readonly description: string;
+  readonly fieldType?: string;
+  readonly genderScope?: string;
   readonly includeInContext: boolean;
   readonly key: string;
   readonly promptHint: string;
+  readonly settings?: StoryProfilePromptJsonValue;
+  readonly valueFormat?: string;
 };
 
 export const CHARACTER_ASSISTANT_TITLE = 'Ассистент персонажа';
@@ -215,24 +237,24 @@ export function parseEntityProfilePatchToolCall(
   return parseCharacterProfilePatchToolCall(content);
 }
 
+export function parseEntityAgentPatchToolCall(
+  assistantKind: EntityAssistantKind,
+  content: string,
+): EntityAgentPatchToolCall | null {
+  if (assistantKind !== 'character') {
+    return null;
+  }
+
+  return parseCharacterAgentPatchToolCall(content);
+}
+
 export function formatProfileFieldHints(
   fields: readonly StoryCharacterAssistantProfileField[],
 ): string {
-  if (fields.length === 0) {
-    return 'Активных полей нет.';
-  }
-
-  return fields
-    .map((field) => {
-      const rules = [field.description, field.promptHint].filter(Boolean).join(' ');
-      const flags = [
-        field.aiEditable ? 'tool:yes' : 'tool:no',
-        field.includeInContext ? 'context:yes' : 'context:no',
-      ].join(', ');
-
-      return `- ${field.key} (${flags}): ${rules || 'без дополнительного правила'}`;
-    })
-    .join('\n');
+  return formatStoryProfileFieldPromptBlock(fields, {
+    emptyText: 'Активных полей нет.',
+    includeToolContext: true,
+  });
 }
 
 export function getMessageRoleLabel(role: CharacterAssistantMessage['role']): string {
@@ -345,6 +367,9 @@ function buildCharacterAssistantPrompt(
     'Ты AI ассистент карточки персонажа интерактивной истории.',
     'Работай в одном чате: можешь обсуждать персонажа обычным текстом или предлагать структурные правки его карточки через tool.',
     `Если пользователь просит совет, анализ, вопросы, варианты, проверку логики или данных недостаточно для изменения карточки - отвечай обычным текстом и не вызывай ${CHARACTER_PROFILE_PATCH_TOOL_NAME}.`,
+    `Если пользователь явно просит заполнить, настроить, изменить или дополнить агента персонажа - предлагай правку только через tool ${CHARACTER_AGENT_PATCH_TOOL_NAME}.`,
+    `Tool ${CHARACTER_AGENT_PATCH_TOOL_NAME} принимает только плоский JSON: ${createCharacterAgentToolExample()}.`,
+    'Для агента publicPersona - публичная инструкция поведения агента, goals - цели агента построчно, boundaries - ограничения построчно, privateNotes - скрытые заметки; privateNotes заполняй только если пользователь явно просит внутренние/приватные заметки.',
     `Если пользователь явно просит изменить, заполнить, обновить, переписать или дополнить поля карточки персонажа - предлагай правку только через tool ${CHARACTER_PROFILE_PATCH_TOOL_NAME}.`,
     `Не вызывай ${CHARACTER_PROFILE_PATCH_TOOL_NAME} по умолчанию. Tool нужен только для конкретного изменения полей карточки, а не для каждого ответа.`,
     `Tool ${CHARACTER_PROFILE_PATCH_TOOL_NAME} принимает только плоский JSON: ${createCharacterToolExample(editableFields)}.`,
@@ -362,6 +387,8 @@ function buildCharacterAssistantPrompt(
     `Проект: ${JSON.stringify(project.title)}.`,
     'Текущая карточка персонажа:',
     truncateProfileForPrompt(JSON.stringify(flattenProfileForPrompt(profile), null, 2)),
+    'Текущая конфигурация агента персонажа:',
+    JSON.stringify(flattenAgentForPrompt(profile.agent), null, 2),
   ].join('\n\n');
 }
 
@@ -435,6 +462,18 @@ function flattenProfileForPrompt(profile: StoryCharacterAssistantProfile): Recor
   };
 }
 
+function flattenAgentForPrompt(
+  agent: StoryCharacterAssistantProfile['agent'],
+): Record<string, string | boolean> {
+  return {
+    boundaries: agent?.boundariesText ?? '',
+    displayName: agent?.displayName ?? '',
+    enabled: agent?.enabled ?? false,
+    goals: agent?.goalsText ?? '',
+    publicPersona: agent?.publicPersona ?? '',
+  };
+}
+
 function createCharacterToolExample(
   editableFields: readonly StoryCharacterAssistantProfileField[],
 ): string {
@@ -451,6 +490,19 @@ function createCharacterToolExample(
     importance: '0-5',
     visibility: 'assistant-visible|user-visible|private',
     ...editableFieldExample,
+  });
+}
+
+function createCharacterAgentToolExample(): string {
+  return JSON.stringify({
+    tool: CHARACTER_AGENT_PATCH_TOOL_NAME,
+    summary: 'короткое описание',
+    enabled: true,
+    displayName: '...',
+    publicPersona: '...',
+    goals: ['...'],
+    boundaries: ['...'],
+    privateNotes: '...',
   });
 }
 

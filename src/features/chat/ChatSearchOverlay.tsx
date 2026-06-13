@@ -121,10 +121,7 @@ export function ChatSearchOverlay({
 
   return (
     <ModalBackdrop className={styles.searchOverlayBackdrop}>
-      <ModalDialog
-        className={styles.searchOverlaySurface}
-        labelledBy="chat-search-title"
-      >
+      <ModalDialog className={styles.searchOverlaySurface} labelledBy="chat-search-title">
         <ModalHeader
           closeLabel={t('chat.searchClose')}
           onClose={onClose}
@@ -269,7 +266,9 @@ function SearchResultRow({
       >
         <span className={styles.searchResultMeta}>
           {getRoleLabel(result.message.role, t)}
-          <time dateTime={result.message.createdAt}>{formatSearchResultDate(result.message.createdAt)}</time>
+          <time dateTime={result.message.createdAt}>
+            {formatSearchResultDate(result.message.createdAt)}
+          </time>
         </span>
         <span className={styles.searchSnippet}>
           {splitSearchSnippet(result.snippet).map((part, index) =>

@@ -62,7 +62,11 @@ describe('StorySessionScreenView', () => {
           onGenerateChoices,
           onOpenDebug: vi.fn(),
           onOpenTrace: vi.fn(),
+          onRegenerateNarratorTurn: vi.fn(),
+          onRetryNarratorTurn: vi.fn(),
           onSelectChoice: vi.fn(),
+          regeneratePendingForMessageId: null,
+          retryPendingForMessageId: null,
         }}
       />,
     );
@@ -118,6 +122,13 @@ function emptyDialogs() {
       onRoleChange: vi.fn(),
       onSave: vi.fn(),
       role: null,
+    },
+    regenerate: {
+      error: null,
+      isOpen: false,
+      isSaving: false,
+      onClose: vi.fn(),
+      onSubmit: vi.fn(),
     },
     subjectiveInbox: {
       error: null,

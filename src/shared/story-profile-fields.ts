@@ -18,6 +18,8 @@ export const storyProfileFieldValueFormatSchema = z.enum([
   'enum_many',
 ]);
 
+export const storyProfileFieldGenderScopeSchema = z.enum(['all', 'male', 'female']);
+
 export const storyProfileFieldDtoSchema = z
   .object({
     id: storyIdSchema,
@@ -37,6 +39,7 @@ export const storyProfileFieldDtoSchema = z
     isRequired: z.boolean(),
     aiEditable: z.boolean(),
     includeInContext: z.boolean(),
+    genderScope: storyProfileFieldGenderScopeSchema.default('all'),
     sortOrder: z.number().int().min(0).max(100000),
     promptHint: trimmedStringSchema.max(4000),
     settings: jsonValueSchema,
@@ -60,6 +63,7 @@ export const storyProfileFieldCreateSchema = z
     isRequired: z.boolean().default(false),
     aiEditable: z.boolean().default(true),
     includeInContext: z.boolean().default(true),
+    genderScope: storyProfileFieldGenderScopeSchema.default('all'),
     sortOrder: z.number().int().min(0).max(100000).optional(),
     promptHint: trimmedStringSchema.max(4000).default(''),
     settings: jsonValueSchema.default({}),
@@ -70,10 +74,13 @@ export const storyProfileFieldPatchSchema = z
   .object({
     label: trimmedStringSchema.min(1).max(160).optional(),
     description: trimmedStringSchema.max(2000).optional(),
+    fieldType: storyProfileFieldTypeSchema.optional(),
+    valueFormat: storyProfileFieldValueFormatSchema.optional(),
     isEnabled: z.boolean().optional(),
     isRequired: z.boolean().optional(),
     aiEditable: z.boolean().optional(),
     includeInContext: z.boolean().optional(),
+    genderScope: storyProfileFieldGenderScopeSchema.optional(),
     sortOrder: z.number().int().min(0).max(100000).optional(),
     promptHint: trimmedStringSchema.max(4000).optional(),
     settings: jsonValueSchema.optional(),
@@ -82,6 +89,46 @@ export const storyProfileFieldPatchSchema = z
 
 export type StoryProfileFieldType = z.output<typeof storyProfileFieldTypeSchema>;
 export type StoryProfileFieldValueFormat = z.output<typeof storyProfileFieldValueFormatSchema>;
+export type StoryProfileFieldGenderScope = z.output<typeof storyProfileFieldGenderScopeSchema>;
 export type StoryProfileFieldCreate = z.output<typeof storyProfileFieldCreateSchema>;
 export type StoryProfileFieldDto = z.output<typeof storyProfileFieldDtoSchema>;
 export type StoryProfileFieldPatch = z.output<typeof storyProfileFieldPatchSchema>;
+
+export function normalizeStoryProfileGenderValue(
+  value: unknown,
+): StoryProfileFieldGenderScope | 'unknown' {
+  if (typeof value !== 'string') {
+    return 'unknown';
+  }
+
+  const normalized = value.trim().toLocaleLowerCase('ru-RU');
+
+  if (
+    ['m', 'male', 'man', 'boy', 'м', 'муж', 'мужской', 'мужчина', 'парень'].includes(normalized)
+  ) {
+    return 'male';
+  }
+
+  if (
+    ['f', 'female', 'woman', 'girl', 'ж', 'жен', 'женский', 'женщина', 'девушка'].includes(
+      normalized,
+    )
+  ) {
+    return 'female';
+  }
+
+  return 'unknown';
+}
+
+export function isStoryProfileFieldGenderScopeApplicable(
+  genderScope: StoryProfileFieldGenderScope | null | undefined,
+  genderValue: unknown,
+): boolean {
+  const scope = genderScope ?? 'all';
+
+  if (scope === 'all') {
+    return true;
+  }
+
+  return normalizeStoryProfileGenderValue(genderValue) === scope;
+}

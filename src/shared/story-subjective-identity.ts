@@ -5,8 +5,10 @@ export const STORY_SUBJECTIVE_SELF_TARGET_ENTITY_ID = null;
 export const STORY_CURRENT_THOUGHT_STATE_KEY = STORY_SUBJECTIVE_DEFAULT_STATE_KEY;
 export const STORY_DRIVE_STATE_KEY = STORY_SUBJECTIVE_DEFAULT_STATE_KEY;
 
-export const storySubjectiveSelfDefaultKindValues = ['currentThought', 'drive'] as const satisfies
-  readonly StorySubjectiveKind[];
+export const storySubjectiveSelfDefaultKindValues = [
+  'currentThought',
+  'drive',
+] as const satisfies readonly StorySubjectiveKind[];
 export const storySubjectiveTargetRequiredKindValues = [
   'sentiment',
   'belief',

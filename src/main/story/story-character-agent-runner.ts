@@ -41,6 +41,7 @@ export type RunStoryCharacterAgentsInput = {
   readonly recentMessages: readonly MessageRow[];
   readonly sceneSetup: StoryScenePreparation;
   readonly state: StoryMechanicsState;
+  readonly storyProfileContext?: string | null;
   readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
 };
 
@@ -131,6 +132,9 @@ export async function runStoryCharacterAgents(
           recentMessages: input.recentMessages,
           sceneSetup: input.sceneSetup,
           state: input.state,
+          ...(input.storyProfileContext === undefined
+            ? {}
+            : { storyProfileContext: input.storyProfileContext }),
           entityRefIndex,
         }),
       });
@@ -220,6 +224,7 @@ function buildAgentMessages(input: {
   readonly recentMessages: readonly MessageRow[];
   readonly sceneSetup: StoryScenePreparation;
   readonly state: StoryMechanicsState;
+  readonly storyProfileContext?: string | null;
   readonly entityRefIndex: ReadonlyMap<string, StoryRuntimeEntityRef>;
 }): ProviderChatMessage[] {
   return [
@@ -229,6 +234,10 @@ function buildAgentMessages(input: {
         'story character agent intent request',
         'Ты приватный агент отдельного персонажа. Верни только намерение персонажа для следующего хода нарратора.',
         'Не пиши прозу сцены. Не раскрывай private notes в ответе. Ответ строго JSON без markdown.',
+        'Все текстовые поля ответа JSON пиши на русском языке проекта; JSON-ключи остаются как в схеме.',
+        'В psycheSignals.summary, evidence и rationale не оставляй безымянные местоимения про присутствующих персонажей: называй цель именем или refSlug.',
+        'currentThought и drive остаются внутренними self/default слотами; если мысль или мотивация фактически описывает отношение к другому персонажу, дополнительно верни направленный sentiment, belief, phantom или desiredImage с targetEntityId этого персонажа.',
+        'Не копируй английские технические подсказки в пользовательские текстовые поля.',
         'Use psycheSignals only for noticeable private internal shifts. Each signal is this character self-report, not final prose.',
         'psycheSignals targetEntityId must be a known scene entity id or null. Allowed kinds: sentiment, belief, phantom, desiredImage, currentThought, drive.',
         'For drive psycheSignals, targetEntityId and stateKey will be normalized to self/default; emit them only for private persistent motivation.',
@@ -261,6 +270,7 @@ function buildAgentMessages(input: {
         )}`,
         `openingSituation: ${input.sceneSetup.openingSituation}`,
         `currentStats: ${input.state.stats.map((stat) => `${stat.id}=${stat.value}`).join('; ')}`,
+        ...formatStoryProfileContext(input.storyProfileContext),
       ].join('\n'),
     },
     {
@@ -454,6 +464,12 @@ function formatRecentMessages(messages: readonly MessageRow[]): string {
 
 function formatList(values: readonly string[]): string {
   return values.length === 0 ? 'none' : values.join(' | ');
+}
+
+function formatStoryProfileContext(context: string | null | undefined): string[] {
+  const trimmed = context?.trim();
+
+  return trimmed === undefined || trimmed.length === 0 ? [] : ['', trimmed];
 }
 
 function selectStoryCharacterAgentEntityIds(sceneSetup: StoryScenePreparation): string[] {

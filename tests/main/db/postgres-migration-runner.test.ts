@@ -132,7 +132,7 @@ async function expectFileChunkScopeProtection(
 
 describe('Postgres migration runner', () => {
   it('imports Postgres schema migrations as raw SQL', () => {
-    expect(postgresMigrations).toHaveLength(22);
+    expect(postgresMigrations).toHaveLength(23);
     expect(postgresMigrations[0]).toMatchObject({
       id: '0001_initial_schema',
       name: 'initial Postgres schema',
@@ -271,6 +271,14 @@ describe('Postgres migration runner', () => {
     expect(postgresMigrations[21]?.sql).toContain('story_subjective_states_kind_check');
     expect(postgresMigrations[21]?.sql).toContain('story_subjective_proposals_kind_check');
     expect(postgresMigrations[21]?.sql).toContain("'drive'");
+    expect(postgresMigrations[22]).toMatchObject({
+      id: '0023_story_profile_field_gender_scope',
+      name: 'story profile field gender scope',
+    });
+    expect(postgresMigrations[22]?.sql).toContain('ADD COLUMN IF NOT EXISTS gender_scope');
+    expect(postgresMigrations[22]?.sql).toContain(
+      'story_entity_profile_fields_gender_scope_kind_check',
+    );
   });
 
   it('applies migrations once and records them in the test schema', async () => {
@@ -316,9 +324,10 @@ describe('Postgres migration runner', () => {
         '0020_story_entity_ref_slug_required',
         '0021_story_subjective_state',
         '0022_story_subjective_drive',
+        '0023_story_profile_field_gender_scope',
       ]);
       expect(secondRun.appliedMigrationIds).toEqual([]);
-      expect(Number(migrationCount.rows[0]?.count)).toBe(22);
+      expect(Number(migrationCount.rows[0]?.count)).toBe(23);
       expect(projectTables.rows.map((row) => row.table_name)).toEqual(
         expect.arrayContaining([
           'app_settings',
@@ -352,6 +361,103 @@ describe('Postgres migration runner', () => {
           'schema_migrations',
         ]),
       );
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('adds character-only gender scope to story profile fields', async () => {
+    const fixture = await createPostgresTestDb();
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      await fixture.pool.query(`
+        INSERT INTO projects (id, type, title)
+        VALUES ('story-profile-gender-project', 'interactive-story', 'Gender Project')
+      `);
+      await fixture.pool.query(`
+        INSERT INTO story_entity_profile_fields (
+          id,
+          project_id,
+          kind_id,
+          key,
+          label,
+          field_type,
+          value_format,
+          storage_path
+        )
+        VALUES (
+          'field-legacy-all',
+          'story-profile-gender-project',
+          'character',
+          'legacy_note',
+          'Legacy note',
+          'short_text',
+          'free_text',
+          'attributes.legacy_note'
+        )
+      `);
+      await fixture.pool.query(`
+        INSERT INTO story_entity_profile_fields (
+          id,
+          project_id,
+          kind_id,
+          key,
+          label,
+          field_type,
+          value_format,
+          storage_path,
+          gender_scope
+        )
+        VALUES (
+          'field-male-character',
+          'story-profile-gender-project',
+          'character',
+          'beard_style',
+          'Beard style',
+          'short_text',
+          'free_text',
+          'attributes.beard_style',
+          'male'
+        )
+      `);
+
+      const fields = await fixture.pool.query<{ gender_scope: string; key: string }>(`
+        SELECT key, gender_scope
+        FROM story_entity_profile_fields
+        ORDER BY key
+      `);
+
+      expect(fields.rows).toEqual([
+        { key: 'beard_style', gender_scope: 'male' },
+        { key: 'legacy_note', gender_scope: 'all' },
+      ]);
+      await expect(
+        fixture.pool.query(`
+          INSERT INTO story_entity_profile_fields (
+            id,
+            project_id,
+            kind_id,
+            key,
+            label,
+            field_type,
+            value_format,
+            storage_path,
+            gender_scope
+          )
+          VALUES (
+            'field-location-male',
+            'story-profile-gender-project',
+            'location',
+            'male_only_location',
+            'Male only location',
+            'short_text',
+            'free_text',
+            'attributes.male_only_location',
+            'male'
+          )
+        `),
+      ).rejects.toThrow(/story_entity_profile_fields_gender_scope_kind_check/i);
     } finally {
       await fixture.cleanup();
     }
@@ -615,6 +721,7 @@ describe('Postgres migration runner', () => {
         '0020_story_entity_ref_slug_required',
         '0021_story_subjective_state',
         '0022_story_subjective_drive',
+        '0023_story_profile_field_gender_scope',
       ]);
       expect(entities.rows).toEqual([{ id: 'story-entity-with-ref', ref_slug: 'CH_BORIS_1' }]);
     } finally {
@@ -887,6 +994,7 @@ describe('Postgres migration runner', () => {
         '0020_story_entity_ref_slug_required',
         '0021_story_subjective_state',
         '0022_story_subjective_drive',
+        '0023_story_profile_field_gender_scope',
       ]);
 
       await seedFileChunkScopeFixture(fixture);

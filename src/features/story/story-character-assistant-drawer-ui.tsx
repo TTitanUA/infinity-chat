@@ -4,12 +4,15 @@ import { Button, ComposerBase, IconButton, StatusChip } from '@shared/ui';
 import {
   getAssistantProfileLabel,
   getMessageRoleLabel,
+  parseEntityAgentPatchToolCall,
   parseEntityProfilePatchToolCall,
   type CharacterAssistantMessage,
   type EntityAssistantKind,
   type LoadStatus,
 } from './story-character-assistant-drawer-model';
 import styles from './StoryDraftAssistantDrawer.module.css';
+
+export type ProfileProposalMessageStatus = 'available' | 'empty';
 
 type StoryCharacterAssistantDrawerViewProps = {
   readonly assistantInput: string;
@@ -35,6 +38,7 @@ type StoryCharacterAssistantDrawerViewProps = {
   readonly onRegenerate: (message: CharacterAssistantMessage) => void;
   readonly onRequestClear: () => void;
   readonly onSubmit: FormEventHandler<HTMLFormElement>;
+  readonly proposalMessageStatuses: Readonly<Record<string, ProfileProposalMessageStatus>>;
   readonly requestPending: boolean;
   readonly runtimeError: string | null;
   readonly settingsOpen: boolean;
@@ -51,6 +55,7 @@ type StoryCharacterAssistantMessageListProps = {
   readonly onClearCancel: () => void;
   readonly onClearConfirm: () => void;
   readonly onRegenerate: (message: CharacterAssistantMessage) => void;
+  readonly proposalMessageStatuses: Readonly<Record<string, ProfileProposalMessageStatus>>;
   readonly requestPending: boolean;
 };
 
@@ -75,6 +80,7 @@ export function StoryCharacterAssistantDrawerView({
   onRegenerate,
   onRequestClear,
   onSubmit,
+  proposalMessageStatuses,
   requestPending,
   runtimeError,
   settingsOpen,
@@ -118,6 +124,7 @@ export function StoryCharacterAssistantDrawerView({
         onClearCancel={onClearCancel}
         onClearConfirm={onClearConfirm}
         onRegenerate={onRegenerate}
+        proposalMessageStatuses={proposalMessageStatuses}
         requestPending={requestPending}
       />
 
@@ -171,6 +178,7 @@ export function StoryCharacterAssistantMessageList({
   onClearCancel,
   onClearConfirm,
   onRegenerate,
+  proposalMessageStatuses,
   requestPending,
 }: StoryCharacterAssistantMessageListProps): JSX.Element {
   const isThinking = isSending || isRegenerating;
@@ -205,7 +213,13 @@ export function StoryCharacterAssistantMessageList({
       {messages.map((message) => (
         <article className={styles.chatMessage} data-role={message.role} key={message.id}>
           <strong>{getMessageRoleLabel(message.role)}</strong>
-          <StoryCharacterAssistantMessageContent assistantKind={assistantKind} message={message} />
+          <StoryCharacterAssistantMessageContent
+            assistantKind={assistantKind}
+            message={message}
+            {...(proposalMessageStatuses[message.id] === undefined
+              ? {}
+              : { proposalStatus: proposalMessageStatuses[message.id] })}
+          />
           {message.role === 'assistant' && latestAssistantMessageId === message.id ? (
             <div className={styles.messageActions}>
               <IconButton
@@ -232,9 +246,11 @@ export function StoryCharacterAssistantMessageList({
 function StoryCharacterAssistantMessageContent({
   assistantKind,
   message,
+  proposalStatus,
 }: {
   readonly assistantKind: EntityAssistantKind;
   readonly message: CharacterAssistantMessage;
+  readonly proposalStatus?: ProfileProposalMessageStatus;
 }): JSX.Element {
   if (message.role === 'assistant') {
     const toolCall = parseEntityProfilePatchToolCall(assistantKind, message.content);
@@ -243,7 +259,26 @@ function StoryCharacterAssistantMessageContent({
       return (
         <div className={styles.toolProposal}>
           <p>{toolCall.summary}</p>
-          <span>Предложены правки в профиле {getAssistantProfileLabel(assistantKind)}.</span>
+          {proposalStatus === 'empty' ? (
+            <span>Применимых изменений в текущей карточке нет.</span>
+          ) : (
+            <span>Предложены правки в профиле {getAssistantProfileLabel(assistantKind)}.</span>
+          )}
+        </div>
+      );
+    }
+
+    const agentToolCall = parseEntityAgentPatchToolCall(assistantKind, message.content);
+
+    if (agentToolCall !== null) {
+      return (
+        <div className={styles.toolProposal}>
+          <p>{agentToolCall.summary}</p>
+          {proposalStatus === 'empty' ? (
+            <span>Применимых изменений в текущем агенте нет.</span>
+          ) : (
+            <span>Предложены правки агента персонажа.</span>
+          )}
         </div>
       );
     }

@@ -239,10 +239,7 @@ function formatSubjectiveRow(
 }
 
 function formatSubjectiveLine(line: string, evidence: string | null): string {
-  return [
-    line,
-    evidence === null ? null : `  evidence: ${evidence}`,
-  ]
+  return [line, evidence === null ? null : `  evidence: ${evidence}`]
     .filter((line): line is string => line !== null)
     .join('\n');
 }

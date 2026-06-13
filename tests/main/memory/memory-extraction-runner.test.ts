@@ -5,7 +5,10 @@ import { createMemoryExtractionRunner } from '@main/memory/memory-extraction-run
 
 describe('memory extraction runner', () => {
   it('runs at most one claim loop at a time', async () => {
-    const claimAndRun = vi.fn().mockResolvedValueOnce({ candidateCount: 1 }).mockResolvedValue(null);
+    const claimAndRun = vi
+      .fn()
+      .mockResolvedValueOnce({ candidateCount: 1 })
+      .mockResolvedValue(null);
     const runner = createMemoryExtractionRunner({
       claimAndRun,
       intervalMs: 1000,

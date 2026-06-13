@@ -1,12 +1,13 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
+import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
 import type { StoryCharacterAssistantProfile } from './story-character-assistant-drawer-model';
 import {
   extractAgeTokenFromAppearance,
+  isKnownCharacterProfileFieldKey,
   normalizeImportanceInput,
   normalizeImportanceNumber,
   stripAgeFromAppearance,
-  toCharacterProfileFieldKey,
 } from './story-character-profile-primitives';
 import type { CharacterProfileFieldKey } from './story-character-profile-primitives';
 
@@ -16,20 +17,37 @@ export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[num
 export type { CharacterProfileFieldKey } from './story-character-profile-primitives';
 
 export type CharacterProfileStatus = 'candidate' | 'confirmed' | 'draft';
+export type CharacterGenderValue = 'Мужчина' | 'Женщина' | 'Оно';
 
-export type CharacterAttributesDraft = Record<CharacterProfileFieldKey, string> & {
+export type CharacterAttributesDraft = {
+  readonly age: string;
+  readonly appearance: string;
+  readonly clothing: string;
+  readonly extras: string;
+  readonly fears: string;
+  readonly gender: string;
+  readonly goals: string;
   readonly importance: string;
+  readonly manners: string;
+  readonly personality: string;
+  readonly relations_summary: string;
+  readonly role: string;
   readonly status: CharacterProfileStatus;
-};
+} & Record<string, string>;
 
 export type CharacterProfileFieldDefinition = {
   readonly aiEditable?: boolean;
   readonly description: string;
+  readonly fieldType?: ProfileFieldSchema['fieldType'];
+  readonly genderScope?: ProfileFieldSchema['genderScope'];
   readonly includeInContext?: boolean;
+  readonly isRequired?: boolean;
   readonly key: CharacterProfileFieldKey;
   readonly label: string;
   readonly promptHint?: string;
   readonly rows?: number;
+  readonly settings?: ProfileFieldSchema['settings'];
+  readonly valueFormat?: ProfileFieldSchema['valueFormat'];
 };
 
 export type CharacterAgentDraft = {
@@ -55,6 +73,15 @@ export const profileStatusOptions = [
   { id: 'candidate', label: 'Кандидат' },
   { id: 'confirmed', label: 'Подтверждено' },
 ] satisfies readonly { readonly id: CharacterProfileStatus; readonly label: string }[];
+
+export const characterGenderOptions = [
+  { label: 'Мужчина', value: 'Мужчина' },
+  { label: 'Женщина', value: 'Женщина' },
+  { label: 'Оно', value: 'Оно' },
+] satisfies readonly {
+  readonly label: CharacterGenderValue;
+  readonly value: CharacterGenderValue;
+}[];
 
 export const profileFieldDefinitions = [
   {
@@ -151,30 +178,40 @@ export function createActiveProfileFieldDefinitions(
   fields: readonly ProfileFieldSchema[],
 ): readonly CharacterProfileFieldDefinition[] {
   const definitions = sortProfileFields(fields)
-    .filter((field) => field.storagePath === `attributes.${field.key}`)
-    .flatMap((field) => {
-      const key = toCharacterProfileFieldKey(field.key);
-
-      if (key === null) {
-        return [];
-      }
-
+    .filter((field) => field.storagePath === `attributes.${field.key}` && field.key !== 'name')
+    .map((field) => {
+      const key = field.key;
       const fallbackDefinition = profileFieldDefinitions.find((item) => item.key === key);
+      const isGenderField = key === 'gender';
 
-      return [
-        {
-          aiEditable: field.aiEditable,
-          description: field.description || fallbackDefinition?.description || '',
-          includeInContext: field.includeInContext,
-          key,
-          label: key,
-          promptHint: field.promptHint,
-          ...(fallbackDefinition?.rows === undefined ? {} : { rows: fallbackDefinition.rows }),
-        },
-      ];
+      return {
+        aiEditable: field.aiEditable,
+        description: field.description || fallbackDefinition?.description || '',
+        fieldType: isGenderField ? 'select' : field.fieldType,
+        genderScope: field.genderScope,
+        includeInContext: field.includeInContext,
+        isRequired: field.isRequired,
+        key,
+        label: field.label || fallbackDefinition?.label || key,
+        promptHint: field.promptHint,
+        settings: isGenderField
+          ? { options: characterGenderOptions.map((option) => option.value) }
+          : field.settings,
+        valueFormat: isGenderField ? 'enum_one' : field.valueFormat,
+        ...(fallbackDefinition?.rows === undefined ? {} : { rows: fallbackDefinition.rows }),
+      };
     });
 
   return definitions.length > 0 ? definitions : profileFieldDefinitions;
+}
+
+export function filterProfileFieldDefinitionsByGender(
+  definitions: readonly CharacterProfileFieldDefinition[],
+  genderValue: string,
+): readonly CharacterProfileFieldDefinition[] {
+  return definitions.filter((definition) =>
+    isStoryProfileFieldGenderScopeApplicable(definition.genderScope, genderValue),
+  );
 }
 
 export function createAssistantProfile(
@@ -186,6 +223,13 @@ export function createAssistantProfile(
   const displayName = `${form.label} (${refSlug})`;
 
   return {
+    agent: {
+      boundariesText: form.agent.boundariesText,
+      displayName: form.agent.displayName,
+      enabled: form.agent.enabled,
+      goalsText: form.agent.goalsText,
+      publicPersona: form.agent.publicPersona,
+    },
     description: form.summary,
     displayName,
     id: profileId,
@@ -194,14 +238,18 @@ export function createAssistantProfile(
     fields: profileDefinitions.map((field) => ({
       aiEditable: field.aiEditable !== false,
       description: field.description,
+      genderScope: field.genderScope ?? 'all',
       includeInContext: field.includeInContext !== false,
       key: field.key,
       promptHint: field.promptHint ?? '',
+      ...(field.fieldType === undefined ? {} : { fieldType: field.fieldType }),
+      ...(field.settings === undefined ? {} : { settings: field.settings }),
+      ...(field.valueFormat === undefined ? {} : { valueFormat: field.valueFormat }),
     })),
     profile: Object.fromEntries(
       profileDefinitions
         .filter((field) => field.includeInContext !== false)
-        .map((field) => [field.key, form.attributes[field.key]]),
+        .map((field) => [field.key, form.attributes[field.key] ?? '']),
     ),
     refSlug,
     status: form.attributes.status,
@@ -220,14 +268,14 @@ export function createCharacterAttributes({
   readonly name: string;
   readonly sourceNodeId: string;
 }): JsonValue {
-  return {
+  const attributes: Record<string, JsonValue> = {
     ...toRecord(existingAttributes),
     age: draft.age.trim(),
     appearance: stripAgeFromAppearance(draft.appearance, draft.age).trim(),
     clothing: draft.clothing.trim(),
     extras: draft.extras.trim(),
     fears: draft.fears.trim(),
-    gender: draft.gender.trim(),
+    gender: normalizeCharacterGenderInput(draft.gender),
     goals: draft.goals.trim(),
     importance: normalizeImportanceNumber(draft.importance),
     manners: draft.manners.trim(),
@@ -239,6 +287,22 @@ export function createCharacterAttributes({
     sourceNodeId,
     storyCharacterProfileVersion: 2,
   };
+
+  Object.entries(draft).forEach(([key, value]) => {
+    if (isReservedCharacterDraftKey(key) || isKnownCharacterProfileFieldKey(key)) {
+      return;
+    }
+
+    const trimmedValue = value.trim();
+
+    if (trimmedValue.length > 0) {
+      attributes[key] = trimmedValue;
+    } else {
+      delete attributes[key];
+    }
+  });
+
+  return attributes;
 }
 
 export function createAgentConfig(agentDraft: CharacterAgentDraft) {
@@ -297,13 +361,13 @@ function normalizeCharacterAttributes(attributes: JsonValue | undefined): Charac
     .filter(Boolean)
     .join('\n');
 
-  return {
+  const normalized: CharacterAttributesDraft = {
     age: rawAge || extractAgeTokenFromAppearance(rawAppearance) || '',
     appearance: stripAgeFromAppearance(rawAppearance, rawAge),
     clothing: getRecordString(record, 'clothing'),
     extras: getRecordString(record, 'extras') || legacyExtras,
     fears: getRecordString(record, 'fears') || getRecordString(record, 'conflict'),
-    gender: getRecordString(record, 'gender'),
+    gender: normalizeCharacterGenderInput(getRecordString(record, 'gender')),
     goals: getRecordString(record, 'goals') || getRecordString(record, 'motivation'),
     importance: normalizeImportanceInput(getRecordString(record, 'importance') || '3'),
     manners: getRecordString(record, 'manners') || getRecordString(record, 'voice'),
@@ -315,6 +379,27 @@ function normalizeCharacterAttributes(attributes: JsonValue | undefined): Charac
       getRecordString(record, 'profileStatus') || getRecordString(record, 'status'),
     ),
   };
+
+  Object.entries(record).forEach(([key, value]) => {
+    if (isReservedCharacterDraftKey(key) || isKnownCharacterProfileFieldKey(key)) {
+      return;
+    }
+
+    normalized[key] = getJsonValueString(value);
+  });
+
+  return normalized;
+}
+
+function isReservedCharacterDraftKey(key: string): boolean {
+  return [
+    'importance',
+    'name',
+    'profileStatus',
+    'sourceNodeId',
+    'status',
+    'storyCharacterProfileVersion',
+  ].includes(key);
 }
 
 function normalizeProfileStatus(
@@ -336,6 +421,20 @@ function normalizeProfileStatus(
   return fallback;
 }
 
+export function normalizeCharacterGenderInput(value: string): CharacterGenderValue {
+  const normalized = value.trim().toLocaleLowerCase('ru-RU');
+
+  if (normalized === 'мужчина' || normalized === 'мужской' || normalized === 'male') {
+    return 'Мужчина';
+  }
+
+  if (normalized === 'женщина' || normalized === 'женский' || normalized === 'female') {
+    return 'Женщина';
+  }
+
+  return 'Оно';
+}
+
 function textToList(value: string): string[] {
   return [
     ...new Set(
@@ -348,8 +447,10 @@ function textToList(value: string): string[] {
 }
 
 function getRecordString(record: Record<string, JsonValue>, key: string): string {
-  const value = record[key];
+  return getJsonValueString(record[key]);
+}
 
+function getJsonValueString(value: JsonValue | undefined): string {
   if (typeof value === 'string') {
     return value;
   }

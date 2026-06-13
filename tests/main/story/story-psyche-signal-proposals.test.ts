@@ -209,6 +209,20 @@ describe('createPsycheSignalProposalDrafts', () => {
 
     expect(drafts).toEqual([]);
   });
+
+  it('uses Russian fallback rationale for empty agent self-reports', () => {
+    const drafts = createPsycheSignalProposalDrafts({
+      characterAgentIntents: [
+        characterIntent({
+          psycheSignals: [validSignal({ rationale: '' })],
+        }),
+      ],
+      storyEntityRefs,
+      holderEntityIds: ['actor-max'],
+    });
+
+    expect(drafts[0]?.rationale).toBe('Самоотчет психики персонажа.');
+  });
 });
 
 describe('dedupeExtractorDraftsAgainstPsycheSignalDrafts', () => {

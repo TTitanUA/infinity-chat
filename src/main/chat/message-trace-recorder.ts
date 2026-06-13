@@ -165,7 +165,10 @@ function toTraceJsonValue(value: unknown, depth = 0): JsonValue {
       return '[truncated:depth]';
     }
 
-    const entries = Object.entries(value as Record<string, unknown>).slice(0, MAX_TRACE_OBJECT_KEYS);
+    const entries = Object.entries(value as Record<string, unknown>).slice(
+      0,
+      MAX_TRACE_OBJECT_KEYS,
+    );
     const output: { [key: string]: JsonValue } = {};
 
     for (const [key, entryValue] of entries) {

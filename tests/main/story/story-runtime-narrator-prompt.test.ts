@@ -73,6 +73,26 @@ describe('story runtime narrator prompt', () => {
     expect(prompt).not.toContain('"Sure"');
     expect(prompt).not.toContain('"Of course"');
   });
+
+  it('includes story profile context for scene profile parameters', () => {
+    const prompt = buildStoryNarratorSystemPrompt({
+      ...promptFixture(),
+      storyProfileContext: [
+        'Story profile context:',
+        'Use these profile values as durable scene constraints.',
+        'Schema:',
+        '- attractiveness_level (Уровень выразительности): type=number; format=number; required=false; settings=min=1, max=10, step=1, unit=ур.',
+        'Scene entity profile values:',
+        '- Hero (CH_HERO_1) [character]: attractiveness_level=7',
+      ].join('\n'),
+    } as Parameters<typeof buildStoryNarratorSystemPrompt>[0] & {
+      readonly storyProfileContext: string;
+    });
+
+    expect(prompt).toContain('Story profile context:');
+    expect(prompt).toContain('settings=min=1, max=10, step=1, unit=ур.');
+    expect(prompt).toContain('Hero (CH_HERO_1) [character]: attractiveness_level=7');
+  });
 });
 
 function promptFixture(): Parameters<typeof buildStoryNarratorSystemPrompt>[0] {

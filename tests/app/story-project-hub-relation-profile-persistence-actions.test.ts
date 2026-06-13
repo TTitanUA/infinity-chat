@@ -9,9 +9,7 @@ import type { StoryHubRelationProfile } from '@features/story/story-project-hub-
 import type { StoryCodexRelation } from '@features/story/story-project-hub-map-model';
 import type { StoryMapLoadState } from '@features/story/story-project-hub-map-state';
 
-const profile = (
-  overrides: Partial<StoryHubRelationProfile> = {},
-): StoryHubRelationProfile => ({
+const profile = (overrides: Partial<StoryHubRelationProfile> = {}): StoryHubRelationProfile => ({
   attributes: {
     dynamics: 'поддержка через споры',
     profileStatus: 'candidate',
@@ -88,21 +86,16 @@ describe('story-project-hub-relation-profile-persistence-actions', () => {
       },
     );
     const prependRelations = vi.fn(
-      (
-        current: StoryMapLoadState,
-        relations: readonly StoryCodexRelation[],
-      ): StoryMapLoadState => {
+      (current: StoryMapLoadState, relations: readonly StoryCodexRelation[]): StoryMapLoadState => {
         expect(current).toBe(currentMapState);
         expect(relations).toEqual([createdRelation]);
         return nextMapState;
       },
     );
-    const setMapLoadState = vi.fn(
-      (updater: (current: StoryMapLoadState) => StoryMapLoadState) => {
-        calls.push('map:set');
-        mapUpdater = updater;
-      },
-    );
+    const setMapLoadState = vi.fn((updater: (current: StoryMapLoadState) => StoryMapLoadState) => {
+      calls.push('map:set');
+      mapUpdater = updater;
+    });
     const setPipeline = vi.fn((state: unknown) => {
       calls.push(state === null ? 'pipeline:null' : `pipeline:${JSON.stringify(state)}`);
     });

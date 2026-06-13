@@ -104,9 +104,7 @@ type StoryHubExtractionCandidateExpansionSetter<
     | StoryHubExpandingPipelineState<TCandidate>,
 ) => void;
 type StoryHubExtractionBusyStarter = (isBusy: true) => void;
-type StoryHubExtractionBusySetter =
-  & StoryHubExtractionBusyResetter
-  & StoryHubExtractionBusyStarter;
+type StoryHubExtractionBusySetter = StoryHubExtractionBusyResetter & StoryHubExtractionBusyStarter;
 
 export function createStoryHubExtractionCloseHandler(
   setPipeline: StoryHubExtractionPipelineResetter,
@@ -194,10 +192,7 @@ export function applyStoryHubExtractionProfilePersistenceResult(
 
 export function applyStoryHubExtractionProfilePersistenceFailure<
   TProfile extends StoryHubExtractionProfile,
->(
-  message: string,
-  setPipeline: StoryHubExtractionReviewPipelineSetter<TProfile>,
-): void {
+>(message: string, setPipeline: StoryHubExtractionReviewPipelineSetter<TProfile>): void {
   setPipeline(createStoryHubErrorPipelineState(message));
 }
 
@@ -278,9 +273,7 @@ export function createStoryHubExtractionProgressHandler<
   };
 }
 
-export function applyStoryHubExtractionExpansionResult<
-  TProfile extends StoryHubExtractionProfile,
->(
+export function applyStoryHubExtractionExpansionResult<TProfile extends StoryHubExtractionProfile>(
   result: StoryHubExtractionExpansionResult<TProfile>,
   setPipeline: StoryHubExtractionReviewPipelineSetter<TProfile>,
   setIsBusy: StoryHubExtractionBusyResetter,
@@ -312,9 +305,7 @@ export function createStoryHubExtractionFindingHandler(
   };
 }
 
-export function applyStoryHubExtractionCandidateResult<
-  TCandidate extends { readonly id: string },
->(
+export function applyStoryHubExtractionCandidateResult<TCandidate extends { readonly id: string }>(
   result: StoryHubExtractionCandidateResult<TCandidate>,
   setPipeline: StoryHubExtractionCandidatePipelineSetter<TCandidate>,
   setIsBusy: StoryHubExtractionBusyResetter,
@@ -331,9 +322,7 @@ export function applyStoryHubExtractionCandidateResult<
   setIsBusy(false);
 }
 
-export function applyStoryHubExtractionCandidateFailure<
-  TCandidate extends { readonly id: string },
->(
+export function applyStoryHubExtractionCandidateFailure<TCandidate extends { readonly id: string }>(
   actionMessage: string,
   pipelineMessage: string,
   setPipeline: StoryHubExtractionCandidatePipelineSetter<TCandidate>,

@@ -18,6 +18,7 @@ export type StoryContextStateInput = {
   readonly tokenizerProfile: TokenizerProfile;
   readonly state?: StoryMechanicsState;
   readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
+  readonly storyProfileContext?: string | null;
   readonly storyCanonContextMessage?: ProviderChatMessage | null;
   readonly latestAssemblyReport?: ChatContextAssemblyReport | null;
 };
@@ -37,6 +38,9 @@ export async function buildStoryContextState(
     tokenizerProfile: input.tokenizerProfile,
     ...(input.state === undefined ? {} : { state: input.state }),
     ...(input.storyEntityRefs === undefined ? {} : { storyEntityRefs: input.storyEntityRefs }),
+    ...(input.storyProfileContext === undefined
+      ? {}
+      : { storyProfileContext: input.storyProfileContext }),
     ...(input.storyCanonContextMessage === undefined
       ? {}
       : { storyCanonContextMessage: input.storyCanonContextMessage }),

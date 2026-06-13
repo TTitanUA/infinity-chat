@@ -13,7 +13,10 @@ type SetupScreenProps = {
 type SetupStep = 'welcome' | 'locale' | 'provider' | 'confirm';
 type ProviderMode = NonNullable<IpcRequest<'setup:complete'>['providerMode']>;
 type OpenAiCompatibleProviderInput = NonNullable<
-  Extract<IpcRequest<'setup:complete'>, { providerMode: 'openai-compatible' }>['openAiCompatibleProvider']
+  Extract<
+    IpcRequest<'setup:complete'>,
+    { providerMode: 'openai-compatible' }
+  >['openAiCompatibleProvider']
 >;
 type ProviderLocation = 'local' | 'external';
 type StepDirection = 'forward' | 'backward';
@@ -322,7 +325,11 @@ export function SetupScreen({ onCompleted }: SetupScreenProps): JSX.Element {
                 </Button>
               ) : null}
               {currentStep === 'confirm' ? (
-                <Button disabled={isSubmitting} onClick={() => void handleComplete()} variant="primary">
+                <Button
+                  disabled={isSubmitting}
+                  onClick={() => void handleComplete()}
+                  variant="primary"
+                >
                   {t('routes.setup.finish')}
                 </Button>
               ) : null}

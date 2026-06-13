@@ -11,6 +11,8 @@ import {
 import { getStoryChoiceGroupPresentation } from './story-session-choice-lifecycle-model';
 import {
   getSceneLengthPresentation,
+  getStoryChoiceGenerationActionPresentation,
+  getStoryNarratorRegeneratePresentation,
   getStoryNarratorRetryPresentation,
   getStoryMessagePresentation,
   getStoryTranscriptEmptyState,
@@ -26,8 +28,10 @@ type StorySessionTranscriptProps = {
   readonly onGenerateChoices: (message: ChatMessage) => void;
   readonly onOpenDebug: (message: ChatMessage) => void;
   readonly onOpenTrace: (message: ChatMessage) => void;
+  readonly onRegenerateNarratorTurn: (message: ChatMessage) => void;
   readonly onRetryNarratorTurn: (message: ChatMessage) => void;
   readonly onSelectChoice: (choice: StoryChoice) => void;
+  readonly regeneratePendingForMessageId: string | null;
   readonly retryPendingForMessageId: string | null;
 };
 
@@ -40,8 +44,10 @@ export function StorySessionTranscript({
   onGenerateChoices,
   onOpenDebug,
   onOpenTrace,
+  onRegenerateNarratorTurn,
   onRetryNarratorTurn,
   onSelectChoice,
+  regeneratePendingForMessageId,
   retryPendingForMessageId,
 }: StorySessionTranscriptProps): JSX.Element {
   const emptyState = getStoryTranscriptEmptyState({ isLoading, isReadOnly });
@@ -66,8 +72,10 @@ export function StorySessionTranscript({
             onGenerateChoices={onGenerateChoices}
             onOpenDebug={onOpenDebug}
             onOpenTrace={onOpenTrace}
+            onRegenerateNarratorTurn={onRegenerateNarratorTurn}
             onRetryNarratorTurn={onRetryNarratorTurn}
             onSelectChoice={onSelectChoice}
+            regeneratePendingForMessageId={regeneratePendingForMessageId}
             retryPendingForMessageId={retryPendingForMessageId}
           />
         ))
@@ -85,8 +93,10 @@ function StoryMessageItem({
   onGenerateChoices,
   onOpenDebug,
   onOpenTrace,
+  onRegenerateNarratorTurn,
   onRetryNarratorTurn,
   onSelectChoice,
+  regeneratePendingForMessageId,
   retryPendingForMessageId,
 }: {
   readonly choicePendingForMessageId: string | null;
@@ -97,8 +107,10 @@ function StoryMessageItem({
   readonly onGenerateChoices: (message: ChatMessage) => void;
   readonly onOpenDebug: (message: ChatMessage) => void;
   readonly onOpenTrace: (message: ChatMessage) => void;
+  readonly onRegenerateNarratorTurn: (message: ChatMessage) => void;
   readonly onRetryNarratorTurn: (message: ChatMessage) => void;
   readonly onSelectChoice: (choice: StoryChoice) => void;
+  readonly regeneratePendingForMessageId: string | null;
   readonly retryPendingForMessageId: string | null;
 }): JSX.Element {
   const isAssistant = message.role === 'assistant';
@@ -110,7 +122,8 @@ function StoryMessageItem({
     !isReadOnly &&
     isAssistant &&
     message.status === 'complete' &&
-    message.id === latestAssistantId;
+    message.id === latestAssistantId &&
+    regeneratePendingForMessageId === null;
   const retryPresentation = getStoryNarratorRetryPresentation({
     hasLaterMessages,
     isReadOnly,
@@ -119,6 +132,16 @@ function StoryMessageItem({
   });
   const showRetryAction =
     isAssistant && (retryPresentation.canRetry || retryPendingForMessageId === message.id);
+  const regeneratePresentation = getStoryNarratorRegeneratePresentation({
+    hasLaterMessages,
+    isReadOnly,
+    latestAssistantId,
+    message,
+    regeneratePendingForMessageId,
+  });
+  const showRegenerateAction =
+    isAssistant &&
+    (regeneratePresentation.canRegenerate || regeneratePendingForMessageId === message.id);
   const choiceGroup =
     isAssistant && choices.length > 0
       ? getStoryChoiceGroupPresentation({
@@ -130,6 +153,10 @@ function StoryMessageItem({
           messageStatus: message.status,
         })
       : null;
+  const choiceActionPresentation = getStoryChoiceGenerationActionPresentation({
+    hasChoices: choices.length > 0,
+    isPending: isChoicePending,
+  });
 
   return (
     <article
@@ -148,7 +175,16 @@ function StoryMessageItem({
         ) : null}
         <span>{formatMessageTime(message.createdAt)}</span>
       </div>
-      <div className={styles.messageContent}>{message.content}</div>
+      <div
+        className={[
+          styles.messageContent,
+          messagePresentation.isPendingPlaceholder ? styles.messageContentPending : undefined,
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        {messagePresentation.content}
+      </div>
 
       {isAssistant ? (
         <div className={styles.messageActions}>
@@ -175,18 +211,49 @@ function StoryMessageItem({
               {retryPresentation.label}
             </Button>
           ) : null}
+          {showRegenerateAction ? (
+            <Button
+              aria-label={regeneratePresentation.ariaLabel}
+              disabled={!regeneratePresentation.canRegenerate}
+              onClick={() => {
+                if (regeneratePresentation.canRegenerate) {
+                  onRegenerateNarratorTurn(message);
+                }
+              }}
+              variant="secondary"
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={
+                  regeneratePendingForMessageId === message.id
+                    ? styles.messageActionSpinner
+                    : undefined
+                }
+                size={16}
+              />
+              {regeneratePresentation.label}
+            </Button>
+          ) : null}
           {canGenerateChoices ? (
             <Button
               disabled={isChoicePending}
               onClick={() => onGenerateChoices(message)}
               variant="secondary"
             >
-              {choices.length > 0 ? (
-                <RefreshCw aria-hidden="true" size={16} />
+              {choiceActionPresentation.icon === 'refresh' ? (
+                <RefreshCw
+                  aria-hidden="true"
+                  className={
+                    choiceActionPresentation.isPending
+                      ? styles.messageActionSpinner
+                      : undefined
+                  }
+                  size={16}
+                />
               ) : (
                 <Sparkles aria-hidden="true" size={16} />
               )}
-              {choices.length > 0 ? 'Обновить варианты' : 'Сгенерировать варианты'}
+              {choiceActionPresentation.label}
             </Button>
           ) : null}
         </div>

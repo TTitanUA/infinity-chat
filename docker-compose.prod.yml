@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${INFINITY_POSTGRES_PASSWORD:?Set INFINITY_POSTGRES_PASSWORD}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
-      - "127.0.0.1:17001:5432"
+      - '127.0.0.1:17001:5432'
     volumes:
       - infinity_postgres_prod:/var/lib/postgresql/data
     healthcheck:
@@ -27,7 +27,7 @@ services:
     environment:
       QDRANT__SERVICE__API_KEY: ${INFINITY_QDRANT_API_KEY:?Set INFINITY_QDRANT_API_KEY}
     ports:
-      - "127.0.0.1:17002:6333"
+      - '127.0.0.1:17002:6333'
     volumes:
       - infinity_qdrant_prod:/qdrant/storage
 
@@ -41,7 +41,7 @@ services:
       FILE_VAULT_DATA_DIR: /data
       FILE_VAULT_TOKEN: ${INFINITY_FILE_VAULT_TOKEN:?Set INFINITY_FILE_VAULT_TOKEN}
     ports:
-      - "127.0.0.1:17003:8080"
+      - '127.0.0.1:17003:8080'
     volumes:
       - infinity_file_vault_prod:/data
     healthcheck:

@@ -27,7 +27,9 @@ describe('jsonl journal sink', () => {
     await sink.flush();
 
     const content = await readFile(join(root, 'infinity-chat-2026-05-20.jsonl'), 'utf8');
-    expect(content).toBe('{"id":"entry-1","message":"first"}\n{"id":"entry-2","message":"second"}\n');
+    expect(content).toBe(
+      '{"id":"entry-1","message":"first"}\n{"id":"entry-2","message":"second"}\n',
+    );
   });
 
   it('rotates output files by current date', async () => {

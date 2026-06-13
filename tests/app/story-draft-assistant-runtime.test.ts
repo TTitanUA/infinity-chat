@@ -10,6 +10,7 @@ import {
   createDraftAssistantSession,
   ensureDraftAssistantSession,
   loadChatModels,
+  resolveDraftAssistantRoute,
   sendDraftPatchPipelineMessage,
 } from '@features/story/story-draft-assistant-runtime';
 
@@ -91,6 +92,39 @@ describe('story draft assistant runtime', () => {
     expect(models.map((model) => model.id)).toEqual(['chat-main']);
   });
 
+  it('routes explicit draft completion requests to patch without router downgrade', async () => {
+    const sendMessage = vi.mocked(window.infinity.chatRuntime.sendMessage);
+
+    sendMessage.mockResolvedValueOnce(
+      sendResult({
+        assistantMessage: message({
+          content: JSON.stringify({
+            intent: 'discuss',
+            instruction: 'Уточнить формат дополнения.',
+          }),
+          id: 'assistant-router',
+          sessionId: 'worker-session',
+        }),
+        runId: 'run-router',
+        sessionId: 'worker-session',
+      }),
+    );
+
+    const route = await resolveDraftAssistantRoute({
+      content: 'Дополни черновик согласно указаниям в нем же',
+      draftMarkdown:
+        '## Черновик\n\nСцена есть.\n\n## Указания\n- Добавить сцену примирения в том же стиле.',
+      project: storyProject({ title: 'Лето в деревне' }),
+      settings: projectAiChatSettings(),
+    });
+
+    expect(route).toEqual({
+      intent: 'patch',
+      instruction: 'Дополни черновик согласно указаниям в нем же',
+    });
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
   it('runs patch pipeline through disposable worker and formatter session without streaming', async () => {
     const sendMessage = vi.mocked(window.infinity.chatRuntime.sendMessage);
 
@@ -146,7 +180,9 @@ describe('story draft assistant runtime', () => {
       settings: {
         createdBy: 'story-draft-worker',
         prompts: {
-          systemPrompt: expect.stringContaining('Верни только полный обновленный Markdown черновика.'),
+          systemPrompt: expect.stringContaining(
+            'Верни только полный обновленный Markdown черновика.',
+          ),
         },
         settingsVersion: 1,
         storyDraftAssistantWorker: {
@@ -211,9 +247,7 @@ function mockBridge(): void {
       sessions: {
         create: vi.fn(async (input: IpcRequest<'sessions:create'>) =>
           session({
-            id: input.title.startsWith('Служебный')
-              ? 'worker-session'
-              : 'draft-assistant-created',
+            id: input.title.startsWith('Служебный') ? 'worker-session' : 'draft-assistant-created',
             projectId: input.projectId,
             settings: input.settings,
             title: input.title,

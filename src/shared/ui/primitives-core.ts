@@ -111,11 +111,7 @@ export function TextInput({ className, type = 'text', ...props }: TextInputProps
 export type FieldHelpProps = HTMLAttributes<HTMLSpanElement>;
 
 export function FieldHelp({ children, className, ...props }: FieldHelpProps): ReactNode {
-  return createElement(
-    'span',
-    { className: cx(styles.fieldHelp, className), ...props },
-    children,
-  );
+  return createElement('span', { className: cx(styles.fieldHelp, className), ...props }, children);
 }
 
 export type FieldErrorProps = HTMLAttributes<HTMLElement>;
@@ -391,12 +387,7 @@ export type ModalHeaderProps = {
   readonly titleId: string;
 };
 
-export function ModalHeader({
-  closeLabel,
-  onClose,
-  title,
-  titleId,
-}: ModalHeaderProps): ReactNode {
+export function ModalHeader({ closeLabel, onClose, title, titleId }: ModalHeaderProps): ReactNode {
   return createElement(
     'header',
     { className: styles.modalHeader },
@@ -412,11 +403,7 @@ export function ModalHeader({
 export type ModalBodyProps = HTMLAttributes<HTMLDivElement>;
 
 export function ModalBody({ children, className, ...props }: ModalBodyProps): ReactNode {
-  return createElement(
-    'div',
-    { className: cx(styles.modalBody, className), ...props },
-    children,
-  );
+  return createElement('div', { className: cx(styles.modalBody, className), ...props }, children);
 }
 
 export type ModalFooterProps = HTMLAttributes<HTMLDivElement>;

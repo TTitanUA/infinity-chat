@@ -13,6 +13,7 @@ export type {
   ProfileFieldSchema,
 } from './story-character-profile-model';
 export {
+  characterGenderOptions,
   createActiveProfileFieldDefinitions,
   createAgentConfig,
   createAssistantProfile,
@@ -20,18 +21,24 @@ export {
   createCharacterForm,
   describeProfileStatus,
   describeVisibility,
+  filterProfileFieldDefinitionsByGender,
   getSourceNodeId,
   profileFieldDefinitions,
   profileStatusOptions,
   sortProfileFields,
 } from './story-character-profile-model';
 export type {
+  CharacterAgentProposal,
+  CharacterAgentProposalChange,
+  CharacterAgentProposalField,
   CharacterProfileProposal,
   CharacterProfileProposalChange,
   CharacterProposalField,
 } from './story-character-profile-proposal-model';
 export {
+  applyCharacterAgentProposalChange,
   applyCharacterProposalChange,
+  createCharacterAgentProposal,
   createCharacterProfileProposal,
 } from './story-character-profile-proposal-model';
 

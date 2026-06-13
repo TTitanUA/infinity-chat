@@ -26,10 +26,7 @@ export function BackgroundJobsOverlay({ onClose }: BackgroundJobsOverlayProps): 
 
   return (
     <ModalBackdrop className={styles.backdropVariant}>
-      <ModalDialog
-        className={styles.surface}
-        labelledBy="jobs-title"
-      >
+      <ModalDialog className={styles.surface} labelledBy="jobs-title">
         <ModalHeader
           closeLabel={t('jobs.close')}
           onClose={onClose}

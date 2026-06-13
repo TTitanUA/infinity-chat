@@ -133,6 +133,10 @@ function buildSubjectiveProposalExtractorMessages(
       content: [
         'You extract subjective state proposals only.',
         'Return strict JSON without markdown.',
+        'Все proposedValue.summary, proposedValue.evidence и rationale пиши на русском языке проекта; JSON-ключи остаются как в схеме.',
+        'Не оставляй безымянные местоимения про присутствующих персонажей: если предложение о ком-то конкретном, называй targetEntityId через имя или refSlug в summary/rationale.',
+        'currentThought и drive описывают внутренний слот holder self/default; если смысл про отношение holder к другому персонажу, создай отдельный направленный sentiment, belief, phantom или desiredImage proposal с targetEntityId.',
+        'Не копируй английские технические подсказки в пользовательские текстовые поля.',
         'Do not create durable canon.',
         'Do not infer private facts unless the holder directly expressed or noticed them.',
         'NPCs understand image management and can try to shape phantoms.',

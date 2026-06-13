@@ -13,9 +13,11 @@ import {
 import proposalStyles from './story-profile-proposal.module.css';
 import styles from './StoryCharacterScreen.module.css';
 import {
+  characterGenderOptions,
   describeProfileStatus,
   describeVisibility,
   profileStatusOptions,
+  type CharacterAgentProposal,
   type CharacterAgentDraft,
   type CharacterAttributesDraft,
   type CharacterForm,
@@ -29,9 +31,12 @@ import {
 
 export function StoryCharacterScreenContent({
   activeProfileFieldDefinitions,
+  agentProposal,
   form,
   isCodexEntity,
   onAgentChange,
+  onAgentProposalChangeStatus,
+  onAllAgentProposalChanges,
   onAllProposalChanges,
   onAttributesChange,
   onFormChange,
@@ -42,9 +47,12 @@ export function StoryCharacterScreenContent({
   screenTitle,
 }: {
   readonly activeProfileFieldDefinitions: readonly CharacterProfileFieldDefinition[];
+  readonly agentProposal: CharacterAgentProposal | null;
   readonly form: CharacterForm;
   readonly isCodexEntity: boolean;
   readonly onAgentChange: (patch: Partial<CharacterAgentDraft>) => void;
+  readonly onAgentProposalChangeStatus: (changeId: string, accepted: boolean) => void;
+  readonly onAllAgentProposalChanges: (accepted: boolean) => void;
   readonly onAllProposalChanges: (accepted: boolean) => void;
   readonly onAttributesChange: (patch: Partial<CharacterAttributesDraft>) => void;
   readonly onFormChange: (patch: Partial<CharacterForm>) => void;
@@ -164,21 +172,13 @@ export function StoryCharacterScreenContent({
           </header>
           <div className={styles.profileFields}>
             {activeProfileFieldDefinitions.map((field) => (
-              <label className={styles.profileField} key={field.key}>
-                <span className={styles.fieldCode}>{field.label}</span>
-                <span className={styles.fieldDescription}>{field.description}</span>
-                <textarea
-                  aria-label={field.label}
-                  onChange={(event) =>
-                    onAttributesChange({
-                      [field.key]: event.currentTarget.value,
-                    } as Partial<CharacterAttributesDraft>)
-                  }
-                  rows={field.rows ?? 2}
-                  value={form.attributes[field.key]}
-                />
-                {renderInlineProposal(field.key)}
-              </label>
+              <ProfileFieldControl
+                field={field}
+                key={field.key}
+                onAttributesChange={onAttributesChange}
+                renderInlineProposal={renderInlineProposal}
+                value={form.attributes[field.key] ?? ''}
+              />
             ))}
           </div>
         </section>
@@ -188,6 +188,13 @@ export function StoryCharacterScreenContent({
             <h2>Агент персонажа</h2>
             <p>Конфигурация отдельного персонажного агента для сцен.</p>
           </header>
+          {agentProposal !== null ? (
+            <CharacterAgentProposalPreview
+              onAllChangesStatus={onAllAgentProposalChanges}
+              onChangeStatus={onAgentProposalChangeStatus}
+              proposal={agentProposal}
+            />
+          ) : null}
           <label className={styles.checkField}>
             <input
               aria-label="Включить агента персонажа"
@@ -250,6 +257,79 @@ export function StoryCharacterScreenContent({
       />
     </main>
   );
+}
+
+function ProfileFieldControl({
+  field,
+  onAttributesChange,
+  renderInlineProposal,
+  value,
+}: {
+  readonly field: CharacterProfileFieldDefinition;
+  readonly onAttributesChange: (patch: Partial<CharacterAttributesDraft>) => void;
+  readonly renderInlineProposal: (field: CharacterProposalField) => JSX.Element | null;
+  readonly value: string;
+}): JSX.Element {
+  const selectOptions = getProfileFieldSelectOptions(field);
+
+  return (
+    <label className={styles.profileField}>
+      <span className={styles.fieldCode}>{field.label}</span>
+      <span className={styles.fieldDescription}>{field.description}</span>
+      {field.fieldType === 'select' && selectOptions.length > 0 ? (
+        <select
+          aria-label={field.label}
+          onChange={(event) =>
+            onAttributesChange({
+              [field.key]: event.currentTarget.value,
+            } as Partial<CharacterAttributesDraft>)
+          }
+          value={value}
+        >
+          {field.isRequired === true ? null : <option value="">Не задано</option>}
+          {selectOptions.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <textarea
+          aria-label={field.label}
+          onChange={(event) =>
+            onAttributesChange({
+              [field.key]: event.currentTarget.value,
+            } as Partial<CharacterAttributesDraft>)
+          }
+          rows={field.rows ?? 2}
+          value={value}
+        />
+      )}
+      {renderInlineProposal(field.key)}
+    </label>
+  );
+}
+
+function getProfileFieldSelectOptions(field: CharacterProfileFieldDefinition): readonly string[] {
+  if (field.key === 'gender') {
+    return characterGenderOptions.map((option) => option.value);
+  }
+
+  const settings = field.settings;
+
+  if (!isProfileFieldSettingsRecord(settings)) {
+    return [];
+  }
+
+  const options = settings.options;
+
+  return Array.isArray(options)
+    ? options.filter((option): option is string => typeof option === 'string' && option.length > 0)
+    : [];
+}
+
+function isProfileFieldSettingsRecord(value: unknown): value is { readonly options?: unknown } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function DeleteCharacterDialog({
@@ -342,8 +422,8 @@ export function CharacterSummarySidebar({
 
       <section className={styles.sideBlock}>
         <h2>Связи</h2>
-        {form.attributes.relations_summary.length > 0 ? (
-          <p>{form.attributes.relations_summary}</p>
+        {(form.attributes.relations_summary ?? '').length > 0 ? (
+          <p>{form.attributes.relations_summary ?? ''}</p>
         ) : relationRows.length > 0 ? (
           <ol className={styles.relationList}>
             {relationRows.map((row) => (
@@ -446,6 +526,80 @@ export function CharacterProfileProposalPreview({
                 </Button>
                 <Button
                   aria-label={`Принять поле ${change.label}`}
+                  onClick={() => onChangeStatus(change.id, true)}
+                  type="button"
+                  variant="primary"
+                >
+                  <Check size={15} aria-hidden="true" />
+                  Принять
+                </Button>
+              </div>
+            </header>
+            <div className={proposalStyles.proposalDiff}>
+              <p className={proposalStyles.proposalBefore}>
+                <span>Было</span>
+                {change.previousValue || 'пусто'}
+              </p>
+              <p className={proposalStyles.proposalAfter}>
+                <span>Стало</span>
+                {change.nextValue || 'пусто'}
+              </p>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function CharacterAgentProposalPreview({
+  onAllChangesStatus,
+  onChangeStatus,
+  proposal,
+}: {
+  readonly onAllChangesStatus: (accepted: boolean) => void;
+  readonly onChangeStatus: (changeId: string, accepted: boolean) => void;
+  readonly proposal: CharacterAgentProposal;
+}): JSX.Element {
+  return (
+    <section
+      aria-label="Предложенные правки агента персонажа"
+      className={proposalStyles.proposal}
+      role="region"
+    >
+      <header className={proposalStyles.proposalHeader}>
+        <div>
+          <strong>{proposal.summary}</strong>
+          <span>{proposal.changes.length} полей агента ожидают решения</span>
+        </div>
+        <div className={proposalStyles.proposalActions}>
+          <Button onClick={() => onAllChangesStatus(false)} type="button" variant="ghost">
+            <X size={16} aria-hidden="true" />
+            Отклонить все
+          </Button>
+          <Button onClick={() => onAllChangesStatus(true)} type="button" variant="primary">
+            <Check size={16} aria-hidden="true" />
+            Принять все
+          </Button>
+        </div>
+      </header>
+      <div className={proposalStyles.proposalList}>
+        {proposal.changes.map((change) => (
+          <article className={proposalStyles.proposalChange} key={change.id}>
+            <header>
+              <strong>{change.label}</strong>
+              <div className={proposalStyles.proposalActions}>
+                <Button
+                  aria-label={`Отклонить поле агента ${change.label}`}
+                  onClick={() => onChangeStatus(change.id, false)}
+                  type="button"
+                  variant="ghost"
+                >
+                  <X size={15} aria-hidden="true" />
+                  Отклонить
+                </Button>
+                <Button
+                  aria-label={`Принять поле агента ${change.label}`}
                   onClick={() => onChangeStatus(change.id, true)}
                   type="button"
                   variant="primary"

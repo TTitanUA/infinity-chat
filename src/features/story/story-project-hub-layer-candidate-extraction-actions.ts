@@ -65,9 +65,7 @@ export type StoryHubLayerCandidateExtractionFlowInput<
     readonly chatKey: string;
     readonly projectId: string;
   }) => Promise<StoryHubLayerCandidateExtractionInput<TSession>['assistantSettings']>;
-  readonly listSessions: (input: {
-    readonly projectId: string;
-  }) => Promise<readonly TSession[]>;
+  readonly listSessions: (input: { readonly projectId: string }) => Promise<readonly TSession[]>;
   readonly pipelineFailureMessage: string;
   readonly runCandidateExtraction?: StoryHubLayerCandidateExtractionRunner<TSession>;
   readonly setActionStatus: StoryHubLayerCandidateExtractionActionStatusSetter;

@@ -1,6 +1,9 @@
 import type { IpcResponse } from '@shared/ipc';
 import { buildStoryAssistantRuntimeSettings } from './story-assistant-model-settings';
-import { parseDraftAssistantRoute } from './story-draft-assistant-tools';
+import {
+  inferExplicitDraftPatchRoute,
+  parseDraftAssistantRoute,
+} from './story-draft-assistant-tools';
 import {
   DRAFT_ASSISTANT_KIND,
   DRAFT_ASSISTANT_TITLE,
@@ -75,6 +78,12 @@ export async function resolveDraftAssistantRoute({
   readonly project: StoryProject;
   readonly settings: ProjectAiChatSettings | null;
 }): Promise<{ readonly intent: 'discuss' | 'patch'; readonly instruction: string }> {
+  const explicitPatchRoute = inferExplicitDraftPatchRoute(content);
+
+  if (explicitPatchRoute !== null) {
+    return explicitPatchRoute;
+  }
+
   const routeContent = await runDraftWorkerCompletion({
     content,
     project,

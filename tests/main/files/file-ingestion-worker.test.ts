@@ -115,7 +115,9 @@ describe('file ingestion worker', () => {
           ...createFileRow(),
           status,
         })),
-        replaceFileChunks: vi.fn(async (input: { readonly chunks: readonly unknown[] }) => input.chunks),
+        replaceFileChunks: vi.fn(
+          async (input: { readonly chunks: readonly unknown[] }) => input.chunks,
+        ),
       },
       memory,
     };

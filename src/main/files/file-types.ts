@@ -6,12 +6,7 @@ export type AppFileKind = Extract<FileRow['kind'], 'rag-text' | 'image-attachmen
 const textExtensions = new Set(['.txt', '.md']);
 const textMimeTypes = new Set(['text/plain', 'text/markdown', 'text/x-markdown']);
 const imageExtensions = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
-const imageMimeTypes = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-]);
+const imageMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
 function kindFromExtension(filePath: string): AppFileKind | null {
   const extension = extname(filePath).toLowerCase();

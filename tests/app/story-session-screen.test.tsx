@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { useUiStore } from '@app/state';
+import type { IpcResponse } from '@shared/ipc';
 import {
   completionReview,
   getStorySessionScreenStreamListener,
@@ -48,6 +49,50 @@ describe('StorySessionScreen', () => {
     });
   });
 
+  it('clears the player action immediately after submitting a turn', async () => {
+    let resolveSend!: (value: IpcResponse<'storyRuntime:sendTurn'>) => void;
+    vi.mocked(window.infinity.storyRuntime.sendTurn).mockImplementationOnce(
+      () =>
+        new Promise<IpcResponse<'storyRuntime:sendTurn'>>((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
+
+    renderStory();
+
+    const composer = await screen.findByLabelText('Действие игрока');
+    fireEvent.change(composer, {
+      target: { value: 'Я спрашиваю, почему Анна не спит.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Отправить действие' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.sendTurn).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        content: 'Я спрашиваю, почему Анна не спит.',
+      });
+    });
+    expect(composer).toHaveValue('');
+
+    await act(async () => {
+      resolveSend({
+        runId: 'run-clear-composer',
+        userMessage: message({
+          id: 'user-clear-composer',
+          role: 'user',
+          content: 'Я спрашиваю, почему Анна не спит.',
+          orderIndex: 2,
+        }),
+        assistantMessage: message({
+          id: 'assistant-clear-composer',
+          content: 'Нарратор отвечает после паузы.',
+          orderIndex: 3,
+        }),
+      });
+    });
+  });
+
   it('merges story stream events into the transcript', async () => {
     renderStory();
 
@@ -66,6 +111,37 @@ describe('StorySessionScreen', () => {
     });
 
     expect(await screen.findByText('Новая проза.')).toBeInTheDocument();
+  });
+
+  it('shows narrator pending state before the first streamed text arrives', async () => {
+    renderStory();
+
+    await screen.findByText('Анна ставит чашку на стол.');
+
+    act(() => {
+      getStorySessionScreenStreamListener()?.({
+        type: 'started',
+        runId: 'run-pending',
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        userMessage: message({
+          id: 'user-pending',
+          role: 'user',
+          content: 'Я смотрю на Анну.',
+          orderIndex: 2,
+        }),
+        assistantMessage: message({
+          id: 'assistant-pending',
+          role: 'assistant',
+          status: 'streaming',
+          content: '',
+          orderIndex: 3,
+        }),
+      });
+    });
+
+    expect(await screen.findByText('Нарратор готовит ответ...')).toBeInTheDocument();
+    expect(screen.getByText('Пишет ответ')).toBeInTheDocument();
   });
 
   it('generates choices separately and selects one as the next action', async () => {
@@ -177,6 +253,39 @@ describe('StorySessionScreen', () => {
 
     expect(await screen.findByText('Повторный ход тоже сорвался.')).toBeInTheDocument();
     expect(screen.getByText('Не удалось сгенерировать ответ нарратора.')).toBeInTheDocument();
+  });
+
+  it('regenerates the latest narrator turn with user instructions', async () => {
+    renderStory();
+
+    const assistantRows = await screen.findAllByRole('article');
+    const latestAssistantRow = assistantRows.at(-1);
+
+    expect(latestAssistantRow).toBeDefined();
+
+    fireEvent.click(
+      within(latestAssistantRow as HTMLElement).getByRole('button', {
+        name: 'Перегенерировать ответ',
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', { name: 'Перегенерировать ответ' });
+
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Указания' }), {
+      target: { value: 'Сделай короче и добавь больше действия.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Перегенерировать' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyRuntime.regenerateAssistantMessage).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        assistantMessageId: 'assistant-1',
+        instructions: 'Сделай короче и добавь больше действия.',
+      });
+    });
+    expect(await screen.findByText('Анна продолжает сцену без сбоя.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Перегенерировать ответ' })).not.toBeInTheDocument();
   });
 
   it('only exposes choice generation on the latest completed narrator turn', async () => {

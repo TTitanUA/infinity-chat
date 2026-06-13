@@ -68,7 +68,9 @@ export function createQdrantSemanticIndex(client: QdrantClient): SemanticIndex {
   };
 }
 
-function toQdrantFilter(filter?: Record<string, SemanticFilterValue>): Schemas['Filter'] | undefined {
+function toQdrantFilter(
+  filter?: Record<string, SemanticFilterValue>,
+): Schemas['Filter'] | undefined {
   if (filter === undefined || Object.keys(filter).length === 0) {
     return undefined;
   }

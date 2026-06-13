@@ -474,9 +474,7 @@ describe('SettingsSurface', () => {
     expect(
       screen.queryByRole('button', { name: 'Изменить Mock Provider' }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Отключить Mock Provider' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Отключить Mock Provider' })).toBeInTheDocument();
   });
 
   it('does not allow syncing disabled provider rows', async () => {
@@ -541,11 +539,15 @@ describe('SettingsSurface', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Провайдеры' }));
 
     expect(await screen.findByText('Local LM Studio')).toBeInTheDocument();
-    expect(await screen.findByText(/openai-compatible · local · http:\/\/127\.0\.0\.1:1234\/v1/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/openai-compatible · local · http:\/\/127\.0\.0\.1:1234\/v1/),
+    ).toBeInTheDocument();
     expect(await screen.findByText('Моделей: 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Добавить провайдера' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Проверить Local LM Studio' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Синхронизировать модели Local LM Studio' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Синхронизировать модели Local LM Studio' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Отключить Local LM Studio' })).toBeInTheDocument();
   });
 
@@ -749,7 +751,9 @@ describe('SettingsSurface', () => {
 
     expect(await screen.findByText('Моделей: 2, chat: 1')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Синхронизировать модели Local LM Studio' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Синхронизировать модели Local LM Studio' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Отключить Local LM Studio' }));
 
     await waitFor(() => {
@@ -881,7 +885,9 @@ describe('SettingsSurface', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
 
     expect(screen.queryByText('Провайдер по умолчанию')).not.toBeInTheDocument();
-    expect(await screen.findByRole('combobox', { name: 'Текущий провайдер' })).toHaveValue('provider-1');
+    expect(await screen.findByRole('combobox', { name: 'Текущий провайдер' })).toHaveValue(
+      'provider-1',
+    );
     expect(screen.getByRole('tab', { name: 'Models' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Embedding' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Rerankers' })).toBeInTheDocument();
@@ -1007,11 +1013,13 @@ describe('SettingsSurface', () => {
     expect(
       within(dialog).getByText('Понятное имя для списка моделей. ID провайдера не меняется.'),
     ).toBeInTheDocument();
-    expect(within(dialog).getByRole('textbox', { name: 'Отображаемое название' }))
-      .toHaveAccessibleDescription('Понятное имя для списка моделей. ID провайдера не меняется.');
+    expect(
+      within(dialog).getByRole('textbox', { name: 'Отображаемое название' }),
+    ).toHaveAccessibleDescription('Понятное имя для списка моделей. ID провайдера не меняется.');
     expect(within(dialog).getByRole('spinbutton', { name: 'Контекстное окно' })).toHaveValue(8096);
-    expect(within(dialog).getByRole('spinbutton', { name: 'Контекстное окно' }))
-      .toHaveAccessibleDescription(getTokenLimitHelp('chat'));
+    expect(
+      within(dialog).getByRole('spinbutton', { name: 'Контекстное окно' }),
+    ).toHaveAccessibleDescription(getTokenLimitHelp('chat'));
     expect(within(dialog).getByText(/500-1000/)).toBeInTheDocument();
     expect(
       within(dialog).queryByRole('textbox', { name: 'Hugging Face tokenizer id' }),
@@ -1092,7 +1100,9 @@ describe('SettingsSurface', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Embedding' }));
 
-    expect(screen.getByText('Добавьте embedding-модель для индексации файлов и памяти.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Добавьте embedding-модель для индексации файлов и памяти.'),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Добавить модель' }));
     const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
@@ -1174,9 +1184,7 @@ describe('SettingsSurface', () => {
       updatedAt: '2026-05-20T10:00:00.000Z',
     } as const;
 
-    vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([
-      embeddingTypedReranker,
-    ]);
+    vi.mocked(window.infinity.providers.listModels).mockResolvedValueOnce([embeddingTypedReranker]);
     vi.mocked(window.infinity.models.getProviderSelections)
       .mockResolvedValueOnce({
         defaultChatModelId: null,
@@ -1192,7 +1200,9 @@ describe('SettingsSurface', () => {
         providerId: 'provider-1',
         selectedModels: [embeddingTypedReranker],
       });
-    vi.mocked(window.infinity.models.addProviderModel).mockResolvedValueOnce(embeddingTypedReranker);
+    vi.mocked(window.infinity.models.addProviderModel).mockResolvedValueOnce(
+      embeddingTypedReranker,
+    );
 
     render(
       <QueryClientProvider client={createInfinityQueryClient()}>
@@ -1204,7 +1214,9 @@ describe('SettingsSurface', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Rerankers' }));
 
     expect(screen.getByText(/пересортировки найденных фрагментов/)).toBeInTheDocument();
-    expect(screen.getByText('Добавьте reranker-модель для пересортировки результатов поиска.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Добавьте reranker-модель для пересортировки результатов поиска.'),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Добавить модель' }));
     const dialog = screen.getByRole('dialog', { name: 'Добавить модель' });
@@ -1255,9 +1267,7 @@ describe('SettingsSurface', () => {
     expect(screen.queryByRole('dialog', { name: 'Добавить модель' })).not.toBeInTheDocument();
     expect(await screen.findByText('BGE Reranker v2 m3')).toBeInTheDocument();
     expect(
-      screen.getByText(
-        'text-embedding-bge-reranker-v2-m3 · 8192 tokens · Токенайзер: оценка',
-      ),
+      screen.getByText('text-embedding-bge-reranker-v2-m3 · 8192 tokens · Токенайзер: оценка'),
     ).toBeInTheDocument();
     expect(screen.getByText('По умолчанию')).toBeInTheDocument();
   });
@@ -1462,9 +1472,13 @@ describe('SettingsSurface', () => {
     });
 
     const listbox = within(dialog).getByRole('listbox');
-    expect(within(listbox).queryByRole('option', { name: /catalog-chat-only/ })).not.toBeInTheDocument();
+    expect(
+      within(listbox).queryByRole('option', { name: /catalog-chat-only/ }),
+    ).not.toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: /catalog-embedding/ })).toBeInTheDocument();
-    expect(within(listbox).getByRole('option', { name: /catalog-dual-capability/ })).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole('option', { name: /catalog-dual-capability/ }),
+    ).toBeInTheDocument();
   });
 
   it('selects an add-model wizard suggestion with ArrowDown and Enter', async () => {
@@ -1502,7 +1516,9 @@ describe('SettingsSurface', () => {
     fireEvent.keyDown(modelInput, { key: 'Enter' });
 
     expect(modelInput).toHaveValue('davidau/tiefighter-holodeck');
-    expect(within(dialog).queryByRole('textbox', { name: 'Отображаемое название' })).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('textbox', { name: 'Отображаемое название' }),
+    ).not.toBeInTheDocument();
   });
 
   it('closes the add-model wizard with Escape', async () => {
@@ -1601,7 +1617,9 @@ describe('SettingsSurface', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Модели' }));
 
-    expect(await screen.findByText('Добавьте chat-модель для этого провайдера.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Добавьте chat-модель для этого провайдера.'),
+    ).toBeInTheDocument();
   });
 
   it('renders Memory settings controls without opening memory review', async () => {
@@ -1645,7 +1663,9 @@ describe('SettingsSurface', () => {
 
     expect(await screen.findByRole('tablist', { name: 'Бюджет памяти' })).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: 'Строгость кандидатов' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Переиндексировать память' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Переиндексировать память' }),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Общие' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Expert' }));

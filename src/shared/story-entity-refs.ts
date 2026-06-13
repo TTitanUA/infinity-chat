@@ -47,9 +47,7 @@ export function resolveStoryEntityReference<TEntity extends StoryEntityRefLike>(
 export function formatStoryEntityReferenceDirectory(
   entities: readonly StoryEntityRefLike[],
 ): string {
-  return entities
-    .map((entity) => `${formatStoryEntityRef(entity)} - ${entity.kindId}`)
-    .join('\n');
+  return entities.map((entity) => `${formatStoryEntityRef(entity)} - ${entity.kindId}`).join('\n');
 }
 
 function setAmbiguousFallback<TEntity>(

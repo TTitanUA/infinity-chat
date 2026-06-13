@@ -112,11 +112,7 @@ function isTransformersEnv(value: unknown): value is TransformersEnv {
 }
 
 function isTransformersModule(value: unknown): value is TransformersModule {
-  return (
-    isRecord(value) &&
-    isTransformersEnv(value.env) &&
-    typeof value.pipeline === 'function'
-  );
+  return isRecord(value) && isTransformersEnv(value.env) && typeof value.pipeline === 'function';
 }
 
 async function loadDefaultTransformers(): Promise<TransformersModule> {

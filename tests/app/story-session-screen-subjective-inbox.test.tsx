@@ -97,30 +97,30 @@ describe('StorySessionScreen subjective proposal inbox', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
 
-    expect(within(dialog).getByRole('button', { name: 'All 3' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Manual 1' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Agent 1' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'System 0' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Extractor 1' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Все 3' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Вручную 1' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Агент 1' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Система 0' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Извлечение 1' })).toBeInTheDocument();
     expect(within(dialog).getByText('Анна (CH_ANNA_1)')).toBeInTheDocument();
     expect(within(dialog).getByText('pending-proposal-1')).toBeInTheDocument();
-    expect(within(dialog).getByText('agent')).toBeInTheDocument();
-    expect(within(dialog).getAllByText('pending')).toHaveLength(3);
-    expect(within(dialog).getByText('sentiment / trust')).toBeInTheDocument();
+    expect(within(dialog).getByText('Агент')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Ожидает')).toHaveLength(3);
+    expect(within(dialog).getByText('Отношение / слот: trust')).toBeInTheDocument();
     expect(within(dialog).getByText('Анна (CH_ANNA_1) -> Макс (CH_MAX_1)')).toBeInTheDocument();
     expect(within(dialog).getByText('Анна доверяет Максу чуть больше.')).toBeInTheDocument();
-    expect(within(dialog).getByText('confidence 0.68')).toBeInTheDocument();
-    expect(within(dialog).getByText('evidence 2')).toBeInTheDocument();
+    expect(within(dialog).getByText('уверенность 0.68')).toBeInTheDocument();
+    expect(within(dialog).getByText('подтверждений 2')).toBeInTheDocument();
     expect(within(dialog).getByText('Перезапишет слот')).toBeInTheDocument();
     expect(within(dialog).getByText('Она приняла чашку без спора.')).toBeInTheDocument();
     expect(within(dialog).getByText('pending-proposal-2')).toBeInTheDocument();
-    expect(within(dialog).getByText('extractor')).toBeInTheDocument();
-    expect(within(dialog).getByText('currentThought / surface-thought')).toBeInTheDocument();
+    expect(within(dialog).getByText('Извлечение')).toBeInTheDocument();
+    expect(within(dialog).getByText('Текущая мысль / слот: surface-thought')).toBeInTheDocument();
     expect(within(dialog).getByText('Создаст слот')).toBeInTheDocument();
-    expect(within(dialog).getByText('subjective-holder-max -> self')).toBeInTheDocument();
-    expect(within(dialog).getByText('unknown-holder -> self')).toBeInTheDocument();
+    expect(within(dialog).getByText('Внутреннее: subjective-holder-max')).toBeInTheDocument();
+    expect(within(dialog).getByText('Внутреннее: unknown-holder')).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Agent 1' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Агент 1' }));
 
     expect(within(dialog).getByText('Анна доверяет Максу чуть больше.')).toBeInTheDocument();
     expect(
@@ -140,7 +140,7 @@ describe('StorySessionScreen subjective proposal inbox', () => {
 
     const reopenedDialog = await screen.findByRole('dialog', { name: 'Ревью психики сцены' });
 
-    expect(within(reopenedDialog).getByRole('button', { name: 'All 3' })).toHaveAttribute(
+    expect(within(reopenedDialog).getByRole('button', { name: 'Все 3' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );

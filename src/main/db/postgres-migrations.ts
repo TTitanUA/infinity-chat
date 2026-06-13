@@ -21,6 +21,7 @@ import storyEntityRefSlugSql from '../../../migrations/postgres/0019_story_entit
 import storyEntityRefSlugRequiredSql from '../../../migrations/postgres/0020_story_entity_ref_slug_required.sql?raw';
 import storySubjectiveStateSql from '../../../migrations/postgres/0021_story_subjective_state.sql?raw';
 import storySubjectiveDriveSql from '../../../migrations/postgres/0022_story_subjective_drive.sql?raw';
+import storyProfileFieldGenderScopeSql from '../../../migrations/postgres/0023_story_profile_field_gender_scope.sql?raw';
 
 export const postgresMigrations: readonly PostgresMigration[] = [
   {
@@ -132,5 +133,10 @@ export const postgresMigrations: readonly PostgresMigration[] = [
     id: '0022_story_subjective_drive',
     name: 'story subjective drive kind',
     sql: storySubjectiveDriveSql,
+  },
+  {
+    id: '0023_story_profile_field_gender_scope',
+    name: 'story profile field gender scope',
+    sql: storyProfileFieldGenderScopeSql,
   },
 ];

@@ -5,19 +5,25 @@ import type { IpcResponse } from '@shared/ipc';
 import { Button, IconButton, StatusChip } from '@shared/ui';
 import { StoryCharacterAssistantDrawer } from './StoryCharacterAssistantDrawer';
 import styles from './StoryCharacterScreen.module.css';
-import type { CharacterProfilePatchToolCall } from './story-character-assistant-tools';
+import type {
+  CharacterAgentPatchToolCall,
+  CharacterProfilePatchToolCall,
+} from './story-character-assistant-tools';
 import { DeleteCharacterDialog, StoryCharacterScreenContent } from './story-character-screen-ui';
 import {
+  applyCharacterAgentProposalChange,
   applyCharacterProposalChange,
   createActiveProfileFieldDefinitions,
   createAgentConfig,
   createAssistantProfile,
+  createCharacterAgentProposal,
   createCharacterAssistantChatKey,
   createCharacterAttributes,
   createCharacterForm,
   createCharacterProfileProposal,
   createRelationRows,
   findCharacterEntity,
+  filterProfileFieldDefinitionsByGender,
   getDeleteErrorMessage,
   getErrorMessage,
   getSourceNodeId,
@@ -25,6 +31,8 @@ import {
   upsertCharacter,
   type CharacterAgent,
   type CharacterAgentDraft,
+  type CharacterAgentProposal,
+  type CharacterAgentProposalChange,
   type CharacterAttributesDraft,
   type CharacterEntity,
   type CharacterForm,
@@ -63,6 +71,7 @@ export function StoryCharacterScreen({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteErrorMessage, setDeleteErrorMessage] = useState('');
   const [deleteStatus, setDeleteStatus] = useState<DeleteStatus>('idle');
+  const [agentProposal, setAgentProposal] = useState<CharacterAgentProposal | null>(null);
   const [profileProposal, setProfileProposal] = useState<CharacterProfileProposal | null>(null);
   const [profileFields, setProfileFields] = useState<readonly ProfileFieldSchema[]>([]);
   const [project, setProject] = useState<StoryProject | null>(null);
@@ -90,6 +99,16 @@ export function StoryCharacterScreen({
     () => createActiveProfileFieldDefinitions(profileFields),
     [profileFields],
   );
+  const visibleProfileFieldDefinitions = useMemo(
+    () =>
+      form === null
+        ? activeProfileFieldDefinitions
+        : filterProfileFieldDefinitionsByGender(
+            activeProfileFieldDefinitions,
+            form.attributes.gender,
+          ),
+    [activeProfileFieldDefinitions, form],
+  );
   const assistantProfile = useMemo(
     () =>
       form === null
@@ -98,9 +117,9 @@ export function StoryCharacterScreen({
             form,
             sourceNodeId,
             entity?.refSlug ?? 'UNRESOLVED_REF',
-            activeProfileFieldDefinitions,
+            visibleProfileFieldDefinitions,
           ),
-    [activeProfileFieldDefinitions, entity?.refSlug, form, sourceNodeId],
+    [entity?.refSlug, form, sourceNodeId, visibleProfileFieldDefinitions],
   );
 
   useEffect(() => {
@@ -167,6 +186,7 @@ export function StoryCharacterScreen({
         setEntity(loadedEntity);
         setForm(createCharacterForm(loadedEntity, loadedAgent));
         setProfileFields(sortProfileFields(loadedProfileFields));
+        setAgentProposal(null);
         setProfileProposal(null);
         setProject(loadedProject);
         setRelations(loadedRelations);
@@ -341,20 +361,38 @@ export function StoryCharacterScreen({
     }
   }
 
-  function handleProfileProposal(toolCall: CharacterProfilePatchToolCall): void {
+  function handleProfileProposal(toolCall: CharacterProfilePatchToolCall): boolean {
     if (form === null) {
-      return;
+      return false;
     }
 
     const nextProposal = createCharacterProfileProposal(
       toolCall,
       form,
-      activeProfileFieldDefinitions,
+      visibleProfileFieldDefinitions,
     );
 
     if (nextProposal !== null) {
       setProfileProposal(nextProposal);
+      return true;
     }
+
+    return false;
+  }
+
+  function handleAgentProposal(toolCall: CharacterAgentPatchToolCall): boolean {
+    if (form === null) {
+      return false;
+    }
+
+    const nextProposal = createCharacterAgentProposal(toolCall, form);
+
+    if (nextProposal !== null) {
+      setAgentProposal(nextProposal);
+      return true;
+    }
+
+    return false;
   }
 
   function handleProposalChangeStatus(changeId: string, accepted: boolean): void {
@@ -399,6 +437,47 @@ export function StoryCharacterScreen({
     });
   }
 
+  function handleAgentProposalChangeStatus(changeId: string, accepted: boolean): void {
+    setAgentProposal((currentProposal) => {
+      if (currentProposal === null) {
+        return null;
+      }
+
+      const change = currentProposal.changes.find((item) => item.id === changeId);
+
+      if (change !== undefined && accepted) {
+        applyAgentProposalChange(change);
+      }
+
+      const nextChanges = currentProposal.changes.filter((item) => item.id !== changeId);
+
+      return nextChanges.length > 0 ? { ...currentProposal, changes: nextChanges } : null;
+    });
+  }
+
+  function handleAllAgentProposalChanges(accepted: boolean): void {
+    setAgentProposal((currentProposal) => {
+      if (currentProposal === null) {
+        return null;
+      }
+
+      if (accepted) {
+        currentProposal.changes.forEach((change) => applyAgentProposalChange(change));
+      }
+
+      return null;
+    });
+  }
+
+  function applyAgentProposalChange(change: CharacterAgentProposalChange): void {
+    setForm((currentForm) =>
+      currentForm === null ? currentForm : applyCharacterAgentProposalChange(currentForm, change),
+    );
+    setAgentTouched(true);
+    setSaveErrorMessage('');
+    setSaveStatus('idle');
+  }
+
   function updateForm(patch: Partial<CharacterForm>): void {
     setForm((current) => (current === null ? current : { ...current, ...patch }));
     setSaveErrorMessage('');
@@ -407,7 +486,12 @@ export function StoryCharacterScreen({
 
   function updateAttributes(patch: Partial<CharacterAttributesDraft>): void {
     setForm((current) =>
-      current === null ? current : { ...current, attributes: { ...current.attributes, ...patch } },
+      current === null
+        ? current
+        : {
+            ...current,
+            attributes: mergeAttributePatch(current.attributes, patch),
+          },
     );
     setSaveErrorMessage('');
     setSaveStatus('idle');
@@ -506,6 +590,7 @@ export function StoryCharacterScreen({
           characterId={sourceNodeId}
           chatKey={assistantChatKey}
           onClose={closeOverlay}
+          onAgentProposal={(toolCall) => handleAgentProposal(toolCall)}
           onProfileProposal={(toolCall) =>
             handleProfileProposal(toolCall as CharacterProfilePatchToolCall)
           }
@@ -545,10 +630,13 @@ export function StoryCharacterScreen({
 
     return (
       <StoryCharacterScreenContent
-        activeProfileFieldDefinitions={activeProfileFieldDefinitions}
+        activeProfileFieldDefinitions={visibleProfileFieldDefinitions}
+        agentProposal={agentProposal}
         form={form}
         isCodexEntity={entity !== null}
         onAgentChange={updateAgent}
+        onAgentProposalChangeStatus={handleAgentProposalChangeStatus}
+        onAllAgentProposalChanges={handleAllAgentProposalChanges}
         onAllProposalChanges={handleAllProposalChanges}
         onAttributesChange={updateAttributes}
         onFormChange={updateForm}
@@ -560,4 +648,19 @@ export function StoryCharacterScreen({
       />
     );
   }
+}
+
+function mergeAttributePatch<TAttributes extends Record<string, string>>(
+  attributes: TAttributes,
+  patch: Partial<TAttributes>,
+): TAttributes {
+  const next: Record<string, string> = { ...attributes };
+
+  Object.entries(patch).forEach(([key, value]) => {
+    if (typeof value === 'string') {
+      next[key] = value;
+    }
+  });
+
+  return next as TAttributes;
 }

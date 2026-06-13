@@ -1,4 +1,9 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
+import {
+  compareStoryProfilePromptFields,
+  formatStoryProfileFieldPromptLine,
+  type StoryProfilePromptJsonValue,
+} from '@shared/story-profile-field-prompts';
 import type { StoryCodexEntity, StoryLayerProfileKindId } from './story-project-hub-map-model';
 
 export type StoryProject = Pick<NonNullable<IpcResponse<'projects:get'>>, 'title'>;
@@ -13,11 +18,13 @@ export type StoryLayerExtractionCandidate = {
 export type StoryProfileFieldForPrompt = {
   readonly description?: string | null;
   readonly fieldType: string;
+  readonly genderScope?: string | null;
   readonly isEnabled: boolean;
   readonly isRequired: boolean;
   readonly key: string;
   readonly label: string;
   readonly promptHint?: string | null;
+  readonly settings?: StoryProfilePromptJsonValue | null;
   readonly sortOrder: number;
   readonly valueFormat: string;
 };
@@ -145,9 +152,7 @@ export function formatStoryProfileFieldsForPrompt(
 ): string {
   const activeFields = [...fields]
     .filter((field) => field.isEnabled)
-    .sort(
-      (left, right) => left.sortOrder - right.sortOrder || left.label.localeCompare(right.label),
-    );
+    .sort(compareStoryProfilePromptFields);
 
   if (activeFields.length === 0) {
     if (kindId === 'rule') {
@@ -196,21 +201,7 @@ export function formatStoryProfileFieldsForPrompt(
   }
 
   return activeFields
-    .map((field) => {
-      const details = [
-        `key=${field.key}`,
-        `label=${field.label}`,
-        `type=${field.fieldType}`,
-        `format=${field.valueFormat}`,
-        field.isRequired ? 'required=true' : 'required=false',
-        field.promptHint ? `hint=${field.promptHint}` : '',
-        field.description ? `description=${field.description}` : '',
-      ]
-        .filter(Boolean)
-        .join('; ');
-
-      return `- ${details}`;
-    })
+    .map((field) => formatStoryProfileFieldPromptLine(field, { includeRequired: true }))
     .join('\n');
 }
 

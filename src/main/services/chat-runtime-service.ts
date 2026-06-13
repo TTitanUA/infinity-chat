@@ -805,12 +805,10 @@ async function createAssistantResponse(input: {
     recordTraceMemoryExtractionStart(traceRecorder, memoryExtractionPolicy, memoryExtractionInput);
     await persistTraceSafely(repositories, traceRecorder);
 
-    void runMemoryExtractionPolicySafely(
-      memoryExtractionPolicy,
-      journal,
-      memoryExtractionInput,
-      { recorder: traceRecorder, repositories },
-    );
+    void runMemoryExtractionPolicySafely(memoryExtractionPolicy, journal, memoryExtractionInput, {
+      recorder: traceRecorder,
+      repositories,
+    });
 
     return providerResult;
   } catch (error) {

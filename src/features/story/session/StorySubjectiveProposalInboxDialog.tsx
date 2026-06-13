@@ -15,6 +15,11 @@ import {
 import {
   filterSubjectiveInboxProposals,
   formatSubjectiveProposalApplyHintLabel,
+  formatSubjectiveProposalKindLabel,
+  formatSubjectiveProposalRouteLabel,
+  formatSubjectiveProposalSourceLabel,
+  formatSubjectiveProposalStateKeyLabel,
+  formatSubjectiveProposalStatusLabel,
   getSubjectiveProposalSourceFilterOptions,
   groupSubjectiveInboxProposals,
   type PendingSubjectiveProposal,
@@ -128,32 +133,43 @@ export function StorySubjectiveProposalInboxDialog({
                             const isRejecting = isReviewPending && reviewPendingAction === 'reject';
                             const evidenceCount = proposal.proposedValue.evidence.length;
                             const applyHintLabel = formatSubjectiveProposalApplyHintLabel(proposal);
+                            const sourceLabel = formatSubjectiveProposalSourceLabel(
+                              proposal.source,
+                            );
+                            const statusLabel = formatSubjectiveProposalStatusLabel(
+                              proposal.status,
+                            );
+                            const kindLabel = formatSubjectiveProposalKindLabel(proposal.kind);
+                            const stateKeyLabel = formatSubjectiveProposalStateKeyLabel(
+                              proposal.stateKey,
+                            );
+                            const routeLabel = formatSubjectiveProposalRouteLabel(
+                              proposal,
+                              formatEntity,
+                            );
 
                             return (
                               <div className={styles.subjectiveInboxItem} key={proposal.id}>
                                 <div className={styles.subjectiveInboxItemHeader}>
                                   <span className={styles.subjectiveInboxId}>{proposal.id}</span>
                                   <div className={styles.subjectiveInboxBadges}>
-                                    <Badge tone="info">{proposal.source}</Badge>
-                                    <StatusChip dotLabel={proposal.status} tone="info">
-                                      {proposal.status}
+                                    <Badge tone="info">{sourceLabel}</Badge>
+                                    <StatusChip dotLabel={statusLabel} tone="info">
+                                      {statusLabel}
                                     </StatusChip>
-                                    <Badge>{`${proposal.kind} / ${proposal.stateKey}`}</Badge>
+                                    <Badge>{`${kindLabel} / ${stateKeyLabel}`}</Badge>
                                   </div>
                                 </div>
-                                <span className={styles.subjectiveInboxRoute}>
-                                  {formatEntity(proposal.holderEntityId)} -&gt;{' '}
-                                  {formatEntity(proposal.targetEntityId, { selfLabel: 'self' })}
-                                </span>
+                                <span className={styles.subjectiveInboxRoute}>{routeLabel}</span>
                                 <p className={styles.subjectiveInboxSummary}>
                                   {proposal.proposedValue.summary}
                                 </p>
                                 <div className={styles.subjectiveInboxMetaLine}>
                                   <span>
-                                    confidence{' '}
+                                    уверенность{' '}
                                     {formatDebugNumber(proposal.proposedValue.confidence)}
                                   </span>
-                                  <span>evidence {evidenceCount}</span>
+                                  <span>подтверждений {evidenceCount}</span>
                                   {applyHintLabel ? (
                                     <Badge
                                       tone={

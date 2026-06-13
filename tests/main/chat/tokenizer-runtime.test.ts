@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createEstimatedTokenizerRuntime, createTokenizerRuntime } from '@main/chat/tokenizer-runtime';
+import {
+  createEstimatedTokenizerRuntime,
+  createTokenizerRuntime,
+} from '@main/chat/tokenizer-runtime';
 
 describe('tokenizer runtime', () => {
   it('counts text through the estimated fallback runtime with source metadata', async () => {

@@ -15,6 +15,7 @@ import {
   type StoryLayerProfileAttributes,
   type StoryProfileFieldForParsing,
 } from './story-project-hub-layer-parser-utils';
+import { normalizeCharacterGenderInput } from './story-character-profile-model';
 import { STORY_CHARACTER_NORMALIZE_TOOL_NAME } from './story-project-hub-layer-prompt-utils';
 
 type ExtractedCharacter = {
@@ -137,10 +138,12 @@ function createExtractedCharacterAttributes(
     name: normalizeInlineText(character.name),
     profileStatus: 'candidate',
   };
-  const fieldEnabled = createProfileFieldEnabledChecker(profileFields);
+  const fieldEnabled = createProfileFieldEnabledChecker(profileFields, isCoreCharacterAttributeKey);
 
   if (fieldEnabled('age')) addStringAttribute(attributes, 'age', character.age);
-  if (fieldEnabled('gender')) addStringAttribute(attributes, 'gender', character.gender);
+  if (fieldEnabled('gender')) {
+    addCharacterGenderAttribute(attributes, character.gender);
+  }
   if (fieldEnabled('role')) addStringAttribute(attributes, 'role', character.role);
   if (fieldEnabled('appearance')) {
     addStringAttribute(attributes, 'appearance', character.appearance);
@@ -164,6 +167,21 @@ function createExtractedCharacterAttributes(
   }
 
   return attributes;
+}
+
+function addCharacterGenderAttribute(
+  attributes: StoryLayerProfileAttributes,
+  value: string,
+): void {
+  if (normalizeInlineText(value).length === 0) {
+    return;
+  }
+
+  attributes.gender = normalizeCharacterGenderInput(value);
+}
+
+function isCoreCharacterAttributeKey(value: string): boolean {
+  return value === 'gender';
 }
 
 function isExtractedCharacterKey(value: string): boolean {

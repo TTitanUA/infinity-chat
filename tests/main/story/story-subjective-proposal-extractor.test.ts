@@ -463,6 +463,15 @@ describe('runStorySubjectiveProposalExtractor', () => {
     expect(systemPrompt).toContain(
       'Drive may shape intent, restraint, speech/action choice, and future self-report, but it is not public truth or literal prose to leak.',
     );
+    expect(systemPrompt).toContain(
+      'Все proposedValue.summary, proposedValue.evidence и rationale пиши на русском языке проекта; JSON-ключи остаются как в схеме.',
+    );
+    expect(systemPrompt).toContain(
+      'Не оставляй безымянные местоимения про присутствующих персонажей: если предложение о ком-то конкретном, называй targetEntityId через имя или refSlug в summary/rationale.',
+    );
+    expect(systemPrompt).toContain(
+      'currentThought и drive описывают внутренний слот holder self/default; если смысл про отношение holder к другому персонажу, создай отдельный направленный sentiment, belief, phantom или desiredImage proposal с targetEntityId.',
+    );
     expect(promptText).toContain('playerSelfReport');
     expect(promptText).toContain('I do not show Max that I trust him more.');
     expect(systemPrompt).toContain(

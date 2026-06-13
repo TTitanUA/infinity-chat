@@ -30,10 +30,12 @@ import {
   getAssistantCopy,
   getLatestCompleteAssistantMessage,
   isCharacterAssistantSession,
+  parseEntityAgentPatchToolCall,
   parseEntityProfilePatchToolCall,
   replaceRegeneratedAssistantMessage,
   type CharacterAssistantMessage,
   type CharacterAssistantSession,
+  type EntityAgentPatchToolCall,
   type EntityAssistantKind,
   type EntityProfilePatchToolCall,
   type LoadStatus,
@@ -43,14 +45,18 @@ import {
   type StoryCharacterAssistantProfile,
   type StoryProject,
 } from './story-character-assistant-drawer-model';
-import { StoryCharacterAssistantDrawerView } from './story-character-assistant-drawer-ui';
+import {
+  StoryCharacterAssistantDrawerView,
+  type ProfileProposalMessageStatus,
+} from './story-character-assistant-drawer-ui';
 
 type StoryCharacterAssistantDrawerProps = {
   readonly assistantKind?: EntityAssistantKind;
   readonly characterId: string;
   readonly chatKey: string;
   readonly onClose: () => void;
-  readonly onProfileProposal: (toolCall: EntityProfilePatchToolCall) => void;
+  readonly onAgentProposal?: (toolCall: EntityAgentPatchToolCall) => boolean;
+  readonly onProfileProposal: (toolCall: EntityProfilePatchToolCall) => boolean;
   readonly profile: StoryCharacterAssistantProfile;
   readonly project: StoryProject;
   readonly projectId: string;
@@ -61,6 +67,7 @@ export function StoryCharacterAssistantDrawer({
   characterId,
   chatKey,
   onClose,
+  onAgentProposal,
   onProfileProposal,
   profile,
   project,
@@ -77,6 +84,9 @@ export function StoryCharacterAssistantDrawer({
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading');
   const [messages, setMessages] = useState<readonly CharacterAssistantMessage[]>([]);
   const [models, setModels] = useState<readonly ProviderModel[]>([]);
+  const [proposalMessageStatuses, setProposalMessageStatuses] = useState<
+    Readonly<Record<string, ProfileProposalMessageStatus>>
+  >({});
   const [providers, setProviders] = useState<readonly Provider[]>([]);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [settings, setSettingsState] = useState<ProjectAiChatSettings | null>(null);
@@ -359,7 +369,19 @@ export function StoryCharacterAssistantDrawer({
       );
 
       if (toolCall !== null) {
-        onProfileProposal(toolCall);
+        recordProposalStatus(result.assistantMessage.id, onProfileProposal(toolCall));
+      } else {
+        const agentToolCall = parseEntityAgentPatchToolCall(
+          assistantKind,
+          result.assistantMessage.content,
+        );
+
+        if (agentToolCall !== null) {
+          recordProposalStatus(
+            result.assistantMessage.id,
+            onAgentProposal?.(agentToolCall) ?? false,
+          );
+        }
       }
 
       setAssistantInput('');
@@ -409,7 +431,19 @@ export function StoryCharacterAssistantDrawer({
       );
 
       if (toolCall !== null) {
-        onProfileProposal(toolCall);
+        recordProposalStatus(result.assistantMessage.id, onProfileProposal(toolCall));
+      } else {
+        const agentToolCall = parseEntityAgentPatchToolCall(
+          assistantKind,
+          result.assistantMessage.content,
+        );
+
+        if (agentToolCall !== null) {
+          recordProposalStatus(
+            result.assistantMessage.id,
+            onAgentProposal?.(agentToolCall) ?? false,
+          );
+        }
       }
     } catch {
       setRuntimeError('Не удалось перегенерировать ответ ассистента.');
@@ -471,6 +505,7 @@ export function StoryCharacterAssistantDrawer({
         onRegenerate={(message) => void handleRegenerateAssistantMessage(message)}
         onRequestClear={() => setClearRequested(true)}
         onSubmit={handleAssistantSubmit}
+        proposalMessageStatuses={proposalMessageStatuses}
         requestPending={requestPending}
         runtimeError={runtimeError}
         settingsOpen={settingsOpen}
@@ -493,6 +528,13 @@ export function StoryCharacterAssistantDrawer({
       ) : null}
     </>
   );
+
+  function recordProposalStatus(messageId: string, hasApplicableChanges: boolean): void {
+    setProposalMessageStatuses((current) => ({
+      ...current,
+      [messageId]: hasApplicableChanges ? 'available' : 'empty',
+    }));
+  }
 }
 
 async function ensureCharacterAssistantSession({

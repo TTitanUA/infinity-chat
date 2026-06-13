@@ -148,9 +148,9 @@ describe('memory review model', () => {
     expect(filterMemoryCandidatesForReview(candidates, 'сессия').map((item) => item.id)).toEqual([
       'pending-session',
     ]);
-    expect(filterMemoryCandidatesForReview(candidates, 'сообщения').map((item) => item.id)).toEqual([
-      'project-preference',
-    ]);
+    expect(filterMemoryCandidatesForReview(candidates, 'сообщения').map((item) => item.id)).toEqual(
+      ['project-preference'],
+    );
   });
 
   it('filters candidates by explicit source, type, confidence, and safe provenance search', () => {
@@ -358,7 +358,10 @@ describe('memory review model', () => {
       ],
       memoryItems: [
         memoryItem({ id: 'memory-pinned', content: 'Pinned memory preview from current state.' }),
-        memoryItem({ id: 'memory-relevant', content: 'Relevant memory preview from current state.' }),
+        memoryItem({
+          id: 'memory-relevant',
+          content: 'Relevant memory preview from current state.',
+        }),
       ],
     });
 
@@ -501,8 +504,7 @@ describe('memory review model', () => {
           runId: 'run-sensitive',
           message: 'Fallback failure message.',
           error: {
-            message:
-              'Failed for F:\\secret\\notes.md qdrant-secret storage-secret secret-key.',
+            message: 'Failed for F:\\secret\\notes.md qdrant-secret storage-secret secret-key.',
           },
         }),
       ],

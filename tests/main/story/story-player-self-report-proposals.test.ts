@@ -308,8 +308,7 @@ function baseFrame(
     input: {
       rawInput: 'I smile at Max. (Я: I do not show Max that I trust him more.)',
       playerAction: 'I smile at Max.',
-      playerSelfReport:
-        overrides.playerSelfReport ?? 'I do not show Max that I trust him more.',
+      playerSelfReport: overrides.playerSelfReport ?? 'I do not show Max that I trust him more.',
       oocDirective: '',
     },
     actors: overrides.actors ?? [

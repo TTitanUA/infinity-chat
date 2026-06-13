@@ -24,6 +24,18 @@ export function projectStoryProfileFieldsPath(projectId: string, kindId: string)
   return `/projects/${projectId}/story/profile-fields/${kindId}`;
 }
 
+export function projectStoryProfileFieldCreatePath(projectId: string, kindId: string): string {
+  return `/projects/${projectId}/story/profile-fields/${kindId}/create`;
+}
+
+export function projectStoryProfileFieldEditPath(
+  projectId: string,
+  kindId: string,
+  fieldId: string,
+): string {
+  return `/projects/${projectId}/story/profile-fields/${kindId}/${fieldId}/edit`;
+}
+
 export function projectStoryCharacterPath(projectId: string, characterId: string): string {
   return `/projects/${projectId}/story/characters/${characterId}`;
 }

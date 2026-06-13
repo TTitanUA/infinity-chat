@@ -7,28 +7,31 @@ export type GroupEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 
 export type GroupProfileStatus = 'candidate' | 'confirmed' | 'draft';
-export type GroupProfileFieldKey =
-  | 'conflicts'
-  | 'dynamics'
-  | 'extras'
-  | 'members_summary'
-  | 'relations_summary'
-  | 'role'
-  | 'rules'
-  | 'type';
+export type GroupProfileFieldKey = string;
 
-export type GroupAttributesDraft = Record<GroupProfileFieldKey, string> & {
+export type GroupAttributesDraft = {
+  readonly conflicts: string;
+  readonly dynamics: string;
+  readonly extras: string;
+  readonly members_summary: string;
+  readonly relations_summary: string;
+  readonly role: string;
+  readonly rules: string;
   readonly status: GroupProfileStatus;
-};
+  readonly type: string;
+} & Record<string, string>;
 
 export type GroupProfileFieldDefinition = {
   readonly aiEditable?: boolean;
   readonly description: string;
+  readonly fieldType?: ProfileFieldSchema['fieldType'];
   readonly includeInContext?: boolean;
   readonly key: GroupProfileFieldKey;
   readonly label: string;
   readonly promptHint?: string;
   readonly rows?: number;
+  readonly settings?: ProfileFieldSchema['settings'];
+  readonly valueFormat?: ProfileFieldSchema['valueFormat'];
 };
 
 export type GroupForm = {
@@ -144,26 +147,22 @@ export function createActiveProfileFieldDefinitions(
 ): readonly GroupProfileFieldDefinition[] {
   const definitions = sortProfileFields(fields)
     .filter((field) => field.storagePath === `attributes.${field.key}`)
-    .flatMap((field) => {
-      const key = toGroupProfileFieldKey(field.key);
-
-      if (key === null) {
-        return [];
-      }
-
+    .map((field) => {
+      const key = field.key;
       const fallbackDefinition = profileFieldDefinitions.find((item) => item.key === key);
 
-      return [
-        {
-          aiEditable: field.aiEditable,
-          description: field.description || fallbackDefinition?.description || '',
-          includeInContext: field.includeInContext,
-          key,
-          label: key,
-          promptHint: field.promptHint,
-          ...(fallbackDefinition?.rows === undefined ? {} : { rows: fallbackDefinition.rows }),
-        },
-      ];
+      return {
+        aiEditable: field.aiEditable,
+        description: field.description || fallbackDefinition?.description || '',
+        fieldType: field.fieldType,
+        includeInContext: field.includeInContext,
+        key,
+        label: field.label || fallbackDefinition?.label || key,
+        promptHint: field.promptHint,
+        settings: field.settings,
+        valueFormat: field.valueFormat,
+        ...(fallbackDefinition?.rows === undefined ? {} : { rows: fallbackDefinition.rows }),
+      };
     });
 
   return definitions.length > 0 ? definitions : profileFieldDefinitions;
@@ -186,6 +185,9 @@ export function createAssistantProfile(
       includeInContext: field.includeInContext !== false,
       key: field.key,
       promptHint: field.promptHint ?? '',
+      ...(field.fieldType === undefined ? {} : { fieldType: field.fieldType }),
+      ...(field.settings === undefined ? {} : { settings: field.settings }),
+      ...(field.valueFormat === undefined ? {} : { valueFormat: field.valueFormat }),
     })),
     id: profileId,
     importance: '',
@@ -193,7 +195,7 @@ export function createAssistantProfile(
     profile: Object.fromEntries(
       profileDefinitions
         .filter((field) => field.includeInContext !== false)
-        .map((field) => [field.key, form.attributes[field.key]]),
+        .map((field) => [field.key, form.attributes[field.key] ?? '']),
     ),
     refSlug,
     status: form.attributes.status,
@@ -243,7 +245,7 @@ export function createGroupProfileProposal(
         field: fieldKey,
         label: fieldKey,
         nextValue: getPatchProfileValue(patch.profile ?? {}, fieldKey),
-        previousValue: form.attributes[fieldKey],
+        previousValue: form.attributes[fieldKey] ?? '',
       });
     });
   }
@@ -316,10 +318,23 @@ export function createGroupAttributes({
   };
 
   groupProfileFieldKeys.forEach((key) => {
-    const value = draft[key].trim();
+    const value = (draft[key] ?? '').trim();
 
     if (value.length > 0) {
       attributes[key] = value;
+    } else {
+      delete attributes[key];
+    }
+  });
+  Object.entries(draft).forEach(([key, value]) => {
+    if (isReservedGroupDraftKey(key) || isKnownGroupProfileFieldKey(key)) {
+      return;
+    }
+
+    const trimmedValue = value.trim();
+
+    if (trimmedValue.length > 0) {
+      attributes[key] = trimmedValue;
     } else {
       delete attributes[key];
     }
@@ -391,7 +406,7 @@ function getGroupNarrativeName(entity: GroupEntity): string {
 function normalizeGroupAttributes(value: JsonValue): GroupAttributesDraft {
   const record = toRecord(value);
 
-  return {
+  const normalized: GroupAttributesDraft = {
     conflicts: getRecordString(record, 'conflicts'),
     dynamics: getRecordString(record, 'dynamics'),
     extras: getRecordString(record, 'extras'),
@@ -402,6 +417,16 @@ function normalizeGroupAttributes(value: JsonValue): GroupAttributesDraft {
     status: normalizeProfileStatus(getRecordString(record, 'profileStatus')),
     type: getRecordString(record, 'type'),
   };
+
+  Object.entries(record).forEach(([key, value]) => {
+    if (isReservedGroupDraftKey(key) || isKnownGroupProfileFieldKey(key)) {
+      return;
+    }
+
+    normalized[key] = getJsonValueString(value);
+  });
+
+  return normalized;
 }
 
 function addProposalChange(
@@ -481,16 +506,24 @@ function getPatchProfileValue(
 }
 
 function isGroupProfileFieldKey(value: string): value is GroupProfileFieldKey {
+  return value.trim().length > 0;
+}
+
+function isKnownGroupProfileFieldKey(value: string): boolean {
   return groupProfileFieldKeys.some((fieldKey) => fieldKey === value);
 }
 
-function toGroupProfileFieldKey(value: string): GroupProfileFieldKey | null {
-  return isGroupProfileFieldKey(value) ? value : null;
+function isReservedGroupDraftKey(key: string): boolean {
+  return ['name', 'profileStatus', 'sourceNodeId', 'status', 'storyGroupProfileVersion'].includes(
+    key,
+  );
 }
 
 function getRecordString(record: Record<string, JsonValue>, key: string): string {
-  const value = record[key];
+  return getJsonValueString(record[key]);
+}
 
+function getJsonValueString(value: JsonValue | undefined): string {
   if (typeof value === 'string') {
     return value;
   }

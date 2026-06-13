@@ -242,13 +242,11 @@ describe('file ingestion pipeline', () => {
   it('locks the project while writing vectors, chunks, and file memory candidates', async () => {
     const fixture = createFixture();
     const projects = {
-      withProjectIndexingLock: vi.fn(
-        async (_projectId: string, operation: () => Promise<void>) => {
-          fixture.calls.push('project-lock');
+      withProjectIndexingLock: vi.fn(async (_projectId: string, operation: () => Promise<void>) => {
+        fixture.calls.push('project-lock');
 
-          return operation();
-        },
-      ),
+        return operation();
+      }),
     };
     const memory = {
       createMemoryCandidatesFromExtraction: vi.fn(async (inputs: readonly unknown[]) => {

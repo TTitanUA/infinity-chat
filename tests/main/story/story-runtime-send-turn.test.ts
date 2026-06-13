@@ -6,6 +6,7 @@ import { prepareStorySendTurn } from '@main/story/story-runtime-send-turn';
 import {
   createBackendFixture,
   createMockStoryProject,
+  currentDefaultParticipantId,
   readySceneSettings,
   setStorySettings,
 } from '../services/story-runtime-service.test-harness';
@@ -123,6 +124,77 @@ async function expectNoNewMessages(
 }
 
 describe('story runtime send turn setup', () => {
+  it('accepts draft story project settings created by the story wizard', async () => {
+    const fixture = await createBackendFixture();
+
+    try {
+      const provider = await fixture.backend.repositories.providers.createProvider({
+        kind: 'mock',
+        name: 'Story Wizard Mock Provider',
+      });
+      const chatModel = await fixture.backend.repositories.providers.createModel({
+        modelType: 'chat',
+        name: 'story-wizard-mock-chat',
+        providerId: provider.id,
+        supportsStreaming: true,
+      });
+      const created = await fixture.backend.services.projects.createStory({
+        title: 'Лето в деревне',
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const scene = await fixture.backend.services.storyScenes.create({
+        projectId: created.project.id,
+        title: 'Путь к неизвестности',
+      });
+
+      await fixture.backend.services.projects.selectStoryTemplate({
+        projectId: created.project.id,
+        templateId: 'slice-of-life',
+      });
+      await fixture.backend.services.projects.updateStoryDraft({
+        projectId: created.project.id,
+        draftMarkdown: 'Максим и Алина едут в деревню к дедушке и бабушке.',
+      });
+      await fixture.backend.db
+        .insertInto('story_entities')
+        .values({
+          id: currentDefaultParticipantId,
+          project_id: created.project.id,
+          kind_id: 'character',
+          label: 'Максим',
+          summary: 'Главный герой едет в деревню.',
+          visibility: 'assistant-visible',
+          status: 'active',
+          attributes_json: {},
+          ref_slug: 'CH_DEFAULT_PARTICIPANT_1',
+          created_at: '2026-05-25T10:00:00.000Z',
+          updated_at: '2026-05-25T10:00:00.000Z',
+        })
+        .execute();
+      await setStorySettings(fixture.backend, scene.id, readySceneSettings());
+
+      const result = await prepareStorySendTurn({
+        repositories: fixture.backend.repositories,
+        projectId: created.project.id,
+        sessionId: scene.id,
+        content: 'Я смотрю в окно поезда.',
+      });
+
+      expect(result.project.id).toBe(created.project.id);
+      expect(result.responsePlan.modelSelection.chatModel.id).toBe(chatModel.id);
+      expect(result.userMessage).toMatchObject({
+        content: 'Я смотрю в окно поезда.',
+        project_id: created.project.id,
+        session_id: scene.id,
+        role: 'user',
+        status: 'complete',
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('appends a complete player-action message with split metadata and response context', async () => {
     const tokenizerRuntime = createTokenizerRuntime();
     const fixture = await createBackendFixture();

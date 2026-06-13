@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${INFINITY_POSTGRES_PASSWORD:-infinity_dev}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
-      - "127.0.0.1:17001:5432"
+      - '127.0.0.1:17001:5432'
     volumes:
       - infinity_postgres_dev:/var/lib/postgresql/data
     healthcheck:
@@ -25,7 +25,7 @@ services:
     image: ${INFINITY_QDRANT_IMAGE:-qdrant/qdrant:latest}
     restart: unless-stopped
     ports:
-      - "127.0.0.1:17002:6333"
+      - '127.0.0.1:17002:6333'
     volumes:
       - infinity_qdrant_dev:/qdrant/storage
 
@@ -39,7 +39,7 @@ services:
       FILE_VAULT_DATA_DIR: /data
       FILE_VAULT_TOKEN: ${INFINITY_FILE_VAULT_TOKEN:-infinity-dev-file-vault-token}
     ports:
-      - "127.0.0.1:17003:8080"
+      - '127.0.0.1:17003:8080'
     volumes:
       - infinity_file_vault_dev:/data
     healthcheck:
@@ -64,10 +64,10 @@ services:
     environment:
       PGADMIN_DEFAULT_EMAIL: dev@infinitychat.dev
       PGADMIN_DEFAULT_PASSWORD: infinity_dev
-      PGADMIN_CONFIG_SERVER_MODE: "False"
-      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
     ports:
-      - "127.0.0.1:17004:80"
+      - '127.0.0.1:17004:80'
     volumes:
       - infinity_pgadmin_dev:/var/lib/pgadmin
 

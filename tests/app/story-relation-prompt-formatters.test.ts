@@ -34,7 +34,8 @@ describe('story relation prompt formatters', () => {
       }),
     ]);
 
-    expect(directory).toContain('Максим (CH_MAKSIM_1)');
+    expect(directory).toContain('Макс (CH_MAKSIM_1)');
+    expect(directory).toContain('label=Максим');
     expect(directory).toContain('refSlug=CH_MAKSIM_1');
     expect(directory).toContain('type=персонаж');
     expect(directory).toContain('summary=младший брат');
@@ -42,13 +43,38 @@ describe('story relation prompt formatters', () => {
     expect(directory).not.toContain('Скрытый');
   });
 
+  it('uses narrative character names as primary relation prompt references', () => {
+    const directory = formatStoryEntitiesForRelationPrompt([
+      entity({
+        attributes: { name: 'Артем' } satisfies Record<string, JsonValue>,
+        label: 'Протагонист',
+        refSlug: 'CH_PROTAGONIST_1',
+      }),
+      entity({
+        attributes: { name: 'Алина' } satisfies Record<string, JsonValue>,
+        id: 'character-sister',
+        label: 'Сестра',
+        refSlug: 'CH_SESTRA_1',
+      }),
+    ]);
+
+    expect(directory).toContain('Артем (CH_PROTAGONIST_1)');
+    expect(directory).toContain('Алина (CH_SESTRA_1)');
+    expect(directory).toContain('label=Протагонист');
+    expect(directory).toContain('label=Сестра');
+    expect(directory).toContain('name=Артем');
+    expect(directory).toContain('name=Алина');
+    expect(directory).not.toContain('- Протагонист (CH_PROTAGONIST_1)');
+    expect(directory).not.toContain('- Сестра (CH_SESTRA_1)');
+  });
+
   it('formats compact matrix participants with optional names', () => {
     expect(
       formatRelationMatrixParticipantCompact(
         entity({
-          attributes: { name: 'Старший брат' } satisfies Record<string, JsonValue>,
+          attributes: { name: 'Макс' } satisfies Record<string, JsonValue>,
         }),
       ),
-    ).toBe('Максим (CH_MAKSIM_1) | refSlug=CH_MAKSIM_1 | name=Старший брат | персонаж');
+    ).toBe('Макс (CH_MAKSIM_1) | refSlug=CH_MAKSIM_1 | label=Максим | персонаж');
   });
 });

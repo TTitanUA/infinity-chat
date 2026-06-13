@@ -26,6 +26,7 @@ export type StoryAgenticPipelineFrame = {
   readonly actors: readonly StoryAgenticActor[];
   readonly planner: StoryAgenticPlannerFrame;
   readonly composer: StoryAgenticComposerFrame;
+  readonly storyProfileContext?: string | null;
 };
 
 export const storyAgenticPlannerFrameSchema = z
@@ -86,6 +87,7 @@ export async function runStoryAgenticPlanner(input: {
   readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
   readonly inputSplit: StoryAgenticInputSplit;
   readonly actors: readonly StoryAgenticActor[];
+  readonly storyProfileContext?: string | null;
 }): Promise<StoryAgenticPlannerFrame> {
   const rawText = await collectProviderText({
     adapter: input.adapter,
@@ -111,6 +113,7 @@ export async function runStoryAgenticComposer(input: {
   readonly actors: readonly StoryAgenticActor[];
   readonly planner: StoryAgenticPlannerFrame;
   readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
+  readonly storyProfileContext?: string | null;
 }): Promise<StoryAgenticComposerFrame> {
   const rawText = await collectProviderText({
     adapter: input.adapter,
@@ -136,6 +139,7 @@ export function buildStoryAgenticWriterInstruction(frame: StoryAgenticPipelineFr
     '',
     'Actors:',
     ...frame.actors.map(formatAgenticActorLine),
+    ...formatStoryProfileContext(frame.storyProfileContext),
     '',
     'Planner:',
     `beat: ${frame.planner.beat || 'none'}`,
@@ -179,6 +183,7 @@ function buildPlannerMessages(input: {
   readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
   readonly inputSplit: StoryAgenticInputSplit;
   readonly actors: readonly StoryAgenticActor[];
+  readonly storyProfileContext?: string | null;
 }): ProviderChatMessage[] {
   return [
     {
@@ -202,6 +207,7 @@ function buildPlannerMessages(input: {
         `possibleDevelopments: ${formatList(input.sceneSetup.possibleDevelopments)}`,
         `actors: ${formatActors(input.actors, input.storyEntityRefs)}`,
         `currentStats: ${input.state.stats.map((stat) => `${stat.id}=${stat.value}`).join('; ')}`,
+        ...formatStoryProfileContext(input.storyProfileContext),
         '',
         `playerAction: ${input.inputSplit.playerAction || 'none'}`,
         `playerSelfReport: ${input.inputSplit.playerSelfReport || 'none'}`,
@@ -220,6 +226,7 @@ function buildComposerMessages(input: {
   readonly actors: readonly StoryAgenticActor[];
   readonly planner: StoryAgenticPlannerFrame;
   readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
+  readonly storyProfileContext?: string | null;
 }): ProviderChatMessage[] {
   return [
     {
@@ -241,6 +248,7 @@ function buildComposerMessages(input: {
         `sessionId: ${input.session.id}`,
         `location: ${input.sceneSetup.location}`,
         `actors: ${formatActors(input.actors, input.storyEntityRefs)}`,
+        ...formatStoryProfileContext(input.storyProfileContext),
         '',
         `playerAction: ${input.inputSplit.playerAction || 'none'}`,
         `playerSelfReport: ${input.inputSplit.playerSelfReport || 'none'}`,
@@ -382,6 +390,12 @@ function formatAgenticActorLine(actor: StoryAgenticActor): string {
   return `${actor.entityId}: controller=${actor.controller}${
     actor.roleLabel ? `, role=${actor.roleLabel}` : ''
   }${actor.instructions ? `, instructions=${actor.instructions}` : ''}`;
+}
+
+function formatStoryProfileContext(context: string | null | undefined): string[] {
+  const trimmed = context?.trim();
+
+  return trimmed === undefined || trimmed.length === 0 ? [] : ['', trimmed];
 }
 
 function formatList(values: readonly string[]): string {

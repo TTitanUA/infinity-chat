@@ -54,12 +54,7 @@ describe('story entity refs', () => {
       name: 'Бабушкин дом',
       refSlug: 'LC_OLD_HOUSE_1',
     } as const;
-    const index = createStoryEntityReferenceIndex([
-      maxim,
-      house,
-      duplicateLabel,
-      duplicateName,
-    ]);
+    const index = createStoryEntityReferenceIndex([maxim, house, duplicateLabel, duplicateName]);
 
     expect(resolveStoryEntityReference('CH_MAKSIM_1', index)).toBe(maxim);
     expect(resolveStoryEntityReference('LC_DOM_BABUSHKI_1', index)).toBe(house);

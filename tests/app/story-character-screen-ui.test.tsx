@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import {
+  CharacterAgentProposalPreview,
   CharacterInlineProposal,
   CharacterProfileProposalPreview,
   CharacterSummarySidebar,
@@ -12,6 +13,8 @@ import {
 import {
   createCharacterForm,
   profileFieldDefinitions,
+  type CharacterAgentProposal,
+  type CharacterAgentProposalChange,
   type CharacterEntity,
   type CharacterProfileProposal,
   type CharacterProfileProposalChange,
@@ -65,6 +68,31 @@ describe('story character screen UI', () => {
 
     expect(onChangeStatus).toHaveBeenCalledWith('name-0', false);
     expect(onAllChangesStatus).toHaveBeenCalledWith(true);
+  });
+
+  it('renders agent proposal preview and emits separate agent decisions', () => {
+    const onAllChangesStatus = vi.fn();
+    const onChangeStatus = vi.fn();
+
+    render(
+      <CharacterAgentProposalPreview
+        onAllChangesStatus={onAllChangesStatus}
+        onChangeStatus={onChangeStatus}
+        proposal={agentProposal()}
+      />,
+    );
+
+    expect(screen.getByRole('region', { name: 'Предложенные правки агента персонажа' }))
+      .toBeInTheDocument();
+    expect(screen.getByText('2 полей агента ожидают решения')).toBeInTheDocument();
+    expect(screen.getByText('Публичная персона')).toBeInTheDocument();
+    expect(screen.getByText('Сдержанный, отвечает коротко.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Принять поле агента Публичная персона' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Отклонить все' })[0]);
+
+    expect(onChangeStatus).toHaveBeenCalledWith('publicPersona', true);
+    expect(onAllChangesStatus).toHaveBeenCalledWith(false);
   });
 
   it('renders inline proposal and emits per-field decisions', () => {
@@ -130,8 +158,10 @@ describe('story character screen UI', () => {
   it('renders loaded character content and emits form callbacks', () => {
     const onAgentChange = vi.fn();
     const onAllProposalChanges = vi.fn();
+    const onAllAgentProposalChanges = vi.fn();
     const onAttributesChange = vi.fn();
     const onFormChange = vi.fn();
+    const onAgentProposalChangeStatus = vi.fn();
     const onProposalChangeStatus = vi.fn();
     const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => event.preventDefault());
     const form = createCharacterForm(
@@ -156,11 +186,14 @@ describe('story character screen UI', () => {
         form={form}
         isCodexEntity
         onAgentChange={onAgentChange}
+        onAgentProposalChangeStatus={onAgentProposalChangeStatus}
         onAllProposalChanges={onAllProposalChanges}
+        onAllAgentProposalChanges={onAllAgentProposalChanges}
         onAttributesChange={onAttributesChange}
         onFormChange={onFormChange}
         onProposalChangeStatus={onProposalChangeStatus}
         onSubmit={onSubmit}
+        agentProposal={agentProposal()}
         profileProposal={profileProposal()}
         relationRows={[
           {
@@ -176,6 +209,7 @@ describe('story character screen UI', () => {
     expect(screen.getByRole('main')).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Сводка персонажа' })).toBeInTheDocument();
     expect(screen.getByText('2 полей ожидают решения')).toBeInTheDocument();
+    expect(screen.getByText('2 полей агента ожидают решения')).toBeInTheDocument();
     expect(screen.getByText('Агент выключен')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Метка'), { target: { value: 'Анна UI' } });
@@ -187,7 +221,8 @@ describe('story character screen UI', () => {
       target: { value: 'Agent Anna' },
     });
     fireEvent.click(screen.getAllByRole('button', { name: 'Принять поле Имя' })[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Отклонить все' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Принять поле агента Публичная персона' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Отклонить все' })[0]);
     fireEvent.submit(screen.getByLabelText('Метка').closest('form') as HTMLFormElement);
 
     expect(onFormChange).toHaveBeenCalledWith({ label: 'Анна UI' });
@@ -195,8 +230,130 @@ describe('story character screen UI', () => {
     expect(onAgentChange).toHaveBeenCalledWith({ enabled: true });
     expect(onAgentChange).toHaveBeenCalledWith({ displayName: 'Agent Anna' });
     expect(onProposalChangeStatus).toHaveBeenCalledWith('name-0', true);
+    expect(onAgentProposalChangeStatus).toHaveBeenCalledWith('publicPersona', true);
     expect(onAllProposalChanges).toHaveBeenCalledWith(false);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders select profile fields as comboboxes', () => {
+    const onAgentChange = vi.fn();
+    const onAllProposalChanges = vi.fn();
+    const onAllAgentProposalChanges = vi.fn();
+    const onAttributesChange = vi.fn();
+    const onFormChange = vi.fn();
+    const onAgentProposalChangeStatus = vi.fn();
+    const onProposalChangeStatus = vi.fn();
+    const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => event.preventDefault());
+    const form = createCharacterForm(
+      characterEntity({
+        attributes: {
+          gender: 'мужской',
+          name: 'Анна',
+          profileStatus: 'confirmed',
+        },
+      }),
+      null,
+    );
+
+    render(
+      <StoryCharacterScreenContent
+        activeProfileFieldDefinitions={[
+          {
+            description: 'Пол персонажа.',
+            fieldType: 'select',
+            includeInContext: true,
+            key: 'gender',
+            label: 'Пол',
+            settings: { options: ['Мужчина', 'Женщина', 'Оно'] },
+            valueFormat: 'enum_one',
+          },
+        ]}
+        form={form}
+        isCodexEntity
+        onAgentChange={onAgentChange}
+        onAgentProposalChangeStatus={onAgentProposalChangeStatus}
+        onAllProposalChanges={onAllProposalChanges}
+        onAllAgentProposalChanges={onAllAgentProposalChanges}
+        onAttributesChange={onAttributesChange}
+        onFormChange={onFormChange}
+        onProposalChangeStatus={onProposalChangeStatus}
+        onSubmit={onSubmit}
+        agentProposal={null}
+        profileProposal={null}
+        relationRows={[]}
+        screenTitle="Редактор персонажа"
+      />,
+    );
+
+    const genderSelect = screen.getByRole('combobox', { name: 'Пол' });
+
+    expect(genderSelect).toHaveValue('Мужчина');
+    expect(screen.queryByRole('textbox', { name: 'Пол' })).not.toBeInTheDocument();
+
+    fireEvent.change(genderSelect, { target: { value: 'Женщина' } });
+
+    expect(onAttributesChange).toHaveBeenCalledWith({ gender: 'Женщина' });
+  });
+
+  it('uses the supported gender enum options even when field schema still has legacy labels', () => {
+    const onAgentChange = vi.fn();
+    const onAllProposalChanges = vi.fn();
+    const onAllAgentProposalChanges = vi.fn();
+    const onAttributesChange = vi.fn();
+    const onFormChange = vi.fn();
+    const onAgentProposalChangeStatus = vi.fn();
+    const onProposalChangeStatus = vi.fn();
+    const onSubmit = vi.fn((event: FormEvent<HTMLFormElement>) => event.preventDefault());
+    const form = createCharacterForm(
+      characterEntity({
+        attributes: {
+          gender: 'женский',
+          name: 'Анна',
+          profileStatus: 'confirmed',
+        },
+      }),
+      null,
+    );
+
+    render(
+      <StoryCharacterScreenContent
+        activeProfileFieldDefinitions={[
+          {
+            description: 'Пол персонажа.',
+            fieldType: 'select',
+            includeInContext: true,
+            key: 'gender',
+            label: 'Пол',
+            settings: { options: ['женский', 'мужской', 'не указан'] },
+            valueFormat: 'enum_one',
+          },
+        ]}
+        agentProposal={null}
+        form={form}
+        isCodexEntity
+        onAgentChange={onAgentChange}
+        onAgentProposalChangeStatus={onAgentProposalChangeStatus}
+        onAllAgentProposalChanges={onAllAgentProposalChanges}
+        onAllProposalChanges={onAllProposalChanges}
+        onAttributesChange={onAttributesChange}
+        onFormChange={onFormChange}
+        onProposalChangeStatus={onProposalChangeStatus}
+        onSubmit={onSubmit}
+        profileProposal={null}
+        relationRows={[]}
+        screenTitle="Редактор персонажа"
+      />,
+    );
+
+    const genderSelect = screen.getByRole('combobox', { name: 'Пол' });
+
+    expect(genderSelect).toHaveValue('Женщина');
+    expect(screen.getByRole('option', { name: 'Женщина' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'женский' })).not.toBeInTheDocument();
+
+    fireEvent.change(genderSelect, { target: { value: 'Мужчина' } });
+
+    expect(onAttributesChange).toHaveBeenCalledWith({ gender: 'Мужчина' });
   });
 });
 
@@ -213,6 +370,32 @@ function profileProposal(): CharacterProfileProposal {
         previousValue: 'соседка',
       },
     ],
+  };
+}
+
+function agentProposal(): CharacterAgentProposal {
+  return {
+    summary: 'Настроить агента',
+    changes: [
+      agentProposalChange(),
+      {
+        field: 'goalsText',
+        id: 'goalsText',
+        label: 'Цели агента',
+        nextValue: 'держать конфликт активным',
+        previousValue: '',
+      },
+    ],
+  };
+}
+
+function agentProposalChange(): CharacterAgentProposalChange {
+  return {
+    field: 'publicPersona',
+    id: 'publicPersona',
+    label: 'Публичная персона',
+    nextValue: 'Сдержанный, отвечает коротко.',
+    previousValue: '',
   };
 }
 

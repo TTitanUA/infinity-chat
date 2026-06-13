@@ -8,32 +8,35 @@ export type LocationEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type ProfileFieldSchema = IpcResponse<'storyCodex:listProfileFields'>[number];
 
 export type LocationProfileStatus = 'candidate' | 'confirmed' | 'draft';
-export type LocationProfileFieldKey =
-  | 'access'
-  | 'atmosphere'
-  | 'extras'
-  | 'function'
-  | 'geography'
-  | 'inhabitants'
-  | 'landmarks'
-  | 'relations_summary'
-  | 'rules'
-  | 'secrets'
-  | 'type'
-  | 'visual';
+export type LocationProfileFieldKey = string;
 
-export type LocationAttributesDraft = Record<LocationProfileFieldKey, string> & {
+export type LocationAttributesDraft = {
+  readonly access: string;
+  readonly atmosphere: string;
+  readonly extras: string;
+  readonly function: string;
+  readonly geography: string;
+  readonly inhabitants: string;
+  readonly landmarks: string;
+  readonly relations_summary: string;
+  readonly rules: string;
+  readonly secrets: string;
   readonly status: LocationProfileStatus;
-};
+  readonly type: string;
+  readonly visual: string;
+} & Record<string, string>;
 
 export type LocationProfileFieldDefinition = {
   readonly aiEditable?: boolean;
   readonly description: string;
+  readonly fieldType?: ProfileFieldSchema['fieldType'];
   readonly includeInContext?: boolean;
   readonly key: LocationProfileFieldKey;
   readonly label: string;
   readonly promptHint?: string;
   readonly rows?: number;
+  readonly settings?: ProfileFieldSchema['settings'];
+  readonly valueFormat?: ProfileFieldSchema['valueFormat'];
 };
 
 export type LocationForm = {
@@ -173,26 +176,22 @@ export function createActiveProfileFieldDefinitions(
 ): readonly LocationProfileFieldDefinition[] {
   const definitions = sortProfileFields(fields)
     .filter((field) => field.storagePath === `attributes.${field.key}`)
-    .flatMap((field) => {
-      const key = toLocationProfileFieldKey(field.key);
-
-      if (key === null) {
-        return [];
-      }
-
+    .map((field) => {
+      const key = field.key;
       const fallbackDefinition = profileFieldDefinitions.find((item) => item.key === key);
 
-      return [
-        {
-          aiEditable: field.aiEditable,
-          description: field.description || fallbackDefinition?.description || '',
-          includeInContext: field.includeInContext,
-          key,
-          label: key,
-          promptHint: field.promptHint,
-          ...(fallbackDefinition?.rows === undefined ? {} : { rows: fallbackDefinition.rows }),
-        },
-      ];
+      return {
+        aiEditable: field.aiEditable,
+        description: field.description || fallbackDefinition?.description || '',
+        fieldType: field.fieldType,
+        includeInContext: field.includeInContext,
+        key,
+        label: field.label || fallbackDefinition?.label || key,
+        promptHint: field.promptHint,
+        settings: field.settings,
+        valueFormat: field.valueFormat,
+        ...(fallbackDefinition?.rows === undefined ? {} : { rows: fallbackDefinition.rows }),
+      };
     });
 
   return definitions.length > 0 ? definitions : profileFieldDefinitions;
@@ -215,6 +214,9 @@ export function createAssistantProfile(
       includeInContext: field.includeInContext !== false,
       key: field.key,
       promptHint: field.promptHint ?? '',
+      ...(field.fieldType === undefined ? {} : { fieldType: field.fieldType }),
+      ...(field.settings === undefined ? {} : { settings: field.settings }),
+      ...(field.valueFormat === undefined ? {} : { valueFormat: field.valueFormat }),
     })),
     id: profileId,
     importance: '',
@@ -222,7 +224,7 @@ export function createAssistantProfile(
     profile: Object.fromEntries(
       profileDefinitions
         .filter((field) => field.includeInContext !== false)
-        .map((field) => [field.key, form.attributes[field.key]]),
+        .map((field) => [field.key, form.attributes[field.key] ?? '']),
     ),
     refSlug,
     status: form.attributes.status,
@@ -272,7 +274,7 @@ export function createLocationProfileProposal(
         field: fieldKey,
         label: fieldKey,
         nextValue: getPatchProfileValue(patch.profile ?? {}, fieldKey),
-        previousValue: form.attributes[fieldKey],
+        previousValue: form.attributes[fieldKey] ?? '',
       });
     });
   }
@@ -345,10 +347,23 @@ export function createLocationAttributes({
   };
 
   locationProfileFieldKeys.forEach((key) => {
-    const value = draft[key].trim();
+    const value = (draft[key] ?? '').trim();
 
     if (value.length > 0) {
       attributes[key] = value;
+    } else {
+      delete attributes[key];
+    }
+  });
+  Object.entries(draft).forEach(([key, value]) => {
+    if (isReservedLocationDraftKey(key) || isKnownLocationProfileFieldKey(key)) {
+      return;
+    }
+
+    const trimmedValue = value.trim();
+
+    if (trimmedValue.length > 0) {
+      attributes[key] = trimmedValue;
     } else {
       delete attributes[key];
     }
@@ -420,7 +435,7 @@ function getLocationNarrativeName(entity: LocationEntity): string {
 function normalizeLocationAttributes(value: JsonValue): LocationAttributesDraft {
   const record = toRecord(value);
 
-  return {
+  const normalized: LocationAttributesDraft = {
     access: getRecordString(record, 'access'),
     atmosphere: getRecordString(record, 'atmosphere'),
     extras: getRecordString(record, 'extras'),
@@ -435,6 +450,16 @@ function normalizeLocationAttributes(value: JsonValue): LocationAttributesDraft 
     type: getRecordString(record, 'type'),
     visual: getRecordString(record, 'visual'),
   };
+
+  Object.entries(record).forEach(([key, value]) => {
+    if (isReservedLocationDraftKey(key) || isKnownLocationProfileFieldKey(key)) {
+      return;
+    }
+
+    normalized[key] = getJsonValueString(value);
+  });
+
+  return normalized;
 }
 
 function addProposalChange(
@@ -514,16 +539,28 @@ function getPatchProfileValue(
 }
 
 function isLocationProfileFieldKey(value: string): value is LocationProfileFieldKey {
+  return value.trim().length > 0;
+}
+
+function isKnownLocationProfileFieldKey(value: string): boolean {
   return locationProfileFieldKeys.some((fieldKey) => fieldKey === value);
 }
 
-function toLocationProfileFieldKey(value: string): LocationProfileFieldKey | null {
-  return isLocationProfileFieldKey(value) ? value : null;
+function isReservedLocationDraftKey(key: string): boolean {
+  return [
+    'name',
+    'profileStatus',
+    'sourceNodeId',
+    'status',
+    'storyLocationProfileVersion',
+  ].includes(key);
 }
 
 function getRecordString(record: Record<string, JsonValue>, key: string): string {
-  const value = record[key];
+  return getJsonValueString(record[key]);
+}
 
+function getJsonValueString(value: JsonValue | undefined): string {
   if (typeof value === 'string') {
     return value;
   }

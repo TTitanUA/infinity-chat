@@ -7,7 +7,7 @@ import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
 import type { StoryMechanicsState } from '@shared/story-state';
 import {
   confirmedStoryScenePreparationSchema,
-  storyProjectSettingsSchema,
+  normalizeStoryProjectRuntimeSettings,
   storySceneSessionSettingsSchema,
   type StoryProjectSettings,
   type StoryScenePreparation,
@@ -41,6 +41,7 @@ export function buildStoryRuntimeContext(input: {
   readonly maxRecentMessages?: number;
   readonly state?: StoryMechanicsState;
   readonly characterAgentIntents?: readonly StoryCharacterAgentIntent[];
+  readonly storyProfileContext?: string | null;
   readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
 }): StoryRuntimeContext {
   const { project, session } = input;
@@ -78,6 +79,9 @@ export function buildStoryRuntimeContext(input: {
           ...(input.characterAgentIntents === undefined
             ? {}
             : { characterAgentIntents: input.characterAgentIntents }),
+          ...(input.storyProfileContext === undefined
+            ? {}
+            : { storyProfileContext: input.storyProfileContext }),
           ...(input.storyEntityRefs === undefined
             ? {}
             : { storyEntityRefs: input.storyEntityRefs }),
@@ -181,7 +185,7 @@ function parseStoryProjectSettings(project: ProjectRow): StoryProjectSettings {
     throw new RangeError('Настройки интерактивной истории недоступны.');
   }
 
-  return storyProjectSettingsSchema.parse(settings.story);
+  return normalizeStoryProjectRuntimeSettings(settings.story);
 }
 
 function parseStorySceneSettings(session: SessionRow): StorySceneSessionSettings {

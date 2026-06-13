@@ -12,7 +12,10 @@ import {
   type StoryLayerProfileAttributes,
 } from './story-project-hub-layer-parser-utils';
 import { STORY_RELATIONS_NORMALIZE_TOOL_NAME } from './story-project-hub-relation-prompts';
-import type { RelationExtractionCandidate } from './story-relation-ai-tools';
+import {
+  isRelationTypeEndpointOnly,
+  type RelationExtractionCandidate,
+} from './story-relation-ai-tools';
 
 export type NormalizedRelationProfile = {
   readonly attributes: Record<string, JsonValue>;
@@ -100,11 +103,12 @@ function readExtractedRelationProfile(
     return null;
   }
 
-  const relationType = normalizeInlineText(
+  const rawRelationType = normalizeInlineText(
     readScalarString(value.relationType) ??
       readScalarString(value.type) ??
       fallbackCandidate.relationType,
   );
+  const relationType = normalizeExtractedRelationType(rawRelationType, fallbackCandidate);
 
   if (relationType.length === 0) {
     return null;
@@ -120,6 +124,55 @@ function readExtractedRelationProfile(
     targetEntityId: fallbackCandidate.targetEntityId,
     tension: readScalarString(value.tension) ?? '',
   };
+}
+
+function normalizeExtractedRelationType(
+  relationType: string,
+  fallbackCandidate: RelationExtractionCandidate,
+): string {
+  if (
+    !isRelationTypeEndpointOnly({
+      relationType,
+      sourceTerms: createFallbackEndpointTerms(
+        fallbackCandidate.sourceLabel,
+        fallbackCandidate.sourceRefSlug,
+      ),
+      targetTerms: createFallbackEndpointTerms(
+        fallbackCandidate.targetLabel,
+        fallbackCandidate.targetRefSlug,
+      ),
+    }) &&
+    !containsRelationTypePlaceholderEndpoint(relationType)
+  ) {
+    return relationType;
+  }
+
+  return normalizeInlineText(fallbackCandidate.relationType);
+}
+
+function createFallbackEndpointTerms(label: string, refSlug: string): readonly string[] {
+  return [label, label.replace(/\([^)]*\)/gu, ' '), refSlug];
+}
+
+const RELATION_TYPE_PLACEHOLDER_ENDPOINT_TOKENS = new Set([
+  'character',
+  'npc',
+  'protagonist',
+  'герой',
+  'героиня',
+  'нпс',
+  'персонаж',
+  'протагонист',
+]);
+
+function containsRelationTypePlaceholderEndpoint(relationType: string): boolean {
+  const tokens =
+    normalizeInlineText(relationType)
+      .toLocaleLowerCase('ru-RU')
+      .replace(/ё/gu, 'е')
+      .match(/[\p{L}\p{N}_]+/giu) ?? [];
+
+  return tokens.some((token) => RELATION_TYPE_PLACEHOLDER_ENDPOINT_TOKENS.has(token));
 }
 
 function createExtractedRelationAttributes(

@@ -86,6 +86,7 @@ npm run build
 ## Project Documents
 
 - User wiki: `00wiki/README.md`
+- Story setup and play guide: `00wiki/story-guide/README.md`
 - v1 release inventory: `00docs/v1-release.md`
 - Next-version backlog: `00docs/backlog.md`
 - Development rules: `00docs/development-rules-v1.md`

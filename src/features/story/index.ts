@@ -5,6 +5,7 @@ export { StoryDraftScreen } from './StoryDraftScreen';
 export { StoryGroupScreen } from './StoryGroupScreen';
 export { StoryLocationScreen } from './StoryLocationScreen';
 export { StoryParametersScreen } from './StoryParametersScreen';
+export { StoryProfileFieldCreateScreen } from './StoryProfileFieldCreateScreen';
 export { StoryProfileFieldsScreen } from './StoryProfileFieldsScreen';
 export { StoryRelationScreen } from './StoryRelationScreen';
 export { StorySceneScreen } from './StorySceneScreen';

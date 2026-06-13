@@ -82,21 +82,16 @@ describe('story-project-hub-layer-profile-persistence-actions', () => {
       },
     );
     const prependEntities = vi.fn(
-      (
-        current: StoryMapLoadState,
-        entities: readonly StoryCodexEntity[],
-      ): StoryMapLoadState => {
+      (current: StoryMapLoadState, entities: readonly StoryCodexEntity[]): StoryMapLoadState => {
         expect(current).toBe(currentMapState);
         expect(entities).toEqual([createdEntity]);
         return nextMapState;
       },
     );
-    const setMapLoadState = vi.fn(
-      (updater: (current: StoryMapLoadState) => StoryMapLoadState) => {
-        calls.push('map:set');
-        mapUpdater = updater;
-      },
-    );
+    const setMapLoadState = vi.fn((updater: (current: StoryMapLoadState) => StoryMapLoadState) => {
+      calls.push('map:set');
+      mapUpdater = updater;
+    });
     const setPipeline = vi.fn((state: unknown) => {
       calls.push(state === null ? 'pipeline:null' : `pipeline:${JSON.stringify(state)}`);
     });

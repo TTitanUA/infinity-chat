@@ -105,10 +105,11 @@ describe('Shared UI primitives', () => {
     expect(dialog).toHaveTextContent('Content');
     expect(closeButton).toHaveAttribute('title', 'Закрыть');
     expect(footer).not.toBeNull();
-    expect(within(footer as HTMLElement).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Назад',
-      'Добавить',
-    ]);
+    expect(
+      within(footer as HTMLElement)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Назад', 'Добавить']);
     expect(screen.getByRole('button', { name: 'Назад' })).toHaveAttribute('type', 'button');
   });
 

@@ -130,6 +130,12 @@
   line-height: 1.55;
 }
 
+.messageContentPending {
+  border-color: rgb(101 189 255 / 22%);
+  color: rgb(238 243 248 / 68%);
+  font-style: italic;
+}
+
 .messageUser .messageContent {
   border-color: rgb(101 189 255 / 28%);
   background: rgb(29 96 151 / 24%);
@@ -143,6 +149,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.messageActionSpinner {
+  animation: story-session-spin 900ms linear infinite;
 }
 
 .choicePanel {
@@ -207,6 +217,7 @@
 }
 
 .composerSurface {
+  grid-template-columns: minmax(0, 1fr) auto;
   min-height: 74px;
 }
 
@@ -527,6 +538,12 @@
   color: rgb(238 243 248 / 62%);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 0.74rem;
+}
+
+@keyframes story-session-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (max-width: 720px) {

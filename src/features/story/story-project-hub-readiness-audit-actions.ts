@@ -62,9 +62,7 @@ export type StoryHubReadinessAuditFlowInput<TSession extends StoryReadinessAudit
   readonly listEntities: (input: {
     readonly projectId: string;
   }) => Promise<readonly StoryCodexEntity[]>;
-  readonly listSessions: (input: {
-    readonly projectId: string;
-  }) => Promise<readonly TSession[]>;
+  readonly listSessions: (input: { readonly projectId: string }) => Promise<readonly TSession[]>;
   readonly project: StoryProject;
   readonly projectId: string;
   readonly relations: readonly StoryCodexRelation[];
@@ -84,9 +82,7 @@ export type StoryHubReadinessAuditFlowInput<TSession extends StoryReadinessAudit
   }) => Promise<void>;
 };
 
-export async function runStoryHubReadinessAuditFlow<
-  TSession extends StoryReadinessAuditSession,
->({
+export async function runStoryHubReadinessAuditFlow<TSession extends StoryReadinessAuditSession>({
   createLowPrecisionRuntimeSettings,
   createSession,
   ensureAuditSession = ensureStoryReadinessAuditSession,

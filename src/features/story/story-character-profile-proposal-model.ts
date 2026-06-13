@@ -1,5 +1,8 @@
 import type { StoryEntityVisibility } from '@shared/story-codex';
-import type { CharacterProfilePatchToolCall } from './story-character-assistant-tools';
+import type {
+  CharacterAgentPatchToolCall,
+  CharacterProfilePatchToolCall,
+} from './story-character-assistant-tools';
 import type {
   CharacterForm,
   CharacterProfileFieldDefinition,
@@ -25,6 +28,27 @@ export type CharacterProfileProposalChange = {
   readonly nextValue: string;
   readonly previousValue: string;
 };
+
+export type CharacterAgentProposal = {
+  readonly changes: readonly CharacterAgentProposalChange[];
+  readonly summary: string;
+};
+
+export type CharacterAgentProposalChange = {
+  readonly field: CharacterAgentProposalField;
+  readonly id: string;
+  readonly label: string;
+  readonly nextValue: string;
+  readonly previousValue: string;
+};
+
+export type CharacterAgentProposalField =
+  | 'boundariesText'
+  | 'displayName'
+  | 'enabled'
+  | 'goalsText'
+  | 'privateNotes'
+  | 'publicPersona';
 
 export type CharacterProposalField =
   | 'importance'
@@ -89,7 +113,7 @@ export function createCharacterProfileProposal(
       field: 'age',
       label: 'age',
       nextValue: extractedAge,
-      previousValue: form.attributes.age,
+      previousValue: form.attributes.age ?? '',
     });
   }
 
@@ -105,9 +129,12 @@ export function createCharacterProfileProposal(
       label: fieldKey,
       nextValue:
         fieldKey === 'appearance'
-          ? stripAgeFromAppearance(patchValue, explicitAge ?? extractedAge ?? form.attributes.age)
+          ? stripAgeFromAppearance(
+              patchValue,
+              explicitAge ?? extractedAge ?? form.attributes.age ?? '',
+            )
           : patchValue,
-      previousValue: form.attributes[fieldKey],
+      previousValue: form.attributes[fieldKey] ?? '',
     });
   });
 
@@ -162,13 +189,92 @@ export function applyCharacterProposalChange(
         ...form.attributes,
         [change.field]:
           change.field === 'appearance'
-            ? stripAgeFromAppearance(change.nextValue, form.attributes.age)
+            ? stripAgeFromAppearance(change.nextValue, form.attributes.age ?? '')
             : change.nextValue,
       },
     };
   }
 
   return form;
+}
+
+export function createCharacterAgentProposal(
+  toolCall: CharacterAgentPatchToolCall,
+  form: CharacterForm,
+): CharacterAgentProposal | null {
+  const changes: CharacterAgentProposalChange[] = [];
+  const patch = toolCall.patch;
+
+  addAgentProposalChange(changes, {
+    field: 'enabled',
+    label: 'Состояние агента',
+    nextValue: patch.enabled === undefined ? undefined : formatAgentEnabled(patch.enabled),
+    previousValue: formatAgentEnabled(form.agent.enabled),
+  });
+  addAgentProposalChange(changes, {
+    field: 'displayName',
+    label: 'Отображаемое имя',
+    nextValue: patch.displayName,
+    previousValue: form.agent.displayName,
+  });
+  addAgentProposalChange(changes, {
+    field: 'publicPersona',
+    label: 'Публичная персона',
+    nextValue: patch.publicPersona,
+    previousValue: form.agent.publicPersona,
+  });
+  addAgentProposalChange(changes, {
+    field: 'goalsText',
+    label: 'Цели агента',
+    nextValue: patch.goals,
+    previousValue: form.agent.goalsText,
+  });
+  addAgentProposalChange(changes, {
+    field: 'boundariesText',
+    label: 'Ограничения агента',
+    nextValue: patch.boundaries,
+    previousValue: form.agent.boundariesText,
+  });
+  addAgentProposalChange(changes, {
+    field: 'privateNotes',
+    label: 'Приватные заметки',
+    nextValue: patch.privateNotes,
+    previousValue: form.agent.privateNotes,
+  });
+
+  if (changes.length === 0) {
+    return null;
+  }
+
+  return {
+    changes,
+    summary: toolCall.summary,
+  };
+}
+
+export function applyCharacterAgentProposalChange(
+  form: CharacterForm,
+  change: CharacterAgentProposalChange,
+): CharacterForm {
+  const nextValue = change.nextValue.trim();
+
+  if (change.field === 'enabled') {
+    return {
+      ...form,
+      agent: {
+        ...form.agent,
+        enabled: nextValue === formatAgentEnabled(true),
+      },
+    };
+  }
+
+  return {
+    ...form,
+    agent: {
+      ...form.agent,
+      [change.field]: nextValue,
+    },
+  };
 }
 
 function addProposalChange(
@@ -202,6 +308,43 @@ function addProposalChange(
     nextValue: normalizedNextValue,
     previousValue,
   });
+}
+
+function addAgentProposalChange(
+  changes: CharacterAgentProposalChange[],
+  {
+    field,
+    label,
+    nextValue,
+    previousValue,
+  }: {
+    readonly field: CharacterAgentProposalField;
+    readonly label: string;
+    readonly nextValue: string | undefined;
+    readonly previousValue: string;
+  },
+): void {
+  if (nextValue === undefined) {
+    return;
+  }
+
+  const normalizedNextValue = nextValue.trim();
+
+  if (normalizedNextValue === previousValue.trim()) {
+    return;
+  }
+
+  changes.push({
+    field,
+    id: field,
+    label,
+    nextValue: normalizedNextValue,
+    previousValue,
+  });
+}
+
+function formatAgentEnabled(value: boolean): string {
+  return value ? 'Включен' : 'Выключен';
 }
 
 function normalizeProfileStatusPatch(

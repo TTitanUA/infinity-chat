@@ -51,22 +51,14 @@ export function buildLocalServicesConfig(input: LocalServicesConfigInput): Local
       ),
       database: process.env.INFINITY_POSTGRES_DB ?? 'infinity_chat',
       user: process.env.INFINITY_POSTGRES_USER ?? 'infinity',
-      password:
-        process.env.INFINITY_POSTGRES_PASSWORD ??
-        input.postgresPassword ??
-        'infinity_dev',
+      password: process.env.INFINITY_POSTGRES_PASSWORD ?? input.postgresPassword ?? 'infinity_dev',
     },
     qdrant:
-      qdrantApiKey === undefined
-        ? { url: qdrantUrl }
-        : { url: qdrantUrl, apiKey: qdrantApiKey },
+      qdrantApiKey === undefined ? { url: qdrantUrl } : { url: qdrantUrl, apiKey: qdrantApiKey },
     fileVault: {
-      url:
-        process.env.INFINITY_FILE_VAULT_URL ??
-        `http://127.0.0.1:${localServicePorts.fileVault}`,
+      url: process.env.INFINITY_FILE_VAULT_URL ?? `http://127.0.0.1:${localServicePorts.fileVault}`,
       token:
-        process.env.INFINITY_FILE_VAULT_TOKEN ??
-        (input.fileVaultToken || defaultDevFileVaultToken),
+        process.env.INFINITY_FILE_VAULT_TOKEN ?? (input.fileVaultToken || defaultDevFileVaultToken),
     },
   };
 }

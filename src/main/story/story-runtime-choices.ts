@@ -25,6 +25,11 @@ import {
   resolveStoryResponsePlan,
   resolveTokenizerProfile,
 } from './story-runtime-setup';
+import {
+  buildStoryRuntimeProfileContext,
+  collectStoryProfileContextSceneEntityIds,
+  loadStoryRuntimeProfileFields,
+} from './story-runtime-profile-context';
 import { loadOrCreateCurrentStoryStateSnapshot } from './story-runtime-state';
 
 export type StoryGeneratedChoiceDto = {
@@ -107,6 +112,16 @@ export async function generateStoryChoices(
     sceneSetup: preparedSceneContext.sceneSetup,
     storyEntityRefs,
   });
+  const storyProfileFields = await loadStoryRuntimeProfileFields({
+    kindIds: storyEntities.map((entity) => entity.kind_id),
+    projectId: project.id,
+    repositories: input.repositories,
+  });
+  const storyProfileContext = buildStoryRuntimeProfileContext({
+    entities: storyEntities,
+    profileFields: storyProfileFields,
+    sceneEntityIds: collectStoryProfileContextSceneEntityIds(preparedSceneContext.sceneSetup),
+  });
 
   const stateSnapshot = await loadOrCreateCurrentStoryStateSnapshot({
     repositories: input.repositories,
@@ -143,6 +158,7 @@ export async function generateStoryChoices(
     tokenizerProfile,
     state,
     storyEntityRefs,
+    storyProfileContext,
     storyCanonContextMessage: storyCanonContext.message,
     transientInstructionMessage: choicePromptMessage,
   });

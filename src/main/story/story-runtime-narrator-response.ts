@@ -42,6 +42,11 @@ import {
 } from './story-runtime-context';
 import { assembleStoryRuntimeContextWithReport } from './story-runtime-assembly';
 import {
+  buildStoryRuntimeProfileContext,
+  collectStoryProfileContextSceneEntityIds,
+  loadStoryRuntimeProfileFields,
+} from './story-runtime-profile-context';
+import {
   loadProjectStoryEntities,
   mapStoryEntityRefs,
   resolveStoryResponsePlan,
@@ -161,6 +166,7 @@ export async function createStoryNarratorResponse(input: {
   let providerSettings: JsonValue;
   let assistantMessageForRunner = assistantStreamingMessage;
   let storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  let storyProfileContext: string | null;
   let agenticFrame: StoryAgenticPipelineFrame | null = null;
   let characterAgentIntents: RunStoryCharacterAgentsResult['intents'];
 
@@ -181,6 +187,17 @@ export async function createStoryNarratorResponse(input: {
       sceneSetup: preparedSceneContext.sceneSetup,
       storyEntityRefs,
     });
+    const storyProfileFields = await loadStoryRuntimeProfileFields({
+      kindIds: storyEntities.map((entity) => entity.kind_id),
+      projectId: input.project.id,
+      repositories: input.repositories,
+    });
+
+    storyProfileContext = buildStoryRuntimeProfileContext({
+      entities: storyEntities,
+      profileFields: storyProfileFields,
+      sceneEntityIds: collectStoryProfileContextSceneEntityIds(preparedSceneContext.sceneSetup),
+    });
     const agenticPlanner = isAgenticRuntime
       ? await runStoryAgenticPlanner({
           adapter,
@@ -194,6 +211,7 @@ export async function createStoryNarratorResponse(input: {
           storyEntityRefs,
           inputSplit,
           actors: agenticActors,
+          storyProfileContext,
         })
       : null;
     const sceneSetupForCharacterAgents = isAgenticRuntime
@@ -227,6 +245,7 @@ export async function createStoryNarratorResponse(input: {
             ),
             sceneSetup: sceneSetupForCharacterAgents,
             state: stateBefore,
+            storyProfileContext,
             storyEntityRefs,
           })
         : { intents: [], debugRuns: [] };
@@ -245,12 +264,14 @@ export async function createStoryNarratorResponse(input: {
         actors: agenticActors,
         planner: agenticPlanner,
         characterAgentIntents: characterAgents.intents,
+        storyProfileContext,
       });
       agenticFrame = {
         input: inputSplit,
         actors: agenticActors,
         planner: agenticPlanner,
         composer,
+        storyProfileContext,
       };
     }
     if (characterAgents.debugRuns.length > 0) {
@@ -327,6 +348,7 @@ export async function createStoryNarratorResponse(input: {
       state: stateBefore,
       characterAgentIntents: characterAgents.intents,
       storyEntityRefs,
+      storyProfileContext,
       storyCanonContextMessage: storyCanonContext.message,
       ...(transientInstructionMessage === null ? {} : { transientInstructionMessage }),
     });

@@ -15,6 +15,7 @@ import {
   getLatestCompleteAssistantMessage,
   getMessageRoleLabel,
   isCharacterAssistantSession,
+  parseEntityAgentPatchToolCall,
   parseEntityProfilePatchToolCall,
   replaceRegeneratedAssistantMessage,
   type CharacterAssistantMessage,
@@ -22,6 +23,10 @@ import {
   type StoryCharacterAssistantProfile,
   type StoryProject,
 } from '@features/story/story-character-assistant-drawer-model';
+import {
+  CHARACTER_AGENT_PATCH_TOOL_NAME,
+  parseCharacterAgentPatchToolCall,
+} from '@features/story/story-character-assistant-tools';
 
 const timestamp = '2026-05-29T10:00:00.000Z';
 
@@ -161,6 +166,24 @@ describe('story character assistant drawer model', () => {
     expect(
       buildEntityAssistantPrompt('character', project, profile({ profile: longProfile })),
     ).toContain('[карточка обрезана для системного промпта]');
+    const characterPrompt = buildEntityAssistantPrompt(
+      'character',
+      project,
+      profile({
+        agent: {
+          boundariesText: 'Не раскрывать тайну.',
+          displayName: 'Анна-агент',
+          enabled: false,
+          goalsText: 'Держать сцену живой.',
+          privateNotes: 'Скрытая заметка',
+          publicPersona: 'Осторожная соседка.',
+        },
+      }),
+    );
+    expect(characterPrompt).toContain(CHARACTER_AGENT_PATCH_TOOL_NAME);
+    expect(characterPrompt).toContain('Текущая конфигурация агента персонажа');
+    expect(characterPrompt).toContain('"publicPersona": "Осторожная соседка."');
+    expect(characterPrompt).not.toContain('Скрытая заметка');
     expect(buildEntityAssistantPrompt('group', project, profile())).toContain(
       'Группа не является одним человеком',
     );
@@ -176,8 +199,23 @@ describe('story character assistant drawer model', () => {
           key: 'appearance',
           promptHint: 'Только видимые детали.',
         },
+        {
+          aiEditable: true,
+          description: 'Оценка внешней выразительности персонажа.',
+          fieldType: 'number',
+          includeInContext: true,
+          key: 'attractiveness_level',
+          promptHint: 'Заполняй числом от 1 до 10.',
+          settings: { max: 10, min: 1, step: 1, unit: 'ур.' },
+          valueFormat: 'number',
+        } as unknown as Parameters<typeof formatProfileFieldHints>[0][number],
       ]),
-    ).toBe('- appearance (tool:yes, context:no): Внешний вид Только видимые детали.');
+    ).toBe(
+      [
+        '- appearance (tool:yes, context:no): type=unknown; format=unknown; settings=none; description=Внешний вид; aiHint=Только видимые детали.',
+        '- attractiveness_level (tool:yes, context:yes): type=number; format=number; settings=min=1, max=10, step=1, unit=ур.; description=Оценка внешней выразительности персонажа.; aiHint=Заполняй числом от 1 до 10.',
+      ].join('\n'),
+    );
     expect(formatProfileFieldHints([])).toBe('Активных полей нет.');
   });
 
@@ -189,9 +227,20 @@ describe('story character assistant drawer model', () => {
           tool: 'character.propose_profile_patch',
           summary: 'Обновить внешность',
           appearance: 'темные волосы',
+          attractiveness_level: 7,
         }),
       )?.summary,
     ).toBe('Обновить внешность');
+    expect(
+      parseEntityProfilePatchToolCall(
+        'character',
+        JSON.stringify({
+          tool: 'character.propose_profile_patch',
+          summary: 'Обновить кастомное поле',
+          attractiveness_level: 7,
+        }),
+      )?.patch.profile,
+    ).toEqual({ attractiveness_level: '7' });
     expect(
       parseEntityProfilePatchToolCall(
         'group',
@@ -212,6 +261,47 @@ describe('story character assistant drawer model', () => {
         }),
       )?.summary,
     ).toBe('Обновить двор');
+    expect(
+      parseCharacterAgentPatchToolCall(
+        JSON.stringify({
+          tool: CHARACTER_AGENT_PATCH_TOOL_NAME,
+          summary: 'Заполнить агента',
+          enabled: true,
+          displayName: 'Артем',
+          publicPersona: 'Говорит сдержанно и держит фокус сцены.',
+          goals: ['защищать сестру', 'не раскрывать ритуал слишком рано'],
+          boundaries: ['не знать чужие секреты без сцены'],
+          privateNotes: 'Следит за темой взросления.',
+        }),
+      )?.patch,
+    ).toEqual({
+      boundaries: 'не знать чужие секреты без сцены',
+      displayName: 'Артем',
+      enabled: true,
+      goals: 'защищать сестру\nне раскрывать ритуал слишком рано',
+      privateNotes: 'Следит за темой взросления.',
+      publicPersona: 'Говорит сдержанно и держит фокус сцены.',
+    });
+    expect(
+      parseEntityAgentPatchToolCall(
+        'character',
+        JSON.stringify({
+          tool: CHARACTER_AGENT_PATCH_TOOL_NAME,
+          summary: 'Настроить агента',
+          publicPersona: 'Держит реплики короткими.',
+        }),
+      )?.summary,
+    ).toBe('Настроить агента');
+    expect(
+      parseEntityAgentPatchToolCall(
+        'group',
+        JSON.stringify({
+          tool: CHARACTER_AGENT_PATCH_TOOL_NAME,
+          summary: 'Настроить агента',
+          publicPersona: 'Держит реплики короткими.',
+        }),
+      ),
+    ).toBeNull();
     expect(parseEntityProfilePatchToolCall('character', '{}')).toBeNull();
     expect(getAssistantProfileLabel('character')).toBe('персонажа');
     expect(getAssistantProfileLabel('group')).toBe('группы');

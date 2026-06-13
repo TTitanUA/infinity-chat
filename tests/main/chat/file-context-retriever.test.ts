@@ -90,9 +90,7 @@ describe('file context retriever', () => {
       query: 'Какие deep research briefs доступны?',
     });
 
-    expect(embeddingRuntime.embed).toHaveBeenCalledWith([
-      'Какие deep research briefs доступны?',
-    ]);
+    expect(embeddingRuntime.embed).toHaveBeenCalledWith(['Какие deep research briefs доступны?']);
     expect(semanticIndex.search).toHaveBeenCalledWith('knowledge_chunks', {
       vector: [0.25, 0.75],
       limit: 8,
@@ -160,25 +158,23 @@ describe('file context retriever', () => {
     const semanticIndex: SemanticIndex = {
       upsert: vi.fn(),
       deleteByIds: vi.fn(),
-      search: vi.fn(
-        async (_collection, input: Parameters<SemanticIndex['search']>[1]) => {
-          if (input.filter?.fileId === 'file-1') {
-            return [
-              { id: 'vector-shared', score: 0.6 },
-              { id: 'vector-file-1', score: 0.4 },
-            ];
-          }
+      search: vi.fn(async (_collection, input: Parameters<SemanticIndex['search']>[1]) => {
+        if (input.filter?.fileId === 'file-1') {
+          return [
+            { id: 'vector-shared', score: 0.6 },
+            { id: 'vector-file-1', score: 0.4 },
+          ];
+        }
 
-          if (input.filter?.fileId === 'file-2') {
-            return [
-              { id: 'vector-file-2', score: 0.95 },
-              { id: 'vector-shared', score: 0.8 },
-            ];
-          }
+        if (input.filter?.fileId === 'file-2') {
+          return [
+            { id: 'vector-file-2', score: 0.95 },
+            { id: 'vector-shared', score: 0.8 },
+          ];
+        }
 
-          return [];
-        },
-      ),
+        return [];
+      }),
     };
     const filesRepository = {
       listChunksByVectorIds: vi.fn(async (vectorIds: readonly string[]) =>

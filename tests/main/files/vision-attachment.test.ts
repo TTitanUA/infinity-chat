@@ -27,8 +27,8 @@ describe('vision attachment metadata', () => {
   });
 
   it('explains missing chat model selection', () => {
-    expect(resolveVisionAttachmentMetadata({ project: { chat_model_id: null }, models: [] })).toEqual(
-      { available: false, reason: 'chat-model-missing' },
-    );
+    expect(
+      resolveVisionAttachmentMetadata({ project: { chat_model_id: null }, models: [] }),
+    ).toEqual({ available: false, reason: 'chat-model-missing' });
   });
 });

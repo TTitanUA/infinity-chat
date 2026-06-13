@@ -31,10 +31,7 @@ function memoryRow(overrides: Partial<MemoryItemRow> = {}): MemoryItemRow {
   };
 }
 
-function embeddingRuntimeFixture(
-  dimensions: number,
-  vector: readonly number[],
-): EmbeddingRuntime {
+function embeddingRuntimeFixture(dimensions: number, vector: readonly number[]): EmbeddingRuntime {
   return {
     dimensions,
     metadata: {
@@ -89,25 +86,28 @@ describe('createMemorySemanticIndexer', () => {
     expect(point?.payload).not.toHaveProperty('metadata');
   });
 
-  it.each(['archived', 'deleted'] as const)('deletes %s memory items from Qdrant', async (status) => {
-    const item = memoryRow({ status });
-    const semanticIndex = {
-      upsert: vi.fn(async () => undefined),
-      search: vi.fn(),
-      deleteByIds: vi.fn(async () => undefined),
-    };
-    const indexer = createMemorySemanticIndexer({
-      embeddingRuntime: {
-        ...embeddingRuntimeFixture(2, [0.1, 0.2]),
-      },
-      semanticIndex,
-    });
+  it.each(['archived', 'deleted'] as const)(
+    'deletes %s memory items from Qdrant',
+    async (status) => {
+      const item = memoryRow({ status });
+      const semanticIndex = {
+        upsert: vi.fn(async () => undefined),
+        search: vi.fn(),
+        deleteByIds: vi.fn(async () => undefined),
+      };
+      const indexer = createMemorySemanticIndexer({
+        embeddingRuntime: {
+          ...embeddingRuntimeFixture(2, [0.1, 0.2]),
+        },
+        semanticIndex,
+      });
 
-    await indexer.upsertItem(item);
+      await indexer.upsertItem(item);
 
-    expect(semanticIndex.upsert).not.toHaveBeenCalled();
-    expect(semanticIndex.deleteByIds).toHaveBeenCalledWith(qdrantCollections.memories, [item.id]);
-  });
+      expect(semanticIndex.upsert).not.toHaveBeenCalled();
+      expect(semanticIndex.deleteByIds).toHaveBeenCalledWith(qdrantCollections.memories, [item.id]);
+    },
+  );
 
   it('deletes memory points by id', async () => {
     const semanticIndex = {

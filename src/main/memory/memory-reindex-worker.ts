@@ -6,10 +6,7 @@ import type { MemorySemanticIndexer } from './memory-semantic-indexer';
 
 export type MemoryReindexWorkerDependencies = {
   readonly repositories: Repositories;
-  readonly jobQueue: Pick<
-    PostgresJobQueue,
-    'claimNext' | 'updateProgress' | 'complete' | 'fail'
-  >;
+  readonly jobQueue: Pick<PostgresJobQueue, 'claimNext' | 'updateProgress' | 'complete' | 'fail'>;
   readonly memoryIndex: Pick<MemorySemanticIndexer, 'upsertItem'>;
   readonly embeddingRuntimeMetadata: EmbeddingRuntimeMetadata;
 };
@@ -41,9 +38,7 @@ function resolveReindexScope(
     return { type: 'app' };
   }
 
-  throw new Error(
-    `Invalid memory reindex job scope: ${job.scope_type} requires project scope`,
-  );
+  throw new Error(`Invalid memory reindex job scope: ${job.scope_type} requires project scope`);
 }
 
 export async function claimAndRunMemoryReindexJob(

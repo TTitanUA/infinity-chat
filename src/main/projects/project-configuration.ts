@@ -135,9 +135,7 @@ function decodeSettingsRecord(settingsJson: JsonValue): Record<string, JsonValue
   return decoded as Record<string, JsonValue>;
 }
 
-function normalizeProjectMemorySettings(
-  settings: ProjectSettings,
-): ProjectConfiguration['memory'] {
+function normalizeProjectMemorySettings(settings: ProjectSettings): ProjectConfiguration['memory'] {
   const memoryEnabled =
     typeof settings.memory?.enabled === 'boolean'
       ? settings.memory.enabled

@@ -1,5 +1,6 @@
 import type { JsonValue } from '@shared/ipc';
-import { formatStoryEntityRef, type StoryEntityRefLike } from '@shared/story-entity-refs';
+import type { StoryEntityRefLike } from '@shared/story-entity-refs';
+import { formatStoryRelationEntityReference } from './story-relation-prompt-formatters';
 
 export {
   formatRelationMatrixParticipantCompact,
@@ -152,6 +153,16 @@ export function createRelationCandidatesFromToolCall({
       continue;
     }
 
+    if (
+      isRelationTypeEndpointOnly({
+        relationType,
+        sourceTerms: createRelationEndpointTerms(source),
+        targetTerms: createRelationEndpointTerms(target),
+      })
+    ) {
+      continue;
+    }
+
     if (!isRelationCandidateInToolScope({ relationTool, source, target })) {
       continue;
     }
@@ -166,8 +177,8 @@ export function createRelationCandidatesFromToolCall({
       continue;
     }
 
-    const sourceLabel = formatStoryEntityRef(source);
-    const targetLabel = formatStoryEntityRef(target);
+    const sourceLabel = formatStoryRelationEntityReference(source);
+    const targetLabel = formatStoryRelationEntityReference(target);
 
     seenRelations.add(comparableKey);
     candidates.push({
@@ -211,6 +222,36 @@ export function createRelationCandidateComparableKey({
   return `${orderedPair}::${normalizedType}`;
 }
 
+export function isRelationTypeEndpointOnly({
+  relationType,
+  sourceTerms,
+  targetTerms,
+}: {
+  readonly relationType: string;
+  readonly sourceTerms: readonly string[];
+  readonly targetTerms: readonly string[];
+}): boolean {
+  const relationTokens = tokenizeRelationEndpointText(relationType).filter(
+    (token) => !RELATION_ENDPOINT_CONNECTOR_TOKENS.has(token),
+  );
+  const sourceTokens = createRelationEndpointTokenSet(sourceTerms);
+  const targetTokens = createRelationEndpointTokenSet(targetTerms);
+
+  if (relationTokens.length === 0 || sourceTokens.size === 0 || targetTokens.size === 0) {
+    return false;
+  }
+
+  const endpointTokens = new Set([...sourceTokens, ...targetTokens]);
+  const hasSourceToken = relationTokens.some((token) => sourceTokens.has(token));
+  const hasTargetToken = relationTokens.some((token) => targetTokens.has(token));
+
+  return (
+    hasSourceToken &&
+    hasTargetToken &&
+    relationTokens.every((token) => endpointTokens.has(token))
+  );
+}
+
 function readRelationToolCandidate(value: unknown): RelationToolCandidate | null {
   if (!isUnknownRecord(value)) {
     return null;
@@ -240,6 +281,40 @@ function readRelationToolCandidate(value: unknown): RelationToolCandidate | null
     strength: clampRelationStrengthValue(value.strength),
     targetRefSlug,
   };
+}
+
+const RELATION_ENDPOINT_CONNECTOR_TOKENS = new Set([
+  'and',
+  'or',
+  'или',
+  'и',
+  'между',
+  'с',
+  'со',
+]);
+
+function createRelationEndpointTerms(entity: StoryRelationAiRefEntity): readonly string[] {
+  return [entity.label, entity.name ?? '', entity.refSlug];
+}
+
+function createRelationEndpointTokenSet(terms: readonly string[]): Set<string> {
+  const tokens = new Set<string>();
+
+  for (const term of terms) {
+    for (const token of tokenizeRelationEndpointText(term)) {
+      tokens.add(token);
+    }
+  }
+
+  return tokens;
+}
+
+function tokenizeRelationEndpointText(value: string): readonly string[] {
+  return (
+    normalizeComparableText(value)
+      .replace(/ё/gu, 'е')
+      .match(/[\p{L}\p{N}_]+/giu) ?? []
+  );
 }
 
 function createRelationComparableKey(relation: StoryRelationAiRelation): string {

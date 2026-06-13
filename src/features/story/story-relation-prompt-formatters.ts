@@ -1,6 +1,4 @@
 import type { JsonValue } from '@shared/ipc';
-import { formatStoryEntityRef, type StoryEntityRefLike } from '@shared/story-entity-refs';
-
 type StoryRelationPromptEntity = {
   readonly attributes?: JsonValue;
   readonly id: string;
@@ -11,18 +9,12 @@ type StoryRelationPromptEntity = {
   readonly summary: string;
 };
 
-type StoryRelationPromptRefEntity = StoryRelationPromptEntity &
-  StoryEntityRefLike & {
-    readonly name?: string;
-  };
-
 export function formatStoryEntitiesForRelationPrompt(
   entities: readonly StoryRelationPromptEntity[],
 ): string {
   const lines = entities
     .filter((entity) => entity.status === 'active')
     .map((entity) => {
-      const refEntity = toStoryRelationPromptRefEntity(entity);
       const attributes = toRecord(entity.attributes);
       const name = getRecordString(attributes, 'name');
       const summary =
@@ -36,7 +28,7 @@ export function formatStoryEntitiesForRelationPrompt(
           'description',
         ]);
       const details = [
-        `${formatStoryEntityRef(refEntity)}`,
+        formatStoryRelationEntityReference(entity),
         `refSlug=${entity.refSlug}`,
         `type=${getStoryEntityTypeLabel(entity.kindId)}`,
         `label=${entity.label}`,
@@ -52,31 +44,31 @@ export function formatStoryEntitiesForRelationPrompt(
   return lines.length > 0 ? lines.join('\n') : '- нет';
 }
 
-export function formatRelationMatrixParticipantCompact(entity: StoryRelationPromptEntity): string {
+export function formatStoryRelationEntityReference(
+  entity: Pick<StoryRelationPromptEntity, 'label' | 'refSlug'> & {
+    readonly attributes?: JsonValue;
+  },
+): string {
   const attributes = toRecord(entity.attributes);
   const name = getRecordString(attributes, 'name');
+  const displayLabel = name || entity.label;
+
+  return `${displayLabel} (${entity.refSlug})`;
+}
+
+export function formatRelationMatrixParticipantCompact(entity: StoryRelationPromptEntity): string {
+  const reference = formatStoryRelationEntityReference(entity);
+  const displayLabel = reference.slice(0, reference.lastIndexOf(` (${entity.refSlug})`));
   const details = [
-    formatStoryEntityRef(toStoryRelationPromptRefEntity(entity)),
+    reference,
     `refSlug=${entity.refSlug}`,
-    name && name !== entity.label ? `name=${name}` : '',
+    displayLabel !== entity.label ? `label=${entity.label}` : '',
     getStoryEntityTypeLabel(entity.kindId),
   ]
     .filter(Boolean)
     .join(' | ');
 
   return details;
-}
-
-function toStoryRelationPromptRefEntity(
-  entity: StoryRelationPromptEntity,
-): StoryRelationPromptRefEntity {
-  const attributes = toRecord(entity.attributes);
-  const name = getRecordString(attributes, 'name');
-
-  return {
-    ...entity,
-    ...(name.length > 0 ? { name } : {}),
-  };
 }
 
 function getFirstRecordText(record: Record<string, JsonValue>, keys: readonly string[]): string {

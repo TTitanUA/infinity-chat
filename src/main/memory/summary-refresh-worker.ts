@@ -144,7 +144,10 @@ export function createLocalSummaryRefreshSummarizer(): SummaryRefreshSummarizer 
   };
 }
 
-function createSafeResult(summary: SummaryRow, messages: readonly MessageRow[]): SummaryRefreshWorkerResult {
+function createSafeResult(
+  summary: SummaryRow,
+  messages: readonly MessageRow[],
+): SummaryRefreshWorkerResult {
   const firstMessage = messages[0];
   const lastMessage = messages.at(-1);
 

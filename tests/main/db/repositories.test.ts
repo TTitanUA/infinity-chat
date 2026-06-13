@@ -523,18 +523,24 @@ describe('database repositories', () => {
       });
 
       const updated = await repos.storyProfileFields.updateField({
+        fieldType: 'select',
         projectId: project.id,
         fieldId: fields[1]!.id,
         isEnabled: false,
         label: 'Внешность для SD',
+        settings: { options: ['обычная', 'яркая'] },
         sortOrder: 30,
+        valueFormat: 'enum_many',
       });
 
       expect(updated).toMatchObject({
         id: fields[1]!.id,
+        field_type: 'select',
         label: 'Внешность для SD',
         is_enabled: false,
+        settings_json: { options: ['обычная', 'яркая'] },
         sort_order: 30,
+        value_format: 'enum_many',
       });
       await expect(
         repos.storyProfileFields.listFields({

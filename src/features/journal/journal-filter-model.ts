@@ -1,7 +1,14 @@
 import type { IpcRequest } from '@shared/ipc';
 
 export type JournalLevelFilter = 'all' | 'trace' | 'debug' | 'info' | 'warn' | 'error';
-export type JournalAreaFilter = 'all' | 'chat' | 'ipc' | 'files' | 'startup' | 'shutdown' | 'journal';
+export type JournalAreaFilter =
+  | 'all'
+  | 'chat'
+  | 'ipc'
+  | 'files'
+  | 'startup'
+  | 'shutdown'
+  | 'journal';
 
 export type JournalFilterState = {
   readonly level: JournalLevelFilter;
@@ -19,9 +26,7 @@ export const defaultJournalFilterState: JournalFilterState = {
   until: '',
 };
 
-export function buildJournalListInput(
-  filters: JournalFilterState,
-): IpcRequest<'journal:list'> {
+export function buildJournalListInput(filters: JournalFilterState): IpcRequest<'journal:list'> {
   const since = normalizeDateTimeInput(filters.since);
   const until = normalizeDateTimeInput(filters.until);
 

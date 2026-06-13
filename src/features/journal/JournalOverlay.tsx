@@ -93,10 +93,7 @@ export function JournalOverlay({ onClose }: JournalOverlayProps): JSX.Element {
 
   return (
     <ModalBackdrop className={styles.backdropVariant}>
-      <ModalDialog
-        className={styles.surface}
-        labelledBy="journal-title"
-      >
+      <ModalDialog className={styles.surface} labelledBy="journal-title">
         <ModalHeader
           closeLabel={t('journal.close')}
           onClose={onClose}

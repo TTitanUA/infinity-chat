@@ -121,6 +121,7 @@ describe('story-project-hub-relation-prompts', () => {
     expect(prompt).toContain('"tool": "relations.validate_candidates"');
     expect(prompt).toContain('Категории проходов этого запуска: entity_location_relations');
     expect(prompt).toContain('Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1): место каникул');
+    expect(prompt).toContain('relationType описывает тип связи, а не имена или роли участников');
     expect(prompt).toContain('## entity_location_relations');
     expect(prompt).not.toContain('missing-location');
   });
@@ -144,6 +145,9 @@ describe('story-project-hub-relation-prompts', () => {
     expect(normalizationPrompt).toContain('"sourceRefSlug": "CH_NIKA_1"');
     expect(normalizationPrompt).toContain('"targetRefSlug": "LOC_HOUSE_1"');
     expect(normalizationPrompt).toContain('"relationType": "место каникул"');
+    expect(normalizationPrompt).toContain(
+      'Не превращай relationType в имена или роли участников',
+    );
   });
 
   it('formats only active existing relations with known endpoints', () => {
@@ -165,5 +169,33 @@ describe('story-project-hub-relation-prompts', () => {
         [nika, house],
       ),
     ).toBe('- Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1): место каникул');
+  });
+
+  it('formats existing character relations by narrative names instead of role labels', () => {
+    const protagonist = storyEntity({
+      attributes: { name: 'Артем' },
+      id: 'character-protagonist',
+      label: 'Протагонист',
+      refSlug: 'CH_PROTAGONIST_1',
+    });
+    const sister = storyEntity({
+      attributes: { name: 'Алина' },
+      id: 'character-sister',
+      label: 'Сестра',
+      refSlug: 'CH_SESTRA_1',
+    });
+
+    expect(
+      formatExistingRelationsForPrompt(
+        [
+          relation({
+            relationType: 'брат/сестра',
+            sourceEntityId: 'character-protagonist',
+            targetEntityId: 'character-sister',
+          }),
+        ],
+        [protagonist, sister],
+      ),
+    ).toBe('- Артем (CH_PROTAGONIST_1) -> Алина (CH_SESTRA_1): брат/сестра');
   });
 });

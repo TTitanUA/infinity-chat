@@ -16,9 +16,7 @@ const PROVIDER_MODEL_SELECTIONS_KEY = 'providerModelSelections';
 
 type DefaultModelSelection = IpcResponse<'models:getDefaultSelection'>;
 type ProviderModelSelectionType = IpcRequest<'models:addProviderModel'>['modelType'];
-type RerankerSettingsInput = NonNullable<
-  IpcRequest<'models:addProviderModel'>['rerankerSettings']
->;
+type RerankerSettingsInput = NonNullable<IpcRequest<'models:addProviderModel'>['rerankerSettings']>;
 type ProviderModelSettings = {
   readonly reranker?: RerankerSettingsInput;
 };
@@ -150,8 +148,7 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
       return {
         providerId: parsed.providerId,
         selectedModels,
-        defaultChatModelId:
-          defaults.providerId === parsed.providerId ? defaults.chatModelId : null,
+        defaultChatModelId: defaults.providerId === parsed.providerId ? defaults.chatModelId : null,
         defaultEmbeddingModelId:
           defaults.providerId === parsed.providerId ? defaults.embeddingModelId : null,
         defaultRerankerModelId:
@@ -190,9 +187,7 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
           : await updateExistingProviderModelSelection(
               repositories,
               existing,
-              hasExplicitTokenizerProfile
-                ? parsed
-                : { ...parsed, tokenizerProfile: undefined },
+              hasExplicitTokenizerProfile ? parsed : { ...parsed, tokenizerProfile: undefined },
             );
 
       await addModelSelection(repositories, parsed.providerId, row.id, parsed.modelType);
@@ -232,9 +227,7 @@ export function createModelSelectionService(repositories: Repositories): ModelSe
       const nextSelections = {
         ...selections,
         [parsed.providerId]: {
-          selectedChatModelIds: current.selectedChatModelIds.filter(
-            (id) => id !== parsed.modelId,
-          ),
+          selectedChatModelIds: current.selectedChatModelIds.filter((id) => id !== parsed.modelId),
           selectedEmbeddingModelIds: current.selectedEmbeddingModelIds.filter(
             (id) => id !== parsed.modelId,
           ),
@@ -379,7 +372,12 @@ async function getProviderModelSelections(
 ): Promise<ProviderModelSelections> {
   const stored = await repositories.appSettings.get<unknown>(PROVIDER_MODEL_SELECTIONS_KEY);
 
-  if (stored === null || stored === undefined || typeof stored !== 'object' || Array.isArray(stored)) {
+  if (
+    stored === null ||
+    stored === undefined ||
+    typeof stored !== 'object' ||
+    Array.isArray(stored)
+  ) {
     return {};
   }
 
@@ -474,7 +472,12 @@ async function ensureDefaultForType(
     modelType === 'reranker' &&
     (current.providerId !== providerId || current.rerankerModelId === null);
 
-  if (!shouldSetChat && !shouldSetEmbedding && !shouldSetReranker && current.providerId === providerId) {
+  if (
+    !shouldSetChat &&
+    !shouldSetEmbedding &&
+    !shouldSetReranker &&
+    current.providerId === providerId
+  ) {
     return;
   }
 
@@ -526,8 +529,7 @@ async function clearDefaultModelId(
   const selection = {
     providerId,
     chatModelId: current.chatModelId === modelId ? null : current.chatModelId,
-    embeddingModelId:
-      current.embeddingModelId === modelId ? null : current.embeddingModelId,
+    embeddingModelId: current.embeddingModelId === modelId ? null : current.embeddingModelId,
     rerankerModelId: current.rerankerModelId === modelId ? null : current.rerankerModelId,
   };
 
@@ -597,9 +599,7 @@ async function updateExistingProviderModelSelection(
     displayName: input.displayName,
     ...(input.tokenLimit === undefined ? {} : { contextWindow: input.tokenLimit }),
     ...(settings === undefined ? {} : { settings }),
-    ...(input.tokenizerProfile === undefined
-      ? {}
-      : { tokenizerProfile: input.tokenizerProfile }),
+    ...(input.tokenizerProfile === undefined ? {} : { tokenizerProfile: input.tokenizerProfile }),
   });
 }
 
@@ -654,7 +654,12 @@ async function getExistingRerankerApiKey(
 }
 
 function parseProviderModelSettings(value: unknown): ProviderModelSettings | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value) || !('reranker' in value)) {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    !('reranker' in value)
+  ) {
     return null;
   }
 

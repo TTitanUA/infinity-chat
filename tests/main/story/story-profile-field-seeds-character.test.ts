@@ -56,7 +56,7 @@ describe('story profile field character seeds', () => {
         fieldType: 'select',
         valueFormat: 'enum_one',
         storagePath: 'attributes.gender',
-        settings: { options: ['женский', 'мужской', 'не указан'] },
+        settings: { options: ['Мужчина', 'Женщина', 'Оно'] },
       }),
     );
     expect(getField(fields, 'appearance')).toEqual(

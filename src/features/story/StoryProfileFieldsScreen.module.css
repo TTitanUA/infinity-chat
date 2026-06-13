@@ -186,6 +186,13 @@
   gap: 12px;
 }
 
+.fieldCardActions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
 .fieldTitle {
   display: grid;
   min-width: 0;
@@ -236,6 +243,36 @@
 
 .toggle input:disabled {
   cursor: not-allowed;
+}
+
+.fieldCardToggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-surface-muted) 58%, transparent);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.fieldCardToggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.fieldCardToggle input:disabled {
+  cursor: not-allowed;
+}
+
+.fieldCardToggle:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.72;
 }
 
 .badges {
@@ -325,6 +362,10 @@
   .fieldHeader {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .fieldCardActions {
+    align-self: flex-start;
   }
 
   .actions {

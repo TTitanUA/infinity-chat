@@ -94,7 +94,9 @@ test('first launch, setup, health, chat, file upload, search and settings flow w
   await page.getByRole('button', { name: 'Добавить модель' }).click();
   const addModelDialog = page.getByRole('dialog', { name: 'Добавить модель' });
   await expect(addModelDialog).toBeVisible();
-  await addModelDialog.getByRole('combobox', { name: 'ID модели провайдера' }).fill('e2e/manual-chat');
+  await addModelDialog
+    .getByRole('combobox', { name: 'ID модели провайдера' })
+    .fill('e2e/manual-chat');
   await addModelDialog.getByRole('button', { name: 'Продолжить' }).click();
   await expect(addModelDialog.getByRole('textbox', { name: 'Отображаемое название' })).toHaveValue(
     'e2e/manual-chat',

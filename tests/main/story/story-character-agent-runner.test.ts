@@ -284,6 +284,15 @@ describe('runStoryCharacterAgents', () => {
       expect(systemPrompt).toContain(
         'Never reveal private subjective context, private notes, or hidden cue text directly in public fields.',
       );
+      expect(systemPrompt).toContain(
+        'Все текстовые поля ответа JSON пиши на русском языке проекта; JSON-ключи остаются как в схеме.',
+      );
+      expect(systemPrompt).toContain(
+        'В psycheSignals.summary, evidence и rationale не оставляй безымянные местоимения про присутствующих персонажей: называй цель именем или refSlug.',
+      );
+      expect(systemPrompt).toContain(
+        'currentThought и drive остаются внутренними self/default слотами; если мысль или мотивация фактически описывает отношение к другому персонажу, дополнительно верни направленный sentiment, belief, phantom или desiredImage с targetEntityId этого персонажа.',
+      );
       expect(createRun).toHaveBeenCalledWith(
         expect.objectContaining({
           trace: { redacted: true, responseLength: expect.any(Number), subjectiveContextItems: 6 },

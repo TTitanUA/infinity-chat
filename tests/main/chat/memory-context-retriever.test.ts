@@ -1102,7 +1102,10 @@ describe('createMemoryContextRetriever', () => {
   });
 
   it('falls back to semantic order when the optional reranker hook fails', async () => {
-    const first = memoryRow({ id: 'memory-reranker-fallback-first', content: 'First semantic hit.' });
+    const first = memoryRow({
+      id: 'memory-reranker-fallback-first',
+      content: 'First semantic hit.',
+    });
     const second = memoryRow({
       id: 'memory-reranker-fallback-second',
       content: 'Second semantic hit.',
@@ -1142,7 +1145,10 @@ describe('createMemoryContextRetriever', () => {
 
   it('labels only reranker-returned selected candidates as reranked in debug', async () => {
     const first = memoryRow({ id: 'memory-partial-rerank-first', content: 'First semantic hit.' });
-    const second = memoryRow({ id: 'memory-partial-rerank-second', content: 'Second semantic hit.' });
+    const second = memoryRow({
+      id: 'memory-partial-rerank-second',
+      content: 'Second semantic hit.',
+    });
     const reranker = {
       rerankMemory: vi.fn(async () => [{ id: second.id, score: 0.99 }]),
     };
@@ -1166,9 +1172,7 @@ describe('createMemoryContextRetriever', () => {
     });
 
     expect(context.relevantItems.map((item) => item.id)).toEqual([second.id, first.id]);
-    expect(context.debug.selected.find((entry) => entry.id === second.id)?.reason).toBe(
-      'reranked',
-    );
+    expect(context.debug.selected.find((entry) => entry.id === second.id)?.reason).toBe('reranked');
     expect(context.debug.selected.find((entry) => entry.id === first.id)?.reason).toBe(
       'semantic-hit',
     );

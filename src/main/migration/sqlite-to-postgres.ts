@@ -296,7 +296,12 @@ function parseNullableLegacyJson(
   return parseLegacyJson(table, column, rowId, value);
 }
 
-function sqliteBoolean(table: string, column: string, rowId: string, value: number | boolean): boolean {
+function sqliteBoolean(
+  table: string,
+  column: string,
+  rowId: string,
+  value: number | boolean,
+): boolean {
   if (value === true || value === 1) {
     return true;
   }
@@ -308,7 +313,10 @@ function sqliteBoolean(table: string, column: string, rowId: string, value: numb
   throw new Error(`Invalid SQLite boolean in legacy SQLite ${table}.${column} for ${rowId}.`);
 }
 
-async function insertAppSettings(tx: ImportTransaction, rows: readonly LegacyAppSetting[]): Promise<number> {
+async function insertAppSettings(
+  tx: ImportTransaction,
+  rows: readonly LegacyAppSetting[],
+): Promise<number> {
   if (rows.length === 0) {
     return 0;
   }
@@ -329,7 +337,10 @@ async function insertAppSettings(tx: ImportTransaction, rows: readonly LegacyApp
   return inserted.length;
 }
 
-async function insertProviders(tx: ImportTransaction, rows: readonly LegacyProvider[]): Promise<number> {
+async function insertProviders(
+  tx: ImportTransaction,
+  rows: readonly LegacyProvider[],
+): Promise<number> {
   if (rows.length === 0) {
     return 0;
   }
@@ -343,7 +354,9 @@ async function insertProviders(tx: ImportTransaction, rows: readonly LegacyProvi
         kind: row.kind as ProviderRow['kind'],
         base_url: row.base_url,
         enabled: sqliteBoolean('providers', 'enabled', row.id, row.enabled),
-        settings_json: jsonb(parseLegacyJson('providers', 'settings_json', row.id, row.settings_json)),
+        settings_json: jsonb(
+          parseLegacyJson('providers', 'settings_json', row.id, row.settings_json),
+        ),
         created_at: row.created_at,
         updated_at: row.updated_at,
       })),
@@ -380,7 +393,12 @@ async function insertProviderModels(
           row.id,
           row.supports_streaming,
         ),
-        supports_vision: sqliteBoolean('provider_models', 'supports_vision', row.id, row.supports_vision),
+        supports_vision: sqliteBoolean(
+          'provider_models',
+          'supports_vision',
+          row.id,
+          row.supports_vision,
+        ),
         supports_embeddings: sqliteBoolean(
           'provider_models',
           'supports_embeddings',
@@ -398,7 +416,10 @@ async function insertProviderModels(
   return inserted.length;
 }
 
-async function insertProjects(tx: ImportTransaction, rows: readonly LegacyProject[]): Promise<number> {
+async function insertProjects(
+  tx: ImportTransaction,
+  rows: readonly LegacyProject[],
+): Promise<number> {
   if (rows.length === 0) {
     return 0;
   }
@@ -416,7 +437,9 @@ async function insertProjects(tx: ImportTransaction, rows: readonly LegacyProjec
         provider_id: row.provider_id,
         chat_model_id: row.chat_model_id,
         embedding_model_id: row.embedding_model_id,
-        settings_json: jsonb(parseLegacyJson('projects', 'settings_json', row.id, row.settings_json)),
+        settings_json: jsonb(
+          parseLegacyJson('projects', 'settings_json', row.id, row.settings_json),
+        ),
         created_at: row.created_at,
         updated_at: row.updated_at,
         last_opened_at: row.last_opened_at,
@@ -429,7 +452,10 @@ async function insertProjects(tx: ImportTransaction, rows: readonly LegacyProjec
   return inserted.length;
 }
 
-async function insertSessions(tx: ImportTransaction, rows: readonly LegacySession[]): Promise<number> {
+async function insertSessions(
+  tx: ImportTransaction,
+  rows: readonly LegacySession[],
+): Promise<number> {
   if (rows.length === 0) {
     return 0;
   }
@@ -442,7 +468,9 @@ async function insertSessions(tx: ImportTransaction, rows: readonly LegacySessio
         project_id: row.project_id,
         title: row.title,
         status: row.status as SessionRow['status'],
-        settings_json: jsonb(parseLegacyJson('sessions', 'settings_json', row.id, row.settings_json)),
+        settings_json: jsonb(
+          parseLegacyJson('sessions', 'settings_json', row.id, row.settings_json),
+        ),
         created_at: row.created_at,
         updated_at: row.updated_at,
         last_message_at: row.last_message_at,
@@ -455,7 +483,10 @@ async function insertSessions(tx: ImportTransaction, rows: readonly LegacySessio
   return inserted.length;
 }
 
-async function insertMessages(tx: ImportTransaction, rows: readonly LegacyMessage[]): Promise<number> {
+async function insertMessages(
+  tx: ImportTransaction,
+  rows: readonly LegacyMessage[],
+): Promise<number> {
   if (rows.length === 0) {
     return 0;
   }
@@ -471,7 +502,9 @@ async function insertMessages(tx: ImportTransaction, rows: readonly LegacyMessag
         role: row.role as MessageRow['role'],
         status: row.status as MessageRow['status'],
         content: row.content,
-        metadata_json: jsonb(parseLegacyJson('messages', 'metadata_json', row.id, row.metadata_json)),
+        metadata_json: jsonb(
+          parseLegacyJson('messages', 'metadata_json', row.id, row.metadata_json),
+        ),
         token_count: row.token_count,
         created_at: row.created_at,
         updated_at: row.updated_at,
@@ -537,11 +570,15 @@ async function insertBackgroundJobs(
         file_id: row.file_id,
         progress: row.progress,
         user_status: row.user_status,
-        details_json: jsonb(parseLegacyJson('background_jobs', 'details_json', row.id, row.details_json)),
+        details_json: jsonb(
+          parseLegacyJson('background_jobs', 'details_json', row.id, row.details_json),
+        ),
         error_json:
           row.error_json === null
             ? null
-            : jsonb(parseNullableLegacyJson('background_jobs', 'error_json', row.id, row.error_json)),
+            : jsonb(
+                parseNullableLegacyJson('background_jobs', 'error_json', row.id, row.error_json),
+              ),
         created_at: row.created_at,
         updated_at: row.updated_at,
         started_at: row.started_at,
@@ -555,7 +592,10 @@ async function insertBackgroundJobs(
   return inserted.length;
 }
 
-async function insertMemoryItems(tx: ImportTransaction, rows: readonly LegacyMemoryItem[]): Promise<number> {
+async function insertMemoryItems(
+  tx: ImportTransaction,
+  rows: readonly LegacyMemoryItem[],
+): Promise<number> {
   if (rows.length === 0) {
     return 0;
   }
@@ -577,7 +617,9 @@ async function insertMemoryItems(tx: ImportTransaction, rows: readonly LegacyMem
         source_file_id: row.source_file_id,
         pinned: sqliteBoolean('memory_items', 'pinned', row.id, row.pinned),
         confidence: row.confidence,
-        metadata_json: jsonb(parseLegacyJson('memory_items', 'metadata_json', row.id, row.metadata_json)),
+        metadata_json: jsonb(
+          parseLegacyJson('memory_items', 'metadata_json', row.id, row.metadata_json),
+        ),
         created_at: row.created_at,
         updated_at: row.updated_at,
       })),
@@ -589,7 +631,10 @@ async function insertMemoryItems(tx: ImportTransaction, rows: readonly LegacyMem
   return inserted.length;
 }
 
-async function insertMemoryEvents(tx: ImportTransaction, rows: readonly LegacyMemoryEvent[]): Promise<number> {
+async function insertMemoryEvents(
+  tx: ImportTransaction,
+  rows: readonly LegacyMemoryEvent[],
+): Promise<number> {
   if (rows.length === 0) {
     return 0;
   }
@@ -603,7 +648,9 @@ async function insertMemoryEvents(tx: ImportTransaction, rows: readonly LegacyMe
         project_id: row.project_id,
         session_id: row.session_id,
         event_type: row.event_type,
-        payload_json: jsonb(parseLegacyJson('memory_events', 'payload_json', row.id, row.payload_json)),
+        payload_json: jsonb(
+          parseLegacyJson('memory_events', 'payload_json', row.id, row.payload_json),
+        ),
         created_at: row.created_at,
       })),
     )
@@ -651,7 +698,10 @@ async function insertMemoryCandidates(
   return inserted.length;
 }
 
-async function insertSummaries(tx: ImportTransaction, rows: readonly LegacySummary[]): Promise<number> {
+async function insertSummaries(
+  tx: ImportTransaction,
+  rows: readonly LegacySummary[],
+): Promise<number> {
   if (rows.length === 0) {
     return 0;
   }
@@ -668,7 +718,9 @@ async function insertSummaries(tx: ImportTransaction, rows: readonly LegacySumma
         content: row.content,
         range_start_message_id: row.range_start_message_id,
         range_end_message_id: row.range_end_message_id,
-        metadata_json: jsonb(parseLegacyJson('summaries', 'metadata_json', row.id, row.metadata_json)),
+        metadata_json: jsonb(
+          parseLegacyJson('summaries', 'metadata_json', row.id, row.metadata_json),
+        ),
         created_at: row.created_at,
         updated_at: row.updated_at,
       })),
@@ -692,12 +744,22 @@ export async function importSqliteToPostgres(
     return await input.postgresDb.transaction().execute(async (tx) => ({
       appSettings: await importLegacyTable(sqliteDb, tx, 'app_settings', insertAppSettings),
       providers: await importLegacyTable(sqliteDb, tx, 'providers', insertProviders),
-      providerModels: await importLegacyTable(sqliteDb, tx, 'provider_models', insertProviderModels),
+      providerModels: await importLegacyTable(
+        sqliteDb,
+        tx,
+        'provider_models',
+        insertProviderModels,
+      ),
       projects: await importLegacyTable(sqliteDb, tx, 'projects', insertProjects),
       sessions: await importLegacyTable(sqliteDb, tx, 'sessions', insertSessions),
       messages: await importLegacyTable(sqliteDb, tx, 'messages', insertMessages),
       files: await importLegacyTable(sqliteDb, tx, 'files', insertFiles),
-      backgroundJobs: await importLegacyTable(sqliteDb, tx, 'background_jobs', insertBackgroundJobs),
+      backgroundJobs: await importLegacyTable(
+        sqliteDb,
+        tx,
+        'background_jobs',
+        insertBackgroundJobs,
+      ),
       memoryItems: await importLegacyTable(sqliteDb, tx, 'memory_items', insertMemoryItems),
       memoryEvents: await importLegacyTable(sqliteDb, tx, 'memory_events', insertMemoryEvents),
       memoryCandidates: await importLegacyTable(

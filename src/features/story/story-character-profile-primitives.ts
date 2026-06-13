@@ -1,15 +1,4 @@
-export type CharacterProfileFieldKey =
-  | 'age'
-  | 'appearance'
-  | 'clothing'
-  | 'extras'
-  | 'fears'
-  | 'gender'
-  | 'goals'
-  | 'manners'
-  | 'personality'
-  | 'relations_summary'
-  | 'role';
+export type CharacterProfileFieldKey = string;
 
 const characterProfileFieldKeys = [
   'age',
@@ -23,10 +12,14 @@ const characterProfileFieldKeys = [
   'personality',
   'relations_summary',
   'role',
-] satisfies readonly CharacterProfileFieldKey[];
+] as const;
+
+export function isKnownCharacterProfileFieldKey(value: string): boolean {
+  return characterProfileFieldKeys.some((fieldKey) => fieldKey === value);
+}
 
 export function isCharacterProfileFieldKey(value: string): value is CharacterProfileFieldKey {
-  return characterProfileFieldKeys.some((fieldKey) => fieldKey === value);
+  return value.trim().length > 0;
 }
 
 export function toCharacterProfileFieldKey(value: string): CharacterProfileFieldKey | null {

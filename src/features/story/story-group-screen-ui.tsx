@@ -163,7 +163,7 @@ export function StoryGroupScreenContent({
                   } as Partial<GroupAttributesDraft>)
                 }
                 rows={field.rows ?? 2}
-                value={form.attributes[field.key]}
+                value={form.attributes[field.key] ?? ''}
               />
               {renderInlineProposal(field.key)}
             </label>

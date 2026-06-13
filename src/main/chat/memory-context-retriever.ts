@@ -177,9 +177,7 @@ export function createMemoryContextRetriever(
       const selected: MemoryRetrievalDecision[] = [];
       const dropped: MemoryRetrievalDecision[] = [];
       const pinnedItems = selectPinnedMemoryItems(visibleMemory, budget, selected, dropped);
-      const pinnedIds = new Set(
-        visibleMemory.filter((item) => item.pinned).map((item) => item.id),
-      );
+      const pinnedIds = new Set(visibleMemory.filter((item) => item.pinned).map((item) => item.id));
       const [vector] = await dependencies.embeddingRuntime.embed([input.query]);
       const relevantResult =
         vector === undefined
@@ -257,9 +255,11 @@ async function retrieveRelevantItems(
     const score = hitScoreById.get(row.id) ?? 0;
 
     if (row.status !== 'active') {
-      dropped.push(toMemoryRetrievalDecision(row, 'inactive', estimateTextTokens(row.content), {
-        score,
-      }));
+      dropped.push(
+        toMemoryRetrievalDecision(row, 'inactive', estimateTextTokens(row.content), {
+          score,
+        }),
+      );
       continue;
     }
 
@@ -273,9 +273,11 @@ async function retrieveRelevantItems(
     }
 
     if (!visibleIds.has(row.id) || !isVisibleToSession(row, input)) {
-      dropped.push(toMemoryRetrievalDecision(row, 'not-visible', estimateTextTokens(row.content), {
-        score,
-      }));
+      dropped.push(
+        toMemoryRetrievalDecision(row, 'not-visible', estimateTextTokens(row.content), {
+          score,
+        }),
+      );
       continue;
     }
 
@@ -290,12 +292,7 @@ async function retrieveRelevantItems(
   );
 
   return {
-    items: selectRelevantMemoryItems(
-      rerankResult.candidates,
-      budget,
-      selected,
-      dropped,
-    ),
+    items: selectRelevantMemoryItems(rerankResult.candidates, budget, selected, dropped),
     reranker: rerankResult.reranker,
   };
 }

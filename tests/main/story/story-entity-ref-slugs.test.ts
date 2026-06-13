@@ -12,12 +12,8 @@ describe('story entity ref slugs', () => {
   it('creates prefixed uppercase bases with Cyrillic transliteration', () => {
     expect(createStoryEntityRefSlugBase('character', 'Максим')).toBe('CH_MAKSIM');
     expect(createStoryEntityRefSlugBase('location', 'Дом бабушки')).toBe('LC_DOM_BABUSHKI');
-    expect(createStoryEntityRefSlugBase('rule', 'Жертвоприношение')).toBe(
-      'CN_ZHERTVOPRINOSHENIE',
-    );
-    expect(createStoryEntityRefSlugBase('magic-system', 'Тайная магия')).toBe(
-      'MG_TAINAYA_MAGIYA',
-    );
+    expect(createStoryEntityRefSlugBase('rule', 'Жертвоприношение')).toBe('CN_ZHERTVOPRINOSHENIE');
+    expect(createStoryEntityRefSlugBase('magic-system', 'Тайная магия')).toBe('MG_TAINAYA_MAGIYA');
   });
 
   it('normalizes punctuation and falls back when the label has no usable characters', () => {

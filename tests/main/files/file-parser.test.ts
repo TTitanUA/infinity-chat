@@ -15,12 +15,8 @@ describe('file parser', () => {
   });
 
   it('rejects NUL and binary-looking content', () => {
-    expect(() => parseTextContent('hello\u0000world')).toThrow(
-      'Text file appears to be binary.',
-    );
-    expect(() => parseTextContent('abc\u0001\u0002def')).toThrow(
-      'Text file appears to be binary.',
-    );
+    expect(() => parseTextContent('hello\u0000world')).toThrow('Text file appears to be binary.');
+    expect(() => parseTextContent('abc\u0001\u0002def')).toThrow('Text file appears to be binary.');
   });
 
   it('rejects empty text', () => {

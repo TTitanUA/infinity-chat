@@ -953,11 +953,13 @@ function createAppSettingsMock(initial: Record<string, unknown> = {}) {
   };
 }
 
-function createRepositoriesMock(input: {
-  readonly appSettings?: ReturnType<typeof createAppSettingsMock>;
-  readonly providers?: ProviderRow[];
-  readonly models?: ProviderModelRow[];
-} = {}): Repositories {
+function createRepositoriesMock(
+  input: {
+    readonly appSettings?: ReturnType<typeof createAppSettingsMock>;
+    readonly providers?: ProviderRow[];
+    readonly models?: ProviderModelRow[];
+  } = {},
+): Repositories {
   const providers = input.providers ?? [createProvider()];
   const models = [...(input.models ?? [])];
   const appSettings = input.appSettings ?? createAppSettingsMock();
@@ -974,12 +976,12 @@ function createRepositoriesMock(input: {
           name: modelInput.displayName ?? modelInput.name,
           model_type: modelInput.modelType,
           context_window: modelInput.contextWindow ?? null,
-        supports_streaming: modelInput.supportsStreaming ?? false,
-        supports_vision: modelInput.supportsVision ?? false,
-        supports_embeddings: modelInput.supportsEmbeddings ?? false,
-        settings_json: modelInput.settings ?? {},
-        tokenizer_profile_json: modelInput.tokenizerProfile ?? { kind: 'estimated' },
-      });
+          supports_streaming: modelInput.supportsStreaming ?? false,
+          supports_vision: modelInput.supportsVision ?? false,
+          supports_embeddings: modelInput.supportsEmbeddings ?? false,
+          settings_json: modelInput.settings ?? {},
+          tokenizer_profile_json: modelInput.tokenizerProfile ?? { kind: 'estimated' },
+        });
         models.push(row);
 
         return row;
@@ -1020,22 +1022,16 @@ function createRepositoriesMock(input: {
           const existing = models[index]!;
           const updated = {
             ...existing,
-            ...(displayName === undefined
-              ? {}
-              : { name: displayName, display_name: displayName }),
+            ...(displayName === undefined ? {} : { name: displayName, display_name: displayName }),
             ...(contextWindow === undefined ? {} : { context_window: contextWindow }),
             ...(modelType === undefined ? {} : { model_type: modelType }),
-            ...(supportsStreaming === undefined
-              ? {}
-              : { supports_streaming: supportsStreaming }),
+            ...(supportsStreaming === undefined ? {} : { supports_streaming: supportsStreaming }),
             ...(supportsVision === undefined ? {} : { supports_vision: supportsVision }),
             ...(supportsEmbeddings === undefined
               ? {}
               : { supports_embeddings: supportsEmbeddings }),
             ...(settings === undefined ? {} : { settings_json: settings }),
-            ...(tokenizerProfile === undefined
-              ? {}
-              : { tokenizer_profile_json: tokenizerProfile }),
+            ...(tokenizerProfile === undefined ? {} : { tokenizer_profile_json: tokenizerProfile }),
           };
           models[index] = updated;
 

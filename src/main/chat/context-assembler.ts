@@ -118,7 +118,9 @@ function assembleChatContextInternal({
     recentProviderMessagesBeforeBudgeting,
     budget.reservations.recentWindow,
   );
-  const buildResult = (messages: readonly ProviderChatMessage[]): InternalAssembleChatContextResult =>
+  const buildResult = (
+    messages: readonly ProviderChatMessage[],
+  ): InternalAssembleChatContextResult =>
     buildInternalAssemblyResult({
       messages,
       budget,
@@ -275,8 +277,7 @@ export async function assembleChatContextWithReport(
       input.tokenizerProfile,
     );
     const included =
-      segment.messagesAfter.length > 0 ||
-      (segment.required && segment.messagesBefore.length === 0);
+      segment.messagesAfter.length > 0 || (segment.required && segment.messagesBefore.length === 0);
     const afterCount = included
       ? await countSegmentMessages(
           input.tokenizerRuntime,
@@ -580,18 +581,14 @@ function findNewestCompleteNonEmptyUserMessage(
   messages: readonly MessageRow[],
 ): UserContextMessageRow | null {
   return (
-    [...messages]
-      .filter(isCompleteNonEmptyUserMessage)
-      .sort(compareMessageRowsForDisplay)
-      .at(-1) ?? null
+    [...messages].filter(isCompleteNonEmptyUserMessage).sort(compareMessageRowsForDisplay).at(-1) ??
+    null
   );
 }
 
 function isCompleteNonEmptyUserMessage(message: MessageRow): message is UserContextMessageRow {
   return (
-    message.status === 'complete' &&
-    message.role === 'user' &&
-    message.content.trim().length > 0
+    message.status === 'complete' && message.role === 'user' && message.content.trim().length > 0
   );
 }
 

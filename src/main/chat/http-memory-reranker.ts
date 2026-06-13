@@ -25,9 +25,7 @@ type RerankResponsePayload = {
   readonly data?: unknown;
 };
 
-export function createHttpMemoryReranker(
-  options: HttpMemoryRerankerOptions = {},
-): MemoryReranker {
+export function createHttpMemoryReranker(options: HttpMemoryRerankerOptions = {}): MemoryReranker {
   const fetchImpl = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? 30000;
 
@@ -82,7 +80,10 @@ async function requestRerank(
 
   if (!response.ok) {
     throw new ProviderError({
-      code: response.status === 401 || response.status === 403 ? 'provider_auth' : 'provider_bad_request',
+      code:
+        response.status === 401 || response.status === 403
+          ? 'provider_auth'
+          : 'provider_bad_request',
       message: `Reranker returned HTTP ${response.status}.`,
       status: response.status,
     });

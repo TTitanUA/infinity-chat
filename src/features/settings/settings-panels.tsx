@@ -209,7 +209,8 @@ function ThemeSelect({ currentMode }: { readonly currentMode: SettingsMode }): J
   });
   const selectedTheme = isThemeId(themeQuery.data?.value) ? themeQuery.data.value : 'infinity-dark';
   const setThemeMutation = useMutation({
-    mutationFn: (themeId: ThemeId) => window.infinity.appSettings.set({ key: 'theme', value: themeId }),
+    mutationFn: (themeId: ThemeId) =>
+      window.infinity.appSettings.set({ key: 'theme', value: themeId }),
     onSuccess: async (setting) => {
       const themeId = isThemeId(setting.value) ? setting.value : 'infinity-dark';
       applyTheme(themeId);
@@ -261,10 +262,13 @@ function ProvidersPanel(): JSX.Element {
     queryKey: ['settings', 'providers', 'model-counts', providerIds],
     queryFn: async () => {
       const entries = await Promise.all(
-        providerIds.map(async (providerId) => [
-          providerId,
-          (await window.infinity.providers.listModels({ providerId })).length,
-        ] as const),
+        providerIds.map(
+          async (providerId) =>
+            [
+              providerId,
+              (await window.infinity.providers.listModels({ providerId })).length,
+            ] as const,
+        ),
       );
 
       return Object.fromEntries(entries) as Record<string, number>;
@@ -290,7 +294,9 @@ function ProvidersPanel(): JSX.Element {
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.providerSaveError')));
+      setMutationError(
+        toProviderMutationErrorMessage(error, t('routes.settings.providerSaveError')),
+      );
     },
   });
   const probeMutation = useMutation({
@@ -301,7 +307,9 @@ function ProvidersPanel(): JSX.Element {
       setProbeResult(result);
     },
     onError: (error) => {
-      setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.providerProbeError')));
+      setMutationError(
+        toProviderMutationErrorMessage(error, t('routes.settings.providerProbeError')),
+      );
     },
   });
   const syncMutation = useMutation({
@@ -311,7 +319,9 @@ function ProvidersPanel(): JSX.Element {
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.providerSyncError')));
+      setMutationError(
+        toProviderMutationErrorMessage(error, t('routes.settings.providerSyncError')),
+      );
     },
   });
   const setEnabledMutation = useMutation({
@@ -322,7 +332,9 @@ function ProvidersPanel(): JSX.Element {
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.providerToggleError')));
+      setMutationError(
+        toProviderMutationErrorMessage(error, t('routes.settings.providerToggleError')),
+      );
     },
   });
   const setDefaultProviderMutation = useMutation({
@@ -332,7 +344,9 @@ function ProvidersPanel(): JSX.Element {
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setMutationError(toProviderMutationErrorMessage(error, t('routes.settings.providerDefaultError')));
+      setMutationError(
+        toProviderMutationErrorMessage(error, t('routes.settings.providerDefaultError')),
+      );
     },
   });
 
@@ -578,7 +592,9 @@ function ProviderRow({
           ) : null}
           <Button
             aria-label={`${
-              provider.enabled ? t('routes.settings.providerDisable') : t('routes.settings.providerEnable')
+              provider.enabled
+                ? t('routes.settings.providerDisable')
+                : t('routes.settings.providerEnable')
             } ${provider.name}`}
             disabled={setEnabledPending}
             onClick={onSetEnabled}
@@ -757,7 +773,8 @@ function ModelsPanel(): JSX.Element {
   const providerSelectionsQuery = useQuery({
     enabled: resolvedProviderId !== null,
     queryKey: ['settings', 'models', 'provider-selections', resolvedProviderId],
-    queryFn: () => window.infinity.models.getProviderSelections({ providerId: resolvedProviderId ?? '' }),
+    queryFn: () =>
+      window.infinity.models.getProviderSelections({ providerId: resolvedProviderId ?? '' }),
   });
   const addModelMutation = useMutation({
     mutationFn: (input: Parameters<typeof window.infinity.models.addProviderModel>[0]) =>
@@ -767,12 +784,17 @@ function ModelsPanel(): JSX.Element {
       setWizardOpen(false);
       queryClient.setQueryData<ProviderSelections>(
         ['settings', 'models', 'provider-selections', input.providerId],
-        (current) => upsertProviderSelectionModel(current, model, input.modelType, input.providerId),
+        (current) =>
+          upsertProviderSelectionModel(current, model, input.modelType, input.providerId),
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'default-selection'] }),
-        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'provider-selections', input.providerId] }),
-        queryClient.invalidateQueries({ queryKey: ['settings', 'models', 'catalog', input.providerId] }),
+        queryClient.invalidateQueries({
+          queryKey: ['settings', 'models', 'provider-selections', input.providerId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['settings', 'models', 'catalog', input.providerId],
+        }),
       ]);
     },
     onError: (error) => {
@@ -780,7 +802,8 @@ function ModelsPanel(): JSX.Element {
     },
   });
   const updateModelMutation = useMutation({
-    mutationFn: (input: UpdateProviderModelInput) => window.infinity.models.updateProviderModel(input),
+    mutationFn: (input: UpdateProviderModelInput) =>
+      window.infinity.models.updateProviderModel(input),
     onSuccess: async (model) => {
       setMutationError(null);
       setEditingRerankerModel(null);
@@ -788,7 +811,8 @@ function ModelsPanel(): JSX.Element {
       if (resolvedProviderId !== null) {
         queryClient.setQueryData<ProviderSelections>(
           ['settings', 'models', 'provider-selections', resolvedProviderId],
-          (current) => upsertProviderSelectionModel(current, model, activeModelType, resolvedProviderId),
+          (current) =>
+            upsertProviderSelectionModel(current, model, activeModelType, resolvedProviderId),
         );
       }
 
@@ -802,8 +826,11 @@ function ModelsPanel(): JSX.Element {
     },
   });
   const setDefaultMutation = useMutation({
-    mutationFn: (input: { readonly modelId: string; readonly modelType: ModelSettingsTab; readonly providerId: string }) =>
-      window.infinity.models.setDefaultProviderModel(input),
+    mutationFn: (input: {
+      readonly modelId: string;
+      readonly modelType: ModelSettingsTab;
+      readonly providerId: string;
+    }) => window.infinity.models.setDefaultProviderModel(input),
     onSuccess: async () => {
       setMutationError(null);
       await Promise.all([
@@ -816,8 +843,9 @@ function ModelsPanel(): JSX.Element {
     },
   });
   const removeModelMutation = useMutation({
-    mutationFn: (input: Parameters<typeof window.infinity.models.removeProviderModelSelection>[0]) =>
-      window.infinity.models.removeProviderModelSelection(input),
+    mutationFn: (
+      input: Parameters<typeof window.infinity.models.removeProviderModelSelection>[0],
+    ) => window.infinity.models.removeProviderModelSelection(input),
     onSuccess: async () => {
       setMutationError(null);
       await Promise.all([
@@ -902,7 +930,9 @@ function ModelsPanel(): JSX.Element {
         <SegmentedControl
           ariaLabel={t('routes.settings.modelInnerTabsLabel')}
           onSelect={(id) =>
-            setActiveModelTab(id === 'embedding' ? 'embedding' : id === 'reranker' ? 'reranker' : 'chat')
+            setActiveModelTab(
+              id === 'embedding' ? 'embedding' : id === 'reranker' ? 'reranker' : 'chat',
+            )
           }
           selectedId={activeModelTab}
           segments={[
@@ -1090,10 +1120,7 @@ function RerankerSettingsDialog({
 
   return (
     <ModalBackdrop>
-      <ModalDialog
-        className={styles.modelWizardDialog}
-        labelledBy="reranker-settings-dialog-title"
-      >
+      <ModalDialog className={styles.modelWizardDialog} labelledBy="reranker-settings-dialog-title">
         <ModalHeader
           closeLabel={t('common.cancel')}
           onClose={onClose}
@@ -1422,7 +1449,11 @@ function inferProviderLocation(provider: Provider): 'local' | 'external' {
     return 'external';
   }
 
-  if (!provider.baseUrl || provider.baseUrl.includes('127.0.0.1') || provider.baseUrl.includes('localhost')) {
+  if (
+    !provider.baseUrl ||
+    provider.baseUrl.includes('127.0.0.1') ||
+    provider.baseUrl.includes('localhost')
+  ) {
     return 'local';
   }
 

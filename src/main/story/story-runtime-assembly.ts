@@ -35,6 +35,7 @@ export type AssembleStoryRuntimeContextWithReportInput = {
   readonly tokenizerProfile?: TokenizerProfile;
   readonly state?: StoryMechanicsState;
   readonly characterAgentIntents?: readonly StoryCharacterAgentIntent[];
+  readonly storyProfileContext?: string | null;
   readonly storyEntityRefs?: readonly StoryRuntimeEntityRef[];
   readonly storyCanonContextMessage?: ProviderChatMessage | null;
   readonly transientInstructionMessage?: ProviderChatMessage | null;

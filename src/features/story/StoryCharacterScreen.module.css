@@ -371,21 +371,31 @@
   overflow-wrap: anywhere;
 }
 
-.profileField textarea {
+.profileField textarea,
+.profileField select {
   width: 100%;
   min-width: 0;
-  min-height: 64px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
-  padding: 10px 12px;
-  resize: vertical;
   background: color-mix(in srgb, var(--color-app-bg) 76%, transparent);
   color: var(--color-text);
   font: inherit;
+}
+
+.profileField textarea {
+  min-height: 64px;
+  padding: 10px 12px;
+  resize: vertical;
   line-height: 1.45;
 }
 
-.profileField textarea:focus {
+.profileField select {
+  min-height: 38px;
+  padding: 0 12px;
+}
+
+.profileField textarea:focus,
+.profileField select:focus {
   border-color: var(--color-accent);
   outline: 0;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 24%, transparent);

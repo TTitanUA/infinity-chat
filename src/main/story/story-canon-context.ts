@@ -247,11 +247,7 @@ function formatRelations(
     return [];
   }
 
-  return [
-    'Relations:',
-    ...relationLines,
-    '',
-  ];
+  return ['Relations:', ...relationLines, ''];
 }
 
 function formatEventLinks(

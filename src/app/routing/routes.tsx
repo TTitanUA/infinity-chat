@@ -11,6 +11,8 @@ import { StartupGate } from '@app/bootstrap/StartupGate';
 import {
   projectPath,
   projectSessionPath,
+  projectStoryProfileFieldCreatePath,
+  projectStoryProfileFieldEditPath,
   projectStoryProfileFieldsPath,
   routePaths,
 } from '@app/routing/routePaths';
@@ -28,6 +30,7 @@ import {
   StoryGroupScreen,
   StoryLocationScreen,
   StoryParametersScreen,
+  StoryProfileFieldCreateScreen,
   StoryProfileFieldsScreen,
   StoryRelationScreen,
   StorySceneScreen,
@@ -96,6 +99,18 @@ const projectStoryProfileFieldsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/profile-fields/$kindId',
   component: ProjectStoryProfileFieldsRouteScreen,
+});
+
+const projectStoryProfileFieldCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/profile-fields/$kindId/create',
+  component: ProjectStoryProfileFieldCreateRouteScreen,
+});
+
+const projectStoryProfileFieldEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/profile-fields/$kindId/$fieldId/edit',
+  component: ProjectStoryProfileFieldEditRouteScreen,
 });
 
 const projectStoryCharacterRoute = createRoute({
@@ -237,10 +252,57 @@ function ProjectStoryProfileFieldsRouteScreen(): JSX.Element {
     await navigate({ to: projectPath(projectId) });
   }
 
+  async function handleCreateField(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldCreatePath(projectId, kindId) });
+  }
+
+  async function handleEditField(fieldId: string): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldEditPath(projectId, kindId, fieldId) });
+  }
+
   return (
     <StoryProfileFieldsScreen
       kindId={kindId}
       onBackToProject={handleBackToProject}
+      onCreateField={handleCreateField}
+      onEditField={handleEditField}
+      projectId={projectId}
+    />
+  );
+}
+
+function ProjectStoryProfileFieldCreateRouteScreen(): JSX.Element {
+  const { kindId, projectId } = projectStoryProfileFieldCreateRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, kindId) });
+  }
+
+  return (
+    <StoryProfileFieldCreateScreen
+      kindId={kindId}
+      onBackToFields={handleBackToFields}
+      onSaved={handleBackToFields}
+      projectId={projectId}
+    />
+  );
+}
+
+function ProjectStoryProfileFieldEditRouteScreen(): JSX.Element {
+  const { fieldId, kindId, projectId } = projectStoryProfileFieldEditRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, kindId) });
+  }
+
+  return (
+    <StoryProfileFieldCreateScreen
+      fieldId={fieldId}
+      kindId={kindId}
+      onBackToFields={handleBackToFields}
+      onSaved={handleBackToFields}
       projectId={projectId}
     />
   );
@@ -423,6 +485,8 @@ export const routeTree = rootRoute.addChildren([
   projectRoute,
   projectStoryDraftRoute,
   projectStoryParametersRoute,
+  projectStoryProfileFieldCreateRoute,
+  projectStoryProfileFieldEditRoute,
   projectStoryProfileFieldsRoute,
   projectStoryCharacterRoute,
   projectStoryGroupRoute,

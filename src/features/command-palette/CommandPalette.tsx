@@ -4,11 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FileText, FolderOpen, Search, Settings, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { UiOverlay } from '@app/state';
-import {
-  selectCommandPaletteQuery,
-  selectSetCommandPaletteQuery,
-  useUiStore,
-} from '@app/state';
+import { selectCommandPaletteQuery, selectSetCommandPaletteQuery, useUiStore } from '@app/state';
 import {
   ModalBackdrop,
   ModalBody,
@@ -103,10 +99,7 @@ export function CommandPalette({
 
   return (
     <ModalBackdrop className={styles.backdropVariant}>
-      <ModalDialog
-        className={styles.surface}
-        labelledBy="command-palette-title"
-      >
+      <ModalDialog className={styles.surface} labelledBy="command-palette-title">
         <ModalHeader
           closeLabel={t('commandPalette.close')}
           onClose={onClose}

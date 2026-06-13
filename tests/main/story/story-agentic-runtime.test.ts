@@ -71,8 +71,7 @@ const storyEntityRefs: StoryRuntimeEntityRef[] = [
   { id: 'actor-max', kindId: 'character', label: 'Max', refSlug: 'CH_MAX_1' },
 ];
 const inputSplit: StoryAgenticInputSplit = {
-  rawInput:
-    'Hero taps the sign. (Я: Hero trusts Max but hides it.) (OOC: Keep secrets diegetic.)',
+  rawInput: 'Hero taps the sign. (Я: Hero trusts Max but hides it.) (OOC: Keep secrets diegetic.)',
   playerAction: 'Hero taps the sign.',
   playerSelfReport: 'Hero trusts Max but hides it.',
   oocDirective: 'Keep secrets diegetic.',
@@ -142,6 +141,8 @@ describe('story agentic runtime', () => {
       storyEntityRefs,
       inputSplit,
       actors,
+      storyProfileContext:
+        'Story profile context:\n- Max (CH_MAX_1) [character]: attractiveness_level=7',
     });
     const composer = await runStoryAgenticComposer({
       adapter,
@@ -156,14 +157,14 @@ describe('story agentic runtime', () => {
       actors,
       planner,
       characterAgentIntents: [],
+      storyProfileContext:
+        'Story profile context:\n- Max (CH_MAX_1) [character]: attractiveness_level=7',
     });
 
     expect(planner).toMatchObject({ beat: 'Max keeps his mask calm.' });
     expect(composer).toMatchObject({ eventSummary: 'Hero presses Max with a quiet challenge.' });
     expect(completeChat).toHaveBeenCalledTimes(2);
-    const plannerContent = (capturedMessages[0] ?? [])
-      .map((message) => message.content)
-      .join('\n');
+    const plannerContent = (capturedMessages[0] ?? []).map((message) => message.content).join('\n');
     const composerContent = (capturedMessages[1] ?? [])
       .map((message) => message.content)
       .join('\n');
@@ -172,6 +173,8 @@ describe('story agentic runtime', () => {
       actors,
       planner,
       composer,
+      storyProfileContext:
+        'Story profile context:\n- Max (CH_MAX_1) [character]: attractiveness_level=7',
     });
 
     expect(plannerContent).toContain('story agentic planner request');
@@ -185,6 +188,12 @@ describe('story agentic runtime', () => {
     expect(plannerContent).toContain('playerAction: Hero taps the sign.');
     expect(composerContent).toContain('playerAction: Hero taps the sign.');
     expect(writerInstruction).toContain('playerAction: Hero taps the sign.');
+    expect(plannerContent).toContain('Story profile context:');
+    expect(composerContent).toContain('Story profile context:');
+    expect(writerInstruction).toContain('Story profile context:');
+    expect(plannerContent).toContain('attractiveness_level=7');
+    expect(composerContent).toContain('attractiveness_level=7');
+    expect(writerInstruction).toContain('attractiveness_level=7');
     expect(plannerContent).not.toContain('(Я:');
     expect(composerContent).not.toContain('(Я:');
     expect(writerInstruction).not.toContain('(Я:');

@@ -5,10 +5,7 @@ import {
   createStoryHubExtractionFindingHandler,
   startStoryHubExtractionCandidateDiscovery,
 } from './story-project-hub-extraction-actions';
-import type {
-  StoryCodexEntity,
-  StoryCodexRelation,
-} from './story-project-hub-map-model';
+import type { StoryCodexEntity, StoryCodexRelation } from './story-project-hub-map-model';
 import {
   runStoryHubRelationCandidateExtraction,
   type StoryHubRelationCandidateExtractionInput,
@@ -53,11 +50,10 @@ type StoryHubRelationCandidateExtractionActionStatus = {
 type StoryHubRelationCandidateExtractionActionStatusSetter = (
   status: StoryHubRelationCandidateExtractionActionStatus | null,
 ) => void;
-type StoryHubRelationCandidateExtractionRunner<
-  TSession extends StoryHubRelationCandidateSession,
-> = (
-  input: StoryHubRelationCandidateExtractionInput<TSession>,
-) => Promise<StoryHubRelationCandidateExtractionResult>;
+type StoryHubRelationCandidateExtractionRunner<TSession extends StoryHubRelationCandidateSession> =
+  (
+    input: StoryHubRelationCandidateExtractionInput<TSession>,
+  ) => Promise<StoryHubRelationCandidateExtractionResult>;
 
 export type StoryHubRelationCandidateExtractionFlowInput<
   TSession extends StoryHubRelationCandidateSession,
@@ -77,9 +73,7 @@ export type StoryHubRelationCandidateExtractionFlowInput<
     readonly projectId: string;
   }) => Promise<StoryHubRelationCandidateExtractionInput<TSession>['assistantSettings']>;
   readonly isBusy: boolean;
-  readonly listSessions: (input: {
-    readonly projectId: string;
-  }) => Promise<readonly TSession[]>;
+  readonly listSessions: (input: { readonly projectId: string }) => Promise<readonly TSession[]>;
   readonly relations: readonly StoryCodexRelation[];
   readonly runCandidateExtraction?: StoryHubRelationCandidateExtractionRunner<TSession>;
   readonly setActionStatus: StoryHubRelationCandidateExtractionActionStatusSetter;
@@ -121,7 +115,10 @@ export async function runStoryHubRelationCandidateExtractionFlow<
     return;
   }
 
-  const missingEntitiesMessage = getRelationToolMissingEntitiesMessage(activeEntities, relationTool);
+  const missingEntitiesMessage = getRelationToolMissingEntitiesMessage(
+    activeEntities,
+    relationTool,
+  );
 
   if (missingEntitiesMessage !== null) {
     setActionStatus({ message: missingEntitiesMessage, tone: 'warning' });

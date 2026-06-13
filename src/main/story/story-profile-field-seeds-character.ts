@@ -70,7 +70,7 @@ export function createStoryCharacterSystemProfileFields(): readonly StoryProfile
       includeInContext: true,
       sortOrder: 40,
       promptHint: '',
-      settings: { options: ['женский', 'мужской', 'не указан'] },
+      settings: { options: ['Мужчина', 'Женщина', 'Оно'] },
     },
   ];
 }

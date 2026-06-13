@@ -158,12 +158,40 @@ function readProfileRecordFromPatch(patchValue: Record<string, unknown>): Record
 
 function readDirectProfileFields(record: Record<string, unknown>): Record<string, string> {
   const profile: Record<string, string> = {};
+  const reservedKeys = new Set([
+    'arguments',
+    'description',
+    'fields',
+    'input',
+    'locationSummary',
+    'name',
+    'patch',
+    'profile',
+    'profilePatch',
+    'profileStatus',
+    'status',
+    'summary',
+    'summaryText',
+    'tool',
+    'visibility',
+  ]);
 
   LOCATION_PROFILE_PATCH_FIELD_KEYS.forEach((key) => {
     const value = readScalarString(record[key]);
 
     if (value !== null) {
       profile[key] = value;
+    }
+  });
+  Object.entries(record).forEach(([key, value]) => {
+    if (reservedKeys.has(key) || !isProfileFieldKeyLike(key)) {
+      return;
+    }
+
+    const fieldValue = readScalarString(value);
+
+    if (fieldValue !== null) {
+      profile[key] = fieldValue;
     }
   });
 
@@ -213,4 +241,8 @@ function readScalarString(value: unknown): string | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isProfileFieldKeyLike(value: string): boolean {
+  return /^[a-z][a-z0-9_]*$/u.test(value);
 }

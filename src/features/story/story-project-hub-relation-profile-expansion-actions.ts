@@ -12,7 +12,11 @@ import {
   type StoryHubRelationProfileSession,
 } from './story-project-hub-relation-profile-runner';
 import { STORY_RELATIONS_CHAT_KEY } from './story-project-hub-relation-tools';
-import type { StoryHubExpandingPipelineState, StoryHubReviewPipelineState, StoryHubSelectionGate } from './story-project-hub-selection-model';
+import type {
+  StoryHubExpandingPipelineState,
+  StoryHubReviewPipelineState,
+  StoryHubSelectionGate,
+} from './story-project-hub-selection-model';
 import type { RelationExtractionCandidate } from './story-relation-ai-tools';
 
 type StoryHubRelationProfileExpansionErrorState = Extract<
@@ -53,9 +57,7 @@ export type StoryHubRelationProfileExpansionFlowInput<
     readonly chatKey: string;
     readonly projectId: string;
   }) => Promise<StoryHubRelationProfileExpansionInput<TSession>['assistantSettings']>;
-  readonly listSessions: (input: {
-    readonly projectId: string;
-  }) => Promise<readonly TSession[]>;
+  readonly listSessions: (input: { readonly projectId: string }) => Promise<readonly TSession[]>;
   readonly pipelineState: StoryHubRelationProfileExpansionPipelineState;
   readonly runProfileExpansion?: StoryHubRelationProfileExpansionRunner<TSession>;
   readonly setIsBusy: StoryHubRelationProfileExpansionBusyResetter;

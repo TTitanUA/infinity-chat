@@ -7,12 +7,7 @@ import {
   isOpenAiCompatibleApiKeySentinel,
   parseOpenAiCompatibleSettings,
 } from '@main/providers/openai-compatible-settings';
-import {
-  ipcContracts,
-  type IpcRequest,
-  type IpcResponse,
-  type JsonValue,
-} from '@shared/ipc';
+import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import { mapProvider, mapProviderModel } from './mappers';
 
 export type ProvidersService = {

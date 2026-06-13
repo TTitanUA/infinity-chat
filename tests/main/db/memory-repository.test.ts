@@ -527,11 +527,7 @@ describe('memory repository lifecycle', () => {
         includeArchived: true,
       });
 
-      expect(activeRows.map((row) => row.id)).toEqual([
-        projectPinned.id,
-        sessionHigh.id,
-        user.id,
-      ]);
+      expect(activeRows.map((row) => row.id)).toEqual([projectPinned.id, sessionHigh.id, user.id]);
       expect(withArchived.map((row) => row.id)).toContain(archived.id);
       expect(activeRows.map((row) => row.id)).not.toContain(archived.id);
     } finally {
@@ -1267,9 +1263,9 @@ describe('memory repository lifecycle', () => {
         extractor: 'explicit-marker-v0',
         normalizedContent: 'пользователь любит короткие ответы.',
       });
-      expect(events.filter((event) => event.event_type === 'memory.candidate.created')).toHaveLength(
-        1,
-      );
+      expect(
+        events.filter((event) => event.event_type === 'memory.candidate.created'),
+      ).toHaveLength(1);
     } finally {
       await cleanup();
     }
