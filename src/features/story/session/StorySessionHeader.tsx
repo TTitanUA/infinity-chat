@@ -16,8 +16,11 @@ export type StorySessionHeaderProps = {
   readonly onOpenCodex: () => void;
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
+  readonly onSceneCheckpointsOpen: () => void;
   readonly onSubjectiveProposalInboxOpen: () => void;
   readonly pendingCompletionReviewAvailable: boolean;
+  readonly sceneCheckpointActionLabel: string;
+  readonly sceneCheckpointReviewCount: number;
   readonly pendingSubjectiveProposalActionLabel: string;
   readonly pendingSubjectiveProposalCount: number;
   readonly playerRoleLabel: string;
@@ -37,8 +40,11 @@ export function StorySessionHeader({
   onOpenCodex,
   onOpenCompletionReview,
   onRoleOpen,
+  onSceneCheckpointsOpen,
   onSubjectiveProposalInboxOpen,
   pendingCompletionReviewAvailable,
+  sceneCheckpointActionLabel,
+  sceneCheckpointReviewCount,
   pendingSubjectiveProposalActionLabel,
   pendingSubjectiveProposalCount,
   playerRoleLabel,
@@ -67,8 +73,11 @@ export function StorySessionHeader({
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
         onRoleOpen={onRoleOpen}
+        onSceneCheckpointsOpen={onSceneCheckpointsOpen}
         onSubjectiveProposalInboxOpen={onSubjectiveProposalInboxOpen}
         pendingCompletionReviewAvailable={pendingCompletionReviewAvailable}
+        sceneCheckpointActionLabel={sceneCheckpointActionLabel}
+        sceneCheckpointReviewCount={sceneCheckpointReviewCount}
         pendingSubjectiveProposalActionLabel={pendingSubjectiveProposalActionLabel}
         pendingSubjectiveProposalCount={pendingSubjectiveProposalCount}
         playerRoleLabel={playerRoleLabel}

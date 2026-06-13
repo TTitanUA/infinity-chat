@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 import { createInfinityQueryClient } from '@app/query';
 import { useUiStore } from '@app/state';
 import { StorySessionScreen } from '@features/story';
-import type { IpcResponse, StoryStreamEvent } from '@shared/ipc';
+import type { IpcRequest, IpcResponse, StoryStreamEvent } from '@shared/ipc';
 import type { ElectronBridge } from '@shared/lib/electron-api';
 
 export type Message = IpcResponse<'messages:listRecent'>[number];
@@ -14,6 +14,7 @@ export type Session = NonNullable<IpcResponse<'sessions:get'>>;
 export type Choice = IpcResponse<'storyRuntime:generateChoices'>['choices'][number];
 export type StoryContextState = IpcResponse<'storyRuntime:getContextState'>;
 export type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
+export type SceneCheckpoint = IpcResponse<'storySceneCheckpoints:list'>[number];
 export type SubjectiveProposalReviewResult = IpcResponse<'storyRuntime:applySubjectiveProposal'>;
 export type PendingSubjectiveProposal =
   IpcResponse<'storyRuntime:listPendingSubjectiveProposals'>[number];
@@ -342,6 +343,35 @@ export function pendingSubjectiveProposal(
   };
 }
 
+export function sceneCheckpoint(overrides: Partial<SceneCheckpoint> = {}): SceneCheckpoint {
+  return {
+    id: 'checkpoint-1',
+    projectId: 'project-1',
+    sessionId: 'scene-1',
+    content: 'Артем раздражен дорогой, а Алина старается говорить мягче.',
+    rangeStartMessageId: 'user-1',
+    rangeEndMessageId: 'assistant-1',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    metadata: {
+      domain: 'story-scene-checkpoint',
+      formatVersion: 1,
+      reviewStatus: 'pending',
+      editedByUser: false,
+      excludedFromCompletion: false,
+      sceneId: 'scene-1',
+      turnStart: 1,
+      turnEnd: 2,
+      messageStartId: 'user-1',
+      messageEndId: 'assistant-1',
+      sealed: true,
+      source: 'background',
+      memoryExtractComparison: [],
+    },
+    ...overrides,
+  };
+}
+
 export function messageTrace(): MessageTrace {
   return {
     id: 'trace-1',
@@ -516,6 +546,48 @@ export function setupStorySessionScreenTestBridge(
             ? entities
             : entities.filter((entity) => entity.id === 'anna' && entity.kindId === input.kindId);
         }),
+      },
+      storySceneCheckpoints: {
+        approve: vi.fn(async (input: IpcRequest<'storySceneCheckpoints:approve'>) =>
+          sceneCheckpoint({
+            id: input.checkpointId,
+            metadata: {
+              ...sceneCheckpoint().metadata,
+              reviewStatus: 'approved',
+            },
+          }),
+        ),
+        exclude: vi.fn(async (input: IpcRequest<'storySceneCheckpoints:exclude'>) =>
+          sceneCheckpoint({
+            id: input.checkpointId,
+            metadata: {
+              ...sceneCheckpoint().metadata,
+              excludedFromCompletion: true,
+              reviewStatus: 'excluded',
+            },
+          }),
+        ),
+        list: vi.fn(async () => []),
+        regenerate: vi.fn(async (input: IpcRequest<'storySceneCheckpoints:regenerate'>) =>
+          sceneCheckpoint({
+            id: input.checkpointId,
+            metadata: {
+              ...sceneCheckpoint().metadata,
+              reviewStatus: 'pending',
+            },
+          }),
+        ),
+        update: vi.fn(async (input: IpcRequest<'storySceneCheckpoints:update'>) =>
+          sceneCheckpoint({
+            id: input.checkpointId,
+            content: input.content ?? sceneCheckpoint().content,
+            metadata: {
+              ...sceneCheckpoint().metadata,
+              editedByUser: true,
+              reviewStatus: 'edited',
+            },
+          }),
+        ),
       },
       storyRuntime: {
         applySubjectiveProposal: vi.fn(async () => subjectiveProposalReviewResult('applied')),

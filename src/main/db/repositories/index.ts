@@ -165,6 +165,9 @@ export type {
 export type { CreateSessionInput, SessionsRepository } from './sessions';
 export type {
   CreateSummaryInput,
+  GetStorySceneCheckpointInput,
   ReplaceActiveSessionSummaryInput,
+  StorySceneCheckpointScopeInput,
   SummariesRepository,
+  UpdateStorySceneCheckpointInput,
 } from './summaries';

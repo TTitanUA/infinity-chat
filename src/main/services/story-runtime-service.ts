@@ -2,6 +2,7 @@ import type { Repositories } from '@main/db/repositories';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import { mapMessage } from './mappers';
 import { ipcContracts, type IpcRequest, type IpcResponse } from '@shared/ipc';
+import type { StorySceneCheckpointsService } from './story-scene-checkpoints-service';
 import {
   prepareStoryRegenerateAssistantTurn,
   prepareStoryRollbackTurn,
@@ -26,6 +27,10 @@ export type {
   StoryRuntimeContextDependencies,
   StoryRuntimeEventEmitter,
 } from '@main/story/story-runtime-narrator-response';
+
+type StoryRuntimeServiceDependencies = StoryRuntimeContextDependencies & {
+  readonly storySceneCheckpoints?: Pick<StorySceneCheckpointsService, 'enqueueDueCheckpoint'>;
+};
 
 export type StoryRuntimeService = {
   applySubjectiveProposal(
@@ -64,7 +69,7 @@ export function createStoryRuntimeService(
   repositories: Repositories,
   adapterRegistry: ProviderAdapterRegistry,
   journal?: StoryRuntimeJournal,
-  contextDependencies: StoryRuntimeContextDependencies = {},
+  contextDependencies: StoryRuntimeServiceDependencies = {},
 ): StoryRuntimeService {
   return {
     async applySubjectiveProposal(input) {
@@ -175,7 +180,7 @@ export function createStoryRuntimeService(
           : { tokenizerRuntime: contextDependencies.tokenizerRuntime }),
       });
 
-      return createStoryNarratorResponse({
+      const result = await createStoryNarratorResponse({
         repositories,
         adapterRegistry,
         contextDependencies,
@@ -189,6 +194,14 @@ export function createStoryRuntimeService(
         storyEntityRefs: preparedTurn.storyEntityRefs,
         ...(journal === undefined ? {} : { journal }),
       });
+
+      await enqueueStorySceneCheckpointSafely(contextDependencies.storySceneCheckpoints, journal, {
+        projectId: parsed.projectId,
+        sessionId: parsed.sessionId,
+        runId: result.runId,
+      });
+
+      return result;
     },
 
     async rollbackToMessage(input, emit) {
@@ -242,4 +255,37 @@ export function createStoryRuntimeService(
       });
     },
   };
+}
+
+async function enqueueStorySceneCheckpointSafely(
+  storySceneCheckpoints: Pick<StorySceneCheckpointsService, 'enqueueDueCheckpoint'> | undefined,
+  journal: StoryRuntimeJournal | undefined,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly runId: string;
+  },
+): Promise<void> {
+  if (storySceneCheckpoints === undefined) {
+    return;
+  }
+
+  try {
+    await storySceneCheckpoints.enqueueDueCheckpoint({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+    });
+  } catch (error) {
+    await journal?.record({
+      level: 'warn',
+      source: 'main',
+      area: 'story',
+      event: 'story.scene.checkpoint.enqueue.failed',
+      message: 'Story scene checkpoint enqueue failed.',
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      error,
+    });
+  }
 }

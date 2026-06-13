@@ -51,6 +51,11 @@ import { createQdrantSemanticIndex } from '@main/rag/semantic-index';
 import { createStoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import { createStoryCanonSemanticReindexer } from '@main/story/story-canon-semantic-reindexer';
 import { createStoryCanonSemanticRetriever } from '@main/story/story-canon-semantic-retriever';
+import {
+  createStorySceneCheckpointRunner,
+  type StorySceneCheckpointRunner,
+} from '@main/story/story-scene-checkpoint-runner';
+import { claimAndRunStorySceneCheckpointJob } from '@main/story/story-scene-checkpoint-worker';
 import { createAppSettingsService } from './app-settings-service';
 import { createFilesService } from './files-service';
 import { createHealthService } from './health-service';
@@ -66,6 +71,7 @@ import { createSessionsService } from './sessions-service';
 import { createSetupService } from './setup-service';
 import { createStoryCharacterAgentsService } from './story-character-agents-service';
 import { createStoryCodexService } from './story-codex-service';
+import { createStorySceneCheckpointsService } from './story-scene-checkpoints-service';
 import { createStoryScenesService } from './story-scenes-service';
 import type { LocalDataPaths } from '@main/db/paths';
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
@@ -96,11 +102,13 @@ export type BackendServices = {
   readonly setup: ReturnType<typeof createSetupService>;
   readonly storyCharacterAgents: ReturnType<typeof createStoryCharacterAgentsService>;
   readonly storyCodex: ReturnType<typeof createStoryCodexService>;
+  readonly storySceneCheckpoints: ReturnType<typeof createStorySceneCheckpointsService>;
   readonly storyScenes: ReturnType<typeof createStoryScenesService>;
   readonly storyRuntime: ReturnType<typeof createStoryRuntimeService>;
   readonly fileIngestionRunner?: FileIngestionRunner;
   readonly memoryExtractionRunner?: MemoryExtractionRunner;
   readonly memoryReindexRunner?: MemoryReindexRunner;
+  readonly storySceneCheckpointRunner?: StorySceneCheckpointRunner;
   readonly summaryRefreshRunner?: SummaryRefreshRunner;
 };
 
@@ -325,6 +333,29 @@ export function createBackendServices(
         });
     },
   });
+  const storySceneCheckpointRunner = createStorySceneCheckpointRunner({
+    claimAndRun: () =>
+      claimAndRunStorySceneCheckpointJob({
+        repositories,
+        jobQueue,
+        adapterRegistry: providerAdapters,
+      }),
+    onError: (error) => {
+      void journal
+        .record({
+          level: 'error',
+          source: 'job',
+          area: 'story',
+          event: 'story.scene.checkpoint.runner.failed',
+          message: 'Story scene checkpoint runner failed.',
+          error,
+        })
+        .catch((journalError: unknown) => {
+          console.warn('Journal record failed.', journalError);
+        });
+    },
+  });
+  const storySceneCheckpoints = createStorySceneCheckpointsService(repositories, { jobQueue });
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -372,18 +403,21 @@ export function createBackendServices(
     storyCodex: createStoryCodexService(repositories, {
       ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
     }),
+    storySceneCheckpoints,
     storyScenes: createStoryScenesService(repositories, {
       ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
     }),
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
       memoryExtractionPolicy,
       ...(storyCanonSemanticRetriever === undefined ? {} : { storyCanonSemanticRetriever }),
+      storySceneCheckpoints,
       tokenizerRuntime,
       traceMode: process.env.NODE_ENV !== 'production' ? 'development' : 'production',
     }),
     ...(fileIngestionRunner === undefined ? {} : { fileIngestionRunner }),
     memoryExtractionRunner,
     ...(memoryReindexRunner === undefined ? {} : { memoryReindexRunner }),
+    storySceneCheckpointRunner,
     summaryRefreshRunner,
   };
 }

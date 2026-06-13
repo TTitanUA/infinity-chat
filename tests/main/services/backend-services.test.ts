@@ -1527,7 +1527,9 @@ describe('backend services', () => {
     try {
       expect(fixture.backend.services.memoryExtractionRunner).toBeDefined();
       expect(fixture.backend.services.summaryRefreshRunner).toBeDefined();
+      expect(fixture.backend.services.storySceneCheckpointRunner).toBeDefined();
       expect(fixture.backend.services.summaryRefreshRunner?.isRunning()).toBe(true);
+      expect(fixture.backend.services.storySceneCheckpointRunner?.isRunning()).toBe(true);
       const project = await fixture.backend.services.projects.create({
         title: 'Memory Extraction Project',
         type: 'chat',
@@ -1859,12 +1861,15 @@ describe('backend services', () => {
     const fileRunner = fixture.backend.services.fileIngestionRunner;
     const memoryRunner = fixture.backend.services.memoryExtractionRunner;
     const summaryRunner = fixture.backend.services.summaryRefreshRunner;
+    const storySceneCheckpointRunner = fixture.backend.services.storySceneCheckpointRunner;
     const reindexRunner = fixture.backend.services.memoryReindexRunner;
 
     expect(memoryRunner).toBeDefined();
     expect(memoryRunner?.isRunning()).toBe(true);
     expect(summaryRunner).toBeDefined();
     expect(summaryRunner?.isRunning()).toBe(true);
+    expect(storySceneCheckpointRunner).toBeDefined();
+    expect(storySceneCheckpointRunner?.isRunning()).toBe(true);
     expect(reindexRunner).toBeDefined();
     expect(reindexRunner?.isRunning()).toBe(true);
 
@@ -1874,6 +1879,7 @@ describe('backend services', () => {
     expect(fileRunner?.isRunning()).toBe(false);
     expect(memoryRunner?.isRunning()).toBe(false);
     expect(summaryRunner?.isRunning()).toBe(false);
+    expect(storySceneCheckpointRunner?.isRunning()).toBe(false);
     expect(reindexRunner?.isRunning()).toBe(false);
     await fixture.cleanup();
   });

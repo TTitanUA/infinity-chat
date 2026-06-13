@@ -38,6 +38,10 @@ import {
 } from './session/story-scene-player-role';
 import { useStorySessionStreamMessages } from './session/use-story-session-stream-messages';
 import { storyQueryKeys } from './story-query-keys';
+import {
+  getSceneCheckpointReviewCount,
+  type StorySceneCheckpoint,
+} from './story-scene-checkpoint-model';
 import type { SubjectiveProposalSourceFilter } from './story-subjective-inbox-model';
 
 type NarratorRegenerationRequest = {
@@ -69,12 +73,14 @@ export function StorySessionScreen({
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
+  const [isSceneCheckpointsDialogOpen, setIsSceneCheckpointsDialogOpen] = useState(false);
   const [isSubjectiveProposalInboxOpen, setIsSubjectiveProposalInboxOpen] = useState(false);
   const [subjectiveProposalSourceFilter, setSubjectiveProposalSourceFilter] =
     useState<SubjectiveProposalSourceFilter>('all');
   const [subjectiveProposalError, setSubjectiveProposalError] = useState<UserFacingError | null>(
     null,
   );
+  const [sceneCheckpointError, setSceneCheckpointError] = useState<UserFacingError | null>(null);
   const [runtimeError, setRuntimeError] = useState<UserFacingError | null>(null);
   const [traceMessage, setTraceMessage] = useState<ChatMessage | null>(null);
   const queryKey = useMemo(() => storyQueryKeys.sessionMessagePages(sessionId), [sessionId]);
@@ -84,6 +90,10 @@ export function StorySessionScreen({
   );
   const pendingSubjectiveProposalsQueryKey = useMemo(
     () => ['storyRuntime', 'pendingSubjectiveProposals', projectId, sessionId] as const,
+    [projectId, sessionId],
+  );
+  const sceneCheckpointsQueryKey = useMemo(
+    () => ['storySceneCheckpoints', projectId, sessionId] as const,
     [projectId, sessionId],
   );
   const currentSession = sessionOverride?.id === session.id ? sessionOverride : session;
@@ -131,6 +141,11 @@ export function StorySessionScreen({
         sessionId,
       }),
   });
+  const sceneCheckpointsQuery = useQuery({
+    queryKey: sceneCheckpointsQueryKey,
+    queryFn: () => window.infinity.storySceneCheckpoints.list({ projectId, sessionId }),
+    refetchInterval: isSceneCheckpointsDialogOpen ? 2000 : false,
+  });
   const storyEntitiesQuery = useQuery({
     queryKey: ['storyCodex', 'entities', projectId, 'all'],
     queryFn: () => window.infinity.storyCodex.listEntities({ projectId }),
@@ -168,6 +183,10 @@ export function StorySessionScreen({
       : `Контекст сцены: ${contextPercent}%`;
   const pendingSubjectiveProposalCount = pendingSubjectiveProposalsQuery.data?.length ?? 0;
   const pendingSubjectiveProposalActionLabel = `Ревью психики: ${pendingSubjectiveProposalCount}`;
+  const sceneCheckpointReviewCount = getSceneCheckpointReviewCount(
+    sceneCheckpointsQuery.data ?? [],
+  );
+  const sceneCheckpointActionLabel = `Сводки сцены: ${sceneCheckpointReviewCount}`;
   const invalidateContextState = useCallback((): void => {
     void queryClient.invalidateQueries({ queryKey: contextQueryKey });
   }, [contextQueryKey, queryClient]);
@@ -203,6 +222,7 @@ export function StorySessionScreen({
       setRuntimeError(null);
       invalidateContextState();
       void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
+      void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
         upsertStoryRuntimeTurnMessages(current, result),
       );
@@ -252,6 +272,7 @@ export function StorySessionScreen({
       setRegeneratingMessage(null);
       invalidateContextState();
       void queryClient.invalidateQueries({ queryKey: pendingSubjectiveProposalsQueryKey });
+      void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
       queryClient.setQueryData<MessagePagesData>(queryKey, (current) =>
         replaceStoryRuntimeTurnBranch(current, result),
       );
@@ -269,6 +290,7 @@ export function StorySessionScreen({
       setIsCompletionDialogOpen(true);
       updateSessionCache(result.session);
       invalidateContextState();
+      void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
     },
   });
   const applyCompletionMutation = useMutation({
@@ -371,6 +393,59 @@ export function StorySessionScreen({
       }
     },
   });
+  const sceneCheckpointReviewMutation = useMutation({
+    mutationFn: (input: {
+      readonly action: 'approve' | 'exclude' | 'regenerate' | 'update';
+      readonly checkpointId: string;
+      readonly content?: string;
+      readonly instructions?: string;
+    }) => {
+      const base = {
+        projectId,
+        sessionId,
+        checkpointId: input.checkpointId,
+      };
+
+      if (input.action === 'approve') {
+        return window.infinity.storySceneCheckpoints.approve(base);
+      }
+
+      if (input.action === 'exclude') {
+        return window.infinity.storySceneCheckpoints.exclude(base);
+      }
+
+      if (input.action === 'regenerate') {
+        return window.infinity.storySceneCheckpoints.regenerate({
+          ...base,
+          instructions: input.instructions ?? '',
+        });
+      }
+
+      return window.infinity.storySceneCheckpoints.update({
+        ...base,
+        content: input.content ?? '',
+      });
+    },
+    onMutate: () => {
+      setSceneCheckpointError(null);
+    },
+    onError: (error) => {
+      setSceneCheckpointError(
+        toStorySessionUserFacingError(error, 'Не удалось обработать сводку сцены.'),
+      );
+    },
+    onSuccess: (checkpoint) => {
+      setSceneCheckpointError(null);
+      queryClient.setQueryData<StorySceneCheckpoint[]>(sceneCheckpointsQueryKey, (current) => {
+        if (current === undefined) {
+          return [checkpoint];
+        }
+
+        return current.map((item) => (item.id === checkpoint.id ? checkpoint : item));
+      });
+      void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
+    },
+  });
 
   useStorySessionStreamMessages({
     onFinalEvent: invalidateContextState,
@@ -450,6 +525,23 @@ export function StorySessionScreen({
     setSubjectiveProposalError(null);
     setSubjectiveProposalSourceFilter('all');
     setIsSubjectiveProposalInboxOpen(false);
+  }
+
+  function handleSceneCheckpointsOpen(): void {
+    sceneCheckpointReviewMutation.reset();
+    setSceneCheckpointError(null);
+    setIsSceneCheckpointsDialogOpen(true);
+    void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
+  }
+
+  function handleSceneCheckpointsClose(): void {
+    if (sceneCheckpointReviewMutation.isPending) {
+      return;
+    }
+
+    sceneCheckpointReviewMutation.reset();
+    setSceneCheckpointError(null);
+    setIsSceneCheckpointsDialogOpen(false);
   }
 
   function handleRoleDialogOpen(): void {
@@ -580,6 +672,38 @@ export function StorySessionScreen({
           onClose: handleRegenerateDialogClose,
           onSubmit: handleRegenerateSubmit,
         },
+        sceneCheckpoints: {
+          checkpoints: sceneCheckpointsQuery.data ?? [],
+          error: sceneCheckpointsQuery.isError
+            ? toStorySessionUserFacingError(
+                sceneCheckpointsQuery.error,
+                'Не удалось загрузить сводки сцены.',
+              ).message
+            : null,
+          isLoading: sceneCheckpointsQuery.isPending,
+          isOpen: isSceneCheckpointsDialogOpen,
+          isRefreshing: sceneCheckpointsQuery.isFetching,
+          onApprove: (checkpointId) =>
+            sceneCheckpointReviewMutation.mutate({ action: 'approve', checkpointId }),
+          onClose: handleSceneCheckpointsClose,
+          onExclude: (checkpointId) =>
+            sceneCheckpointReviewMutation.mutate({ action: 'exclude', checkpointId }),
+          onRegenerate: (checkpointId, instructions) =>
+            sceneCheckpointReviewMutation.mutate({
+              action: 'regenerate',
+              checkpointId,
+              instructions,
+            }),
+          onUpdate: (checkpointId, content) =>
+            sceneCheckpointReviewMutation.mutate({ action: 'update', checkpointId, content }),
+          reviewError: sceneCheckpointError?.message ?? null,
+          reviewPendingAction: sceneCheckpointReviewMutation.isPending
+            ? (sceneCheckpointReviewMutation.variables?.action ?? null)
+            : null,
+          reviewPendingCheckpointId: sceneCheckpointReviewMutation.isPending
+            ? (sceneCheckpointReviewMutation.variables?.checkpointId ?? null)
+            : null,
+        },
         subjectiveInbox: {
           error: pendingSubjectiveProposalsQuery.isError
             ? toStorySessionUserFacingError(
@@ -636,8 +760,11 @@ export function StorySessionScreen({
         onOpenCodex: () => openOverlay('storyCodex'),
         onOpenCompletionReview: handleOpenCompletionReview,
         onRoleOpen: handleRoleDialogOpen,
+        onSceneCheckpointsOpen: handleSceneCheckpointsOpen,
         onSubjectiveProposalInboxOpen: handleSubjectiveProposalInboxOpen,
         pendingCompletionReviewAvailable: pendingCompletionReview !== null,
+        sceneCheckpointActionLabel,
+        sceneCheckpointReviewCount,
         pendingSubjectiveProposalActionLabel,
         pendingSubjectiveProposalCount,
         playerRoleLabel: playerRole.playerRoleLabel,
@@ -668,7 +795,7 @@ export function StorySessionScreen({
           regenerateNarratorMutation.isPending &&
           regenerateNarratorMutation.variables?.kind === 'retry'
             ? (regenerateNarratorMutation.variables.message.id ?? null)
-          : null,
+            : null,
       }}
     />
   );

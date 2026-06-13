@@ -40,6 +40,13 @@ import {
   storyProfileFieldDtoSchema,
   storyProfileFieldPatchSchema,
 } from '../story-profile-fields';
+import {
+  regenerateStorySceneCheckpointInputSchema,
+  storySceneCheckpointDtoSchema,
+  storySceneCheckpointItemScopeInputSchema,
+  storySceneCheckpointScopeInputSchema,
+  updateStorySceneCheckpointInputSchema,
+} from '../story-scene-checkpoints';
 import { jsonValueSchema } from './json';
 
 const entityIdSchema = z.string().trim().min(1).max(160);
@@ -2129,6 +2136,26 @@ export const ipcContracts = {
   'storyScenes:applyCompletionReview': {
     input: storyCompletionReviewApplyInputSchema,
     output: applyStorySceneCompletionReviewResultSchema,
+  },
+  'storySceneCheckpoints:list': {
+    input: storySceneCheckpointScopeInputSchema,
+    output: z.array(storySceneCheckpointDtoSchema),
+  },
+  'storySceneCheckpoints:update': {
+    input: updateStorySceneCheckpointInputSchema,
+    output: storySceneCheckpointDtoSchema,
+  },
+  'storySceneCheckpoints:approve': {
+    input: storySceneCheckpointItemScopeInputSchema,
+    output: storySceneCheckpointDtoSchema,
+  },
+  'storySceneCheckpoints:exclude': {
+    input: storySceneCheckpointItemScopeInputSchema,
+    output: storySceneCheckpointDtoSchema,
+  },
+  'storySceneCheckpoints:regenerate': {
+    input: regenerateStorySceneCheckpointInputSchema,
+    output: storySceneCheckpointDtoSchema,
   },
   'storyCharacterAgents:list': {
     input: listStoryCharacterAgentsInputSchema,

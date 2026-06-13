@@ -492,6 +492,119 @@
   font-size: 0.82rem;
 }
 
+.sceneCheckpointCount {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0 4px;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
+  pointer-events: none;
+  text-align: center;
+}
+
+.sceneCheckpoints {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sceneCheckpointList {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.sceneCheckpointItem {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 0;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+}
+
+.sceneCheckpointItem:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.sceneCheckpointHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sceneCheckpointTitleBlock {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sceneCheckpointTitle {
+  margin: 0;
+  color: rgb(238 243 248 / 86%);
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.sceneCheckpointId,
+.sceneCheckpointRefresh {
+  color: rgb(238 243 248 / 62%);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.76rem;
+}
+
+.sceneCheckpointBadges,
+.sceneCheckpointActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sceneCheckpointField {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sceneCheckpointField span {
+  color: rgb(238 243 248 / 68%);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.sceneCheckpointField textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 104px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-app-bg) 76%, transparent);
+  color: var(--color-text);
+  padding: 10px 11px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.45;
+}
+
+.sceneCheckpointField textarea:focus {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.sceneCheckpointError {
+  justify-self: start;
+  max-width: 100%;
+}
+
 .characterAgentIntentList {
   display: grid;
   gap: 8px;

@@ -114,6 +114,24 @@ export type StoryScenesBridge = {
   ) => Promise<IpcResponse<'storyScenes:confirmPreparation'>>;
 };
 
+export type StorySceneCheckpointsBridge = {
+  readonly list: (
+    input: IpcRequest<'storySceneCheckpoints:list'>,
+  ) => Promise<IpcResponse<'storySceneCheckpoints:list'>>;
+  readonly update: (
+    input: IpcRequest<'storySceneCheckpoints:update'>,
+  ) => Promise<IpcResponse<'storySceneCheckpoints:update'>>;
+  readonly approve: (
+    input: IpcRequest<'storySceneCheckpoints:approve'>,
+  ) => Promise<IpcResponse<'storySceneCheckpoints:approve'>>;
+  readonly exclude: (
+    input: IpcRequest<'storySceneCheckpoints:exclude'>,
+  ) => Promise<IpcResponse<'storySceneCheckpoints:exclude'>>;
+  readonly regenerate: (
+    input: IpcRequest<'storySceneCheckpoints:regenerate'>,
+  ) => Promise<IpcResponse<'storySceneCheckpoints:regenerate'>>;
+};
+
 export type StoryCharacterAgentsBridge = {
   readonly list: (
     input: IpcRequest<'storyCharacterAgents:list'>,
@@ -366,6 +384,7 @@ export type ElectronBridge = {
   readonly projectAiChats: ProjectAiChatsBridge;
   readonly sessions: SessionsBridge;
   readonly storyScenes: StoryScenesBridge;
+  readonly storySceneCheckpoints: StorySceneCheckpointsBridge;
   readonly storyCharacterAgents: StoryCharacterAgentsBridge;
   readonly storyCodex: StoryCodexBridge;
   readonly messages: MessagesBridge;

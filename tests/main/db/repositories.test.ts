@@ -1971,6 +1971,91 @@ describe('database repositories', () => {
     }
   });
 
+  it('lists and updates story scene checkpoint range summaries', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Story Checkpoint Project',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Train Scene',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'ready',
+            preparationRequired: false,
+          },
+        },
+      });
+      const firstMessage = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Артем смотрит в окно.',
+      });
+      const secondMessage = await repos.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Алина закрывает книгу.',
+      });
+      const checkpoint = await repos.summaries.createSummary({
+        projectId: project.id,
+        sessionId: session.id,
+        kind: 'range',
+        content: 'Что произошло: Алина спорит с Артемом.',
+        rangeStartMessageId: firstMessage.id,
+        rangeEndMessageId: secondMessage.id,
+        metadata: {
+          domain: 'story-scene-checkpoint',
+          formatVersion: 1,
+          reviewStatus: 'pending',
+          editedByUser: false,
+          excludedFromCompletion: false,
+        },
+      });
+      await repos.summaries.createSummary({
+        projectId: project.id,
+        sessionId: session.id,
+        kind: 'session',
+        content: 'Active session summary should not appear.',
+      });
+
+      await expect(
+        repos.summaries.listStorySceneCheckpoints({
+          projectId: project.id,
+          sessionId: session.id,
+        }),
+      ).resolves.toEqual([expect.objectContaining({ id: checkpoint.id, kind: 'range' })]);
+
+      await expect(
+        repos.summaries.updateStorySceneCheckpoint({
+          id: checkpoint.id,
+          projectId: project.id,
+          sessionId: session.id,
+          content: 'Что произошло: Пользователь исправил сводку.',
+          metadataPatch: { reviewStatus: 'edited', editedByUser: true },
+        }),
+      ).resolves.toMatchObject({
+        id: checkpoint.id,
+        content: 'Что произошло: Пользователь исправил сводку.',
+        metadata_json: expect.objectContaining({
+          domain: 'story-scene-checkpoint',
+          formatVersion: 1,
+          reviewStatus: 'edited',
+          editedByUser: true,
+          excludedFromCompletion: false,
+        }),
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('serializes concurrent active session summary replacement for one session', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 

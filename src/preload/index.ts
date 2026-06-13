@@ -55,6 +55,13 @@ const bridge: ElectronBridge = {
     updatePlayerRole: (input) => invokeDomain('storyScenes:updatePlayerRole', input),
     confirmPreparation: (input) => invokeDomain('storyScenes:confirmPreparation', input),
   },
+  storySceneCheckpoints: {
+    approve: (input) => invokeDomain('storySceneCheckpoints:approve', input),
+    exclude: (input) => invokeDomain('storySceneCheckpoints:exclude', input),
+    list: (input) => invokeDomain('storySceneCheckpoints:list', input),
+    regenerate: (input) => invokeDomain('storySceneCheckpoints:regenerate', input),
+    update: (input) => invokeDomain('storySceneCheckpoints:update', input),
+  },
   storyCharacterAgents: {
     list: (input) => invokeDomain('storyCharacterAgents:list', input),
     update: (input) => invokeDomain('storyCharacterAgents:update', input),

@@ -73,6 +73,98 @@ describe('story runtime service turn memory', () => {
     }
   });
 
+  it('checks whether a scene checkpoint summary is due after a completed story narrator turn', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор отвечает.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const storySceneCheckpoints = {
+      enqueueDueCheckpoint: vi.fn(async () => ({ status: 'skipped' as const, reason: 'no-range' })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        createTestProviderAdapterRegistry(() => fakeAdapter),
+        undefined,
+        { storySceneCheckpoints },
+      );
+
+      await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я смотрю в окно поезда.',
+        },
+        vi.fn(),
+      );
+
+      expect(storySceneCheckpoints.enqueueDueCheckpoint).toHaveBeenCalledTimes(1);
+      expect(storySceneCheckpoints.enqueueDueCheckpoint).toHaveBeenCalledWith({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('does not check scene checkpoint summaries while regenerating the mutable narrator answer', async () => {
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat() {
+        yield { type: 'delta', delta: 'Нарратор отвечает.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture();
+    const storySceneCheckpoints = {
+      enqueueDueCheckpoint: vi.fn(async () => ({ status: 'skipped' as const, reason: 'no-range' })),
+    };
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+      const runtime = createStoryRuntimeService(
+        fixture.backend.repositories,
+        createTestProviderAdapterRegistry(() => fakeAdapter),
+        undefined,
+        { storySceneCheckpoints },
+      );
+      const firstTurn = await runtime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я смотрю в окно поезда.',
+        },
+        vi.fn(),
+      );
+      storySceneCheckpoints.enqueueDueCheckpoint.mockClear();
+
+      await runtime.regenerateAssistantMessage(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          assistantMessageId: firstTurn.assistantMessage.id,
+          instructions: 'Сделай ответ спокойнее.',
+        },
+        vi.fn(),
+      );
+
+      expect(storySceneCheckpoints.enqueueDueCheckpoint).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
   it('enqueues session-scoped memory extraction after a completed story narrator turn', async () => {
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',

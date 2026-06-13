@@ -1,4 +1,4 @@
-import { BookOpen, Brain, CheckCircle2, ScrollText, UserRound } from 'lucide-react';
+import { BookOpen, Brain, CheckCircle2, FileText, ScrollText, UserRound } from 'lucide-react';
 import type { JSX } from 'react';
 import { Badge, Button, IconButton, Toolbar } from '@shared/ui';
 import styles from '../StorySessionScreen.module.css';
@@ -14,8 +14,11 @@ export type StorySessionToolsSurfaceProps = {
   readonly onOpenCodex: () => void;
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
+  readonly onSceneCheckpointsOpen: () => void;
   readonly onSubjectiveProposalInboxOpen: () => void;
   readonly pendingCompletionReviewAvailable: boolean;
+  readonly sceneCheckpointActionLabel: string;
+  readonly sceneCheckpointReviewCount: number;
   readonly pendingSubjectiveProposalActionLabel: string;
   readonly pendingSubjectiveProposalCount: number;
   readonly playerRoleLabel: string;
@@ -32,8 +35,11 @@ export function StorySessionToolsSurface({
   onOpenCodex,
   onOpenCompletionReview,
   onRoleOpen,
+  onSceneCheckpointsOpen,
   onSubjectiveProposalInboxOpen,
   pendingCompletionReviewAvailable,
+  sceneCheckpointActionLabel,
+  sceneCheckpointReviewCount,
   pendingSubjectiveProposalActionLabel,
   pendingSubjectiveProposalCount,
   playerRoleLabel,
@@ -80,6 +86,16 @@ export function StorySessionToolsSurface({
       </IconButton>
       <IconButton className={styles.headerToolButton} label="Открыть кодекс" onClick={onOpenCodex}>
         <BookOpen aria-hidden="true" size={16} />
+      </IconButton>
+      <IconButton
+        className={styles.headerToolButton}
+        label={sceneCheckpointActionLabel}
+        onClick={onSceneCheckpointsOpen}
+      >
+        <FileText aria-hidden="true" size={16} />
+        <Badge className={styles.sceneCheckpointCount} tone="info">
+          {sceneCheckpointReviewCount}
+        </Badge>
       </IconButton>
       <IconButton
         className={styles.headerToolButton}

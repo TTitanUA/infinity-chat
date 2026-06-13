@@ -1,6 +1,12 @@
 import { vi } from 'vitest';
 import type { Repositories } from '@main/db/repositories';
-import type { MemoryCandidateRow, MessageRow, ProjectRow, SessionRow } from '@main/db/schema';
+import type {
+  MemoryCandidateRow,
+  MessageRow,
+  ProjectRow,
+  SessionRow,
+  SummaryRow,
+} from '@main/db/schema';
 
 export const timestamp = '2026-05-24T10:00:00.000Z';
 
@@ -14,6 +20,7 @@ export function createRepositoriesMock(
     readonly memoryStatus?: 'active' | 'archived' | 'deleted';
     readonly memoryCandidates?: readonly MemoryCandidateRow[];
     readonly recentMessages?: MessageRow[];
+    readonly sceneCheckpoints?: SummaryRow[];
   } = {},
 ) {
   const project = input.project === undefined ? projectRow() : input.project;
@@ -163,6 +170,9 @@ export function createRepositoriesMock(
       }),
     ),
   };
+  const summaries = {
+    listStorySceneCheckpoints: vi.fn(async () => input.sceneCheckpoints ?? []),
+  };
   const sessions = {
     createSession: vi.fn(async (createInput) =>
       sessionRow({
@@ -200,7 +210,32 @@ export function createRepositoriesMock(
       storyCodex,
       storyCompletion,
       storyState,
+      summaries,
     } as unknown as Repositories,
+  };
+}
+
+export function sceneCheckpointSummary(overrides: Partial<SummaryRow> = {}): SummaryRow {
+  return {
+    id: 'checkpoint-summary-1',
+    project_id: 'story-project-1',
+    session_id: 'scene-1',
+    kind: 'range',
+    status: 'active',
+    content: 'Артем раздражен дорогой, а Алина старается удержать разговор спокойным.',
+    range_start_message_id: 'user-1',
+    range_end_message_id: 'assistant-1',
+    metadata_json: {
+      domain: 'story-scene-checkpoint',
+      formatVersion: 1,
+      reviewStatus: 'approved',
+      editedByUser: false,
+      excludedFromCompletion: false,
+      source: 'background',
+    },
+    created_at: timestamp,
+    updated_at: timestamp,
+    ...overrides,
   };
 }
 

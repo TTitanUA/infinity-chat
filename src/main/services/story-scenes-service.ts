@@ -3,7 +3,10 @@ import { createId } from '@main/db/ids';
 import type { ProjectRow, SessionRow, StoryEventEntityRow, TimestampValue } from '@main/db/schema';
 import type { Repositories } from '@main/db/repositories';
 import { mergeSessionStorySettings } from '@main/projects/session-configuration';
-import { buildStorySceneCompletionReview } from '@main/story/story-scene-completion';
+import {
+  buildStorySceneCompletionReview,
+  mapStorySceneCheckpointSummariesForCompletion,
+} from '@main/story/story-scene-completion';
 import {
   mergeStoryCompletionReview,
   toProjectCompletionMemoryType,
@@ -194,6 +197,12 @@ export function createStoryScenesService(
         }
 
         const recentMessages = await repositories.messages.listRecentMessages(session.id, 100);
+        const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(
+          await repositories.summaries.listStorySceneCheckpoints({
+            projectId: parsed.projectId,
+            sessionId: session.id,
+          }),
+        );
         const latestTurnMessage = [...recentMessages]
           .reverse()
           .find((message) => message.status === 'complete' && isStoryTurnRole(message.role));
@@ -210,6 +219,7 @@ export function createStoryScenesService(
             sessionTitle: session.title,
             storySettings,
             completedAt,
+            checkpointSummaries,
           }),
         );
         const nextStorySettings = storySceneSessionSettingsSchema.parse({

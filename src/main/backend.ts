@@ -68,6 +68,7 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
     services.fileIngestionRunner?.start();
     services.memoryExtractionRunner?.start();
     services.summaryRefreshRunner?.start();
+    services.storySceneCheckpointRunner?.start();
     services.memoryReindexRunner?.start();
 
     return {
@@ -81,6 +82,7 @@ export async function createMainBackend(input: CreateMainBackendInput): Promise<
         services.fileIngestionRunner?.stop();
         await services.memoryExtractionRunner?.stop();
         await services.summaryRefreshRunner?.stop();
+        await services.storySceneCheckpointRunner?.stop();
         await services.memoryReindexRunner?.stop();
         await recordJournalSafely(services.journal, {
           level: 'info',

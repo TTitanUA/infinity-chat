@@ -70,13 +70,14 @@
 ## Task 1: Shared Checkpoint Types and Repository Helpers
 
 **Files:**
+
 - Create: `src/shared/story-scene-checkpoints.ts`
 - Modify: `src/shared/ipc/contracts.ts`
 - Modify: `src/preload/index.ts`
 - Modify: `src/main/db/repositories/summaries.ts`
 - Test: `tests/main/db/repositories.test.ts`
 
-- [ ] **Step 1: Write failing shared/repository tests**
+- [x] **Step 1: Write failing shared/repository tests**
 
 Add repository expectations near existing summaries tests in `tests/main/db/repositories.test.ts`:
 
@@ -146,7 +147,7 @@ it('lists and updates story scene checkpoint range summaries', async () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run:
 
@@ -156,7 +157,7 @@ npx vitest run tests/main/db/repositories.test.ts -t "story scene checkpoint ran
 
 Expected: fail because `listStorySceneCheckpoints` and `updateStorySceneCheckpoint` do not exist.
 
-- [ ] **Step 3: Implement shared types and repository helpers**
+- [x] **Step 3: Implement shared types and repository helpers**
 
 Create `src/shared/story-scene-checkpoints.ts` with:
 
@@ -182,7 +183,7 @@ Modify `src/preload/index.ts`:
 
 - expose `storySceneCheckpoints.list/update/approve/exclude/regenerate`.
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run:
 
@@ -195,6 +196,7 @@ Expected: pass.
 ## Task 2: Sealed Turn Range Selection and Checkpoint Job Enqueue
 
 **Files:**
+
 - Create: `src/main/story/story-scene-checkpoint-ranges.ts`
 - Create: `tests/main/story/story-scene-checkpoint-ranges.test.ts`
 - Modify: `src/main/services/story-scene-checkpoints-service.ts`
@@ -202,7 +204,7 @@ Expected: pass.
 - Test: `tests/main/services/story-scene-checkpoints-service.test.ts`
 - Test: `tests/main/services/story-runtime-service.scene-checkpoints.test.ts`
 
-- [ ] **Step 1: Write failing pure range tests**
+- [x] **Step 1: Write failing pure range tests**
 
 Create `tests/main/story/story-scene-checkpoint-ranges.test.ts` with cases:
 
@@ -212,7 +214,7 @@ Create `tests/main/story/story-scene-checkpoint-ranges.test.ts` with cases:
 - it never ends at the latest assistant message while that answer is mutable;
 - in completion mode, it may include the final assistant message.
 
-- [ ] **Step 2: Run pure range test to verify it fails**
+- [x] **Step 2: Run pure range test to verify it fails**
 
 Run:
 
@@ -222,7 +224,7 @@ npx vitest run tests/main/story/story-scene-checkpoint-ranges.test.ts --filePara
 
 Expected: fail because the module does not exist.
 
-- [ ] **Step 3: Implement range selection**
+- [x] **Step 3: Implement range selection**
 
 Implement `selectStorySceneCheckpointRange(input)`:
 
@@ -234,7 +236,7 @@ Implement `selectStorySceneCheckpointRange(input)`:
 - return `null` if fewer than 2 sealed turns are available;
 - return first contiguous 2-turn range.
 
-- [ ] **Step 4: Run pure range tests to verify they pass**
+- [x] **Step 4: Run pure range tests to verify they pass**
 
 Run:
 
@@ -244,7 +246,7 @@ npx vitest run tests/main/story/story-scene-checkpoint-ranges.test.ts --filePara
 
 Expected: pass.
 
-- [ ] **Step 5: Write failing enqueue service tests**
+- [x] **Step 5: Write failing enqueue service tests**
 
 Create `tests/main/services/story-scene-checkpoints-service.test.ts`:
 
@@ -253,7 +255,7 @@ Create `tests/main/services/story-scene-checkpoints-service.test.ts`:
 - no job is enqueued for only one sealed turn;
 - duplicate active jobs for the same range are not created.
 
-- [ ] **Step 6: Implement service enqueue**
+- [x] **Step 6: Implement service enqueue**
 
 Create `src/main/services/story-scene-checkpoints-service.ts`:
 
@@ -268,7 +270,7 @@ Modify `src/main/services/story-runtime-service.ts`:
 - after successful `sendTurn`, call `enqueueDueCheckpoint({ projectId, sessionId })`;
 - do not enqueue after rollback/regenerate unless a later turn seals the regenerated answer.
 
-- [ ] **Step 7: Run service tests**
+- [x] **Step 7: Run service tests**
 
 Run:
 
@@ -281,6 +283,7 @@ Expected: pass.
 ## Task 3: Provider Summarizer and Background Worker
 
 **Files:**
+
 - Create: `src/main/story/story-scene-checkpoint-summarizer.ts`
 - Create: `src/main/story/story-scene-checkpoint-worker.ts`
 - Modify: `src/main/services/index.ts`
@@ -288,7 +291,7 @@ Expected: pass.
 - Test: `tests/main/story/story-scene-checkpoint-summarizer.test.ts`
 - Test: `tests/main/story/story-scene-checkpoint-worker.test.ts`
 
-- [ ] **Step 1: Write failing summarizer tests**
+- [x] **Step 1: Write failing summarizer tests**
 
 Create tests for:
 
@@ -296,7 +299,7 @@ Create tests for:
 - parsed response preserves section text;
 - invalid/empty provider response creates a compact fallback with `reviewStatus = 'error'` metadata rather than throwing.
 
-- [ ] **Step 2: Implement provider summarizer**
+- [x] **Step 2: Implement provider summarizer**
 
 Implement `createStorySceneCheckpointSummarizer({ adapterRegistry, timeoutMs })`:
 
@@ -306,7 +309,7 @@ Implement `createStorySceneCheckpointSummarizer({ adapterRegistry, timeoutMs })`
 - output is plain text, not JSON, because the UI lets user edit prose sections;
 - clamp to shared 5000-char content limit only as defensive validation, not as primary summary strategy.
 
-- [ ] **Step 3: Write failing worker tests**
+- [x] **Step 3: Write failing worker tests**
 
 Create `tests/main/story/story-scene-checkpoint-worker.test.ts`:
 
@@ -316,7 +319,7 @@ Create `tests/main/story/story-scene-checkpoint-worker.test.ts`:
 - completes job with summary id;
 - marks job failed/retryable when summarizer throws.
 
-- [ ] **Step 4: Implement worker and runner wiring**
+- [x] **Step 4: Implement worker and runner wiring**
 
 Implement `claimAndRunStorySceneCheckpointJob`.
 
@@ -332,7 +335,7 @@ Modify `tests/main/services/backend-services.test.ts`:
 - assert runner exists, starts, stops;
 - assert a queued `story.scene.checkpoint.summary` job is processed through the runner.
 
-- [ ] **Step 5: Run backend worker tests**
+- [x] **Step 5: Run backend worker tests**
 
 Run:
 
@@ -345,11 +348,12 @@ Expected: pass.
 ## Task 4: Checkpoint Completion Summary Integration
 
 **Files:**
+
 - Modify: `src/main/story/story-scene-completion.ts`
 - Modify: `src/main/services/story-scenes-service.ts`
 - Test: `tests/main/services/story-scenes-service-completion.test.ts`
 
-- [ ] **Step 1: Write failing completion tests**
+- [x] **Step 1: Write failing completion tests**
 
 Add tests:
 
@@ -373,7 +377,7 @@ Modify `story-scenes-service.complete`:
 - before generating final review, call checkpoint service in completion mode to summarize final sealed tail;
 - preserve existing preconditions for active messages and latest player action.
 
-- [ ] **Step 3: Run completion tests**
+- [x] **Step 3: Run completion tests**
 
 Run:
 
@@ -386,6 +390,7 @@ Expected: pass.
 ## Task 5: Editable Checkpoint UI
 
 **Files:**
+
 - Create: `src/features/story/story-scene-checkpoint-model.ts`
 - Create: `src/features/story/StorySceneCheckpointDialog.tsx`
 - Modify: `src/features/story/session/StorySessionToolsSurface.tsx`
@@ -396,7 +401,7 @@ Expected: pass.
 - Test: `tests/app/story-session-tools-surface.test.tsx`
 - Test: `tests/app/story-session-screen.test.tsx`
 
-- [ ] **Step 1: Write failing UI model/dialog tests**
+- [x] **Step 1: Write failing UI model/dialog tests**
 
 Tests cover:
 
@@ -407,7 +412,7 @@ Tests cover:
 - approve/exclude buttons call correct handlers;
 - regeneration opens instructions field and calls `regenerate`.
 
-- [ ] **Step 2: Implement model and dialog**
+- [x] **Step 2: Implement model and dialog**
 
 Implement `story-scene-checkpoint-model.ts` with pure label/counter helpers.
 
@@ -420,7 +425,7 @@ Implement `StorySceneCheckpointDialog.tsx` using existing shared UI:
 - actions `Сохранить правку`, `Подтвердить`, `Перегенерировать с указаниями`, `Исключить из финальной сводки`, `Открыть исходные сообщения`;
 - loading/error/empty states.
 
-- [ ] **Step 3: Wire toolbar and screen**
+- [x] **Step 3: Wire toolbar and screen**
 
 Modify `StorySessionToolsSurface`:
 
@@ -435,7 +440,7 @@ Modify `StorySessionScreen`:
 - invalidate checkpoint query after story turn send, checkpoint mutation, completion, and regenerate;
 - open dialog state.
 
-- [ ] **Step 4: Run UI tests**
+- [x] **Step 4: Run UI tests**
 
 Run:
 
@@ -448,11 +453,12 @@ Expected: pass.
 ## Task 6: Suite Integration and Verification
 
 **Files:**
+
 - Modify: `scripts/story-test-suite.mjs` if new tests are missing from curated story suites.
 - Modify: `tests/main/packaging/story-dev-workflow-scripts.test.ts` if suite membership changes.
 - Optional: `00wiki/ai-interactive-story.md` with a short user-facing note after implementation.
 
-- [ ] **Step 1: Run focused suites**
+- [x] **Step 1: Run focused suites**
 
 Run:
 
@@ -462,7 +468,7 @@ npx vitest run tests/main/story/story-scene-checkpoint-ranges.test.ts tests/main
 
 Expected: all pass.
 
-- [ ] **Step 2: Run project checks**
+- [x] **Step 2: Run project checks**
 
 Run:
 

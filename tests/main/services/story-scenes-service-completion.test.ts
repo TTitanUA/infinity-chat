@@ -9,6 +9,7 @@ import {
   messageRow,
   preparedSceneSetup,
   readySceneSessionRow,
+  sceneCheckpointSummary,
   timestamp,
 } from './story-scenes-service-test-utils';
 
@@ -113,6 +114,42 @@ describe('story scenes service completion', () => {
     expect(promotedCandidateIds).not.toContain('candidate-project-1');
     expect(promotedCandidateIds).not.toContain('candidate-other-scene');
     expect(promotedCandidateIds).not.toContain('candidate-project-global');
+  });
+
+  it('uses approved scene checkpoint summaries as the completion summary backbone', async () => {
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      sceneCheckpoints: [
+        sceneCheckpointSummary({
+          id: 'checkpoint-approved',
+          content: 'Алина пытается смягчить разговор, пока Артем злится из-за поездки.',
+        }),
+        sceneCheckpointSummary({
+          id: 'checkpoint-excluded',
+          content: 'Исключённая сводка не должна попасть в финал.',
+          metadata_json: {
+            domain: 'story-scene-checkpoint',
+            formatVersion: 1,
+            reviewStatus: 'excluded',
+            editedByUser: false,
+            excludedFromCompletion: true,
+            source: 'background',
+          },
+        }),
+      ],
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.source.summaryId).toBe('checkpoint-approved');
+    expect(result.review.sceneSummary.text).toContain(
+      'Алина пытается смягчить разговор, пока Артем злится из-за поездки.',
+    );
+    expect(result.review.sceneSummary.text).not.toContain('Исключённая сводка');
   });
 
   it('completion review excludes stale memory candidates whose source message is gone', async () => {

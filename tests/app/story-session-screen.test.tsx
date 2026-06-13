@@ -9,6 +9,7 @@ import {
   message,
   page,
   renderStory,
+  sceneCheckpoint,
   session,
   setupStorySessionScreenTestBridge,
   type StoryContextState,
@@ -30,6 +31,30 @@ describe('StorySessionScreen', () => {
     });
     expect(window.infinity.chatRuntime.onStreamEvent).not.toHaveBeenCalled();
     expect(window.infinity.chatRuntime.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('opens editable scene checkpoint summaries from the scene toolbar', async () => {
+    vi.mocked(window.infinity.storySceneCheckpoints.list).mockResolvedValue([sceneCheckpoint()]);
+
+    renderStory();
+
+    const summariesButton = await screen.findByRole('button', { name: 'Сводки сцены: 1' });
+    fireEvent.click(summariesButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Сводки сцены' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Текст сводки Ходы 1-2' }), {
+      target: { value: 'Артем раздражен поездкой, Алина старается удержать мирный тон.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storySceneCheckpoints.update).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        checkpointId: 'checkpoint-1',
+        content: 'Артем раздражен поездкой, Алина старается удержать мирный тон.',
+      });
+    });
   });
 
   it('sends a custom player action through story runtime', async () => {
@@ -285,7 +310,9 @@ describe('StorySessionScreen', () => {
       });
     });
     expect(await screen.findByText('Анна продолжает сцену без сбоя.')).toBeInTheDocument();
-    expect(screen.queryByRole('dialog', { name: 'Перегенерировать ответ' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('dialog', { name: 'Перегенерировать ответ' }),
+    ).not.toBeInTheDocument();
   });
 
   it('only exposes choice generation on the latest completed narrator turn', async () => {

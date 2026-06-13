@@ -3,6 +3,7 @@ import type { ContextUsageDialog } from '@features/chat/ContextUsageDialog';
 import { ContextUsageDialog as ContextUsageDialogComponent } from '@features/chat/ContextUsageDialog';
 import type { StorySceneCompletionReviewDialog } from '../StorySceneCompletionReviewDialog';
 import { StorySceneCompletionReviewDialog as StorySceneCompletionReviewDialogComponent } from '../StorySceneCompletionReviewDialog';
+import { StorySceneCheckpointDialog } from '../StorySceneCheckpointDialog';
 import { StoryDebugDialog } from './StoryDebugDialog';
 import { StoryRegenerateNarratorDialog } from './StoryRegenerateNarratorDialog';
 import { StoryScenePlayerRoleDialog } from './StoryScenePlayerRoleDialog';
@@ -44,6 +45,9 @@ export type StorySessionDialogsProps = {
   readonly regenerate: ComponentProps<typeof StoryRegenerateNarratorDialog> & {
     readonly isOpen: boolean;
   };
+  readonly sceneCheckpoints: ComponentProps<typeof StorySceneCheckpointDialog> & {
+    readonly isOpen: boolean;
+  };
   readonly subjectiveInbox: ComponentProps<typeof StorySubjectiveProposalInboxDialog> & {
     readonly isOpen: boolean;
   };
@@ -58,12 +62,14 @@ export function StorySessionDialogs({
   debug,
   regenerate,
   role,
+  sceneCheckpoints,
   subjectiveInbox,
   trace,
 }: StorySessionDialogsProps): JSX.Element {
   return (
     <>
       {debug.message ? <StoryDebugDialog {...debug} message={debug.message} /> : null}
+      {sceneCheckpoints.isOpen ? <StorySceneCheckpointDialog {...sceneCheckpoints} /> : null}
       {subjectiveInbox.isOpen ? <StorySubjectiveProposalInboxDialog {...subjectiveInbox} /> : null}
       {context.isOpen && context.state !== null ? (
         <ContextUsageDialogComponent onClose={context.onClose} state={context.state} />

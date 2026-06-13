@@ -20,8 +20,11 @@ function activeProps(
     onOpenCodex: vi.fn(),
     onOpenCompletionReview: vi.fn(),
     onRoleOpen: vi.fn(),
+    onSceneCheckpointsOpen: vi.fn(),
     onSubjectiveProposalInboxOpen: vi.fn(),
     pendingCompletionReviewAvailable: false,
+    sceneCheckpointActionLabel: 'Сводки сцены: 1',
+    sceneCheckpointReviewCount: 1,
     pendingSubjectiveProposalActionLabel: 'Ревью психики: 2',
     pendingSubjectiveProposalCount: 2,
     playerRoleLabel: 'Анна',
@@ -36,6 +39,7 @@ describe('StorySessionToolsSurface', () => {
     const onOpenCodex = vi.fn();
     const onOpenCompletionReview = vi.fn();
     const onRoleOpen = vi.fn();
+    const onSceneCheckpointsOpen = vi.fn();
     const onSubjectiveProposalInboxOpen = vi.fn();
 
     render(
@@ -46,6 +50,7 @@ describe('StorySessionToolsSurface', () => {
           onOpenCodex,
           onOpenCompletionReview,
           onRoleOpen,
+          onSceneCheckpointsOpen,
           onSubjectiveProposalInboxOpen,
         })}
       />,
@@ -58,18 +63,22 @@ describe('StorySessionToolsSurface', () => {
     ).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Роль: Анна' })).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Открыть кодекс' })).toBeInTheDocument();
+    expect(within(toolbar).getByRole('button', { name: 'Сводки сцены: 1' })).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Ревью психики: 2' })).toBeInTheDocument();
+    expect(within(toolbar).getByText('1')).toBeInTheDocument();
     expect(within(toolbar).getByText('2')).toBeInTheDocument();
 
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Контекст сцены: 12%' }));
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Роль: Анна' }));
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Открыть кодекс' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Сводки сцены: 1' }));
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Ревью психики: 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Завершить сцену' }));
 
     expect(onContextOpen).toHaveBeenCalledTimes(1);
     expect(onRoleOpen).toHaveBeenCalledTimes(1);
     expect(onOpenCodex).toHaveBeenCalledTimes(1);
+    expect(onSceneCheckpointsOpen).toHaveBeenCalledTimes(1);
     expect(onSubjectiveProposalInboxOpen).toHaveBeenCalledTimes(1);
     expect(onCompleteScene).toHaveBeenCalledTimes(1);
     expect(onOpenCompletionReview).not.toHaveBeenCalled();

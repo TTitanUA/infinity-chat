@@ -1,6 +1,7 @@
 import { createId } from '@main/db/ids';
 import type { Repositories } from '@main/db/repositories';
 import type { MemoryCandidateRow, MemoryItemRow, MessageRow } from '@main/db/schema';
+import { storySceneCheckpointMetadataSchema } from '@shared/story-scene-checkpoints';
 import type {
   StoryCompletionCanonEvent,
   StoryCompletionMemoryPromotion,
@@ -14,6 +15,12 @@ export type BuildStorySceneCompletionReviewInput = {
   readonly sessionTitle: string;
   readonly storySettings: StorySceneSessionSettings;
   readonly completedAt: string;
+  readonly checkpointSummaries?: readonly StorySceneCompletionCheckpointSummary[];
+};
+
+export type StorySceneCompletionCheckpointSummary = {
+  readonly id: string;
+  readonly content: string;
 };
 
 export async function buildStorySceneCompletionReview(
@@ -53,6 +60,7 @@ export async function buildStorySceneCompletionReview(
   });
   const lastMessage = completedMessages.at(-1) ?? null;
   const sceneSummary = buildSceneSummary({
+    checkpointSummaries: input.checkpointSummaries ?? [],
     messages: completedMessages,
     sessionTitle: input.sessionTitle,
     storySettings: input.storySettings,
@@ -70,7 +78,7 @@ export async function buildStorySceneCompletionReview(
     source: {
       lastMessageId: lastMessage?.id ?? null,
       stateSnapshotId: snapshot?.id ?? null,
-      summaryId: null,
+      summaryId: input.checkpointSummaries?.at(-1)?.id ?? null,
     },
     sceneSummary: {
       text: sceneSummary,
@@ -139,6 +147,7 @@ async function filterCurrentSceneCandidates(
 }
 
 function buildSceneSummary(input: {
+  readonly checkpointSummaries: readonly StorySceneCompletionCheckpointSummary[];
   readonly messages: readonly MessageRow[];
   readonly sessionTitle: string;
   readonly storySettings: StorySceneSessionSettings;
@@ -150,8 +159,47 @@ function buildSceneSummary(input: {
     .join('\n');
   const heading = setup?.location ? `${input.sessionTitle}: ${setup.location}` : input.sessionTitle;
   const opening = setup?.openingSituation ? `Старт: ${setup.openingSituation}` : '';
+  const checkpointSummary =
+    input.checkpointSummaries.length === 0
+      ? ''
+      : [
+          'Сжатые фрагменты сцены:',
+          ...input.checkpointSummaries.map(
+            (checkpoint, index) => `${index + 1}. ${checkpoint.content}`,
+          ),
+        ].join('\n');
+  const latestLabel = input.checkpointSummaries.length === 0 ? '' : 'Последние ходы:';
 
-  return [heading, opening, latest].filter(Boolean).join('\n').trim() || input.sessionTitle;
+  return (
+    [heading, opening, checkpointSummary, latestLabel, latest].filter(Boolean).join('\n').trim() ||
+    input.sessionTitle
+  );
+}
+
+export function mapStorySceneCheckpointSummariesForCompletion(
+  rows: readonly {
+    readonly id: string;
+    readonly content: string;
+    readonly metadata_json: unknown;
+  }[],
+): StorySceneCompletionCheckpointSummary[] {
+  return rows.flatMap((row) => {
+    const parsed = storySceneCheckpointMetadataSchema.safeParse(row.metadata_json);
+
+    if (!parsed.success) {
+      return [];
+    }
+
+    if (
+      parsed.data.excludedFromCompletion ||
+      parsed.data.reviewStatus === 'excluded' ||
+      parsed.data.reviewStatus === 'error'
+    ) {
+      return [];
+    }
+
+    return [{ id: row.id, content: row.content }];
+  });
 }
 
 function memoryItemToPromotion(item: MemoryItemRow): StoryCompletionMemoryPromotion {

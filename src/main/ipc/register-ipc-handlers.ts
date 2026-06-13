@@ -204,6 +204,36 @@ function createHandlers(
           ipcContracts['storyScenes:applyCompletionReview'].input.parse(payload),
         ),
       ),
+    'storySceneCheckpoints:list': async (payload) =>
+      ok(
+        await services.storySceneCheckpoints.list(
+          ipcContracts['storySceneCheckpoints:list'].input.parse(payload),
+        ),
+      ),
+    'storySceneCheckpoints:update': async (payload) =>
+      ok(
+        await services.storySceneCheckpoints.update(
+          ipcContracts['storySceneCheckpoints:update'].input.parse(payload),
+        ),
+      ),
+    'storySceneCheckpoints:approve': async (payload) =>
+      ok(
+        await services.storySceneCheckpoints.approve(
+          ipcContracts['storySceneCheckpoints:approve'].input.parse(payload),
+        ),
+      ),
+    'storySceneCheckpoints:exclude': async (payload) =>
+      ok(
+        await services.storySceneCheckpoints.exclude(
+          ipcContracts['storySceneCheckpoints:exclude'].input.parse(payload),
+        ),
+      ),
+    'storySceneCheckpoints:regenerate': async (payload) =>
+      ok(
+        await services.storySceneCheckpoints.regenerate(
+          ipcContracts['storySceneCheckpoints:regenerate'].input.parse(payload),
+        ),
+      ),
     'storyCharacterAgents:list': async (payload) =>
       ok(
         await services.storyCharacterAgents.listCharacterAgents(

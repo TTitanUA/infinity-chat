@@ -22,11 +22,28 @@ export type ReplaceActiveSessionSummaryInput = {
   readonly metadata?: unknown;
 };
 
+export type StorySceneCheckpointScopeInput = {
+  readonly projectId: string;
+  readonly sessionId: string;
+};
+
+export type GetStorySceneCheckpointInput = StorySceneCheckpointScopeInput & {
+  readonly id: string;
+};
+
+export type UpdateStorySceneCheckpointInput = GetStorySceneCheckpointInput & {
+  readonly content?: string;
+  readonly metadataPatch?: Readonly<Record<string, unknown>>;
+};
+
 export type SummariesRepository = {
   createSummary(input: CreateSummaryInput): Promise<SummaryRow>;
   replaceActiveSessionSummary(input: ReplaceActiveSessionSummaryInput): Promise<SummaryRow>;
   getActiveSessionSummary(sessionId: string): Promise<SummaryRow | null>;
+  getStorySceneCheckpoint(input: GetStorySceneCheckpointInput): Promise<SummaryRow | null>;
+  listStorySceneCheckpoints(input: StorySceneCheckpointScopeInput): Promise<SummaryRow[]>;
   listProjectSummaries(projectId: string): Promise<SummaryRow[]>;
+  updateStorySceneCheckpoint(input: UpdateStorySceneCheckpointInput): Promise<SummaryRow>;
 };
 
 async function lockSessionSummaryReplacement(
@@ -108,6 +125,32 @@ export function createSummariesRepository(db: Kysely<InfinityDatabase>): Summari
       return summary ?? null;
     },
 
+    async getStorySceneCheckpoint(input) {
+      const summary = await db
+        .selectFrom('summaries')
+        .selectAll()
+        .where('id', '=', input.id)
+        .where('project_id', '=', input.projectId)
+        .where('session_id', '=', input.sessionId)
+        .where('kind', '=', 'range')
+        .where(sql<boolean>`metadata_json ->> 'domain' = 'story-scene-checkpoint'`)
+        .executeTakeFirst();
+
+      return summary ?? null;
+    },
+
+    listStorySceneCheckpoints(input) {
+      return db
+        .selectFrom('summaries')
+        .selectAll()
+        .where('project_id', '=', input.projectId)
+        .where('session_id', '=', input.sessionId)
+        .where('kind', '=', 'range')
+        .where(sql<boolean>`metadata_json ->> 'domain' = 'story-scene-checkpoint'`)
+        .orderBy('created_at', 'asc')
+        .execute();
+    },
+
     listProjectSummaries(projectId) {
       return db
         .selectFrom('summaries')
@@ -116,5 +159,51 @@ export function createSummariesRepository(db: Kysely<InfinityDatabase>): Summari
         .orderBy('created_at', 'desc')
         .execute();
     },
+
+    updateStorySceneCheckpoint(input) {
+      return db.transaction().execute(async (trx) => {
+        const existing = await trx
+          .selectFrom('summaries')
+          .selectAll()
+          .where('id', '=', input.id)
+          .where('project_id', '=', input.projectId)
+          .where('session_id', '=', input.sessionId)
+          .where('kind', '=', 'range')
+          .where(sql<boolean>`metadata_json ->> 'domain' = 'story-scene-checkpoint'`)
+          .forUpdate()
+          .executeTakeFirst();
+
+        if (existing === undefined) {
+          throw new RangeError('Story scene checkpoint summary is unavailable.');
+        }
+
+        const metadata =
+          input.metadataPatch === undefined
+            ? existing.metadata_json
+            : {
+                ...(isRecord(existing.metadata_json) ? existing.metadata_json : {}),
+                ...input.metadataPatch,
+              };
+
+        return trx
+          .updateTable('summaries')
+          .set({
+            ...(input.content === undefined ? {} : { content: input.content }),
+            metadata_json: jsonb(metadata),
+            updated_at: nowIso(),
+          })
+          .where('id', '=', input.id)
+          .where('project_id', '=', input.projectId)
+          .where('session_id', '=', input.sessionId)
+          .where('kind', '=', 'range')
+          .where(sql<boolean>`metadata_json ->> 'domain' = 'story-scene-checkpoint'`)
+          .returningAll()
+          .executeTakeFirstOrThrow();
+      });
+    },
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
