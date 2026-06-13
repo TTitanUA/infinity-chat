@@ -18,6 +18,8 @@ capturing text that the user can still physically replace.
 - Summarize long scenes incrementally in the background.
 - Use small checkpoints of 2-3 closed turns, defaulting to 2 turns for reliability with prose-heavy replies.
 - Keep checkpoints traceable to exact message ranges so they can be audited or rebuilt.
+- Surface checkpoint summaries in the scene UI so the user can inspect and correct LLM mistakes while the scene
+  is still running.
 - Build final scene completion summary from checkpoint summaries, the immutable final tail, and structured
   scene extracts.
 - Preserve structured memory, story events, state deltas and subjective proposals as more precise sources than
@@ -102,6 +104,10 @@ Metadata should include:
 - `messageEndId`;
 - `sealed: true`;
 - `source: 'background' | 'completion'`;
+- `reviewStatus: 'pending' | 'edited' | 'approved' | 'excluded' | 'error'`;
+- `editedByUser: boolean`;
+- `excludedFromCompletion: boolean`;
+- optional `regenerationInstructions`;
 - optional `memoryExtractComparison`.
 
 ## Checkpoint Format
@@ -139,6 +145,51 @@ The comparison is advisory. It can flag:
 
 These warnings go to metadata and can be surfaced during completion review. They do not automatically reject
 checkpoint content.
+
+## UI Review Surface
+
+The scene UI needs a dedicated checkpoint-summary review surface. It should not be hidden inside memory extract
+review because checkpoint summaries are episodic prose, not structured memory writes.
+
+Entry point:
+
+- add a scene toolbar action labeled `Сводки` or an icon button with tooltip `Сводки сцены`;
+- show a counter for summaries needing review;
+- keep it available during active scene play and in completion review.
+
+List view:
+
+- one row/card per checkpoint, labeled by sealed turn range: `Ходы 1-2`, `Ходы 3-4`, etc.;
+- status badges: `генерируется`, `нужно проверить`, `исправлено`, `подтверждено`, `исключено`, `ошибка`;
+- comparison badges when available: `пропущен факт`, `неподтверждено`, `конфликт`, `имя/сущность`;
+- a non-actionable tail row when the current latest narrator response is still mutable:
+  `Текущий хвост сцены еще можно перегенерировать. Сводка появится после следующего хода или при завершении.`
+
+Detail/editor view:
+
+- show checkpoint range metadata and source message range;
+- show the summary content in an editable textarea;
+- show comparison warnings separately from the prose content;
+- provide actions:
+  - `Сохранить правку`;
+  - `Подтвердить`;
+  - `Перегенерировать с указаниями`;
+  - `Исключить из финальной сводки`;
+  - `Открыть исходные сообщения`.
+
+Regeneration:
+
+- user can pass free-form instructions;
+- regeneration uses the original sealed message range plus the user's current summary text as context;
+- regeneration must not include mutable tail messages;
+- regenerated content returns to `reviewStatus = 'pending'` unless the user explicitly saves it as edited.
+
+Completion:
+
+- final `sceneSummary` uses approved and edited checkpoints by default;
+- checkpoints marked `excludedFromCompletion = true` are omitted from the final scene summary input;
+- pending checkpoints are included but surfaced in completion review as `needs review`;
+- completion review links back to checkpoint editor when summary problems are visible.
 
 ## Completion Flow
 
@@ -184,6 +235,9 @@ Core tests:
 - scene completion can summarize the final tail after locking completion;
 - duplicate checkpoint jobs are not enqueued for the same range;
 - checkpoints are saved as `kind = range` with `domain = story-scene-checkpoint`;
+- checkpoint UI lists generated summaries and shows mutable tail notice;
+- checkpoint UI allows editing, approving, excluding and regenerating with instructions;
+- regeneration never includes mutable tail messages;
 - completion summary uses checkpoints instead of raw full transcript;
 - long 30+ turn scene completion does not exceed schema limits;
 - failed checkpoint generation is recoverable and does not corrupt scene state.
@@ -202,3 +256,5 @@ Core tests:
 - Run checkpoint-vs-extract comparison outside the summarizer. The summarizer writes the compact prose
   checkpoint; the review-preparation stage compares it with memory candidates, story events, state deltas and
   subjective proposals.
+- Implement a dedicated UI review drawer/panel for checkpoint summaries before using checkpoints as the default
+  final summary source.
