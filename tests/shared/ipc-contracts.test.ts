@@ -906,6 +906,7 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('storyScenes:create')).toBe(true);
     expect(isIpcChannel('storyScenes:updatePreparation')).toBe(true);
     expect(isIpcChannel('storyScenes:confirmPreparation')).toBe(true);
+    expect(isIpcChannel('storyScenes:resetGenerated')).toBe(true);
     expect(isIpcChannel('storyScenes:complete')).toBe(true);
     expect(isIpcChannel('storyScenes:getCompletionReview')).toBe(true);
     expect(isIpcChannel('storyScenes:applyCompletionReview')).toBe(true);
@@ -1131,6 +1132,18 @@ describe('shared IPC contracts', () => {
     });
     expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(review)).toEqual(review);
     expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(null)).toBeNull();
+    expect(
+      ipcContracts['storyScenes:resetGenerated'].input.parse({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    expect(ipcContracts['storyScenes:resetGenerated'].output.parse(sessionDto)).toEqual(
+      sessionDto,
+    );
 
     expect(
       ipcContracts['storyScenes:applyCompletionReview'].input.parse({

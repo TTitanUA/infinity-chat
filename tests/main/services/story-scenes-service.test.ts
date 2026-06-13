@@ -4,11 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
 import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 import {
+  completionReviewPacket,
   createRepositoriesMock,
+  preparedSceneSetup,
   projectRow,
   sceneSessionRow,
   sceneWithPreparedSetup,
   sessionRow,
+  timestamp,
 } from './story-scenes-service-test-utils';
 
 describe('story scenes service', () => {
@@ -400,6 +403,68 @@ describe('story scenes service', () => {
         readyAt: expect.any(String),
       },
     });
+  });
+
+  it('resets generated scene data and reopens preparation editing', async () => {
+    const { repositories, storySceneReset } = createRepositoriesMock({
+      session: sessionRow({
+        last_message_at: timestamp,
+        settings_json: {
+          custom: { keep: true },
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            readyAt: timestamp,
+            completedAt: timestamp,
+            completionReview: completionReviewPacket(),
+            sceneSetup: preparedSceneSetup(),
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.resetGenerated({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(storySceneReset.resetGeneratedData).toHaveBeenCalledWith({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      settings: {
+        custom: { keep: true },
+        story: {
+          sessionKind: 'scene',
+          phase: 'draft',
+          preparationRequired: true,
+          sceneSetup: {
+            ...preparedSceneSetup(),
+            actors: [],
+            ...defaultStoryScenePlayerRole,
+            confirmed: false,
+            confirmedAt: null,
+          },
+        },
+      },
+    });
+    expect(result.lastMessageAt).toBeNull();
+    expect(result.settings).toMatchObject({
+      custom: { keep: true },
+      story: {
+        phase: 'draft',
+        preparationRequired: true,
+        sceneSetup: {
+          confirmed: false,
+          confirmedAt: null,
+          location: 'Кухня',
+        },
+      },
+    });
+    expect(result.settings.story).not.toHaveProperty('readyAt');
+    expect(result.settings.story).not.toHaveProperty('completedAt');
+    expect(result.settings.story).not.toHaveProperty('completionReview');
   });
 
   it('rejects confirmation for interactive-story sessions that are not story scenes', async () => {

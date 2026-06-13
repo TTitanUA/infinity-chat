@@ -572,6 +572,10 @@ describe('preload domain API bridge', () => {
         openingSituation: 'Чайник свистит.',
       },
     });
+    await bridge.storyScenes.resetGenerated({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
     await bridge.storyScenes.confirmPreparation({
       sessionId: 'scene-1',
     });
@@ -612,6 +616,10 @@ describe('preload domain API bridge', () => {
         participants: ['hero'],
         openingSituation: 'Чайник свистит.',
       },
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:resetGenerated', {
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
     });
     expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:confirmPreparation', {
       sessionId: 'scene-1',

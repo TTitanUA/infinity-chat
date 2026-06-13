@@ -99,6 +99,13 @@ type ConfirmStoryScenePreparationMock = ReturnType<
     ) => Promise<IpcResponse<'storyScenes:confirmPreparation'>>
   >
 >;
+type ResetStorySceneGeneratedMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyScenes:resetGenerated'>,
+    ) => Promise<IpcResponse<'storyScenes:resetGenerated'>>
+  >
+>;
 type CompleteStorySceneMock = ReturnType<
   typeof vi.fn<
     (input: IpcRequest<'storyScenes:complete'>) => Promise<IpcResponse<'storyScenes:complete'>>
@@ -445,6 +452,7 @@ type ServicesMock = Omit<
     complete: CompleteStorySceneMock;
     create: CreateStorySceneMock;
     getCompletionReview: GetStorySceneCompletionReviewMock;
+    resetGenerated: ResetStorySceneGeneratedMock;
     updatePreparation: UpdateStoryScenePreparationMock;
     updatePlayerRole: UpdateStoryScenePlayerRoleMock;
   };
@@ -601,6 +609,10 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyScenes:confirmPreparation',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyScenes:resetGenerated',
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith('storyScenes:complete', expect.any(Function));
@@ -804,6 +816,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:updatePreparation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:updatePlayerRole');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:confirmPreparation');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:resetGenerated');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:complete');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:getCompletionReview');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:applyCompletionReview');
@@ -1309,6 +1322,10 @@ describe('registerIpcHandlers', () => {
     const confirmPayload = {
       sessionId: 'scene-1',
     } satisfies IpcRequest<'storyScenes:confirmPreparation'>;
+    const resetPayload = {
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    } satisfies IpcRequest<'storyScenes:resetGenerated'>;
     const completePayload = {
       projectId: 'story-project-1',
       sessionId: 'scene-1',
@@ -1340,6 +1357,10 @@ describe('registerIpcHandlers', () => {
       {},
       confirmPayload,
     );
+    const resetEnvelope = await mock.handlers.get('storyScenes:resetGenerated')?.(
+      {},
+      resetPayload,
+    );
     const completeEnvelope = await mock.handlers.get('storyScenes:complete')?.({}, completePayload);
     const getReviewEnvelope = await mock.handlers.get('storyScenes:getCompletionReview')?.(
       {},
@@ -1358,6 +1379,10 @@ describe('registerIpcHandlers', () => {
     expect(confirmEnvelope).toMatchObject({
       ok: true,
       data: { settings: { story: { phase: 'ready' } } },
+    });
+    expect(resetEnvelope).toMatchObject({
+      ok: true,
+      data: { settings: { story: { phase: 'draft' } } },
     });
     expect(completeEnvelope).toMatchObject({
       ok: true,
@@ -1398,6 +1423,7 @@ describe('registerIpcHandlers', () => {
       },
     });
     expect(services.storyScenes.confirmPreparation).toHaveBeenCalledWith(confirmPayload);
+    expect(services.storyScenes.resetGenerated).toHaveBeenCalledWith(resetPayload);
     expect(services.storyScenes.complete).toHaveBeenCalledWith(completePayload);
     expect(services.storyScenes.getCompletionReview).toHaveBeenCalledWith(completePayload);
     expect(services.storyScenes.applyCompletionReview).toHaveBeenCalledWith({
@@ -3719,6 +3745,22 @@ function createServicesMock(): ServicesMock {
         },
       }),
       create: vi.fn().mockResolvedValue({
+        id: 'scene-1',
+        projectId: 'story-project-1',
+        title: 'Завтрак',
+        status: 'active',
+        settings: {
+          story: {
+            phase: 'draft',
+            preparationRequired: true,
+            sessionKind: 'scene',
+          },
+        },
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        lastMessageAt: null,
+      }),
+      resetGenerated: vi.fn().mockResolvedValue({
         id: 'scene-1',
         projectId: 'story-project-1',
         title: 'Завтрак',

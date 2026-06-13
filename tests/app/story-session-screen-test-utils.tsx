@@ -455,6 +455,7 @@ export function setupStorySessionScreenTestBridge(
           review: completionReview(),
         })),
         getCompletionReview: vi.fn(async () => completionReview()),
+        resetGenerated: vi.fn(async () => session()),
         applyCompletionReview: vi.fn(async () => ({
           session: session({
             settings: {

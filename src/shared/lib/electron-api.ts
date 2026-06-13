@@ -103,6 +103,9 @@ export type StoryScenesBridge = {
   readonly getCompletionReview: (
     input: IpcRequest<'storyScenes:getCompletionReview'>,
   ) => Promise<IpcResponse<'storyScenes:getCompletionReview'>>;
+  readonly resetGenerated: (
+    input: IpcRequest<'storyScenes:resetGenerated'>,
+  ) => Promise<IpcResponse<'storyScenes:resetGenerated'>>;
   readonly updatePreparation: (
     input: IpcRequest<'storyScenes:updatePreparation'>,
   ) => Promise<IpcResponse<'storyScenes:updatePreparation'>>;

@@ -278,6 +278,17 @@ export function mockBridge({
       },
       storyScenes: {
         create: vi.fn(),
+        resetGenerated: vi.fn(async () =>
+          session({
+            settings: {
+              story: {
+                sessionKind: 'scene',
+                phase: 'draft',
+                preparationRequired: true,
+              },
+            },
+          }),
+        ),
         updatePreparation: vi.fn(
           async ({ preparation }: IpcRequest<'storyScenes:updatePreparation'>) =>
             session({

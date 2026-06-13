@@ -22,6 +22,7 @@ describe('story scene screen UI', () => {
     const onAssistantToggle = vi.fn();
     const onBack = vi.fn();
     const onDelete = vi.fn();
+    const onResetGenerated = vi.fn();
     const onSave = vi.fn();
     const onStart = vi.fn();
 
@@ -34,9 +35,11 @@ describe('story scene screen UI', () => {
         onAssistantToggle={onAssistantToggle}
         onBack={onBack}
         onDelete={onDelete}
+        onResetGenerated={onResetGenerated}
         onSave={onSave}
         onStart={onStart}
         projectTitle="Пансионат у моря"
+        resetStatus="idle"
         saveErrorMessage=""
         saveStatus="saved"
         sessionLoaded
@@ -51,12 +54,14 @@ describe('story scene screen UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Назад к пульту' }));
     fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Удалить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
 
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onAssistantToggle).toHaveBeenCalledTimes(1);
+    expect(onResetGenerated).toHaveBeenCalledTimes(1);
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onStart).toHaveBeenCalledTimes(1);
@@ -70,9 +75,11 @@ describe('story scene screen UI', () => {
         onAssistantToggle={onAssistantToggle}
         onBack={onBack}
         onDelete={onDelete}
+        onResetGenerated={onResetGenerated}
         onSave={onSave}
         onStart={onStart}
         projectTitle={null}
+        resetStatus="resetting"
         saveErrorMessage="Не удалось сохранить сцену."
         saveStatus="error"
         sessionLoaded={false}
@@ -82,17 +89,20 @@ describe('story scene screen UI', () => {
 
     expect(screen.getByText('Редактор сцены')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'AI ассистент' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Очистить сцену' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Удалить сцену' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Сохранить сцену' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Запустить сцену' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('Не сохранено');
 
     fireEvent.click(screen.getByRole('button', { name: 'AI ассистент' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Удалить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить сцену' }));
     fireEvent.click(screen.getByRole('button', { name: 'Запустить сцену' }));
 
     expect(onAssistantToggle).toHaveBeenCalledTimes(1);
+    expect(onResetGenerated).toHaveBeenCalledTimes(1);
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onStart).toHaveBeenCalledTimes(1);
@@ -106,9 +116,11 @@ describe('story scene screen UI', () => {
         onAssistantToggle={onAssistantToggle}
         onBack={onBack}
         onDelete={onDelete}
+        onResetGenerated={onResetGenerated}
         onSave={onSave}
         onStart={onStart}
         projectTitle="Пансионат у моря"
+        resetStatus="idle"
         saveErrorMessage=""
         saveStatus="saving"
         sessionLoaded

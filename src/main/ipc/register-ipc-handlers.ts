@@ -186,6 +186,12 @@ function createHandlers(
           ipcContracts['storyScenes:confirmPreparation'].input.parse(payload),
         ),
       ),
+    'storyScenes:resetGenerated': async (payload) =>
+      ok(
+        await services.storyScenes.resetGenerated(
+          ipcContracts['storyScenes:resetGenerated'].input.parse(payload),
+        ),
+      ),
     'storyScenes:complete': async (payload) =>
       ok(
         await services.storyScenes.complete(

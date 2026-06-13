@@ -2125,6 +2125,10 @@ export const ipcContracts = {
     input: confirmStoryScenePreparationInputSchema,
     output: sessionDtoSchema,
   },
+  'storyScenes:resetGenerated': {
+    input: storySceneCompletionScopeInputSchema,
+    output: sessionDtoSchema,
+  },
   'storyScenes:complete': {
     input: storySceneCompletionScopeInputSchema,
     output: completeStorySceneResultSchema,

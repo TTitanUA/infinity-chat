@@ -170,6 +170,21 @@ export function createRepositoriesMock(
       }),
     ),
   };
+  const storySceneReset = {
+    resetGeneratedData: vi.fn(
+      async (resetInput: {
+        readonly projectId: string;
+        readonly sessionId: string;
+        readonly settings: unknown;
+      }) =>
+        sessionRow({
+          id: resetInput.sessionId,
+          project_id: resetInput.projectId,
+          settings_json: resetInput.settings,
+          last_message_at: null,
+        }),
+    ),
+  };
   const summaries = {
     listStorySceneCheckpoints: vi.fn(async () => input.sceneCheckpoints ?? []),
     createSummary: vi.fn(async (createInput) =>
@@ -212,6 +227,7 @@ export function createRepositoriesMock(
     summaries,
     storyCodex,
     storyCompletion,
+    storySceneReset,
     storyState,
     repositories: {
       files,
@@ -221,6 +237,7 @@ export function createRepositoriesMock(
       sessions,
       storyCodex,
       storyCompletion,
+      storySceneReset,
       storyState,
       summaries,
     } as unknown as Repositories,

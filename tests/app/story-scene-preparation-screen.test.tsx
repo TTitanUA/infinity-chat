@@ -50,6 +50,85 @@ describe('StoryScenePreparationScreen', () => {
     expect(onBackToProject).toHaveBeenCalledTimes(1);
   });
 
+  it('clears generated scene data after confirmation and reopens scene editing', async () => {
+    mockBridge({
+      loadedSession: session({
+        title: 'Поезд',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'ready',
+            preparationRequired: false,
+            readyAt: '2026-05-18T08:00:00.000Z',
+            sceneSetup: {
+              confirmed: true,
+              confirmedAt: '2026-05-18T08:00:00.000Z',
+              location: 'Поезд',
+              participants: ['CH_PLAYER_1'],
+              npcAgents: [],
+              openingSituation: 'В купе душно.',
+              possibleDevelopments: [],
+              softLengthTarget: { unit: 'turns', value: 6, note: '' },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
+          },
+        },
+      }),
+    });
+    vi.mocked(window.infinity.storyScenes.resetGenerated).mockResolvedValueOnce(
+      session({
+        title: 'Поезд',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'draft',
+            preparationRequired: true,
+            sceneSetup: {
+              confirmed: false,
+              confirmedAt: null,
+              location: 'Поезд',
+              participants: ['CH_PLAYER_1'],
+              npcAgents: [],
+              openingSituation: 'В купе душно.',
+              possibleDevelopments: [],
+              softLengthTarget: { unit: 'turns', value: 6, note: '' },
+              references: {
+                fileIds: [],
+                memoryItemIds: [],
+                storyEntityIds: [],
+                storyEventIds: [],
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    renderStoryScene();
+
+    expect(await screen.findByText('Сцена уже запущена')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить сцену' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Очистить сцену?' });
+
+    expect(within(dialog).getByText(/Поезд/u)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Очистить' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.resetGenerated).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'session-1',
+      });
+    });
+    expect(await screen.findByLabelText('Место сцены')).toHaveValue('Поезд');
+    expect(screen.getByRole('button', { name: 'Запустить сцену' })).toBeEnabled();
+  });
+
   it('renders participant selectors without exposing slug text entry on the story scene edit screen', async () => {
     mockBridge({
       characterEntities: [],

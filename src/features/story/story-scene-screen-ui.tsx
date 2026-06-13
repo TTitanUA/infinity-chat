@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { ArrowLeft, Bot, Check, Play, Save, ScrollText, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Bot, Check, Play, RotateCcw, Save, ScrollText, Trash2, X } from 'lucide-react';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   Button,
@@ -38,9 +38,11 @@ type StorySceneScreenHeaderProps = {
   readonly onAssistantToggle: () => void;
   readonly onBack: () => void;
   readonly onDelete: () => void;
+  readonly onResetGenerated: () => void;
   readonly onSave: () => void;
   readonly onStart: () => void;
   readonly projectTitle: string | null;
+  readonly resetStatus: 'error' | 'idle' | 'resetting';
   readonly saveErrorMessage: string;
   readonly saveStatus: 'error' | 'idle' | 'saved' | 'saving';
   readonly sessionLoaded: boolean;
@@ -55,9 +57,11 @@ export function StorySceneScreenHeader({
   onAssistantToggle,
   onBack,
   onDelete,
+  onResetGenerated,
   onSave,
   onStart,
   projectTitle,
+  resetStatus,
   saveErrorMessage,
   saveStatus,
   sessionLoaded,
@@ -88,7 +92,24 @@ export function StorySceneScreenHeader({
           <Bot size={17} aria-hidden="true" />
         </IconButton>
         <IconButton
-          disabled={loadStatus !== 'loaded' || !sessionLoaded || deleteStatus === 'deleting'}
+          disabled={
+            loadStatus !== 'loaded' ||
+            !sessionLoaded ||
+            deleteStatus === 'deleting' ||
+            resetStatus === 'resetting'
+          }
+          label="Очистить сцену"
+          onClick={onResetGenerated}
+        >
+          <RotateCcw size={17} aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          disabled={
+            loadStatus !== 'loaded' ||
+            !sessionLoaded ||
+            deleteStatus === 'deleting' ||
+            resetStatus === 'resetting'
+          }
           label="Удалить сцену"
           onClick={onDelete}
         >
@@ -125,6 +146,54 @@ export function StorySceneScreenHeader({
         </Button>
       </div>
     </header>
+  );
+}
+
+export function ResetSceneGeneratedDialog({
+  errorMessage,
+  isResetting,
+  onCancel,
+  onConfirm,
+  sceneTitle,
+}: {
+  readonly errorMessage: string;
+  readonly isResetting: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+  readonly sceneTitle: string;
+}): JSX.Element {
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy="reset-scene-title">
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onCancel}
+          title="Очистить сцену?"
+          titleId="reset-scene-title"
+        />
+        <ModalBody>
+          <p>
+            Сцена <strong>{sceneTitle}</strong> останется в проекте, но сообщения, временная
+            память, сводки и состояние этой сцены будут удалены. Подготовку можно будет
+            редактировать заново.
+          </p>
+          {errorMessage.length > 0 ? (
+            <p role="alert" className={styles.saveError}>
+              {errorMessage}
+            </p>
+          ) : null}
+        </ModalBody>
+        <ModalFooter>
+          <Button disabled={isResetting} onClick={onCancel} variant="ghost">
+            Отмена
+          </Button>
+          <Button disabled={isResetting} onClick={onConfirm} variant="primary">
+            <RotateCcw size={16} aria-hidden="true" />
+            {isResetting ? 'Очищаю...' : 'Очистить'}
+          </Button>
+        </ModalFooter>
+      </ModalDialog>
+    </ModalBackdrop>
   );
 }
 

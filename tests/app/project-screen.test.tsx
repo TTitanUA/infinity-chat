@@ -1360,6 +1360,7 @@ function renderProjectRoute({
       },
       storyScenes: {
         create: storyScenesCreate,
+        resetGenerated: vi.fn(),
         updatePreparation: vi.fn(),
         confirmPreparation: vi.fn(),
       },

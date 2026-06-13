@@ -32,7 +32,11 @@ import {
   StorySceneScreenContent,
   type StorySceneScreenLoadStatus,
 } from './story-scene-screen-content';
-import { DeleteSceneDialog, StorySceneScreenHeader } from './story-scene-screen-ui';
+import {
+  DeleteSceneDialog,
+  ResetSceneGeneratedDialog,
+  StorySceneScreenHeader,
+} from './story-scene-screen-ui';
 import {
   applySceneProposalChange,
   createSceneProfileProposal,
@@ -41,6 +45,7 @@ import {
 } from './story-scene-proposals';
 
 type DeleteStatus = 'deleting' | 'error' | 'idle';
+type ResetStatus = 'error' | 'idle' | 'resetting';
 type SaveStatus = 'error' | 'idle' | 'saved' | 'saving';
 
 type StorySceneScreenProps = {
@@ -69,6 +74,9 @@ export function StorySceneScreen({
   const [loadStatus, setLoadStatus] = useState<StorySceneScreenLoadStatus>('loading');
   const [project, setProject] = useState<StoryProject | null>(null);
   const [proposal, setProposal] = useState<SceneProfileProposal | null>(null);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetErrorMessage, setResetErrorMessage] = useState('');
+  const [resetStatus, setResetStatus] = useState<ResetStatus>('idle');
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [session, setSession] = useState<StorySceneSession | null>(null);
@@ -239,6 +247,54 @@ export function StorySceneScreen({
     } catch (error) {
       setDeleteErrorMessage(getErrorMessage(error, 'Не удалось удалить сцену.'));
       setDeleteStatus('error');
+    }
+  }
+
+  function handleResetGeneratedRequest(): void {
+    if (loadStatus !== 'loaded' || session === null) {
+      return;
+    }
+
+    setResetErrorMessage('');
+    setResetStatus('idle');
+    setResetConfirmOpen(true);
+  }
+
+  function handleResetGeneratedCancel(): void {
+    if (resetStatus === 'resetting') {
+      return;
+    }
+
+    setResetConfirmOpen(false);
+    setResetErrorMessage('');
+    setResetStatus('idle');
+  }
+
+  async function handleResetGeneratedConfirm(): Promise<void> {
+    if (session === null || resetStatus === 'resetting') {
+      return;
+    }
+
+    setResetErrorMessage('');
+    setResetStatus('resetting');
+
+    try {
+      const resetSession = await window.infinity.storyScenes.resetGenerated({
+        projectId,
+        sessionId: sceneId,
+      });
+
+      setSession(resetSession);
+      setForm(createSceneForm(resetSession, characters));
+      setProposal(null);
+      setSaveErrorMessage('');
+      setSaveStatus('saved');
+      setValidationErrors({});
+      setResetConfirmOpen(false);
+      setResetStatus('idle');
+    } catch (error) {
+      setResetErrorMessage(getErrorMessage(error, 'Не удалось очистить сцену.'));
+      setResetStatus('error');
     }
   }
 
@@ -530,9 +586,11 @@ export function StorySceneScreen({
         onAssistantToggle={handleAssistantToggle}
         onBack={handleBack}
         onDelete={handleDeleteRequest}
+        onResetGenerated={handleResetGeneratedRequest}
         onSave={() => void saveScene({ requireValid: false })}
         onStart={() => void handleStartScene()}
         projectTitle={project?.title ?? null}
+        resetStatus={resetStatus}
         saveErrorMessage={saveErrorMessage}
         saveStatus={saveStatus}
         sessionLoaded={session !== null}
@@ -586,6 +644,15 @@ export function StorySceneScreen({
           isDeleting={deleteStatus === 'deleting'}
           onCancel={handleDeleteCancel}
           onConfirm={() => void handleDeleteConfirm()}
+          sceneTitle={title}
+        />
+      ) : null}
+      {resetConfirmOpen ? (
+        <ResetSceneGeneratedDialog
+          errorMessage={resetErrorMessage}
+          isResetting={resetStatus === 'resetting'}
+          onCancel={handleResetGeneratedCancel}
+          onConfirm={() => void handleResetGeneratedConfirm()}
           sceneTitle={title}
         />
       ) : null}

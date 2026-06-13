@@ -202,6 +202,7 @@ describe('ProjectSessionScreen runtime proof', () => {
         },
         storyScenes: {
           create: vi.fn(),
+          resetGenerated: vi.fn(),
           updatePreparation: vi.fn(),
           confirmPreparation: vi.fn(),
         },

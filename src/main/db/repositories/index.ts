@@ -13,6 +13,7 @@ import { createStoryCharacterAgentsRepository } from './story-character-agents';
 import { createStoryCodexRepository } from './story-codex';
 import { createStoryCompletionRepository } from './story-completion';
 import { createStoryProfileFieldsRepository } from './story-profile-fields';
+import { createStorySceneResetRepository } from './story-scene-reset';
 import { createStorySubjectiveRepository } from './story-subjective';
 import { createStoryStateRepository } from './story-state';
 import { createSummariesRepository } from './summaries';
@@ -35,6 +36,7 @@ export function createRepositories(db: Kysely<InfinityDatabase>) {
     storyCodex: createStoryCodexRepository(db),
     storyCompletion: createStoryCompletionRepository(db),
     storyProfileFields: createStoryProfileFieldsRepository(db),
+    storySceneReset: createStorySceneResetRepository(db),
     storySubjective: createStorySubjectiveRepository(db),
     storyState: createStoryStateRepository(db),
     summaries: createSummariesRepository(db),
@@ -155,6 +157,10 @@ export type {
   StoryCompletionMemoryPromotionInput,
   StoryCompletionRepository,
 } from './story-completion';
+export type {
+  ResetStorySceneGeneratedDataInput,
+  StorySceneResetRepository,
+} from './story-scene-reset';
 export type {
   ApplyStoryMechanicsStateDeltaInput,
   ApplyStoryMechanicsStateDeltaRepositoryResult,

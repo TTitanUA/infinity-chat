@@ -48,6 +48,9 @@ export type StoryScenesService = {
   confirmPreparation(
     input: IpcRequest<'storyScenes:confirmPreparation'>,
   ): Promise<IpcResponse<'storyScenes:confirmPreparation'>>;
+  resetGenerated(
+    input: IpcRequest<'storyScenes:resetGenerated'>,
+  ): Promise<IpcResponse<'storyScenes:resetGenerated'>>;
   complete(input: IpcRequest<'storyScenes:complete'>): Promise<IpcResponse<'storyScenes:complete'>>;
   getCompletionReview(
     input: IpcRequest<'storyScenes:getCompletionReview'>,
@@ -171,6 +174,38 @@ export function createStoryScenesService(
           settings: mergeSessionStorySettings(session.settings_json, storySettings),
         }),
       );
+    },
+
+    async resetGenerated(input) {
+      const parsed = ipcContracts['storyScenes:resetGenerated'].input.parse(input);
+
+      return repositories.messages.withSessionMessageOrderLock(parsed.sessionId, async () => {
+        const session = await loadSession(repositories, parsed.sessionId);
+        await requireStoryProjectScope(repositories, parsed.projectId, session);
+        const storySettings = requireStorySceneSession(session);
+        const sceneSetup =
+          storySettings.sceneSetup === undefined
+            ? undefined
+            : storyScenePreparationSchema.parse({
+                ...storySettings.sceneSetup,
+                confirmed: false,
+                confirmedAt: null,
+              });
+        const nextStorySettings = storySceneSessionSettingsSchema.parse({
+          sessionKind: 'scene',
+          phase: 'draft',
+          preparationRequired: true,
+          ...(sceneSetup === undefined ? {} : { sceneSetup }),
+        });
+
+        return mapSession(
+          await repositories.storySceneReset.resetGeneratedData({
+            projectId: parsed.projectId,
+            sessionId: session.id,
+            settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+          }),
+        );
+      });
     },
 
     async complete(input) {
