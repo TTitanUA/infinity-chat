@@ -115,12 +115,13 @@ describe('story relation AI tools', () => {
     });
 
     expect(candidates[0]).toMatchObject({
-      label: 'Артем (CH_PROTAGONIST_1) -> Алина (CH_SESTRA_1): брат/сестра',
-      sourceLabel: 'Артем (CH_PROTAGONIST_1)',
-      targetLabel: 'Алина (CH_SESTRA_1)',
+      label:
+        'Артем (роль: Протагонист, ref: CH_PROTAGONIST_1) -> Алина (роль: Сестра, ref: CH_SESTRA_1): брат/сестра',
+      sourceLabel: 'Артем (роль: Протагонист, ref: CH_PROTAGONIST_1)',
+      targetLabel: 'Алина (роль: Сестра, ref: CH_SESTRA_1)',
     });
-    expect(candidates[0]?.label).not.toContain('Протагонист');
-    expect(candidates[0]?.label).not.toContain('Сестра');
+    expect(candidates[0]?.label).not.toContain('Протагонист (CH_PROTAGONIST_1)');
+    expect(candidates[0]?.label).not.toContain('Сестра (CH_SESTRA_1)');
   });
 
   it('rejects relation types that only repeat endpoint labels or names', () => {
@@ -423,7 +424,7 @@ describe('story relation AI tools', () => {
       }),
     ]);
 
-    expect(directory).toContain('Макс (CH_MAKSIM_1)');
+    expect(directory).toContain('Макс (роль: Максим, ref: CH_MAKSIM_1)');
     expect(directory).toContain('label=Максим');
     expect(directory).toContain('refSlug=CH_MAKSIM_1');
     expect(directory).not.toContain('id=character-maxim');

@@ -34,7 +34,7 @@ describe('story relation prompt formatters', () => {
       }),
     ]);
 
-    expect(directory).toContain('Макс (CH_MAKSIM_1)');
+    expect(directory).toContain('Макс (роль: Максим, ref: CH_MAKSIM_1)');
     expect(directory).toContain('label=Максим');
     expect(directory).toContain('refSlug=CH_MAKSIM_1');
     expect(directory).toContain('type=персонаж');
@@ -58,14 +58,14 @@ describe('story relation prompt formatters', () => {
       }),
     ]);
 
-    expect(directory).toContain('Артем (CH_PROTAGONIST_1)');
-    expect(directory).toContain('Алина (CH_SESTRA_1)');
+    expect(directory).toContain('Артем (роль: Протагонист, ref: CH_PROTAGONIST_1)');
+    expect(directory).toContain('Алина (роль: Сестра, ref: CH_SESTRA_1)');
     expect(directory).toContain('label=Протагонист');
     expect(directory).toContain('label=Сестра');
     expect(directory).toContain('name=Артем');
     expect(directory).toContain('name=Алина');
-    expect(directory).not.toContain('- Протагонист (CH_PROTAGONIST_1)');
-    expect(directory).not.toContain('- Сестра (CH_SESTRA_1)');
+    expect(directory).not.toContain('- Протагонист (ref: CH_PROTAGONIST_1)');
+    expect(directory).not.toContain('- Сестра (ref: CH_SESTRA_1)');
   });
 
   it('formats compact matrix participants with optional names', () => {
@@ -75,6 +75,8 @@ describe('story relation prompt formatters', () => {
           attributes: { name: 'Макс' } satisfies Record<string, JsonValue>,
         }),
       ),
-    ).toBe('Макс (CH_MAKSIM_1) | refSlug=CH_MAKSIM_1 | label=Максим | персонаж');
+    ).toBe(
+      'Макс (роль: Максим, ref: CH_MAKSIM_1) | refSlug=CH_MAKSIM_1 | label=Максим | персонаж',
+    );
   });
 });

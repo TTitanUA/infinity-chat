@@ -115,10 +115,14 @@ describe('story-project-hub-readiness-audit-prompts', () => {
     expect(prompt).toContain('Ника приезжает в дом у реки');
     expect(prompt).toContain('Жанры: slice of life; mystery');
     expect(prompt).toContain('- Скрытый жанровый слой: мягкая мистика');
-    expect(prompt).toContain('- Ника (CH_NIKA_1): name=Вероника | Ищет тайный ход.');
+    expect(prompt).toContain(
+      '- Вероника (роль: Ника, ref: CH_NIKA_1): name=Вероника | Ищет тайный ход.',
+    );
     expect(prompt).toContain('- Семья (GR_FAMILY_1): Удерживает бытовые правила.');
     expect(prompt).toContain('- Дом (LOC_HOUSE_1): Большой дом у реки.');
-    expect(prompt).toContain('- Ника (CH_NIKA_1) -> Дом (LOC_HOUSE_1): место каникул');
+    expect(prompt).toContain(
+      '- Вероника (роль: Ника, ref: CH_NIKA_1) -> Дом (LOC_HOUSE_1): место каникул',
+    );
     expect(prompt).not.toContain('Старый дубль');
     expect(prompt).not.toContain('missing-location');
   });

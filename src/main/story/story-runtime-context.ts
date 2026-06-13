@@ -18,6 +18,7 @@ export type StoryRuntimeEntityRef = {
   readonly id: string;
   readonly kindId: string;
   readonly label: string;
+  readonly name?: string | undefined;
   readonly refSlug: string;
 };
 

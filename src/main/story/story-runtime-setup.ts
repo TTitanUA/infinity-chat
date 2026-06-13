@@ -9,6 +9,7 @@ import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
 import type { ProjectRow, ProviderModelRow, SessionRow, StoryEntityRow } from '@main/db/schema';
 import { tokenizerProfileSchema } from '@shared/ipc';
+import { readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 import {
   validatePreparedStoryScene,
   validateStorySceneContext,
@@ -84,6 +85,7 @@ export function mapStoryEntityRefs(rows: readonly StoryEntityRow[]): StoryRuntim
 
 function mapStoryEntityRef(row: StoryEntityRow): StoryRuntimeEntityRef {
   const refSlug = row.ref_slug.trim();
+  const name = readStoryEntityName(row);
 
   if (refSlug.length === 0) {
     throw new RangeError(`Story entity is missing ref_slug: ${row.id}.`);
@@ -93,8 +95,14 @@ function mapStoryEntityRef(row: StoryEntityRow): StoryRuntimeEntityRef {
     id: row.id,
     kindId: row.kind_id,
     label: row.label,
+    ...(name === null ? {} : { name }),
     refSlug,
   };
+}
+
+function readStoryEntityName(row: StoryEntityRow): string | null {
+  const attributes = decodeJson<unknown>(row.attributes_json);
+  return readStoryEntityNameAttribute(attributes) ?? null;
 }
 
 export function resolveTokenizerProfile(chatModel: ProviderModelRow): TokenizerProfile {

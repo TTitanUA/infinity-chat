@@ -1,5 +1,6 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
 import type { StoryCharacterAssistantProfile } from './story-character-assistant-drawer-model';
 import {
@@ -220,7 +221,13 @@ export function createAssistantProfile(
   refSlug: string,
   profileDefinitions: readonly CharacterProfileFieldDefinition[],
 ): StoryCharacterAssistantProfile {
-  const displayName = `${form.label} (${refSlug})`;
+  const displayName = formatStoryEntityRef({
+    id: profileId,
+    kindId: 'character',
+    label: form.label,
+    name: form.name,
+    refSlug,
+  });
 
   return {
     agent: {

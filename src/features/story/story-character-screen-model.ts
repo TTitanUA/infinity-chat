@@ -1,4 +1,5 @@
 import type { IpcResponse } from '@shared/ipc';
+import { formatStoryEntityRef as formatSharedStoryEntityRef } from '@shared/story-entity-refs';
 import { getSourceNodeId, type CharacterEntity } from './story-character-profile-model';
 
 export type {
@@ -129,5 +130,13 @@ export function getDeleteErrorMessage(error: unknown): string {
 }
 
 function formatStoryEntityRef(entity: CharacterEntity): string {
-  return `${entity.label} (${entity.refSlug})`;
+  const name = entity.name?.trim() ?? '';
+
+  return formatSharedStoryEntityRef({
+    id: entity.id,
+    kindId: entity.kindId,
+    label: entity.label,
+    ...(name.length === 0 ? {} : { name }),
+    refSlug: entity.refSlug,
+  });
 }

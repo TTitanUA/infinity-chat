@@ -1,5 +1,6 @@
 import type { StorySubjectiveStateRow } from '@main/db/schema';
 import type { StoryCharacterAgentIntent } from '@shared/story-character-agents';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { storySubjectiveValueSchema } from '@shared/story-subjective';
 import type { StorySubjectiveProposalDraft } from './story-subjective-proposal-extractor';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
@@ -94,8 +95,8 @@ export function createImagePoiseProposalDrafts(
       continue;
     }
 
-    const audienceLabel = entityRefsById.get(audienceEntityId)?.label.trim() || 'Audience';
-    const aboutLabel = entityRefsById.get(aboutTargetId)?.label.trim() || aboutTargetId;
+    const audienceLabel = formatKnownStoryEntityRef(entityRefsById, audienceEntityId);
+    const aboutLabel = formatKnownStoryEntityRef(entityRefsById, aboutTargetId);
     const existingAudiencePhantom = audiencePhantom.strongDifferent
       ? 'strongDifferent'
       : audiencePhantom.matchingConfidence === null
@@ -130,6 +131,15 @@ export function createImagePoiseProposalDrafts(
   }
 
   return drafts;
+}
+
+function formatKnownStoryEntityRef(
+  entityRefsById: ReadonlyMap<string, StoryRuntimeEntityRef>,
+  entityId: string,
+): string {
+  const ref = entityRefsById.get(entityId);
+
+  return ref === undefined ? `неизвестная сущность ${entityId}` : formatStoryEntityRef(ref);
 }
 
 function countPublicSurfaceSignals(intent: StoryCharacterAgentIntent): number {

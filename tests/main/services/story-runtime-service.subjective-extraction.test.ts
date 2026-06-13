@@ -255,7 +255,7 @@ describe('story runtime service subjective extraction', () => {
             aboutEntityId: null,
           },
         }),
-        rationale: 'NPC image intent addressed a present scene entity.',
+        rationale: 'Намерение образа NPC направлено на присутствующую в сцене сущность.',
       });
       expect(imagePoiseProposal).toMatchObject({
         project_id: project.project.id,
@@ -270,7 +270,7 @@ describe('story runtime service subjective extraction', () => {
         user_message_id: result.userMessage.id,
         assistant_message_id: result.assistantMessage.id,
         proposed_value_json: expect.objectContaining({
-          summary: 'Nora может воспринимать Max как appear indifferent to Nora',
+          summary: 'Nora (CH_NORA_1) может воспринимать Max (CH_MAX_1) как appear indifferent to Nora',
           evidence: ['short answer'],
           confidence: 0.64,
           polarity: 0,
@@ -413,7 +413,7 @@ describe('story runtime service subjective extraction', () => {
             summary: 'appear indifferent to Nora',
             confidence: 0.65,
             source: 'agent',
-            rationale: 'NPC image intent addressed a present scene entity.',
+            rationale: 'Намерение образа NPC направлено на присутствующую в сцене сущность.',
             status: 'pending',
           },
           {
@@ -422,7 +422,7 @@ describe('story runtime service subjective extraction', () => {
             targetEntityId: max.id,
             kind: 'phantom',
             stateKey: `image:${max.id}`,
-            summary: 'Nora может воспринимать Max как appear indifferent to Nora',
+            summary: 'Nora (CH_NORA_1) может воспринимать Max (CH_MAX_1) как appear indifferent to Nora',
             confidence: 0.64,
             source: 'system',
             rationale: 'Видимая работа с образом может изменить фантом аудитории.',

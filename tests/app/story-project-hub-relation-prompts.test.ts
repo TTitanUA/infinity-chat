@@ -196,6 +196,8 @@ describe('story-project-hub-relation-prompts', () => {
         ],
         [protagonist, sister],
       ),
-    ).toBe('- Артем (CH_PROTAGONIST_1) -> Алина (CH_SESTRA_1): брат/сестра');
+    ).toBe(
+      '- Артем (роль: Протагонист, ref: CH_PROTAGONIST_1) -> Алина (роль: Сестра, ref: CH_SESTRA_1): брат/сестра',
+    );
   });
 });

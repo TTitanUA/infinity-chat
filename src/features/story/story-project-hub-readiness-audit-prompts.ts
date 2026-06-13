@@ -1,4 +1,5 @@
 import type { IpcResponse } from '@shared/ipc';
+import { formatStoryEntityRef, readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 import {
   getRecordString,
   normalizeInlineText,
@@ -123,7 +124,7 @@ function formatStoryEntitiesForAudit(
         .filter(Boolean)
         .join(' | ');
 
-      return `- ${entity.label} (${entity.refSlug})${details.length > 0 ? `: ${details}` : ''}`;
+      return `- ${formatStoryCodexEntityRef(entity)}${details.length > 0 ? `: ${details}` : ''}`;
     });
 
   return lines.length > 0 ? lines.join('\n') : '- нет';
@@ -134,7 +135,7 @@ function formatStoryRelationsForAudit(
   relations: readonly StoryCodexRelation[],
 ): string {
   const entityLabelById = new Map(
-    entities.map((entity) => [entity.id, `${entity.label} (${entity.refSlug})`] as const),
+    entities.map((entity) => [entity.id, formatStoryCodexEntityRef(entity)] as const),
   );
   const lines = relations
     .filter((relation) => relation.status === 'active')
@@ -148,4 +149,16 @@ function formatStoryRelationsForAudit(
     });
 
   return lines.length > 0 ? lines.join('\n') : '- нет';
+}
+
+function formatStoryCodexEntityRef(entity: StoryCodexEntity): string {
+  const name = readStoryEntityNameAttribute(entity.attributes);
+
+  return formatStoryEntityRef({
+    id: entity.id,
+    kindId: entity.kindId,
+    label: entity.label,
+    ...(name === undefined ? {} : { name }),
+    refSlug: entity.refSlug,
+  });
 }

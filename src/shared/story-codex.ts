@@ -39,6 +39,7 @@ export const storyCodexEntityDtoSchema = z
     kindId: storyEntityKindIdSchema,
     refSlug: storyIdSchema,
     label: trimmedStringSchema.min(1).max(300),
+    name: trimmedStringSchema.min(1).max(300).optional(),
     summary: trimmedStringSchema.max(5000),
     visibility: storyEntityVisibilitySchema,
     status: storyEntityStatusSchema,

@@ -31,7 +31,7 @@ type StoryProject = Pick<NonNullable<IpcResponse<'projects:get'>>, 'title'>;
 export const STORY_RELATIONS_NORMALIZE_TOOL_NAME = 'relations.normalize_profile';
 
 function formatRelationEntityReference(
-  entity: Pick<StoryCodexEntity, 'attributes' | 'label' | 'refSlug'>,
+  entity: Pick<StoryCodexEntity, 'attributes' | 'id' | 'kindId' | 'label' | 'refSlug'>,
 ): string {
   return formatStoryRelationEntityReference(entity);
 }

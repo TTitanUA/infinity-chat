@@ -10,6 +10,7 @@ import {
   ModalHeader,
   StatusChip,
 } from '@shared/ui';
+import { formatStoryEntityRef, readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 import type {
   StoryCodexEntity,
   StoryCodexRelation,
@@ -340,7 +341,15 @@ export function StoryReadinessAuditDialog({
 }
 
 function formatRelationEntityReference(entity: StoryCodexEntity): string {
-  return `${entity.label} (${entity.refSlug})`;
+  const name = readStoryEntityNameAttribute(entity.attributes);
+
+  return formatStoryEntityRef({
+    id: entity.id,
+    kindId: entity.kindId,
+    label: entity.label,
+    ...(name === undefined ? {} : { name }),
+    refSlug: entity.refSlug,
+  });
 }
 
 export function StoryLayerToolsSidebar({

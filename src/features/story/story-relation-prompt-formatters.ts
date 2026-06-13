@@ -1,4 +1,5 @@
 import type { JsonValue } from '@shared/ipc';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
 type StoryRelationPromptEntity = {
   readonly attributes?: JsonValue;
   readonly id: string;
@@ -45,24 +46,30 @@ export function formatStoryEntitiesForRelationPrompt(
 }
 
 export function formatStoryRelationEntityReference(
-  entity: Pick<StoryRelationPromptEntity, 'label' | 'refSlug'> & {
+  entity: Pick<StoryRelationPromptEntity, 'id' | 'kindId' | 'label' | 'refSlug'> & {
     readonly attributes?: JsonValue;
   },
 ): string {
   const attributes = toRecord(entity.attributes);
   const name = getRecordString(attributes, 'name');
-  const displayLabel = name || entity.label;
 
-  return `${displayLabel} (${entity.refSlug})`;
+  return formatStoryEntityRef({
+    id: entity.id,
+    kindId: entity.kindId,
+    label: entity.label,
+    name,
+    refSlug: entity.refSlug,
+  });
 }
 
 export function formatRelationMatrixParticipantCompact(entity: StoryRelationPromptEntity): string {
   const reference = formatStoryRelationEntityReference(entity);
-  const displayLabel = reference.slice(0, reference.lastIndexOf(` (${entity.refSlug})`));
+  const attributes = toRecord(entity.attributes);
+  const name = getRecordString(attributes, 'name');
   const details = [
     reference,
     `refSlug=${entity.refSlug}`,
-    displayLabel !== entity.label ? `label=${entity.label}` : '',
+    name && name !== entity.label ? `label=${entity.label}` : '',
     getStoryEntityTypeLabel(entity.kindId),
   ]
     .filter(Boolean)

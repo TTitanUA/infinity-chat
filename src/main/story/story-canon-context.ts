@@ -1,8 +1,9 @@
 import type { Repositories } from '@main/db/repositories';
+import { decodeJson } from '@main/db/json';
 import type { ProjectRow, SessionRow, StoryEntityRow, StoryRelationRow } from '@main/db/schema';
 import type { StoryCodexEventWithLinks } from '@main/db/repositories/story-codex';
 import type { ProviderChatMessage } from '@main/providers/types';
-import { formatStoryEntityRef } from '@shared/story-entity-refs';
+import { formatStoryEntityRef, readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
 
 export type StoryCanonContext = {
@@ -202,10 +203,13 @@ function formatEvents(
 }
 
 function formatCanonEntityRef(entity: StoryEntityRow): string {
+  const name = readStoryEntityNameAttribute(decodeJson<unknown>(entity.attributes_json));
+
   return formatStoryEntityRef({
     id: entity.id,
     kindId: entity.kind_id,
     label: normalizeInlineText(entity.label),
+    ...(name === undefined ? {} : { name }),
     refSlug: requireStoryEntityRefSlug(entity),
   });
 }

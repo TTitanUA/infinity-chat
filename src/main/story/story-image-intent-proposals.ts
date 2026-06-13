@@ -74,7 +74,7 @@ export function createImageIntentProposalDrafts(
           aboutEntityId,
         }),
       },
-      rationale: 'NPC image intent addressed a present scene entity.',
+      rationale: 'Намерение образа NPC направлено на присутствующую в сцене сущность.',
       source: 'agent',
     });
   }

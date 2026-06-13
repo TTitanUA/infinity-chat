@@ -26,9 +26,20 @@ describe('story entity refs', () => {
     label: 'CH_MAKSIM_1',
     refSlug: 'LC_SLUG_LABEL_COLLISION_1',
   } as const;
+  const sister = {
+    id: 'entity-sister',
+    kindId: 'character',
+    label: 'Сестра',
+    name: 'Алина',
+    refSlug: 'CH_SESTRA_1',
+  } as const;
 
   it('formats entity labels with stable ref slugs', () => {
     expect(formatStoryEntityRef(maxim)).toBe('Максим (CH_MAKSIM_1)');
+  });
+
+  it('formats named characters with narrative name, role label, and stable ref slug', () => {
+    expect(formatStoryEntityRef(sister)).toBe('Алина (роль: Сестра, ref: CH_SESTRA_1)');
   });
 
   it('resolves exact ref slugs before exact label and name fallback', () => {
@@ -77,6 +88,9 @@ describe('story entity refs', () => {
     );
     expect(formatStoryEntityReferenceDirectory([maxim, house])).toContain(
       'Дом бабушки (LC_DOM_BABUSHKI_1) - location',
+    );
+    expect(formatStoryEntityReferenceDirectory([sister])).toContain(
+      'Алина (роль: Сестра, ref: CH_SESTRA_1) - character',
     );
   });
 });

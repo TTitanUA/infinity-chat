@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IpcResponse } from '@shared/ipc';
 import {
   applyCharacterProposalChange,
+  createAssistantProfile,
   createCharacterForm,
   createCharacterProfileProposal,
   createRelationRows,
@@ -107,6 +108,25 @@ describe('story character screen model', () => {
 
     expect(nextForm.attributes.age).toBe('30 лет');
     expect(nextForm.attributes.appearance).toBe('темные волосы; шрам на щеке');
+  });
+
+  it('uses narrative names in the character assistant profile identity', () => {
+    const form = createCharacterForm(
+      characterEntity({
+        attributes: { name: 'Артем' },
+        label: 'Протагонист',
+        refSlug: 'CH_PROTAGONIST_1',
+      }),
+      null,
+    );
+    const profile = createAssistantProfile(
+      form,
+      'character-protagonist',
+      'CH_PROTAGONIST_1',
+      profileFieldDefinitions,
+    );
+
+    expect(profile.displayName).toBe('Артем (роль: Протагонист, ref: CH_PROTAGONIST_1)');
   });
 
   it('formats character relation rows with ref slugs and unknown placeholders', () => {

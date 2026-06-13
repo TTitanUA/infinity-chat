@@ -1,3 +1,4 @@
+import { formatStoryEntityRef, readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 import type { StoryCodexEntity, StoryCodexRelation } from './story-project-hub-map-model';
 
 export type RelationDeleteTarget = {
@@ -42,7 +43,15 @@ export function getRelationDisplayDetails(
 }
 
 function formatRelationEntityReference(entity: StoryCodexEntity): string {
-  return `${entity.label} (${entity.refSlug})`;
+  const name = readStoryEntityNameAttribute(entity.attributes);
+
+  return formatStoryEntityRef({
+    id: entity.id,
+    kindId: entity.kindId,
+    label: entity.label,
+    ...(name === undefined ? {} : { name }),
+    refSlug: entity.refSlug,
+  });
 }
 
 function normalizeInlineText(value: string): string {

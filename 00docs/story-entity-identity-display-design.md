@@ -27,7 +27,7 @@ Model-facing and memory-facing text should format characters as:
 If a character has no narrative name, fallback to:
 
 ```text
-Сестра (ref: CH_SESTRA_1)
+Сестра (CH_SESTRA_1)
 ```
 
 For non-character entities, keep the existing label-first behavior unless a kind already

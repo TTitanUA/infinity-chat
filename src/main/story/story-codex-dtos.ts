@@ -11,6 +11,7 @@ import type {
 } from '@main/db/schema';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { storyEntityKindIdSchema } from '@shared/story-codex';
+import { readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 
 export function mapStoryCodexEntityKind(
   row: StoryEntityKindRow,
@@ -29,16 +30,20 @@ export function mapStoryCodexEntity(
     throw new RangeError(`Story entity is missing ref_slug: ${row.id}.`);
   }
 
+  const attributes = decodeJson<JsonValue>(row.attributes_json);
+  const name = readStoryEntityNameAttribute(attributes);
+
   return {
     id: row.id,
     projectId: row.project_id,
     kindId: row.kind_id,
     refSlug: row.ref_slug,
     label: row.label,
+    ...(name === undefined ? {} : { name }),
     summary: row.summary,
     visibility: row.visibility,
     status: row.status,
-    attributes: decodeJson<JsonValue>(row.attributes_json),
+    attributes,
     createdAt: timestampToIso(row.created_at),
     updatedAt: timestampToIso(row.updated_at),
   };

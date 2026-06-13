@@ -39,7 +39,8 @@ describe('createImagePoiseProposalDrafts', () => {
         kind: 'phantom',
         stateKey: 'image:actor-max',
         proposedValue: {
-          summary: 'Hero может воспринимать Max как indifferent to the late hour',
+            summary:
+              'Hero (CH_HERO_1) может воспринимать Max (CH_MAX_1) как indifferent to the late hour',
           evidence: ['short answer and steady eye contact'],
           confidence: 0.58,
           polarity: 0,
@@ -76,8 +77,20 @@ describe('createImagePoiseProposalDrafts', () => {
         }),
       ],
       storyEntityRefs: [
-        { id: 'actor-player', kindId: 'character', label: 'Артем', refSlug: 'CH_PROTAGONIST_1' },
-        { id: 'actor-sister', kindId: 'character', label: 'Алина', refSlug: 'CH_SESTRA_1' },
+        {
+          id: 'actor-player',
+          kindId: 'character',
+          label: 'Протагонист',
+          name: 'Артем',
+          refSlug: 'CH_PROTAGONIST_1',
+        },
+        {
+          id: 'actor-sister',
+          kindId: 'character',
+          label: 'Сестра',
+          name: 'Алина',
+          refSlug: 'CH_SESTRA_1',
+        },
       ],
       holderEntityIds: ['actor-sister'],
       presentEntityIds: ['actor-player', 'actor-sister'],
@@ -85,7 +98,7 @@ describe('createImagePoiseProposalDrafts', () => {
 
     expect(drafts).toHaveLength(1);
     expect(drafts[0]?.proposedValue.summary).toBe(
-      'Артем может воспринимать Алина как спокойную наставницу, а не конкурента',
+      'Артем (роль: Протагонист, ref: CH_PROTAGONIST_1) может воспринимать Алина (роль: Сестра, ref: CH_SESTRA_1) как спокойную наставницу, а не конкурента',
     );
     expect(drafts[0]?.rationale).toBe(
       'Видимая работа с образом может изменить фантом аудитории.',
@@ -117,7 +130,8 @@ describe('createImagePoiseProposalDrafts', () => {
       kind: 'phantom',
       stateKey: 'image:actor-ari',
       proposedValue: {
-        summary: 'Hero может воспринимать Ari как the one who can keep the secret',
+        summary:
+          'Hero (CH_HERO_1) может воспринимать Ari (CH_ARI_1) как the one who can keep the secret',
       },
     });
   });
@@ -306,7 +320,7 @@ describe('createImagePoiseProposalDrafts', () => {
 
     expect(drafts).toHaveLength(1);
     expect(drafts[0]?.proposedValue.summary).toBe(
-      'Hero может воспринимать Max как PRIVATE_SECRET in control',
+      'Hero (CH_HERO_1) может воспринимать Max (CH_MAX_1) как PRIVATE_SECRET in control',
     );
     expect(drafts[0]?.proposedValue.summary).toContain('может воспринимать');
     expect(drafts[0]?.proposedValue.summary).not.toContain('is PRIVATE_SECRET');

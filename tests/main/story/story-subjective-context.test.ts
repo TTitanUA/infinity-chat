@@ -153,6 +153,41 @@ describe('story subjective context formatting', () => {
     expect(block).not.toContain('Bea wants to steer');
   });
 
+  it('uses narrative character names when formatting directed subjective targets', () => {
+    const block = formatStorySubjectiveContextBlock({
+      holderEntityId: 'actor-a',
+      presentEntityIds: ['actor-a', 'actor-b'],
+      rows: [
+        stateRow({
+          holderEntityId: 'actor-a',
+          targetEntityId: 'actor-b',
+          kind: 'sentiment',
+          stateKey: 'toward-sister',
+          summary: 'злится, но хочет оставаться рядом',
+        }),
+      ],
+      storyEntityRefs: [
+        {
+          id: 'actor-a',
+          kindId: 'character',
+          label: 'Протагонист',
+          name: 'Артем',
+          refSlug: 'CH_PROTAGONIST_1',
+        },
+        {
+          id: 'actor-b',
+          kindId: 'character',
+          label: 'Сестра',
+          name: 'Алина',
+          refSlug: 'CH_SESTRA_1',
+        },
+      ],
+    });
+
+    expect(block).toContain('toward Алина (роль: Сестра, ref: CH_SESTRA_1)');
+    expect(block).not.toContain('toward Сестра (CH_SESTRA_1)');
+  });
+
   it('omits absent desired images while allowing the selected active current thought', () => {
     const block = formatStorySubjectiveContextBlock({
       holderEntityId: 'actor-a',

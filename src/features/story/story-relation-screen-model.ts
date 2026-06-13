@@ -1,5 +1,9 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
+import {
+  formatStoryEntityRef as formatSharedStoryEntityRef,
+  readStoryEntityNameAttribute,
+} from '@shared/story-entity-refs';
 
 export type StoryEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type StoryRelation = IpcResponse<'storyCodex:listRelations'>[number];
@@ -20,7 +24,15 @@ export type RelationForm = {
 };
 
 export function formatStoryEntityRef(entity: StoryEntity): string {
-  return `${entity.label} (${entity.refSlug})`;
+  const name = readStoryEntityNameAttribute(entity.attributes);
+
+  return formatSharedStoryEntityRef({
+    id: entity.id,
+    kindId: entity.kindId,
+    label: entity.label,
+    ...(name === undefined ? {} : { name }),
+    refSlug: entity.refSlug,
+  });
 }
 
 export function createRelationForm(relation: StoryRelation): RelationForm {

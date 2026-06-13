@@ -1,5 +1,6 @@
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
+import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   storyMechanicsStateDeltaSchema,
   type StoryMechanicsState,
@@ -21,7 +22,9 @@ export type ExtractStoryStateDeltaInput = {
 
 type StoryMechanicsEntityRef = {
   readonly id: string;
+  readonly kindId: string;
   readonly label: string;
+  readonly name?: string;
   readonly refSlug: string;
 };
 
@@ -141,7 +144,7 @@ function createProviderMechanicsState(
 
         return entityRef === undefined
           ? '[unknown story entity]'
-          : `${entityRef.label} (${entityRef.refSlug})`;
+          : formatStoryEntityRef(entityRef);
       }),
     },
   };
