@@ -11,12 +11,19 @@ import type {
 import type { Repositories } from '@main/db/repositories';
 import { mergeSessionStorySettings } from '@main/projects/session-configuration';
 import {
+  buildCompactCheckpointSummary,
   buildStorySceneCompletionReview,
   mapStorySceneCheckpointSummariesForCompletion,
 } from '@main/story/story-scene-completion';
+import type { StorySceneCompletionCheckpointSummary } from '@main/story/story-scene-completion';
 import { projectStoryMessagesForMemoryVisible } from '@main/story/story-message-projection';
 import { selectStorySceneCheckpointRange } from '@main/story/story-scene-checkpoint-ranges';
 import type { StorySceneCheckpointSummarizer } from '@main/story/story-scene-checkpoint-summarizer';
+import type { StorySceneCompletionSummaryRegenerator } from '@main/story/story-scene-completion-summary-regenerator';
+import {
+  buildFallbackStorySceneMemoryReflection,
+  type StorySceneMemoryReflectionRegenerator,
+} from '@main/story/story-scene-memory-reflection-regenerator';
 import {
   mergeStoryCompletionReview,
   toProjectCompletionMemoryType,
@@ -27,6 +34,8 @@ import {
   storyCompletionReviewPacketSchema,
   type StoryCompletionCanonEvent,
   type StoryCompletionMemoryPromotion,
+  type StoryCompletionMemoryReflection,
+  type StoryCompletionReviewApplyInput,
   type StoryCompletionReviewPacket,
   type StoryCompletionReviewStep,
 } from '@shared/story-completion';
@@ -44,6 +53,7 @@ import type {
   StoryCompletionEventInput,
   StoryCompletionMemoryPromotionInput,
 } from '@main/db/repositories';
+import type { StoryCompletionMemoryReflectionInput } from '@main/db/repositories/story-completion';
 
 export type StoryScenesService = {
   create(input: IpcRequest<'storyScenes:create'>): Promise<IpcResponse<'storyScenes:create'>>;
@@ -69,6 +79,12 @@ export type StoryScenesService = {
   applyCompletionReviewStep(
     input: IpcRequest<'storyScenes:applyCompletionReviewStep'>,
   ): Promise<IpcResponse<'storyScenes:applyCompletionReviewStep'>>;
+  regenerateCompletionSummary(
+    input: IpcRequest<'storyScenes:regenerateCompletionSummary'>,
+  ): Promise<IpcResponse<'storyScenes:regenerateCompletionSummary'>>;
+  regenerateCompletionMemoryReflection(
+    input: IpcRequest<'storyScenes:regenerateCompletionMemoryReflection'>,
+  ): Promise<IpcResponse<'storyScenes:regenerateCompletionMemoryReflection'>>;
   finalizeCompletionReview(
     input: IpcRequest<'storyScenes:finalizeCompletionReview'>,
   ): Promise<IpcResponse<'storyScenes:finalizeCompletionReview'>>;
@@ -77,6 +93,8 @@ export type StoryScenesService = {
 export type StoryScenesServiceDependencies = {
   readonly storyCanonSemanticIndexer?: StoryCanonSemanticIndexer;
   readonly storySceneCheckpointSummarizer?: StorySceneCheckpointSummarizer;
+  readonly storySceneCompletionSummaryRegenerator?: StorySceneCompletionSummaryRegenerator;
+  readonly storySceneCompletionMemoryReflectionRegenerator?: StorySceneMemoryReflectionRegenerator;
 };
 
 export function createStoryScenesService(
@@ -272,8 +290,7 @@ export function createStoryScenesService(
             sessionId: session.id,
           }),
         });
-        const checkpointSummaries =
-          mapStorySceneCheckpointSummariesForCompletion(checkpointRows);
+        const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(checkpointRows);
 
         const completedAt = new Date().toISOString();
         const review = storyCompletionReviewPacketSchema.parse(
@@ -329,77 +346,20 @@ export function createStoryScenesService(
         throw new RangeError('Пакет завершения сцены недоступен.');
       }
 
-      const mergedReview = mergeStoryCompletionReview(review, parsed);
-      const memoryPromotions = mergedReview.memoryPromotions
-        .filter((item) => item.decision === 'approved')
-        .map((item) => ({
-          id: createId(),
-          type: toProjectCompletionMemoryType(item.type),
-          content: item.content,
-          priority: item.priority,
-          pinned: item.pinned,
-          confidence: item.confidence ?? null,
-          metadata: {
-            marker: 'story-scene-completion',
-            sourceReviewId: review.id,
-            sourceSessionId: session.id,
-            sourceCandidateId: item.sourceCandidateId ?? null,
-            sourceMemoryItemId: item.sourceMemoryItemId ?? null,
-          },
-        }));
-      const storyEvents = [
-        ...(mergedReview.sceneSummary.decision === 'approved'
-          ? [
-              {
-                id: createId(),
-                summary: mergedReview.sceneSummary.text,
-                sceneKey: session.title,
-                attributes: {
-                  kind: 'scene-summary',
-                  sourceReviewId: review.id,
-                  sourceSessionId: session.id,
-                },
-              },
-            ]
-          : []),
-        ...mergedReview.canonEvents
-          .filter((item) => item.decision === 'approved')
-          .map((item) => ({
-            id: createId(),
-            summary: item.summary,
-            sceneKey: item.sceneKey ?? session.title,
-            storyTime: item.storyTime ?? null,
-            attributes: {
-              kind: 'promoted-scene-event',
-              sourceReviewId: review.id,
-              sourceSessionId: session.id,
-              sourceEventId: item.sourceEventId ?? null,
-            },
-            entityLinks: item.entityLinks,
-          })),
-        ...mergedReview.patchNotes
-          .filter((item) => item.decision === 'approved')
-          .map((item) => ({
-            id: createId(),
-            summary: item.summary,
-            sceneKey: session.title,
-            attributes: {
-              kind: 'canon-patch-note',
-              sourceReviewId: review.id,
-              sourceSessionId: session.id,
-            },
-          })),
-      ];
+      const mergedReview = mergeCompletionReviewApplyInput(review, parsed);
+      const applyPlan = createCompletionReviewStepPlan({
+        review: mergedReview,
+        sessionTitle: session.title,
+        step: 'all',
+      });
       const appliedAt = new Date().toISOString();
+      const appliedIds = collectCompletionReviewAppliedIds(applyPlan.review);
       const appliedReview = storyCompletionReviewPacketSchema.parse({
-        ...mergedReview,
+        ...applyPlan.review,
         status: 'applied',
         updatedAt: appliedAt,
         appliedAt,
-        applied: {
-          memoryItemIds: memoryPromotions.map((item) => item.id),
-          storyEventIds: storyEvents.map((event) => event.id),
-        },
+        applied: appliedIds,
       });
       const nextStorySettings = storySceneSessionSettingsSchema.parse({
         ...storySettings,
@@ -409,9 +369,11 @@ export function createStoryScenesService(
         projectId: parsed.projectId,
         sessionId: session.id,
         reviewId: review.id,
+        expectedReviewUpdatedAt: review.updatedAt,
         settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
-        memoryPromotions,
-        storyEvents,
+        memoryPromotions: applyPlan.memoryPromotions,
+        memoryReflections: applyPlan.memoryReflections,
+        storyEvents: applyPlan.storyEvents,
       });
 
       await upsertStoryEventsSafely(
@@ -437,10 +399,9 @@ export function createStoryScenesService(
         parsed.sessionId,
         parsed.reviewId,
       );
-      const mergedReview = mergeStoryCompletionReview(review, parsed);
+      const mergedReview = mergeCompletionReviewApplyInput(review, parsed);
       const stepPlan = createCompletionReviewStepPlan({
         review: mergedReview,
-        sessionId: session.id,
         sessionTitle: session.title,
         step: parsed.step,
       });
@@ -470,26 +431,14 @@ export function createStoryScenesService(
       });
       const settings = mergeSessionStorySettings(session.settings_json, nextStorySettings);
 
-      if (stepPlan.memoryPromotions.length === 0 && stepPlan.storyEvents.length === 0) {
-        const updatedSession = await repositories.sessions.updateSession({
-          id: session.id,
-          settings,
-        });
-
-        return {
-          session: mapSession(updatedSession),
-          review: nextReview,
-          promotedMemory: [],
-          approvedCanonEvents: [],
-        };
-      }
-
       const persisted = await repositories.storyCompletion.applyCompletionReview({
         projectId: parsed.projectId,
         sessionId: session.id,
         reviewId: review.id,
+        expectedReviewUpdatedAt: review.updatedAt,
         settings,
         memoryPromotions: stepPlan.memoryPromotions,
+        memoryReflections: stepPlan.memoryReflections,
         storyEvents: stepPlan.storyEvents,
       });
 
@@ -505,6 +454,173 @@ export function createStoryScenesService(
         review: nextReview,
         promotedMemory: persisted.memoryItems.map(mapMemoryItem),
         approvedCanonEvents: persisted.storyEvents.map(mapEvent),
+      };
+    },
+
+    async regenerateCompletionSummary(input) {
+      const parsed = ipcContracts['storyScenes:regenerateCompletionSummary'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+
+      if (review.sceneSummary.appliedStoryEventId !== undefined) {
+        throw new RangeError('Итог сцены уже сохранён в канон и не может быть перегенерирован.');
+      }
+
+      const checkpointRows = await repositories.summaries.listStorySceneCheckpoints({
+        projectId: parsed.projectId,
+        sessionId: session.id,
+      });
+      const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(checkpointRows);
+      const generated =
+        dependencies.storySceneCompletionSummaryRegenerator === undefined
+          ? {
+              content: buildFallbackCompletionSummary({
+                checkpointSummaries,
+                sessionTitle: session.title,
+                storySettings,
+              }),
+            }
+          : await dependencies.storySceneCompletionSummaryRegenerator.regenerate({
+              projectId: parsed.projectId,
+              sessionId: session.id,
+              sessionTitle: session.title,
+              storySettings,
+              checkpointSummaries,
+              instructions: parsed.instructions,
+            });
+      const updatedAt = new Date().toISOString();
+      const nextReview = storyCompletionReviewPacketSchema.parse({
+        ...review,
+        updatedAt,
+        source: {
+          ...review.source,
+          summaryId: checkpointSummaries.at(-1)?.id ?? review.source.summaryId,
+        },
+        sceneSummary: {
+          ...review.sceneSummary,
+          text: generated.content,
+          decision: 'approved',
+        },
+      });
+      const nextStorySettings = storySceneSessionSettingsSchema.parse({
+        ...storySettings,
+        completionReview: nextReview,
+      });
+      const persisted = await repositories.storyCompletion.applyCompletionReview({
+        projectId: parsed.projectId,
+        sessionId: session.id,
+        reviewId: review.id,
+        expectedReviewUpdatedAt: review.updatedAt,
+        settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
+      });
+
+      return {
+        session: mapSession(persisted.session),
+        review: nextReview,
+        promotedMemory: [],
+        approvedCanonEvents: [],
+      };
+    },
+
+    async regenerateCompletionMemoryReflection(input) {
+      const parsed =
+        ipcContracts['storyScenes:regenerateCompletionMemoryReflection'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+      const reflection = review.memoryReflections.find((item) => item.id === parsed.reflectionId);
+
+      if (reflection === undefined) {
+        throw new RangeError(`Unknown completion memory reflection: ${parsed.reflectionId}.`);
+      }
+
+      if (reflection.appliedMemoryItemId !== undefined || reflection.decision === 'rejected') {
+        throw new RangeError('Рефлексия памяти уже применена и не может быть перегенерирована.');
+      }
+
+      const checkpointRows = await repositories.summaries.listStorySceneCheckpoints({
+        projectId: parsed.projectId,
+        sessionId: session.id,
+      });
+      const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(checkpointRows);
+      const memoryPromotionsById = new Map(
+        review.memoryPromotions.map((promotion) => [promotion.id, promotion]),
+      );
+      const candidatePromotions = reflection.candidatePromotionIds
+        .map((candidateId) => memoryPromotionsById.get(candidateId))
+        .filter((promotion): promotion is StoryCompletionMemoryPromotion => promotion !== undefined);
+      const regenerationInput = {
+        projectId: parsed.projectId,
+        sessionId: session.id,
+        sessionTitle: session.title,
+        storySettings,
+        checkpointSummaries,
+        subject: reflection.subject,
+        topic: reflection.topic,
+        relation: reflection.relation,
+        action: reflection.action,
+        currentContent: reflection.result.content,
+        selectedExistingMemory: reflection.existingMemory.filter(
+          (memory) => memory.selectedForSupersede,
+        ),
+        candidatePromotions,
+        instructions: parsed.instructions,
+      };
+      const generated =
+        dependencies.storySceneCompletionMemoryReflectionRegenerator === undefined
+          ? {
+              content: buildFallbackStorySceneMemoryReflection(regenerationInput),
+            }
+          : await dependencies.storySceneCompletionMemoryReflectionRegenerator.regenerate(
+              regenerationInput,
+            );
+      const updatedAt = new Date().toISOString();
+      const nextReview = storyCompletionReviewPacketSchema.parse({
+        ...review,
+        updatedAt,
+        memoryReflections: review.memoryReflections.map((item) =>
+          item.id === reflection.id
+            ? {
+                ...item,
+                decision: 'approved',
+                result: {
+                  ...item.result,
+                  content: generated.content,
+                },
+              }
+            : item,
+        ),
+      });
+      const nextStorySettings = storySceneSessionSettingsSchema.parse({
+        ...storySettings,
+        completionReview: nextReview,
+      });
+      const persisted = await repositories.storyCompletion.applyCompletionReview({
+        projectId: parsed.projectId,
+        sessionId: session.id,
+        reviewId: review.id,
+        expectedReviewUpdatedAt: review.updatedAt,
+        settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
+      });
+
+      return {
+        session: mapSession(persisted.session),
+        review: nextReview,
+        promotedMemory: [],
+        approvedCanonEvents: [],
       };
     },
 
@@ -534,13 +650,19 @@ export function createStoryScenesService(
         ...storySettings,
         completionReview: appliedReview,
       });
-      const updatedSession = await repositories.sessions.updateSession({
-        id: session.id,
+      const persisted = await repositories.storyCompletion.applyCompletionReview({
+        projectId: parsed.projectId,
+        sessionId: session.id,
+        reviewId: review.id,
+        expectedReviewUpdatedAt: review.updatedAt,
         settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
       });
 
       return {
-        session: mapSession(updatedSession),
+        session: mapSession(persisted.session),
         review: appliedReview,
         promotedMemory: [],
         approvedCanonEvents: [],
@@ -558,8 +680,24 @@ type PendingCompletionReviewContext = {
 type CompletionReviewStepPlan = {
   readonly review: StoryCompletionReviewPacket;
   readonly memoryPromotions: readonly StoryCompletionMemoryPromotionInput[];
+  readonly memoryReflections: readonly StoryCompletionMemoryReflectionInput[];
   readonly storyEvents: readonly StoryCompletionEventInput[];
 };
+
+function buildFallbackCompletionSummary(input: {
+  readonly checkpointSummaries: readonly StorySceneCompletionCheckpointSummary[];
+  readonly sessionTitle: string;
+  readonly storySettings: StorySceneSessionSettings;
+}): string {
+  const setup = input.storySettings.sceneSetup;
+  const heading = setup?.location ? `${input.sessionTitle}: ${setup.location}` : input.sessionTitle;
+  const opening = setup?.openingSituation ? `Старт: ${setup.openingSituation}` : '';
+  const compact = buildCompactCheckpointSummary(input.checkpointSummaries);
+
+  return [heading, opening, compact, 'Итог можно отредактировать вручную перед применением.']
+    .filter(Boolean)
+    .join('\n');
+}
 
 async function loadPendingCompletionReviewContext(
   repositories: Repositories,
@@ -590,34 +728,52 @@ async function loadPendingCompletionReviewContext(
 
 function createCompletionReviewStepPlan(input: {
   readonly review: StoryCompletionReviewPacket;
-  readonly sessionId: string;
   readonly sessionTitle: string;
-  readonly step: StoryCompletionReviewStep;
+  readonly step: StoryCompletionReviewStep | 'all';
 }): CompletionReviewStepPlan {
   const memoryPromotions: StoryCompletionMemoryPromotionInput[] = [];
+  const memoryReflections: StoryCompletionMemoryReflectionInput[] = [];
   const storyEvents: StoryCompletionEventInput[] = [];
+  const useMemoryReflections = hasMemoryReflectionApplyPath(input.review);
   const sceneSummary =
-    input.step === 'scene-summary' &&
+    shouldApplyCompletionReviewStep(input.step, 'scene-summary') &&
     input.review.sceneSummary.decision === 'approved' &&
     input.review.sceneSummary.appliedStoryEventId === undefined
-      ? applySceneSummaryStep(input.review, input.sessionId, input.sessionTitle, storyEvents)
+      ? applySceneSummaryStep(input.review, input.review.sessionId, input.sessionTitle, storyEvents)
       : input.review.sceneSummary;
   const reviewWithItems = storyCompletionReviewPacketSchema.parse({
     ...input.review,
     sceneSummary,
     memoryPromotions: input.review.memoryPromotions.map((item) =>
-      input.step === 'memory-promotions'
-        ? applyMemoryPromotionStep(input.review, input.sessionId, item, memoryPromotions)
+      shouldApplyCompletionReviewStep(input.step, 'memory-promotions') && !useMemoryReflections
+        ? applyMemoryPromotionStep(input.review, input.review.sessionId, item, memoryPromotions)
+        : item,
+    ),
+    memoryReflections: input.review.memoryReflections.map((item) =>
+      shouldApplyCompletionReviewStep(input.step, 'memory-reflections') && useMemoryReflections
+        ? applyMemoryReflectionStep(input.review, item, memoryReflections)
         : item,
     ),
     canonEvents: input.review.canonEvents.map((item) =>
-      input.step === 'canon-events'
-        ? applyCanonEventStep(input.review, input.sessionId, input.sessionTitle, item, storyEvents)
+      shouldApplyCompletionReviewStep(input.step, 'canon-events')
+        ? applyCanonEventStep(
+            input.review,
+            input.review.sessionId,
+            input.sessionTitle,
+            item,
+            storyEvents,
+          )
         : item,
     ),
     patchNotes: input.review.patchNotes.map((item) =>
-      input.step === 'patch-notes'
-        ? applyPatchNoteStep(input.review, input.sessionId, input.sessionTitle, item, storyEvents)
+      shouldApplyCompletionReviewStep(input.step, 'patch-notes')
+        ? applyPatchNoteStep(
+            input.review,
+            input.review.sessionId,
+            input.sessionTitle,
+            item,
+            storyEvents,
+          )
         : item,
     ),
   });
@@ -625,8 +781,16 @@ function createCompletionReviewStepPlan(input: {
   return {
     review: reviewWithItems,
     memoryPromotions,
+    memoryReflections,
     storyEvents,
   };
+}
+
+function shouldApplyCompletionReviewStep(
+  requestedStep: StoryCompletionReviewStep | 'all',
+  step: StoryCompletionReviewStep,
+): boolean {
+  return requestedStep === 'all' || requestedStep === step;
 }
 
 function applySceneSummaryStep(
@@ -679,6 +843,7 @@ function applyMemoryPromotionStep(
       sourceSessionId: sessionId,
       sourceCandidateId: item.sourceCandidateId ?? null,
       sourceMemoryItemId: item.sourceMemoryItemId ?? null,
+      subject: item.subject,
     },
   });
 
@@ -686,6 +851,60 @@ function applyMemoryPromotionStep(
     ...item,
     appliedMemoryItemId: memoryItemId,
   };
+}
+
+function applyMemoryReflectionStep(
+  review: StoryCompletionReviewPacket,
+  item: StoryCompletionMemoryReflection,
+  memoryReflections: StoryCompletionMemoryReflectionInput[],
+): StoryCompletionMemoryReflection {
+  if (item.decision !== 'approved' || item.appliedMemoryItemId !== undefined) {
+    return item;
+  }
+
+  if (item.action === 'reject') {
+    return {
+      ...item,
+      decision: 'rejected',
+      supersededMemoryItemIds: [],
+    };
+  }
+
+  const memoryItemId = createId();
+  const supersededMemoryItemIds = isSupersedingReflectionAction(item.action)
+    ? uniqueIds(
+        item.existingMemory
+          .filter((existing) => existing.selectedForSupersede)
+          .map((existing) => existing.id),
+      )
+    : [];
+
+  memoryReflections.push({
+    id: memoryItemId,
+    reflectionId: item.id,
+    type: toProjectCompletionMemoryType(item.result.type),
+    content: item.result.content,
+    priority: item.result.priority,
+    pinned: item.result.pinned,
+    confidence: item.result.confidence ?? null,
+    subject: item.subject,
+    candidatePromotionIds: item.candidatePromotionIds,
+    relation: item.relation,
+    action: item.action,
+    supersededMemoryItemIds,
+  });
+
+  return {
+    ...item,
+    appliedMemoryItemId: memoryItemId,
+    supersededMemoryItemIds,
+  };
+}
+
+function isSupersedingReflectionAction(
+  action: StoryCompletionMemoryReflection['action'],
+): boolean {
+  return action === 'merge' || action === 'replace';
 }
 
 function applyCanonEventStep(
@@ -758,6 +977,7 @@ function collectCompletionReviewAppliedIds(
     memoryItemIds: uniqueIds([
       ...review.applied.memoryItemIds,
       ...review.memoryPromotions.map((item) => item.appliedMemoryItemId),
+      ...review.memoryReflections.map((item) => item.appliedMemoryItemId),
     ]),
     storyEventIds: uniqueIds([
       ...review.applied.storyEventIds,
@@ -769,14 +989,20 @@ function collectCompletionReviewAppliedIds(
 }
 
 function listIncompleteCompletionReviewItems(review: StoryCompletionReviewPacket): string[] {
+  const incompleteMemoryItems = hasMemoryReflectionApplyPath(review)
+    ? review.memoryReflections
+        .filter((item) => item.decision === 'approved' && item.appliedMemoryItemId === undefined)
+        .map((item) => `memory-reflection:${item.id}`)
+    : review.memoryPromotions
+        .filter((item) => item.decision === 'approved' && item.appliedMemoryItemId === undefined)
+        .map((item) => `memory:${item.id}`);
+
   return [
     ...(review.sceneSummary.decision === 'approved' &&
     review.sceneSummary.appliedStoryEventId === undefined
       ? ['scene-summary']
       : []),
-    ...review.memoryPromotions
-      .filter((item) => item.decision === 'approved' && item.appliedMemoryItemId === undefined)
-      .map((item) => `memory:${item.id}`),
+    ...incompleteMemoryItems,
     ...review.canonEvents
       .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
       .map((item) => `canon:${item.id}`),
@@ -784,6 +1010,170 @@ function listIncompleteCompletionReviewItems(review: StoryCompletionReviewPacket
       .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
       .map((item) => `patch:${item.id}`),
   ];
+}
+
+function mergeCompletionReviewApplyInput(
+  review: StoryCompletionReviewPacket,
+  input: StoryCompletionReviewApplyInput,
+): StoryCompletionReviewPacket {
+  assertNoAppliedCompletionReviewEdits(review, input);
+
+  return mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input);
+}
+
+function assertNoAppliedCompletionReviewEdits(
+  review: StoryCompletionReviewPacket,
+  input: StoryCompletionReviewApplyInput,
+): void {
+  if (
+    review.sceneSummary.appliedStoryEventId !== undefined &&
+    input.sceneSummary !== undefined &&
+    (input.sceneSummary.text !== review.sceneSummary.text ||
+      input.sceneSummary.decision !== review.sceneSummary.decision)
+  ) {
+    throw new RangeError('Applied completion scene summary cannot be edited.');
+  }
+
+  const memoryPromotionsById = new Map(review.memoryPromotions.map((item) => [item.id, item]));
+
+  for (const update of input.memoryPromotions) {
+    const item = memoryPromotionsById.get(update.id);
+
+    if (
+      item?.appliedMemoryItemId !== undefined &&
+      (update.decision !== item.decision ||
+        isChanged(update.content, item.content) ||
+        isChanged(update.type, item.type) ||
+        isChanged(update.priority, item.priority) ||
+        isChanged(update.pinned, item.pinned))
+    ) {
+      throw new RangeError('Applied completion memory promotion cannot be edited.');
+    }
+  }
+
+  const memoryReflectionsById = new Map(review.memoryReflections.map((item) => [item.id, item]));
+
+  for (const update of input.memoryReflections) {
+    const item = memoryReflectionsById.get(update.id);
+
+    if (
+      item?.appliedMemoryItemId !== undefined &&
+      (update.decision !== item.decision ||
+        isChanged(update.action, item.action) ||
+        isChangedJson(update.result, item.result) ||
+        isChangedJson(update.existingMemory, item.existingMemory))
+    ) {
+      throw new RangeError('Applied completion memory reflection cannot be edited.');
+    }
+  }
+
+  const canonEventsById = new Map(review.canonEvents.map((item) => [item.id, item]));
+
+  for (const update of input.canonEvents) {
+    const item = canonEventsById.get(update.id);
+
+    if (
+      item?.appliedStoryEventId !== undefined &&
+      (update.decision !== item.decision ||
+        isChanged(update.summary, item.summary) ||
+        isChanged(update.storyTime, item.storyTime) ||
+        isChanged(update.sceneKey, item.sceneKey) ||
+        isChangedJson(update.entityLinks, item.entityLinks))
+    ) {
+      throw new RangeError('Applied completion canon event cannot be edited.');
+    }
+  }
+
+  const patchNotesById = new Map(review.patchNotes.map((item) => [item.id, item]));
+
+  for (const update of input.patchNotes) {
+    const item = patchNotesById.get(update.id);
+
+    if (
+      item?.appliedStoryEventId !== undefined &&
+      (update.decision !== item.decision || isChanged(update.summary, item.summary))
+    ) {
+      throw new RangeError('Applied completion patch note cannot be edited.');
+    }
+  }
+}
+
+function mergeMemoryReflectionUpdates(
+  review: StoryCompletionReviewPacket,
+  input: StoryCompletionReviewApplyInput,
+): StoryCompletionReviewPacket {
+  const updates = new Map(input.memoryReflections.map((item) => [item.id, item]));
+
+  assertKnownCompletionReviewIds(
+    [...updates.keys()],
+    new Set(review.memoryReflections.map((item) => item.id)),
+    'memory reflection',
+  );
+
+  return storyCompletionReviewPacketSchema.parse({
+    ...review,
+    memoryReflections: review.memoryReflections.map((item) => {
+      const update = updates.get(item.id);
+
+      if (update === undefined) {
+        return item;
+      }
+
+      return {
+        ...item,
+        decision: update.decision,
+        ...(update.action === undefined ? {} : { action: update.action }),
+        ...(update.result === undefined ? {} : { result: update.result }),
+        ...(update.existingMemory === undefined
+          ? {}
+          : {
+              existingMemory: mergeMemoryReflectionExistingMemoryUpdate(
+                item,
+                update.existingMemory,
+              ),
+            }),
+      };
+    }),
+  });
+}
+
+function mergeMemoryReflectionExistingMemoryUpdate(
+  item: StoryCompletionMemoryReflection,
+  updatedExistingMemory: readonly StoryCompletionMemoryReflection['existingMemory'][number][],
+): StoryCompletionMemoryReflection['existingMemory'] {
+  const knownById = new Map(item.existingMemory.map((existing) => [existing.id, existing]));
+  const selectedById = new Map<string, boolean>();
+
+  for (const update of updatedExistingMemory) {
+    if (!knownById.has(update.id)) {
+      throw new RangeError(`Unknown completion memory reflection existing memory: ${update.id}.`);
+    }
+
+    selectedById.set(update.id, update.selectedForSupersede);
+  }
+
+  return item.existingMemory.map((existing) => ({
+    ...existing,
+    ...(selectedById.has(existing.id)
+      ? { selectedForSupersede: selectedById.get(existing.id) === true }
+      : {}),
+  }));
+}
+
+function hasMemoryReflectionApplyPath(review: StoryCompletionReviewPacket): boolean {
+  return review.memoryReflections.length > 0;
+}
+
+function assertKnownCompletionReviewIds(
+  ids: readonly string[],
+  knownIds: ReadonlySet<string>,
+  label: string,
+): void {
+  const missingId = ids.find((id) => !knownIds.has(id));
+
+  if (missingId !== undefined) {
+    throw new RangeError(`Unknown completion ${label}: ${missingId}.`);
+  }
 }
 
 function uniqueIds(ids: readonly (string | undefined)[]): string[] {
@@ -800,6 +1190,14 @@ function uniqueIds(ids: readonly (string | undefined)[]): string[] {
   }
 
   return result;
+}
+
+function isChanged<T>(next: T | undefined, current: T): boolean {
+  return next !== undefined && next !== current;
+}
+
+function isChangedJson<T>(next: T | undefined, current: T): boolean {
+  return next !== undefined && JSON.stringify(next) !== JSON.stringify(current);
 }
 
 function areCompletionReviewsEqual(

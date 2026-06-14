@@ -56,6 +56,8 @@ import {
   type StorySceneCheckpointRunner,
 } from '@main/story/story-scene-checkpoint-runner';
 import { createStorySceneCheckpointSummarizer } from '@main/story/story-scene-checkpoint-summarizer';
+import { createStorySceneCompletionSummaryRegenerator } from '@main/story/story-scene-completion-summary-regenerator';
+import { createStorySceneMemoryReflectionRegenerator } from '@main/story/story-scene-memory-reflection-regenerator';
 import { claimAndRunStorySceneCheckpointJob } from '@main/story/story-scene-checkpoint-worker';
 import { createAppSettingsService } from './app-settings-service';
 import { createFilesService } from './files-service';
@@ -361,6 +363,15 @@ export function createBackendServices(
     repositories,
     adapterRegistry: providerAdapters,
   });
+  const storySceneCompletionSummaryRegenerator = createStorySceneCompletionSummaryRegenerator({
+    repositories,
+    adapterRegistry: providerAdapters,
+  });
+  const storySceneCompletionMemoryReflectionRegenerator =
+    createStorySceneMemoryReflectionRegenerator({
+      repositories,
+      adapterRegistry: providerAdapters,
+    });
 
   return {
     appSettings: createAppSettingsService(repositories),
@@ -412,6 +423,8 @@ export function createBackendServices(
     storyScenes: createStoryScenesService(repositories, {
       ...(storyCanonSemanticIndexer === undefined ? {} : { storyCanonSemanticIndexer }),
       storySceneCheckpointSummarizer,
+      storySceneCompletionSummaryRegenerator,
+      storySceneCompletionMemoryReflectionRegenerator,
     }),
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
       memoryExtractionPolicy,

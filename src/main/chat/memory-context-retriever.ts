@@ -32,6 +32,7 @@ export type MemoryRetrievalDecisionReason =
   | 'semantic-hit'
   | 'summary'
   | 'inactive'
+  | 'superseded'
   | 'not-visible'
   | 'pinned-duplicate'
   | 'budget-exhausted'
@@ -166,10 +167,12 @@ export function createMemoryContextRetriever(
       const referencedFileIds = normalizeReferencedFileIds(input.referencedFileIds);
       const visibleMemory = filterFileMemoryByReferencedFileIds(
         filterMemoryItemsForProjectSettings(
-          await dependencies.repositories.memory.listProjectMemory({
-            projectId: input.projectId,
-            sessionId: input.sessionId,
-          }),
+          filterSupersededMemoryItems(
+            await dependencies.repositories.memory.listProjectMemory({
+              projectId: input.projectId,
+              sessionId: input.sessionId,
+            }),
+          ),
           input.filters,
         ),
         referencedFileIds,
@@ -253,6 +256,15 @@ async function retrieveRelevantItems(
 
   for (const row of rows) {
     const score = hitScoreById.get(row.id) ?? 0;
+
+    if (isSupersededMemoryItem(row)) {
+      dropped.push(
+        toMemoryRetrievalDecision(row, 'superseded', estimateTextTokens(row.content), {
+          score,
+        }),
+      );
+      continue;
+    }
 
     if (row.status !== 'active') {
       dropped.push(
@@ -452,6 +464,21 @@ function filterFileMemoryByReferencedFileIds(
 
     return item.source_file_id !== null && referencedFileIdSet.has(item.source_file_id);
   });
+}
+
+function filterSupersededMemoryItems(items: readonly MemoryItemRow[]): MemoryItemRow[] {
+  return items.filter((item) => !isSupersededMemoryItem(item));
+}
+
+function isSupersededMemoryItem(item: MemoryItemRow): boolean {
+  const metadata = item.metadata_json;
+
+  return (
+    metadata !== null &&
+    typeof metadata === 'object' &&
+    !Array.isArray(metadata) &&
+    (metadata.superseded === true || metadata.superseded === 'true')
+  );
 }
 
 function normalizeReferencedFileIds(fileIds: readonly string[] | undefined): string[] {

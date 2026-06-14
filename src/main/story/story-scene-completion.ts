@@ -1,14 +1,22 @@
 import { createId } from '@main/db/ids';
+import { decodeJson } from '@main/db/json';
 import type { Repositories } from '@main/db/repositories';
-import type { MemoryCandidateRow, MemoryItemRow, MessageRow } from '@main/db/schema';
+import type {
+  MemoryCandidateRow,
+  MemoryItemRow,
+  MessageRow,
+  StoryEntityRow,
+} from '@main/db/schema';
+import { readStoryEntityNameAttribute } from '@shared/story-entity-refs';
 import { storySceneCheckpointMetadataSchema } from '@shared/story-scene-checkpoints';
 import type {
   StoryCompletionCanonEvent,
   StoryCompletionMemoryPromotion,
+  StoryCompletionMemorySubject,
   StoryCompletionReviewPacket,
 } from '@shared/story-completion';
-import { storyCompletionTextMaxLength } from '@shared/story-completion';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
+import { buildStorySceneMemoryReflections } from './story-scene-memory-reflection';
 import { projectStoryMessageForMemoryVisible } from './story-message-projection';
 
 export type BuildStorySceneCompletionReviewInput = {
@@ -25,14 +33,21 @@ export type StorySceneCompletionCheckpointSummary = {
   readonly content: string;
 };
 
-const completionSummaryTruncationNotice =
-  '\n\n[Сводка обрезана до лимита ревью. Полные checkpoint-сводки остаются доступны отдельно.]';
+const compactSummarySnippetMaxLength = 560;
 
 export async function buildStorySceneCompletionReview(
   repositories: Repositories,
   input: BuildStorySceneCompletionReviewInput,
 ): Promise<StoryCompletionReviewPacket> {
-  const [recentMessages, snapshot, sessionMemory, candidates, sessionEvents] = await Promise.all([
+  const [
+    recentMessages,
+    snapshot,
+    sessionMemory,
+    projectMemory,
+    candidates,
+    sessionEvents,
+    characterEntities,
+  ] = await Promise.all([
     repositories.messages.listRecentMessages(input.sessionId, 30),
     repositories.storyState.getCurrentSnapshot({
       projectId: input.projectId,
@@ -43,6 +58,10 @@ export async function buildStorySceneCompletionReview(
       projectId: input.projectId,
       sessionId: input.sessionId,
     }),
+    repositories.memory.listActiveMemory({
+      scopeType: 'project',
+      projectId: input.projectId,
+    }),
     repositories.memory.listCandidates({
       projectId: input.projectId,
       sessionId: input.sessionId,
@@ -52,6 +71,10 @@ export async function buildStorySceneCompletionReview(
       projectId: input.projectId,
       sessionId: input.sessionId,
       includeArchived: false,
+    }),
+    repositories.storyCodex.listEntities({
+      projectId: input.projectId,
+      kindId: 'character',
     }),
   ]);
   const completedMessages = recentMessages.filter(
@@ -69,6 +92,16 @@ export async function buildStorySceneCompletionReview(
     messages: completedMessages,
     sessionTitle: input.sessionTitle,
     storySettings: input.storySettings,
+  });
+  const memoryPromotions = [
+    ...sessionMemory.map((item) => memoryItemToPromotion(item, characterEntities)),
+    ...currentSceneCandidates.map((candidate) =>
+      candidateToPromotion(candidate, characterEntities),
+    ),
+  ];
+  const memoryReflections = buildStorySceneMemoryReflections({
+    existingMemory: projectMemory,
+    memoryPromotions,
   });
 
   return {
@@ -89,10 +122,8 @@ export async function buildStorySceneCompletionReview(
       text: sceneSummary,
       decision: 'approved',
     },
-    memoryPromotions: [
-      ...sessionMemory.map(memoryItemToPromotion),
-      ...currentSceneCandidates.map(candidateToPromotion),
-    ],
+    memoryPromotions,
+    memoryReflections,
     canonEvents: sessionEvents.map(
       (event): StoryCompletionCanonEvent => ({
         id: createId(),
@@ -173,35 +204,47 @@ function buildSceneSummary(input: {
         .join('\n');
   const heading = setup?.location ? `${input.sessionTitle}: ${setup.location}` : input.sessionTitle;
   const opening = setup?.openingSituation ? `Старт: ${setup.openingSituation}` : '';
-  const checkpointSummary =
-    !hasCheckpointSummaries
-      ? ''
-      : [
-          'Сжатые фрагменты сцены:',
-          ...input.checkpointSummaries.map(
-            (checkpoint, index) => `${index + 1}. ${checkpoint.content}`,
-          ),
-        ].join('\n');
+  const checkpointSummary = hasCheckpointSummaries
+    ? buildCompactCheckpointSummary(input.checkpointSummaries)
+    : '';
 
-  return fitCompletionSummaryText(
+  return (
     [heading, opening, checkpointSummary, latest].filter(Boolean).join('\n').trim() ||
-      input.sessionTitle,
+    input.sessionTitle
   );
 }
 
-function fitCompletionSummaryText(value: string): string {
-  const trimmed = value.trim();
+export function buildCompactCheckpointSummary(
+  checkpointSummaries: readonly StorySceneCompletionCheckpointSummary[],
+): string {
+  const count = checkpointSummaries.length;
+  const first = checkpointSummaries[0];
+  const last = checkpointSummaries.at(-1);
 
-  if (trimmed.length <= storyCompletionTextMaxLength) {
+  if (first === undefined) {
+    return '';
+  }
+
+  if (last === undefined || last.id === first.id) {
+    return `Черновой итог по 1 сводке чекпоинта: ${compactSummarySnippet(first.content)}`;
+  }
+
+  return [
+    `Черновой итог по ${count} сводкам чекпоинтов.`,
+    `Начало: ${compactSummarySnippet(first.content)}`,
+    `Финал: ${compactSummarySnippet(last.content)}`,
+    'Проверьте сводки чекпоинтов выше и перегенерируйте итог перед утверждением.',
+  ].join('\n');
+}
+
+function compactSummarySnippet(value: string): string {
+  const trimmed = value.trim().replace(/\s+/gu, ' ');
+
+  if (trimmed.length <= compactSummarySnippetMaxLength) {
     return trimmed;
   }
 
-  const prefixLength = Math.max(
-    1,
-    storyCompletionTextMaxLength - completionSummaryTruncationNotice.length,
-  );
-
-  return `${trimmed.slice(0, prefixLength).trimEnd()}${completionSummaryTruncationNotice}`;
+  return `${trimmed.slice(0, compactSummarySnippetMaxLength).trimEnd()}...`;
 }
 
 export function mapStorySceneCheckpointSummariesForCompletion(
@@ -230,30 +273,277 @@ export function mapStorySceneCheckpointSummariesForCompletion(
   });
 }
 
-function memoryItemToPromotion(item: MemoryItemRow): StoryCompletionMemoryPromotion {
+function memoryItemToPromotion(
+  item: MemoryItemRow,
+  characterEntities: readonly StoryEntityRow[],
+): StoryCompletionMemoryPromotion {
+  const subject = inferStoryCompletionMemorySubject(
+    item.content,
+    item.metadata_json,
+    characterEntities,
+  );
+
   return {
     id: createId(),
     source: 'session-memory',
     sourceMemoryItemId: item.id,
     content: item.content,
-    type: item.type,
+    type: normalizeCompletionMemoryType(item.type, item.content, subject),
     priority: item.priority,
     pinned: item.pinned === true,
     confidence: item.confidence,
+    subject,
     decision: 'approved',
   };
 }
 
-function candidateToPromotion(candidate: MemoryCandidateRow): StoryCompletionMemoryPromotion {
+function candidateToPromotion(
+  candidate: MemoryCandidateRow,
+  characterEntities: readonly StoryEntityRow[],
+): StoryCompletionMemoryPromotion {
+  const subject = inferStoryCompletionMemorySubject(
+    candidate.content,
+    candidate.metadata_json,
+    characterEntities,
+  );
+
   return {
     id: createId(),
     source: 'candidate',
     sourceCandidateId: candidate.id,
     content: candidate.content,
-    type: candidate.type,
+    type: normalizeCompletionMemoryType(candidate.type, candidate.content, subject),
     priority: 0,
     pinned: false,
     confidence: candidate.confidence,
+    subject,
     decision: 'approved',
   };
+}
+
+function inferStoryCompletionMemorySubject(
+  content: string,
+  metadata: unknown,
+  characterEntities: readonly StoryEntityRow[],
+): StoryCompletionMemorySubject {
+  const metadataSubject = readStoryCompletionMemorySubjectFromMetadata(metadata);
+
+  if (metadataSubject !== null) {
+    return metadataSubject;
+  }
+
+  const matchedEntities = characterEntities.filter((entity) =>
+    contentMentionsEntity(content, entity),
+  );
+
+  if (matchedEntities.length === 0) {
+    return worldMemorySubject();
+  }
+
+  if (matchedEntities.length === 1) {
+    return characterMemorySubject(matchedEntities[0]!);
+  }
+
+  return groupMemorySubject(orderEntitiesByMention(content, matchedEntities));
+}
+
+function readStoryCompletionMemorySubjectFromMetadata(
+  metadata: unknown,
+): StoryCompletionMemorySubject | null {
+  const decoded = decodeJson<unknown>(metadata);
+
+  if (!isRecord(decoded)) {
+    return null;
+  }
+
+  const value = decoded.storyMemorySubject ?? decoded.memorySubject ?? decoded.subject;
+
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  if (value.kind === 'world') {
+    return worldMemorySubject();
+  }
+
+  if (value.kind === 'group') {
+    const label = typeof value.label === 'string' ? value.label.trim() : '';
+
+    if (label.length === 0) {
+      return null;
+    }
+
+    return {
+      kind: 'group',
+      entityId: null,
+      label,
+      refSlug: null,
+    };
+  }
+
+  if (value.kind !== 'character') {
+    return null;
+  }
+
+  const entityId = typeof value.entityId === 'string' ? value.entityId.trim() : '';
+  const label = typeof value.label === 'string' ? value.label.trim() : '';
+  const refSlug = typeof value.refSlug === 'string' ? value.refSlug.trim() : '';
+
+  if (entityId.length === 0 || label.length === 0) {
+    return null;
+  }
+
+  return {
+    kind: 'character',
+    entityId,
+    label,
+    refSlug: refSlug.length === 0 ? null : refSlug,
+  };
+}
+
+function contentMentionsEntity(content: string, entity: StoryEntityRow): boolean {
+  return entitySubjectTerms(entity).some((term) => containsStandaloneTerm(content, term));
+}
+
+function entitySubjectTerms(entity: StoryEntityRow): readonly string[] {
+  const attributes = decodeJson<unknown>(entity.attributes_json);
+  const name = readStoryEntityNameAttribute(attributes);
+  const terms = [name, entity.label, entity.ref_slug]
+    .filter((term): term is string => term !== undefined && term.trim().length > 1)
+    .map((term) => term.trim());
+
+  return [...new Set(terms)];
+}
+
+function containsStandaloneTerm(content: string, term: string): boolean {
+  const escapedForms = entityTermForms(term).map((form) =>
+    form.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'),
+  );
+
+  if (escapedForms.length === 0) {
+    return false;
+  }
+
+  const pattern = new RegExp(
+    `(^|[^\\p{L}\\p{N}_])(?:${escapedForms.join('|')})($|[^\\p{L}\\p{N}_])`,
+    'iu',
+  );
+
+  return pattern.test(content);
+}
+
+function entityTermForms(term: string): readonly string[] {
+  const trimmed = term.trim();
+
+  if (trimmed.length === 0 || trimmed.includes('_')) {
+    return [trimmed];
+  }
+
+  if (!/^[\p{L}-]+$/u.test(trimmed)) {
+    return [trimmed];
+  }
+
+  const lower = trimmed.toLocaleLowerCase('ru');
+  const forms = new Set([trimmed]);
+
+  for (const suffix of ['а', 'у', 'ом', 'е', 'ом', 'ой', 'ы', 'и']) {
+    forms.add(`${trimmed}${suffix}`);
+  }
+
+  if (lower.endsWith('а') || lower.endsWith('я')) {
+    const base = trimmed.slice(0, -1);
+
+    if (base.length >= 2) {
+      for (const suffix of ['ы', 'и', 'е', 'у', 'ю', 'ой', 'ей']) {
+        forms.add(`${base}${suffix}`);
+      }
+    }
+  }
+
+  return [...forms];
+}
+
+function orderEntitiesByMention(
+  content: string,
+  entities: readonly StoryEntityRow[],
+): readonly StoryEntityRow[] {
+  return [...entities].sort((first, second) => {
+    const firstIndex = firstEntityMentionIndex(content, first);
+    const secondIndex = firstEntityMentionIndex(content, second);
+
+    return firstIndex - secondIndex;
+  });
+}
+
+function firstEntityMentionIndex(content: string, entity: StoryEntityRow): number {
+  const indexes = entitySubjectTerms(entity).flatMap((term) =>
+    entityTermForms(term).map((form) =>
+      content.toLocaleLowerCase('ru').indexOf(form.toLocaleLowerCase('ru')),
+    ),
+  );
+  const found = indexes.filter((index) => index >= 0);
+
+  return found.length === 0 ? Number.MAX_SAFE_INTEGER : Math.min(...found);
+}
+
+function characterMemorySubject(entity: StoryEntityRow): StoryCompletionMemorySubject {
+  const attributes = decodeJson<unknown>(entity.attributes_json);
+  const name = readStoryEntityNameAttribute(attributes);
+
+  return {
+    kind: 'character',
+    entityId: entity.id,
+    label: name ?? entity.label,
+    refSlug: entity.ref_slug,
+  };
+}
+
+function worldMemorySubject(): StoryCompletionMemorySubject {
+  return {
+    kind: 'world',
+    entityId: null,
+    label: 'мир',
+    refSlug: null,
+  };
+}
+
+function groupMemorySubject(entities: readonly StoryEntityRow[]): StoryCompletionMemorySubject {
+  return {
+    kind: 'group',
+    entityId: null,
+    label: formatGroupSubjectLabel(entities),
+    refSlug: null,
+  };
+}
+
+function formatGroupSubjectLabel(entities: readonly StoryEntityRow[]): string {
+  const labels = entities.map((entity) => characterMemorySubject(entity).label);
+
+  if (labels.length <= 2) {
+    return labels.join(' и ');
+  }
+
+  return `${labels.slice(0, -1).join(', ')} и ${labels.at(-1)}`;
+}
+
+function normalizeCompletionMemoryType(
+  type: StoryCompletionMemoryPromotion['type'],
+  content: string,
+  subject: StoryCompletionMemorySubject,
+): StoryCompletionMemoryPromotion['type'] {
+  if (type !== 'fact' || subject.kind === 'world') {
+    return type;
+  }
+
+  return isPreferenceMemoryContent(content) ? 'preference' : 'note';
+}
+
+function isPreferenceMemoryContent(content: string): boolean {
+  return /(^|[^\p{L}\p{N}_])(?:любит|не любит|предпочитает|нравится|нравятся|ненавидит|избегает)($|[^\p{L}\p{N}_])/iu.test(
+    content,
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

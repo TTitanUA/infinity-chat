@@ -322,6 +322,142 @@ describe('memory extraction worker', () => {
     }
   });
 
+  it('tells story extraction about known scene memory and skips near duplicate candidates', async () => {
+    const { cleanup, jobQueue, repositories } = await createWorkerFixture();
+
+    try {
+      const provider = await repositories.providers.createProvider({
+        name: 'Story LLM Dedup Provider',
+        kind: 'mock',
+      });
+      const chatModel = await repositories.providers.createModel({
+        providerId: provider.id,
+        name: 'mock-chat',
+        providerModelId: 'mock-chat',
+        modelType: 'chat',
+      });
+      const project = await repositories.projects.createProject({
+        title: 'Story Memory Dedup Project',
+        type: 'interactive-story',
+        tags: [],
+        providerId: provider.id,
+        chatModelId: chatModel.id,
+      });
+      const session = await repositories.sessions.createSession({
+        projectId: project.id,
+        title: 'Story Scene',
+        settings: { story: storySceneSettings('ready') },
+      });
+      const existingCandidate = await repositories.memory.createMemoryCandidate({
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        type: 'fact',
+        content: 'Артем любит программирование, машины и бокс.',
+        confidence: 0.85,
+        sourceType: 'message',
+        metadata: { extractor: 'llm-memory-v1' },
+      });
+      const userMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'user',
+        content: 'Артем показывает Алине старую программу.',
+      });
+      const assistantMessage = await repositories.messages.appendMessage({
+        projectId: project.id,
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'Алина замечает, что он оживился.',
+      });
+      const llmExtractor = {
+        extract: vi.fn(async (input) => {
+          expect(input.knownMemory).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                content: 'Артем любит программирование, машины и бокс.',
+                source: 'pending-candidate',
+                type: 'fact',
+              }),
+            ]),
+          );
+
+          return [
+            {
+              scopeType: 'session' as const,
+              projectId: project.id,
+              sessionId: session.id,
+              type: 'fact' as const,
+              content: 'Артем любит программировать, машины и бокс.',
+              confidence: 0.91,
+              sourceType: 'message' as const,
+              sourceMessageId: assistantMessage.id,
+              metadata: {
+                extractor: 'llm-memory-v1',
+                sourceRole: 'assistant',
+              },
+            },
+            {
+              scopeType: 'session' as const,
+              projectId: project.id,
+              sessionId: session.id,
+              type: 'fact' as const,
+              content: 'Алина замечает, что Артем оживляется, когда говорит о программах.',
+              confidence: 0.86,
+              sourceType: 'message' as const,
+              sourceMessageId: assistantMessage.id,
+              metadata: {
+                extractor: 'llm-memory-v1',
+                sourceRole: 'assistant',
+              },
+            },
+          ];
+        }),
+      };
+
+      await jobQueue.enqueue({
+        type: 'memory.extract',
+        scopeType: 'session',
+        projectId: project.id,
+        sessionId: session.id,
+        userStatus: 'Ищем кандидаты памяти',
+        details: {
+          source: 'story-narrator-turn',
+          candidateScopeType: 'session',
+          userMessageId: userMessage.id,
+          assistantMessageId: assistantMessage.id,
+        },
+      });
+
+      await expect(
+        claimAndRunMemoryExtractionJob({
+          repositories,
+          jobQueue,
+          llmExtractor,
+        }),
+      ).resolves.toEqual({ candidateCount: 1, createdCount: 1, reusedCount: 0 });
+
+      const candidates = await repositories.memory.listCandidates({
+        projectId: project.id,
+        sessionId: session.id,
+      });
+
+      expect(candidates).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: existingCandidate.id }),
+          expect.objectContaining({
+            content: 'Алина замечает, что Артем оживляется, когда говорит о программах.',
+          }),
+        ]),
+      );
+      expect(candidates.map((candidate) => candidate.content)).not.toContain(
+        'Артем любит программировать, машины и бокс.',
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('does not duplicate candidates or candidate-created events across repeated extraction jobs', async () => {
     const { cleanup, jobQueue, repositories } = await createWorkerFixture();
 

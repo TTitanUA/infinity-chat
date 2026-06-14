@@ -1,0 +1,795 @@
+import { decodeJson } from '@main/db/json';
+import type { MemoryItemRow } from '@main/db/schema';
+import type {
+  StoryCompletionMemoryPromotion,
+  StoryCompletionMemoryReflection,
+  StoryCompletionMemorySubject,
+} from '@shared/story-completion';
+
+type ExistingMemoryMatch = {
+  readonly item: MemoryItemRow;
+  readonly subject: StoryCompletionMemorySubject;
+  readonly similarity: number;
+  readonly sharedRoots: readonly string[];
+  readonly sharedCueRoots: readonly string[];
+  readonly sharedTopicRoots: readonly string[];
+};
+
+type MemoryPromotionGroup = {
+  readonly candidates: readonly StoryCompletionMemoryPromotion[];
+  readonly primary: StoryCompletionMemoryPromotion;
+};
+
+const duplicateSimilarityThreshold = 0.86;
+const relatedSimilarityThreshold = 0.45;
+const topicMaxLength = 80;
+
+const stopWords = new Set([
+  'а',
+  'без',
+  'более',
+  'бы',
+  'был',
+  'была',
+  'были',
+  'было',
+  'в',
+  'во',
+  'все',
+  'для',
+  'до',
+  'его',
+  'ее',
+  'если',
+  'есть',
+  'и',
+  'из',
+  'или',
+  'к',
+  'как',
+  'ко',
+  'на',
+  'над',
+  'не',
+  'но',
+  'о',
+  'об',
+  'она',
+  'они',
+  'он',
+  'от',
+  'по',
+  'под',
+  'после',
+  'при',
+  'с',
+  'со',
+  'у',
+  'что',
+  'это',
+]);
+
+const evolutionCueRoots = new Set([
+  'договор',
+  'измен',
+  'нач',
+  'намер',
+  'остан',
+  'отказ',
+  'перенес',
+  'план',
+  'поед',
+  'продолж',
+  'реш',
+  'состо',
+  'стал',
+  'стан',
+  'теперь',
+  'цель',
+]);
+
+const genericTopicRoots = new Set([
+  'дел',
+  'дела',
+  'делать',
+  'купил',
+  'купит',
+  'купить',
+  'покуп',
+  'план',
+  'сдела',
+]);
+
+export function buildStorySceneMemoryReflections(input: {
+  readonly existingMemory: readonly MemoryItemRow[];
+  readonly memoryPromotions: readonly StoryCompletionMemoryPromotion[];
+}): StoryCompletionMemoryReflection[] {
+  const subjects = uniqueSubjects(input.memoryPromotions.map((promotion) => promotion.subject));
+  const existingMemory = input.existingMemory
+    .filter((item) => !isSupersededMemory(item))
+    .map((item) => ({
+      item,
+      subject: inferExistingMemorySubject(item, subjects),
+    }));
+
+  const promotionGroups = consolidateMemoryPromotions(input.memoryPromotions);
+
+  return promotionGroups.map((group) => {
+    const promotion = group.primary;
+    const sameSubjectMemory = existingMemory.filter(
+      (existing) => subjectKey(existing.subject) === subjectKey(promotion.subject),
+    );
+    const matches = sameSubjectMemory.map((existing) =>
+      buildExistingMemoryMatch(existing.item, existing.subject, promotion),
+    );
+    const bestDuplicate = matches.find(
+      (match) => match.similarity >= duplicateSimilarityThreshold,
+    );
+
+    if (bestDuplicate !== undefined) {
+      return buildReflection({
+        action: 'reject',
+        group,
+        existing: bestDuplicate,
+        relation: 'duplicate',
+        resultContent: bestDuplicate.item.content,
+      });
+    }
+
+    const bestRelated = findBestRelatedMemory(matches);
+
+    if (bestRelated === null) {
+      return buildReflection({
+        action: 'create',
+        group,
+        existing: null,
+        relation: 'new',
+        resultContent: promotion.content,
+      });
+    }
+
+    const isEvolution =
+      bestRelated.sharedRoots.length > 0 &&
+      (bestRelated.sharedCueRoots.length > 0 || contentHasEvolutionCue(promotion.content));
+
+    return buildReflection({
+      action: 'merge',
+      group,
+      existing: bestRelated,
+      relation: isEvolution ? 'evolution' : 'refinement',
+      resultContent: mergeMemoryContent(bestRelated.item.content, promotion.content, isEvolution),
+    });
+  });
+}
+
+function buildReflection(input: {
+  readonly action: StoryCompletionMemoryReflection['action'];
+  readonly group: MemoryPromotionGroup;
+  readonly existing: ExistingMemoryMatch | null;
+  readonly relation: StoryCompletionMemoryReflection['relation'];
+  readonly resultContent: string;
+}): StoryCompletionMemoryReflection {
+  const candidate = input.group.primary;
+  const resultConfidence = candidate.confidence ?? input.existing?.item.confidence;
+  const existingMemory =
+    input.existing === null
+      ? []
+      : [
+          {
+            id: input.existing.item.id,
+            content: input.existing.item.content,
+            type: input.existing.item.type,
+            subject: input.existing.subject,
+            selectedForSupersede:
+              input.action === 'merge' || input.action === 'replace' ? true : false,
+          },
+        ];
+
+  return {
+    id: buildStableReflectionId(
+      candidate.subject,
+      input.group.candidates.map((promotion) => promotion.id).sort((left, right) => left.localeCompare(right)),
+      input.existing?.item.id ?? null,
+      input.relation,
+    ),
+    subject: candidate.subject,
+    topic: extractTopic(candidate.content, candidate.subject),
+    relation: input.relation,
+    action: input.action,
+    existingMemory,
+    candidatePromotionIds: input.group.candidates.map((promotion) => promotion.id),
+    result: {
+      content: input.resultContent,
+      type: candidate.type,
+      priority: Math.max(
+        ...input.group.candidates.map((promotion) => promotion.priority),
+        input.existing?.item.priority ?? 0,
+      ),
+      pinned:
+        input.group.candidates.some((promotion) => promotion.pinned) ||
+        input.existing?.item.pinned === true,
+      ...(resultConfidence === undefined ? {} : { confidence: resultConfidence }),
+    },
+    decision: 'approved',
+    supersededMemoryItemIds: [],
+  };
+}
+
+function consolidateMemoryPromotions(
+  promotions: readonly StoryCompletionMemoryPromotion[],
+): readonly MemoryPromotionGroup[] {
+  const groups: StoryCompletionMemoryPromotion[][] = [];
+
+  for (const promotion of promotions) {
+    const matchingGroup = groups.find((group) =>
+      group.some((existingPromotion) => shouldGroupPromotions(existingPromotion, promotion)),
+    );
+
+    if (matchingGroup === undefined) {
+      groups.push([promotion]);
+      continue;
+    }
+
+    matchingGroup.push(promotion);
+  }
+
+  return groups.map((candidates) => ({
+    candidates,
+    primary: findPrimaryPromotion(candidates),
+  }));
+}
+
+function shouldGroupPromotions(
+  left: StoryCompletionMemoryPromotion,
+  right: StoryCompletionMemoryPromotion,
+): boolean {
+  if (subjectKey(left.subject) !== subjectKey(right.subject) || left.type !== right.type) {
+    return false;
+  }
+
+  if (normalizeContentForSimilarity(left.content) === normalizeContentForSimilarity(right.content)) {
+    return true;
+  }
+
+  const leftRoots = meaningfulRoots(left.content, left.subject);
+  const rightRoots = meaningfulRoots(right.content, right.subject);
+  const leftRootSet = new Set(leftRoots);
+  const rightRootSet = new Set(rightRoots);
+  const sharedRoots = [...leftRootSet].filter((root) => rightRootSet.has(root));
+  const minRootCount = Math.min(leftRootSet.size, rightRootSet.size);
+
+  if (minRootCount === 0) {
+    return false;
+  }
+
+  const similarity = normalizedRootSimilarity(leftRoots, rightRoots);
+  const containment = sharedRoots.length / minRootCount;
+  const sharedCueRoots = sharedRoots.filter((root) => evolutionCueRoots.has(root));
+  const sharedTopicRoots = sharedRoots.filter(
+    (root) =>
+      isSpecificTopicRoot(root) &&
+      !isSharedNamedEntityRoot(root, left.content, right.content),
+  );
+
+  return (
+    similarity >= 0.72 ||
+    (sharedRoots.length >= 3 && containment >= 0.75) ||
+    (sharedCueRoots.length > 0 && sharedRoots.length >= 3 && containment >= 0.6) ||
+    (sharedCueRoots.length > 0 &&
+      sharedTopicRoots.length > 0 &&
+      contentHasEvolutionCue(left.content) &&
+      contentHasEvolutionCue(right.content))
+  );
+}
+
+function isSharedNamedEntityRoot(root: string, leftContent: string, rightContent: string): boolean {
+  return namedEntityRoots(leftContent).has(root) && namedEntityRoots(rightContent).has(root);
+}
+
+function namedEntityRoots(content: string): ReadonlySet<string> {
+  const roots = new Set<string>();
+  const pattern = /(^|[^\p{L}\p{N}_])(\p{Lu}[\p{L}\p{N}_-]*)/gu;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(content)) !== null) {
+    const prefix = match[1] ?? '';
+    const token = match[2] ?? '';
+
+    if (prefix.length === 0) {
+      continue;
+    }
+
+    roots.add(normalizeRoot(token));
+  }
+
+  return roots;
+}
+
+function findPrimaryPromotion(
+  candidates: readonly StoryCompletionMemoryPromotion[],
+): StoryCompletionMemoryPromotion {
+  return [...candidates].sort((left, right) => {
+    const priorityDiff = right.priority - left.priority;
+
+    if (priorityDiff !== 0) {
+      return priorityDiff;
+    }
+
+    if (left.pinned !== right.pinned) {
+      return left.pinned ? -1 : 1;
+    }
+
+    const rootCountDiff =
+      meaningfulRoots(right.content, right.subject).length -
+      meaningfulRoots(left.content, left.subject).length;
+
+    if (rootCountDiff !== 0) {
+      return rootCountDiff;
+    }
+
+    const lengthDiff = right.content.length - left.content.length;
+
+    if (lengthDiff !== 0) {
+      return lengthDiff;
+    }
+
+    return left.id.localeCompare(right.id);
+  })[0]!;
+}
+
+function buildExistingMemoryMatch(
+  item: MemoryItemRow,
+  subject: StoryCompletionMemorySubject,
+  promotion: StoryCompletionMemoryPromotion,
+): ExistingMemoryMatch {
+  const existingRoots = meaningfulRoots(item.content, subject);
+  const candidateRoots = meaningfulRoots(promotion.content, promotion.subject);
+  const candidateRootSet = new Set(candidateRoots);
+  const sharedRoots = [...new Set(existingRoots.filter((root) => candidateRootSet.has(root)))];
+  const sharedCueRoots = sharedRoots.filter((root) => evolutionCueRoots.has(root));
+  const sharedTopicRoots = sharedRoots.filter(
+    (root) =>
+      isSpecificTopicRoot(root) &&
+      !isSharedNamedEntityRoot(root, item.content, promotion.content),
+  );
+
+  return {
+    item,
+    subject,
+    similarity: normalizedRootSimilarity(existingRoots, candidateRoots),
+    sharedRoots,
+    sharedCueRoots,
+    sharedTopicRoots,
+  };
+}
+
+function findBestRelatedMemory(matches: readonly ExistingMemoryMatch[]): ExistingMemoryMatch | null {
+  const related = matches.filter(hasStrongRelatedEvidence);
+
+  if (related.length === 0) {
+    return null;
+  }
+
+  return [...related].sort((left, right) => {
+    const scoreDiff = matchScore(right) - matchScore(left);
+
+    if (scoreDiff !== 0) {
+      return scoreDiff;
+    }
+
+    return left.item.id.localeCompare(right.item.id);
+  })[0]!;
+}
+
+function matchScore(match: ExistingMemoryMatch): number {
+  return (
+    match.similarity +
+    match.sharedTopicRoots.length * 0.2 +
+    match.sharedCueRoots.length * 0.15
+  );
+}
+
+function hasStrongRelatedEvidence(match: ExistingMemoryMatch): boolean {
+  if (match.sharedTopicRoots.length === 0) {
+    return match.similarity >= duplicateSimilarityThreshold;
+  }
+
+  return (
+    (match.sharedCueRoots.length > 0 && match.sharedRoots.length >= 2) ||
+    match.sharedTopicRoots.length >= 2 ||
+    (match.similarity >= relatedSimilarityThreshold && match.sharedTopicRoots.length > 0)
+  );
+}
+
+function isSpecificTopicRoot(root: string): boolean {
+  return !evolutionCueRoots.has(root) && !genericTopicRoots.has(root);
+}
+
+function mergeMemoryContent(
+  existingContent: string,
+  candidateContent: string,
+  isEvolution: boolean,
+): string {
+  const existing = compactText(existingContent);
+  const candidate = compactText(candidateContent);
+
+  if (normalizeContentForSimilarity(existing) === normalizeContentForSimilarity(candidate)) {
+    return existing;
+  }
+
+  return isEvolution
+    ? `${existing} Новое состояние: ${candidate}`
+    : `${existing} Уточнение: ${candidate}`;
+}
+
+function inferExistingMemorySubject(
+  item: MemoryItemRow,
+  subjects: readonly StoryCompletionMemorySubject[],
+): StoryCompletionMemorySubject {
+  const metadataSubject = readStoryCompletionMemorySubjectFromMetadata(item.metadata_json);
+
+  if (metadataSubject !== null) {
+    return metadataSubject;
+  }
+
+  const coordinatedGroupSubject = inferCoordinatedGroupSubject(item.content, subjects);
+
+  if (coordinatedGroupSubject !== null) {
+    return coordinatedGroupSubject;
+  }
+
+  const matchedSubject = findSubjectMentionedInContent(item.content, subjects);
+
+  return matchedSubject ?? worldMemorySubject();
+}
+
+function readStoryCompletionMemorySubjectFromMetadata(
+  metadata: unknown,
+): StoryCompletionMemorySubject | null {
+  const decoded = decodeJson<unknown>(metadata);
+
+  if (!isRecord(decoded)) {
+    return null;
+  }
+
+  const value = decoded.subject ?? decoded.storyMemorySubject ?? decoded.memorySubject;
+
+  return readStoryCompletionMemorySubject(value);
+}
+
+function readStoryCompletionMemorySubject(value: unknown): StoryCompletionMemorySubject | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  if (value.kind === 'world') {
+    return worldMemorySubject();
+  }
+
+  if (value.kind === 'group') {
+    const label = readTrimmedString(value.label);
+
+    if (label === null) {
+      return null;
+    }
+
+    return {
+      kind: 'group',
+      entityId: null,
+      label,
+      refSlug: null,
+    };
+  }
+
+  if (value.kind !== 'character') {
+    return null;
+  }
+
+  const entityId = readTrimmedString(value.entityId);
+  const label = readTrimmedString(value.label);
+  const refSlug = readTrimmedString(value.refSlug);
+
+  if (entityId === null || label === null) {
+    return null;
+  }
+
+  return {
+    kind: 'character',
+    entityId,
+    label,
+    refSlug,
+  };
+}
+
+function findSubjectMentionedInContent(
+  content: string,
+  subjects: readonly StoryCompletionMemorySubject[],
+): StoryCompletionMemorySubject | null {
+  const scoredSubjects = subjects
+    .map((subject) => ({
+      subject,
+      score: subjectMentionScore(content, subject),
+    }))
+    .filter((item) => item.score > 0);
+
+  if (scoredSubjects.length === 0) {
+    return null;
+  }
+
+  return [...scoredSubjects].sort((left, right) => {
+    const scoreDiff = right.score - left.score;
+
+    if (scoreDiff !== 0) {
+      return scoreDiff;
+    }
+
+    return subjectKey(left.subject).localeCompare(subjectKey(right.subject));
+  })[0]!.subject;
+}
+
+function inferCoordinatedGroupSubject(
+  content: string,
+  subjects: readonly StoryCompletionMemorySubject[],
+): StoryCompletionMemorySubject | null {
+  const characterLabelRoots = new Set(
+    subjects
+      .filter((subject) => subject.kind === 'character')
+      .flatMap(subjectLabelRoots),
+  );
+
+  if (characterLabelRoots.size === 0) {
+    return null;
+  }
+
+  const coordinatedNamePattern =
+    /(^|[^\p{L}\p{N}_])([\p{L}-]{2,})\s+и\s+([\p{L}-]{2,})($|[^\p{L}\p{N}_])/giu;
+  let match: RegExpExecArray | null;
+
+  while ((match = coordinatedNamePattern.exec(content)) !== null) {
+    const firstName = match[2] ?? '';
+    const secondName = match[3] ?? '';
+    const firstRoot = normalizeRoot(firstName);
+    const secondRoot = normalizeRoot(secondName);
+    const firstRootKnown = characterLabelRoots.has(firstRoot);
+    const secondRootKnown = characterLabelRoots.has(secondRoot);
+
+    if (firstRoot === secondRoot) {
+      continue;
+    }
+
+    if (stopWords.has(firstRoot) || stopWords.has(secondRoot)) {
+      continue;
+    }
+
+    if (!firstRootKnown && !secondRootKnown) {
+      continue;
+    }
+
+    return {
+      kind: 'group',
+      entityId: null,
+      label: `${firstName} и ${secondName}`,
+      refSlug: null,
+    };
+  }
+
+  return null;
+}
+
+function subjectMentionScore(content: string, subject: StoryCompletionMemorySubject): number {
+  if (subject.kind === 'world') {
+    return 0;
+  }
+
+  const contentRoots = new Set(tokenize(content).map(normalizeRoot));
+
+  if (subject.kind === 'group') {
+    const labelRoots = subjectLabelRoots(subject).filter((root) => root !== 'и');
+    const matchedRoots = labelRoots.filter((root) => contentRoots.has(root));
+
+    return labelRoots.length > 0 && matchedRoots.length === labelRoots.length
+      ? matchedRoots.length + 2
+      : 0;
+  }
+
+  return subjectLabelRoots(subject).some((root) => contentRoots.has(root)) ? 1 : 0;
+}
+
+function uniqueSubjects(
+  subjects: readonly StoryCompletionMemorySubject[],
+): readonly StoryCompletionMemorySubject[] {
+  const result: StoryCompletionMemorySubject[] = [];
+  const seen = new Set<string>();
+
+  for (const subject of subjects) {
+    const key = subjectKey(subject);
+
+    if (seen.has(key)) {
+      continue;
+    }
+
+    seen.add(key);
+    result.push(subject);
+  }
+
+  return result;
+}
+
+function subjectKey(subject: StoryCompletionMemorySubject): string {
+  const entityKey = subject.entityId ?? normalizeComparableText(subject.label);
+
+  return `${subject.kind}:${entityKey}`;
+}
+
+function extractTopic(content: string, subject: StoryCompletionMemorySubject): string {
+  const subjectRoots = new Set(subjectLabelRoots(subject));
+  const words = tokenize(content).filter((word) => {
+    const root = normalizeRoot(word);
+
+    return !stopWords.has(root) && !subjectRoots.has(root);
+  });
+  const topic = compactText(words.slice(0, 7).join(' '));
+  const fallback = compactText(content);
+  const value = topic.length > 0 ? topic : fallback;
+
+  return capText(value, topicMaxLength);
+}
+
+function normalizedRootSimilarity(
+  left: readonly string[],
+  right: readonly string[],
+): number {
+  const leftRoots = new Set(left);
+  const rightRoots = new Set(right);
+
+  if (leftRoots.size === 0 || rightRoots.size === 0) {
+    return 0;
+  }
+
+  const sharedCount = [...leftRoots].filter((root) => rightRoots.has(root)).length;
+  const unionCount = new Set([...leftRoots, ...rightRoots]).size;
+
+  return sharedCount / unionCount;
+}
+
+function meaningfulRoots(
+  content: string,
+  subject: StoryCompletionMemorySubject,
+): readonly string[] {
+  const subjectRoots = new Set(subjectLabelRoots(subject));
+
+  return tokenize(content)
+    .map(normalizeRoot)
+    .filter(
+      (root) =>
+        root.length > 1 &&
+        !stopWords.has(root) &&
+        !subjectRoots.has(root),
+    );
+}
+
+function contentHasEvolutionCue(content: string): boolean {
+  return tokenize(content).map(normalizeRoot).some((root) => evolutionCueRoots.has(root));
+}
+
+function subjectLabelRoots(subject: StoryCompletionMemorySubject): readonly string[] {
+  const values = [subject.label, subject.refSlug]
+    .filter((value): value is string => value !== null && value.trim().length > 0)
+    .flatMap(tokenize)
+    .map(normalizeRoot);
+
+  return [...new Set(values)];
+}
+
+function tokenize(value: string): string[] {
+  return normalizeComparableText(value).match(/[\p{L}\p{N}_]+/gu) ?? [];
+}
+
+function normalizeRoot(value: string): string {
+  const normalized = normalizeComparableText(value);
+
+  for (const [prefix, root] of [
+    ['договор', 'договор'],
+    ['измен', 'измен'],
+    ['нач', 'нач'],
+    ['намер', 'намер'],
+    ['остан', 'остан'],
+    ['отказ', 'отказ'],
+    ['перенес', 'перенес'],
+    ['поговор', 'разговор'],
+    ['план', 'план'],
+    ['поед', 'поед'],
+    ['продолж', 'продолж'],
+    ['разговор', 'разговор'],
+    ['реш', 'реш'],
+    ['состо', 'состо'],
+    ['стал', 'стал'],
+    ['стан', 'стан'],
+  ] as const) {
+    if (normalized.startsWith(prefix)) {
+      return root;
+    }
+  }
+
+  if (normalized === 'теперь') {
+    return 'теперь';
+  }
+
+  return normalized.replace(
+    /(ами|ями|ого|ему|ыми|ими|ая|ое|ые|ый|ий|ой|ей|ом|ем|ах|ях|ам|ям|ов|ев|ою|ею|ы|и|а|я|у|ю|е)$/u,
+    '',
+  );
+}
+
+function normalizeContentForSimilarity(value: string): string {
+  return normalizeComparableText(value).replace(/[^\p{L}\p{N}_]+/gu, ' ').trim();
+}
+
+function normalizeComparableText(value: string): string {
+  return value.toLocaleLowerCase('ru').replace(/ё/gu, 'е').trim();
+}
+
+function compactText(value: string): string {
+  return value.trim().replace(/\s+/gu, ' ');
+}
+
+function capText(value: string, maxLength: number): string {
+  if (value.length <= maxLength) {
+    return value;
+  }
+
+  return value.slice(0, maxLength).trimEnd();
+}
+
+function buildStableReflectionId(
+  subject: StoryCompletionMemorySubject,
+  candidatePromotionIds: readonly string[],
+  existingMemoryId: string | null,
+  relation: StoryCompletionMemoryReflection['relation'],
+): string {
+  return `memory-reflection-${stableHash(
+    [subjectKey(subject), candidatePromotionIds.join(','), existingMemoryId ?? '', relation].join(
+      '|',
+    ),
+  )}`;
+}
+
+function stableHash(value: string): string {
+  let hash = 2166136261;
+
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return (hash >>> 0).toString(36);
+}
+
+function isSupersededMemory(item: MemoryItemRow): boolean {
+  const metadata = decodeJson<unknown>(item.metadata_json);
+
+  return isRecord(metadata) && (metadata.superseded === true || metadata.superseded === 'true');
+}
+
+function readTrimmedString(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const trimmed = value.trim();
+
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function worldMemorySubject(): StoryCompletionMemorySubject {
+  return {
+    kind: 'world',
+    entityId: null,
+    label: 'мир',
+    refSlug: null,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

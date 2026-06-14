@@ -50,6 +50,7 @@ describe('story completion repository', () => {
         projectId: project.id,
         sessionId: session.id,
         reviewId: pendingReview.id,
+        expectedReviewUpdatedAt: pendingReview.updatedAt,
         settings: {
           story: {
             sessionKind: 'scene',
@@ -86,6 +87,7 @@ describe('story completion repository', () => {
           projectId: project.id,
           sessionId: session.id,
           reviewId: pendingReview.id,
+          expectedReviewUpdatedAt: pendingReview.updatedAt,
           settings: result.session.settings_json,
           memoryPromotions: [
             {
@@ -128,6 +130,457 @@ describe('story completion repository', () => {
       await fixture.cleanup();
     }
   });
+
+  it('persists reflection memory and softly supersedes selected old memory', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const pendingReview = completionReviewPacket(project.id, 'scene-1', 'pending');
+      const oldMemory = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'project-state',
+        content: 'Алина планирует читать в саду.',
+        metadata: { subject: { label: 'Алина' }, source: 'manual' },
+      });
+      const appliedReview = {
+        ...pendingReview,
+        status: 'applied',
+        appliedAt: timestamp,
+        memoryReflections: [
+          {
+            id: 'reflection-1',
+            subject: {
+              kind: 'character',
+              entityId: 'character-alina',
+              label: 'Алина',
+              refSlug: 'CH_ALINA_1',
+            },
+            topic: 'планы',
+            relation: 'evolution',
+            action: 'merge',
+            existingMemory: [
+              {
+                id: oldMemory.id,
+                content: oldMemory.content,
+                type: oldMemory.type,
+                subject: {
+                  kind: 'character',
+                  entityId: 'character-alina',
+                  label: 'Алина',
+                  refSlug: 'CH_ALINA_1',
+                },
+                selectedForSupersede: true,
+              },
+            ],
+            candidatePromotionIds: ['promotion-1'],
+            result: {
+              content: 'Алина изначально хотела читать в саду, но теперь готова к реке и лесу.',
+              type: 'project-state',
+              priority: 3,
+              pinned: true,
+              confidence: 0.88,
+            },
+            decision: 'approved',
+            appliedMemoryItemId: 'memory-reflection-created',
+            supersededMemoryItemIds: [oldMemory.id],
+          },
+        ],
+        applied: {
+          memoryItemIds: ['memory-reflection-created'],
+          storyEventIds: [],
+        },
+      };
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Завтрак',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: pendingReview,
+          },
+        },
+      });
+
+      const result = await repos.storyCompletion.applyCompletionReview({
+        projectId: project.id,
+        sessionId: session.id,
+        reviewId: pendingReview.id,
+        expectedReviewUpdatedAt: pendingReview.updatedAt,
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: appliedReview,
+          },
+        },
+        memoryPromotions: [],
+        memoryReflections: [
+          {
+            id: 'memory-reflection-created',
+            reflectionId: 'reflection-1',
+            type: 'project-state',
+            content: 'Алина изначально хотела читать в саду, но теперь готова к реке и лесу.',
+            priority: 3,
+            pinned: true,
+            confidence: 0.88,
+            subject: {
+              kind: 'character',
+              entityId: 'character-alina',
+              label: 'Алина',
+              refSlug: 'CH_ALINA_1',
+            },
+            candidatePromotionIds: ['promotion-1'],
+            relation: 'evolution',
+            action: 'merge',
+            supersededMemoryItemIds: [oldMemory.id],
+          },
+        ],
+        storyEvents: [],
+      });
+      const persistedOldMemory = await repos.memory.getMemoryItem(oldMemory.id);
+      const visibleMemory = await repos.memory.listProjectMemory({ projectId: project.id });
+      const events = await repos.memory.listEvents({ memoryItemId: oldMemory.id });
+
+      expect(result.memoryItems).toEqual([
+        expect.objectContaining({
+          id: 'memory-reflection-created',
+          content: 'Алина изначально хотела читать в саду, но теперь готова к реке и лесу.',
+          metadata_json: {
+            source: 'story-scene-completion-reflection',
+            reviewId: pendingReview.id,
+            sourceSessionId: session.id,
+            subject: {
+              kind: 'character',
+              entityId: 'character-alina',
+              label: 'Алина',
+              refSlug: 'CH_ALINA_1',
+            },
+            candidatePromotionIds: ['promotion-1'],
+            relation: 'evolution',
+            action: 'merge',
+          },
+        }),
+      ]);
+      expect(persistedOldMemory).toMatchObject({
+        id: oldMemory.id,
+        status: 'active',
+        metadata_json: expect.objectContaining({
+          subject: { label: 'Алина' },
+          source: 'manual',
+          superseded: true,
+          supersededByMemoryItemId: 'memory-reflection-created',
+          supersededByReviewId: pendingReview.id,
+          supersededInSessionId: session.id,
+          supersededReason: 'story-scene-completion-reflection:merge',
+          supersededInto:
+            'Алина изначально хотела читать в саду, но теперь готова к реке и лесу.',
+        }),
+      });
+      expect(visibleMemory.map((row) => row.id)).toContain('memory-reflection-created');
+      expect(visibleMemory.map((row) => row.id)).not.toContain(oldMemory.id);
+      expect(events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            event_type: 'memory.superseded',
+            payload_json: expect.objectContaining({
+              memoryItemId: oldMemory.id,
+              supersededByMemoryItemId: 'memory-reflection-created',
+              reviewId: pendingReview.id,
+            }),
+          }),
+        ]),
+      );
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
+  it('rolls back reflection persistence when supersession ids are outside the project', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const otherProject = await repos.projects.createProject({
+        title: 'Чужой двор',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const pendingReview = completionReviewPacket(project.id, 'scene-1', 'pending');
+      const foreignMemory = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: otherProject.id,
+        type: 'project-state',
+        content: 'Чужая память не должна supersede.',
+      });
+      const appliedReview = {
+        ...pendingReview,
+        status: 'applied',
+        appliedAt: timestamp,
+        memoryReflections: [
+          {
+            id: 'reflection-1',
+            subject: {
+              kind: 'character',
+              entityId: 'character-alina',
+              label: 'Алина',
+              refSlug: 'CH_ALINA_1',
+            },
+            topic: 'планы',
+            relation: 'evolution',
+            action: 'merge',
+            existingMemory: [],
+            candidatePromotionIds: ['promotion-1'],
+            result: {
+              content: 'Алина готова к реке и лесу.',
+              type: 'project-state',
+              priority: 3,
+              pinned: true,
+              confidence: 0.88,
+            },
+            decision: 'approved',
+            appliedMemoryItemId: 'memory-reflection-created',
+            supersededMemoryItemIds: [foreignMemory.id],
+          },
+        ],
+        applied: {
+          memoryItemIds: ['memory-reflection-created'],
+          storyEventIds: [],
+        },
+      };
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Завтрак',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: pendingReview,
+          },
+        },
+      });
+
+      await expect(
+        repos.storyCompletion.applyCompletionReview({
+          projectId: project.id,
+          sessionId: session.id,
+          reviewId: pendingReview.id,
+          expectedReviewUpdatedAt: pendingReview.updatedAt,
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completed',
+              preparationRequired: false,
+              completedAt: timestamp,
+              completionReview: appliedReview,
+            },
+          },
+          memoryPromotions: [],
+          memoryReflections: [
+            {
+              id: 'memory-reflection-created',
+              reflectionId: 'reflection-1',
+              type: 'project-state',
+              content: 'Алина готова к реке и лесу.',
+              priority: 3,
+              pinned: true,
+              confidence: 0.88,
+              subject: {
+                kind: 'character',
+                entityId: 'character-alina',
+                label: 'Алина',
+                refSlug: 'CH_ALINA_1',
+              },
+              candidatePromotionIds: ['promotion-1'],
+              relation: 'evolution',
+              action: 'merge',
+              supersededMemoryItemIds: [foreignMemory.id],
+            },
+          ],
+          storyEvents: [],
+        }),
+      ).rejects.toThrow('Memory item cannot be superseded outside replacement scope');
+
+      await expect(repos.memory.getMemoryItem('memory-reflection-created')).resolves.toBeNull();
+      await expect(repos.memory.getMemoryItem(foreignMemory.id)).resolves.toMatchObject({
+        id: foreignMemory.id,
+        status: 'active',
+        metadata_json: {},
+      });
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects stale completion review persistence before writing artifacts', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const pendingReview = completionReviewPacket(project.id, 'scene-1', 'pending');
+      const appliedReview = {
+        ...pendingReview,
+        status: 'applied',
+        appliedAt: timestamp,
+        applied: {
+          memoryItemIds: ['memory-promoted-stale'],
+          storyEventIds: [],
+        },
+      };
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Завтрак',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: pendingReview,
+          },
+        },
+      });
+
+      await expect(
+        repos.storyCompletion.applyCompletionReview({
+          projectId: project.id,
+          sessionId: session.id,
+          reviewId: pendingReview.id,
+          expectedReviewUpdatedAt: '2026-05-25T09:00:00.000Z',
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completed',
+              preparationRequired: false,
+              completedAt: timestamp,
+              completionReview: appliedReview,
+            },
+          },
+          memoryPromotions: [
+            {
+              id: 'memory-promoted-stale',
+              type: 'project-state',
+              content: 'Старый план не должен записаться.',
+              priority: 1,
+              pinned: false,
+              metadata: {},
+            },
+          ],
+          storyEvents: [],
+        }),
+      ).rejects.toThrow('Пакет завершения сцены изменился.');
+
+      await expect(repos.memory.getMemoryItem('memory-promoted-stale')).resolves.toBeNull();
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
+
+  it('rejects stale review-only completion settings updates', async () => {
+    const fixture = await createPostgresTestDb();
+    const db = createPostgresKysely(fixture.pool);
+
+    try {
+      await runPostgresMigrations(fixture.pool, postgresMigrations);
+      const repos = createRepositories(db);
+      const project = await repos.projects.createProject({
+        title: 'Тихий двор',
+        type: 'interactive-story',
+        tags: [],
+      });
+      const pendingReview = completionReviewPacket(project.id, 'scene-1', 'pending');
+      const regeneratedReview = {
+        ...pendingReview,
+        updatedAt: '2026-05-25T10:01:00.000Z',
+        sceneSummary: {
+          text: 'Новый итог не должен перетереть свежий пакет.',
+          decision: 'approved',
+        },
+      };
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Завтрак',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: pendingReview,
+          },
+        },
+      });
+
+      await expect(
+        repos.storyCompletion.applyCompletionReview({
+          projectId: project.id,
+          sessionId: session.id,
+          reviewId: pendingReview.id,
+          expectedReviewUpdatedAt: '2026-05-25T09:59:00.000Z',
+          settings: {
+            story: {
+              sessionKind: 'scene',
+              phase: 'completed',
+              preparationRequired: false,
+              completedAt: timestamp,
+              completionReview: regeneratedReview,
+            },
+          },
+          memoryPromotions: [],
+          memoryReflections: [],
+          storyEvents: [],
+        }),
+      ).rejects.toThrow('Пакет завершения сцены изменился.');
+
+      const persistedSession = await repos.sessions.getSession(session.id);
+
+      expect(persistedSession?.settings_json).toMatchObject({
+        story: {
+          completionReview: {
+            updatedAt: pendingReview.updatedAt,
+            sceneSummary: {
+              text: 'Анна и герой договорились поговорить позже.',
+            },
+          },
+        },
+      });
+    } finally {
+      await db.destroy();
+      await fixture.cleanup();
+    }
+  });
 });
 
 function completionReviewPacket(
@@ -154,6 +607,7 @@ function completionReviewPacket(
       decision: 'approved',
     },
     memoryPromotions: [],
+    memoryReflections: [],
     canonEvents: [],
     patchNotes: [],
     applied: {

@@ -109,6 +109,12 @@ export type StoryScenesBridge = {
   readonly getCompletionReview: (
     input: IpcRequest<'storyScenes:getCompletionReview'>,
   ) => Promise<IpcResponse<'storyScenes:getCompletionReview'>>;
+  readonly regenerateCompletionSummary: (
+    input: IpcRequest<'storyScenes:regenerateCompletionSummary'>,
+  ) => Promise<IpcResponse<'storyScenes:regenerateCompletionSummary'>>;
+  readonly regenerateCompletionMemoryReflection: (
+    input: IpcRequest<'storyScenes:regenerateCompletionMemoryReflection'>,
+  ) => Promise<IpcResponse<'storyScenes:regenerateCompletionMemoryReflection'>>;
   readonly resetGenerated: (
     input: IpcRequest<'storyScenes:resetGenerated'>,
   ) => Promise<IpcResponse<'storyScenes:resetGenerated'>>;

@@ -101,6 +101,13 @@ describe('LLM memory candidate extractor', () => {
           }),
         ],
         scope: { projectId: 'project-1', sessionId: 'session-1' },
+        knownMemory: [
+          {
+            source: 'pending-candidate',
+            type: 'fact',
+            content: 'Артем любит программирование, машины и бокс.',
+          },
+        ],
         provider: selectedProvider,
         chatModel: selectedModel,
       }),
@@ -142,5 +149,14 @@ describe('LLM memory candidate extractor', () => {
     expect(
       JSON.stringify(vi.mocked(adapter.completeChat).mock.calls[0]?.[0].messages),
     ).not.toContain('message-streaming');
+    expect(JSON.stringify(vi.mocked(adapter.completeChat).mock.calls[0]?.[0].messages)).toContain(
+      'knownMemory',
+    );
+    expect(JSON.stringify(vi.mocked(adapter.completeChat).mock.calls[0]?.[0].messages)).toContain(
+      'Артем любит программирование, машины и бокс.',
+    );
+    expect(
+      String(vi.mocked(adapter.completeChat).mock.calls[0]?.[0].messages[0]?.content),
+    ).toContain('Не возвращай кандидаты, которые уже есть');
   });
 });

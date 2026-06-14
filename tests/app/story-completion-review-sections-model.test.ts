@@ -151,6 +151,12 @@ function memoryPromotion(
     priority: 1,
     pinned: false,
     confidence: 0.8,
+    subject: {
+      kind: 'character',
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    },
     decision: 'approved',
     ...overrides,
   };

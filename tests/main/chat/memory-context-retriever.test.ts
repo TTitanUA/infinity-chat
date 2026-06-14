@@ -755,6 +755,10 @@ describe('createMemoryContextRetriever', () => {
     const pinned = memoryRow({ pinned: true, content: 'Pinned duplicate.' });
     const relevant = memoryRow({ content: 'Visible relevant.' });
     const deleted = memoryRow({ status: 'deleted', content: 'Deleted.' });
+    const superseded = memoryRow({
+      content: 'Superseded memory.',
+      metadata_json: { superseded: 'true' },
+    });
     const otherProject = memoryRow({ project_id: 'project-2', content: 'Other project.' });
     const otherSession = memoryRow({
       scope_type: 'session',
@@ -762,9 +766,16 @@ describe('createMemoryContextRetriever', () => {
       content: 'Other session.',
     });
     const deps = createDependencies({
-      visibleMemory: [pinned, relevant],
-      byIds: [pinned, deleted, otherProject, otherSession, relevant],
-      searchIds: [pinned.id, deleted.id, otherProject.id, otherSession.id, relevant.id],
+      visibleMemory: [pinned, superseded, relevant],
+      byIds: [pinned, deleted, superseded, otherProject, otherSession, relevant],
+      searchIds: [
+        pinned.id,
+        deleted.id,
+        superseded.id,
+        otherProject.id,
+        otherSession.id,
+        relevant.id,
+      ],
     });
     const retriever = createMemoryContextRetriever(deps);
 
@@ -779,9 +790,18 @@ describe('createMemoryContextRetriever', () => {
     expect(context.messages).toHaveLength(2);
     expect(context.messages[1]?.content).toContain('Visible relevant.');
     expect(context.messages[1]?.content).not.toContain('Deleted.');
+    expect(context.messages[1]?.content).not.toContain('Superseded memory.');
     expect(context.messages[1]?.content).not.toContain('Other project.');
     expect(context.messages[1]?.content).not.toContain('Other session.');
     expect(context.messages[1]?.content).not.toContain('Pinned duplicate.');
+    expect(context.debug.dropped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: superseded.id,
+          reason: 'superseded',
+        }),
+      ]),
+    );
   });
 
   it('applies project memory scope, type, and selected record filters before composing context', async () => {

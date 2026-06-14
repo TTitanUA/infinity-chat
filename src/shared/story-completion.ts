@@ -15,6 +15,21 @@ export const storyCompletionMemoryTypeSchema = z.enum([
   'project-state',
   'session-state',
 ]);
+export const storyCompletionMemoryReflectionRelationSchema = z.enum([
+  'new',
+  'duplicate',
+  'refinement',
+  'evolution',
+  'replacement',
+  'conflict',
+]);
+export const storyCompletionMemoryReflectionActionSchema = z.enum([
+  'create',
+  'merge',
+  'keep-both',
+  'replace',
+  'reject',
+]);
 
 export const storyCompletionEventLinkSchema = z
   .object({
@@ -30,6 +45,21 @@ export const storyCompletionSourceSchema = z
     summaryId: storyIdSchema.nullable(),
   })
   .strict();
+
+export const storyCompletionMemorySubjectSchema = z
+  .object({
+    kind: z.enum(['character', 'group', 'world']).default('world'),
+    entityId: storyIdSchema.nullable().default(null),
+    label: trimmedStringSchema.min(1).max(200).default('мир'),
+    refSlug: trimmedStringSchema.max(160).nullable().default(null),
+  })
+  .strict()
+  .default({
+    kind: 'world',
+    entityId: null,
+    label: 'мир',
+    refSlug: null,
+  });
 
 export const storyCompletionSceneSummarySchema = z
   .object({
@@ -50,8 +80,45 @@ export const storyCompletionMemoryPromotionSchema = z
     priority: z.number().int().default(0),
     pinned: z.boolean().default(false),
     confidence: z.number().min(0).max(1).nullable().optional(),
+    subject: storyCompletionMemorySubjectSchema,
     decision: storyCompletionDecisionSchema.default('approved'),
     appliedMemoryItemId: storyIdSchema.optional(),
+  })
+  .strict();
+
+export const storyCompletionExistingMemorySchema = z
+  .object({
+    id: storyIdSchema,
+    content: nonEmptyTextSchema,
+    type: storyCompletionMemoryTypeSchema.default('note'),
+    subject: storyCompletionMemorySubjectSchema,
+    selectedForSupersede: z.boolean().default(false),
+  })
+  .strict();
+
+export const storyCompletionMemoryReflectionResultSchema = z
+  .object({
+    content: nonEmptyTextSchema,
+    type: storyCompletionMemoryTypeSchema.default('note'),
+    priority: z.number().int().default(0),
+    pinned: z.boolean().default(false),
+    confidence: z.number().min(0).max(1).nullable().optional(),
+  })
+  .strict();
+
+export const storyCompletionMemoryReflectionSchema = z
+  .object({
+    id: storyIdSchema,
+    subject: storyCompletionMemorySubjectSchema,
+    topic: trimmedStringSchema.min(1).max(500),
+    relation: storyCompletionMemoryReflectionRelationSchema,
+    action: storyCompletionMemoryReflectionActionSchema,
+    existingMemory: z.array(storyCompletionExistingMemorySchema).max(100).default([]),
+    candidatePromotionIds: z.array(storyIdSchema).max(100).default([]),
+    result: storyCompletionMemoryReflectionResultSchema,
+    decision: storyCompletionDecisionSchema.default('approved'),
+    appliedMemoryItemId: storyIdSchema.optional(),
+    supersededMemoryItemIds: z.array(storyIdSchema).max(100).default([]),
   })
   .strict();
 
@@ -102,6 +169,7 @@ export const storyCompletionReviewPacketSchema = z
     source: storyCompletionSourceSchema,
     sceneSummary: storyCompletionSceneSummarySchema,
     memoryPromotions: z.array(storyCompletionMemoryPromotionSchema).max(100).default([]),
+    memoryReflections: z.array(storyCompletionMemoryReflectionSchema).max(100).default([]),
     canonEvents: z.array(storyCompletionCanonEventSchema).max(100).default([]),
     patchNotes: z.array(storyCompletionPatchNoteSchema).max(100).default([]),
     applied: storyCompletionAppliedSchema,
@@ -135,6 +203,16 @@ export const storyCompletionReviewApplyMemoryPromotionSchema = z
   })
   .strict();
 
+export const storyCompletionReviewApplyMemoryReflectionSchema = z
+  .object({
+    id: storyIdSchema,
+    decision: storyCompletionDecisionSchema,
+    action: storyCompletionMemoryReflectionActionSchema.optional(),
+    result: storyCompletionMemoryReflectionResultSchema.optional(),
+    existingMemory: z.array(storyCompletionExistingMemorySchema).max(100).optional(),
+  })
+  .strict();
+
 export const storyCompletionReviewApplyCanonEventSchema = z
   .object({
     id: storyIdSchema,
@@ -161,6 +239,10 @@ export const storyCompletionReviewApplyInputSchema = z
     reviewId: storyIdSchema,
     sceneSummary: storyCompletionReviewApplySceneSummarySchema.optional(),
     memoryPromotions: z.array(storyCompletionReviewApplyMemoryPromotionSchema).max(100).default([]),
+    memoryReflections: z
+      .array(storyCompletionReviewApplyMemoryReflectionSchema)
+      .max(100)
+      .default([]),
     canonEvents: z.array(storyCompletionReviewApplyCanonEventSchema).max(100).default([]),
     patchNotes: z.array(storyCompletionReviewApplyPatchNoteSchema).max(100).default([]),
   })
@@ -170,6 +252,11 @@ export const storyCompletionReviewApplyInputSchema = z
       input.memoryPromotions.map((item) => item.id),
       ctx,
       ['memoryPromotions'],
+    );
+    addDuplicateIdIssues(
+      input.memoryReflections.map((item) => item.id),
+      ctx,
+      ['memoryReflections'],
     );
     addDuplicateIdIssues(
       input.canonEvents.map((item) => item.id),
@@ -186,6 +273,7 @@ export const storyCompletionReviewApplyInputSchema = z
 export const storyCompletionReviewStepSchema = z.enum([
   'scene-summary',
   'memory-promotions',
+  'memory-reflections',
   'canon-events',
   'patch-notes',
 ]);
@@ -200,6 +288,25 @@ export const storyCompletionReviewFinalizeInputSchema = z
     projectId: storyIdSchema,
     sessionId: storyIdSchema,
     reviewId: storyIdSchema,
+  })
+  .strict();
+
+export const storyCompletionReviewRegenerateSceneSummaryInputSchema = z
+  .object({
+    projectId: storyIdSchema,
+    sessionId: storyIdSchema,
+    reviewId: storyIdSchema,
+    instructions: trimmedStringSchema.max(2000).default(''),
+  })
+  .strict();
+
+export const storyCompletionReviewRegenerateMemoryReflectionInputSchema = z
+  .object({
+    projectId: storyIdSchema,
+    sessionId: storyIdSchema,
+    reviewId: storyIdSchema,
+    reflectionId: storyIdSchema,
+    instructions: trimmedStringSchema.max(2000).default(''),
   })
   .strict();
 
@@ -234,7 +341,17 @@ export type StoryCompletionReviewApplyStepInput = z.output<
 export type StoryCompletionReviewFinalizeInput = z.output<
   typeof storyCompletionReviewFinalizeInputSchema
 >;
+export type StoryCompletionReviewRegenerateSceneSummaryInput = z.output<
+  typeof storyCompletionReviewRegenerateSceneSummaryInputSchema
+>;
+export type StoryCompletionReviewRegenerateMemoryReflectionInput = z.output<
+  typeof storyCompletionReviewRegenerateMemoryReflectionInputSchema
+>;
 export type StoryCompletionReviewStep = z.output<typeof storyCompletionReviewStepSchema>;
+export type StoryCompletionMemorySubject = z.output<typeof storyCompletionMemorySubjectSchema>;
 export type StoryCompletionMemoryPromotion = z.output<typeof storyCompletionMemoryPromotionSchema>;
+export type StoryCompletionMemoryReflection = z.output<
+  typeof storyCompletionMemoryReflectionSchema
+>;
 export type StoryCompletionCanonEvent = z.output<typeof storyCompletionCanonEventSchema>;
 export type StoryCompletionPatchNote = z.output<typeof storyCompletionPatchNoteSchema>;

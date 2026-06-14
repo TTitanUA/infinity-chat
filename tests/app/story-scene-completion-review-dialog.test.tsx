@@ -134,6 +134,12 @@ function completionReview(): StoryCompletionReviewPacket {
         priority: 1,
         pinned: false,
         confidence: 0.8,
+        subject: {
+          kind: 'character',
+          entityId: 'character-anna',
+          label: 'Анна',
+          refSlug: 'CH_ANNA_1',
+        },
         decision: 'approved',
       },
       {
@@ -144,6 +150,12 @@ function completionReview(): StoryCompletionReviewPacket {
         priority: 0,
         pinned: false,
         confidence: null,
+        subject: {
+          kind: 'world',
+          entityId: null,
+          label: 'мир',
+          refSlug: null,
+        },
         decision: 'rejected',
       },
     ],

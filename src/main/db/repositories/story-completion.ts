@@ -9,6 +9,8 @@ import type {
   StoryEventRow,
 } from '@main/db/schema';
 import { storySceneSessionSettingsSchema } from '@shared/story-settings';
+import type { StoryCompletionMemoryReflection } from '@shared/story-completion';
+import { supersedeMemoryItemsInExecutor } from './memory';
 import type { StoryCodexEventLinkInput, StoryCodexEventWithLinks } from './story-codex';
 
 export type StoryCompletionMemoryPromotionInput = {
@@ -19,6 +21,21 @@ export type StoryCompletionMemoryPromotionInput = {
   readonly pinned: boolean;
   readonly confidence?: number | null;
   readonly metadata: unknown;
+};
+
+export type StoryCompletionMemoryReflectionInput = {
+  readonly id?: string;
+  readonly reflectionId: string;
+  readonly type: MemoryItemRow['type'];
+  readonly content: string;
+  readonly priority: number;
+  readonly pinned: boolean;
+  readonly confidence?: number | null;
+  readonly subject: StoryCompletionMemoryReflection['subject'];
+  readonly candidatePromotionIds: readonly string[];
+  readonly relation: StoryCompletionMemoryReflection['relation'];
+  readonly action: StoryCompletionMemoryReflection['action'];
+  readonly supersededMemoryItemIds: readonly string[];
 };
 
 export type StoryCompletionEventInput = {
@@ -35,8 +52,10 @@ export type ApplyStoryCompletionReviewPersistenceInput = {
   readonly projectId: string;
   readonly sessionId: string;
   readonly reviewId: string;
+  readonly expectedReviewUpdatedAt: string;
   readonly settings: unknown;
   readonly memoryPromotions: readonly StoryCompletionMemoryPromotionInput[];
+  readonly memoryReflections?: readonly StoryCompletionMemoryReflectionInput[];
   readonly storyEvents: readonly StoryCompletionEventInput[];
 };
 
@@ -71,6 +90,28 @@ export function createStoryCompletionRepository(
           await insertMemoryEvent(trx, input, memoryItem);
         }
 
+        for (const reflection of input.memoryReflections ?? []) {
+          const memoryItem = await insertMemoryReflection(trx, input, reflection);
+          memoryItems.push(memoryItem);
+          await insertMemoryReflectionEvent(trx, input, reflection, memoryItem);
+
+          if (
+            (reflection.action === 'merge' || reflection.action === 'replace') &&
+            reflection.supersededMemoryItemIds.length > 0
+          ) {
+            const supersededRows = await supersedeMemoryItemsInExecutor(trx, {
+              ids: reflection.supersededMemoryItemIds,
+              supersededByMemoryItemId: memoryItem.id,
+              reviewId: input.reviewId,
+              sessionId: input.sessionId,
+              reason: `story-scene-completion-reflection:${reflection.action}`,
+              supersededInto: reflection.content,
+            });
+
+            assertSupersededRowsMatchRequested(reflection.supersededMemoryItemIds, supersededRows);
+          }
+        }
+
         for (const eventInput of input.storyEvents) {
           storyEvents.push(await insertStoryEvent(trx, input, eventInput));
         }
@@ -98,7 +139,10 @@ export function createStoryCompletionRepository(
 
 async function requirePendingCompletionReview(
   db: StoryCompletionExecutor,
-  input: Pick<ApplyStoryCompletionReviewPersistenceInput, 'projectId' | 'reviewId' | 'sessionId'>,
+  input: Pick<
+    ApplyStoryCompletionReviewPersistenceInput,
+    'expectedReviewUpdatedAt' | 'projectId' | 'reviewId' | 'sessionId'
+  >,
 ): Promise<void> {
   const session = await db
     .selectFrom('sessions')
@@ -123,6 +167,22 @@ async function requirePendingCompletionReview(
 
   if (review === undefined || review.id !== input.reviewId || review.status !== 'pending') {
     throw new RangeError('Пакет завершения сцены уже применен.');
+  }
+
+  if (review.updatedAt !== input.expectedReviewUpdatedAt) {
+    throw new RangeError('Пакет завершения сцены изменился. Обновите ревью и повторите действие.');
+  }
+}
+
+function assertSupersededRowsMatchRequested(
+  requestedIds: readonly string[],
+  supersededRows: readonly MemoryItemRow[],
+): void {
+  const requested = uniqueStrings(requestedIds);
+  const superseded = new Set(supersededRows.map((row) => row.id));
+
+  if (requested.length !== superseded.size || requested.some((id) => !superseded.has(id))) {
+    throw new RangeError('Memory supersession did not update all requested items.');
   }
 }
 
@@ -157,6 +217,45 @@ async function insertMemoryPromotion(
     .executeTakeFirstOrThrow();
 }
 
+async function insertMemoryReflection(
+  db: StoryCompletionExecutor,
+  scope: ApplyStoryCompletionReviewPersistenceInput,
+  reflection: StoryCompletionMemoryReflectionInput,
+): Promise<MemoryItemRow> {
+  const timestamp = nowIso();
+
+  return db
+    .insertInto('memory_items')
+    .values({
+      id: reflection.id ?? createId(),
+      scope_type: 'project',
+      project_id: scope.projectId,
+      session_id: null,
+      type: reflection.type,
+      status: 'active',
+      priority: reflection.priority,
+      content: reflection.content,
+      source_type: 'summary',
+      source_message_id: null,
+      source_file_id: null,
+      pinned: reflection.pinned,
+      confidence: reflection.confidence ?? null,
+      metadata_json: jsonb({
+        source: 'story-scene-completion-reflection',
+        reviewId: scope.reviewId,
+        sourceSessionId: scope.sessionId,
+        subject: reflection.subject,
+        candidatePromotionIds: [...reflection.candidatePromotionIds],
+        relation: reflection.relation,
+        action: reflection.action,
+      }),
+      created_at: timestamp,
+      updated_at: timestamp,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
 async function insertMemoryEvent(
   db: StoryCompletionExecutor,
   scope: ApplyStoryCompletionReviewPersistenceInput,
@@ -174,6 +273,32 @@ async function insertMemoryEvent(
         memoryItemId: memoryItem.id,
         source: 'story-scene-completion',
         sourceSessionId: scope.sessionId,
+      }),
+      created_at: nowIso(),
+    })
+    .execute();
+}
+
+async function insertMemoryReflectionEvent(
+  db: StoryCompletionExecutor,
+  scope: ApplyStoryCompletionReviewPersistenceInput,
+  reflection: StoryCompletionMemoryReflectionInput,
+  memoryItem: MemoryItemRow,
+): Promise<void> {
+  await db
+    .insertInto('memory_events')
+    .values({
+      id: createId(),
+      memory_item_id: memoryItem.id,
+      project_id: scope.projectId,
+      session_id: null,
+      event_type: 'memory.created',
+      payload_json: jsonb({
+        memoryItemId: memoryItem.id,
+        source: 'story-scene-completion-reflection',
+        sourceSessionId: scope.sessionId,
+        reviewId: scope.reviewId,
+        reflectionId: reflection.reflectionId,
       }),
       created_at: nowIso(),
     })
@@ -233,4 +358,20 @@ async function insertStoryEventLinks(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function uniqueStrings(ids: readonly string[]): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  for (const id of ids) {
+    if (seen.has(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    result.push(id);
+  }
+
+  return result;
 }

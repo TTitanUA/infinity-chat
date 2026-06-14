@@ -2,9 +2,11 @@ import { vi } from 'vitest';
 import type { Repositories } from '@main/db/repositories';
 import type {
   MemoryCandidateRow,
+  MemoryItemRow,
   MessageRow,
   ProjectRow,
   SessionRow,
+  StoryEntityRow,
   SummaryRow,
 } from '@main/db/schema';
 import type { StoryCompletionReviewPacket } from '@shared/story-completion';
@@ -19,9 +21,12 @@ export function createRepositoriesMock(
     readonly fileProjectId?: string;
     readonly memoryProjectId?: string;
     readonly memoryStatus?: 'active' | 'archived' | 'deleted';
+    readonly sessionMemory?: readonly MemoryItemRow[];
+    readonly projectMemory?: readonly MemoryItemRow[];
     readonly memoryCandidates?: readonly MemoryCandidateRow[];
     readonly recentMessages?: MessageRow[];
     readonly sceneCheckpoints?: SummaryRow[];
+    readonly storyEntities?: readonly StoryEntityRow[];
   } = {},
 ) {
   const project = input.project === undefined ? projectRow() : input.project;
@@ -44,26 +49,13 @@ export function createRepositoriesMock(
       project_id: input.memoryProjectId ?? 'story-project-1',
       status: input.memoryStatus ?? 'active',
     })),
-    listActiveMemory: vi.fn(async () => [
-      {
-        id: 'memory-session-1',
-        scope_type: 'session',
-        project_id: 'story-project-1',
-        session_id: 'scene-1',
-        type: 'session-state',
-        status: 'active',
-        priority: 1,
-        content: 'Анна чуть больше доверяет герою.',
-        source_type: 'manual',
-        source_message_id: null,
-        source_file_id: null,
-        pinned: false,
-        confidence: 0.8,
-        metadata_json: {},
-        created_at: timestamp,
-        updated_at: timestamp,
-      },
-    ]),
+    listActiveMemory: vi.fn(async (listInput: { readonly scopeType: string }) => {
+      if (listInput.scopeType === 'project') {
+        return input.projectMemory ?? [];
+      }
+
+      return input.sessionMemory ?? [memoryItemRow()];
+    }),
     listCandidates: vi.fn(async () => input.memoryCandidates ?? []),
   };
   const messages = {
@@ -90,6 +82,7 @@ export function createRepositoriesMock(
     })),
   };
   const storyCodex = {
+    listEntities: vi.fn(async () => input.storyEntities ?? []),
     listEvents: vi.fn(async () => [
       {
         id: 'event-session-1',
@@ -111,8 +104,17 @@ export function createRepositoriesMock(
       async (applyInput: {
         readonly projectId: string;
         readonly sessionId: string;
+        readonly expectedReviewUpdatedAt: string;
         readonly settings: unknown;
         readonly memoryPromotions: readonly {
+          readonly id?: string;
+          readonly content?: string;
+          readonly type?: string;
+          readonly priority?: number;
+          readonly pinned?: boolean;
+          readonly confidence?: number | null;
+        }[];
+        readonly memoryReflections?: readonly {
           readonly id?: string;
           readonly content?: string;
           readonly type?: string;
@@ -134,35 +136,55 @@ export function createRepositoriesMock(
           project_id: applyInput.projectId,
           settings_json: applyInput.settings,
         }),
-        memoryItems: applyInput.memoryPromotions.map((promotion, index) => ({
-          id: promotion.id ?? `memory-created-${index + 1}`,
+        memoryItems: [
+          ...applyInput.memoryPromotions.map((promotion, index) => ({
+            id: promotion.id ?? `memory-created-${index + 1}`,
             scope_type: 'project',
             project_id: applyInput.projectId,
             session_id: null,
-          type: promotion.type ?? 'project-state',
+            type: promotion.type ?? 'project-state',
             status: 'active',
-          priority: promotion.priority ?? 2,
-          content: promotion.content ?? 'Анна доверяет герою чуть больше.',
+            priority: promotion.priority ?? 2,
+            content: promotion.content ?? 'Анна доверяет герою чуть больше.',
             source_type: 'summary',
             source_message_id: null,
             source_file_id: null,
-          pinned: promotion.pinned ?? true,
-          confidence: promotion.confidence ?? 0.8,
+            pinned: promotion.pinned ?? true,
+            confidence: promotion.confidence ?? 0.8,
             metadata_json: {},
             created_at: timestamp,
             updated_at: timestamp,
-        })),
-        storyEvents: applyInput.storyEvents.map((eventInput, index) => ({
-          id: eventInput.id ?? `event-created-${index + 1}`,
+          })),
+          ...(applyInput.memoryReflections ?? []).map((reflection, index) => ({
+            id: reflection.id ?? `memory-reflection-created-${index + 1}`,
+            scope_type: 'project',
             project_id: applyInput.projectId,
             session_id: null,
+            type: reflection.type ?? 'project-state',
+            status: 'active',
+            priority: reflection.priority ?? 2,
+            content: reflection.content ?? 'Анна доверяет герою чуть больше.',
+            source_type: 'summary',
+            source_message_id: null,
+            source_file_id: null,
+            pinned: reflection.pinned ?? true,
+            confidence: reflection.confidence ?? 0.8,
+            metadata_json: {},
+            created_at: timestamp,
+            updated_at: timestamp,
+          })),
+        ],
+        storyEvents: applyInput.storyEvents.map((eventInput, index) => ({
+          id: eventInput.id ?? `event-created-${index + 1}`,
+          project_id: applyInput.projectId,
+          session_id: null,
           scene_key: eventInput.sceneKey ?? null,
           story_time: eventInput.storyTime ?? null,
-            status: 'canon',
+          status: 'canon',
           summary: eventInput.summary ?? 'Анна и герой договорились поговорить позже.',
-            source_message_id: null,
+          source_message_id: null,
           attributes_json: eventInput.attributes ?? {},
-            created_at: timestamp,
+          created_at: timestamp,
           entity_links: [],
         })),
       }),
@@ -242,6 +264,23 @@ export function createRepositoriesMock(
   };
 }
 
+export function storyEntityRow(overrides: Partial<StoryEntityRow> = {}): StoryEntityRow {
+  return {
+    id: 'character-anna',
+    project_id: 'story-project-1',
+    kind_id: 'character',
+    label: 'Анна',
+    ref_slug: 'CH_ANNA_1',
+    summary: 'Говорит спокойно.',
+    visibility: 'assistant-visible',
+    status: 'active',
+    attributes_json: {},
+    created_at: timestamp,
+    updated_at: timestamp,
+    ...overrides,
+  };
+}
+
 export function sceneCheckpointSummary(overrides: Partial<SummaryRow> = {}): SummaryRow {
   return {
     id: 'checkpoint-summary-1',
@@ -315,6 +354,28 @@ export function memoryCandidateRow(
     source_message_id: 'assistant-1',
     source_file_id: null,
     status: 'pending',
+    metadata_json: {},
+    created_at: timestamp,
+    updated_at: timestamp,
+    ...overrides,
+  };
+}
+
+export function memoryItemRow(overrides: Partial<MemoryItemRow> = {}): MemoryItemRow {
+  return {
+    id: 'memory-session-1',
+    scope_type: 'session',
+    project_id: 'story-project-1',
+    session_id: 'scene-1',
+    type: 'session-state',
+    status: 'active',
+    priority: 1,
+    content: 'Анна чуть больше доверяет герою.',
+    source_type: 'manual',
+    source_message_id: null,
+    source_file_id: null,
+    pinned: false,
+    confidence: 0.8,
     metadata_json: {},
     created_at: timestamp,
     updated_at: timestamp,
@@ -405,8 +466,15 @@ export function completionReviewPacket(
         pinned: false,
         confidence: 0.8,
         decision: 'approved',
+        subject: {
+          kind: 'character',
+          entityId: 'character-anna',
+          label: 'Анна',
+          refSlug: 'CH_ANNA_1',
+        },
       },
     ],
+    memoryReflections: [],
     canonEvents: [
       {
         id: 'canon-proposal-1',

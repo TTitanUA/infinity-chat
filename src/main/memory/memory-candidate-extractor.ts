@@ -13,6 +13,12 @@ type ExtractMemoryCandidatesScope = {
   readonly sessionId: string;
 };
 
+export type MemoryExtractionKnownItem = {
+  readonly source: 'active-memory' | 'pending-candidate';
+  readonly type: MemoryCandidateRow['type'];
+  readonly content: string;
+};
+
 export type MemoryCandidateExtractorInput = {
   readonly messages: readonly MessageRow[];
   readonly scope: ExtractMemoryCandidatesScope;

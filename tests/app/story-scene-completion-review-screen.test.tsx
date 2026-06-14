@@ -1,11 +1,14 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { createInfinityQueryClient } from '@app/query';
 import { StorySceneCompletionReviewScreen } from '@features/story';
 import {
+  type CompletionReview,
   completionReview,
+  sceneCheckpoint,
   setupStorySessionScreenTestBridge,
+  session,
 } from './story-session-screen-test-utils';
 
 describe('StorySceneCompletionReviewScreen', () => {
@@ -18,15 +21,14 @@ describe('StorySceneCompletionReviewScreen', () => {
 
     renderCompletionReviewScreen({ onApplied });
 
-    expect(
-      await screen.findByRole('heading', { name: 'Завершение сцены' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Завершение сцены' })).toBeInTheDocument();
     expect(window.infinity.storyScenes.getCompletionReview).toHaveBeenCalledWith({
       projectId: 'project-1',
       sessionId: 'scene-1',
     });
     expect(await screen.findByText('Память проекта')).toBeInTheDocument();
-    expect(screen.getByText('Владелец: проект')).toBeInTheDocument();
+    expect(screen.getByText('От лица: Анна')).toBeInTheDocument();
+    expect(screen.queryByText('Владелец: проект')).not.toBeInTheDocument();
     expect(screen.getByText('Тип: состояние проекта')).toBeInTheDocument();
     expect(screen.getByText('Источник: память сцены')).toBeInTheDocument();
 
@@ -53,6 +55,454 @@ describe('StorySceneCompletionReviewScreen', () => {
     expect(window.infinity.storyScenes.applyCompletionReview).not.toHaveBeenCalled();
     expect(onApplied).not.toHaveBeenCalled();
     expect(await screen.findByText('Память применена')).toBeInTheDocument();
+  });
+
+  it('renders memory reflections as the main memory review section', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithMemoryReflections(),
+    );
+
+    renderCompletionReviewScreen();
+
+    const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+
+    expect(screen.queryByRole('region', { name: 'Память проекта' })).not.toBeInTheDocument();
+    expect(within(memorySection).getAllByText('От лица: Алина')).toHaveLength(2);
+    expect(within(memorySection).getAllByText('Тема: доверие к Артему')).toHaveLength(2);
+    expect(within(memorySection).getByText('Связь: уточнение')).toBeInTheDocument();
+    expect(within(memorySection).getByText('Действие: объединить')).toBeInTheDocument();
+    expect(within(memorySection).getByText('Результат: состояние проекта')).toBeInTheDocument();
+    expect(
+      within(memorySection).getByText('Алина уже доверяет Артему в бытовых мелочах.'),
+    ).toBeInTheDocument();
+    expect(within(memorySection).getByText('Из сцены')).toBeInTheDocument();
+    expect(
+      within(memorySection).getByText('Алина доверяет Артему после разговора в поезде.'),
+    ).toBeInTheDocument();
+    expect(
+      within(memorySection).getByDisplayValue(
+        'Алина доверяет Артему больше, но пока проверяет его обещания.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('groups memory reflections by subject and topic headings', async () => {
+    const baseReview = completionReviewWithMemoryReflections();
+    const alinaSubject = baseReview.memoryReflections[0]!.subject;
+
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithMemoryReflections({
+        memoryPromotions: [
+          ...baseReview.memoryPromotions,
+          {
+            ...baseReview.memoryPromotions[0]!,
+            id: 'memory-candidate-route-1',
+            content: 'Алина запомнила запасной путь через служебный коридор.',
+            subject: alinaSubject,
+          },
+        ],
+        memoryReflections: [
+          ...baseReview.memoryReflections,
+          {
+            ...baseReview.memoryReflections[0]!,
+            id: 'memory-reflection-2',
+            topic: 'запасной маршрут',
+            candidatePromotionIds: ['memory-candidate-route-1'],
+            result: {
+              ...baseReview.memoryReflections[0]!.result,
+              content: 'Алина знает запасной путь через служебный коридор.',
+            },
+          },
+        ],
+      }),
+    );
+
+    renderCompletionReviewScreen();
+
+    const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+    const subjectGroup = within(memorySection).getByRole('region', { name: 'От лица: Алина' });
+
+    expect(within(subjectGroup).getByRole('heading', { name: 'От лица: Алина' })).toBeInTheDocument();
+    expect(
+      within(subjectGroup).getByRole('heading', { name: 'Тема: доверие к Артему' }),
+    ).toBeInTheDocument();
+    expect(
+      within(subjectGroup).getByRole('heading', { name: 'Тема: запасной маршрут' }),
+    ).toBeInTheDocument();
+  });
+
+  it('applies edited memory reflections instead of raw memory promotions', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithMemoryReflections(),
+    );
+
+    renderCompletionReviewScreen();
+
+    const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+
+    fireEvent.change(
+      within(memorySection).getByLabelText(
+        'Итоговая память: Алина, доверие к Артему, рефлексия 1',
+      ),
+      {
+        target: {
+          value: 'Алина доверяет Артему после поездки, но просит подтверждать слова делом.',
+        },
+      },
+    );
+    fireEvent.click(
+      within(memorySection).getByRole('checkbox', {
+        name: 'Заместить существующую память для Алина, доверие к Артему, рефлексия 1: Алина уже доверяет Артему в бытовых мелочах.',
+      }),
+    );
+    fireEvent.change(
+      within(memorySection).getByLabelText(
+        'Действие памяти: Алина, доверие к Артему, рефлексия 1',
+      ),
+      {
+        target: { value: 'replace' },
+      },
+    );
+    fireEvent.click(within(memorySection).getByRole('button', { name: 'Применить память' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.applyCompletionReviewStep).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        step: 'memory-reflections',
+        memoryReflections: [
+          {
+            id: 'memory-reflection-1',
+            decision: 'approved',
+            action: 'replace',
+            existingMemory: [
+              expect.objectContaining({
+                id: 'memory-existing-1',
+                selectedForSupersede: false,
+              }),
+            ],
+            result: {
+              content:
+                'Алина доверяет Артему после поездки, но просит подтверждать слова делом.',
+              type: 'project-state',
+              priority: 2,
+              pinned: false,
+              confidence: 0.76,
+            },
+          },
+        ],
+      });
+    });
+    expect(
+      vi
+        .mocked(window.infinity.storyScenes.applyCompletionReviewStep)
+        .mock.calls.some(([input]) => input.step === 'memory-promotions'),
+    ).toBe(false);
+  });
+
+  it('keeps reject-action memory reflection controls editable before apply', async () => {
+    const baseReview = completionReviewWithMemoryReflections();
+
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithMemoryReflections({
+        memoryReflections: [
+          {
+            ...baseReview.memoryReflections[0],
+            action: 'reject',
+            decision: 'approved',
+          },
+        ],
+      }),
+    );
+
+    renderCompletionReviewScreen();
+
+    const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+    const approvalCheckbox = within(memorySection).getByRole('checkbox', {
+      name: 'Утвердить рефлексию памяти: Алина, доверие к Артему, рефлексия 1',
+    });
+    const actionSelect = within(memorySection).getByLabelText(
+      'Действие памяти: Алина, доверие к Артему, рефлексия 1',
+    );
+    const resultTextarea = within(memorySection).getByLabelText(
+      'Итоговая память: Алина, доверие к Артему, рефлексия 1',
+    );
+    const supersedeCheckbox = within(memorySection).getByRole('checkbox', {
+      name: 'Заместить существующую память для Алина, доверие к Артему, рефлексия 1: Алина уже доверяет Артему в бытовых мелочах.',
+    });
+
+    expect(approvalCheckbox).toBeEnabled();
+    expect(approvalCheckbox).toBeChecked();
+    expect(actionSelect).toBeEnabled();
+    expect(resultTextarea).toBeEnabled();
+    expect(supersedeCheckbox).toBeEnabled();
+    expect(
+      within(memorySection).getByLabelText(
+        'Инструкция для рефлексии памяти: Алина, доверие к Артему, рефлексия 1',
+      ),
+    ).toBeEnabled();
+    expect(
+      within(memorySection).getByRole('button', {
+        name: 'Перегенерировать рефлексию памяти: Алина, доверие к Артему, рефлексия 1',
+      }),
+    ).toBeEnabled();
+
+    fireEvent.change(actionSelect, { target: { value: 'merge' } });
+    fireEvent.change(resultTextarea, {
+      target: { value: 'Алина снова готова доверять Артему после разговора.' },
+    });
+    fireEvent.click(supersedeCheckbox);
+    fireEvent.click(within(memorySection).getByRole('button', { name: 'Применить память' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.applyCompletionReviewStep).toHaveBeenCalledWith(
+        expect.objectContaining({
+          step: 'memory-reflections',
+          memoryReflections: [
+            expect.objectContaining({
+              id: 'memory-reflection-1',
+              action: 'merge',
+              decision: 'approved',
+              existingMemory: [
+                expect.objectContaining({
+                  id: 'memory-existing-1',
+                  selectedForSupersede: false,
+                }),
+              ],
+              result: expect.objectContaining({
+                content: 'Алина снова готова доверять Артему после разговора.',
+              }),
+            }),
+          ],
+        }),
+      );
+    });
+  });
+
+  it('locks memory reflection controls after a reject-action reflection is applied as no-op', async () => {
+    const baseReview = completionReviewWithMemoryReflections();
+
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithMemoryReflections({
+        memoryReflections: [
+          {
+            ...baseReview.memoryReflections[0],
+            action: 'reject',
+            decision: 'rejected',
+          },
+        ],
+      }),
+    );
+
+    renderCompletionReviewScreen();
+
+    const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+
+    expect(
+      within(memorySection).getByRole('checkbox', {
+        name: 'Утвердить рефлексию памяти: Алина, доверие к Артему, рефлексия 1',
+      }),
+    ).toBeDisabled();
+    expect(
+      within(memorySection).getByLabelText(
+        'Действие памяти: Алина, доверие к Артему, рефлексия 1',
+      ),
+    ).toBeDisabled();
+    expect(
+      within(memorySection).getByLabelText(
+        'Итоговая память: Алина, доверие к Артему, рефлексия 1',
+      ),
+    ).toBeDisabled();
+    expect(
+      within(memorySection).getByLabelText(
+        'Инструкция для рефлексии памяти: Алина, доверие к Артему, рефлексия 1',
+      ),
+    ).toBeDisabled();
+    expect(
+      within(memorySection).getByRole('button', {
+        name: 'Перегенерировать рефлексию памяти: Алина, доверие к Артему, рефлексия 1',
+      }),
+    ).toBeDisabled();
+    expect(
+      within(memorySection).getByRole('checkbox', {
+        name: 'Заместить существующую память для Алина, доверие к Артему, рефлексия 1: Алина уже доверяет Артему в бытовых мелочах.',
+      }),
+    ).toBeDisabled();
+  });
+
+  it('regenerates one memory reflection with instructions and displays the updated result', async () => {
+    const baseReview = completionReviewWithMemoryReflections();
+    const regeneratedReview = completionReviewWithMemoryReflections({
+      updatedAt: '2026-05-25T10:07:00.000Z',
+      memoryReflections: [
+        {
+          ...baseReview.memoryReflections[0]!,
+          decision: 'approved',
+          result: {
+            ...baseReview.memoryReflections[0]!.result,
+            content:
+              'Алина доверяет Артему после поездки больше, но просит подтверждать слова делом.',
+          },
+        },
+      ],
+    });
+
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(baseReview);
+    vi.mocked(window.infinity.storyScenes.regenerateCompletionMemoryReflection).mockResolvedValue({
+      session: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completionReview: regeneratedReview,
+          },
+        },
+      }),
+      review: regeneratedReview,
+      promotedMemory: [],
+      approvedCanonEvents: [],
+    });
+
+    renderCompletionReviewScreen();
+
+    const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+
+    fireEvent.change(
+      within(memorySection).getByLabelText(
+        'Инструкция для рефлексии памяти: Алина, доверие к Артему, рефлексия 1',
+      ),
+      {
+        target: {
+          value: 'Убери сомнение про обещания, оставь проверку делами.',
+        },
+      },
+    );
+    fireEvent.click(
+      within(memorySection).getByRole('button', {
+        name: 'Перегенерировать рефлексию памяти: Алина, доверие к Артему, рефлексия 1',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.regenerateCompletionMemoryReflection).toHaveBeenCalledWith(
+        {
+          projectId: 'project-1',
+          sessionId: 'scene-1',
+          reviewId: 'review-1',
+          reflectionId: 'memory-reflection-1',
+          instructions: 'Убери сомнение про обещания, оставь проверку делами.',
+        },
+      );
+    });
+    expect(
+      await screen.findByDisplayValue(
+        'Алина доверяет Артему после поездки больше, но просит подтверждать слова делом.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('requires applying approved reject-action memory reflections before finalize', async () => {
+    const baseReview = completionReviewWithMemoryReflections();
+    const reviewBeforeApply = completionReviewWithMemoryReflections({
+      sceneSummary: {
+        ...baseReview.sceneSummary,
+        appliedStoryEventId: 'event-scene-summary-1',
+      },
+      memoryPromotions: [
+        {
+          ...baseReview.memoryPromotions[0],
+          appliedMemoryItemId: undefined,
+        },
+      ],
+      memoryReflections: [
+        {
+          ...baseReview.memoryReflections[0],
+          action: 'reject',
+          decision: 'approved',
+        },
+      ],
+      canonEvents: [
+        {
+          ...baseReview.canonEvents[0],
+          appliedStoryEventId: 'event-canon-1',
+        },
+      ],
+      applied: {
+        memoryItemIds: [],
+        storyEventIds: ['event-scene-summary-1', 'event-canon-1'],
+      },
+    });
+    const reviewAfterApply = completionReviewWithMemoryReflections({
+      ...reviewBeforeApply,
+      updatedAt: '2026-05-25T10:06:00.000Z',
+      memoryReflections: [
+        {
+          ...reviewBeforeApply.memoryReflections[0],
+          decision: 'rejected',
+        },
+      ],
+    });
+
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      reviewBeforeApply,
+    );
+    vi.mocked(window.infinity.storyScenes.applyCompletionReviewStep).mockResolvedValue({
+      session: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completionReview: reviewAfterApply,
+          },
+        },
+      }),
+      review: reviewAfterApply,
+      promotedMemory: [],
+      approvedCanonEvents: [],
+    });
+    const onApplied = vi.fn();
+
+    renderCompletionReviewScreen({ onApplied });
+
+    const memorySection = await screen.findByRole('region', { name: 'Рефлексия памяти' });
+    const finalizeButton = screen.getByRole('button', { name: 'Завершить применение' });
+
+    expect(finalizeButton).toBeDisabled();
+    expect(within(memorySection).getByRole('button', { name: 'Применить память' })).toBeEnabled();
+
+    fireEvent.click(within(memorySection).getByRole('button', { name: 'Применить память' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.applyCompletionReviewStep).toHaveBeenCalledWith(
+        expect.objectContaining({
+          step: 'memory-reflections',
+          memoryReflections: [
+            expect.objectContaining({
+              id: 'memory-reflection-1',
+              action: 'reject',
+              decision: 'approved',
+            }),
+          ],
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Завершить применение' })).toBeEnabled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить применение' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.finalizeCompletionReview).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+      });
+    });
+    expect(onApplied).toHaveBeenCalledTimes(1);
   });
 
   it('finalizes only after approved groups are already applied', async () => {
@@ -102,6 +552,60 @@ describe('StorySceneCompletionReviewScreen', () => {
     expect(onApplied).toHaveBeenCalledTimes(1);
   });
 
+  it('allows finalizing applied reflections without applying raw memory promotions', async () => {
+    const baseReview = completionReviewWithMemoryReflections();
+
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithMemoryReflections({
+        sceneSummary: {
+          ...baseReview.sceneSummary,
+          appliedStoryEventId: 'event-scene-summary-1',
+        },
+        memoryPromotions: [
+          {
+            ...baseReview.memoryPromotions[0],
+            appliedMemoryItemId: undefined,
+          },
+        ],
+        memoryReflections: [
+          {
+            ...baseReview.memoryReflections[0],
+            appliedMemoryItemId: 'memory-created-from-reflection-1',
+          },
+        ],
+        canonEvents: [
+          {
+            ...baseReview.canonEvents[0],
+            appliedStoryEventId: 'event-canon-1',
+          },
+        ],
+        applied: {
+          memoryItemIds: ['memory-created-from-reflection-1'],
+          storyEventIds: ['event-scene-summary-1', 'event-canon-1'],
+        },
+      }),
+    );
+    const onApplied = vi.fn();
+
+    renderCompletionReviewScreen({ onApplied });
+
+    const finalizeButton = await screen.findByRole('button', {
+      name: 'Завершить применение',
+    });
+
+    expect(finalizeButton).toBeEnabled();
+    fireEvent.click(finalizeButton);
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.finalizeCompletionReview).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+      });
+    });
+    expect(onApplied).toHaveBeenCalledTimes(1);
+  });
+
   it('allows rejecting the scene summary from the completion review page', async () => {
     renderCompletionReviewScreen();
 
@@ -121,6 +625,98 @@ describe('StorySceneCompletionReviewScreen', () => {
         }),
       );
     });
+  });
+
+  it('shows checkpoint summaries before the scene summary and regenerates the summary with instructions', async () => {
+    vi.mocked(window.infinity.storySceneCheckpoints.list).mockResolvedValue([
+      sceneCheckpoint({
+        id: 'checkpoint-1',
+        content: 'Артем раздражен поездкой, Алина старается говорить мягче.',
+      }),
+      sceneCheckpoint({
+        id: 'checkpoint-2',
+        content: 'Алина предлагает временно не спорить до остановки.',
+        metadata: {
+          ...sceneCheckpoint().metadata,
+          turnStart: 3,
+          turnEnd: 4,
+          reviewStatus: 'approved',
+        },
+      }),
+    ]);
+    vi.mocked(window.infinity.storyScenes.regenerateCompletionSummary).mockResolvedValue({
+      session: {
+        id: 'scene-1',
+        projectId: 'project-1',
+        title: 'Утро на кухне',
+        status: 'active',
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+          },
+        },
+        createdAt: '2026-05-25T10:00:00.000Z',
+        updatedAt: '2026-05-25T10:00:00.000Z',
+        lastMessageAt: null,
+      },
+      review: completionReview({
+        updatedAt: '2026-05-25T10:05:00.000Z',
+        sceneSummary: {
+          text: 'Артем и Алина заключили хрупкое перемирие в поезде.',
+          decision: 'approved',
+        },
+      }),
+      promotedMemory: [],
+      approvedCanonEvents: [],
+    });
+
+    renderCompletionReviewScreen();
+
+    const checkpointTextArea = await screen.findByLabelText('Текст чекпоинта Ходы 1-2');
+    const checkpointsSection = screen.getByRole('region', { name: 'Сводки чекпоинтов' });
+    const summarySection = screen.getByRole('region', { name: 'Итог сцены' });
+
+    expect(checkpointsSection.compareDocumentPosition(summarySection)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    fireEvent.change(checkpointTextArea, {
+      target: {
+        value: 'Артем раздражен поездкой, но Алина удерживает спокойный тон.',
+      },
+    });
+    fireEvent.click(
+      within(checkpointsSection).getByRole('button', {
+        name: 'Сохранить чекпоинт Ходы 1-2',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.storySceneCheckpoints.update).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        checkpointId: 'checkpoint-1',
+        content: 'Артем раздражен поездкой, но Алина удерживает спокойный тон.',
+      });
+    });
+
+    fireEvent.change(screen.getByLabelText('Инструкция для итога сцены'), {
+      target: { value: 'Сожми до одного предложения, без пересказа по ходам.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Перегенерировать итог' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.regenerateCompletionSummary).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        instructions: 'Сожми до одного предложения, без пересказа по ходам.',
+      });
+    });
+    expect(
+      await screen.findByDisplayValue('Артем и Алина заключили хрупкое перемирие в поезде.'),
+    ).toBeInTheDocument();
   });
 
   it('shows an empty state when there is no pending completion review', async () => {
@@ -157,4 +753,57 @@ function renderCompletionReviewScreen({
       />
     </QueryClientProvider>,
   );
+}
+
+function completionReviewWithMemoryReflections(
+  overrides: Partial<CompletionReview> = {},
+): CompletionReview {
+  const baseReview = completionReview();
+  const alinaSubject = {
+    kind: 'character' as const,
+    entityId: 'alina',
+    label: 'Алина',
+    refSlug: 'CH_ALINA_1',
+  };
+
+  return completionReview({
+    memoryPromotions: [
+      {
+        ...baseReview.memoryPromotions[0],
+        id: 'memory-candidate-trust-1',
+        content: 'Алина доверяет Артему после разговора в поезде.',
+        subject: alinaSubject,
+        type: 'project-state',
+      },
+    ],
+    memoryReflections: [
+      {
+        id: 'memory-reflection-1',
+        subject: alinaSubject,
+        topic: 'доверие к Артему',
+        relation: 'refinement',
+        action: 'merge',
+        existingMemory: [
+          {
+            id: 'memory-existing-1',
+            content: 'Алина уже доверяет Артему в бытовых мелочах.',
+            type: 'project-state',
+            subject: alinaSubject,
+            selectedForSupersede: true,
+          },
+        ],
+        candidatePromotionIds: ['memory-candidate-trust-1'],
+        result: {
+          content: 'Алина доверяет Артему больше, но пока проверяет его обещания.',
+          type: 'project-state',
+          priority: 2,
+          pinned: false,
+          confidence: 0.76,
+        },
+        decision: 'approved',
+        supersededMemoryItemIds: [],
+      },
+    ],
+    ...overrides,
+  });
 }

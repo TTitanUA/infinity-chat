@@ -105,6 +105,15 @@ export type ListMemoryItemsForReindexInput = {
   readonly limit?: number;
 };
 
+export type SupersedeMemoryItemsInput = {
+  readonly ids: readonly string[];
+  readonly supersededByMemoryItemId: string;
+  readonly reviewId: string;
+  readonly sessionId: string;
+  readonly reason: string;
+  readonly supersededInto: string;
+};
+
 export type ApproveMemoryCandidateResult = {
   readonly candidate: MemoryCandidateRow;
   readonly memoryItem: MemoryItemRow;
@@ -148,6 +157,7 @@ export type MemoryRepository = {
   getMemoryItem(id: string): Promise<MemoryItemRow | null>;
   listMemoryItemsByIds(ids: readonly string[]): Promise<MemoryItemRow[]>;
   listProjectMemory(input: ListProjectMemoryInput): Promise<MemoryItemRow[]>;
+  supersedeMemoryItems(input: SupersedeMemoryItemsInput): Promise<readonly MemoryItemRow[]>;
   updateMemoryItem(input: UpdateMemoryItemInput): Promise<MemoryItemRow>;
   updateMemoryItemWithEvents(
     input: UpdateMemoryItemInput,
@@ -256,6 +266,10 @@ function asJsonObject(value: unknown): Record<string, unknown> {
 }
 
 type MemoryDbExecutor = Kysely<InfinityDatabase> | Transaction<InfinityDatabase>;
+
+const notSupersededMemoryPredicate = sql<boolean>`
+  metadata_json ->> 'superseded' IS DISTINCT FROM 'true'
+`;
 
 function normalizeExtractedCandidateContent(content: string): string {
   return content.trim().replace(/\s+/gu, ' ').toLocaleLowerCase('ru');
@@ -454,6 +468,102 @@ async function insertMemoryEvent(
     .executeTakeFirstOrThrow();
 }
 
+export async function supersedeMemoryItemsInExecutor(
+  executor: MemoryDbExecutor,
+  input: SupersedeMemoryItemsInput,
+): Promise<MemoryItemRow[]> {
+  const ids = uniqueStrings(input.ids);
+
+  if (ids.length === 0) {
+    return [];
+  }
+
+  const rows = await executor
+    .selectFrom('memory_items')
+    .selectAll()
+    .where('id', 'in', ids)
+    .forUpdate()
+    .execute();
+  const replacement = await executor
+    .selectFrom('memory_items')
+    .selectAll()
+    .where('id', '=', input.supersededByMemoryItemId)
+    .executeTakeFirst();
+
+  if (replacement === undefined) {
+    throw new RangeError(
+      `Replacement memory item is unavailable for supersession: ${input.supersededByMemoryItemId}.`,
+    );
+  }
+
+  const rowsById = new Map(rows.map((row) => [row.id, row]));
+  const updatedById = new Map<string, MemoryItemRow>();
+  const timestamp = nowIso();
+
+  for (const id of ids) {
+    const row = rowsById.get(id);
+
+    if (row === undefined) {
+      throw new RangeError(`Memory item cannot be superseded: ${id}.`);
+    }
+
+    if (!isSameSupersessionScope(row, replacement)) {
+      throw new RangeError(`Memory item cannot be superseded outside replacement scope: ${id}.`);
+    }
+  }
+
+  for (const id of ids) {
+    const row = rowsById.get(id)!;
+
+    const metadata = {
+      ...asJsonObject(row.metadata_json),
+      superseded: true,
+      supersededAt: timestamp,
+      supersededByMemoryItemId: input.supersededByMemoryItemId,
+      supersededByReviewId: input.reviewId,
+      supersededInSessionId: input.sessionId,
+      supersededReason: input.reason,
+      supersededInto: input.supersededInto,
+    };
+    const updated = await executor
+      .updateTable('memory_items')
+      .set({
+        status: 'active',
+        metadata_json: jsonb(metadata),
+        updated_at: timestamp,
+      })
+      .where('id', '=', row.id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    await insertMemoryEvent(executor, {
+      eventType: 'memory.superseded',
+      memoryItemId: row.id,
+      projectId: row.project_id,
+      sessionId: input.sessionId,
+      payload: {
+        memoryItemId: row.id,
+        supersededByMemoryItemId: input.supersededByMemoryItemId,
+        reviewId: input.reviewId,
+        sessionId: input.sessionId,
+        reason: input.reason,
+        supersededInto: input.supersededInto,
+      },
+    });
+    updatedById.set(row.id, updated);
+  }
+
+  return ids.flatMap((id) => {
+    const row = updatedById.get(id);
+
+    return row === undefined ? [] : [row];
+  });
+}
+
+function isSameSupersessionScope(row: MemoryItemRow, replacement: MemoryItemRow): boolean {
+  return row.project_id === replacement.project_id;
+}
+
 function eventForMemoryItem(
   input: AddMemoryEventInput,
   memoryItem: MemoryItemRow,
@@ -555,6 +665,7 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .selectFrom('memory_items')
         .selectAll()
         .where('status', '=', 'active')
+        .where(notSupersededMemoryPredicate)
         .where('scope_type', '=', input.scopeType);
 
       if (input.scopeType === 'file') {
@@ -584,7 +695,11 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
     },
 
     listMemoryItemsForReindex(input = {}) {
-      let query = db.selectFrom('memory_items').selectAll().where('status', '=', 'active');
+      let query = db
+        .selectFrom('memory_items')
+        .selectAll()
+        .where('status', '=', 'active')
+        .where(notSupersededMemoryPredicate);
 
       if (input.projectId !== undefined && input.projectId !== null) {
         const projectId = input.projectId;
@@ -676,6 +791,7 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .selectFrom('memory_items')
         .selectAll()
         .where('status', 'in', statuses)
+        .where(notSupersededMemoryPredicate)
         .where((eb) => {
           const scopes = [
             eb('scope_type', '=', 'user'),
@@ -711,6 +827,10 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .orderBy('id', 'desc');
 
       return query.execute();
+    },
+
+    supersedeMemoryItems(input) {
+      return db.transaction().execute((trx) => supersedeMemoryItemsInExecutor(trx, input));
     },
 
     updateMemoryItem(input) {
@@ -936,4 +1056,20 @@ export function createMemoryRepository(db: Kysely<InfinityDatabase>): MemoryRepo
         .execute();
     },
   };
+}
+
+function uniqueStrings(ids: readonly string[]): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  for (const id of ids) {
+    if (seen.has(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    result.push(id);
+  }
+
+  return result;
 }

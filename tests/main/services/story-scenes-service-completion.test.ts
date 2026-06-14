@@ -2,15 +2,16 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
-import { storyCompletionTextMaxLength } from '@shared/story-completion';
 import {
   completionReviewPacket,
   createRepositoriesMock,
+  memoryItemRow,
   memoryCandidateRow,
   messageRow,
   preparedSceneSetup,
   readySceneSessionRow,
   sceneCheckpointSummary,
+  storyEntityRow,
   timestamp,
 } from './story-scenes-service-test-utils';
 
@@ -117,6 +118,172 @@ describe('story scenes service completion', () => {
     expect(promotedCandidateIds).not.toContain('candidate-project-global');
   });
 
+  it('builds memory reflections from project memory and raw memory promotions', async () => {
+    const alinaSubject = {
+      kind: 'character' as const,
+      entityId: 'character-alina',
+      label: 'Алина',
+      refSlug: 'CH_ALINA_1',
+    };
+    const { repositories, memory } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      sessionMemory: [],
+      projectMemory: [
+        memoryItemRow({
+          id: 'memory-alina-plan',
+          scope_type: 'project',
+          session_id: null,
+          type: 'project-state',
+          content: 'Алина планирует встретиться с Артемом у фонтана вечером.',
+          metadata_json: { subject: alinaSubject },
+        }),
+      ],
+      storyEntities: [
+        storyEntityRow({
+          id: 'character-alina',
+          label: 'Сестра',
+          ref_slug: 'CH_ALINA_1',
+          attributes_json: { name: 'Алина' },
+        }),
+      ],
+      memoryCandidates: [
+        memoryCandidateRow({
+          id: 'candidate-alina-plan',
+          type: 'session-state',
+          content: 'Алина изменила план: вместо фонтана она поедет на вокзал утром.',
+        }),
+      ],
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(memory.listActiveMemory).toHaveBeenCalledWith({
+      scopeType: 'session',
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+    expect(memory.listActiveMemory).toHaveBeenCalledWith({
+      scopeType: 'project',
+      projectId: 'story-project-1',
+    });
+    expect(result.review.memoryPromotions).toEqual([
+      expect.objectContaining({
+        sourceCandidateId: 'candidate-alina-plan',
+        content: 'Алина изменила план: вместо фонтана она поедет на вокзал утром.',
+      }),
+    ]);
+    expect(result.review.memoryReflections).toEqual([
+      expect.objectContaining({
+        subject: alinaSubject,
+        relation: 'evolution',
+        action: 'merge',
+        candidatePromotionIds: [result.review.memoryPromotions[0]?.id],
+        existingMemory: [
+          expect.objectContaining({
+            id: 'memory-alina-plan',
+            selectedForSupersede: true,
+          }),
+        ],
+      }),
+    ]);
+  });
+
+  it('labels completion memory by narrative subject instead of project storage scope', async () => {
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      storyEntities: [
+        storyEntityRow({
+          id: 'character-artem',
+          label: 'Протагонист',
+          ref_slug: 'CH_PROTAGONIST_1',
+          attributes_json: { name: 'Артем' },
+        }),
+        storyEntityRow({
+          id: 'character-alina',
+          label: 'Сестра',
+          ref_slug: 'CH_SESTRA_1',
+          attributes_json: { name: 'Алина' },
+        }),
+      ],
+      memoryCandidates: [
+        memoryCandidateRow({
+          id: 'candidate-alina',
+          type: 'fact',
+          content: 'Алина стремится к идеальному порядку и дисциплине.',
+        }),
+        memoryCandidateRow({
+          id: 'candidate-artem-preference',
+          type: 'fact',
+          content: 'Артем любит программирование, машины и бокс.',
+        }),
+        memoryCandidateRow({
+          id: 'candidate-artem-background',
+          type: 'fact',
+          content: 'Мать Артема ограничивала его занятия, настаивая на учебе.',
+        }),
+        memoryCandidateRow({
+          id: 'candidate-group',
+          type: 'fact',
+          content: 'Артем и Алина заключили временное перемирие во время поездки.',
+        }),
+      ],
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.memoryPromotions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceCandidateId: 'candidate-alina',
+          subject: {
+            kind: 'character',
+            entityId: 'character-alina',
+            label: 'Алина',
+            refSlug: 'CH_SESTRA_1',
+          },
+        }),
+        expect.objectContaining({
+          sourceCandidateId: 'candidate-artem-preference',
+          type: 'preference',
+          subject: {
+            kind: 'character',
+            entityId: 'character-artem',
+            label: 'Артем',
+            refSlug: 'CH_PROTAGONIST_1',
+          },
+        }),
+        expect.objectContaining({
+          sourceCandidateId: 'candidate-artem-background',
+          type: 'note',
+          subject: {
+            kind: 'character',
+            entityId: 'character-artem',
+            label: 'Артем',
+            refSlug: 'CH_PROTAGONIST_1',
+          },
+        }),
+        expect.objectContaining({
+          sourceCandidateId: 'candidate-group',
+          type: 'note',
+          subject: {
+            kind: 'group',
+            entityId: null,
+            label: 'Артем и Алина',
+            refSlug: null,
+          },
+        }),
+      ]),
+    );
+  });
+
   it('builds fallback completion summary from public transcript only', async () => {
     const { repositories } = createRepositoriesMock({
       session: readySceneSessionRow(),
@@ -148,7 +315,7 @@ describe('story scenes service completion', () => {
     expect(result.review.sceneSummary.text).not.toContain('SECRET_DIRECTOR_FOR_COMPLETION');
   });
 
-  it('uses approved scene checkpoint summaries as the completion summary backbone', async () => {
+  it('uses approved scene checkpoint summaries as compact completion summary context', async () => {
     const { repositories } = createRepositoriesMock({
       session: readySceneSessionRow(),
       sceneCheckpoints: [
@@ -181,10 +348,12 @@ describe('story scenes service completion', () => {
     expect(result.review.sceneSummary.text).toContain(
       'Алина пытается смягчить разговор, пока Артем злится из-за поездки.',
     );
+    expect(result.review.sceneSummary.text).not.toContain('Сжатые фрагменты сцены');
+    expect(result.review.sceneSummary.text).not.toContain('1.');
     expect(result.review.sceneSummary.text).not.toContain('Исключённая сводка');
   });
 
-  it('caps long checkpoint-backed completion summaries to the review schema limit', async () => {
+  it('keeps checkpoint-backed completion summaries compact without truncation notices', async () => {
     const longCheckpointText = 'Алина и Артем продолжают длинный разговор о дороге. '.repeat(140);
     const { repositories } = createRepositoriesMock({
       session: readySceneSessionRow(),
@@ -210,24 +379,507 @@ describe('story scenes service completion', () => {
       sessionId: 'scene-1',
     });
 
-    expect(result.review.sceneSummary.text.length).toBeLessThanOrEqual(
-      storyCompletionTextMaxLength,
+    expect(result.review.sceneSummary.text.length).toBeLessThan(1800);
+    expect(result.review.sceneSummary.text).not.toContain('Сводка обрезана до лимита ревью');
+  });
+
+  it('regenerates the pending scene summary from current checkpoint summaries and user instructions', async () => {
+    const review = completionReviewPacket({
+      sceneSummary: {
+        text: 'Старый слишком подробный итог.',
+        decision: 'approved',
+      },
+    });
+    const { repositories, sessions, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+      sceneCheckpoints: [
+        sceneCheckpointSummary({
+          id: 'checkpoint-edited',
+          content: 'Исправленная сводка: Артем и Алина временно договариваются не ссориться.',
+          metadata_json: {
+            domain: 'story-scene-checkpoint',
+            formatVersion: 1,
+            reviewStatus: 'edited',
+            editedByUser: true,
+            excludedFromCompletion: false,
+            source: 'background',
+          },
+        }),
+        sceneCheckpointSummary({
+          id: 'checkpoint-excluded',
+          content: 'Исключённый фрагмент не должен попасть в запрос.',
+          metadata_json: {
+            domain: 'story-scene-checkpoint',
+            formatVersion: 1,
+            reviewStatus: 'excluded',
+            editedByUser: false,
+            excludedFromCompletion: true,
+            source: 'background',
+          },
+        }),
+      ],
+    });
+    const storySceneCompletionSummaryRegenerator = {
+      regenerate: vi.fn(async () => ({
+        content: 'Короткий итог: Артем и Алина заключили хрупкое перемирие в поезде.',
+      })),
+    };
+    const service = createStoryScenesService(repositories, {
+      storySceneCompletionSummaryRegenerator,
+    });
+
+    const result = await service.regenerateCompletionSummary({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      instructions: 'Сделай максимум два предложения.',
+    });
+
+    expect(storySceneCompletionSummaryRegenerator.regenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        sessionTitle: 'Завтрак',
+        instructions: 'Сделай максимум два предложения.',
+        checkpointSummaries: [
+          {
+            id: 'checkpoint-edited',
+            content: 'Исправленная сводка: Артем и Алина временно договариваются не ссориться.',
+          },
+        ],
+      }),
     );
-    expect(result.review.sceneSummary.text).toContain('Сводка обрезана до лимита ревью');
+    expect(result.review.sceneSummary).toMatchObject({
+      text: 'Короткий итог: Артем и Алина заключили хрупкое перемирие в поезде.',
+      decision: 'approved',
+    });
+    expect(result.review.source.summaryId).toBe('checkpoint-edited');
+    expect(result.promotedMemory).toHaveLength(0);
+    expect(result.approvedCanonEvents).toHaveLength(0);
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        expectedReviewUpdatedAt: timestamp,
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
+        settings: expect.objectContaining({
+          story: expect.objectContaining({
+            completionReview: expect.objectContaining({
+              sceneSummary: expect.objectContaining({
+                text: 'Короткий итог: Артем и Алина заключили хрупкое перемирие в поезде.',
+              }),
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
+  it('propagates stale guarded persistence errors during completion summary regeneration', async () => {
+    const review = completionReviewPacket({
+      sceneSummary: {
+        text: 'Старый итог.',
+        decision: 'approved',
+      },
+    });
+    const { repositories, sessions, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    storyCompletion.applyCompletionReview.mockRejectedValueOnce(
+      new RangeError('Пакет завершения сцены изменился. Обновите ревью и повторите действие.'),
+    );
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.regenerateCompletionSummary({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        instructions: 'Обнови итог.',
+      }),
+    ).rejects.toThrow('Пакет завершения сцены изменился.');
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedReviewUpdatedAt: timestamp,
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
+      }),
+    );
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
+  it('regenerates one pending memory reflection with instructions and preserves neighboring review data', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const reflectionOne = {
+      id: 'memory-reflection-1',
+      subject,
+      topic: 'доверие',
+      relation: 'evolution' as const,
+      action: 'merge' as const,
+      existingMemory: [
+        {
+          id: 'memory-existing-1',
+          content: 'Анна осторожно относится к герою.',
+          type: 'project-state' as const,
+          subject,
+          selectedForSupersede: true,
+        },
+      ],
+      candidatePromotionIds: ['memory-proposal-1'],
+      result: {
+        content: 'Анна осторожна, но доверяет герою чуть больше.',
+        type: 'project-state' as const,
+        priority: 2,
+        pinned: false,
+        confidence: 0.8,
+      },
+      decision: 'approved' as const,
+      supersededMemoryItemIds: [],
+    };
+    const reflectionTwo = {
+      ...reflectionOne,
+      id: 'memory-reflection-2',
+      topic: 'записка',
+      relation: 'new' as const,
+      action: 'create' as const,
+      existingMemory: [],
+      candidatePromotionIds: ['memory-proposal-2'],
+      result: {
+        content: 'Анна оставила герою записку на столе.',
+        type: 'note' as const,
+        priority: 1,
+        pinned: true,
+        confidence: 0.7,
+      },
+      decision: 'approved' as const,
+    };
+    const review = completionReviewPacket({
+      memoryPromotions: [
+        {
+          ...completionReviewPacket().memoryPromotions[0]!,
+          id: 'memory-proposal-1',
+          content: 'Анна доверяет герою после разговора в кухне.',
+          subject,
+        },
+        {
+          ...completionReviewPacket().memoryPromotions[0]!,
+          id: 'memory-proposal-2',
+          content: 'Анна оставила герою записку на столе.',
+          subject,
+        },
+      ],
+      memoryReflections: [reflectionOne, reflectionTwo],
+      canonEvents: [],
+      patchNotes: [],
+    });
+    const { repositories, sessions, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+      sceneCheckpoints: [
+        sceneCheckpointSummary({
+          id: 'checkpoint-reflection-1',
+          content: 'Анна осторожно принимает помощь героя после разговора.',
+          metadata_json: {
+            domain: 'story-scene-checkpoint',
+            formatVersion: 1,
+            reviewStatus: 'approved',
+            editedByUser: false,
+            excludedFromCompletion: false,
+            source: 'background',
+          },
+        }),
+      ],
+    });
+    const storySceneCompletionMemoryReflectionRegenerator = {
+      regenerate: vi.fn(async () => ({
+        content:
+          'Анна осторожна, но после разговора в кухне доверяет герою заметно больше.',
+      })),
+    };
+    const service = createStoryScenesService(repositories, {
+      storySceneCompletionMemoryReflectionRegenerator,
+    });
+
+    const result = await service.regenerateCompletionMemoryReflection({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      reflectionId: 'memory-reflection-1',
+      instructions: 'Сохрани осторожность Анны, но сделай запись короче.',
+    });
+
+    expect(storySceneCompletionMemoryReflectionRegenerator.regenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        sessionTitle: 'Завтрак',
+        subject,
+        topic: 'доверие',
+        relation: 'evolution',
+        action: 'merge',
+        currentContent: 'Анна осторожна, но доверяет герою чуть больше.',
+        instructions: 'Сохрани осторожность Анны, но сделай запись короче.',
+        selectedExistingMemory: [
+          expect.objectContaining({
+            id: 'memory-existing-1',
+            content: 'Анна осторожно относится к герою.',
+          }),
+        ],
+        candidatePromotions: [
+          expect.objectContaining({
+            id: 'memory-proposal-1',
+            content: 'Анна доверяет герою после разговора в кухне.',
+          }),
+        ],
+        checkpointSummaries: [
+          {
+            id: 'checkpoint-reflection-1',
+            content: 'Анна осторожно принимает помощь героя после разговора.',
+          },
+        ],
+      }),
+    );
+    expect(result.review.memoryReflections[0]).toMatchObject({
+      id: 'memory-reflection-1',
+      relation: 'evolution',
+      action: 'merge',
+      decision: 'approved',
+      result: {
+        content:
+          'Анна осторожна, но после разговора в кухне доверяет герою заметно больше.',
+        type: 'project-state',
+        priority: 2,
+        pinned: false,
+        confidence: 0.8,
+      },
+    });
+    expect(result.review.memoryReflections[1]).toEqual(reflectionTwo);
+    expect(result.review.memoryPromotions).toEqual(review.memoryPromotions);
+    expect(result.review.source).toEqual(review.source);
+    expect(result.promotedMemory).toHaveLength(0);
+    expect(result.approvedCanonEvents).toHaveLength(0);
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        expectedReviewUpdatedAt: timestamp,
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
+        settings: expect.objectContaining({
+          story: expect.objectContaining({
+            completionReview: expect.objectContaining({
+              source: review.source,
+              memoryReflections: [
+                expect.objectContaining({
+                  id: 'memory-reflection-1',
+                  decision: 'approved',
+                  result: expect.objectContaining({
+                    content:
+                      'Анна осторожна, но после разговора в кухне доверяет герою заметно больше.',
+                  }),
+                }),
+                reflectionTwo,
+              ],
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects memory reflection regeneration after the reflection has been applied', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'evolution',
+          action: 'merge',
+          existingMemory: [],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          appliedMemoryItemId: 'memory-created-from-reflection',
+          supersededMemoryItemIds: [],
+        },
+      ],
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const storySceneCompletionMemoryReflectionRegenerator = {
+      regenerate: vi.fn(async () => ({
+        content: 'Новая память не должна быть создана.',
+      })),
+    };
+    const service = createStoryScenesService(repositories, {
+      storySceneCompletionMemoryReflectionRegenerator,
+    });
+
+    await expect(
+      service.regenerateCompletionMemoryReflection({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        reflectionId: 'memory-reflection-1',
+        instructions: 'Попробуй иначе.',
+      }),
+    ).rejects.toThrow('Рефлексия памяти уже применена');
+    expect(storySceneCompletionMemoryReflectionRegenerator.regenerate).not.toHaveBeenCalled();
+    expect(storyCompletion.applyCompletionReview).not.toHaveBeenCalled();
+  });
+
+  it('rejects memory reflection regeneration after a reject-action reflection was applied as no-op', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'duplicate',
+          action: 'reject',
+          existingMemory: [],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'rejected',
+          supersededMemoryItemIds: [],
+        },
+      ],
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const storySceneCompletionMemoryReflectionRegenerator = {
+      regenerate: vi.fn(async () => ({
+        content: 'Новая память не должна быть создана.',
+      })),
+    };
+    const service = createStoryScenesService(repositories, {
+      storySceneCompletionMemoryReflectionRegenerator,
+    });
+
+    await expect(
+      service.regenerateCompletionMemoryReflection({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        reflectionId: 'memory-reflection-1',
+        instructions: 'Попробуй иначе.',
+      }),
+    ).rejects.toThrow('Рефлексия памяти уже применена');
+    expect(storySceneCompletionMemoryReflectionRegenerator.regenerate).not.toHaveBeenCalled();
+    expect(storyCompletion.applyCompletionReview).not.toHaveBeenCalled();
   });
 
   it('creates and uses a completion tail checkpoint before building the review', async () => {
     const { repositories, summaries } = createRepositoriesMock({
       session: readySceneSessionRow(),
       recentMessages: [
-        messageRow({ id: 'user-1', role: 'user', content: 'Артем смотрит в окно.', order_index: 0 }),
+        messageRow({
+          id: 'user-1',
+          role: 'user',
+          content: 'Артем смотрит в окно.',
+          order_index: 0,
+        }),
         messageRow({
           id: 'assistant-1',
           role: 'assistant',
           content: 'Алина осторожно начинает разговор.',
           order_index: 1,
         }),
-        messageRow({ id: 'user-2', role: 'user', content: 'Артем отвечает резко.', order_index: 2 }),
+        messageRow({
+          id: 'user-2',
+          role: 'user',
+          content: 'Артем отвечает резко.',
+          order_index: 2,
+        }),
         messageRow({
           id: 'assistant-2',
           role: 'assistant',
@@ -285,7 +937,8 @@ describe('story scenes service completion', () => {
     });
     const storySceneCheckpointSummarizer = {
       summarize: vi.fn(async () => ({
-        content: 'Артем предлагает выйти в тамбур, и Алина принимает это как шанс снизить напряжение.',
+        content:
+          'Артем предлагает выйти в тамбур, и Алина принимает это как шанс снизить напряжение.',
       })),
     };
     const service = createStoryScenesService(repositories, { storySceneCheckpointSummarizer });
@@ -484,6 +1137,14 @@ describe('story scenes service completion', () => {
             content: 'Анна доверяет герою чуть больше.',
             type: 'project-state',
             pinned: true,
+            metadata: expect.objectContaining({
+              subject: {
+                kind: 'character',
+                entityId: 'character-anna',
+                label: 'Анна',
+                refSlug: 'CH_ANNA_1',
+              },
+            }),
           }),
         ],
         storyEvents: [
@@ -522,6 +1183,195 @@ describe('story scenes service completion', () => {
       'story-project-1',
       expect.any(Function),
     );
+  });
+
+  it('applies memory reflections instead of raw promotions during full review apply', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'rejected',
+      },
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'evolution',
+          action: 'merge',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна осторожна, но после разговора доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 3,
+            pinned: true,
+            confidence: 0.9,
+          },
+          decision: 'approved',
+          supersededMemoryItemIds: [],
+        },
+      ],
+      canonEvents: [],
+      patchNotes: [],
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.applyCompletionReview({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+    });
+    const appliedReflection = result.review.memoryReflections[0];
+
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memoryPromotions: [],
+        memoryReflections: [
+          expect.objectContaining({
+            id: appliedReflection?.appliedMemoryItemId,
+            reflectionId: 'memory-reflection-1',
+            content: 'Анна осторожна, но после разговора доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 3,
+            pinned: true,
+            confidence: 0.9,
+            subject,
+            candidatePromotionIds: ['memory-proposal-1'],
+            relation: 'evolution',
+            action: 'merge',
+            supersededMemoryItemIds: ['memory-existing-1'],
+          }),
+        ],
+        storyEvents: [],
+      }),
+    );
+    expect(result.review.status).toBe('applied');
+    expect(appliedReflection).toMatchObject({
+      id: 'memory-reflection-1',
+      appliedMemoryItemId: expect.any(String),
+      supersededMemoryItemIds: ['memory-existing-1'],
+    });
+    expect(result.review.memoryPromotions[0]?.appliedMemoryItemId).toBeUndefined();
+    expect(result.review.applied.memoryItemIds).toEqual([appliedReflection?.appliedMemoryItemId]);
+    expect(result.promotedMemory).toHaveLength(1);
+  });
+
+  it('full apply preserves staged ids and does not create duplicate artifacts', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'approved',
+        appliedStoryEventId: 'event-scene-created',
+      },
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'evolution',
+          action: 'merge',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна осторожна, но доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          appliedMemoryItemId: 'memory-reflection-created',
+          supersededMemoryItemIds: ['memory-existing-1'],
+        },
+      ],
+      canonEvents: [
+        {
+          ...completionReviewPacket().canonEvents[0]!,
+          appliedStoryEventId: 'event-canon-created',
+        },
+      ],
+      applied: {
+        memoryItemIds: ['memory-reflection-created'],
+        storyEventIds: ['event-scene-created', 'event-canon-created'],
+      },
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.applyCompletionReview({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+    });
+
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedReviewUpdatedAt: timestamp,
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
+      }),
+    );
+    expect(result.review.status).toBe('applied');
+    expect(result.review.applied).toEqual({
+      memoryItemIds: ['memory-reflection-created'],
+      storyEventIds: ['event-scene-created', 'event-canon-created'],
+    });
+    expect(result.promotedMemory).toHaveLength(0);
+    expect(result.approvedCanonEvents).toHaveLength(0);
   });
 
   it('applies only the requested completion review step without finalizing the review', async () => {
@@ -565,6 +1415,14 @@ describe('story scenes service completion', () => {
             id: expect.any(String),
             content: 'Анна доверяет герою чуть больше.',
             type: 'project-state',
+            metadata: expect.objectContaining({
+              subject: {
+                kind: 'character',
+                entityId: 'character-anna',
+                label: 'Анна',
+                refSlug: 'CH_ANNA_1',
+              },
+            }),
           }),
         ],
         storyEvents: [],
@@ -578,6 +1436,693 @@ describe('story scenes service completion', () => {
     expect(result.review.applied.memoryItemIds).toHaveLength(1);
     expect(result.promotedMemory).toHaveLength(1);
     expect(result.approvedCanonEvents).toHaveLength(0);
+  });
+
+  it('applies only approved unapplied memory reflections for the reflection step', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'refinement',
+          action: 'merge',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+            {
+              id: 'memory-existing-2',
+              content: 'Анна любит чай.',
+              type: 'fact',
+              subject,
+              selectedForSupersede: false,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна осторожна, но доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          supersededMemoryItemIds: [],
+        },
+        {
+          id: 'memory-reflection-2',
+          subject,
+          topic: 'чай',
+          relation: 'new',
+          action: 'create',
+          existingMemory: [],
+          candidatePromotionIds: ['memory-proposal-2'],
+          result: {
+            content: 'Анна заваривает крепкий чай по утрам.',
+            type: 'fact',
+            priority: 1,
+            pinned: false,
+            confidence: 0.7,
+          },
+          decision: 'rejected',
+          supersededMemoryItemIds: [],
+        },
+      ],
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.applyCompletionReviewStep({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      step: 'memory-reflections',
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          decision: 'approved',
+          action: 'replace',
+          result: {
+            content: 'Анна теперь доверяет герою больше, сохраняя осторожность.',
+            type: 'project-state',
+            priority: 4,
+            pinned: true,
+            confidence: 0.95,
+          },
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+            {
+              id: 'memory-existing-2',
+              content: 'Анна любит чай.',
+              type: 'fact',
+              subject,
+              selectedForSupersede: false,
+            },
+          ],
+        },
+      ],
+    });
+    const appliedReflection = result.review.memoryReflections[0];
+
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memoryPromotions: [],
+        memoryReflections: [
+          expect.objectContaining({
+            id: appliedReflection?.appliedMemoryItemId,
+            reflectionId: 'memory-reflection-1',
+            content: 'Анна теперь доверяет герою больше, сохраняя осторожность.',
+            type: 'project-state',
+            priority: 4,
+            pinned: true,
+            confidence: 0.95,
+            action: 'replace',
+            supersededMemoryItemIds: ['memory-existing-1'],
+          }),
+        ],
+        storyEvents: [],
+      }),
+    );
+    expect(result.review.status).toBe('pending');
+    expect(appliedReflection).toMatchObject({
+      id: 'memory-reflection-1',
+      action: 'replace',
+      appliedMemoryItemId: expect.any(String),
+      supersededMemoryItemIds: ['memory-existing-1'],
+    });
+    expect(result.review.memoryReflections[1]?.appliedMemoryItemId).toBeUndefined();
+    expect(result.review.memoryPromotions[0]?.appliedMemoryItemId).toBeUndefined();
+    expect(result.review.applied.memoryItemIds).toEqual([appliedReflection?.appliedMemoryItemId]);
+    expect(result.promotedMemory).toHaveLength(1);
+    expect(result.approvedCanonEvents).toHaveLength(0);
+  });
+
+  it('rejects memory reflection updates that reference unknown existing memory ids', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'evolution',
+          action: 'merge',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна осторожна, но доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          supersededMemoryItemIds: [],
+        },
+      ],
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.applyCompletionReviewStep({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        step: 'memory-reflections',
+        memoryReflections: [
+          {
+            id: 'memory-reflection-1',
+            decision: 'approved',
+            existingMemory: [
+              {
+                id: 'memory-existing-1',
+                content: 'Tampered content should not matter.',
+                type: 'fact',
+                subject: {
+                  kind: 'world',
+                  entityId: null,
+                  label: 'мир',
+                  refSlug: null,
+                },
+                selectedForSupersede: true,
+              },
+              {
+                id: 'memory-foreign-injected',
+                content: 'Injected foreign memory.',
+                type: 'project-state',
+                subject,
+                selectedForSupersede: true,
+              },
+            ],
+          },
+        ],
+      }),
+    ).rejects.toThrow('Unknown completion memory reflection existing memory: memory-foreign-injected.');
+    expect(storyCompletion.applyCompletionReview).not.toHaveBeenCalled();
+  });
+
+  it('rejects edits to already-applied memory reflections', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'evolution',
+          action: 'merge',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна осторожна, но доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          appliedMemoryItemId: 'memory-reflection-created',
+          supersededMemoryItemIds: ['memory-existing-1'],
+        },
+      ],
+      applied: {
+        memoryItemIds: ['memory-reflection-created'],
+        storyEventIds: [],
+      },
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.applyCompletionReviewStep({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        step: 'memory-reflections',
+        memoryReflections: [
+          {
+            id: 'memory-reflection-1',
+            decision: 'approved',
+            result: {
+              content: 'Попытка изменить уже примененную память.',
+              type: 'project-state',
+              priority: 2,
+              pinned: false,
+              confidence: 0.8,
+            },
+          },
+        ],
+      }),
+    ).rejects.toThrow('Applied completion memory reflection cannot be edited.');
+    expect(storyCompletion.applyCompletionReview).not.toHaveBeenCalled();
+  });
+
+  it('rejects edits to already-applied scene summaries and canon events', async () => {
+    const review = completionReviewPacket({
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'approved',
+        appliedStoryEventId: 'event-scene-created',
+      },
+      canonEvents: [
+        {
+          ...completionReviewPacket().canonEvents[0]!,
+          appliedStoryEventId: 'event-canon-created',
+        },
+      ],
+      applied: {
+        memoryItemIds: [],
+        storyEventIds: ['event-scene-created', 'event-canon-created'],
+      },
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.applyCompletionReview({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        sceneSummary: {
+          text: 'Попытка переписать уже примененную сводку.',
+          decision: 'approved',
+        },
+      }),
+    ).rejects.toThrow('Applied completion scene summary cannot be edited.');
+
+    await expect(
+      service.applyCompletionReviewStep({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        step: 'canon-events',
+        canonEvents: [
+          {
+            id: 'canon-proposal-1',
+            decision: 'approved',
+            summary: 'Попытка переписать уже примененный канон.',
+          },
+        ],
+      }),
+    ).rejects.toThrow('Applied completion canon event cannot be edited.');
+    expect(storyCompletion.applyCompletionReview).not.toHaveBeenCalled();
+  });
+
+  it('marks approved reject-action memory reflections complete without creating memory', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'rejected',
+      },
+      memoryReflections: [
+        {
+          id: 'memory-reflection-duplicate',
+          subject,
+          topic: 'доверие',
+          relation: 'duplicate',
+          action: 'reject',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна доверяет герою чуть больше.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: false,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 1,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          supersededMemoryItemIds: [],
+        },
+      ],
+      canonEvents: [],
+      patchNotes: [],
+    });
+    const { repositories, sessions, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.applyCompletionReviewStep({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      step: 'memory-reflections',
+    });
+
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedReviewUpdatedAt: timestamp,
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
+        settings: expect.objectContaining({
+          story: expect.objectContaining({
+            completionReview: expect.objectContaining({
+              memoryReflections: [
+                expect.objectContaining({
+                  id: 'memory-reflection-duplicate',
+                  decision: 'rejected',
+                  supersededMemoryItemIds: [],
+                }),
+              ],
+            }),
+          }),
+        }),
+      }),
+    );
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+    expect(result.review.memoryReflections[0]).toMatchObject({
+      id: 'memory-reflection-duplicate',
+      decision: 'rejected',
+      supersededMemoryItemIds: [],
+    });
+    expect(result.review.applied.memoryItemIds).toEqual([]);
+    expect(result.promotedMemory).toHaveLength(0);
+  });
+
+  it('requires approved memory reflections to be applied before finalizing', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'rejected',
+      },
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'evolution',
+          action: 'merge',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна осторожна, но доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          supersededMemoryItemIds: [],
+        },
+      ],
+      canonEvents: [],
+      patchNotes: [],
+    });
+    const { repositories, sessions } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.finalizeCompletionReview({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+      }),
+    ).rejects.toThrow('Сначала примените все выбранные пункты');
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
+  it('ignores legacy raw memory promotions during finalize when reflections exist', async () => {
+    const subject = {
+      kind: 'character' as const,
+      entityId: 'character-anna',
+      label: 'Анна',
+      refSlug: 'CH_ANNA_1',
+    };
+    const review = completionReviewPacket({
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'rejected',
+      },
+      memoryReflections: [
+        {
+          id: 'memory-reflection-1',
+          subject,
+          topic: 'доверие',
+          relation: 'evolution',
+          action: 'merge',
+          existingMemory: [
+            {
+              id: 'memory-existing-1',
+              content: 'Анна осторожно относится к герою.',
+              type: 'project-state',
+              subject,
+              selectedForSupersede: true,
+            },
+          ],
+          candidatePromotionIds: ['memory-proposal-1'],
+          result: {
+            content: 'Анна осторожна, но доверяет герою чуть больше.',
+            type: 'project-state',
+            priority: 2,
+            pinned: false,
+            confidence: 0.8,
+          },
+          decision: 'approved',
+          appliedMemoryItemId: 'memory-reflection-created',
+          supersededMemoryItemIds: ['memory-existing-1'],
+        },
+      ],
+      canonEvents: [],
+      patchNotes: [],
+    });
+    const { repositories, sessions, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.finalizeCompletionReview({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+    });
+
+    expect(result.review.status).toBe('applied');
+    expect(result.review.applied.memoryItemIds).toEqual(['memory-reflection-created']);
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        expectedReviewUpdatedAt: timestamp,
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
+      }),
+    );
+    expect(sessions.updateSession).not.toHaveBeenCalled();
+  });
+
+  it('propagates stale guarded persistence errors during completion review finalize', async () => {
+    const review = completionReviewPacket({
+      sceneSummary: {
+        text: 'Анна и герой договорились поговорить позже.',
+        decision: 'approved',
+        appliedStoryEventId: 'event-scene-created',
+      },
+      memoryPromotions: [
+        {
+          ...completionReviewPacket().memoryPromotions[0]!,
+          appliedMemoryItemId: 'memory-created-1',
+        },
+      ],
+      canonEvents: [
+        {
+          ...completionReviewPacket().canonEvents[0]!,
+          appliedStoryEventId: 'event-canon-created',
+        },
+      ],
+      applied: {
+        memoryItemIds: ['memory-created-1'],
+        storyEventIds: ['event-scene-created', 'event-canon-created'],
+      },
+    });
+    const { repositories, sessions, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    storyCompletion.applyCompletionReview.mockRejectedValueOnce(
+      new RangeError('Пакет завершения сцены изменился. Обновите ревью и повторите действие.'),
+    );
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.finalizeCompletionReview({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+      }),
+    ).rejects.toThrow('Пакет завершения сцены изменился.');
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedReviewUpdatedAt: timestamp,
+        memoryPromotions: [],
+        memoryReflections: [],
+        storyEvents: [],
+      }),
+    );
+    expect(sessions.updateSession).not.toHaveBeenCalled();
   });
 
   it('does not create duplicate memory when a completion step is retried after success', async () => {

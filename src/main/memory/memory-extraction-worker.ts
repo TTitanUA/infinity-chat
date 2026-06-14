@@ -8,6 +8,7 @@ import { candidateReviewConfidenceThreshold, parseMemorySettings } from '@shared
 import { storySceneSessionSettingsSchema } from '@shared/story-settings';
 import {
   extractMemoryCandidatesFromMessages,
+  type MemoryExtractionKnownItem,
   type MemoryCandidateExtractor,
 } from './memory-candidate-extractor';
 
@@ -31,6 +32,7 @@ export type MemoryCandidateLlmExtractorInput = {
     readonly projectId: string;
     readonly sessionId: string;
   };
+  readonly knownMemory?: readonly MemoryExtractionKnownItem[];
   readonly provider: ProviderRow;
   readonly chatModel: ProviderModelRow;
 };
@@ -139,7 +141,13 @@ export async function claimAndRunMemoryExtractionJob(
       projectId: job.project_id,
       sessionId: job.session_id,
     };
-    const extractedCandidates = await extractCandidatesForJob(dependencies, messages, scope);
+    const knownMemory = await listKnownMemoryForExtraction(dependencies.repositories, scope);
+    const extractedCandidates = await extractCandidatesForJob(
+      dependencies,
+      messages,
+      scope,
+      knownMemory,
+    );
     const candidates = isStoryNarratorTurnJob(job.details_json)
       ? extractedCandidates.map((candidate) =>
           normalizeStoryCandidate(candidate, scope, storyValidation.fallbackSourceMessageId),
@@ -151,8 +159,9 @@ export async function claimAndRunMemoryExtractionJob(
     const confidenceThreshold = candidateReviewConfidenceThreshold(
       memorySettings.candidateReviewStrictness,
     );
-    const candidatesForReview = candidates.filter(
-      (candidate) => (candidate.confidence ?? 1) >= confidenceThreshold,
+    const candidatesForReview = filterCandidatesAgainstKnownMemory(
+      candidates.filter((candidate) => (candidate.confidence ?? 1) >= confidenceThreshold),
+      knownMemory,
     );
 
     await dependencies.jobQueue.updateProgress(job.id, {
@@ -303,6 +312,7 @@ async function extractCandidatesForJob(
     readonly projectId: string;
     readonly sessionId: string;
   },
+  knownMemory: readonly MemoryExtractionKnownItem[],
 ): Promise<readonly CreateMemoryCandidateInput[]> {
   if (dependencies.llmExtractor !== undefined) {
     try {
@@ -323,6 +333,7 @@ async function extractCandidatesForJob(
         const llmCandidates = await dependencies.llmExtractor.extract({
           messages,
           scope,
+          knownMemory,
           provider: modelSelection.provider,
           chatModel: modelSelection.chatModel,
         });
@@ -341,4 +352,291 @@ async function extractCandidatesForJob(
     : extractMemoryCandidatesFromMessages(messages, scope, {
         extractors: dependencies.extractors,
       });
+}
+
+async function listKnownMemoryForExtraction(
+  repositories: Repositories,
+  scope: {
+    readonly projectId: string;
+    readonly sessionId: string;
+  },
+): Promise<readonly MemoryExtractionKnownItem[]> {
+  const [projectMemory, sessionMemory, pendingCandidates] = await Promise.all([
+    repositories.memory.listActiveMemory({
+      scopeType: 'project',
+      projectId: scope.projectId,
+    }),
+    repositories.memory.listActiveMemory({
+      scopeType: 'session',
+      projectId: scope.projectId,
+      sessionId: scope.sessionId,
+    }),
+    repositories.memory.listCandidates({
+      projectId: scope.projectId,
+      sessionId: scope.sessionId,
+      status: 'pending',
+    }),
+  ]);
+  const knownItems: MemoryExtractionKnownItem[] = [
+    ...projectMemory.map((item) => ({
+      source: 'active-memory' as const,
+      type: item.type,
+      content: item.content,
+    })),
+    ...sessionMemory.map((item) => ({
+      source: 'active-memory' as const,
+      type: item.type,
+      content: item.content,
+    })),
+    ...pendingCandidates.map((candidate) => ({
+      source: 'pending-candidate' as const,
+      type: candidate.type,
+      content: candidate.content,
+    })),
+  ];
+
+  return dedupeKnownMemoryItems(knownItems);
+}
+
+function dedupeKnownMemoryItems(
+  items: readonly MemoryExtractionKnownItem[],
+): readonly MemoryExtractionKnownItem[] {
+  const seen = new Set<string>();
+  const result: MemoryExtractionKnownItem[] = [];
+
+  for (const item of items) {
+    const content = item.content.trim();
+
+    if (content.length === 0) {
+      continue;
+    }
+
+    const key = `${item.type}:${normalizeMemoryText(content)}`;
+
+    if (seen.has(key)) {
+      continue;
+    }
+
+    seen.add(key);
+    result.push({ ...item, content });
+  }
+
+  return result;
+}
+
+function filterCandidatesAgainstKnownMemory(
+  candidates: readonly CreateMemoryCandidateInput[],
+  knownMemory: readonly MemoryExtractionKnownItem[],
+): readonly CreateMemoryCandidateInput[] {
+  const acceptedKnown = [...knownMemory];
+  const result: CreateMemoryCandidateInput[] = [];
+
+  for (const candidate of candidates) {
+    if (isKnownMemoryDuplicate(candidate, acceptedKnown)) {
+      continue;
+    }
+
+    result.push(candidate);
+    acceptedKnown.push({
+      source: 'pending-candidate',
+      type: candidate.type,
+      content: candidate.content,
+    });
+  }
+
+  return result;
+}
+
+function isKnownMemoryDuplicate(
+  candidate: CreateMemoryCandidateInput,
+  knownMemory: readonly MemoryExtractionKnownItem[],
+): boolean {
+  return knownMemory.some((item) => {
+    if (item.type !== candidate.type) {
+      return false;
+    }
+
+    const candidateContent = normalizeMemoryText(candidate.content);
+    const knownContent = normalizeMemoryText(item.content);
+
+    if (candidateContent.length === 0 || knownContent.length === 0) {
+      return false;
+    }
+
+    if (candidateContent === knownContent) {
+      return item.source !== 'pending-candidate';
+    }
+
+    return areNormalizedMemoryContentsNearDuplicate(candidateContent, knownContent);
+  });
+}
+
+const memoryDuplicateStopwords = new Set([
+  'а',
+  'без',
+  'бы',
+  'в',
+  'во',
+  'для',
+  'до',
+  'его',
+  'ее',
+  'её',
+  'же',
+  'за',
+  'и',
+  'из',
+  'им',
+  'их',
+  'к',
+  'как',
+  'ко',
+  'на',
+  'не',
+  'но',
+  'о',
+  'об',
+  'он',
+  'она',
+  'от',
+  'по',
+  'с',
+  'со',
+  'так',
+  'то',
+  'у',
+  'что',
+  'это',
+]);
+
+function areNormalizedMemoryContentsNearDuplicate(first: string, second: string): boolean {
+  const firstTokens = memoryTokenSet(first);
+  const secondTokens = memoryTokenSet(second);
+
+  if (firstTokens.size < 3 || secondTokens.size < 3) {
+    return false;
+  }
+
+  const overlap = countTokenOverlap(firstTokens, secondTokens);
+  const containment = overlap / Math.min(firstTokens.size, secondTokens.size);
+  const jaccard = overlap / (firstTokens.size + secondTokens.size - overlap);
+
+  return containment >= 0.82 && jaccard >= 0.68;
+}
+
+function normalizeMemoryText(value: string): string {
+  return value
+    .trim()
+    .toLocaleLowerCase('ru')
+    .replace(/ё/gu, 'е')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+function memoryTokenSet(value: string): ReadonlySet<string> {
+  const tokens = value
+    .split(' ')
+    .map((token) => stemMemoryToken(token))
+    .filter((token) => token.length > 2 && !memoryDuplicateStopwords.has(token));
+
+  return new Set(tokens);
+}
+
+const memoryTokenSuffixes = [
+  'ированием',
+  'ирование',
+  'ировании',
+  'ировать',
+  'ениями',
+  'ение',
+  'ением',
+  'ениях',
+  'иями',
+  'ями',
+  'ами',
+  'ого',
+  'ему',
+  'ими',
+  'ыми',
+  'ая',
+  'яя',
+  'ый',
+  'ой',
+  'ых',
+  'их',
+  'ом',
+  'ем',
+  'ам',
+  'ям',
+  'ах',
+  'ях',
+  'ое',
+  'ее',
+  'ые',
+  'ие',
+  'а',
+  'я',
+  'ы',
+  'и',
+  'у',
+  'ю',
+  'е',
+  'о',
+];
+
+function stemMemoryToken(token: string): string {
+  if (token.length <= 5) {
+    return token;
+  }
+
+  for (const suffix of memoryTokenSuffixes) {
+    if (token.endsWith(suffix) && token.length - suffix.length >= 4) {
+      return token.slice(0, -suffix.length);
+    }
+  }
+
+  return token;
+}
+
+function countTokenOverlap(first: ReadonlySet<string>, second: ReadonlySet<string>): number {
+  let overlap = 0;
+
+  for (const token of first) {
+    if (hasSimilarToken(token, second)) {
+      overlap += 1;
+    }
+  }
+
+  return overlap;
+}
+
+function hasSimilarToken(token: string, tokens: ReadonlySet<string>): boolean {
+  for (const candidate of tokens) {
+    if (token === candidate || areTokensSimilar(token, candidate)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function areTokensSimilar(first: string, second: string): boolean {
+  const shortest = Math.min(first.length, second.length);
+
+  if (shortest < 6) {
+    return false;
+  }
+
+  let prefixLength = 0;
+
+  while (
+    prefixLength < shortest &&
+    first[prefixLength] !== undefined &&
+    first[prefixLength] === second[prefixLength]
+  ) {
+    prefixLength += 1;
+  }
+
+  return prefixLength >= 6 && prefixLength / shortest >= 0.75;
 }

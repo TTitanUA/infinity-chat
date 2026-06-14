@@ -910,6 +910,8 @@ describe('shared IPC contracts', () => {
     expect(isIpcChannel('storyScenes:complete')).toBe(true);
     expect(isIpcChannel('storyScenes:getCompletionReview')).toBe(true);
     expect(isIpcChannel('storyScenes:applyCompletionReview')).toBe(true);
+    expect(isIpcChannel('storyScenes:regenerateCompletionSummary')).toBe(true);
+    expect(isIpcChannel('storyScenes:regenerateCompletionMemoryReflection')).toBe(true);
 
     expect(
       ipcContracts['storyScenes:create'].input.parse({
@@ -1095,6 +1097,12 @@ describe('shared IPC contracts', () => {
           priority: 1,
           pinned: false,
           confidence: 0.8,
+          subject: {
+            kind: 'character',
+            entityId: 'character-anna',
+            label: 'Анна',
+            refSlug: 'CH_ANNA_1',
+          },
           decision: 'approved',
         },
       ],
@@ -1121,6 +1129,47 @@ describe('shared IPC contracts', () => {
         storyEventIds: [],
       },
     };
+    const memoryReflection = {
+      id: 'reflection-1',
+      subject: {
+        kind: 'character',
+        entityId: 'character-alina',
+        label: 'Алина',
+        refSlug: 'CH_SESTRA_1',
+      },
+      topic: 'планы в деревне',
+      relation: 'evolution',
+      action: 'merge',
+      existingMemory: [
+        {
+          id: 'old-memory',
+          content: 'Алина планирует читать в саду.',
+          type: 'note',
+          subject: {
+            kind: 'character',
+            entityId: 'character-alina',
+            label: 'Алина',
+            refSlug: 'CH_SESTRA_1',
+          },
+          selectedForSupersede: true,
+        },
+      ],
+      candidatePromotionIds: ['promotion-new'],
+      result: {
+        content:
+          'Алина изначально ехала читать в саду, но теперь готова попробовать речку и лес без принуждения к алкоголю.',
+        type: 'note',
+        priority: 0,
+        pinned: false,
+        confidence: 0.8,
+      },
+      decision: 'approved',
+      supersededMemoryItemIds: [],
+    };
+    const reviewWithReflection = {
+      ...review,
+      memoryReflections: [memoryReflection],
+    };
 
     expect(
       ipcContracts['storyScenes:complete'].output.parse({ session: sessionDto, review }),
@@ -1130,7 +1179,31 @@ describe('shared IPC contracts', () => {
         memoryPromotions: [expect.objectContaining({ type: 'project-state' })],
       },
     });
-    expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(review)).toEqual(review);
+    expect(
+      ipcContracts['storyScenes:complete'].output.parse({
+        session: sessionDto,
+        review: reviewWithReflection,
+      }),
+    ).toMatchObject({
+      review: {
+        id: 'review-1',
+        memoryReflections: [expect.objectContaining({ relation: 'evolution' })],
+      },
+    });
+    expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(review)).toEqual({
+      ...review,
+      memoryReflections: [],
+    });
+    expect(
+      ipcContracts['storyScenes:getCompletionReview'].output.parse(reviewWithReflection),
+    ).toMatchObject({
+      memoryReflections: [
+        expect.objectContaining({
+          id: 'reflection-1',
+          existingMemory: [expect.objectContaining({ selectedForSupersede: true })],
+        }),
+      ],
+    });
     expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(null)).toBeNull();
     expect(
       ipcContracts['storyScenes:resetGenerated'].input.parse({
@@ -1141,9 +1214,7 @@ describe('shared IPC contracts', () => {
       projectId: 'story-project-1',
       sessionId: 'scene-1',
     });
-    expect(ipcContracts['storyScenes:resetGenerated'].output.parse(sessionDto)).toEqual(
-      sessionDto,
-    );
+    expect(ipcContracts['storyScenes:resetGenerated'].output.parse(sessionDto)).toEqual(sessionDto);
 
     expect(
       ipcContracts['storyScenes:applyCompletionReview'].input.parse({
@@ -1179,6 +1250,111 @@ describe('shared IPC contracts', () => {
       reviewId: 'review-1',
       memoryPromotions: [expect.objectContaining({ pinned: true })],
     });
+    expect(
+      ipcContracts['storyScenes:applyCompletionReview'].input.parse({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        memoryReflections: [
+          {
+            id: 'reflection-1',
+            decision: 'approved',
+            action: 'merge',
+            existingMemory: memoryReflection.existingMemory,
+            result: memoryReflection.result,
+          },
+        ],
+      }),
+    ).toMatchObject({
+      reviewId: 'review-1',
+      memoryReflections: [
+        expect.objectContaining({
+          id: 'reflection-1',
+          action: 'merge',
+        }),
+      ],
+    });
+    expect(
+      ipcContracts['storyScenes:applyCompletionReviewStep'].input.parse({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        step: 'memory-reflections',
+        memoryReflections: [
+          {
+            id: 'reflection-1',
+            decision: 'approved',
+            action: 'merge',
+            existingMemory: memoryReflection.existingMemory,
+            result: memoryReflection.result,
+          },
+        ],
+      }),
+    ).toMatchObject({
+      step: 'memory-reflections',
+      memoryReflections: [expect.objectContaining({ id: 'reflection-1' })],
+    });
+    expect(
+      ipcContracts['storyScenes:regenerateCompletionSummary'].input.parse({
+        projectId: ' story-project-1 ',
+        sessionId: ' scene-1 ',
+        reviewId: ' review-1 ',
+        instructions: '  Сожми до двух предложений.  ',
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      instructions: 'Сожми до двух предложений.',
+    });
+    expect(
+      ipcContracts['storyScenes:regenerateCompletionMemoryReflection'].input.parse({
+        projectId: ' story-project-1 ',
+        sessionId: ' scene-1 ',
+        reviewId: ' review-1 ',
+        reflectionId: ' reflection-1 ',
+        instructions: '  Объедини мягче и без технических деталей.  ',
+      }),
+    ).toEqual({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      reflectionId: 'reflection-1',
+      instructions: 'Объедини мягче и без технических деталей.',
+    });
+    expect(
+      ipcContracts['storyScenes:regenerateCompletionMemoryReflection'].input.safeParse({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        reflectionId: 'reflection-1',
+        instructions: 'x'.repeat(2001),
+      }).success,
+    ).toBe(false);
+    expect(
+      ipcContracts['storyScenes:regenerateCompletionSummary'].output.parse({
+        session: sessionDto,
+        review,
+        promotedMemory: [],
+        approvedCanonEvents: [],
+      }),
+    ).toMatchObject({
+      review: { id: 'review-1' },
+      promotedMemory: [],
+      approvedCanonEvents: [],
+    });
+    expect(
+      ipcContracts['storyScenes:regenerateCompletionMemoryReflection'].output.parse({
+        session: sessionDto,
+        review: reviewWithReflection,
+        promotedMemory: [],
+        approvedCanonEvents: [],
+      }),
+    ).toMatchObject({
+      review: { id: 'review-1' },
+      promotedMemory: [],
+      approvedCanonEvents: [],
+    });
   });
 
   it('rejects renderer-controlled story scene completion lifecycle fields', () => {
@@ -1203,6 +1379,29 @@ describe('shared IPC contracts', () => {
         ],
       }).success,
     ).toBe(false);
+
+    const duplicateReflectionStep = ipcContracts[
+      'storyScenes:applyCompletionReviewStep'
+    ].input.safeParse({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      step: 'memory-reflections',
+      memoryReflections: [
+        { id: 'reflection-1', decision: 'approved' },
+        { id: 'reflection-1', decision: 'rejected' },
+      ],
+    });
+
+    expect(duplicateReflectionStep.success).toBe(false);
+    if (!duplicateReflectionStep.success) {
+      expect(duplicateReflectionStep.error.issues).toEqual([
+        expect.objectContaining({
+          message: 'Duplicate completion review item id: reflection-1.',
+          path: ['memoryReflections'],
+        }),
+      ]);
+    }
   });
 
   it('validates story canvas layout update contracts', () => {

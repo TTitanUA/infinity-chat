@@ -3,6 +3,7 @@ import type { MessageRow, ProviderModelRow, ProviderRow } from '@main/db/schema'
 import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
 import type { ProviderChatMessage } from '@main/providers/types';
 import { z } from 'zod';
+import type { MemoryExtractionKnownItem } from './memory-candidate-extractor';
 
 export type LlmMemoryCandidateExtractorInput = {
   readonly messages: readonly MessageRow[];
@@ -10,6 +11,7 @@ export type LlmMemoryCandidateExtractorInput = {
     readonly projectId: string;
     readonly sessionId: string;
   };
+  readonly knownMemory?: readonly MemoryExtractionKnownItem[];
   readonly provider: ProviderRow;
   readonly chatModel: ProviderModelRow;
 };
@@ -66,7 +68,7 @@ export function createLlmMemoryCandidateExtractor(
         providerId: input.provider.id,
         settings: input.provider.settings_json,
         model: input.chatModel.provider_model_id,
-        messages: buildExtractionMessages(sourceMessages),
+        messages: buildExtractionMessages(sourceMessages, input.knownMemory ?? []),
         signal: AbortSignal.timeout(timeoutMs),
       });
       const parsed = parseExtractionResponse(response.content);
@@ -111,7 +113,10 @@ function isExtractableMessage(message: MessageRow): boolean {
   );
 }
 
-function buildExtractionMessages(messages: readonly MessageRow[]): readonly ProviderChatMessage[] {
+function buildExtractionMessages(
+  messages: readonly MessageRow[],
+  knownMemory: readonly MemoryExtractionKnownItem[],
+): readonly ProviderChatMessage[] {
   return [
     {
       role: 'system',
@@ -120,6 +125,7 @@ function buildExtractionMessages(messages: readonly MessageRow[]): readonly Prov
         'Верни только валидный JSON без markdown и комментариев.',
         'Схема ответа: {"candidates":[{"sourceMessageId":"...","type":"fact|preference|rule|note|project-state|session-state","content":"...","confidence":0.0}]}',
         'Извлекай только устойчивые факты, предпочтения, правила, заметки или состояние проекта/сессии.',
+        'Не возвращай кандидаты, которые уже есть в knownMemory или повторяют их по смыслу.',
         'Не сохраняй одноразовые small talk фразы и не выдумывай данные, которых нет в сообщениях.',
         'content должен быть краткой самостоятельной записью на языке исходного сообщения.',
       ].join('\n'),
@@ -128,6 +134,11 @@ function buildExtractionMessages(messages: readonly MessageRow[]): readonly Prov
       role: 'user',
       content: JSON.stringify({
         task: 'Extract pending memory candidates from these messages.',
+        knownMemory: knownMemory.slice(0, 80).map((item) => ({
+          source: item.source,
+          type: item.type,
+          content: item.content,
+        })),
         messages: messages.map((message) => ({
           id: message.id,
           role: message.role,

@@ -210,8 +210,15 @@ export function completionReview(overrides: Partial<CompletionReview> = {}): Com
         pinned: false,
         confidence: 0.8,
         decision: 'approved',
+        subject: {
+          kind: 'character',
+          entityId: 'anna',
+          label: 'Анна',
+          refSlug: 'CH_ANNA_1',
+        },
       },
     ],
+    memoryReflections: [],
     canonEvents: [
       {
         id: 'canon-proposal-1',
@@ -474,25 +481,120 @@ export function setupStorySessionScreenTestBridge(
           review: completionReview(),
         })),
         getCompletionReview: vi.fn(async () => completionReview()),
+        regenerateCompletionSummary: vi.fn(async () => ({
+          session: session({
+            settings: {
+              story: {
+                sessionKind: 'scene',
+                phase: 'completed',
+                preparationRequired: false,
+                completionReview: completionReview({
+                  sceneSummary: {
+                    text: 'Анна и герой договорились поговорить позже.',
+                    decision: 'approved',
+                  },
+                }),
+              },
+            },
+          }),
+          review: completionReview({
+            sceneSummary: {
+              text: 'Анна и герой договорились поговорить позже.',
+              decision: 'approved',
+            },
+          }),
+          promotedMemory: [],
+          approvedCanonEvents: [],
+        })),
+        regenerateCompletionMemoryReflection: vi.fn(async () => ({
+          session: session({
+            settings: {
+              story: {
+                sessionKind: 'scene',
+                phase: 'completed',
+                preparationRequired: false,
+                completionReview: completionReview(),
+              },
+            },
+          }),
+          review: completionReview(),
+          promotedMemory: [],
+          approvedCanonEvents: [],
+        })),
         resetGenerated: vi.fn(async () => session()),
         applyCompletionReviewStep: vi.fn(
           async (input: IpcRequest<'storyScenes:applyCompletionReviewStep'>) => {
             const baseReview = completionReview();
-            const nextReview =
-              input.step === 'memory-promotions'
-                ? completionReview({
-                    memoryPromotions: [
-                      {
-                        ...baseReview.memoryPromotions[0],
-                        appliedMemoryItemId: 'memory-created-1',
-                      },
-                    ],
-                    applied: {
-                      memoryItemIds: ['memory-created-1'],
-                      storyEventIds: [],
+            let nextReview: CompletionReview = baseReview;
+
+            if (input.step === 'memory-promotions') {
+              nextReview = completionReview({
+                memoryPromotions: [
+                  {
+                    ...baseReview.memoryPromotions[0],
+                    appliedMemoryItemId: 'memory-created-1',
+                  },
+                ],
+                applied: {
+                  memoryItemIds: ['memory-created-1'],
+                  storyEventIds: [],
+                },
+              });
+            }
+
+            if (input.step === 'memory-reflections') {
+              const appliedMemoryItemIds = input.memoryReflections
+                .map((reflection, index) =>
+                  reflection.decision === 'approved' && reflection.action !== 'reject'
+                    ? `memory-reflection-created-${index + 1}`
+                    : null,
+                )
+                .filter((id): id is string => id !== null);
+
+              nextReview = completionReview({
+                memoryPromotions: [],
+                memoryReflections: input.memoryReflections.map((reflection, index) => {
+                  const action = reflection.action ?? 'create';
+                  const result = reflection.result ?? {
+                    content: `Результат рефлексии памяти ${index + 1}.`,
+                    pinned: false,
+                    priority: 0,
+                    type: 'note',
+                  };
+
+                  return {
+                    id: reflection.id,
+                    subject: reflection.existingMemory?.[0]?.subject ?? {
+                      kind: 'world',
+                      entityId: null,
+                      label: 'мир',
+                      refSlug: null,
                     },
-                  })
-                : baseReview;
+                    topic: `Рефлексия памяти ${index + 1}`,
+                    relation: 'new',
+                    action,
+                    existingMemory: reflection.existingMemory ?? [],
+                    candidatePromotionIds: [],
+                    result,
+                    decision:
+                      reflection.decision === 'approved' && action === 'reject'
+                        ? 'rejected'
+                        : reflection.decision,
+                    appliedMemoryItemId:
+                      reflection.decision === 'approved' && action !== 'reject'
+                        ? `memory-reflection-created-${index + 1}`
+                        : undefined,
+                    supersededMemoryItemIds: (reflection.existingMemory ?? [])
+                      .filter((memory) => memory.selectedForSupersede)
+                      .map((memory) => memory.id),
+                  };
+                }),
+                applied: {
+                  memoryItemIds: appliedMemoryItemIds,
+                  storyEventIds: [],
+                },
+              });
+            }
 
             return {
               session: session({

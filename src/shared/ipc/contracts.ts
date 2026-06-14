@@ -13,7 +13,9 @@ import {
   storyCompletionReviewApplyInputSchema,
   storyCompletionReviewApplyStepInputSchema,
   storyCompletionReviewFinalizeInputSchema,
+  storyCompletionReviewRegenerateMemoryReflectionInputSchema,
   storyCompletionReviewPacketSchema,
+  storyCompletionReviewRegenerateSceneSummaryInputSchema,
 } from '../story-completion';
 import {
   storyCharacterAgentConfigSchema,
@@ -2145,6 +2147,14 @@ export const ipcContracts = {
   },
   'storyScenes:applyCompletionReviewStep': {
     input: storyCompletionReviewApplyStepInputSchema,
+    output: applyStorySceneCompletionReviewResultSchema,
+  },
+  'storyScenes:regenerateCompletionSummary': {
+    input: storyCompletionReviewRegenerateSceneSummaryInputSchema,
+    output: applyStorySceneCompletionReviewResultSchema,
+  },
+  'storyScenes:regenerateCompletionMemoryReflection': {
+    input: storyCompletionReviewRegenerateMemoryReflectionInputSchema,
     output: applyStorySceneCompletionReviewResultSchema,
   },
   'storyScenes:finalizeCompletionReview': {

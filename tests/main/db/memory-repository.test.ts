@@ -432,6 +432,184 @@ describe('memory repository lifecycle', () => {
     }
   });
 
+  it('soft supersedes memory while preserving audit lookup and excluding normal retrieval', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Superseded Memory Project',
+        type: 'chat',
+        tags: [],
+      });
+      const session = await repos.sessions.createSession({
+        projectId: project.id,
+        title: 'Supersession Session',
+      });
+      const oldMemory = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'project-state',
+        content: 'Алина планирует читать в саду.',
+        metadata: { subject: { label: 'Алина' }, source: 'manual' },
+      });
+      const newMemory = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'project-state',
+        content: 'Алина готова попробовать речку и лес.',
+      });
+
+      const superseded = await repos.memory.supersedeMemoryItems({
+        ids: [oldMemory.id],
+        supersededByMemoryItemId: newMemory.id,
+        reviewId: 'review-1',
+        sessionId: session.id,
+        reason: 'merged-by-story-scene-completion',
+        supersededInto: newMemory.content,
+      });
+      const active = await repos.memory.listActiveMemory({
+        scopeType: 'project',
+        projectId: project.id,
+      });
+      const projectMemory = await repos.memory.listProjectMemory({ projectId: project.id });
+      const reindexRows = await repos.memory.listMemoryItemsForReindex({ projectId: project.id });
+      const auditItem = await repos.memory.getMemoryItem(oldMemory.id);
+      const byIds = await repos.memory.listMemoryItemsByIds([oldMemory.id]);
+      const events = await repos.memory.listEvents({ memoryItemId: oldMemory.id });
+
+      expect(superseded).toEqual([
+        expect.objectContaining({
+          id: oldMemory.id,
+          status: 'active',
+          metadata_json: expect.objectContaining({
+            subject: { label: 'Алина' },
+            source: 'manual',
+            superseded: true,
+            supersededByMemoryItemId: newMemory.id,
+            supersededByReviewId: 'review-1',
+            supersededInSessionId: session.id,
+            supersededReason: 'merged-by-story-scene-completion',
+            supersededInto: newMemory.content,
+          }),
+        }),
+      ]);
+      expect(active.map((row) => row.id)).not.toContain(oldMemory.id);
+      expect(projectMemory.map((row) => row.id)).not.toContain(oldMemory.id);
+      expect(reindexRows.map((row) => row.id)).not.toContain(oldMemory.id);
+      expect(auditItem?.id).toBe(oldMemory.id);
+      expect(byIds.map((row) => row.id)).toEqual([oldMemory.id]);
+      expect(events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            event_type: 'memory.superseded',
+            payload_json: expect.objectContaining({
+              memoryItemId: oldMemory.id,
+              supersededByMemoryItemId: newMemory.id,
+              reviewId: 'review-1',
+              sessionId: session.id,
+              reason: 'merged-by-story-scene-completion',
+              supersededInto: newMemory.content,
+            }),
+          }),
+        ]),
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects superseding memory from a different project than the replacement row', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const projectA = await repos.projects.createProject({
+        title: 'Supersede Scope Project A',
+        type: 'chat',
+        tags: [],
+      });
+      const projectB = await repos.projects.createProject({
+        title: 'Supersede Scope Project B',
+        type: 'chat',
+        tags: [],
+      });
+      const replacement = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: projectA.id,
+        type: 'project-state',
+        content: 'Project A replacement memory.',
+      });
+      const foreign = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: projectB.id,
+        type: 'project-state',
+        content: 'Project B memory must stay active.',
+      });
+
+      await expect(
+        repos.memory.supersedeMemoryItems({
+          ids: [foreign.id],
+          supersededByMemoryItemId: replacement.id,
+          reviewId: 'review-1',
+          sessionId: 'session-1',
+          reason: 'merged-by-story-scene-completion',
+          supersededInto: replacement.content,
+        }),
+      ).rejects.toThrow('Memory item cannot be superseded outside replacement scope');
+      const persistedForeign = await repos.memory.getMemoryItem(foreign.id);
+
+      expect(persistedForeign).toMatchObject({
+        id: foreign.id,
+        status: 'active',
+        metadata_json: {},
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects superseding missing memory ids without changing valid rows', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const project = await repos.projects.createProject({
+        title: 'Supersede Missing Project',
+        type: 'chat',
+        tags: [],
+      });
+      const oldMemory = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'project-state',
+        content: 'Original memory must stay untouched.',
+      });
+      const replacement = await repos.memory.createMemoryItem({
+        scopeType: 'project',
+        projectId: project.id,
+        type: 'project-state',
+        content: 'Replacement memory.',
+      });
+
+      await expect(
+        repos.memory.supersedeMemoryItems({
+          ids: [oldMemory.id, 'missing-memory-id'],
+          supersededByMemoryItemId: replacement.id,
+          reviewId: 'review-1',
+          sessionId: 'session-1',
+          reason: 'merged-by-story-scene-completion',
+          supersededInto: replacement.content,
+        }),
+      ).rejects.toThrow('Memory item cannot be superseded: missing-memory-id.');
+
+      await expect(repos.memory.getMemoryItem(oldMemory.id)).resolves.toMatchObject({
+        id: oldMemory.id,
+        status: 'active',
+        metadata_json: {},
+      });
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('rolls back manual memory deletion when audit event insertion fails', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
