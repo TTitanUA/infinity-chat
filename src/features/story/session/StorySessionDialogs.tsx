@@ -1,8 +1,6 @@
 import type { ComponentProps, JSX, ReactNode } from 'react';
 import type { ContextUsageDialog } from '@features/chat/ContextUsageDialog';
 import { ContextUsageDialog as ContextUsageDialogComponent } from '@features/chat/ContextUsageDialog';
-import type { StorySceneCompletionReviewDialog } from '../StorySceneCompletionReviewDialog';
-import { StorySceneCompletionReviewDialog as StorySceneCompletionReviewDialogComponent } from '../StorySceneCompletionReviewDialog';
 import { StorySceneCheckpointDialog } from '../StorySceneCheckpointDialog';
 import { StoryDebugDialog } from './StoryDebugDialog';
 import { StoryRegenerateNarratorDialog } from './StoryRegenerateNarratorDialog';
@@ -10,10 +8,6 @@ import { StoryScenePlayerRoleDialog } from './StoryScenePlayerRoleDialog';
 import { StorySubjectiveProposalInboxDialog } from './StorySubjectiveProposalInboxDialog';
 
 export type StorySessionDialogsProps = {
-  readonly completion: Omit<ComponentProps<typeof StorySceneCompletionReviewDialog>, 'review'> & {
-    readonly isOpen: boolean;
-    readonly review: ComponentProps<typeof StorySceneCompletionReviewDialog>['review'] | null;
-  };
   readonly context: Omit<ComponentProps<typeof ContextUsageDialog>, 'state'> & {
     readonly isOpen: boolean;
     readonly state: ComponentProps<typeof ContextUsageDialog>['state'] | null;
@@ -57,7 +51,6 @@ export type StorySessionDialogsProps = {
 };
 
 export function StorySessionDialogs({
-  completion,
   context,
   debug,
   regenerate,
@@ -79,9 +72,6 @@ export function StorySessionDialogs({
       ) : null}
       {regenerate.isOpen ? <StoryRegenerateNarratorDialog {...regenerate} /> : null}
       {trace.dialog}
-      {completion.isOpen && completion.review !== null ? (
-        <StorySceneCompletionReviewDialogComponent {...completion} review={completion.review} />
-      ) : null}
     </>
   );
 }

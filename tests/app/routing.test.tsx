@@ -208,8 +208,12 @@ function mockInfinity(): void {
       },
       sessions: {
         create: vi.fn(),
-        get: vi.fn(),
+        get: vi.fn().mockResolvedValue(sessionsList()[0] ?? null),
         list: vi.fn().mockResolvedValue(sessionsList()),
+      },
+      storyScenes: {
+        applyCompletionReview: vi.fn(),
+        getCompletionReview: vi.fn().mockResolvedValue(null),
       },
       providers: {
         list: vi.fn().mockResolvedValue([]),
@@ -267,6 +271,7 @@ describe('stage 1 routing', () => {
     ['/projects/new', 'Создание проекта'],
     ['/projects/personal-assistant', 'Личный ассистент'],
     ['/projects/personal-assistant/sessions/default', 'Сессия'],
+    ['/projects/personal-assistant/sessions/default/completion', 'Завершение сцены'],
     ['/settings', 'Настройки'],
   ])('renders %s', async (path, heading) => {
     renderRoute(path);

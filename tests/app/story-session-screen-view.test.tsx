@@ -2,16 +2,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import { StorySessionScreenView } from '@features/story/session/StorySessionScreenView';
-import type { IpcRequest, IpcResponse } from '@shared/ipc';
+import type { IpcResponse } from '@shared/ipc';
 import type { SceneLengthSignals } from '@features/story/story-session-model';
 import type { ScenePlayerRoleDraft } from '@features/story/session/story-scene-player-role';
 
 type Message = IpcResponse<'messages:listRecent'>[number];
-type CompletionPayload = Pick<
-  IpcRequest<'storyScenes:applyCompletionReview'>,
-  'canonEvents' | 'memoryPromotions' | 'patchNotes' | 'sceneSummary'
->;
-
 const timestamp = '2026-06-09T11:30:00.000Z';
 
 describe('StorySessionScreenView', () => {
@@ -92,14 +87,6 @@ describe('StorySessionScreenView', () => {
 
 function emptyDialogs() {
   return {
-    completion: {
-      error: null,
-      isApplying: false,
-      isOpen: false,
-      onApply: vi.fn<(payload: CompletionPayload) => void>(),
-      onClose: vi.fn(),
-      review: null,
-    },
     context: {
       isOpen: false,
       onClose: vi.fn(),

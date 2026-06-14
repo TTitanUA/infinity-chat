@@ -379,6 +379,8 @@ describe('StorySessionScreen', () => {
   });
 
   it('reopens a pending completion review for completed read-only scenes', async () => {
+    const onOpenCompletionReviewPage = vi.fn();
+
     renderStory(
       session({
         settings: {
@@ -390,86 +392,34 @@ describe('StorySessionScreen', () => {
           },
         },
       }),
+      { onOpenCompletionReviewPage },
     );
 
     fireEvent.click(await screen.findByRole('button', { name: 'Открыть завершение' }));
 
-    expect(await screen.findByRole('dialog', { name: 'Завершение сцены' })).toBeInTheDocument();
+    expect(onOpenCompletionReviewPage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Завершение сцены' })).not.toBeInTheDocument();
     expect(window.infinity.storyScenes.complete).not.toHaveBeenCalled();
   });
 
-  it('opens a completion review dialog and applies edited approved proposals', async () => {
-    renderStory();
+  it('opens a separate completion review page after completing a playable scene', async () => {
+    const onOpenCompletionReviewPage = vi.fn();
+
+    renderStory(session(), { onOpenCompletionReviewPage });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Завершить сцену' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Завершение сцены' });
-    expect(window.infinity.storyScenes.complete).toHaveBeenCalledWith({
-      projectId: 'project-1',
-      sessionId: 'scene-1',
-    });
-
-    fireEvent.change(within(dialog).getByLabelText('Итог сцены'), {
-      target: { value: 'Анна решила доверить герою записку.' },
-    });
-    fireEvent.change(within(dialog).getByLabelText(/Текст памяти: Анна доверяет герою/u), {
-      target: { value: 'Анна доверяет герою записку.' },
-    });
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Канон: Анна оставила/u }));
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: 'Утвердить выбранное и завершить' }),
-    );
-
     await waitFor(() => {
-      expect(window.infinity.storyScenes.applyCompletionReview).toHaveBeenCalledWith({
+      expect(window.infinity.storyScenes.complete).toHaveBeenCalledWith({
         projectId: 'project-1',
         sessionId: 'scene-1',
-        reviewId: 'review-1',
-        sceneSummary: {
-          text: 'Анна решила доверить герою записку.',
-          decision: 'approved',
-        },
-        memoryPromotions: [
-          expect.objectContaining({
-            id: 'memory-proposal-1',
-            content: 'Анна доверяет герою записку.',
-            decision: 'approved',
-          }),
-        ],
-        canonEvents: [
-          expect.objectContaining({
-            id: 'canon-proposal-1',
-            decision: 'rejected',
-          }),
-        ],
-        patchNotes: [],
       });
     });
-    expect(await screen.findByText('Сцена завершена')).toBeInTheDocument();
-    expect(screen.getByLabelText('Действие игрока')).toBeDisabled();
-  });
-
-  it('allows rejecting the scene summary from completion review', async () => {
-    renderStory();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Завершить сцену' }));
-
-    const dialog = await screen.findByRole('dialog', { name: 'Завершение сцены' });
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Утвердить итог сцены' }));
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: 'Утвердить выбранное и завершить' }),
-    );
-
     await waitFor(() => {
-      expect(window.infinity.storyScenes.applyCompletionReview).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sceneSummary: {
-            text: 'Анна и герой договорились поговорить позже.',
-            decision: 'rejected',
-          },
-        }),
-      );
+      expect(onOpenCompletionReviewPage).toHaveBeenCalledTimes(1);
     });
+    expect(screen.queryByRole('dialog', { name: 'Завершение сцены' })).not.toBeInTheDocument();
+    expect(window.infinity.storyScenes.applyCompletionReview).not.toHaveBeenCalled();
   });
 
   it('opens the story codex drawer from the header', async () => {

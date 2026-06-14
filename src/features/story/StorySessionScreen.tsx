@@ -10,9 +10,8 @@ import {
 import type { ChatMessage } from '@features/chat/chat-message-model';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
 import { MessageTraceDialog } from '@features/chat/MessageTraceDialog';
-import { memoryQueryKeys } from '@features/memory/memory-query-keys';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
-import type { IpcRequest, IpcResponse, UserFacingError } from '@shared/ipc';
+import type { IpcRequest, UserFacingError } from '@shared/ipc';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import {
   getSceneLengthSignals,
@@ -21,7 +20,6 @@ import {
   type StoryChoice,
   type StorySession,
 } from './story-session-model';
-import { storyCodexQueryKeys } from './story-codex-query-keys';
 import { StorySessionScreenView } from './session/StorySessionScreenView';
 import {
   replaceStoryRuntimeTurnBranch,
@@ -51,10 +49,12 @@ type NarratorRegenerationRequest = {
 };
 
 export function StorySessionScreen({
+  onOpenCompletionReviewPage,
   projectId,
   session,
   sessionId,
 }: {
+  readonly onOpenCompletionReviewPage?: (() => Promise<void> | void) | undefined;
   readonly projectId: string;
   readonly session: StorySession;
   readonly sessionId: string;
@@ -63,11 +63,6 @@ export function StorySessionScreen({
   const openOverlay = useUiStore((state) => state.openOverlay);
   const [sessionOverride, setSessionOverride] = useState<StorySession | null>(null);
   const [draft, setDraft] = useState('');
-  const [completionReview, setCompletionReview] = useState<NonNullable<
-    IpcResponse<'storyScenes:getCompletionReview'>
-  > | null>(null);
-  const [isCompletionDialogOpen, setIsCompletionDialogOpen] = useState(false);
-  const [completionError, setCompletionError] = useState<UserFacingError | null>(null);
   const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
   const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
@@ -103,11 +98,7 @@ export function StorySessionScreen({
     [currentSession],
   );
   const pendingCompletionReview =
-    completionReview?.status === 'pending'
-      ? completionReview
-      : storedCompletionReview?.status === 'pending'
-        ? storedCompletionReview
-        : null;
+    storedCompletionReview?.status === 'pending' ? storedCompletionReview : null;
   const isReadOnly = sessionState.isReadOnly;
   const messagesQuery = useInfiniteQuery<
     MessagePage,
@@ -285,50 +276,10 @@ export function StorySessionScreen({
     },
     onSuccess: (result) => {
       setRuntimeError(null);
-      setCompletionError(null);
-      setCompletionReview(result.review);
-      setIsCompletionDialogOpen(true);
       updateSessionCache(result.session);
       invalidateContextState();
       void queryClient.invalidateQueries({ queryKey: sceneCheckpointsQueryKey });
-    },
-  });
-  const applyCompletionMutation = useMutation({
-    mutationFn: (
-      input: Pick<
-        IpcRequest<'storyScenes:applyCompletionReview'>,
-        'canonEvents' | 'memoryPromotions' | 'patchNotes' | 'sceneSummary'
-      >,
-    ) => {
-      if (completionReview === null) {
-        throw new Error('Completion review is unavailable.');
-      }
-
-      return window.infinity.storyScenes.applyCompletionReview({
-        projectId,
-        sessionId,
-        reviewId: completionReview.id,
-        ...input,
-      });
-    },
-    onError: (error) => {
-      setCompletionError(
-        toStorySessionUserFacingError(error, 'Не удалось применить завершение сцены.'),
-      );
-    },
-    onSuccess: (result) => {
-      setCompletionError(null);
-      setCompletionReview(result.review);
-      setIsCompletionDialogOpen(false);
-      updateSessionCache(result.session);
-      invalidateContextState();
-      void queryClient.invalidateQueries({
-        queryKey: memoryQueryKeys.projectMemory(projectId, sessionId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: memoryQueryKeys.projectMemory(projectId, null),
-      });
-      void queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.events(projectId) });
+      void onOpenCompletionReviewPage?.();
     },
   });
   const updatePlayerRoleMutation = useMutation({
@@ -589,9 +540,7 @@ export function StorySessionScreen({
       return;
     }
 
-    setCompletionReview(pendingCompletionReview);
-    setCompletionError(null);
-    setIsCompletionDialogOpen(true);
+    void onOpenCompletionReviewPage?.();
   }
 
   return (
@@ -606,14 +555,6 @@ export function StorySessionScreen({
         playerRole,
       }}
       dialogs={{
-        completion: {
-          error: completionError,
-          isApplying: applyCompletionMutation.isPending,
-          isOpen: isCompletionDialogOpen,
-          onApply: (payload) => applyCompletionMutation.mutate(payload),
-          onClose: () => setIsCompletionDialogOpen(false),
-          review: completionReview,
-        },
         context: {
           isOpen: isContextDialogOpen,
           onClose: () => setIsContextDialogOpen(false),
@@ -750,7 +691,7 @@ export function StorySessionScreen({
               choicesMutation.isPending ||
               completeMutation.isPending ||
               regenerateNarratorMutation.isPending
-            : applyCompletionMutation.isPending,
+            : false,
         contextActionDisabled: isContextActionDisabled,
         contextActionLabel,
         isRoleActionDisabled: isReadOnly || updatePlayerRoleMutation.isPending,

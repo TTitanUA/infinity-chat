@@ -1,3 +1,8 @@
+.editor {
+  display: grid;
+  gap: 14px;
+}
+
 .content {
   display: grid;
   gap: 14px;
@@ -106,6 +111,16 @@
   font-size: 0.84rem;
 }
 
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  padding-top: 14px;
+}
+
 @media (max-width: 720px) {
   .content {
     min-width: 0;
@@ -117,5 +132,9 @@
 
   .sectionCounter {
     text-align: left;
+  }
+
+  .footer {
+    justify-content: flex-start;
   }
 }

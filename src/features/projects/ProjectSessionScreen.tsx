@@ -15,6 +15,7 @@ type ProjectSessionScreenProps = {
     | ((messageId: string, sessionId: string) => Promise<void> | void)
     | undefined;
   readonly onBackToProject?: (() => Promise<void> | void) | undefined;
+  readonly onOpenCompletionReview?: (() => Promise<void> | void) | undefined;
   readonly onOpenScene?: ((sceneId: string) => Promise<void> | void) | undefined;
   readonly onProjectDeleted?: (() => Promise<void> | void) | undefined;
   readonly projectId: string;
@@ -25,6 +26,7 @@ export function ProjectSessionScreen({
   highlightedMessageId = null,
   navigateToSessionMessage,
   onBackToProject,
+  onOpenCompletionReview,
   onOpenScene,
   onProjectDeleted,
   projectId,
@@ -62,6 +64,7 @@ export function ProjectSessionScreen({
     return (
       <StoryProjectSessionGate
         onBackToProject={onBackToProject}
+        onOpenCompletionReview={onOpenCompletionReview}
         onOpenScene={onOpenScene}
         projectId={projectId}
         sessionId={sessionId}
@@ -92,6 +95,7 @@ export function ProjectSessionScreen({
 
 type StoryProjectSessionGateProps = {
   readonly onBackToProject?: (() => Promise<void> | void) | undefined;
+  readonly onOpenCompletionReview?: (() => Promise<void> | void) | undefined;
   readonly onOpenScene?: ((sceneId: string) => Promise<void> | void) | undefined;
   readonly projectId: string;
   readonly sessionId: string;
@@ -99,6 +103,7 @@ type StoryProjectSessionGateProps = {
 
 function StoryProjectSessionGate({
   onBackToProject,
+  onOpenCompletionReview,
   onOpenScene,
   projectId,
   sessionId,
@@ -145,7 +150,12 @@ function StoryProjectSessionGate({
   }
 
   return (
-    <StorySessionScreen projectId={projectId} session={sessionQuery.data} sessionId={sessionId} />
+    <StorySessionScreen
+      onOpenCompletionReviewPage={onOpenCompletionReview}
+      projectId={projectId}
+      session={sessionQuery.data}
+      sessionId={sessionId}
+    />
   );
 }
 

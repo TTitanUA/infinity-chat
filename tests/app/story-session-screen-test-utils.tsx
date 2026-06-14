@@ -22,6 +22,9 @@ export type SubjectiveProposalReviewStatus = SubjectiveProposalReviewResult['pro
 export type StorySessionScreenTestBridgeOptions = {
   readonly messages?: Message[];
 };
+export type StorySessionScreenRenderOptions = {
+  readonly onOpenCompletionReviewPage?: (() => Promise<void> | void) | undefined;
+};
 
 export const timestamp = '2026-05-25T10:00:00.000Z';
 let storySessionScreenStreamListener: ((event: StoryStreamEvent) => void) | null = null;
@@ -407,12 +410,20 @@ export function messageTrace(): MessageTrace {
   };
 }
 
-export function renderStory(currentSession = session()): ReturnType<typeof render> {
+export function renderStory(
+  currentSession = session(),
+  options: StorySessionScreenRenderOptions = {},
+): ReturnType<typeof render> {
   const queryClient = createInfinityQueryClient();
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <StorySessionScreen projectId="project-1" session={currentSession} sessionId="scene-1" />
+      <StorySessionScreen
+        onOpenCompletionReviewPage={options.onOpenCompletionReviewPage}
+        projectId="project-1"
+        session={currentSession}
+        sessionId="scene-1"
+      />
     </QueryClientProvider>,
   );
 }
@@ -436,6 +447,9 @@ export function setupStorySessionScreenTestBridge(
     value: {
       messages: {
         listPage: vi.fn(async () => page(messages)),
+      },
+      sessions: {
+        get: vi.fn(async () => session()),
       },
       messageTraces: {
         get: vi.fn(async () => messageTrace()),

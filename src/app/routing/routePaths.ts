@@ -63,3 +63,7 @@ export function projectStoryScenePath(projectId: string, sceneId: string): strin
 export function projectSessionPath(projectId: string, sessionId: string): string {
   return `/projects/${projectId}/sessions/${sessionId}`;
 }
+
+export function projectSessionCompletionReviewPath(projectId: string, sessionId: string): string {
+  return `/projects/${projectId}/sessions/${sessionId}/completion`;
+}

@@ -10,6 +10,7 @@ import {
 import { StartupGate } from '@app/bootstrap/StartupGate';
 import {
   projectPath,
+  projectSessionCompletionReviewPath,
   projectSessionPath,
   projectStoryProfileFieldCreatePath,
   projectStoryProfileFieldEditPath,
@@ -33,6 +34,7 @@ import {
   StoryProfileFieldCreateScreen,
   StoryProfileFieldsScreen,
   StoryRelationScreen,
+  StorySceneCompletionReviewScreen,
   StorySceneScreen,
   StoryStorylineScreen,
 } from '@features/story';
@@ -156,6 +158,12 @@ const projectSessionRoute = createRoute({
   validateSearch: (search: Record<string, unknown>) => ({
     messageId: typeof search.messageId === 'string' ? search.messageId : null,
   }),
+});
+
+const projectSessionCompletionReviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/sessions/$sessionId/completion',
+  component: ProjectSessionCompletionReviewRouteScreen,
 });
 
 const settingsRoute = createRoute({
@@ -462,13 +470,36 @@ function ProjectSessionRouteScreen(): JSX.Element {
     await navigate({ to: projectSessionPath(projectId, targetSceneId) });
   }
 
+  async function handleOpenCompletionReview(): Promise<void> {
+    await navigate({ to: projectSessionCompletionReviewPath(projectId, sessionId) });
+  }
+
   return (
     <ProjectSessionScreen
       highlightedMessageId={messageId}
       navigateToSessionMessage={handleNavigateToSessionMessage}
       onBackToProject={handleBackToProject}
+      onOpenCompletionReview={handleOpenCompletionReview}
       onOpenScene={handleOpenScene}
       onProjectDeleted={handleProjectDeleted}
+      projectId={projectId}
+      sessionId={sessionId}
+    />
+  );
+}
+
+function ProjectSessionCompletionReviewRouteScreen(): JSX.Element {
+  const { projectId, sessionId } = projectSessionCompletionReviewRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToSession(): Promise<void> {
+    await navigate({ to: projectSessionPath(projectId, sessionId) });
+  }
+
+  return (
+    <StorySceneCompletionReviewScreen
+      onApplied={handleBackToSession}
+      onBackToSession={handleBackToSession}
       projectId={projectId}
       sessionId={sessionId}
     />
@@ -495,5 +526,6 @@ export const routeTree = rootRoute.addChildren([
   projectStoryStorylineRoute,
   projectStorySceneRoute,
   projectSessionRoute,
+  projectSessionCompletionReviewRoute,
   settingsRoute,
 ]);

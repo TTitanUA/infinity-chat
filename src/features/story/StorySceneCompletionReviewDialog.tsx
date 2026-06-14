@@ -2,14 +2,7 @@ import type { JSX, ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import type { IpcRequest, IpcResponse, UserFacingError } from '@shared/ipc';
-import {
-  Button,
-  ModalBackdrop,
-  ModalBody,
-  ModalDialog,
-  ModalFooter,
-  ModalHeader,
-} from '@shared/ui';
+import { Button, ModalBackdrop, ModalBody, ModalDialog, ModalHeader } from '@shared/ui';
 import {
   buildCompletionReviewSections,
   countApprovedCompletionReviewItems,
@@ -17,8 +10,10 @@ import {
 } from './story-completion-review-sections-model';
 import styles from './StorySceneCompletionReviewDialog.module.css';
 
-type CompletionReview = NonNullable<IpcResponse<'storyScenes:getCompletionReview'>>;
-type ApplyPayload = Pick<
+export type StorySceneCompletionReview = NonNullable<
+  IpcResponse<'storyScenes:getCompletionReview'>
+>;
+export type StorySceneCompletionReviewApplyPayload = Pick<
   IpcRequest<'storyScenes:applyCompletionReview'>,
   'canonEvents' | 'memoryPromotions' | 'patchNotes' | 'sceneSummary'
 >;
@@ -27,9 +22,19 @@ type Decision = 'approved' | 'rejected';
 type StorySceneCompletionReviewDialogProps = {
   readonly error: UserFacingError | null;
   readonly isApplying: boolean;
-  readonly onApply: (payload: ApplyPayload) => void;
+  readonly onApply: (payload: StorySceneCompletionReviewApplyPayload) => void;
   readonly onClose: () => void;
-  readonly review: CompletionReview;
+  readonly review: StorySceneCompletionReview;
+};
+
+type StorySceneCompletionReviewEditorProps = {
+  readonly cancelLabel?: string;
+  readonly error: UserFacingError | null;
+  readonly isApplying: boolean;
+  readonly onApply: (payload: StorySceneCompletionReviewApplyPayload) => void;
+  readonly onCancel: () => void;
+  readonly review: StorySceneCompletionReview;
+  readonly submitLabel?: string;
 };
 
 export function StorySceneCompletionReviewDialog({
@@ -39,6 +44,38 @@ export function StorySceneCompletionReviewDialog({
   onClose,
   review,
 }: StorySceneCompletionReviewDialogProps): JSX.Element {
+  return (
+    <ModalBackdrop>
+      <ModalDialog labelledBy="story-completion-title">
+        <ModalHeader
+          closeLabel="Закрыть"
+          onClose={onClose}
+          title="Завершение сцены"
+          titleId="story-completion-title"
+        />
+        <ModalBody>
+          <StorySceneCompletionReviewEditor
+            error={error}
+            isApplying={isApplying}
+            onApply={onApply}
+            onCancel={onClose}
+            review={review}
+          />
+        </ModalBody>
+      </ModalDialog>
+    </ModalBackdrop>
+  );
+}
+
+export function StorySceneCompletionReviewEditor({
+  cancelLabel = 'Отмена',
+  error,
+  isApplying,
+  onApply,
+  onCancel,
+  review,
+  submitLabel = 'Утвердить выбранное и завершить',
+}: StorySceneCompletionReviewEditorProps): JSX.Element {
   const [sceneSummary, setSceneSummary] = useState({
     text: review.sceneSummary.text,
     decision: review.sceneSummary.decision,
@@ -96,144 +133,134 @@ export function StorySceneCompletionReviewDialog({
   }
 
   return (
-    <ModalBackdrop>
-      <ModalDialog labelledBy="story-completion-title">
-        <ModalHeader
-          closeLabel="Закрыть"
-          onClose={onClose}
-          title="Завершение сцены"
-          titleId="story-completion-title"
-        />
-        <ModalBody>
-          <div className={styles.content}>
-            {error ? <p className={styles.error}>{error.message}</p> : null}
-            <p className={styles.intro}>Выберите, что станет каноном для следующих сцен.</p>
-            <CompletionSection section={sceneSummarySection}>
+    <div className={styles.editor}>
+      <div className={styles.content}>
+        {error ? <p className={styles.error}>{error.message}</p> : null}
+        <p className={styles.intro}>Выберите, что станет каноном для следующих сцен.</p>
+        <CompletionSection section={sceneSummarySection}>
+          <ReviewItem
+            checked={sceneSummary.decision === 'approved'}
+            disabled={isApplying}
+            label="Утвердить итог сцены"
+            onCheckedChange={(decision) =>
+              setSceneSummary((current) => ({
+                ...current,
+                decision,
+              }))
+            }
+            onTextChange={(text) =>
+              setSceneSummary((current) => ({
+                ...current,
+                text,
+              }))
+            }
+            textAreaLabel="Итог сцены"
+            value={sceneSummary.text}
+          />
+        </CompletionSection>
+        <CompletionSection section={memoryPromotionsSection}>
+          {memoryPromotions.length === 0 ? (
+            <p className={styles.quiet}>Нет предложений памяти.</p>
+          ) : (
+            memoryPromotions.map((item) => (
               <ReviewItem
-                checked={sceneSummary.decision === 'approved'}
+                checked={item.decision === 'approved'}
                 disabled={isApplying}
-                label="Утвердить итог сцены"
+                key={item.id}
+                label={`Память: ${item.content}`}
                 onCheckedChange={(decision) =>
-                  setSceneSummary((current) => ({
-                    ...current,
-                    decision,
-                  }))
+                  setMemoryPromotions((current) =>
+                    current.map((entry) =>
+                      entry.id === item.id ? { ...entry, decision } : entry,
+                    ),
+                  )
                 }
-                onTextChange={(text) =>
-                  setSceneSummary((current) => ({
-                    ...current,
-                    text,
-                  }))
+                textAreaLabel={`Текст памяти: ${item.content}`}
+                onTextChange={(content) =>
+                  setMemoryPromotions((current) =>
+                    current.map((entry) =>
+                      entry.id === item.id ? { ...entry, content } : entry,
+                    ),
+                  )
                 }
-                textAreaLabel="Итог сцены"
-                value={sceneSummary.text}
+                value={item.content}
               />
-            </CompletionSection>
-            <CompletionSection section={memoryPromotionsSection}>
-              {memoryPromotions.length === 0 ? (
-                <p className={styles.quiet}>Нет предложений памяти.</p>
-              ) : (
-                memoryPromotions.map((item) => (
-                  <ReviewItem
-                    checked={item.decision === 'approved'}
-                    disabled={isApplying}
-                    key={item.id}
-                    label={`Память: ${item.content}`}
-                    onCheckedChange={(decision) =>
-                      setMemoryPromotions((current) =>
-                        current.map((entry) =>
-                          entry.id === item.id ? { ...entry, decision } : entry,
-                        ),
-                      )
-                    }
-                    textAreaLabel={`Текст памяти: ${item.content}`}
-                    onTextChange={(content) =>
-                      setMemoryPromotions((current) =>
-                        current.map((entry) =>
-                          entry.id === item.id ? { ...entry, content } : entry,
-                        ),
-                      )
-                    }
-                    value={item.content}
-                  />
-                ))
-              )}
-            </CompletionSection>
-            <CompletionSection section={canonEventsSection}>
-              {canonEvents.length === 0 ? (
-                <p className={styles.quiet}>Нет предложений канона.</p>
-              ) : (
-                canonEvents.map((item) => (
-                  <ReviewItem
-                    checked={item.decision === 'approved'}
-                    disabled={isApplying}
-                    key={item.id}
-                    label={`Канон: ${item.summary}`}
-                    onCheckedChange={(decision) =>
-                      setCanonEvents((current) =>
-                        current.map((entry) =>
-                          entry.id === item.id ? { ...entry, decision } : entry,
-                        ),
-                      )
-                    }
-                    textAreaLabel={`Текст канона: ${item.summary}`}
-                    onTextChange={(summary) =>
-                      setCanonEvents((current) =>
-                        current.map((entry) =>
-                          entry.id === item.id ? { ...entry, summary } : entry,
-                        ),
-                      )
-                    }
-                    value={item.summary}
-                  />
-                ))
-              )}
-            </CompletionSection>
-            <CompletionSection section={patchNotesSection}>
-              {patchNotes.length === 0 ? (
-                <p className={styles.quiet}>Нет patch notes.</p>
-              ) : (
-                patchNotes.map((item) => (
-                  <ReviewItem
-                    checked={item.decision === 'approved'}
-                    disabled={isApplying}
-                    key={item.id}
-                    label={`Patch note: ${item.summary}`}
-                    onCheckedChange={(decision) =>
-                      setPatchNotes((current) =>
-                        current.map((entry) =>
-                          entry.id === item.id ? { ...entry, decision } : entry,
-                        ),
-                      )
-                    }
-                    textAreaLabel={`Patch note: ${item.summary}`}
-                    onTextChange={(summary) =>
-                      setPatchNotes((current) =>
-                        current.map((entry) =>
-                          entry.id === item.id ? { ...entry, summary } : entry,
-                        ),
-                      )
-                    }
-                    value={item.summary}
-                  />
-                ))
-              )}
-            </CompletionSection>
-          </div>
-        </ModalBody>
-        <ModalFooter>
-          <span className={styles.counter}>К применению: {approvedCount}</span>
-          <Button disabled={isApplying} onClick={onClose} variant="secondary">
-            <X aria-hidden="true" size={16} />
-            Отмена
-          </Button>
-          <Button disabled={isApplying} onClick={submit}>
-            <CheckCircle2 aria-hidden="true" size={16} />
-            Утвердить выбранное и завершить
-          </Button>
-        </ModalFooter>
-      </ModalDialog>
-    </ModalBackdrop>
+            ))
+          )}
+        </CompletionSection>
+        <CompletionSection section={canonEventsSection}>
+          {canonEvents.length === 0 ? (
+            <p className={styles.quiet}>Нет предложений канона.</p>
+          ) : (
+            canonEvents.map((item) => (
+              <ReviewItem
+                checked={item.decision === 'approved'}
+                disabled={isApplying}
+                key={item.id}
+                label={`Канон: ${item.summary}`}
+                onCheckedChange={(decision) =>
+                  setCanonEvents((current) =>
+                    current.map((entry) =>
+                      entry.id === item.id ? { ...entry, decision } : entry,
+                    ),
+                  )
+                }
+                textAreaLabel={`Текст канона: ${item.summary}`}
+                onTextChange={(summary) =>
+                  setCanonEvents((current) =>
+                    current.map((entry) =>
+                      entry.id === item.id ? { ...entry, summary } : entry,
+                    ),
+                  )
+                }
+                value={item.summary}
+              />
+            ))
+          )}
+        </CompletionSection>
+        <CompletionSection section={patchNotesSection}>
+          {patchNotes.length === 0 ? (
+            <p className={styles.quiet}>Нет patch notes.</p>
+          ) : (
+            patchNotes.map((item) => (
+              <ReviewItem
+                checked={item.decision === 'approved'}
+                disabled={isApplying}
+                key={item.id}
+                label={`Patch note: ${item.summary}`}
+                onCheckedChange={(decision) =>
+                  setPatchNotes((current) =>
+                    current.map((entry) =>
+                      entry.id === item.id ? { ...entry, decision } : entry,
+                    ),
+                  )
+                }
+                textAreaLabel={`Patch note: ${item.summary}`}
+                onTextChange={(summary) =>
+                  setPatchNotes((current) =>
+                    current.map((entry) =>
+                      entry.id === item.id ? { ...entry, summary } : entry,
+                    ),
+                  )
+                }
+                value={item.summary}
+              />
+            ))
+          )}
+        </CompletionSection>
+      </div>
+      <div className={styles.footer}>
+        <span className={styles.counter}>К применению: {approvedCount}</span>
+        <Button disabled={isApplying} onClick={onCancel} variant="secondary">
+          <X aria-hidden="true" size={16} />
+          {cancelLabel}
+        </Button>
+        <Button disabled={isApplying} onClick={submit}>
+          <CheckCircle2 aria-hidden="true" size={16} />
+          {submitLabel}
+        </Button>
+      </div>
+    </div>
   );
 }
 
