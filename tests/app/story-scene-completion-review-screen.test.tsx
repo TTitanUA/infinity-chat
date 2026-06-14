@@ -719,6 +719,214 @@ describe('StorySceneCompletionReviewScreen', () => {
     ).toBeInTheDocument();
   });
 
+  it('renders canon-fact and storyline sections with existing-vs-proposed cards', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates(),
+    );
+
+    renderCompletionReviewScreen();
+
+    const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
+    const storylinesSection = screen.getByRole('region', { name: 'Сюжетные линии' });
+
+    expect(
+      within(canonFactsSection).getByRole('checkbox', {
+        name: 'Утвердить факт канона: Тайник под крыльцом',
+      }),
+    ).toBeChecked();
+    expect(
+      within(canonFactsSection).getByRole('checkbox', {
+        name: 'Утвердить факт канона: Доверие Анны',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(canonFactsSection).getByDisplayValue('Под крыльцом спрятан старый ключ от подвала.'),
+    ).toBeInTheDocument();
+    expect(
+      within(canonFactsSection).getByText(/Текущий факт: Анна осторожно доверяет герою\./u),
+    ).toBeInTheDocument();
+    expect(
+      within(storylinesSection).getByRole('checkbox', {
+        name: 'Утвердить сюжетную линию: Возвращение долга',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(storylinesSection).getByDisplayValue('Сдержит ли герой слово?'),
+    ).toBeInTheDocument();
+  });
+
+  it('edits a canon fact and applies the canon-facts step', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates(),
+    );
+
+    renderCompletionReviewScreen();
+
+    const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
+
+    fireEvent.change(
+      within(canonFactsSection).getByLabelText('Факт — факт канона: Тайник под крыльцом'),
+      { target: { value: 'Под крыльцом спрятан ключ и записка.' } },
+    );
+    fireEvent.change(
+      within(canonFactsSection).getByLabelText('Статус — факт канона: Тайник под крыльцом'),
+      { target: { value: 'секрет' } },
+    );
+    fireEvent.change(
+      within(canonFactsSection).getByLabelText('Действие — факт канона: Тайник под крыльцом'),
+      { target: { value: 'skip' } },
+    );
+    fireEvent.click(
+      within(canonFactsSection).getByRole('checkbox', {
+        name: 'Утвердить факт канона: Доверие Анны',
+      }),
+    );
+    fireEvent.click(
+      within(canonFactsSection).getByRole('button', { name: 'Применить факты канона' }),
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.applyCompletionReviewStep).toHaveBeenCalledWith(
+        expect.objectContaining({
+          step: 'canon-facts',
+          canonFacts: [
+            expect.objectContaining({
+              id: 'canon-fact-1',
+              decision: 'approved',
+              action: 'skip',
+              result: expect.objectContaining({
+                fact: 'Под крыльцом спрятан ключ и записка.',
+                status: 'секрет',
+              }),
+            }),
+            expect.objectContaining({ id: 'canon-fact-2', decision: 'rejected' }),
+          ],
+        }),
+      );
+    });
+  });
+
+  it('applies the storylines step with an edited result field', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates(),
+    );
+
+    renderCompletionReviewScreen();
+
+    const storylinesSection = await screen.findByRole('region', { name: 'Сюжетные линии' });
+
+    fireEvent.change(
+      within(storylinesSection).getByLabelText('Состояние — сюжетную линию: Возвращение долга'),
+      { target: { value: 'paused' } },
+    );
+    fireEvent.click(
+      within(storylinesSection).getByRole('button', { name: 'Применить сюжетные линии' }),
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.applyCompletionReviewStep).toHaveBeenCalledWith(
+        expect.objectContaining({
+          step: 'storylines',
+          storylineUpdates: [
+            expect.objectContaining({
+              id: 'storyline-1',
+              decision: 'approved',
+              result: expect.objectContaining({ state: 'paused' }),
+            }),
+          ],
+        }),
+      );
+    });
+  });
+
+  it('regenerates one canon fact with instructions and shows the updated result', async () => {
+    const baseReview = completionReviewWithCodexCandidates();
+    const firstFact = baseReview.canonFacts[0]!;
+    const regeneratedReview = completionReviewWithCodexCandidates({
+      updatedAt: '2026-05-25T10:08:00.000Z',
+      canonFacts: [
+        {
+          ...firstFact,
+          result: {
+            ...firstFact.result,
+            fact: 'Под крыльцом спрятан ключ от старого подвала и письмо.',
+          },
+        },
+        baseReview.canonFacts[1]!,
+      ],
+    });
+
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(baseReview);
+    vi.mocked(window.infinity.storyScenes.regenerateCompletionCanonFact).mockResolvedValue({
+      session: session({
+        settings: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completionReview: regeneratedReview,
+          },
+        },
+      }),
+      review: regeneratedReview,
+      promotedMemory: [],
+      approvedCanonEvents: [],
+    });
+
+    renderCompletionReviewScreen();
+
+    const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
+
+    fireEvent.change(
+      within(canonFactsSection).getByLabelText('Инструкция — факт канона: Тайник под крыльцом'),
+      { target: { value: 'Добавь, что там же лежит письмо.' } },
+    );
+    fireEvent.click(
+      within(canonFactsSection).getByRole('button', {
+        name: 'Перегенерировать — факт канона: Тайник под крыльцом',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.regenerateCompletionCanonFact).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        canonFactId: 'canon-fact-1',
+        instructions: 'Добавь, что там же лежит письмо.',
+      });
+    });
+    expect(
+      await screen.findByDisplayValue('Под крыльцом спрятан ключ от старого подвала и письмо.'),
+    ).toBeInTheDocument();
+  });
+
+  it('locks an applied canon fact card and blocks regeneration', async () => {
+    const baseReview = completionReviewWithCodexCandidates();
+
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates({
+        canonFacts: [
+          { ...baseReview.canonFacts[0]!, appliedEntityId: 'rule-created-1' },
+          baseReview.canonFacts[1]!,
+        ],
+      }),
+    );
+
+    renderCompletionReviewScreen();
+
+    const canonFactsSection = await screen.findByRole('region', { name: 'Факты канона' });
+
+    expect(
+      within(canonFactsSection).getByLabelText('Факт — факт канона: Тайник под крыльцом'),
+    ).toBeDisabled();
+    expect(
+      within(canonFactsSection).getByRole('button', {
+        name: 'Перегенерировать — факт канона: Тайник под крыльцом',
+      }),
+    ).toBeDisabled();
+  });
+
   it('shows an empty state when there is no pending completion review', async () => {
     vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValueOnce(null);
 
@@ -753,6 +961,80 @@ function renderCompletionReviewScreen({
       />
     </QueryClientProvider>,
   );
+}
+
+function completionReviewWithCodexCandidates(
+  overrides: Partial<CompletionReview> = {},
+): CompletionReview {
+  return completionReview({
+    canonFacts: [
+      {
+        id: 'canon-fact-1',
+        relation: 'new',
+        action: 'create',
+        existingEntity: null,
+        result: {
+          name: 'Тайник под крыльцом',
+          label: 'Тайник под крыльцом',
+          summary: 'Под крыльцом спрятан старый ключ.',
+          fact: 'Под крыльцом спрятан старый ключ от подвала.',
+          status: 'принято',
+          scope: 'локация: дом',
+          source: 'сцена на кухне',
+          implications: 'Ключ открывает подвал.',
+          contradictions: '',
+        },
+        decision: 'approved',
+      },
+      {
+        id: 'canon-fact-2',
+        relation: 'refinement',
+        action: 'update',
+        existingEntity: {
+          id: 'rule-existing-1',
+          refSlug: 'RULE_TRUST_1',
+          label: 'Доверие Анны',
+          name: 'Доверие Анны',
+          fact: 'Анна осторожно доверяет герою.',
+        },
+        result: {
+          name: 'Доверие Анны',
+          label: 'Доверие Анны',
+          summary: '',
+          fact: 'Анна доверяет герою после записки.',
+          status: 'принято',
+          scope: '',
+          source: '',
+          implications: '',
+          contradictions: '',
+        },
+        decision: 'approved',
+      },
+    ],
+    storylineUpdates: [
+      {
+        id: 'storyline-1',
+        relation: 'new',
+        action: 'create',
+        existingEntity: null,
+        result: {
+          name: 'Возвращение долга',
+          label: 'Возвращение долга',
+          summary: 'Герой обещает вернуть долг Анне.',
+          dramatic_question: 'Сдержит ли герой слово?',
+          engine: 'чувство вины',
+          stakes: 'доверие Анны',
+          entry_point: 'разговор на кухне',
+          beats: 'обещание; первая попытка; срыв',
+          resolution_options: 'вернёт; солжёт; исчезнет',
+          related_entities: 'Анна',
+          state: 'active',
+        },
+        decision: 'approved',
+      },
+    ],
+    ...overrides,
+  });
 }
 
 function completionReviewWithMemoryReflections(

@@ -116,8 +116,13 @@ export function StorySceneCompletionReviewEditor({
     }),
     [canonEvents, memoryPromotions, patchNotes, sceneSummary],
   );
-  const [sceneSummarySection, memoryPromotionsSection, canonEventsSection, patchNotesSection] =
-    useMemo(() => buildCompletionReviewSections(reviewDraft), [reviewDraft]);
+  const sections = useMemo(
+    () =>
+      new Map(
+        buildCompletionReviewSections(reviewDraft).map((section) => [section.id, section] as const),
+      ),
+    [reviewDraft],
+  );
   const approvedCount = useMemo(
     () => countApprovedCompletionReviewItems(reviewDraft),
     [reviewDraft],
@@ -137,7 +142,7 @@ export function StorySceneCompletionReviewEditor({
       <div className={styles.content}>
         {error ? <p className={styles.error}>{error.message}</p> : null}
         <p className={styles.intro}>Выберите, что станет каноном для следующих сцен.</p>
-        <CompletionSection section={sceneSummarySection}>
+        <CompletionSection section={sections.get('scene-summary')}>
           <ReviewItem
             checked={sceneSummary.decision === 'approved'}
             disabled={isApplying}
@@ -158,7 +163,7 @@ export function StorySceneCompletionReviewEditor({
             value={sceneSummary.text}
           />
         </CompletionSection>
-        <CompletionSection section={memoryPromotionsSection}>
+        <CompletionSection section={sections.get('memory-promotions')}>
           {memoryPromotions.length === 0 ? (
             <p className={styles.quiet}>Нет предложений памяти.</p>
           ) : (
@@ -188,7 +193,7 @@ export function StorySceneCompletionReviewEditor({
             ))
           )}
         </CompletionSection>
-        <CompletionSection section={canonEventsSection}>
+        <CompletionSection section={sections.get('canon-events')}>
           {canonEvents.length === 0 ? (
             <p className={styles.quiet}>Нет предложений канона.</p>
           ) : (
@@ -218,7 +223,7 @@ export function StorySceneCompletionReviewEditor({
             ))
           )}
         </CompletionSection>
-        <CompletionSection section={patchNotesSection}>
+        <CompletionSection section={sections.get('patch-notes')}>
           {patchNotes.length === 0 ? (
             <p className={styles.quiet}>Нет patch notes.</p>
           ) : (
@@ -269,8 +274,12 @@ function CompletionSection({
   section,
 }: {
   readonly children: ReactNode;
-  readonly section: CompletionReviewSectionSummary;
-}): JSX.Element {
+  readonly section: CompletionReviewSectionSummary | undefined;
+}): JSX.Element | null {
+  if (section === undefined) {
+    return null;
+  }
+
   return (
     <section className={styles.section}>
       <div className={styles.sectionHeader}>

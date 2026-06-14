@@ -6,6 +6,8 @@ export type CompletionReviewSectionId =
   | 'scene-summary'
   | 'memory-promotions'
   | 'canon-events'
+  | 'canon-facts'
+  | 'storylines'
   | 'patch-notes';
 
 export type CompletionReviewSectionSummary = {
@@ -17,12 +19,7 @@ export type CompletionReviewSectionSummary = {
   readonly counterLabel: string;
 };
 
-export type CompletionReviewSectionSummaries = readonly [
-  CompletionReviewSectionSummary,
-  CompletionReviewSectionSummary,
-  CompletionReviewSectionSummary,
-  CompletionReviewSectionSummary,
-];
+export type CompletionReviewSectionSummaries = readonly CompletionReviewSectionSummary[];
 
 export type CompletionReviewSectionInput = {
   readonly sceneSummary: {
@@ -30,6 +27,8 @@ export type CompletionReviewSectionInput = {
   };
   readonly memoryPromotions: readonly CompletionReviewDecisionItem[];
   readonly canonEvents: readonly CompletionReviewDecisionItem[];
+  readonly canonFacts?: readonly CompletionReviewDecisionItem[];
+  readonly storylineUpdates?: readonly CompletionReviewDecisionItem[];
   readonly patchNotes: readonly CompletionReviewDecisionItem[];
 };
 
@@ -55,6 +54,14 @@ const sectionDefinitions = {
     title: 'Канон',
     description: 'Одобренные события попадут в долговременный канон истории.',
   },
+  'canon-facts': {
+    title: 'Факты канона',
+    description: 'Одобренные факты создадут или обновят записи канона в кодексе истории.',
+  },
+  storylines: {
+    title: 'Сюжетные линии',
+    description: 'Одобренные линии создадут или обновят записи сюжетных линий в кодексе истории.',
+  },
   'patch-notes': {
     title: 'Patch notes',
     description: 'Patch notes не становятся каноном, но сохраняют объяснение правок.',
@@ -64,7 +71,7 @@ const sectionDefinitions = {
 export function buildCompletionReviewSections(
   review: CompletionReviewSectionInput,
 ): CompletionReviewSectionSummaries {
-  return [
+  const sections: CompletionReviewSectionSummary[] = [
     createSection('scene-summary', review.sceneSummary.decision === 'approved' ? 1 : 0, 1),
     createSection(
       'memory-promotions',
@@ -76,8 +83,29 @@ export function buildCompletionReviewSections(
       countApprovedItems(review.canonEvents),
       review.canonEvents.length,
     ),
-    createSection('patch-notes', countApprovedItems(review.patchNotes), review.patchNotes.length),
   ];
+
+  if (review.canonFacts !== undefined) {
+    sections.push(
+      createSection('canon-facts', countApprovedItems(review.canonFacts), review.canonFacts.length),
+    );
+  }
+
+  if (review.storylineUpdates !== undefined) {
+    sections.push(
+      createSection(
+        'storylines',
+        countApprovedItems(review.storylineUpdates),
+        review.storylineUpdates.length,
+      ),
+    );
+  }
+
+  sections.push(
+    createSection('patch-notes', countApprovedItems(review.patchNotes), review.patchNotes.length),
+  );
+
+  return sections;
 }
 
 export function countApprovedCompletionReviewItems(review: CompletionReviewSectionInput): number {
@@ -85,6 +113,8 @@ export function countApprovedCompletionReviewItems(review: CompletionReviewSecti
     (review.sceneSummary.decision === 'approved' ? 1 : 0) +
     countApprovedItems(review.memoryPromotions) +
     countApprovedItems(review.canonEvents) +
+    countApprovedItems(review.canonFacts ?? []) +
+    countApprovedItems(review.storylineUpdates ?? []) +
     countApprovedItems(review.patchNotes)
   );
 }

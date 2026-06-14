@@ -1,6 +1,8 @@
 import {
+  type StoryCompletionCanonFact,
   type StoryCompletionMemoryPromotion,
   type StoryCompletionReviewPacket,
+  type StoryCompletionStorylineUpdate,
   storyCompletionReviewPacketSchema,
 } from '@shared/story-completion';
 import {
@@ -21,6 +23,8 @@ describe('story completion review sections model', () => {
       'scene-summary',
       'memory-promotions',
       'canon-events',
+      'canon-facts',
+      'storylines',
       'patch-notes',
     ] satisfies readonly CompletionReviewSectionId[];
 
@@ -53,6 +57,23 @@ describe('story completion review sections model', () => {
         counterLabel: 'Канон: 1/1 выбрано',
       },
       {
+        id: 'canon-facts',
+        title: 'Факты канона',
+        approvedCount: 0,
+        totalCount: 0,
+        description: 'Одобренные факты создадут или обновят записи канона в кодексе истории.',
+        counterLabel: 'Факты канона: 0/0 выбрано',
+      },
+      {
+        id: 'storylines',
+        title: 'Сюжетные линии',
+        approvedCount: 0,
+        totalCount: 0,
+        description:
+          'Одобренные линии создадут или обновят записи сюжетных линий в кодексе истории.',
+        counterLabel: 'Сюжетные линии: 0/0 выбрано',
+      },
+      {
         id: 'patch-notes',
         title: 'Patch notes',
         approvedCount: 0,
@@ -63,6 +84,48 @@ describe('story completion review sections model', () => {
     ] satisfies readonly CompletionReviewSectionSummary[]);
     expect(countApprovedCompletionReviewItems(review)).toBe(3);
     expect(JSON.stringify(review)).toBe(before);
+  });
+
+  it('adds canon-fact and storyline sections with approved counters', () => {
+    const review = reviewPacket({
+      canonFacts: [
+        canonFact({ id: 'canon-fact-1', decision: 'approved' }),
+        canonFact({ id: 'canon-fact-2', decision: 'rejected' }),
+      ],
+      storylineUpdates: [storyline({ id: 'storyline-1', decision: 'approved' })],
+    });
+
+    const sections = buildCompletionReviewSections(review);
+    const canonFactsSection = sections.find((section) => section.id === 'canon-facts');
+    const storylinesSection = sections.find((section) => section.id === 'storylines');
+
+    expect(canonFactsSection).toMatchObject({
+      approvedCount: 1,
+      totalCount: 2,
+      counterLabel: 'Факты канона: 1/2 выбрано',
+    });
+    expect(storylinesSection).toMatchObject({
+      approvedCount: 1,
+      totalCount: 1,
+      counterLabel: 'Сюжетные линии: 1/1 выбрано',
+    });
+    expect(countApprovedCompletionReviewItems(review)).toBe(5);
+  });
+
+  it('omits canon-fact and storyline sections when those inputs are absent', () => {
+    const sections = buildCompletionReviewSections({
+      sceneSummary: { decision: 'approved' },
+      memoryPromotions: [],
+      canonEvents: [],
+      patchNotes: [],
+    });
+
+    expect(sections.map((section) => section.id)).toEqual([
+      'scene-summary',
+      'memory-promotions',
+      'canon-events',
+      'patch-notes',
+    ]);
   });
 
   it('counts a rejected scene summary as zero approved items', () => {
@@ -138,6 +201,54 @@ function reviewPacket(
     },
     ...overrides,
   });
+}
+
+function canonFact(overrides: Partial<StoryCompletionCanonFact> = {}): StoryCompletionCanonFact {
+  return {
+    id: 'canon-fact-1',
+    relation: 'new',
+    action: 'create',
+    existingEntity: null,
+    result: {
+      name: 'Тайник под крыльцом',
+      label: 'Тайник под крыльцом',
+      summary: '',
+      fact: 'Под крыльцом спрятан старый ключ.',
+      status: 'принято',
+      scope: '',
+      source: '',
+      implications: '',
+      contradictions: '',
+    },
+    decision: 'approved',
+    ...overrides,
+  };
+}
+
+function storyline(
+  overrides: Partial<StoryCompletionStorylineUpdate> = {},
+): StoryCompletionStorylineUpdate {
+  return {
+    id: 'storyline-1',
+    relation: 'new',
+    action: 'create',
+    existingEntity: null,
+    result: {
+      name: 'Возвращение долга',
+      label: 'Возвращение долга',
+      summary: '',
+      dramatic_question: '',
+      engine: '',
+      stakes: '',
+      entry_point: '',
+      beats: '',
+      resolution_options: '',
+      related_entities: '',
+      state: '',
+    },
+    decision: 'approved',
+    ...overrides,
+  };
 }
 
 function memoryPromotion(

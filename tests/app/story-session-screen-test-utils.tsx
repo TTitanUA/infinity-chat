@@ -230,6 +230,8 @@ export function completionReview(overrides: Partial<CompletionReview> = {}): Com
         decision: 'approved',
       },
     ],
+    canonFacts: [],
+    storylineUpdates: [],
     patchNotes: [],
     applied: {
       memoryItemIds: [],
@@ -507,6 +509,36 @@ export function setupStorySessionScreenTestBridge(
           approvedCanonEvents: [],
         })),
         regenerateCompletionMemoryReflection: vi.fn(async () => ({
+          session: session({
+            settings: {
+              story: {
+                sessionKind: 'scene',
+                phase: 'completed',
+                preparationRequired: false,
+                completionReview: completionReview(),
+              },
+            },
+          }),
+          review: completionReview(),
+          promotedMemory: [],
+          approvedCanonEvents: [],
+        })),
+        regenerateCompletionCanonFact: vi.fn(async () => ({
+          session: session({
+            settings: {
+              story: {
+                sessionKind: 'scene',
+                phase: 'completed',
+                preparationRequired: false,
+                completionReview: completionReview(),
+              },
+            },
+          }),
+          review: completionReview(),
+          promotedMemory: [],
+          approvedCanonEvents: [],
+        })),
+        regenerateCompletionStoryline: vi.fn(async () => ({
           session: session({
             settings: {
               story: {

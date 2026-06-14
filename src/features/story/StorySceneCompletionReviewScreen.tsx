@@ -4,7 +4,25 @@ import { useMemo, useState, type JSX } from 'react';
 import { memoryQueryKeys } from '@features/memory/memory-query-keys';
 import { storyScenePreparationSessionQueryKey } from '@features/projects/story-scene-query-keys';
 import type { IpcRequest, IpcResponse, UserFacingError } from '@shared/ipc';
+import type {
+  StoryCompletionCanonFactResult,
+  StoryCompletionStorylineResult,
+} from '@shared/story-completion';
 import { Button } from '@shared/ui';
+import {
+  buildCanonFactRenderItems,
+  buildStorylineRenderItems,
+  canonFactFieldDefinitions,
+  createCanonFactDrafts,
+  createStorylineDrafts,
+  getCodexSectionStatus,
+  isCodexCandidateApplicable,
+  isCodexSectionComplete,
+  storylineFieldDefinitions,
+  type CompletionReviewCanonFactDraft,
+  type CompletionReviewStorylineDraft,
+} from './story-completion-review-codex-model';
+import { StoryCompletionCodexReviewItems } from './StoryCompletionCodexReviewSection';
 import {
   formatSceneCheckpointRangeLabel,
   formatSceneCheckpointStatusLabel,
@@ -20,7 +38,13 @@ type CompletionReviewDecision = CompletionReview['sceneSummary']['decision'];
 type CompletionReviewMemoryReflectionAction = CompletionReview['memoryReflections'][number]['action'];
 type StorySceneCompletionReviewApplyPayload = Pick<
   IpcRequest<'storyScenes:applyCompletionReviewStep'>,
-  'canonEvents' | 'memoryPromotions' | 'memoryReflections' | 'patchNotes' | 'sceneSummary'
+  | 'canonEvents'
+  | 'canonFacts'
+  | 'memoryPromotions'
+  | 'memoryReflections'
+  | 'patchNotes'
+  | 'sceneSummary'
+  | 'storylineUpdates'
 >;
 type CompletionReviewDraftSceneSummary = NonNullable<
   StorySceneCompletionReviewApplyPayload['sceneSummary']
@@ -47,6 +71,8 @@ type CompletionReviewDraft = {
   readonly memoryPromotions: CompletionReviewDraftMemoryPromotions;
   readonly memoryReflections: CompletionReviewDraftMemoryReflections;
   readonly canonEvents: CompletionReviewDraftCanonEvents;
+  readonly canonFacts: CompletionReviewCanonFactDraft[];
+  readonly storylineUpdates: CompletionReviewStorylineDraft[];
   readonly patchNotes: CompletionReviewDraftPatchNotes;
 };
 type CheckpointDraft = {
@@ -76,6 +102,14 @@ type CheckpointAction =
     };
 type MemoryReflectionRegenerationAction = {
   readonly reflectionId: string;
+  readonly instructions: string;
+};
+type CanonFactRegenerationAction = {
+  readonly canonFactId: string;
+  readonly instructions: string;
+};
+type StorylineRegenerationAction = {
+  readonly storylineId: string;
   readonly instructions: string;
 };
 type MemoryReflectionRenderItem = {
@@ -167,6 +201,7 @@ export function StorySceneCompletionReviewScreen({
         queryKey: memoryQueryKeys.projectMemory(projectId, null),
       });
       void queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.events(projectId) });
+      void queryClient.invalidateQueries({ queryKey: storyCodexQueryKeys.entities(projectId) });
     },
   });
   const checkpointMutation = useMutation({
@@ -258,6 +293,54 @@ export function StorySceneCompletionReviewScreen({
       queryClient.setQueryData(reviewQueryKey, result.review);
     },
   });
+  const regenerateCanonFactMutation = useMutation({
+    mutationFn: (action: CanonFactRegenerationAction) => {
+      if (review === null) {
+        throw new Error('Completion review is unavailable.');
+      }
+
+      return window.infinity.storyScenes.regenerateCompletionCanonFact({
+        projectId,
+        sessionId,
+        reviewId: review.id,
+        canonFactId: action.canonFactId,
+        instructions: action.instructions,
+      });
+    },
+    onError: (error) => {
+      setApplyError(toStorySessionUserFacingError(error, 'Не удалось перегенерировать факт канона.'));
+    },
+    onSuccess: (result) => {
+      setApplyError(null);
+      queryClient.setQueryData(storyScenePreparationSessionQueryKey(sessionId), result.session);
+      queryClient.setQueryData(reviewQueryKey, result.review);
+    },
+  });
+  const regenerateStorylineMutation = useMutation({
+    mutationFn: (action: StorylineRegenerationAction) => {
+      if (review === null) {
+        throw new Error('Completion review is unavailable.');
+      }
+
+      return window.infinity.storyScenes.regenerateCompletionStoryline({
+        projectId,
+        sessionId,
+        reviewId: review.id,
+        storylineId: action.storylineId,
+        instructions: action.instructions,
+      });
+    },
+    onError: (error) => {
+      setApplyError(
+        toStorySessionUserFacingError(error, 'Не удалось перегенерировать сюжетную линию.'),
+      );
+    },
+    onSuccess: (result) => {
+      setApplyError(null);
+      queryClient.setQueryData(storyScenePreparationSessionQueryKey(sessionId), result.session);
+      queryClient.setQueryData(reviewQueryKey, result.review);
+    },
+  });
   const finalizeMutation = useMutation({
     mutationFn: () => {
       if (review === null) {
@@ -285,7 +368,9 @@ export function StorySceneCompletionReviewScreen({
     checkpointMutation.isPending ||
     finalizeMutation.isPending ||
     regenerateSummaryMutation.isPending ||
-    regenerateMemoryReflectionMutation.isPending;
+    regenerateMemoryReflectionMutation.isPending ||
+    regenerateCanonFactMutation.isPending ||
+    regenerateStorylineMutation.isPending;
 
   function handleBack(): void {
     void onBackToSession();
@@ -369,6 +454,12 @@ export function StorySceneCompletionReviewScreen({
             onRegenerateMemoryReflection={(reflectionId, instructions) =>
               regenerateMemoryReflectionMutation.mutate({ reflectionId, instructions })
             }
+            onRegenerateCanonFact={(canonFactId, instructions) =>
+              regenerateCanonFactMutation.mutate({ canonFactId, instructions })
+            }
+            onRegenerateStoryline={(storylineId, instructions) =>
+              regenerateStorylineMutation.mutate({ storylineId, instructions })
+            }
             onUpdateCheckpoint={(checkpointId, content) =>
               checkpointMutation.mutate({ kind: 'update', checkpointId, content })
             }
@@ -393,6 +484,8 @@ function StorySceneCompletionReviewStepEditor({
   onRegenerateCheckpoint,
   onRegenerateSceneSummary,
   onRegenerateMemoryReflection,
+  onRegenerateCanonFact,
+  onRegenerateStoryline,
   onUpdateCheckpoint,
   review,
 }: {
@@ -411,6 +504,8 @@ function StorySceneCompletionReviewStepEditor({
   readonly onRegenerateCheckpoint: (checkpointId: string, instructions: string) => void;
   readonly onRegenerateSceneSummary: (instructions: string) => void;
   readonly onRegenerateMemoryReflection: (reflectionId: string, instructions: string) => void;
+  readonly onRegenerateCanonFact: (canonFactId: string, instructions: string) => void;
+  readonly onRegenerateStoryline: (storylineId: string, instructions: string) => void;
   readonly onUpdateCheckpoint: (checkpointId: string, content: string) => void;
   readonly review: CompletionReview;
 }): JSX.Element {
@@ -421,6 +516,8 @@ function StorySceneCompletionReviewStepEditor({
   const [summaryInstructions, setSummaryInstructions] = useState('');
   const [memoryReflectionInstructions, setMemoryReflectionInstructions] =
     useState<MemoryReflectionInstructionDrafts>({});
+  const [canonFactInstructions, setCanonFactInstructions] = useState<Record<string, string>>({});
+  const [storylineInstructions, setStorylineInstructions] = useState<Record<string, string>>({});
   const hasCheckpointDraftChanges = hasAnyCheckpointDraftChanges(checkpoints, checkpointDrafts);
   const sceneSummaryApplied = review.sceneSummary.appliedStoryEventId !== undefined;
   const canRegenerateSummary = !sceneSummaryApplied && !hasCheckpointDraftChanges;
@@ -523,6 +620,58 @@ function StorySceneCompletionReviewStepEditor({
         item.id === id ? { ...item, ...update } : item,
       ),
     });
+  }
+
+  function updateCanonFact(id: string, update: Partial<CompletionReviewCanonFactDraft>) {
+    setDraft({
+      ...draft,
+      canonFacts: draft.canonFacts.map((item) =>
+        item.id === id ? { ...item, ...update } : item,
+      ),
+    });
+  }
+
+  function updateCanonFactResult(
+    id: string,
+    key: keyof StoryCompletionCanonFactResult,
+    value: string,
+  ) {
+    setDraft({
+      ...draft,
+      canonFacts: draft.canonFacts.map((item) =>
+        item.id === id ? { ...item, result: { ...item.result, [key]: value } } : item,
+      ),
+    });
+  }
+
+  function updateStoryline(id: string, update: Partial<CompletionReviewStorylineDraft>) {
+    setDraft({
+      ...draft,
+      storylineUpdates: draft.storylineUpdates.map((item) =>
+        item.id === id ? { ...item, ...update } : item,
+      ),
+    });
+  }
+
+  function updateStorylineResult(
+    id: string,
+    key: keyof StoryCompletionStorylineResult,
+    value: string,
+  ) {
+    setDraft({
+      ...draft,
+      storylineUpdates: draft.storylineUpdates.map((item) =>
+        item.id === id ? { ...item, result: { ...item.result, [key]: value } } : item,
+      ),
+    });
+  }
+
+  function updateCanonFactInstructions(id: string, instructions: string) {
+    setCanonFactInstructions({ ...canonFactInstructions, [id]: instructions });
+  }
+
+  function updateStorylineInstructions(id: string, instructions: string) {
+    setStorylineInstructions({ ...storylineInstructions, [id]: instructions });
   }
 
   function updatePatchNote(
@@ -732,6 +881,58 @@ function StorySceneCompletionReviewStepEditor({
               );
             })
           )}
+        </StepSection>
+
+        <StepSection
+          actionLabel="Применить факты канона"
+          disabled={isApplying || draft.canonFacts.length === 0}
+          isComplete={isCanonFactsComplete(review, draft)}
+          onApply={() => onApplyStep('canon-facts', { canonFacts: draft.canonFacts })}
+          statusLabel={getCanonFactsStatus(review, draft)}
+          title="Факты канона"
+        >
+          <StoryCompletionCodexReviewItems
+            disabled={isApplying}
+            emptyLabel="Нет предложений фактов канона."
+            fields={canonFactFieldDefinitions}
+            instructionPlaceholder="Например: сформулируй факт точнее и добавь, на что он влияет."
+            instructions={canonFactInstructions}
+            itemNoun="факт канона"
+            items={buildCanonFactRenderItems(draft.canonFacts, review.canonFacts)}
+            onActionChange={(id, action) => updateCanonFact(id, { action })}
+            onDecisionChange={(id, decision) => updateCanonFact(id, { decision })}
+            onFieldChange={(id, key, value) =>
+              updateCanonFactResult(id, key as keyof StoryCompletionCanonFactResult, value)
+            }
+            onInstructionsChange={updateCanonFactInstructions}
+            onRegenerate={(id) => onRegenerateCanonFact(id, canonFactInstructions[id] ?? '')}
+          />
+        </StepSection>
+
+        <StepSection
+          actionLabel="Применить сюжетные линии"
+          disabled={isApplying || draft.storylineUpdates.length === 0}
+          isComplete={isStorylinesComplete(review, draft)}
+          onApply={() => onApplyStep('storylines', { storylineUpdates: draft.storylineUpdates })}
+          statusLabel={getStorylinesStatus(review, draft)}
+          title="Сюжетные линии"
+        >
+          <StoryCompletionCodexReviewItems
+            disabled={isApplying}
+            emptyLabel="Нет предложений сюжетных линий."
+            fields={storylineFieldDefinitions}
+            instructionPlaceholder="Например: сделай вопрос линии острее и опиши следующий бит."
+            instructions={storylineInstructions}
+            itemNoun="сюжетную линию"
+            items={buildStorylineRenderItems(draft.storylineUpdates, review.storylineUpdates)}
+            onActionChange={(id, action) => updateStoryline(id, { action })}
+            onDecisionChange={(id, decision) => updateStoryline(id, { decision })}
+            onFieldChange={(id, key, value) =>
+              updateStorylineResult(id, key as keyof StoryCompletionStorylineResult, value)
+            }
+            onInstructionsChange={updateStorylineInstructions}
+            onRegenerate={(id) => onRegenerateStoryline(id, storylineInstructions[id] ?? '')}
+          />
         </StepSection>
 
         <StepSection
@@ -1313,6 +1514,8 @@ function createCompletionReviewDraft(review: CompletionReview): CompletionReview
       storyTime: item.storyTime,
       summary: item.summary,
     })),
+    canonFacts: createCanonFactDrafts(review.canonFacts),
+    storylineUpdates: createStorylineDrafts(review.storylineUpdates),
     patchNotes: review.patchNotes.map((item) => ({
       id: item.id,
       decision: item.decision,
@@ -1346,6 +1549,18 @@ function getCompletionReviewDraftKey(review: CompletionReview): string {
       item.decision,
     ]),
     canon: review.canonEvents.map((item) => [item.id, item.appliedStoryEventId ?? null]),
+    canonFacts: review.canonFacts.map((item) => [
+      item.id,
+      item.appliedEntityId ?? null,
+      item.action,
+      item.decision,
+    ]),
+    storylineUpdates: review.storylineUpdates.map((item) => [
+      item.id,
+      item.appliedEntityId ?? null,
+      item.action,
+      item.decision,
+    ]),
     patchNotes: review.patchNotes.map((item) => [item.id, item.appliedStoryEventId ?? null]),
     applied: review.applied,
   });
@@ -1489,6 +1704,8 @@ function hasIncompleteApprovedItems(review: CompletionReview): boolean {
     review.canonEvents.some(
       (item) => item.decision === 'approved' && item.appliedStoryEventId === undefined,
     ) ||
+    review.canonFacts.some(isCodexCandidateApplicable) ||
+    review.storylineUpdates.some(isCodexCandidateApplicable) ||
     review.patchNotes.some(
       (item) => item.decision === 'approved' && item.appliedStoryEventId === undefined,
     )
@@ -1633,6 +1850,49 @@ function hasCanonDraftChanges(review: CompletionReview, draft: CompletionReviewD
   return (
     JSON.stringify(createCompletionReviewDraft(review).canonEvents) !==
     JSON.stringify(draft.canonEvents)
+  );
+}
+
+function isCanonFactsComplete(review: CompletionReview, draft: CompletionReviewDraft): boolean {
+  return isCodexSectionComplete(review.canonFacts, hasCanonFactsDraftChanges(review, draft));
+}
+
+function isStorylinesComplete(review: CompletionReview, draft: CompletionReviewDraft): boolean {
+  return isCodexSectionComplete(review.storylineUpdates, hasStorylinesDraftChanges(review, draft));
+}
+
+function getCanonFactsStatus(review: CompletionReview, draft: CompletionReviewDraft): string {
+  return getCodexSectionStatus({
+    items: review.canonFacts,
+    hasDraftChanges: hasCanonFactsDraftChanges(review, draft),
+    appliedLabel: 'Факты канона применены',
+  });
+}
+
+function getStorylinesStatus(review: CompletionReview, draft: CompletionReviewDraft): string {
+  return getCodexSectionStatus({
+    items: review.storylineUpdates,
+    hasDraftChanges: hasStorylinesDraftChanges(review, draft),
+    appliedLabel: 'Сюжетные линии обновлены',
+  });
+}
+
+function hasCanonFactsDraftChanges(
+  review: CompletionReview,
+  draft: CompletionReviewDraft,
+): boolean {
+  return (
+    JSON.stringify(createCanonFactDrafts(review.canonFacts)) !== JSON.stringify(draft.canonFacts)
+  );
+}
+
+function hasStorylinesDraftChanges(
+  review: CompletionReview,
+  draft: CompletionReviewDraft,
+): boolean {
+  return (
+    JSON.stringify(createStorylineDrafts(review.storylineUpdates)) !==
+    JSON.stringify(draft.storylineUpdates)
   );
 }
 
