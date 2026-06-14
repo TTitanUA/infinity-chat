@@ -3,12 +3,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStorySceneStorylineExtractionPrompt,
+  buildStorySceneStorylineRegeneratePrompt,
   parseStorySceneStorylineExtraction,
+  parseStorySceneStorylineRegeneration,
 } from '@main/story/story-scene-storyline-extractor';
 import type {
   StorySceneCodexDirectoryEntry,
   StorySceneCodexExtractorInput,
 } from '@main/story/story-scene-codex-extraction';
+import {
+  storyCompletionStorylineUpdateSchema,
+  type StoryCompletionStorylineUpdate,
+} from '@shared/story-completion';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
 
 const directory: StorySceneCodexDirectoryEntry[] = [
@@ -104,7 +110,71 @@ describe('story scene storyline extractor', () => {
       expect(prompt).toContain('Существующие сюжетные линии:');
     });
   });
+
+  describe('parseStorySceneStorylineRegeneration', () => {
+    it('updates result fields and keeps an evolution update for a matched candidate', () => {
+      const regenerated = parseStorySceneStorylineRegeneration(
+        JSON.stringify({
+          storyline: {
+            name: 'Обряд деревни',
+            state: 'кульминация',
+            stakes: 'свобода против принадлежности',
+            relation: 'evolution',
+          },
+        }),
+        matchedCandidate(),
+      );
+
+      expect(regenerated).toMatchObject({
+        relation: 'evolution',
+        action: 'update',
+        result: { state: 'кульминация', stakes: 'свобода против принадлежности' },
+      });
+    });
+
+    it('falls back to the candidate draft when JSON is unusable', () => {
+      const regenerated = parseStorySceneStorylineRegeneration('nope', matchedCandidate());
+
+      expect(regenerated.result.state).toBe('активна');
+      expect(regenerated.action).toBe('update');
+    });
+  });
+
+  describe('buildStorySceneStorylineRegeneratePrompt', () => {
+    it('includes the current draft, existing line, and instruction', () => {
+      const prompt = buildStorySceneStorylineRegeneratePrompt({
+        ...extractorInput({ instructions: 'Подчеркни ставки.' }),
+        candidate: matchedCandidate(),
+      });
+
+      expect(prompt).toContain('Текущий черновик линии:');
+      expect(prompt).toContain('Существующая линия: Обряд деревни');
+      expect(prompt).toContain('Дополнительная инструкция пользователя: Подчеркни ставки.');
+    });
+  });
 });
+
+function matchedCandidate(): StoryCompletionStorylineUpdate {
+  return storyCompletionStorylineUpdateSchema.parse({
+    id: 'line-1',
+    relation: 'evolution',
+    action: 'update',
+    existingEntity: {
+      id: 'quest-1',
+      refSlug: 'QS_VILLAGE_1',
+      label: 'Деревня',
+      name: 'Обряд деревни',
+      state: 'активна',
+    },
+    result: {
+      name: 'Обряд деревни',
+      label: 'Обряд деревни',
+      state: 'активна',
+      stakes: 'старые ставки',
+    },
+    decision: 'approved',
+  });
+}
 
 function extractorInput(
   overrides: Partial<StorySceneCodexExtractorInput> = {},

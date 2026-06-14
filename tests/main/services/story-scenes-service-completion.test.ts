@@ -3,6 +3,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
 import {
+  storyCompletionCanonFactSchema,
+  storyCompletionStorylineUpdateSchema,
+} from '@shared/story-completion';
+import {
+  completedSceneSessionRow,
   completionReviewPacket,
   createRepositoriesMock,
   memoryItemRow,
@@ -929,6 +934,175 @@ describe('story scenes service completion', () => {
     ).rejects.toThrow('Рефлексия памяти уже применена');
     expect(storySceneCompletionMemoryReflectionRegenerator.regenerate).not.toHaveBeenCalled();
     expect(storyCompletion.applyCompletionReview).not.toHaveBeenCalled();
+  });
+
+  it('regenerates a single canon fact and updates only that candidate', async () => {
+    const fact1 = storyCompletionCanonFactSchema.parse({
+      id: 'fact-1',
+      relation: 'refinement',
+      action: 'update',
+      existingEntity: {
+        id: 'rule-1',
+        refSlug: 'CN_RITUAL_1',
+        label: 'Обряд',
+        name: 'Цель обряда',
+        fact: 'старая',
+      },
+      result: {
+        name: 'Цель обряда',
+        label: 'Цель обряда',
+        fact: 'старая формулировка',
+        status: 'секрет',
+      },
+      decision: 'approved',
+    });
+    const fact2 = storyCompletionCanonFactSchema.parse({
+      id: 'fact-2',
+      relation: 'new',
+      action: 'create',
+      result: { name: 'Другой факт', label: 'Другой факт', fact: 'другой' },
+      decision: 'approved',
+    });
+    const review = completionReviewPacket({ canonFacts: [fact1, fact2] });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: completedSceneSessionRow(review),
+    });
+    const storySceneCanonExtractor = {
+      extract: vi.fn(),
+      regenerate: vi.fn(async () => ({
+        result: {
+          name: 'Цель обряда',
+          label: 'Цель обряда',
+          summary: '',
+          fact: 'Новая формулировка обряда.',
+          status: 'гипотеза',
+          scope: '',
+          source: '',
+          implications: '',
+          contradictions: '',
+        },
+        relation: 'refinement' as const,
+        action: 'update' as const,
+      })),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonExtractor });
+
+    const result = await service.regenerateCompletionCanonFact({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      canonFactId: 'fact-1',
+      instructions: 'Сделай факт строже.',
+    });
+
+    expect(storySceneCanonExtractor.regenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        instructions: 'Сделай факт строже.',
+        candidate: expect.objectContaining({ id: 'fact-1' }),
+      }),
+    );
+    expect(result.review.canonFacts[0]).toMatchObject({
+      id: 'fact-1',
+      decision: 'approved',
+      result: { fact: 'Новая формулировка обряда.', status: 'гипотеза' },
+    });
+    expect(result.review.canonFacts[1]).toEqual(fact2);
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({ memoryPromotions: [], memoryReflections: [], storyEvents: [] }),
+    );
+  });
+
+  it('rejects regenerating an unknown or applied canon fact', async () => {
+    const applied = storyCompletionCanonFactSchema.parse({
+      id: 'fact-applied',
+      relation: 'new',
+      action: 'create',
+      result: { name: 'Факт', label: 'Факт' },
+      decision: 'approved',
+      appliedEntityId: 'rule-x',
+    });
+    const review = completionReviewPacket({ canonFacts: [applied] });
+    const { repositories } = createRepositoriesMock({ session: completedSceneSessionRow(review) });
+    const storySceneCanonExtractor = { extract: vi.fn(), regenerate: vi.fn() };
+    const service = createStoryScenesService(repositories, { storySceneCanonExtractor });
+
+    await expect(
+      service.regenerateCompletionCanonFact({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        canonFactId: 'missing',
+        instructions: '',
+      }),
+    ).rejects.toThrow('Unknown completion canon fact');
+    await expect(
+      service.regenerateCompletionCanonFact({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
+        canonFactId: 'fact-applied',
+        instructions: '',
+      }),
+    ).rejects.toThrow('Факт канона уже применён');
+    expect(storySceneCanonExtractor.regenerate).not.toHaveBeenCalled();
+  });
+
+  it('regenerates a single storyline and updates only that candidate', async () => {
+    const line1 = storyCompletionStorylineUpdateSchema.parse({
+      id: 'line-1',
+      relation: 'evolution',
+      action: 'update',
+      existingEntity: {
+        id: 'quest-1',
+        refSlug: 'QS_VILLAGE_1',
+        label: 'Деревня',
+        name: 'Обряд деревни',
+        state: 'активна',
+      },
+      result: { name: 'Обряд деревни', label: 'Обряд деревни', state: 'активна' },
+      decision: 'approved',
+    });
+    const review = completionReviewPacket({ storylineUpdates: [line1] });
+    const { repositories } = createRepositoriesMock({ session: completedSceneSessionRow(review) });
+    const storySceneStorylineExtractor = {
+      extract: vi.fn(),
+      regenerate: vi.fn(async () => ({
+        result: {
+          name: 'Обряд деревни',
+          label: 'Обряд деревни',
+          summary: '',
+          dramatic_question: '',
+          engine: '',
+          stakes: '',
+          entry_point: '',
+          beats: '',
+          resolution_options: '',
+          related_entities: '',
+          state: 'кульминация',
+        },
+        relation: 'evolution' as const,
+        action: 'update' as const,
+      })),
+    };
+    const service = createStoryScenesService(repositories, { storySceneStorylineExtractor });
+
+    const result = await service.regenerateCompletionStoryline({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      storylineId: 'line-1',
+      instructions: 'Подчеркни ставки.',
+    });
+
+    expect(storySceneStorylineExtractor.regenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ candidate: expect.objectContaining({ id: 'line-1' }) }),
+    );
+    expect(result.review.storylineUpdates[0]).toMatchObject({
+      id: 'line-1',
+      result: { state: 'кульминация' },
+    });
   });
 
   it('creates and uses a completion tail checkpoint before building the review', async () => {

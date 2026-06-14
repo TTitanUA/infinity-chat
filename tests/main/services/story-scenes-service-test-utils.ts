@@ -411,6 +411,20 @@ export function readySceneSessionRow(overrides: Partial<SessionRow> = {}): Sessi
   });
 }
 
+export function completedSceneSessionRow(review: StoryCompletionReviewPacket): SessionRow {
+  return readySceneSessionRow({
+    settings_json: {
+      story: {
+        sessionKind: 'scene',
+        phase: 'completed',
+        preparationRequired: false,
+        completedAt: timestamp,
+        completionReview: review,
+      },
+    },
+  });
+}
+
 export function preparedSceneSetup() {
   return {
     confirmed: true,

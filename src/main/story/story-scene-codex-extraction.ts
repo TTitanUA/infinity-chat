@@ -171,6 +171,25 @@ export function pickExtractionArray(value: unknown, keys: readonly string[]): un
   return [];
 }
 
+export function pickExtractionRecord(
+  value: unknown,
+  keys: readonly string[],
+): Record<string, unknown> | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  for (const key of keys) {
+    const candidate = value[key];
+
+    if (isRecord(candidate)) {
+      return candidate;
+    }
+  }
+
+  return value;
+}
+
 export async function completeStoryCodexExtractionText(input: {
   readonly adapter: ProviderAdapter;
   readonly providerId: string;
@@ -211,6 +230,14 @@ export function parseStoryCodexExtractionJson(rawText: string): unknown {
   }
 
   throw new RangeError('Модель не вернула корректный JSON с извлечением канона или линий.');
+}
+
+export function safeParseStoryCodexExtractionJson(rawText: string): unknown {
+  try {
+    return parseStoryCodexExtractionJson(rawText);
+  } catch {
+    return null;
+  }
 }
 
 function matchDirectoryByName(

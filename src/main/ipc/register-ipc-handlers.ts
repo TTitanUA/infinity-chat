@@ -228,6 +228,18 @@ function createHandlers(
           ipcContracts['storyScenes:regenerateCompletionMemoryReflection'].input.parse(payload),
         ),
       ),
+    'storyScenes:regenerateCompletionCanonFact': async (payload) =>
+      ok(
+        await services.storyScenes.regenerateCompletionCanonFact(
+          ipcContracts['storyScenes:regenerateCompletionCanonFact'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:regenerateCompletionStoryline': async (payload) =>
+      ok(
+        await services.storyScenes.regenerateCompletionStoryline(
+          ipcContracts['storyScenes:regenerateCompletionStoryline'].input.parse(payload),
+        ),
+      ),
     'storyScenes:finalizeCompletionReview': async (payload) =>
       ok(
         await services.storyScenes.finalizeCompletionReview(

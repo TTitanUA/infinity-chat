@@ -437,6 +437,26 @@ export const storyCompletionReviewRegenerateMemoryReflectionInputSchema = z
   })
   .strict();
 
+export const storyCompletionReviewRegenerateCanonFactInputSchema = z
+  .object({
+    projectId: storyIdSchema,
+    sessionId: storyIdSchema,
+    reviewId: storyIdSchema,
+    canonFactId: storyIdSchema,
+    instructions: trimmedStringSchema.max(2000).default(''),
+  })
+  .strict();
+
+export const storyCompletionReviewRegenerateStorylineInputSchema = z
+  .object({
+    projectId: storyIdSchema,
+    sessionId: storyIdSchema,
+    reviewId: storyIdSchema,
+    storylineId: storyIdSchema,
+    instructions: trimmedStringSchema.max(2000).default(''),
+  })
+  .strict();
+
 function addDuplicateIdIssues(
   ids: readonly string[],
   ctx: z.RefinementCtx,
@@ -473,6 +493,12 @@ export type StoryCompletionReviewRegenerateSceneSummaryInput = z.output<
 >;
 export type StoryCompletionReviewRegenerateMemoryReflectionInput = z.output<
   typeof storyCompletionReviewRegenerateMemoryReflectionInputSchema
+>;
+export type StoryCompletionReviewRegenerateCanonFactInput = z.output<
+  typeof storyCompletionReviewRegenerateCanonFactInputSchema
+>;
+export type StoryCompletionReviewRegenerateStorylineInput = z.output<
+  typeof storyCompletionReviewRegenerateStorylineInputSchema
 >;
 export type StoryCompletionReviewStep = z.output<typeof storyCompletionReviewStepSchema>;
 export type StoryCompletionMemorySubject = z.output<typeof storyCompletionMemorySubjectSchema>;

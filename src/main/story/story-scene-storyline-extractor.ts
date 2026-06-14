@@ -8,6 +8,7 @@ import type { ProviderChatMessage } from '@main/providers/types';
 import {
   storyCompletionStorylineUpdateSchema,
   type StoryCompletionStorylineUpdate,
+  type StoryCompletionStorylineResult,
 } from '@shared/story-completion';
 import {
   completeStoryCodexExtractionText,
@@ -16,8 +17,10 @@ import {
   matchStoryCodexDirectoryEntry,
   parseStoryCodexExtractionJson,
   pickExtractionArray,
+  pickExtractionRecord,
   projectStoryCodexDirectory,
   resolveCodexCandidateClassification,
+  safeParseStoryCodexExtractionJson,
   type StorySceneCodexDirectoryEntry,
   type StorySceneCodexExtractorInput,
 } from './story-scene-codex-extraction';
@@ -35,10 +38,24 @@ export type StorySceneStorylineExtractorResult = {
   readonly rawText?: string;
 };
 
+export type StorySceneStorylineRegenerateInput = StorySceneCodexExtractorInput & {
+  readonly candidate: StoryCompletionStorylineUpdate;
+};
+
+export type StorySceneStorylineRegenerateResult = {
+  readonly result: StoryCompletionStorylineResult;
+  readonly relation: StoryCompletionStorylineUpdate['relation'];
+  readonly action: StoryCompletionStorylineUpdate['action'];
+  readonly rawText?: string;
+};
+
 export type StorySceneStorylineExtractor = {
   readonly extract: (
     input: StorySceneCodexExtractorInput,
   ) => Promise<StorySceneStorylineExtractorResult>;
+  readonly regenerate: (
+    input: StorySceneStorylineRegenerateInput,
+  ) => Promise<StorySceneStorylineRegenerateResult>;
 };
 
 const storylineExtractionSchema = z
@@ -89,6 +106,29 @@ export function createStorySceneStorylineExtractor(input: {
 
       return {
         storylineUpdates: parseStorySceneStorylineExtraction(rawText, directory),
+        rawText,
+      };
+    },
+
+    async regenerate(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStorySceneStorylineRegenerateMessages(request),
+      });
+
+      return {
+        ...parseStorySceneStorylineRegeneration(rawText, request.candidate),
         rawText,
       };
     },
@@ -174,6 +214,98 @@ export function parseStorySceneStorylineExtraction(
   }
 
   return result;
+}
+
+export function buildStorySceneStorylineRegenerateMessages(
+  input: StorySceneStorylineRegenerateInput,
+): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и переписываешь одну сюжетную линию по сцене.',
+        'Сохраняй суть линии; меняется только формулировка и поля. Не превращай линию в персонажа, локацию или факт канона.',
+        'Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStorySceneStorylineRegeneratePrompt(input),
+    },
+  ];
+}
+
+export function buildStorySceneStorylineRegeneratePrompt(
+  input: StorySceneStorylineRegenerateInput,
+): string {
+  const instructions = input.instructions?.trim();
+  const existing = input.candidate.existingEntity;
+
+  return [
+    'Перегенерируй одну сюжетную линию на основе сцены и текущего черновика линии.',
+    'relation выбирай из: new, refinement, evolution, duplicate, conflict.',
+    'beats и resolution_options пиши как компактные списки через "; ".',
+    'Формат ответа строго JSON:',
+    '{"storyline":{"name":"...","label":"...","summary":"...","dramatic_question":"...","engine":"...","stakes":"...","entry_point":"...","beats":"...","resolution_options":"...","related_entities":"...","state":"...","relation":"..."}}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    `Текущий черновик линии: ${JSON.stringify(input.candidate.result)}`,
+    existing === null
+      ? null
+      : `Существующая линия: ${existing.name.trim() || existing.label} — состояние: ${existing.state}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.sessionTitle,
+      storySettings: input.storySettings,
+      checkpointSummaries: input.checkpointSummaries,
+      sceneSummary: input.sceneSummary,
+    }),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStorySceneStorylineRegeneration(
+  rawText: string,
+  candidate: StoryCompletionStorylineUpdate,
+): {
+  readonly result: StoryCompletionStorylineResult;
+  readonly relation: StoryCompletionStorylineUpdate['relation'];
+  readonly action: StoryCompletionStorylineUpdate['action'];
+} {
+  const record = pickExtractionRecord(safeParseStoryCodexExtractionJson(rawText), [
+    'storyline',
+    'storylineUpdate',
+    'result',
+  ]);
+  const parsed = storylineExtractionSchema.partial({ name: true }).safeParse(record ?? {});
+  const data = parsed.success ? parsed.data : {};
+  const name = (data.name ?? '').trim() || candidate.result.name;
+  const { relation, action } = resolveCodexCandidateClassification({
+    modelRelation: data.relation ?? candidate.relation,
+    matched: candidate.existingEntity !== null,
+    kind: 'storyline',
+  });
+
+  return {
+    relation,
+    action,
+    result: {
+      name,
+      label: (data.label ?? '').trim() || name,
+      summary: data.summary ?? candidate.result.summary,
+      dramatic_question: data.dramatic_question ?? candidate.result.dramatic_question,
+      engine: data.engine ?? candidate.result.engine,
+      stakes: data.stakes ?? candidate.result.stakes,
+      entry_point: data.entry_point ?? candidate.result.entry_point,
+      beats: data.beats ?? candidate.result.beats,
+      resolution_options: data.resolution_options ?? candidate.result.resolution_options,
+      related_entities: data.related_entities ?? candidate.result.related_entities,
+      state: data.state ?? candidate.result.state,
+    },
+  };
 }
 
 function buildStorylineCandidate(

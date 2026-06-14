@@ -1429,8 +1429,10 @@ describe('registerIpcHandlers', () => {
     expect(services.storyScenes.applyCompletionReview).toHaveBeenCalledWith({
       ...applyPayload,
       canonEvents: [],
+      canonFacts: [],
       memoryReflections: [],
       patchNotes: [],
+      storylineUpdates: [],
     });
   });
 

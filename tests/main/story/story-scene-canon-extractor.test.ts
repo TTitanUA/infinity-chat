@@ -3,10 +3,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStorySceneCanonExtractionPrompt,
+  buildStorySceneCanonRegeneratePrompt,
   parseStorySceneCanonExtraction,
+  parseStorySceneCanonRegeneration,
 } from '@main/story/story-scene-canon-extractor';
 import type { StorySceneCodexDirectoryEntry } from '@main/story/story-scene-codex-extraction';
 import type { StorySceneCodexExtractorInput } from '@main/story/story-scene-codex-extraction';
+import {
+  storyCompletionCanonFactSchema,
+  type StoryCompletionCanonFact,
+} from '@shared/story-completion';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
 
 const directory: StorySceneCodexDirectoryEntry[] = [
@@ -123,7 +129,91 @@ describe('story scene canon extractor', () => {
       expect(prompt).toContain('Дополнительная инструкция пользователя: Сфокусируйся на тайнах.');
     });
   });
+
+  describe('parseStorySceneCanonRegeneration', () => {
+    it('updates result fields and keeps update action for a matched candidate', () => {
+      const regenerated = parseStorySceneCanonRegeneration(
+        JSON.stringify({
+          fact: {
+            name: 'Цель обряда',
+            fact: 'Новая формулировка обряда.',
+            status: 'гипотеза',
+            relation: 'refinement',
+          },
+        }),
+        matchedCandidate(),
+      );
+
+      expect(regenerated).toMatchObject({
+        relation: 'refinement',
+        action: 'update',
+        result: { name: 'Цель обряда', fact: 'Новая формулировка обряда.', status: 'гипотеза' },
+      });
+    });
+
+    it('keeps a new candidate creatable even if the model suggests refinement', () => {
+      const regenerated = parseStorySceneCanonRegeneration(
+        JSON.stringify({ name: 'Новый факт', fact: 'Свежий факт.', relation: 'refinement' }),
+        newCandidate(),
+      );
+
+      expect(regenerated).toMatchObject({ relation: 'new', action: 'create' });
+    });
+
+    it('falls back to the candidate draft when JSON is unusable', () => {
+      const regenerated = parseStorySceneCanonRegeneration('not json {', matchedCandidate());
+
+      expect(regenerated.result.fact).toBe('Старая формулировка обряда.');
+      expect(regenerated.action).toBe('update');
+    });
+  });
+
+  describe('buildStorySceneCanonRegeneratePrompt', () => {
+    it('includes the current draft, existing entity, and instruction', () => {
+      const prompt = buildStorySceneCanonRegeneratePrompt({
+        ...extractorInput({ instructions: 'Сделай факт строже.' }),
+        candidate: matchedCandidate(),
+      });
+
+      expect(prompt).toContain('Текущий черновик факта:');
+      expect(prompt).toContain('Существующая запись канона: Цель обряда');
+      expect(prompt).toContain('Дополнительная инструкция пользователя: Сделай факт строже.');
+    });
+  });
 });
+
+function matchedCandidate(): StoryCompletionCanonFact {
+  return storyCompletionCanonFactSchema.parse({
+    id: 'fact-1',
+    relation: 'refinement',
+    action: 'update',
+    existingEntity: {
+      id: 'rule-1',
+      refSlug: 'CN_RITUAL_1',
+      label: 'Обряд',
+      name: 'Цель обряда',
+      fact: 'Старая запись.',
+    },
+    result: {
+      name: 'Цель обряда',
+      label: 'Цель обряда',
+      fact: 'Старая формулировка обряда.',
+      status: 'секрет',
+    },
+    decision: 'approved',
+  });
+}
+
+function newCandidate(): StoryCompletionCanonFact {
+  return storyCompletionCanonFactSchema.parse({
+    id: 'fact-2',
+    relation: 'new',
+    action: 'create',
+    existingEntity: null,
+    result: { name: 'Новый факт', label: 'Новый факт', fact: 'Старый текст.' },
+    decision: 'approved',
+  });
+}
 
 function extractorInput(
   overrides: Partial<StorySceneCodexExtractorInput> = {},

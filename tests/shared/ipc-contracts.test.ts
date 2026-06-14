@@ -1192,7 +1192,10 @@ describe('shared IPC contracts', () => {
     });
     expect(ipcContracts['storyScenes:getCompletionReview'].output.parse(review)).toEqual({
       ...review,
+      applied: { ...review.applied, storyEntityIds: [] },
+      canonFacts: [],
       memoryReflections: [],
+      storylineUpdates: [],
     });
     expect(
       ipcContracts['storyScenes:getCompletionReview'].output.parse(reviewWithReflection),

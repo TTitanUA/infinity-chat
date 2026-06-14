@@ -99,6 +99,12 @@ export type StoryScenesService = {
   regenerateCompletionMemoryReflection(
     input: IpcRequest<'storyScenes:regenerateCompletionMemoryReflection'>,
   ): Promise<IpcResponse<'storyScenes:regenerateCompletionMemoryReflection'>>;
+  regenerateCompletionCanonFact(
+    input: IpcRequest<'storyScenes:regenerateCompletionCanonFact'>,
+  ): Promise<IpcResponse<'storyScenes:regenerateCompletionCanonFact'>>;
+  regenerateCompletionStoryline(
+    input: IpcRequest<'storyScenes:regenerateCompletionStoryline'>,
+  ): Promise<IpcResponse<'storyScenes:regenerateCompletionStoryline'>>;
   finalizeCompletionReview(
     input: IpcRequest<'storyScenes:finalizeCompletionReview'>,
   ): Promise<IpcResponse<'storyScenes:finalizeCompletionReview'>>;
@@ -681,6 +687,130 @@ export function createStoryScenesService(
       };
     },
 
+    async regenerateCompletionCanonFact(input) {
+      const parsed = ipcContracts['storyScenes:regenerateCompletionCanonFact'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+      const candidate = review.canonFacts.find((item) => item.id === parsed.canonFactId);
+
+      if (candidate === undefined) {
+        throw new RangeError(`Unknown completion canon fact: ${parsed.canonFactId}.`);
+      }
+
+      if (candidate.appliedEntityId !== undefined || candidate.decision === 'rejected') {
+        throw new RangeError('Факт канона уже применён и не может быть перегенерирован.');
+      }
+
+      const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(
+        await repositories.summaries.listStorySceneCheckpoints({
+          projectId: parsed.projectId,
+          sessionId: session.id,
+        }),
+      );
+      const generated =
+        dependencies.storySceneCanonExtractor === undefined
+          ? { result: candidate.result, relation: candidate.relation, action: candidate.action }
+          : await dependencies.storySceneCanonExtractor.regenerate({
+              projectId: parsed.projectId,
+              sessionId: session.id,
+              sessionTitle: session.title,
+              storySettings,
+              checkpointSummaries,
+              sceneSummary: review.sceneSummary.text,
+              instructions: parsed.instructions,
+              candidate,
+            });
+      const nextReview = storyCompletionReviewPacketSchema.parse({
+        ...review,
+        updatedAt: new Date().toISOString(),
+        canonFacts: review.canonFacts.map((item) =>
+          item.id === candidate.id
+            ? {
+                ...item,
+                decision: 'approved',
+                relation: generated.relation,
+                action: generated.action,
+                result: generated.result,
+              }
+            : item,
+        ),
+      });
+
+      return persistRegeneratedCompletionReview(repositories, {
+        projectId: parsed.projectId,
+        session,
+        storySettings,
+        review,
+        nextReview,
+      });
+    },
+
+    async regenerateCompletionStoryline(input) {
+      const parsed = ipcContracts['storyScenes:regenerateCompletionStoryline'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+      const candidate = review.storylineUpdates.find((item) => item.id === parsed.storylineId);
+
+      if (candidate === undefined) {
+        throw new RangeError(`Unknown completion storyline: ${parsed.storylineId}.`);
+      }
+
+      if (candidate.appliedEntityId !== undefined || candidate.decision === 'rejected') {
+        throw new RangeError('Сюжетная линия уже применена и не может быть перегенерирована.');
+      }
+
+      const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(
+        await repositories.summaries.listStorySceneCheckpoints({
+          projectId: parsed.projectId,
+          sessionId: session.id,
+        }),
+      );
+      const generated =
+        dependencies.storySceneStorylineExtractor === undefined
+          ? { result: candidate.result, relation: candidate.relation, action: candidate.action }
+          : await dependencies.storySceneStorylineExtractor.regenerate({
+              projectId: parsed.projectId,
+              sessionId: session.id,
+              sessionTitle: session.title,
+              storySettings,
+              checkpointSummaries,
+              sceneSummary: review.sceneSummary.text,
+              instructions: parsed.instructions,
+              candidate,
+            });
+      const nextReview = storyCompletionReviewPacketSchema.parse({
+        ...review,
+        updatedAt: new Date().toISOString(),
+        storylineUpdates: review.storylineUpdates.map((item) =>
+          item.id === candidate.id
+            ? {
+                ...item,
+                decision: 'approved',
+                relation: generated.relation,
+                action: generated.action,
+                result: generated.result,
+              }
+            : item,
+        ),
+      });
+
+      return persistRegeneratedCompletionReview(repositories, {
+        projectId: parsed.projectId,
+        session,
+        storySettings,
+        review,
+        nextReview,
+      });
+    },
+
     async finalizeCompletionReview(input) {
       const parsed = ipcContracts['storyScenes:finalizeCompletionReview'].input.parse(input);
       const { review, session, storySettings } = await loadPendingCompletionReviewContext(
@@ -796,6 +926,39 @@ function buildFallbackCompletionSummary(input: {
   return [heading, opening, compact, 'Итог можно отредактировать вручную перед применением.']
     .filter(Boolean)
     .join('\n');
+}
+
+async function persistRegeneratedCompletionReview(
+  repositories: Repositories,
+  input: {
+    readonly projectId: string;
+    readonly session: SessionRow;
+    readonly storySettings: StorySceneSessionSettings;
+    readonly review: StoryCompletionReviewPacket;
+    readonly nextReview: StoryCompletionReviewPacket;
+  },
+): Promise<IpcResponse<'storyScenes:regenerateCompletionCanonFact'>> {
+  const nextStorySettings = storySceneSessionSettingsSchema.parse({
+    ...input.storySettings,
+    completionReview: input.nextReview,
+  });
+  const persisted = await repositories.storyCompletion.applyCompletionReview({
+    projectId: input.projectId,
+    sessionId: input.session.id,
+    reviewId: input.review.id,
+    expectedReviewUpdatedAt: input.review.updatedAt,
+    settings: mergeSessionStorySettings(input.session.settings_json, nextStorySettings),
+    memoryPromotions: [],
+    memoryReflections: [],
+    storyEvents: [],
+  });
+
+  return {
+    session: mapSession(persisted.session),
+    review: input.nextReview,
+    promotedMemory: [],
+    approvedCanonEvents: [],
+  };
 }
 
 async function loadPendingCompletionReviewContext(

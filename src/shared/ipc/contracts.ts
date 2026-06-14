@@ -13,7 +13,9 @@ import {
   storyCompletionReviewApplyInputSchema,
   storyCompletionReviewApplyStepInputSchema,
   storyCompletionReviewFinalizeInputSchema,
+  storyCompletionReviewRegenerateCanonFactInputSchema,
   storyCompletionReviewRegenerateMemoryReflectionInputSchema,
+  storyCompletionReviewRegenerateStorylineInputSchema,
   storyCompletionReviewPacketSchema,
   storyCompletionReviewRegenerateSceneSummaryInputSchema,
 } from '../story-completion';
@@ -2155,6 +2157,14 @@ export const ipcContracts = {
   },
   'storyScenes:regenerateCompletionMemoryReflection': {
     input: storyCompletionReviewRegenerateMemoryReflectionInputSchema,
+    output: applyStorySceneCompletionReviewResultSchema,
+  },
+  'storyScenes:regenerateCompletionCanonFact': {
+    input: storyCompletionReviewRegenerateCanonFactInputSchema,
+    output: applyStorySceneCompletionReviewResultSchema,
+  },
+  'storyScenes:regenerateCompletionStoryline': {
+    input: storyCompletionReviewRegenerateStorylineInputSchema,
     output: applyStorySceneCompletionReviewResultSchema,
   },
   'storyScenes:finalizeCompletionReview': {

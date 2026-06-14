@@ -617,6 +617,20 @@ describe('preload domain API bridge', () => {
       reflectionId: 'memory-reflection-1',
       instructions: 'Объедини спокойнее.',
     });
+    await bridge.storyScenes.regenerateCompletionCanonFact({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      canonFactId: 'fact-1',
+      instructions: 'Сделай факт строже.',
+    });
+    await bridge.storyScenes.regenerateCompletionStoryline({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      storylineId: 'line-1',
+      instructions: 'Подчеркни ставки.',
+    });
 
     expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:create', {
       projectId: 'story-project-1',
@@ -678,6 +692,20 @@ describe('preload domain API bridge', () => {
         instructions: 'Объедини спокойнее.',
       },
     );
+    expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:regenerateCompletionCanonFact', {
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      canonFactId: 'fact-1',
+      instructions: 'Сделай факт строже.',
+    });
+    expect(electronMock.invoke).toHaveBeenCalledWith('storyScenes:regenerateCompletionStoryline', {
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      storylineId: 'line-1',
+      instructions: 'Подчеркни ставки.',
+    });
   });
 
   it('maps story character agent methods to fixed IPC channels', async () => {

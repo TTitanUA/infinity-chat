@@ -8,6 +8,7 @@ import type { ProviderChatMessage } from '@main/providers/types';
 import {
   storyCompletionCanonFactSchema,
   type StoryCompletionCanonFact,
+  type StoryCompletionCanonFactResult,
 } from '@shared/story-completion';
 import {
   completeStoryCodexExtractionText,
@@ -16,8 +17,10 @@ import {
   matchStoryCodexDirectoryEntry,
   parseStoryCodexExtractionJson,
   pickExtractionArray,
+  pickExtractionRecord,
   projectStoryCodexDirectory,
   resolveCodexCandidateClassification,
+  safeParseStoryCodexExtractionJson,
   type StorySceneCodexDirectoryEntry,
   type StorySceneCodexExtractorInput,
 } from './story-scene-codex-extraction';
@@ -34,10 +37,24 @@ export type StorySceneCanonExtractorResult = {
   readonly rawText?: string;
 };
 
+export type StorySceneCanonRegenerateInput = StorySceneCodexExtractorInput & {
+  readonly candidate: StoryCompletionCanonFact;
+};
+
+export type StorySceneCanonRegenerateResult = {
+  readonly result: StoryCompletionCanonFactResult;
+  readonly relation: StoryCompletionCanonFact['relation'];
+  readonly action: StoryCompletionCanonFact['action'];
+  readonly rawText?: string;
+};
+
 export type StorySceneCanonExtractor = {
   readonly extract: (
     input: StorySceneCodexExtractorInput,
   ) => Promise<StorySceneCanonExtractorResult>;
+  readonly regenerate: (
+    input: StorySceneCanonRegenerateInput,
+  ) => Promise<StorySceneCanonRegenerateResult>;
 };
 
 const canonExtractionFactSchema = z
@@ -86,6 +103,29 @@ export function createStorySceneCanonExtractor(input: {
 
       return {
         canonFacts: parseStorySceneCanonExtraction(rawText, directory),
+        rawText,
+      };
+    },
+
+    async regenerate(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStorySceneCanonRegenerateMessages(request),
+      });
+
+      return {
+        ...parseStorySceneCanonRegeneration(rawText, request.candidate),
         rawText,
       };
     },
@@ -172,6 +212,100 @@ export function parseStorySceneCanonExtraction(
   }
 
   return result;
+}
+
+export function buildStorySceneCanonRegenerateMessages(
+  input: StorySceneCanonRegenerateInput,
+): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и переписываешь один факт канона по сцене.',
+        'Сохраняй смысл факта; меняется только формулировка и поля. Не превращай факт в персонажа, локацию или линию.',
+        'Качество важнее экономии токенов. Пиши только по-русски. Верни строго JSON без markdown.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStorySceneCanonRegeneratePrompt(input),
+    },
+  ];
+}
+
+export function buildStorySceneCanonRegeneratePrompt(input: StorySceneCanonRegenerateInput): string {
+  const instructions = input.instructions?.trim();
+  const existing = input.candidate.existingEntity;
+
+  return [
+    'Перегенерируй один факт канона на основе сцены и текущего черновика факта.',
+    'status выбирай из: принято, секрет, гипотеза, отклонено.',
+    'relation выбирай из: new, refinement, duplicate, conflict.',
+    'Формат ответа строго JSON:',
+    '{"fact":{"name":"...","label":"...","summary":"...","fact":"...","status":"...","scope":"...","source":"...","implications":"...","contradictions":"...","relation":"..."}}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    `Текущий черновик факта: ${JSON.stringify(input.candidate.result)}`,
+    existing === null
+      ? null
+      : `Существующая запись канона: ${existing.name.trim() || existing.label} — ${existing.fact}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.sessionTitle,
+      storySettings: input.storySettings,
+      checkpointSummaries: input.checkpointSummaries,
+      sceneSummary: input.sceneSummary,
+    }),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStorySceneCanonRegeneration(
+  rawText: string,
+  candidate: StoryCompletionCanonFact,
+): {
+  readonly result: StoryCompletionCanonFactResult;
+  readonly relation: StoryCompletionCanonFact['relation'];
+  readonly action: StoryCompletionCanonFact['action'];
+} {
+  const record = pickExtractionRecord(safeParseStoryCodexExtractionJson(rawText), [
+    'fact',
+    'canonFact',
+    'result',
+  ]);
+  const parsed = canonExtractionFactSchema.partial({ name: true }).safeParse(record ?? {});
+  const data = parsed.success ? parsed.data : {};
+  const name = (data.name ?? '').trim() || candidate.result.name;
+  const { relation, action } = resolveCodexCandidateClassification({
+    modelRelation: data.relation ?? candidate.relation,
+    matched: candidate.existingEntity !== null,
+    kind: 'canon',
+  });
+  const validated = storyCompletionCanonFactSchema.parse({
+    ...candidate,
+    relation,
+    action,
+    result: {
+      name,
+      label: (data.label ?? '').trim() || name,
+      summary: data.summary ?? candidate.result.summary,
+      fact: data.fact ?? candidate.result.fact,
+      status: data.status ?? candidate.result.status,
+      scope: data.scope ?? candidate.result.scope,
+      source: data.source ?? candidate.result.source,
+      implications: data.implications ?? candidate.result.implications,
+      contradictions: data.contradictions ?? candidate.result.contradictions,
+    },
+  });
+
+  return {
+    relation: validated.relation,
+    action: validated.action,
+    result: validated.result,
+  };
 }
 
 function buildCanonFactCandidate(
