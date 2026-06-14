@@ -138,10 +138,13 @@ export async function buildStorySceneCompletionReview(
         decision: 'approved',
       }),
     ),
+    canonFacts: [],
+    storylineUpdates: [],
     patchNotes: [],
     applied: {
       memoryItemIds: [],
       storyEventIds: [],
+      storyEntityIds: [],
     },
   };
 }

@@ -1369,6 +1369,7 @@ describe('story scenes service completion', () => {
     expect(result.review.applied).toEqual({
       memoryItemIds: ['memory-reflection-created'],
       storyEventIds: ['event-scene-created', 'event-canon-created'],
+      storyEntityIds: [],
     });
     expect(result.promotedMemory).toHaveLength(0);
     expect(result.approvedCanonEvents).toHaveLength(0);

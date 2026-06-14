@@ -1,5 +1,10 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import type { StoryEntityVisibility } from '@shared/story-codex';
+import {
+  buildStoryEntityAttributes,
+  storyStorylineAttributeBuildConfig,
+  storyStorylineAttributeFieldKeys,
+} from '@shared/story-codex-attributes';
 
 export type StoryProject = NonNullable<IpcResponse<'projects:get'>>;
 export type StorylineEntity = IpcResponse<'storyCodex:listEntities'>[number];
@@ -56,25 +61,8 @@ export const storylineStateOptions = [
   'спорная',
 ] as const;
 
-const storylineProfileFieldKeys = [
-  'dramatic_question',
-  'engine',
-  'stakes',
-  'entry_point',
-  'beats',
-  'resolution_options',
-  'related_entities',
-  'state',
-  'extras',
-] satisfies readonly StorylineProfileFieldKey[];
-
-const legacyStorylineFieldKeys = [
-  'conflict',
-  'progression',
-  'resolution_hint',
-  'role',
-  'status',
-] as const;
+const storylineProfileFieldKeys: readonly StorylineProfileFieldKey[] =
+  storyStorylineAttributeFieldKeys;
 
 export const profileFieldDefinitions = [
   {
@@ -187,42 +175,14 @@ export function createStorylineAttributes({
   readonly name: string;
   readonly sourceNodeId: string;
 }): Record<string, JsonValue> {
-  const existing = toRecord(existingAttributes);
-  const attributes: Record<string, JsonValue> = {
-    ...existing,
+  return buildStoryEntityAttributes({
+    draft,
+    existingAttributes,
     name,
     profileStatus: draft.status,
     sourceNodeId,
-    storyLineProfileVersion: 2,
-  };
-
-  legacyStorylineFieldKeys.forEach((key) => {
-    delete attributes[key];
+    config: storyStorylineAttributeBuildConfig,
   });
-  storylineProfileFieldKeys.forEach((key) => {
-    const value = (draft[key] ?? '').trim();
-
-    if (value.length > 0) {
-      attributes[key] = value;
-    } else {
-      delete attributes[key];
-    }
-  });
-  Object.entries(draft).forEach(([key, value]) => {
-    if (isReservedStorylineDraftKey(key) || isKnownStorylineProfileFieldKey(key)) {
-      return;
-    }
-
-    const trimmedValue = value.trim();
-
-    if (trimmedValue.length > 0) {
-      attributes[key] = trimmedValue;
-    } else {
-      delete attributes[key];
-    }
-  });
-
-  return attributes;
 }
 
 export function findStorylineEntity(
@@ -327,9 +287,7 @@ function isKnownStorylineProfileFieldKey(value: string): boolean {
 }
 
 function isReservedStorylineDraftKey(key: string): boolean {
-  return ['name', 'profileStatus', 'sourceNodeId', 'status', 'storyLineProfileVersion'].includes(
-    key,
-  );
+  return storyStorylineAttributeBuildConfig.reservedKeys.includes(key);
 }
 
 function getRecordString(record: Record<string, JsonValue>, key: string): string {

@@ -4,6 +4,7 @@ import type {
   MessageRow,
   ProjectRow,
   SessionRow,
+  StoryEntityRow,
   StoryEventEntityRow,
   SummaryRow,
   TimestampValue,
@@ -28,6 +29,14 @@ import {
   mergeStoryCompletionReview,
   toProjectCompletionMemoryType,
 } from '@main/story/story-scene-completion-review-merge';
+import {
+  applyCompletionCodexMergeUpdates,
+  applyStoryCompletionCodexEntities,
+  assertNoAppliedCompletionCodexEdits,
+  collectCompletionCodexAppliedEntityIds,
+  listIncompleteCompletionCodexItems,
+  type StoryCompletionCodexApplyDependencies,
+} from '@main/story/story-scene-completion-codex-apply';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
@@ -101,6 +110,12 @@ export function createStoryScenesService(
   repositories: Repositories,
   dependencies: StoryScenesServiceDependencies = {},
 ): StoryScenesService {
+  const storyCodexApplyDependencies: StoryCompletionCodexApplyDependencies = {
+    listEntities: (input) => repositories.storyCodex.listEntities(input),
+    createEntity: (input) => repositories.storyCodex.createEntity(input),
+    updateEntity: (input) => repositories.storyCodex.updateEntity(input),
+  };
+
   return {
     async create(input) {
       const parsed = ipcContracts['storyScenes:create'].input.parse(input);
@@ -352,10 +367,16 @@ export function createStoryScenesService(
         sessionTitle: session.title,
         step: 'all',
       });
+      const codexApply = await applyStoryCompletionCodexEntities({
+        deps: storyCodexApplyDependencies,
+        projectId: parsed.projectId,
+        review: applyPlan.review,
+        step: 'all',
+      });
       const appliedAt = new Date().toISOString();
-      const appliedIds = collectCompletionReviewAppliedIds(applyPlan.review);
+      const appliedIds = collectCompletionReviewAppliedIds(codexApply.review);
       const appliedReview = storyCompletionReviewPacketSchema.parse({
-        ...applyPlan.review,
+        ...codexApply.review,
         status: 'applied',
         updatedAt: appliedAt,
         appliedAt,
@@ -382,6 +403,12 @@ export function createStoryScenesService(
         parsed.projectId,
         persisted.storyEvents,
       );
+      await upsertStoryEntitiesSafely(
+        repositories,
+        dependencies.storyCanonSemanticIndexer,
+        parsed.projectId,
+        codexApply.indexedEntities,
+      );
 
       return {
         session: mapSession(persisted.session),
@@ -405,9 +432,15 @@ export function createStoryScenesService(
         sessionTitle: session.title,
         step: parsed.step,
       });
+      const codexApply = await applyStoryCompletionCodexEntities({
+        deps: storyCodexApplyDependencies,
+        projectId: parsed.projectId,
+        review: stepPlan.review,
+        step: parsed.step,
+      });
       const plannedReview = storyCompletionReviewPacketSchema.parse({
-        ...stepPlan.review,
-        applied: collectCompletionReviewAppliedIds(stepPlan.review),
+        ...codexApply.review,
+        applied: collectCompletionReviewAppliedIds(codexApply.review),
       });
       const nextReview = areCompletionReviewsEqual(plannedReview, review)
         ? plannedReview
@@ -447,6 +480,12 @@ export function createStoryScenesService(
         dependencies.storyCanonSemanticIndexer,
         parsed.projectId,
         persisted.storyEvents,
+      );
+      await upsertStoryEntitiesSafely(
+        repositories,
+        dependencies.storyCanonSemanticIndexer,
+        parsed.projectId,
+        codexApply.indexedEntities,
       );
 
       return {
@@ -985,6 +1024,10 @@ function collectCompletionReviewAppliedIds(
       ...review.canonEvents.map((item) => item.appliedStoryEventId),
       ...review.patchNotes.map((item) => item.appliedStoryEventId),
     ]),
+    storyEntityIds: uniqueIds([
+      ...review.applied.storyEntityIds,
+      ...collectCompletionCodexAppliedEntityIds(review),
+    ]),
   };
 }
 
@@ -1006,6 +1049,7 @@ function listIncompleteCompletionReviewItems(review: StoryCompletionReviewPacket
     ...review.canonEvents
       .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
       .map((item) => `canon:${item.id}`),
+    ...listIncompleteCompletionCodexItems(review),
     ...review.patchNotes
       .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
       .map((item) => `patch:${item.id}`),
@@ -1017,8 +1061,12 @@ function mergeCompletionReviewApplyInput(
   input: StoryCompletionReviewApplyInput,
 ): StoryCompletionReviewPacket {
   assertNoAppliedCompletionReviewEdits(review, input);
+  assertNoAppliedCompletionCodexEdits(review, input);
 
-  return mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input);
+  return applyCompletionCodexMergeUpdates(
+    mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input),
+    input,
+  );
 }
 
 function assertNoAppliedCompletionReviewEdits(
@@ -1477,6 +1525,27 @@ async function upsertStoryEventsSafely(
     });
   } catch (error) {
     console.warn('Story completion semantic event indexing failed.', error);
+  }
+}
+
+async function upsertStoryEntitiesSafely(
+  repositories: Repositories,
+  indexer: StoryCanonSemanticIndexer | undefined,
+  projectId: string,
+  entities: readonly StoryEntityRow[],
+): Promise<void> {
+  if (indexer === undefined || entities.length === 0) {
+    return;
+  }
+
+  try {
+    await repositories.projects.withProjectIndexingLock(projectId, async () => {
+      for (const entity of entities) {
+        await indexer.upsertEntity(entity);
+      }
+    });
+  } catch (error) {
+    console.warn('Story completion semantic entity indexing failed.', error);
   }
 }
 
