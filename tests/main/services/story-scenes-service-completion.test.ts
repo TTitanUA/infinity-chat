@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
+import { storyCompletionTextMaxLength } from '@shared/story-completion';
 import {
   completionReviewPacket,
   createRepositoriesMock,
@@ -181,6 +182,38 @@ describe('story scenes service completion', () => {
       'Алина пытается смягчить разговор, пока Артем злится из-за поездки.',
     );
     expect(result.review.sceneSummary.text).not.toContain('Исключённая сводка');
+  });
+
+  it('caps long checkpoint-backed completion summaries to the review schema limit', async () => {
+    const longCheckpointText = 'Алина и Артем продолжают длинный разговор о дороге. '.repeat(140);
+    const { repositories } = createRepositoriesMock({
+      session: readySceneSessionRow(),
+      sceneCheckpoints: [
+        sceneCheckpointSummary({
+          id: 'checkpoint-long-1',
+          content: longCheckpointText,
+          range_start_message_id: 'user-1',
+          range_end_message_id: 'assistant-1',
+        }),
+        sceneCheckpointSummary({
+          id: 'checkpoint-long-2',
+          content: longCheckpointText,
+          range_start_message_id: 'user-2',
+          range_end_message_id: 'assistant-2',
+        }),
+      ],
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.sceneSummary.text.length).toBeLessThanOrEqual(
+      storyCompletionTextMaxLength,
+    );
+    expect(result.review.sceneSummary.text).toContain('Сводка обрезана до лимита ревью');
   });
 
   it('creates and uses a completion tail checkpoint before building the review', async () => {

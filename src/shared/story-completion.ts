@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 const trimmedStringSchema = z.string().trim();
 const storyIdSchema = trimmedStringSchema.min(1).max(160);
-const nonEmptyTextSchema = trimmedStringSchema.min(1).max(5000);
+export const storyCompletionTextMaxLength = 5000;
+const nonEmptyTextSchema = trimmedStringSchema.min(1).max(storyCompletionTextMaxLength);
 
 export const storyCompletionDecisionSchema = z.enum(['approved', 'rejected']);
 export const storyCompletionStatusSchema = z.enum(['pending', 'applied']);

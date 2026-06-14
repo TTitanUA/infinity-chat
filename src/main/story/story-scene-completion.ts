@@ -7,6 +7,7 @@ import type {
   StoryCompletionMemoryPromotion,
   StoryCompletionReviewPacket,
 } from '@shared/story-completion';
+import { storyCompletionTextMaxLength } from '@shared/story-completion';
 import type { StorySceneSessionSettings } from '@shared/story-settings';
 import { projectStoryMessageForMemoryVisible } from './story-message-projection';
 
@@ -23,6 +24,9 @@ export type StorySceneCompletionCheckpointSummary = {
   readonly id: string;
   readonly content: string;
 };
+
+const completionSummaryTruncationNotice =
+  '\n\n[Сводка обрезана до лимита ревью. Полные checkpoint-сводки остаются доступны отдельно.]';
 
 export async function buildStorySceneCompletionReview(
   repositories: Repositories,
@@ -179,10 +183,25 @@ function buildSceneSummary(input: {
           ),
         ].join('\n');
 
-  return (
+  return fitCompletionSummaryText(
     [heading, opening, checkpointSummary, latest].filter(Boolean).join('\n').trim() ||
-    input.sessionTitle
+      input.sessionTitle,
   );
+}
+
+function fitCompletionSummaryText(value: string): string {
+  const trimmed = value.trim();
+
+  if (trimmed.length <= storyCompletionTextMaxLength) {
+    return trimmed;
+  }
+
+  const prefixLength = Math.max(
+    1,
+    storyCompletionTextMaxLength - completionSummaryTruncationNotice.length,
+  );
+
+  return `${trimmed.slice(0, prefixLength).trimEnd()}${completionSummaryTruncationNotice}`;
 }
 
 export function mapStorySceneCheckpointSummariesForCompletion(
