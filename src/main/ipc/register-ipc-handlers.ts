@@ -210,6 +210,18 @@ function createHandlers(
           ipcContracts['storyScenes:applyCompletionReview'].input.parse(payload),
         ),
       ),
+    'storyScenes:applyCompletionReviewStep': async (payload) =>
+      ok(
+        await services.storyScenes.applyCompletionReviewStep(
+          ipcContracts['storyScenes:applyCompletionReviewStep'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:finalizeCompletionReview': async (payload) =>
+      ok(
+        await services.storyScenes.finalizeCompletionReview(
+          ipcContracts['storyScenes:finalizeCompletionReview'].input.parse(payload),
+        ),
+      ),
     'storySceneCheckpoints:list': async (payload) =>
       ok(
         await services.storySceneCheckpoints.list(

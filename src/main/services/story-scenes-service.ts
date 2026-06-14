@@ -25,7 +25,10 @@ import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
   storyCompletionReviewPacketSchema,
+  type StoryCompletionCanonEvent,
+  type StoryCompletionMemoryPromotion,
   type StoryCompletionReviewPacket,
+  type StoryCompletionReviewStep,
 } from '@shared/story-completion';
 import {
   confirmedStoryScenePreparationSchema,
@@ -36,7 +39,11 @@ import {
   type StorySceneSessionSettings,
 } from '@shared/story-settings';
 import { mapMemoryItem, mapSession } from './mappers';
-import type { StoryCodexEventWithLinks } from '@main/db/repositories';
+import type {
+  StoryCodexEventWithLinks,
+  StoryCompletionEventInput,
+  StoryCompletionMemoryPromotionInput,
+} from '@main/db/repositories';
 
 export type StoryScenesService = {
   create(input: IpcRequest<'storyScenes:create'>): Promise<IpcResponse<'storyScenes:create'>>;
@@ -59,6 +66,12 @@ export type StoryScenesService = {
   applyCompletionReview(
     input: IpcRequest<'storyScenes:applyCompletionReview'>,
   ): Promise<IpcResponse<'storyScenes:applyCompletionReview'>>;
+  applyCompletionReviewStep(
+    input: IpcRequest<'storyScenes:applyCompletionReviewStep'>,
+  ): Promise<IpcResponse<'storyScenes:applyCompletionReviewStep'>>;
+  finalizeCompletionReview(
+    input: IpcRequest<'storyScenes:finalizeCompletionReview'>,
+  ): Promise<IpcResponse<'storyScenes:finalizeCompletionReview'>>;
 };
 
 export type StoryScenesServiceDependencies = {
@@ -415,7 +428,385 @@ export function createStoryScenesService(
         approvedCanonEvents: persisted.storyEvents.map(mapEvent),
       };
     },
+
+    async applyCompletionReviewStep(input) {
+      const parsed = ipcContracts['storyScenes:applyCompletionReviewStep'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+      const mergedReview = mergeStoryCompletionReview(review, parsed);
+      const stepPlan = createCompletionReviewStepPlan({
+        review: mergedReview,
+        sessionId: session.id,
+        sessionTitle: session.title,
+        step: parsed.step,
+      });
+      const plannedReview = storyCompletionReviewPacketSchema.parse({
+        ...stepPlan.review,
+        applied: collectCompletionReviewAppliedIds(stepPlan.review),
+      });
+      const nextReview = areCompletionReviewsEqual(plannedReview, review)
+        ? plannedReview
+        : storyCompletionReviewPacketSchema.parse({
+            ...plannedReview,
+            updatedAt: new Date().toISOString(),
+          });
+
+      if (areCompletionReviewsEqual(nextReview, review)) {
+        return {
+          session: mapSession(session),
+          review,
+          promotedMemory: [],
+          approvedCanonEvents: [],
+        };
+      }
+
+      const nextStorySettings = storySceneSessionSettingsSchema.parse({
+        ...storySettings,
+        completionReview: nextReview,
+      });
+      const settings = mergeSessionStorySettings(session.settings_json, nextStorySettings);
+
+      if (stepPlan.memoryPromotions.length === 0 && stepPlan.storyEvents.length === 0) {
+        const updatedSession = await repositories.sessions.updateSession({
+          id: session.id,
+          settings,
+        });
+
+        return {
+          session: mapSession(updatedSession),
+          review: nextReview,
+          promotedMemory: [],
+          approvedCanonEvents: [],
+        };
+      }
+
+      const persisted = await repositories.storyCompletion.applyCompletionReview({
+        projectId: parsed.projectId,
+        sessionId: session.id,
+        reviewId: review.id,
+        settings,
+        memoryPromotions: stepPlan.memoryPromotions,
+        storyEvents: stepPlan.storyEvents,
+      });
+
+      await upsertStoryEventsSafely(
+        repositories,
+        dependencies.storyCanonSemanticIndexer,
+        parsed.projectId,
+        persisted.storyEvents,
+      );
+
+      return {
+        session: mapSession(persisted.session),
+        review: nextReview,
+        promotedMemory: persisted.memoryItems.map(mapMemoryItem),
+        approvedCanonEvents: persisted.storyEvents.map(mapEvent),
+      };
+    },
+
+    async finalizeCompletionReview(input) {
+      const parsed = ipcContracts['storyScenes:finalizeCompletionReview'].input.parse(input);
+      const { review, session, storySettings } = await loadPendingCompletionReviewContext(
+        repositories,
+        parsed.projectId,
+        parsed.sessionId,
+        parsed.reviewId,
+      );
+      const incompleteItems = listIncompleteCompletionReviewItems(review);
+
+      if (incompleteItems.length > 0) {
+        throw new RangeError('Сначала примените все выбранные пункты завершения сцены.');
+      }
+
+      const appliedAt = new Date().toISOString();
+      const appliedReview = storyCompletionReviewPacketSchema.parse({
+        ...review,
+        status: 'applied',
+        updatedAt: appliedAt,
+        appliedAt,
+        applied: collectCompletionReviewAppliedIds(review),
+      });
+      const nextStorySettings = storySceneSessionSettingsSchema.parse({
+        ...storySettings,
+        completionReview: appliedReview,
+      });
+      const updatedSession = await repositories.sessions.updateSession({
+        id: session.id,
+        settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+      });
+
+      return {
+        session: mapSession(updatedSession),
+        review: appliedReview,
+        promotedMemory: [],
+        approvedCanonEvents: [],
+      };
+    },
   };
+}
+
+type PendingCompletionReviewContext = {
+  readonly session: SessionRow;
+  readonly storySettings: StorySceneSessionSettings;
+  readonly review: StoryCompletionReviewPacket;
+};
+
+type CompletionReviewStepPlan = {
+  readonly review: StoryCompletionReviewPacket;
+  readonly memoryPromotions: readonly StoryCompletionMemoryPromotionInput[];
+  readonly storyEvents: readonly StoryCompletionEventInput[];
+};
+
+async function loadPendingCompletionReviewContext(
+  repositories: Repositories,
+  projectId: string,
+  sessionId: string,
+  reviewId: string,
+): Promise<PendingCompletionReviewContext> {
+  const session = await loadSession(repositories, sessionId);
+  await requireStoryProjectScope(repositories, projectId, session);
+  const storySettings = requireStorySceneSession(session);
+
+  if (storySettings.phase !== 'completed') {
+    throw new RangeError('Сначала завершите сцену.');
+  }
+
+  const review = readCompletionReview(storySettings);
+
+  if (review === null || review.id !== reviewId || review.status !== 'pending') {
+    throw new RangeError('Пакет завершения сцены недоступен.');
+  }
+
+  return {
+    session,
+    storySettings,
+    review,
+  };
+}
+
+function createCompletionReviewStepPlan(input: {
+  readonly review: StoryCompletionReviewPacket;
+  readonly sessionId: string;
+  readonly sessionTitle: string;
+  readonly step: StoryCompletionReviewStep;
+}): CompletionReviewStepPlan {
+  const memoryPromotions: StoryCompletionMemoryPromotionInput[] = [];
+  const storyEvents: StoryCompletionEventInput[] = [];
+  const sceneSummary =
+    input.step === 'scene-summary' &&
+    input.review.sceneSummary.decision === 'approved' &&
+    input.review.sceneSummary.appliedStoryEventId === undefined
+      ? applySceneSummaryStep(input.review, input.sessionId, input.sessionTitle, storyEvents)
+      : input.review.sceneSummary;
+  const reviewWithItems = storyCompletionReviewPacketSchema.parse({
+    ...input.review,
+    sceneSummary,
+    memoryPromotions: input.review.memoryPromotions.map((item) =>
+      input.step === 'memory-promotions'
+        ? applyMemoryPromotionStep(input.review, input.sessionId, item, memoryPromotions)
+        : item,
+    ),
+    canonEvents: input.review.canonEvents.map((item) =>
+      input.step === 'canon-events'
+        ? applyCanonEventStep(input.review, input.sessionId, input.sessionTitle, item, storyEvents)
+        : item,
+    ),
+    patchNotes: input.review.patchNotes.map((item) =>
+      input.step === 'patch-notes'
+        ? applyPatchNoteStep(input.review, input.sessionId, input.sessionTitle, item, storyEvents)
+        : item,
+    ),
+  });
+
+  return {
+    review: reviewWithItems,
+    memoryPromotions,
+    storyEvents,
+  };
+}
+
+function applySceneSummaryStep(
+  review: StoryCompletionReviewPacket,
+  sessionId: string,
+  sessionTitle: string,
+  storyEvents: StoryCompletionEventInput[],
+): StoryCompletionReviewPacket['sceneSummary'] {
+  const eventId = createId();
+
+  storyEvents.push({
+    id: eventId,
+    summary: review.sceneSummary.text,
+    sceneKey: sessionTitle,
+    attributes: {
+      kind: 'scene-summary',
+      sourceReviewId: review.id,
+      sourceSessionId: sessionId,
+    },
+  });
+
+  return {
+    ...review.sceneSummary,
+    appliedStoryEventId: eventId,
+  };
+}
+
+function applyMemoryPromotionStep(
+  review: StoryCompletionReviewPacket,
+  sessionId: string,
+  item: StoryCompletionMemoryPromotion,
+  memoryPromotions: StoryCompletionMemoryPromotionInput[],
+): StoryCompletionMemoryPromotion {
+  if (item.decision !== 'approved' || item.appliedMemoryItemId !== undefined) {
+    return item;
+  }
+
+  const memoryItemId = createId();
+
+  memoryPromotions.push({
+    id: memoryItemId,
+    type: toProjectCompletionMemoryType(item.type),
+    content: item.content,
+    priority: item.priority,
+    pinned: item.pinned,
+    confidence: item.confidence ?? null,
+    metadata: {
+      marker: 'story-scene-completion',
+      sourceReviewId: review.id,
+      sourceSessionId: sessionId,
+      sourceCandidateId: item.sourceCandidateId ?? null,
+      sourceMemoryItemId: item.sourceMemoryItemId ?? null,
+    },
+  });
+
+  return {
+    ...item,
+    appliedMemoryItemId: memoryItemId,
+  };
+}
+
+function applyCanonEventStep(
+  review: StoryCompletionReviewPacket,
+  sessionId: string,
+  sessionTitle: string,
+  item: StoryCompletionCanonEvent,
+  storyEvents: StoryCompletionEventInput[],
+): StoryCompletionCanonEvent {
+  if (item.decision !== 'approved' || item.appliedStoryEventId !== undefined) {
+    return item;
+  }
+
+  const storyEventId = createId();
+
+  storyEvents.push({
+    id: storyEventId,
+    summary: item.summary,
+    sceneKey: item.sceneKey ?? sessionTitle,
+    storyTime: item.storyTime ?? null,
+    attributes: {
+      kind: 'promoted-scene-event',
+      sourceReviewId: review.id,
+      sourceSessionId: sessionId,
+      sourceEventId: item.sourceEventId ?? null,
+    },
+    entityLinks: item.entityLinks,
+  });
+
+  return {
+    ...item,
+    appliedStoryEventId: storyEventId,
+  };
+}
+
+function applyPatchNoteStep(
+  review: StoryCompletionReviewPacket,
+  sessionId: string,
+  sessionTitle: string,
+  item: StoryCompletionReviewPacket['patchNotes'][number],
+  storyEvents: StoryCompletionEventInput[],
+): StoryCompletionReviewPacket['patchNotes'][number] {
+  if (item.decision !== 'approved' || item.appliedStoryEventId !== undefined) {
+    return item;
+  }
+
+  const storyEventId = createId();
+
+  storyEvents.push({
+    id: storyEventId,
+    summary: item.summary,
+    sceneKey: sessionTitle,
+    attributes: {
+      kind: 'canon-patch-note',
+      sourceReviewId: review.id,
+      sourceSessionId: sessionId,
+    },
+  });
+
+  return {
+    ...item,
+    appliedStoryEventId: storyEventId,
+  };
+}
+
+function collectCompletionReviewAppliedIds(
+  review: StoryCompletionReviewPacket,
+): StoryCompletionReviewPacket['applied'] {
+  return {
+    memoryItemIds: uniqueIds([
+      ...review.applied.memoryItemIds,
+      ...review.memoryPromotions.map((item) => item.appliedMemoryItemId),
+    ]),
+    storyEventIds: uniqueIds([
+      ...review.applied.storyEventIds,
+      review.sceneSummary.appliedStoryEventId,
+      ...review.canonEvents.map((item) => item.appliedStoryEventId),
+      ...review.patchNotes.map((item) => item.appliedStoryEventId),
+    ]),
+  };
+}
+
+function listIncompleteCompletionReviewItems(review: StoryCompletionReviewPacket): string[] {
+  return [
+    ...(review.sceneSummary.decision === 'approved' &&
+    review.sceneSummary.appliedStoryEventId === undefined
+      ? ['scene-summary']
+      : []),
+    ...review.memoryPromotions
+      .filter((item) => item.decision === 'approved' && item.appliedMemoryItemId === undefined)
+      .map((item) => `memory:${item.id}`),
+    ...review.canonEvents
+      .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
+      .map((item) => `canon:${item.id}`),
+    ...review.patchNotes
+      .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
+      .map((item) => `patch:${item.id}`),
+  ];
+}
+
+function uniqueIds(ids: readonly (string | undefined)[]): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  for (const id of ids) {
+    if (id === undefined || seen.has(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    result.push(id);
+  }
+
+  return result;
+}
+
+function areCompletionReviewsEqual(
+  left: StoryCompletionReviewPacket,
+  right: StoryCompletionReviewPacket,
+): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 async function ensureCompletionTailCheckpoint(input: {

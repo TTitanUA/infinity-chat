@@ -35,6 +35,7 @@ export const storyCompletionSceneSummarySchema = z
   .object({
     text: nonEmptyTextSchema,
     decision: storyCompletionDecisionSchema.default('approved'),
+    appliedStoryEventId: storyIdSchema.optional(),
   })
   .strict();
 
@@ -50,6 +51,7 @@ export const storyCompletionMemoryPromotionSchema = z
     pinned: z.boolean().default(false),
     confidence: z.number().min(0).max(1).nullable().optional(),
     decision: storyCompletionDecisionSchema.default('approved'),
+    appliedMemoryItemId: storyIdSchema.optional(),
   })
   .strict();
 
@@ -62,6 +64,7 @@ export const storyCompletionCanonEventSchema = z
     sceneKey: trimmedStringSchema.max(500).nullable().optional(),
     entityLinks: z.array(storyCompletionEventLinkSchema).max(200).default([]),
     decision: storyCompletionDecisionSchema.default('approved'),
+    appliedStoryEventId: storyIdSchema.optional(),
   })
   .strict();
 
@@ -70,6 +73,7 @@ export const storyCompletionPatchNoteSchema = z
     id: storyIdSchema,
     summary: nonEmptyTextSchema,
     decision: storyCompletionDecisionSchema.default('approved'),
+    appliedStoryEventId: storyIdSchema.optional(),
   })
   .strict();
 
@@ -179,6 +183,26 @@ export const storyCompletionReviewApplyInputSchema = z
     );
   });
 
+export const storyCompletionReviewStepSchema = z.enum([
+  'scene-summary',
+  'memory-promotions',
+  'canon-events',
+  'patch-notes',
+]);
+
+export const storyCompletionReviewApplyStepInputSchema =
+  storyCompletionReviewApplyInputSchema.extend({
+    step: storyCompletionReviewStepSchema,
+  });
+
+export const storyCompletionReviewFinalizeInputSchema = z
+  .object({
+    projectId: storyIdSchema,
+    sessionId: storyIdSchema,
+    reviewId: storyIdSchema,
+  })
+  .strict();
+
 function addDuplicateIdIssues(
   ids: readonly string[],
   ctx: z.RefinementCtx,
@@ -204,6 +228,13 @@ export type StoryCompletionReviewPacket = z.output<typeof storyCompletionReviewP
 export type StoryCompletionReviewApplyInput = z.output<
   typeof storyCompletionReviewApplyInputSchema
 >;
+export type StoryCompletionReviewApplyStepInput = z.output<
+  typeof storyCompletionReviewApplyStepInputSchema
+>;
+export type StoryCompletionReviewFinalizeInput = z.output<
+  typeof storyCompletionReviewFinalizeInputSchema
+>;
+export type StoryCompletionReviewStep = z.output<typeof storyCompletionReviewStepSchema>;
 export type StoryCompletionMemoryPromotion = z.output<typeof storyCompletionMemoryPromotionSchema>;
 export type StoryCompletionCanonEvent = z.output<typeof storyCompletionCanonEventSchema>;
 export type StoryCompletionPatchNote = z.output<typeof storyCompletionPatchNoteSchema>;

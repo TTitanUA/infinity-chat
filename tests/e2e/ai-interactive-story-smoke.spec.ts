@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/electron-test';
 import type { E2ePostgresSchema } from './support/postgres';
 import type { ElectronBridge } from '@shared/lib/electron-api';
@@ -103,15 +103,18 @@ test('interactive story preparation, runtime, codex, choices and completion flow
 
   await page.getByRole('button', { name: 'Завершить сцену' }).click();
 
-  const completionDialog = page.getByRole('dialog', { name: 'Завершение сцены' });
-
-  await expect(completionDialog).toBeVisible();
-  await expect(completionDialog.getByRole('textbox', { name: 'Итог сцены' })).toHaveValue(
+  await expect(page.getByRole('heading', { name: 'Завершение сцены' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Итог сцены' })).toHaveValue(
     /Кухня на рассвете/u,
   );
-  await completionDialog.getByRole('button', { name: 'Утвердить выбранное и завершить' }).click();
+  await page.getByRole('button', { name: 'Сохранить итог' }).click();
+  await clickIfEnabled(page.getByRole('button', { name: 'Применить память' }));
+  await clickIfEnabled(page.getByRole('button', { name: 'Применить канон' }));
+  await clickIfEnabled(page.getByRole('button', { name: 'Сохранить правки' }));
 
-  await expect(completionDialog).not.toBeVisible();
+  await expect(page.getByText('Можно завершать сцену')).toBeVisible();
+  await page.getByRole('button', { name: 'Завершить применение' }).click();
+
   await expect(page.getByText('Сцена завершена')).toBeVisible();
   await expect(page.getByLabel('Действие игрока')).toBeDisabled();
 
@@ -154,6 +157,12 @@ async function completeSetup(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Продолжить' }).click();
   await page.getByRole('button', { name: 'Завершить' }).click();
   await expect(page.getByRole('heading', { name: 'Проекты' })).toBeVisible();
+}
+
+async function clickIfEnabled(locator: Locator): Promise<void> {
+  if (await locator.isEnabled()) {
+    await locator.click();
+  }
 }
 
 async function createStoryProject(

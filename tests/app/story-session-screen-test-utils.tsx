@@ -180,8 +180,8 @@ export function storyContextState(): StoryContextState {
   };
 }
 
-export function completionReview(): CompletionReview {
-  return {
+export function completionReview(overrides: Partial<CompletionReview> = {}): CompletionReview {
+  const review: CompletionReview = {
     version: 1,
     id: 'review-1',
     status: 'pending',
@@ -228,6 +228,11 @@ export function completionReview(): CompletionReview {
       memoryItemIds: [],
       storyEventIds: [],
     },
+  };
+
+  return {
+    ...review,
+    ...overrides,
   };
 }
 
@@ -470,6 +475,42 @@ export function setupStorySessionScreenTestBridge(
         })),
         getCompletionReview: vi.fn(async () => completionReview()),
         resetGenerated: vi.fn(async () => session()),
+        applyCompletionReviewStep: vi.fn(
+          async (input: IpcRequest<'storyScenes:applyCompletionReviewStep'>) => {
+            const baseReview = completionReview();
+            const nextReview =
+              input.step === 'memory-promotions'
+                ? completionReview({
+                    memoryPromotions: [
+                      {
+                        ...baseReview.memoryPromotions[0],
+                        appliedMemoryItemId: 'memory-created-1',
+                      },
+                    ],
+                    applied: {
+                      memoryItemIds: ['memory-created-1'],
+                      storyEventIds: [],
+                    },
+                  })
+                : baseReview;
+
+            return {
+              session: session({
+                settings: {
+                  story: {
+                    sessionKind: 'scene',
+                    phase: 'completed',
+                    preparationRequired: false,
+                    completionReview: nextReview,
+                  },
+                },
+              }),
+              review: nextReview,
+              promotedMemory: [],
+              approvedCanonEvents: [],
+            };
+          },
+        ),
         applyCompletionReview: vi.fn(async () => ({
           session: session({
             settings: {
@@ -501,6 +542,49 @@ export function setupStorySessionScreenTestBridge(
           promotedMemory: [],
           approvedCanonEvents: [],
         })),
+        finalizeCompletionReview: vi.fn(async () => {
+          const baseReview = completionReview();
+          const appliedReview = completionReview({
+            status: 'applied',
+            appliedAt: timestamp,
+            sceneSummary: {
+              ...baseReview.sceneSummary,
+              appliedStoryEventId: 'event-scene-summary-1',
+            },
+            memoryPromotions: [
+              {
+                ...baseReview.memoryPromotions[0],
+                appliedMemoryItemId: 'memory-created-1',
+              },
+            ],
+            canonEvents: [
+              {
+                ...baseReview.canonEvents[0],
+                appliedStoryEventId: 'event-canon-1',
+              },
+            ],
+            applied: {
+              memoryItemIds: ['memory-created-1'],
+              storyEventIds: ['event-scene-summary-1', 'event-canon-1'],
+            },
+          });
+
+          return {
+            session: session({
+              settings: {
+                story: {
+                  sessionKind: 'scene',
+                  phase: 'completed',
+                  preparationRequired: false,
+                  completionReview: appliedReview,
+                },
+              },
+            }),
+            review: appliedReview,
+            promotedMemory: [],
+            approvedCanonEvents: [],
+          };
+        }),
         updatePlayerRole: vi.fn(async () =>
           session({
             settings: {

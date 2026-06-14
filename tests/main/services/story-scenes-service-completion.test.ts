@@ -523,4 +523,103 @@ describe('story scenes service completion', () => {
       expect.any(Function),
     );
   });
+
+  it('applies only the requested completion review step without finalizing the review', async () => {
+    const review = completionReviewPacket();
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.applyCompletionReviewStep({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      step: 'memory-promotions',
+      memoryPromotions: [
+        {
+          id: 'memory-proposal-1',
+          decision: 'approved',
+          content: 'Анна доверяет герою чуть больше.',
+          type: 'project-state',
+          priority: 2,
+          pinned: true,
+        },
+      ],
+    });
+
+    expect(storyCompletion.applyCompletionReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        memoryPromotions: [
+          expect.objectContaining({
+            id: expect.any(String),
+            content: 'Анна доверяет герою чуть больше.',
+            type: 'project-state',
+          }),
+        ],
+        storyEvents: [],
+      }),
+    );
+    expect(result.review.status).toBe('pending');
+    expect(result.review.memoryPromotions[0]).toMatchObject({
+      id: 'memory-proposal-1',
+      appliedMemoryItemId: expect.any(String),
+    });
+    expect(result.review.applied.memoryItemIds).toHaveLength(1);
+    expect(result.promotedMemory).toHaveLength(1);
+    expect(result.approvedCanonEvents).toHaveLength(0);
+  });
+
+  it('does not create duplicate memory when a completion step is retried after success', async () => {
+    const review = completionReviewPacket({
+      memoryPromotions: [
+        {
+          ...completionReviewPacket().memoryPromotions[0],
+          appliedMemoryItemId: 'memory-created-1',
+        },
+      ],
+      applied: {
+        memoryItemIds: ['memory-created-1'],
+        storyEventIds: [],
+      },
+    });
+    const { repositories, storyCompletion } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'completed',
+            preparationRequired: false,
+            completedAt: timestamp,
+            completionReview: review,
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.applyCompletionReviewStep({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      reviewId: 'review-1',
+      step: 'memory-promotions',
+      memoryPromotions: [{ id: 'memory-proposal-1', decision: 'approved' }],
+    });
+
+    expect(storyCompletion.applyCompletionReview).not.toHaveBeenCalled();
+    expect(result.review.status).toBe('pending');
+    expect(result.review.applied.memoryItemIds).toEqual(['memory-created-1']);
+    expect(result.promotedMemory).toHaveLength(0);
+    expect(result.approvedCanonEvents).toHaveLength(0);
+  });
 });

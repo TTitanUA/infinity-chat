@@ -48,7 +48,11 @@ const bridge: ElectronBridge = {
   },
   storyScenes: {
     applyCompletionReview: (input) => invokeDomain('storyScenes:applyCompletionReview', input),
+    applyCompletionReviewStep: (input) =>
+      invokeDomain('storyScenes:applyCompletionReviewStep', input),
     complete: (input) => invokeDomain('storyScenes:complete', input),
+    finalizeCompletionReview: (input) =>
+      invokeDomain('storyScenes:finalizeCompletionReview', input),
     create: (input) => invokeDomain('storyScenes:create', input),
     getCompletionReview: (input) => invokeDomain('storyScenes:getCompletionReview', input),
     resetGenerated: (input) => invokeDomain('storyScenes:resetGenerated', input),

@@ -11,6 +11,8 @@ import {
 } from '../story-settings';
 import {
   storyCompletionReviewApplyInputSchema,
+  storyCompletionReviewApplyStepInputSchema,
+  storyCompletionReviewFinalizeInputSchema,
   storyCompletionReviewPacketSchema,
 } from '../story-completion';
 import {
@@ -2139,6 +2141,14 @@ export const ipcContracts = {
   },
   'storyScenes:applyCompletionReview': {
     input: storyCompletionReviewApplyInputSchema,
+    output: applyStorySceneCompletionReviewResultSchema,
+  },
+  'storyScenes:applyCompletionReviewStep': {
+    input: storyCompletionReviewApplyStepInputSchema,
+    output: applyStorySceneCompletionReviewResultSchema,
+  },
+  'storyScenes:finalizeCompletionReview': {
+    input: storyCompletionReviewFinalizeInputSchema,
     output: applyStorySceneCompletionReviewResultSchema,
   },
   'storySceneCheckpoints:list': {

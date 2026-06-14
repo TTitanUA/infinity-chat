@@ -94,9 +94,15 @@ export type StoryScenesBridge = {
   readonly applyCompletionReview: (
     input: IpcRequest<'storyScenes:applyCompletionReview'>,
   ) => Promise<IpcResponse<'storyScenes:applyCompletionReview'>>;
+  readonly applyCompletionReviewStep: (
+    input: IpcRequest<'storyScenes:applyCompletionReviewStep'>,
+  ) => Promise<IpcResponse<'storyScenes:applyCompletionReviewStep'>>;
   readonly complete: (
     input: IpcRequest<'storyScenes:complete'>,
   ) => Promise<IpcResponse<'storyScenes:complete'>>;
+  readonly finalizeCompletionReview: (
+    input: IpcRequest<'storyScenes:finalizeCompletionReview'>,
+  ) => Promise<IpcResponse<'storyScenes:finalizeCompletionReview'>>;
   readonly create: (
     input: IpcRequest<'storyScenes:create'>,
   ) => Promise<IpcResponse<'storyScenes:create'>>;

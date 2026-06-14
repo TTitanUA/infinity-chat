@@ -7,6 +7,7 @@ import type {
   SessionRow,
   SummaryRow,
 } from '@main/db/schema';
+import type { StoryCompletionReviewPacket } from '@shared/story-completion';
 
 export const timestamp = '2026-05-24T10:00:00.000Z';
 
@@ -111,62 +112,59 @@ export function createRepositoriesMock(
         readonly projectId: string;
         readonly sessionId: string;
         readonly settings: unknown;
-        readonly memoryPromotions: readonly { readonly id?: string }[];
-        readonly storyEvents: readonly { readonly id?: string }[];
+        readonly memoryPromotions: readonly {
+          readonly id?: string;
+          readonly content?: string;
+          readonly type?: string;
+          readonly priority?: number;
+          readonly pinned?: boolean;
+          readonly confidence?: number | null;
+        }[];
+        readonly storyEvents: readonly {
+          readonly id?: string;
+          readonly summary?: string;
+          readonly sceneKey?: string | null;
+          readonly storyTime?: string | null;
+          readonly attributes?: unknown;
+          readonly entityLinks?: readonly unknown[];
+        }[];
       }) => ({
         session: sessionRow({
           id: applyInput.sessionId,
           project_id: applyInput.projectId,
           settings_json: applyInput.settings,
         }),
-        memoryItems: [
-          {
-            id: applyInput.memoryPromotions[0]?.id ?? 'memory-created-1',
+        memoryItems: applyInput.memoryPromotions.map((promotion, index) => ({
+          id: promotion.id ?? `memory-created-${index + 1}`,
             scope_type: 'project',
             project_id: applyInput.projectId,
             session_id: null,
-            type: 'project-state',
+          type: promotion.type ?? 'project-state',
             status: 'active',
-            priority: 2,
-            content: 'Анна доверяет герою чуть больше.',
+          priority: promotion.priority ?? 2,
+          content: promotion.content ?? 'Анна доверяет герою чуть больше.',
             source_type: 'summary',
             source_message_id: null,
             source_file_id: null,
-            pinned: true,
-            confidence: 0.8,
+          pinned: promotion.pinned ?? true,
+          confidence: promotion.confidence ?? 0.8,
             metadata_json: {},
             created_at: timestamp,
             updated_at: timestamp,
-          },
-        ],
-        storyEvents: [
-          {
-            id: applyInput.storyEvents[0]?.id ?? 'event-created-1',
+        })),
+        storyEvents: applyInput.storyEvents.map((eventInput, index) => ({
+          id: eventInput.id ?? `event-created-${index + 1}`,
             project_id: applyInput.projectId,
             session_id: null,
-            scene_key: null,
-            story_time: null,
+          scene_key: eventInput.sceneKey ?? null,
+          story_time: eventInput.storyTime ?? null,
             status: 'canon',
-            summary: 'Анна и герой договорились поговорить позже.',
+          summary: eventInput.summary ?? 'Анна и герой договорились поговорить позже.',
             source_message_id: null,
-            attributes_json: { kind: 'scene-summary' },
+          attributes_json: eventInput.attributes ?? {},
             created_at: timestamp,
-            entity_links: [],
-          },
-          {
-            id: applyInput.storyEvents[1]?.id ?? 'event-created-2',
-            project_id: applyInput.projectId,
-            session_id: null,
-            scene_key: null,
-            story_time: null,
-            status: 'canon',
-            summary: 'Лор: записка была написана заранее.',
-            source_message_id: null,
-            attributes_json: { kind: 'canon-patch-note' },
-            created_at: timestamp,
-            entity_links: [],
-          },
-        ],
+          entity_links: [],
+        })),
       }),
     ),
   };
@@ -375,8 +373,10 @@ export function preparedSceneSetup() {
   };
 }
 
-export function completionReviewPacket() {
-  return {
+export function completionReviewPacket(
+  overrides: Partial<StoryCompletionReviewPacket> = {},
+): StoryCompletionReviewPacket {
+  const packet: StoryCompletionReviewPacket = {
     version: 1,
     id: 'review-1',
     status: 'pending',
@@ -429,6 +429,11 @@ export function completionReviewPacket() {
       memoryItemIds: [],
       storyEventIds: [],
     },
+  };
+
+  return {
+    ...packet,
+    ...overrides,
   };
 }
 

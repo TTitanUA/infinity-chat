@@ -13,7 +13,7 @@ describe('StorySceneCompletionReviewScreen', () => {
     setupStorySessionScreenTestBridge();
   });
 
-  it('loads the completion review on a separate page and applies edited approved proposals', async () => {
+  it('loads the completion review on a separate page and applies one group at a time', async () => {
     const onApplied = vi.fn();
 
     renderCompletionReviewScreen({ onApplied });
@@ -25,25 +25,22 @@ describe('StorySceneCompletionReviewScreen', () => {
       projectId: 'project-1',
       sessionId: 'scene-1',
     });
+    expect(await screen.findByText('Память проекта')).toBeInTheDocument();
+    expect(screen.getByText('Владелец: проект')).toBeInTheDocument();
+    expect(screen.getByText('Тип: состояние проекта')).toBeInTheDocument();
+    expect(screen.getByText('Источник: память сцены')).toBeInTheDocument();
 
-    fireEvent.change(await screen.findByLabelText('Итог сцены'), {
-      target: { value: 'Анна решила доверить герою записку.' },
-    });
     fireEvent.change(screen.getByLabelText(/Текст памяти: Анна доверяет герою/u), {
       target: { value: 'Анна доверяет герою записку.' },
     });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Канон: Анна оставила/u }));
-    fireEvent.click(screen.getByRole('button', { name: 'Утвердить выбранное и завершить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Применить память' }));
 
     await waitFor(() => {
-      expect(window.infinity.storyScenes.applyCompletionReview).toHaveBeenCalledWith({
+      expect(window.infinity.storyScenes.applyCompletionReviewStep).toHaveBeenCalledWith({
         projectId: 'project-1',
         sessionId: 'scene-1',
         reviewId: 'review-1',
-        sceneSummary: {
-          text: 'Анна решила доверить герою записку.',
-          decision: 'approved',
-        },
+        step: 'memory-promotions',
         memoryPromotions: [
           expect.objectContaining({
             id: 'memory-proposal-1',
@@ -51,13 +48,55 @@ describe('StorySceneCompletionReviewScreen', () => {
             decision: 'approved',
           }),
         ],
-        canonEvents: [
-          expect.objectContaining({
-            id: 'canon-proposal-1',
-            decision: 'rejected',
-          }),
+      });
+    });
+    expect(window.infinity.storyScenes.applyCompletionReview).not.toHaveBeenCalled();
+    expect(onApplied).not.toHaveBeenCalled();
+    expect(await screen.findByText('Память применена')).toBeInTheDocument();
+  });
+
+  it('finalizes only after approved groups are already applied', async () => {
+    const baseReview = completionReview();
+
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReview({
+        sceneSummary: {
+          ...baseReview.sceneSummary,
+          appliedStoryEventId: 'event-scene-summary-1',
+        },
+        memoryPromotions: [
+          {
+            ...baseReview.memoryPromotions[0],
+            appliedMemoryItemId: 'memory-created-1',
+          },
         ],
-        patchNotes: [],
+        canonEvents: [
+          {
+            ...baseReview.canonEvents[0],
+            appliedStoryEventId: 'event-canon-1',
+          },
+        ],
+        applied: {
+          memoryItemIds: ['memory-created-1'],
+          storyEventIds: ['event-scene-summary-1', 'event-canon-1'],
+        },
+      }),
+    );
+    const onApplied = vi.fn();
+
+    renderCompletionReviewScreen({ onApplied });
+
+    const finalizeButton = await screen.findByRole('button', {
+      name: 'Завершить применение',
+    });
+
+    fireEvent.click(finalizeButton);
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.finalizeCompletionReview).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        reviewId: 'review-1',
       });
     });
     expect(onApplied).toHaveBeenCalledTimes(1);
@@ -69,11 +108,12 @@ describe('StorySceneCompletionReviewScreen', () => {
     await screen.findByDisplayValue('Анна и герой договорились поговорить позже.');
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Утвердить итог сцены' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Утвердить выбранное и завершить' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить итог' }));
 
     await waitFor(() => {
-      expect(window.infinity.storyScenes.applyCompletionReview).toHaveBeenCalledWith(
+      expect(window.infinity.storyScenes.applyCompletionReviewStep).toHaveBeenCalledWith(
         expect.objectContaining({
+          step: 'scene-summary',
           sceneSummary: {
             text: 'Анна и герой договорились поговорить позже.',
             decision: 'rejected',
@@ -101,7 +141,11 @@ function renderCompletionReviewScreen({
 } = {}): ReturnType<typeof render> {
   const queryClient = createInfinityQueryClient();
 
-  vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(completionReview());
+  if (!vi.mocked(window.infinity.storyScenes.getCompletionReview).getMockImplementation()) {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReview(),
+    );
+  }
 
   return render(
     <QueryClientProvider client={queryClient}>
