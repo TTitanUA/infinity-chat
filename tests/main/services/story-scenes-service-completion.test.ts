@@ -70,6 +70,79 @@ describe('story scenes service completion', () => {
       memoryPromotions: [expect.objectContaining({ sourceMemoryItemId: 'memory-session-1' })],
       canonEvents: [expect.objectContaining({ sourceEventId: 'event-session-1' })],
     });
+    expect(result.review.canonFacts).toEqual([]);
+    expect(result.review.storylineUpdates).toEqual([]);
+  });
+
+  it('populates canon facts and storylines from injected extractors', async () => {
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonExtractor = {
+      extract: vi.fn().mockResolvedValue({
+        canonFacts: [
+          {
+            id: 'fact-1',
+            relation: 'new',
+            action: 'create',
+            result: {
+              name: 'Цель обряда',
+              label: 'Цель обряда',
+              fact: 'Обряд привязывает Алину к деревне.',
+            },
+            decision: 'approved',
+          },
+        ],
+      }),
+    };
+    const storySceneStorylineExtractor = {
+      extract: vi.fn().mockResolvedValue({
+        storylineUpdates: [
+          {
+            id: 'line-1',
+            relation: 'new',
+            action: 'create',
+            result: { name: 'Обряд деревни', label: 'Обряд деревни' },
+            decision: 'approved',
+          },
+        ],
+      }),
+    };
+    const service = createStoryScenesService(repositories, {
+      storySceneCanonExtractor,
+      storySceneStorylineExtractor,
+    });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(storySceneCanonExtractor.extract).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: 'story-project-1', sessionId: 'scene-1' }),
+    );
+    expect(storySceneStorylineExtractor.extract).toHaveBeenCalledWith(
+      expect.objectContaining({ sceneSummary: expect.any(String) }),
+    );
+    expect(result.review.canonFacts).toMatchObject([{ result: { name: 'Цель обряда' } }]);
+    expect(result.review.storylineUpdates).toMatchObject([{ result: { name: 'Обряд деревни' } }]);
+  });
+
+  it('degrades to empty extraction arrays when an extractor throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { repositories } = createRepositoriesMock({ session: readySceneSessionRow() });
+    const storySceneCanonExtractor = {
+      extract: vi.fn().mockRejectedValue(new Error('provider down')),
+    };
+    const service = createStoryScenesService(repositories, { storySceneCanonExtractor });
+
+    const result = await service.complete({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+    });
+
+    expect(result.review.canonFacts).toEqual([]);
+    expect(result.review.storylineUpdates).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('completion review includes only current scene session-scoped memory candidates', async () => {

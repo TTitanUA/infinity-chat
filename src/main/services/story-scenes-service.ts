@@ -21,6 +21,9 @@ import { projectStoryMessagesForMemoryVisible } from '@main/story/story-message-
 import { selectStorySceneCheckpointRange } from '@main/story/story-scene-checkpoint-ranges';
 import type { StorySceneCheckpointSummarizer } from '@main/story/story-scene-checkpoint-summarizer';
 import type { StorySceneCompletionSummaryRegenerator } from '@main/story/story-scene-completion-summary-regenerator';
+import type { StorySceneCanonExtractor } from '@main/story/story-scene-canon-extractor';
+import type { StorySceneStorylineExtractor } from '@main/story/story-scene-storyline-extractor';
+import type { StorySceneCodexExtractorInput } from '@main/story/story-scene-codex-extraction';
 import {
   buildFallbackStorySceneMemoryReflection,
   type StorySceneMemoryReflectionRegenerator,
@@ -42,11 +45,13 @@ import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from 
 import {
   storyCompletionReviewPacketSchema,
   type StoryCompletionCanonEvent,
+  type StoryCompletionCanonFact,
   type StoryCompletionMemoryPromotion,
   type StoryCompletionMemoryReflection,
   type StoryCompletionReviewApplyInput,
   type StoryCompletionReviewPacket,
   type StoryCompletionReviewStep,
+  type StoryCompletionStorylineUpdate,
 } from '@shared/story-completion';
 import {
   confirmedStoryScenePreparationSchema,
@@ -104,6 +109,8 @@ export type StoryScenesServiceDependencies = {
   readonly storySceneCheckpointSummarizer?: StorySceneCheckpointSummarizer;
   readonly storySceneCompletionSummaryRegenerator?: StorySceneCompletionSummaryRegenerator;
   readonly storySceneCompletionMemoryReflectionRegenerator?: StorySceneMemoryReflectionRegenerator;
+  readonly storySceneCanonExtractor?: StorySceneCanonExtractor;
+  readonly storySceneStorylineExtractor?: StorySceneStorylineExtractor;
 };
 
 export function createStoryScenesService(
@@ -308,16 +315,27 @@ export function createStoryScenesService(
         const checkpointSummaries = mapStorySceneCheckpointSummariesForCompletion(checkpointRows);
 
         const completedAt = new Date().toISOString();
-        const review = storyCompletionReviewPacketSchema.parse(
-          await buildStorySceneCompletionReview(repositories, {
-            projectId: parsed.projectId,
-            sessionId: session.id,
-            sessionTitle: session.title,
-            storySettings,
-            completedAt,
-            checkpointSummaries,
-          }),
-        );
+        const builtReview = await buildStorySceneCompletionReview(repositories, {
+          projectId: parsed.projectId,
+          sessionId: session.id,
+          sessionTitle: session.title,
+          storySettings,
+          completedAt,
+          checkpointSummaries,
+        });
+        const codexCandidates = await extractCompletionCodexCandidates(dependencies, {
+          projectId: parsed.projectId,
+          sessionId: session.id,
+          sessionTitle: session.title,
+          storySettings,
+          checkpointSummaries,
+          sceneSummary: builtReview.sceneSummary.text,
+        });
+        const review = storyCompletionReviewPacketSchema.parse({
+          ...builtReview,
+          canonFacts: codexCandidates.canonFacts,
+          storylineUpdates: codexCandidates.storylineUpdates,
+        });
         const nextStorySettings = storySceneSessionSettingsSchema.parse({
           ...storySettings,
           phase: 'completed',
@@ -715,6 +733,48 @@ type PendingCompletionReviewContext = {
   readonly storySettings: StorySceneSessionSettings;
   readonly review: StoryCompletionReviewPacket;
 };
+
+async function extractCompletionCodexCandidates(
+  dependencies: StoryScenesServiceDependencies,
+  request: StorySceneCodexExtractorInput,
+): Promise<{
+  readonly canonFacts: readonly StoryCompletionCanonFact[];
+  readonly storylineUpdates: readonly StoryCompletionStorylineUpdate[];
+}> {
+  const [canonFacts, storylineUpdates] = await Promise.all([
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneCanonExtractor?.extract(request),
+      (result) => result.canonFacts,
+      'canon facts',
+    ),
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneStorylineExtractor?.extract(request),
+      (result) => result.storylineUpdates,
+      'storylines',
+    ),
+  ]);
+
+  return { canonFacts, storylineUpdates };
+}
+
+async function safeExtractCompletionCodex<TResult, TItem>(
+  run: () => Promise<TResult> | undefined,
+  select: (result: TResult) => readonly TItem[],
+  label: string,
+): Promise<readonly TItem[]> {
+  const pending = run();
+
+  if (pending === undefined) {
+    return [];
+  }
+
+  try {
+    return select(await pending);
+  } catch (error) {
+    console.warn(`Story completion ${label} extraction failed.`, error);
+    return [];
+  }
+}
 
 type CompletionReviewStepPlan = {
   readonly review: StoryCompletionReviewPacket;

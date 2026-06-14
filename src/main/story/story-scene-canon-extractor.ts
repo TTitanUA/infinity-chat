@@ -1,0 +1,220 @@
+import { z } from 'zod';
+import { createId } from '@main/db/ids';
+import { decodeJson } from '@main/db/json';
+import type { Repositories } from '@main/db/repositories';
+import type { JsonValue } from '@main/db/schema';
+import type { ProviderAdapterRegistry } from '@main/providers/adapter-registry';
+import type { ProviderChatMessage } from '@main/providers/types';
+import {
+  storyCompletionCanonFactSchema,
+  type StoryCompletionCanonFact,
+} from '@shared/story-completion';
+import {
+  completeStoryCodexExtractionText,
+  formatStoryCodexDirectoryForPrompt,
+  formatStorySceneExtractionContext,
+  matchStoryCodexDirectoryEntry,
+  parseStoryCodexExtractionJson,
+  pickExtractionArray,
+  projectStoryCodexDirectory,
+  resolveCodexCandidateClassification,
+  type StorySceneCodexDirectoryEntry,
+  type StorySceneCodexExtractorInput,
+} from './story-scene-codex-extraction';
+import { loadStorySceneContext, resolveStoryResponsePlan } from './story-runtime-setup';
+
+/**
+ * Scene-completion canon-fact extractor. Reads the played scene plus the existing project `rule`
+ * directory and proposes new / refined canon facts as `StoryCompletionCanonFact` candidates. The
+ * model writes the prose; relation/action defaults and existing-entity matching are deterministic.
+ */
+
+export type StorySceneCanonExtractorResult = {
+  readonly canonFacts: readonly StoryCompletionCanonFact[];
+  readonly rawText?: string;
+};
+
+export type StorySceneCanonExtractor = {
+  readonly extract: (
+    input: StorySceneCodexExtractorInput,
+  ) => Promise<StorySceneCanonExtractorResult>;
+};
+
+const canonExtractionFactSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    label: z.string().trim().max(200).optional(),
+    summary: z.string().trim().max(5000).optional(),
+    fact: z.string().trim().max(5000).optional(),
+    status: z.string().trim().max(120).optional(),
+    scope: z.string().trim().max(2000).optional(),
+    source: z.string().trim().max(2000).optional(),
+    implications: z.string().trim().max(2000).optional(),
+    contradictions: z.string().trim().max(2000).optional(),
+    relation: z.string().trim().optional(),
+    existingRefSlug: z.string().trim().nullish(),
+    existingName: z.string().trim().nullish(),
+  })
+  .passthrough();
+
+export function createStorySceneCanonExtractor(input: {
+  readonly repositories: Repositories;
+  readonly adapterRegistry: ProviderAdapterRegistry;
+}): StorySceneCanonExtractor {
+  return {
+    async extract(request) {
+      const { project, session } = await loadStorySceneContext(input.repositories, {
+        projectId: request.projectId,
+        sessionId: request.sessionId,
+      });
+      const responsePlan = await resolveStoryResponsePlan(input.repositories, project, session);
+      const { provider, chatModel } = responsePlan.modelSelection;
+      const adapter = input.adapterRegistry.get(provider.kind);
+      const providerSettings = decodeJson<JsonValue>(provider.settings_json);
+      const existing = await input.repositories.storyCodex.listEntities({
+        projectId: request.projectId,
+        kindId: 'rule',
+      });
+      const directory = projectStoryCodexDirectory(existing, 'fact');
+      const rawText = await completeStoryCodexExtractionText({
+        adapter,
+        providerId: provider.id,
+        model: chatModel.provider_model_id,
+        settings: providerSettings,
+        messages: buildStorySceneCanonExtractionMessages({ request, directory }),
+      });
+
+      return {
+        canonFacts: parseStorySceneCanonExtraction(rawText, directory),
+        rawText,
+      };
+    },
+  };
+}
+
+export function buildStorySceneCanonExtractionMessages(input: {
+  readonly request: StorySceneCodexExtractorInput;
+  readonly directory: readonly StorySceneCodexDirectoryEntry[];
+}): readonly ProviderChatMessage[] {
+  return [
+    {
+      role: 'system',
+      content: [
+        'Ты служебный помощник интерактивной истории и извлекаешь факты канона из завершенной сцены.',
+        'Канон — это атомарные утверждения о мире и истории, которые нужно помнить и не переписывать случайно.',
+        'Качество важнее экономии токенов. Не выдумывай факты, которых нет в данных сцены.',
+        'Пиши только по-русски. Верни строго JSON без markdown, пояснений до или после JSON.',
+      ].join('\n'),
+    },
+    {
+      role: 'user',
+      content: buildStorySceneCanonExtractionPrompt(input),
+    },
+  ];
+}
+
+export function buildStorySceneCanonExtractionPrompt(input: {
+  readonly request: StorySceneCodexExtractorInput;
+  readonly directory: readonly StorySceneCodexDirectoryEntry[];
+}): string {
+  const instructions = input.request.instructions?.trim();
+
+  return [
+    'Извлеки из завершенной сцены новые и уточняющие факты канона.',
+    'Не возвращай персонажей, локации, группы и сюжетные линии: для них есть отдельные слои.',
+    'Хорошие факты: что уже решено, запреты, тайны, устойчивые правила, стартовые условия, неизменные ограничения.',
+    'Если факт уже существует и сцена его уточняет, используй relation "refinement" и заполни existingRefSlug или existingName существующей записи.',
+    'Если факт полностью покрыт существующей записью, используй relation "duplicate".',
+    'Если факт противоречит существующему канону или ты не уверен, используй relation "conflict".',
+    'Для совершенно новых фактов используй relation "new" и оставь existingRefSlug и existingName пустыми (null).',
+    'Допустимые значения relation: new, refinement, duplicate, conflict.',
+    'status выбирай из: принято, секрет, гипотеза, отклонено.',
+    'Если новых или уточняющих фактов канона нет, верни {"facts":[]}.',
+    'Формат ответа строго JSON:',
+    '{"facts":[{"name":"короткое название факта","label":"то же, что name","summary":"1 фраза для карточки","fact":"точная формулировка факта","status":"принято","scope":"область действия","source":"откуда факт","implications":"что меняет или ограничивает","contradictions":"возможные конфликты или пусто","relation":"new","existingRefSlug":null,"existingName":null}]}',
+    instructions === undefined || instructions.length === 0
+      ? null
+      : `Дополнительная инструкция пользователя: ${instructions}`,
+    '',
+    ...formatStorySceneExtractionContext({
+      sessionTitle: input.request.sessionTitle,
+      storySettings: input.request.storySettings,
+      checkpointSummaries: input.request.checkpointSummaries,
+      sceneSummary: input.request.sceneSummary,
+    }),
+    '',
+    'Существующие факты канона:',
+    formatStoryCodexDirectoryForPrompt(input.directory, 'факт'),
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
+}
+
+export function parseStorySceneCanonExtraction(
+  rawText: string,
+  directory: readonly StorySceneCodexDirectoryEntry[],
+): StoryCompletionCanonFact[] {
+  const rawFacts = pickExtractionArray(parseStoryCodexExtractionJson(rawText), [
+    'facts',
+    'canonFacts',
+    'candidates',
+  ]);
+  const result: StoryCompletionCanonFact[] = [];
+
+  for (const rawFact of rawFacts) {
+    const parsed = canonExtractionFactSchema.safeParse(rawFact);
+
+    if (!parsed.success) {
+      continue;
+    }
+
+    result.push(buildCanonFactCandidate(parsed.data, directory));
+  }
+
+  return result;
+}
+
+function buildCanonFactCandidate(
+  data: z.output<typeof canonExtractionFactSchema>,
+  directory: readonly StorySceneCodexDirectoryEntry[],
+): StoryCompletionCanonFact {
+  const matched = matchStoryCodexDirectoryEntry({
+    directory,
+    refSlugHint: data.existingRefSlug ?? null,
+    nameHint: data.existingName ?? null,
+    candidateName: data.name,
+  });
+  const { relation, action } = resolveCodexCandidateClassification({
+    modelRelation: data.relation,
+    matched: matched !== null,
+    kind: 'canon',
+  });
+
+  return storyCompletionCanonFactSchema.parse({
+    id: createId(),
+    relation,
+    action,
+    existingEntity:
+      matched === null
+        ? null
+        : {
+            id: matched.id,
+            refSlug: matched.refSlug,
+            label: matched.label.trim() || matched.name.trim() || 'Факт канона',
+            name: matched.name,
+            fact: matched.detail,
+          },
+    result: {
+      name: data.name,
+      label: (data.label ?? '').trim() || data.name,
+      summary: data.summary ?? '',
+      fact: data.fact ?? '',
+      status: data.status ?? 'принято',
+      scope: data.scope ?? '',
+      source: data.source ?? '',
+      implications: data.implications ?? '',
+      contradictions: data.contradictions ?? '',
+    },
+    decision: 'approved',
+  });
+}

@@ -1,0 +1,129 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest';
+import {
+  buildStorySceneStorylineExtractionPrompt,
+  parseStorySceneStorylineExtraction,
+} from '@main/story/story-scene-storyline-extractor';
+import type {
+  StorySceneCodexDirectoryEntry,
+  StorySceneCodexExtractorInput,
+} from '@main/story/story-scene-codex-extraction';
+import type { StorySceneSessionSettings } from '@shared/story-settings';
+
+const directory: StorySceneCodexDirectoryEntry[] = [
+  {
+    id: 'quest-1',
+    refSlug: 'QS_VILLAGE_1',
+    label: 'Деревня',
+    name: 'Обряд деревни',
+    detail: 'активна',
+  },
+];
+
+describe('story scene storyline extractor', () => {
+  describe('parseStorySceneStorylineExtraction', () => {
+    it('maps a new storyline to a create candidate with default state', () => {
+      const storylines = parseStorySceneStorylineExtraction(
+        JSON.stringify({
+          storylines: [
+            {
+              name: 'Тайна колодца',
+              dramatic_question: 'Что скрывает колодец?',
+              relation: 'new',
+            },
+          ],
+        }),
+        directory,
+      );
+
+      expect(storylines).toHaveLength(1);
+      expect(storylines[0]).toMatchObject({
+        relation: 'new',
+        action: 'create',
+        existingEntity: null,
+        result: {
+          name: 'Тайна колодца',
+          label: 'Тайна колодца',
+          dramatic_question: 'Что скрывает колодец?',
+          state: 'активна',
+        },
+      });
+    });
+
+    it('maps an evolution matched by refSlug to an update candidate', () => {
+      const storylines = parseStorySceneStorylineExtraction(
+        JSON.stringify({
+          storylines: [
+            {
+              name: 'Обряд деревни',
+              state: 'кульминация',
+              relation: 'evolution',
+              existingRefSlug: 'QS_VILLAGE_1',
+            },
+          ],
+        }),
+        directory,
+      );
+
+      expect(storylines[0]).toMatchObject({
+        relation: 'evolution',
+        action: 'update',
+        existingEntity: {
+          id: 'quest-1',
+          refSlug: 'QS_VILLAGE_1',
+          name: 'Обряд деревни',
+          state: 'активна',
+        },
+        result: { state: 'кульминация' },
+      });
+    });
+
+    it('skips duplicates matched by name', () => {
+      const storylines = parseStorySceneStorylineExtraction(
+        JSON.stringify({
+          storylines: [{ name: 'Обряд деревни', relation: 'duplicate', existingName: 'Обряд деревни' }],
+        }),
+        directory,
+      );
+
+      expect(storylines[0]).toMatchObject({ relation: 'duplicate', action: 'skip' });
+    });
+  });
+
+  describe('buildStorySceneStorylineExtractionPrompt', () => {
+    it('includes the existing storyline directory and JSON format', () => {
+      const prompt = buildStorySceneStorylineExtractionPrompt({
+        request: extractorInput({ sceneSummary: 'Деревня приближается к развязке обряда.' }),
+        directory,
+      });
+
+      expect(prompt).toContain('Обряд деревни (QS_VILLAGE_1)');
+      expect(prompt).toContain('Деревня приближается к развязке обряда.');
+      expect(prompt).toContain('"relation":"new"');
+      expect(prompt).toContain('Существующие сюжетные линии:');
+    });
+  });
+});
+
+function extractorInput(
+  overrides: Partial<StorySceneCodexExtractorInput> = {},
+): StorySceneCodexExtractorInput {
+  return {
+    projectId: 'story-project-1',
+    sessionId: 'scene-1',
+    sessionTitle: 'Обряд деревни',
+    storySettings: storySettings(),
+    checkpointSummaries: [{ id: 'checkpoint-1', content: 'Деревня готовит обряд.' }],
+    sceneSummary: 'Итог сцены.',
+    ...overrides,
+  };
+}
+
+function storySettings(): StorySceneSessionSettings {
+  return {
+    sessionKind: 'scene',
+    phase: 'completed',
+    preparationRequired: false,
+  };
+}
