@@ -55,6 +55,7 @@ export type StoryHubLayer = {
 
 export function StoryNodeInspector({
   node,
+  onCanonOpen,
   onCharacterOpen,
   onClose,
   onDraftOpen,
@@ -64,6 +65,7 @@ export function StoryNodeInspector({
   onStorylineOpen,
 }: {
   readonly node: StoryMapNode;
+  readonly onCanonOpen: (canonId: string) => void;
   readonly onCharacterOpen: (characterId: string) => void;
   readonly onClose: () => void;
   readonly onDraftOpen: () => void;
@@ -81,11 +83,13 @@ export function StoryNodeInspector({
           ? () => onGroupOpen(node.id)
           : node.layerId === 'locations'
             ? () => onLocationOpen(node.id)
-            : node.layerId === 'storylines'
-              ? () => onStorylineOpen(node.id)
-              : node.layerId === 'scenes'
-                ? () => onSceneOpen(node.id)
-                : undefined;
+            : node.layerId === 'canon'
+              ? () => onCanonOpen(node.id)
+              : node.layerId === 'storylines'
+                ? () => onStorylineOpen(node.id)
+                : node.layerId === 'scenes'
+                  ? () => onSceneOpen(node.id)
+                  : undefined;
 
   return (
     <aside aria-label="Быстрый просмотр ноды" className={styles.nodeInspector} role="complementary">

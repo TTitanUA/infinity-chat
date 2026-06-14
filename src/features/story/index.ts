@@ -1,4 +1,5 @@
 export { StorySessionScreen } from './StorySessionScreen';
+export { StoryCanonScreen } from './StoryCanonScreen';
 export { StoryCharacterScreen } from './StoryCharacterScreen';
 export { StoryCodexDrawer } from './StoryCodexDrawer';
 export { StoryDraftScreen } from './StoryDraftScreen';

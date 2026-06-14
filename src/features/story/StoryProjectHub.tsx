@@ -529,6 +529,7 @@ export function StoryProjectHub({
         isRunningReadinessAudit={isRunningReadinessAudit}
         layerActionStatus={layerActionStatus}
         layerSidebarMode={layerSidebarMode}
+        onCanonOpen={routeActions.openCanon}
         onCharacterOpen={routeActions.openCharacter}
         onCloseLayerSidebar={() => setLayerSidebarMode(null)}
         onCloseRelationsSidebar={() => setRelationsSidebarOpen(false)}

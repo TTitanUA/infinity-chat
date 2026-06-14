@@ -26,6 +26,7 @@ import { ProjectsScreen } from '@features/projects/ProjectsScreen';
 import { SettingsScreen } from '@features/settings/SettingsScreen';
 import { SetupScreen } from '@features/setup/SetupScreen';
 import {
+  StoryCanonScreen,
   StoryCharacterScreen,
   StoryDraftScreen,
   StoryGroupScreen,
@@ -143,6 +144,12 @@ const projectStoryStorylineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/story/storylines/$storylineId',
   component: ProjectStoryStorylineRouteScreen,
+});
+
+const projectStoryCanonRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/story/canon/$canonId',
+  component: ProjectStoryCanonRouteScreen,
 });
 
 const projectStorySceneRoute = createRoute({
@@ -421,6 +428,28 @@ function ProjectStoryStorylineRouteScreen(): JSX.Element {
   );
 }
 
+function ProjectStoryCanonRouteScreen(): JSX.Element {
+  const { canonId, projectId } = projectStoryCanonRoute.useParams();
+  const navigate = useNavigate();
+
+  async function handleBackToProject(): Promise<void> {
+    await navigate({ to: projectPath(projectId) });
+  }
+
+  async function handleOpenProfileFields(): Promise<void> {
+    await navigate({ to: projectStoryProfileFieldsPath(projectId, 'rule') });
+  }
+
+  return (
+    <StoryCanonScreen
+      canonId={canonId}
+      onBackToProject={handleBackToProject}
+      onOpenProfileFields={handleOpenProfileFields}
+      projectId={projectId}
+    />
+  );
+}
+
 function ProjectStorySceneRouteScreen(): JSX.Element {
   const { projectId, sceneId } = projectStorySceneRoute.useParams();
   const navigate = useNavigate();
@@ -524,6 +553,7 @@ export const routeTree = rootRoute.addChildren([
   projectStoryLocationRoute,
   projectStoryRelationRoute,
   projectStoryStorylineRoute,
+  projectStoryCanonRoute,
   projectStorySceneRoute,
   projectSessionRoute,
   projectSessionCompletionReviewRoute,

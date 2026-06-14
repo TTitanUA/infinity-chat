@@ -1,4 +1,5 @@
 import {
+  projectStoryCanonPath,
   projectStoryCharacterPath,
   projectStoryDraftPath,
   projectStoryGroupPath,
@@ -16,6 +17,7 @@ type StoryProjectHubNavigate = (input: { readonly to: string }) => unknown;
 type StoryProjectHubSetter<T> = (value: T) => void;
 
 export type StoryProjectHubRouteActions = {
+  readonly openCanon: (canonId: string) => void;
   readonly openCharacter: (characterId: string) => void;
   readonly openDraft: () => void;
   readonly openGroup: (groupId: string) => void;
@@ -34,6 +36,9 @@ export function createStoryProjectHubRouteActions({
   readonly projectId: string;
 }): StoryProjectHubRouteActions {
   return {
+    openCanon: (canonId) => {
+      void navigate({ to: projectStoryCanonPath(projectId, canonId) });
+    },
     openCharacter: (characterId) => {
       void navigate({ to: projectStoryCharacterPath(projectId, characterId) });
     },

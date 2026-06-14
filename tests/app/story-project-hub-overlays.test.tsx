@@ -148,6 +148,7 @@ describe('StoryProjectHubOverlays', () => {
         isRunningReadinessAudit={false}
         layerActionStatus={null}
         layerSidebarMode="tools"
+        onCanonOpen={() => undefined}
         onCharacterOpen={onCharacterOpen}
         onCloseLayerSidebar={onCloseLayerSidebar}
         onCloseRelationsSidebar={() => undefined}

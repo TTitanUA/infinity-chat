@@ -26,6 +26,7 @@ describe('story-project-hub-navigation-actions', () => {
     actions.openRelation('relation-1');
     actions.openStoryline('storyline-1');
     actions.openScene('scene-1');
+    actions.openCanon('canon-1');
 
     expect(navigate).toHaveBeenNthCalledWith(1, { to: '/projects/project-1/story/draft' });
     expect(navigate).toHaveBeenNthCalledWith(2, { to: '/projects/project-1/story/parameters' });
@@ -46,6 +47,9 @@ describe('story-project-hub-navigation-actions', () => {
     });
     expect(navigate).toHaveBeenNthCalledWith(8, {
       to: '/projects/project-1/story/scenes/scene-1',
+    });
+    expect(navigate).toHaveBeenNthCalledWith(9, {
+      to: '/projects/project-1/story/canon/canon-1',
     });
   });
 

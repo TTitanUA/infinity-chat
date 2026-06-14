@@ -42,6 +42,7 @@ export function StoryProjectHubOverlays({
   isRunningReadinessAudit,
   layerActionStatus,
   layerSidebarMode,
+  onCanonOpen,
   onCharacterOpen,
   onCloseLayerSidebar,
   onCloseRelationsSidebar,
@@ -90,6 +91,7 @@ export function StoryProjectHubOverlays({
   readonly isRunningReadinessAudit: boolean;
   readonly layerActionStatus: StoryLayerActionStatus | null;
   readonly layerSidebarMode: StoryLayerSidebarMode | null;
+  readonly onCanonOpen: (canonId: string) => void;
   readonly onCharacterOpen: (characterId: string) => void;
   readonly onCloseLayerSidebar: () => void;
   readonly onCloseRelationsSidebar: () => void;
@@ -127,6 +129,7 @@ export function StoryProjectHubOverlays({
       {selectedNode ? (
         <StoryNodeInspector
           node={selectedNode}
+          onCanonOpen={onCanonOpen}
           onCharacterOpen={onCharacterOpen}
           onClose={onSelectedNodeClose}
           onDraftOpen={onDraftOpen}

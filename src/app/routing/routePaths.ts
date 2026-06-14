@@ -56,6 +56,10 @@ export function projectStoryStorylinePath(projectId: string, storylineId: string
   return `/projects/${projectId}/story/storylines/${storylineId}`;
 }
 
+export function projectStoryCanonPath(projectId: string, canonId: string): string {
+  return `/projects/${projectId}/story/canon/${canonId}`;
+}
+
 export function projectStoryScenePath(projectId: string, sceneId: string): string {
   return `/projects/${projectId}/story/scenes/${sceneId}`;
 }
