@@ -5,6 +5,7 @@ import {
   buildStoryAgenticWriterInstruction,
   runStoryAgenticComposer,
   runStoryAgenticPlanner,
+  selectFocusedCharacterAgentEntityIds,
   type StoryAgenticActor,
   type StoryAgenticInputSplit,
 } from '@main/story/story-agentic-runtime';
@@ -341,5 +342,78 @@ describe('story agentic runtime', () => {
 
     expect(plannerContent).toContain('не предлагай бит, реплику или жест, который уже произошел');
     expect(composerContent).toContain('не добавляй ему филлерный бит');
+  });
+});
+
+describe('selectFocusedCharacterAgentEntityIds', () => {
+  const refs: StoryRuntimeEntityRef[] = [
+    { id: 'actor-player', kindId: 'character', label: 'Hero', refSlug: 'CH_HERO_1' },
+    { id: 'actor-max', kindId: 'character', label: 'Max', refSlug: 'CH_MAX_1' },
+    { id: 'actor-nora', kindId: 'character', label: 'Nora', refSlug: 'CH_NORA_1' },
+    { id: 'actor-bea', kindId: 'character', name: 'Алина', label: 'Сестра', refSlug: 'CH_BEA_1' },
+  ];
+  const personalActors: StoryAgenticActor[] = [
+    { entityId: 'actor-player', controller: 'player', roleLabel: 'Hero', instructions: '' },
+    { entityId: 'actor-max', controller: 'ai-personal', roleLabel: 'Max', instructions: '' },
+    { entityId: 'actor-nora', controller: 'ai-personal', roleLabel: 'Nora', instructions: '' },
+    { entityId: 'actor-bea', controller: 'ai-personal', roleLabel: 'Сестра', instructions: '' },
+  ];
+
+  it('gates to planner focus actors resolved by ref slug', () => {
+    expect(
+      selectFocusedCharacterAgentEntityIds({
+        actors: personalActors,
+        focusActors: ['CH_MAX_1'],
+        playerAction: 'Hero waits in silence.',
+        storyEntityRefs: refs,
+      }),
+    ).toEqual(['actor-max']);
+  });
+
+  it('always includes a personal actor the player directly addressed', () => {
+    expect(
+      selectFocusedCharacterAgentEntityIds({
+        actors: personalActors,
+        focusActors: ['CH_MAX_1'],
+        playerAction: 'Hero looks at Алина.',
+        storyEntityRefs: refs,
+      }),
+    ).toEqual(['actor-max', 'actor-bea']);
+  });
+
+  it('falls back to all personal actors when focus is empty or unresolved', () => {
+    const all = ['actor-max', 'actor-nora', 'actor-bea'];
+
+    expect(
+      selectFocusedCharacterAgentEntityIds({
+        actors: personalActors,
+        focusActors: [],
+        playerAction: 'Hero waits in silence.',
+        storyEntityRefs: refs,
+      }),
+    ).toEqual(all);
+    expect(
+      selectFocusedCharacterAgentEntityIds({
+        actors: personalActors,
+        focusActors: ['SOMETHING_UNKNOWN'],
+        playerAction: 'Hero waits in silence.',
+        storyEntityRefs: refs,
+      }),
+    ).toEqual(all);
+  });
+
+  it('does not gate when there is a single personal actor', () => {
+    const single = personalActors.filter(
+      (actor) => actor.entityId === 'actor-player' || actor.entityId === 'actor-max',
+    );
+
+    expect(
+      selectFocusedCharacterAgentEntityIds({
+        actors: single,
+        focusActors: [],
+        playerAction: '',
+        storyEntityRefs: refs,
+      }),
+    ).toEqual(['actor-max']);
   });
 });

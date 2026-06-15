@@ -83,6 +83,101 @@ export function readStoryAgenticActors(sceneSetup: StoryScenePreparation): Story
     .filter((actor): actor is StoryAgenticActor => actor !== null);
 }
 
+// Choose which personal actors get a full hidden agent pass this turn, based on
+// the planner focus plus anyone the player directly addressed. Falls back to all
+// candidates when the planner gives no usable focus, so a scene never goes quiet.
+export function selectFocusedCharacterAgentEntityIds(input: {
+  readonly actors: readonly StoryAgenticActor[];
+  readonly focusActors: readonly string[];
+  readonly playerAction: string;
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+}): string[] {
+  const candidates = input.actors
+    .filter((actor) => actor.controller === 'ai-personal')
+    .map((actor) => actor.entityId);
+
+  // Nothing to gate when there is at most one personal actor.
+  if (candidates.length <= 1) {
+    return candidates;
+  }
+
+  const refIndex = new Map(input.storyEntityRefs.map((ref) => [ref.id, ref]));
+  const focused = new Set<string>();
+
+  for (const label of input.focusActors) {
+    const entityId = resolveFocusActorEntityId(label, candidates, refIndex);
+
+    if (entityId !== null) {
+      focused.add(entityId);
+    }
+  }
+
+  const playerActionLower = input.playerAction.toLowerCase();
+
+  for (const entityId of candidates) {
+    const ref = refIndex.get(entityId);
+
+    if (ref !== undefined && entityMentionedInPlayerAction(playerActionLower, ref)) {
+      focused.add(entityId);
+    }
+  }
+
+  const result = candidates.filter((entityId) => focused.has(entityId));
+
+  // Fallback: if the planner gave no usable focus, keep prior behavior (all).
+  return result.length === 0 ? candidates : result;
+}
+
+function resolveFocusActorEntityId(
+  label: string,
+  candidates: readonly string[],
+  refIndex: ReadonlyMap<string, StoryRuntimeEntityRef>,
+): string | null {
+  const needle = label.trim().toLowerCase();
+
+  if (needle.length === 0) {
+    return null;
+  }
+
+  for (const entityId of candidates) {
+    const ref = refIndex.get(entityId);
+
+    if (ref === undefined) {
+      continue;
+    }
+
+    const refSlug = ref.refSlug.toLowerCase();
+    const labelText = ref.label.toLowerCase();
+    const nameText = ref.name?.toLowerCase();
+
+    if (
+      refSlug === needle ||
+      labelText === needle ||
+      nameText === needle ||
+      needle.includes(refSlug)
+    ) {
+      return entityId;
+    }
+  }
+
+  return null;
+}
+
+function entityMentionedInPlayerAction(
+  playerActionLower: string,
+  ref: StoryRuntimeEntityRef,
+): boolean {
+  if (playerActionLower.length === 0) {
+    return false;
+  }
+
+  const mentions = [ref.label, ref.name].filter(
+    (value): value is string => typeof value === 'string' && value.trim().length >= 3,
+  );
+
+  return mentions.some((value) => playerActionLower.includes(value.toLowerCase()));
+}
+
 export async function runStoryAgenticPlanner(input: {
   readonly adapter: ProviderAdapter;
   readonly providerId: string;

@@ -28,6 +28,7 @@ import {
   readStoryAgenticActors,
   runStoryAgenticComposer,
   runStoryAgenticPlanner,
+  selectFocusedCharacterAgentEntityIds,
   type StoryAgenticPipelineFrame,
   type StoryAgenticRecentContext,
 } from './story-agentic-runtime';
@@ -234,11 +235,29 @@ export async function createStoryNarratorResponse(input: {
             : { recentContext: agenticRecentContext }),
         })
       : null;
+    const focusedAgentEntityIds =
+      agenticPlanner === null
+        ? null
+        : selectFocusedCharacterAgentEntityIds({
+            actors: agenticActors,
+            focusActors: agenticPlanner.focusActors,
+            playerAction: inputSplit.playerAction,
+            storyEntityRefs,
+          });
+    const isFocusedAgentEntityId = (entityId: string): boolean =>
+      focusedAgentEntityIds === null || focusedAgentEntityIds.includes(entityId);
     const sceneSetupForCharacterAgents = isAgenticRuntime
       ? {
           ...preparedSceneContext.sceneSetup,
+          // Gate which personal actors get a full hidden agent pass this turn:
+          // non-focused NPCs stay present in the scene but skip their own pass.
+          actors: preparedSceneContext.sceneSetup.actors.filter(
+            (actor) =>
+              actor.controller !== 'ai-personal' || isFocusedAgentEntityId(actor.entityId),
+          ),
           npcAgents: agenticActors
             .filter((actor) => actor.controller === 'ai-personal')
+            .filter((actor) => isFocusedAgentEntityId(actor.entityId))
             .map((actor) => ({
               agentMode: 'manual' as const,
               enabled: true,
