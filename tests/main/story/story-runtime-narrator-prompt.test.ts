@@ -76,6 +76,13 @@ describe('story runtime narrator prompt', () => {
     expect(prompt).not.toContain('"Of course"');
   });
 
+  it('forbids repeated gestures and servicing every present character each turn', () => {
+    const prompt = buildStoryNarratorSystemPrompt(promptFixture());
+
+    expect(prompt).toContain('не повторяй жесты и действия, уже сыгранные в недавних ходах');
+    expect(prompt).toContain('часть персонажей может оставаться на фоне');
+  });
+
   it('includes the persistent scene direction tone and tempo', () => {
     const prompt = buildStoryNarratorSystemPrompt(promptFixture());
 

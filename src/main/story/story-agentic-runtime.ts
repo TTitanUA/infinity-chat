@@ -18,6 +18,14 @@ export type StoryAgenticActor = {
   readonly instructions: string;
 };
 
+// Compact episodic memory of the scene so far. Planner/composer are otherwise
+// stateless across turns, which makes them re-propose already-played beats.
+export type StoryAgenticRecentContext = {
+  readonly previousBeat: string;
+  readonly previousEventSummary: string;
+  readonly recentTranscriptDigest: string;
+};
+
 export type StoryAgenticPlannerFrame = z.output<typeof storyAgenticPlannerFrameSchema>;
 export type StoryAgenticComposerFrame = z.output<typeof storyAgenticComposerFrameSchema>;
 
@@ -88,6 +96,7 @@ export async function runStoryAgenticPlanner(input: {
   readonly inputSplit: StoryAgenticInputSplit;
   readonly actors: readonly StoryAgenticActor[];
   readonly storyProfileContext?: string | null;
+  readonly recentContext?: StoryAgenticRecentContext;
 }): Promise<StoryAgenticPlannerFrame> {
   const rawText = await collectProviderText({
     adapter: input.adapter,
@@ -114,6 +123,7 @@ export async function runStoryAgenticComposer(input: {
   readonly planner: StoryAgenticPlannerFrame;
   readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
   readonly storyProfileContext?: string | null;
+  readonly recentContext?: StoryAgenticRecentContext;
 }): Promise<StoryAgenticComposerFrame> {
   const rawText = await collectProviderText({
     adapter: input.adapter,
@@ -132,6 +142,8 @@ export function buildStoryAgenticWriterInstruction(frame: StoryAgenticPipelineFr
     'Не выдумывай скрытые мотивации или важные факты сверх этого frame.',
     'Не превращай OOC/режиссерские заметки в реплику или действие персонажа.',
     'Считай playerSelfReport приватным самоотчетом персонажа игрока: это не видимое действие, реплика, повествование или OOC/режиссерская заметка.',
+    'Не сбрасывай уже установленное состояние сцены (отложенные предметы, позы, расположение) — оно сохраняется между ходами.',
+    'Не давай каждому присутствующему персонажу действие или реплику каждый ход; часть может оставаться на фоне. Избегай повтора жестов из недавних ходов.',
     '',
     `playerAction: ${frame.input.playerAction || 'none'}`,
     `playerSelfReport: ${frame.input.playerSelfReport || 'none'}`,
@@ -184,6 +196,7 @@ function buildPlannerMessages(input: {
   readonly inputSplit: StoryAgenticInputSplit;
   readonly actors: readonly StoryAgenticActor[];
   readonly storyProfileContext?: string | null;
+  readonly recentContext?: StoryAgenticRecentContext;
 }): ProviderChatMessage[] {
   return [
     {
@@ -192,6 +205,7 @@ function buildPlannerMessages(input: {
         'запрос планировщика интерактивной сцены',
         'Ты планировщик интерактивной сцены. Не пиши прозу и не играй за персонажей.',
         'Сформируй короткий beat/focus/constraints/order frame для персональных агентов.',
+        'Двигай сцену вперед: не предлагай бит, реплику или жест, который уже произошел в недавних ходах; уже совершенное действие развивай, а не повторяй.',
         'playerSelfReport — приватный самоотчет персонажа игрока: используй как внутреннее состояние персонажа, не как видимое действие, реплику, повествование или OOC.',
         'Верни строго JSON без markdown.',
         'JSON shape: {"beat":"...","focusActors":["..."],"constraints":["..."],"tone":"...","orderHints":["..."],"rationale":null}',
@@ -208,6 +222,7 @@ function buildPlannerMessages(input: {
         `actors: ${formatActors(input.actors, input.storyEntityRefs)}`,
         `currentStats: ${input.state.stats.map((stat) => `${stat.id}=${stat.value}`).join('; ')}`,
         ...formatStoryProfileContext(input.storyProfileContext),
+        ...formatStoryAgenticRecentContext(input.recentContext),
         '',
         `playerAction: ${input.inputSplit.playerAction || 'none'}`,
         `playerSelfReport: ${input.inputSplit.playerSelfReport || 'none'}`,
@@ -227,6 +242,7 @@ function buildComposerMessages(input: {
   readonly planner: StoryAgenticPlannerFrame;
   readonly characterAgentIntents: readonly StoryCharacterAgentIntent[];
   readonly storyProfileContext?: string | null;
+  readonly recentContext?: StoryAgenticRecentContext;
 }): ProviderChatMessage[] {
   return [
     {
@@ -237,6 +253,7 @@ function buildComposerMessages(input: {
         'Сведи действие игрока, приватный самоотчет персонажа игрока, OOC-директиву, план и ответы персональных агентов в event frame.',
         'playerSelfReport — приватный самоотчет персонажа игрока: используй как внутреннее состояние персонажа, не как видимое действие, реплику, повествование или OOC.',
         'OOC влияет на направление сцены, но не является действием персонажа.',
+        'Не выдавай персонажу действие или жест, которые он уже совершил в недавних ходах. Уже установленное состояние объектов и поз считается сохраненным. Если у персонажа нет нового осмысленного действия, не добавляй ему филлерный бит в characterBeats.',
         'Верни строго JSON без markdown.',
         'JSON shape: {"eventSummary":"...","orderedEvents":["..."],"characterBeats":[{"actor":"...","outcome":"...","line":null,"visibleEmotion":null}],"writerInstructions":["..."],"unresolvedConflicts":[]}',
       ].join('\n'),
@@ -249,6 +266,7 @@ function buildComposerMessages(input: {
         `location: ${input.sceneSetup.location}`,
         `actors: ${formatActors(input.actors, input.storyEntityRefs)}`,
         ...formatStoryProfileContext(input.storyProfileContext),
+        ...formatStoryAgenticRecentContext(input.recentContext),
         '',
         `playerAction: ${input.inputSplit.playerAction || 'none'}`,
         `playerSelfReport: ${input.inputSplit.playerSelfReport || 'none'}`,
@@ -396,6 +414,32 @@ function formatStoryProfileContext(context: string | null | undefined): string[]
   const trimmed = context?.trim();
 
   return trimmed === undefined || trimmed.length === 0 ? [] : ['', trimmed];
+}
+
+function formatStoryAgenticRecentContext(
+  recentContext: StoryAgenticRecentContext | undefined,
+): string[] {
+  if (recentContext === undefined) {
+    return [];
+  }
+
+  const hasAny =
+    recentContext.previousBeat.trim().length > 0 ||
+    recentContext.previousEventSummary.trim().length > 0 ||
+    recentContext.recentTranscriptDigest.trim().length > 0;
+
+  if (!hasAny) {
+    return [];
+  }
+
+  return [
+    '',
+    'Что уже произошло в сцене (не повторяй уже сыгранное, развивай дальше):',
+    `previousBeat: ${recentContext.previousBeat || 'none'}`,
+    `previousEventSummary: ${recentContext.previousEventSummary || 'none'}`,
+    'recentTranscript:',
+    recentContext.recentTranscriptDigest || 'none',
+  ];
 }
 
 function formatList(values: readonly string[]): string {

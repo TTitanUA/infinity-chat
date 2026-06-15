@@ -29,6 +29,7 @@ import {
   runStoryAgenticComposer,
   runStoryAgenticPlanner,
   type StoryAgenticPipelineFrame,
+  type StoryAgenticRecentContext,
 } from './story-agentic-runtime';
 import {
   runStoryCharacterAgents,
@@ -185,6 +186,13 @@ export async function createStoryNarratorResponse(input: {
       50,
     );
     const publicRecentMessages = projectStoryMessagesForPublicTranscript(recentMessages);
+    const agenticRecentContext = isAgenticRuntime
+      ? buildStoryAgenticRecentContext({
+          recentMessages,
+          publicRecentMessages,
+          currentAssistantMessageId: assistantStreamingMessage.id,
+        })
+      : undefined;
     providerSettings = decodeJson<JsonValue>(provider.settings_json);
     tokenizerRuntime =
       input.contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
@@ -221,6 +229,9 @@ export async function createStoryNarratorResponse(input: {
           inputSplit,
           actors: agenticActors,
           storyProfileContext,
+          ...(agenticRecentContext === undefined
+            ? {}
+            : { recentContext: agenticRecentContext }),
         })
       : null;
     const sceneSetupForCharacterAgents = isAgenticRuntime
@@ -274,6 +285,9 @@ export async function createStoryNarratorResponse(input: {
         planner: agenticPlanner,
         characterAgentIntents: characterAgents.intents,
         storyProfileContext,
+        ...(agenticRecentContext === undefined
+          ? {}
+          : { recentContext: agenticRecentContext }),
       });
       agenticFrame = {
         input: inputSplit,
@@ -602,6 +616,91 @@ function validateCompletedStoryNarratorContent(content: string): {
 
 function buildTurnStoryCanonSemanticQuery(userMessage: MessageRow): string {
   return userMessage.content;
+}
+
+function buildStoryAgenticRecentContext(input: {
+  readonly recentMessages: readonly MessageRow[];
+  readonly publicRecentMessages: readonly MessageRow[];
+  readonly currentAssistantMessageId: string;
+}): StoryAgenticRecentContext {
+  const priorFrame = findLatestStoryAgenticFrameSummary(
+    input.recentMessages,
+    input.currentAssistantMessageId,
+  );
+
+  return {
+    previousBeat: priorFrame.beat,
+    previousEventSummary: priorFrame.eventSummary,
+    recentTranscriptDigest: formatStoryRecentTranscriptDigest(
+      input.publicRecentMessages,
+      input.currentAssistantMessageId,
+    ),
+  };
+}
+
+function findLatestStoryAgenticFrameSummary(
+  recentMessages: readonly MessageRow[],
+  currentAssistantMessageId: string,
+): { readonly beat: string; readonly eventSummary: string } {
+  for (let index = recentMessages.length - 1; index >= 0; index -= 1) {
+    const message = recentMessages[index];
+
+    if (
+      message === undefined ||
+      message.id === currentAssistantMessageId ||
+      message.role !== 'assistant'
+    ) {
+      continue;
+    }
+
+    const metadata = decodeJson<unknown>(message.metadata_json);
+
+    if (!isRecord(metadata)) {
+      continue;
+    }
+
+    const story = isRecord(metadata.story) ? metadata.story : undefined;
+    const agentic = story !== undefined && isRecord(story.agentic) ? story.agentic : undefined;
+
+    if (agentic === undefined) {
+      continue;
+    }
+
+    const planner = isRecord(agentic.planner) ? agentic.planner : undefined;
+    const composer = isRecord(agentic.composer) ? agentic.composer : undefined;
+    const beat = planner !== undefined && typeof planner.beat === 'string' ? planner.beat : '';
+    const eventSummary =
+      composer !== undefined && typeof composer.eventSummary === 'string'
+        ? composer.eventSummary
+        : '';
+
+    if (beat.trim().length > 0 || eventSummary.trim().length > 0) {
+      return {
+        beat: truncateStoryRecentContext(beat, 600),
+        eventSummary: truncateStoryRecentContext(eventSummary, 800),
+      };
+    }
+  }
+
+  return { beat: '', eventSummary: '' };
+}
+
+function formatStoryRecentTranscriptDigest(
+  publicRecentMessages: readonly MessageRow[],
+  currentAssistantMessageId: string,
+): string {
+  return publicRecentMessages
+    .filter((message) => message.id !== currentAssistantMessageId)
+    .slice(-6)
+    .map((message) => `${message.role}: ${truncateStoryRecentContext(message.content.trim(), 280)}`)
+    .filter((line) => line.trim().length > 0)
+    .join('\n');
+}
+
+function truncateStoryRecentContext(value: string, max: number): string {
+  const trimmed = value.trim();
+
+  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max)}…`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

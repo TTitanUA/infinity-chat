@@ -194,6 +194,8 @@ describe('story agentic runtime', () => {
     expect(plannerContent).toContain('attractiveness_level=7');
     expect(composerContent).toContain('attractiveness_level=7');
     expect(writerInstruction).toContain('attractiveness_level=7');
+    expect(writerInstruction).toContain('Не сбрасывай уже установленное состояние сцены');
+    expect(writerInstruction).toContain('часть может оставаться на фоне');
     expect(plannerContent).not.toContain('(Я:');
     expect(composerContent).not.toContain('(Я:');
     expect(writerInstruction).not.toContain('(Я:');
@@ -249,5 +251,95 @@ describe('story agentic runtime', () => {
     expect(planner.beat).toBe('Hero realizes she trusts Max.');
     expect(composer.eventSummary).toBe('Hero realizes she trusts Max.');
     expect(composer.orderedEvents).toEqual(['Hero realizes she trusts Max.']);
+  });
+
+  it('feeds recent scene context and anti-repetition guidance to planner and composer', async () => {
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const completeChat = vi.fn(async (input) => {
+      capturedMessages.push([...input.messages]);
+
+      if (JSON.stringify(input.messages).includes('запрос планировщика интерактивной сцены')) {
+        return {
+          content: JSON.stringify({
+            beat: 'b',
+            focusActors: [],
+            constraints: [],
+            tone: '',
+            orderHints: [],
+            rationale: null,
+          }),
+          finishReason: 'stop',
+        };
+      }
+
+      return {
+        content: JSON.stringify({
+          eventSummary: 's',
+          orderedEvents: [],
+          characterBeats: [],
+          writerInstructions: [],
+          unresolvedConflicts: [],
+        }),
+        finishReason: 'stop',
+      };
+    });
+    const adapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat,
+      streamChat() {
+        throw new Error('Hidden agentic planner/composer passes should not use streamChat.');
+      },
+    };
+    const recentContext = {
+      previousBeat: 'PREVIOUS_BEAT_MARKER',
+      previousEventSummary: 'PREVIOUS_EVENT_MARKER',
+      recentTranscriptDigest: 'assistant: RECENT_TRANSCRIPT_MARKER',
+    };
+
+    const planner = await runStoryAgenticPlanner({
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      sceneSetup,
+      state,
+      storyEntityRefs,
+      inputSplit,
+      actors,
+      recentContext,
+    });
+    await runStoryAgenticComposer({
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      sceneSetup,
+      storyEntityRefs,
+      inputSplit,
+      actors,
+      planner,
+      characterAgentIntents: [],
+      recentContext,
+    });
+
+    const plannerContent = (capturedMessages[0] ?? []).map((message) => message.content).join('\n');
+    const composerContent = (capturedMessages[1] ?? [])
+      .map((message) => message.content)
+      .join('\n');
+
+    for (const content of [plannerContent, composerContent]) {
+      expect(content).toContain('Что уже произошло в сцене');
+      expect(content).toContain('previousBeat: PREVIOUS_BEAT_MARKER');
+      expect(content).toContain('previousEventSummary: PREVIOUS_EVENT_MARKER');
+      expect(content).toContain('RECENT_TRANSCRIPT_MARKER');
+    }
+
+    expect(plannerContent).toContain('не предлагай бит, реплику или жест, который уже произошел');
+    expect(composerContent).toContain('не добавляй ему филлерный бит');
   });
 });
