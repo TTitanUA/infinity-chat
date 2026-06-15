@@ -65,6 +65,11 @@ const generatedIntentSchema = z.object({
 
 const PRIVATE_REDACTION = '[redacted]';
 
+// Hidden character-agent passes are independent per actor, so run a bounded
+// number concurrently instead of strictly one-at-a-time. Keep the cap small to
+// stay friendly to provider rate limits on many-NPC scenes.
+const MAX_CHARACTER_AGENT_CONCURRENCY = 4;
+
 class SafeCharacterAgentError extends Error {}
 
 export async function runStoryCharacterAgents(
@@ -97,10 +102,12 @@ export async function runStoryCharacterAgents(
   const orderedAgents = [...agents].sort(
     (left, right) => (order.get(left.entity_id) ?? 0) - (order.get(right.entity_id) ?? 0),
   );
-  const intents: StoryCharacterAgentIntent[] = [];
-  const debugRuns: StoryCharacterAgentRunDebug[] = [];
-
-  for (const agent of orderedAgents) {
+  const runSingleCharacterAgent = async (
+    agent: (typeof orderedAgents)[number],
+  ): Promise<{
+    readonly intent: StoryCharacterAgentIntent | null;
+    readonly debugRun: StoryCharacterAgentRunDebug;
+  }> => {
     const agentEntityRef = entityRefIndex.get(agent.entity_id);
     if (agentEntityRef === undefined) {
       throw new RangeError(
@@ -162,8 +169,7 @@ export async function runStoryCharacterAgents(
         error: null,
       });
 
-      intents.push(intent);
-      debugRuns.push({ runId: run.id, refSlug: agentEntityRef.refSlug, ...intent });
+      return { intent, debugRun: { runId: run.id, refSlug: agentEntityRef.refSlug, ...intent } };
     } catch (error) {
       const safeError = formatSafeErrorMessage(error);
       const intent = storyCharacterAgentIntentSchema.parse({
@@ -187,11 +193,57 @@ export async function runStoryCharacterAgents(
         error: { message: safeError },
       });
 
-      debugRuns.push({ runId: run.id, refSlug: agentEntityRef.refSlug, ...intent });
+      return {
+        intent: null,
+        debugRun: { runId: run.id, refSlug: agentEntityRef.refSlug, ...intent },
+      };
     }
+  };
+  // Run independent per-actor passes with bounded concurrency while keeping the
+  // intents/debugRuns output in deterministic actor order.
+  const settled = await mapWithConcurrency(
+    orderedAgents,
+    MAX_CHARACTER_AGENT_CONCURRENCY,
+    runSingleCharacterAgent,
+  );
+  const intents: StoryCharacterAgentIntent[] = [];
+  const debugRuns: StoryCharacterAgentRunDebug[] = [];
+
+  for (const result of settled) {
+    if (result.intent !== null) {
+      intents.push(result.intent);
+    }
+
+    debugRuns.push(result.debugRun);
   }
 
   return { intents, debugRuns };
+}
+
+async function mapWithConcurrency<Item, Result>(
+  items: readonly Item[],
+  limit: number,
+  task: (item: Item) => Promise<Result>,
+): Promise<Result[]> {
+  const results = new Array<Result>(items.length);
+  let cursor = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  const runWorker = async (): Promise<void> => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      const item = items[index];
+      if (item === undefined) {
+        continue;
+      }
+
+      results[index] = await task(item);
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+  return results;
 }
 
 async function collectProviderText(input: {

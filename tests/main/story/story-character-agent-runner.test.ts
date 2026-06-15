@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { runStoryCharacterAgents } from '@main/story/story-character-agent-runner';
 import type { Repositories } from '@main/db/repositories';
 import type { StorySubjectiveStateRow } from '@main/db/schema';
-import type { ProviderChatMessage } from '@main/providers/types';
+import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import {
   actorSceneSetup,
   actorStoryEntityRefs,
@@ -398,5 +398,66 @@ describe('runStoryCharacterAgents', () => {
     expect(result).toEqual({ intents: [], debugRuns: [] });
     expect(repositories.storySubjective.listStatesForHolders).not.toHaveBeenCalled();
     expect(adapter.completeChat).not.toHaveBeenCalled();
+  });
+
+  it('isolates a failed actor pass while keeping deterministic order for the rest', async () => {
+    const createRun = createRunMock();
+    const repositories = {
+      storyCharacterAgents: {
+        listEnabledByEntityIds: vi.fn(async () => [ariAgent, beaAgent]),
+        createRun,
+      },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+      },
+    } as unknown as Repositories;
+    const completeChat = vi.fn(async (input: { readonly messages: ProviderChatMessage[] }) => {
+      if (JSON.stringify(input.messages).includes('agent.displayName: Ari')) {
+        return { content: 'not valid character-agent json', finishReason: 'stop' as const };
+      }
+
+      return {
+        content: JSON.stringify({
+          intent: 'Bea stays composed.',
+          publicIntent: 'Bea keeps the room calm.',
+          speech: null,
+          action: 'glances at the door',
+          visibleEmotion: 'steady',
+          publicConstraints: [],
+        }),
+        finishReason: 'stop' as const,
+      };
+    });
+    const adapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      completeChat,
+      streamChat() {
+        throw new Error('Hidden character agent passes should not use streamChat.');
+      },
+    } as unknown as ProviderAdapter;
+
+    const result = await runStoryCharacterAgents({
+      repositories,
+      adapter,
+      providerId: 'provider-1',
+      model: 'model-1',
+      settings: {},
+      project,
+      session,
+      userMessage,
+      narratorAssistantMessageId: 'message-assistant-1',
+      turnRunId: 'turn-run-1',
+      recentMessages,
+      sceneSetup: actorSceneSetup,
+      state,
+      storyEntityRefs: actorStoryEntityRefs,
+    });
+
+    expect(completeChat).toHaveBeenCalledTimes(2);
+    expect(result.intents.map((intent) => intent.entityId)).toEqual(['actor-bea']);
+    expect(result.debugRuns.map((run) => run.refSlug)).toEqual(['CH_ARI_1', 'CH_BEA_1']);
+    expect(result.debugRuns[0]?.status).toBe('error');
+    expect(result.debugRuns[1]?.status).toBe('ok');
   });
 });
