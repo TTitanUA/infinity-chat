@@ -23,7 +23,7 @@ describe('story runtime service agentic regeneration', () => {
         capturedMessages.push([...input.messages]);
         const text = JSON.stringify(input.messages);
 
-        if (text.includes('story agentic planner request')) {
+        if (text.includes('запрос планировщика интерактивной сцены')) {
           cycle += 1;
           stageOrder.push(`planner:${cycle}`);
           yield {
@@ -36,7 +36,7 @@ describe('story runtime service agentic regeneration', () => {
               orderHints: [`order-cycle-${cycle}`],
             }),
           };
-        } else if (text.includes('story character agent intent request')) {
+        } else if (text.includes('запрос намерения агента персонажа')) {
           stageOrder.push(`agent:${cycle}`);
           yield {
             type: 'delta',
@@ -53,7 +53,7 @@ describe('story runtime service agentic regeneration', () => {
               },
             }),
           };
-        } else if (text.includes('story agentic composer request')) {
+        } else if (text.includes('запрос компоновщика интерактивной сцены')) {
           stageOrder.push(`composer:${cycle}`);
           yield {
             type: 'delta',
@@ -261,7 +261,7 @@ describe('story runtime service agentic regeneration', () => {
       expect(JSON.stringify(regenerateInstructionCall)).toContain(
         'Инструкция для перегенерации ответа: DISTINCTIVE_REGENERATE оставить больше пауз',
       );
-      expect(JSON.stringify(regenerateInstructionCall)).toContain('Agentic scene event frame');
+      expect(JSON.stringify(regenerateInstructionCall)).toContain('Event frame сцены');
       expect(stageOrder).toEqual([
         'planner:1',
         'agent:1',

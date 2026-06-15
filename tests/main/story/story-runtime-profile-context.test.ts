@@ -55,7 +55,7 @@ describe('story runtime profile context', () => {
       sceneEntityIds: ['character-hero', 'character-private'],
     });
 
-    expect(context).toContain('Story profile context:');
+    expect(context).toContain('Контекст профилей истории:');
     expect(context).toContain(
       '- attractiveness_level (Уровень выразительности): type=number; format=number; required=false; settings=min=1, max=10, step=1, unit=ур.',
     );

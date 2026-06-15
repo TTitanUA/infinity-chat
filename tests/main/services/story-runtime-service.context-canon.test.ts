@@ -105,7 +105,7 @@ describe('story runtime service context and canon', () => {
       );
       expect(systemText).not.toContain('choices/scene-state/debug metadata');
       expect(systemText).not.toContain('choices/mechanics/debug metadata');
-      expect(systemText).toContain('Choices генерируются отдельным служебным запросом');
+      expect(systemText).toContain('Варианты действий генерируются отдельным служебным запросом');
       expect(capturedMessages[0]).toContainEqual({ role: 'user', content: 'Я говорю с Анной.' });
     } finally {
       await fixture.cleanup();

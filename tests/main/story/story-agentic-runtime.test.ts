@@ -88,7 +88,7 @@ describe('story agentic runtime', () => {
       capturedMessages.push([...input.messages]);
       const text = JSON.stringify(input.messages);
 
-      if (text.includes('story agentic planner request')) {
+      if (text.includes('запрос планировщика интерактивной сцены')) {
         return {
           content: JSON.stringify({
             beat: 'Max keeps his mask calm.',
@@ -142,7 +142,7 @@ describe('story agentic runtime', () => {
       inputSplit,
       actors,
       storyProfileContext:
-        'Story profile context:\n- Max (CH_MAX_1) [character]: attractiveness_level=7',
+        'Контекст профилей истории:\n- Max (CH_MAX_1) [character]: attractiveness_level=7',
     });
     const composer = await runStoryAgenticComposer({
       adapter,
@@ -158,7 +158,7 @@ describe('story agentic runtime', () => {
       planner,
       characterAgentIntents: [],
       storyProfileContext:
-        'Story profile context:\n- Max (CH_MAX_1) [character]: attractiveness_level=7',
+        'Контекст профилей истории:\n- Max (CH_MAX_1) [character]: attractiveness_level=7',
     });
 
     expect(planner).toMatchObject({ beat: 'Max keeps his mask calm.' });
@@ -174,23 +174,23 @@ describe('story agentic runtime', () => {
       planner,
       composer,
       storyProfileContext:
-        'Story profile context:\n- Max (CH_MAX_1) [character]: attractiveness_level=7',
+        'Контекст профилей истории:\n- Max (CH_MAX_1) [character]: attractiveness_level=7',
     });
 
-    expect(plannerContent).toContain('story agentic planner request');
-    expect(composerContent).toContain('story agentic composer request');
+    expect(plannerContent).toContain('запрос планировщика интерактивной сцены');
+    expect(composerContent).toContain('запрос компоновщика интерактивной сцены');
     expect(plannerContent).toContain('playerSelfReport: Hero trusts Max but hides it.');
     expect(composerContent).toContain('playerSelfReport: Hero trusts Max but hides it.');
     expect(writerInstruction).toContain('playerSelfReport: Hero trusts Max but hides it.');
-    expect(plannerContent).toContain('private player-character self-report');
-    expect(composerContent).toContain('private player-character self-report');
-    expect(writerInstruction).toContain('private player-character self-report');
+    expect(plannerContent).toContain('самоотчет');
+    expect(composerContent).toContain('самоотчет');
+    expect(writerInstruction).toContain('самоотчет');
     expect(plannerContent).toContain('playerAction: Hero taps the sign.');
     expect(composerContent).toContain('playerAction: Hero taps the sign.');
     expect(writerInstruction).toContain('playerAction: Hero taps the sign.');
-    expect(plannerContent).toContain('Story profile context:');
-    expect(composerContent).toContain('Story profile context:');
-    expect(writerInstruction).toContain('Story profile context:');
+    expect(plannerContent).toContain('Контекст профилей истории:');
+    expect(composerContent).toContain('Контекст профилей истории:');
+    expect(writerInstruction).toContain('Контекст профилей истории:');
     expect(plannerContent).toContain('attractiveness_level=7');
     expect(composerContent).toContain('attractiveness_level=7');
     expect(writerInstruction).toContain('attractiveness_level=7');

@@ -155,8 +155,8 @@ function formatStoryCanonContext(input: {
   }
 
   return [
-    'Story canon context:',
-    'Use these approved continuity records as durable story facts unless the user explicitly changes them.',
+    'Контекст канона истории:',
+    'Используй эти утвержденные записи как устойчивые факты истории, пока пользователь явно их не изменит.',
     '',
     ...formatEntities(input.entities),
     ...formatEvents(input.events, input.entityMap, input.sessionId),
@@ -170,7 +170,7 @@ function formatEntities(entities: readonly StoryEntityRow[]): string[] {
   }
 
   return [
-    'Entities:',
+    'Сущности:',
     ...entities.map(
       (entity) =>
         `- [${entity.kind_id}] ${formatCanonEntityRef(entity)}${formatOptionalSummary(
@@ -191,7 +191,7 @@ function formatEvents(
   }
 
   return [
-    'Canon events:',
+    'События канона:',
     ...events.map((event) => {
       const scope = event.session_id === sessionId ? 'current-scene' : 'project';
       const linkedEntities = formatEventLinks(event, entityMap);
@@ -251,7 +251,7 @@ function formatRelations(
     return [];
   }
 
-  return ['Relations:', ...relationLines, ''];
+  return ['Связи:', ...relationLines, ''];
 }
 
 function formatEventLinks(

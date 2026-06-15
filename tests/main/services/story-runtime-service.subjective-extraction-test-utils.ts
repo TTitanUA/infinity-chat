@@ -22,7 +22,7 @@ export function createSubjectiveExtractionProviderHarness(): {
   const completeChat = vi.fn(async (input) => {
     const text = JSON.stringify(input.messages);
 
-    if (text.includes('story agentic planner request')) {
+    if (text.includes('запрос планировщика интерактивной сцены')) {
       callOrder.push('planner');
       return {
         content: JSON.stringify({
@@ -36,7 +36,7 @@ export function createSubjectiveExtractionProviderHarness(): {
       };
     }
 
-    if (text.includes('story character agent intent request')) {
+    if (text.includes('запрос намерения агента персонажа')) {
       callOrder.push('agent');
       return {
         content: JSON.stringify({
@@ -81,7 +81,7 @@ export function createSubjectiveExtractionProviderHarness(): {
       };
     }
 
-    if (text.includes('story agentic composer request')) {
+    if (text.includes('запрос компоновщика интерактивной сцены')) {
       callOrder.push('composer');
       return {
         content: JSON.stringify({

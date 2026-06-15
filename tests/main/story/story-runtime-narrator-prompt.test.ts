@@ -16,9 +16,11 @@ describe('story runtime narrator prompt', () => {
   it('starts with story narration contract before project and scene setup', () => {
     const prompt = buildStoryNarratorSystemPrompt(promptFixture());
 
-    expect(prompt).toMatch(/^Ты русский нарратор интерактивной slice-of-life истории\./);
-    expect(prompt).toContain('Narrative contract:');
-    expect(prompt.indexOf('Narrative contract:')).toBeLessThan(
+    expect(prompt).toMatch(
+      /^Ты русский нарратор интерактивной истории о повседневной жизни \(slice-of-life\)\./,
+    );
+    expect(prompt).toContain('Контракт нарратива:');
+    expect(prompt.indexOf('Контракт нарратива:')).toBeLessThan(
       prompt.indexOf('Story project setup:'),
     );
     expect(prompt.indexOf('Story project setup:')).toBeLessThan(prompt.indexOf('Scene setup:'));
@@ -42,12 +44,12 @@ describe('story runtime narrator prompt', () => {
   it('keeps choices debug and mechanics separate from visible prose', () => {
     const prompt = buildStoryNarratorSystemPrompt(promptFixture());
 
-    expect(prompt).toContain('Choices генерируются отдельным служебным запросом');
+    expect(prompt).toContain('Варианты действий генерируются отдельным служебным запросом');
     expect(prompt).toContain(
       'не выводи варианты действий, состояние сцены, debug-поля или metadata',
     );
-    expect(prompt).toContain('sceneStatePolicy: advisory continuity notes');
-    expect(prompt).toContain('keep mechanics and debug data as private constraints');
+    expect(prompt).toContain('sceneStatePolicy: подсказки для непрерывности');
+    expect(prompt).toContain('держи механику и debug-данные как скрытые ограничения');
     expect(prompt).not.toContain('unless the player explicitly asks');
     expect(prompt).not.toContain('choices/scene-state/debug metadata');
     expect(prompt).not.toContain('keep choices out');
@@ -58,10 +60,10 @@ describe('story runtime narrator prompt', () => {
   it('names diagnostic failure modes as prompt quality policy', () => {
     const prompt = buildStoryNarratorSystemPrompt(promptFixture());
 
-    expect(prompt.indexOf('Narrative quality policy:')).toBeGreaterThan(
-      prompt.indexOf('Narrative contract:'),
+    expect(prompt.indexOf('Политика качества прозы:')).toBeGreaterThan(
+      prompt.indexOf('Контракт нарратива:'),
     );
-    expect(prompt.indexOf('Narrative quality policy:')).toBeLessThan(
+    expect(prompt.indexOf('Политика качества прозы:')).toBeLessThan(
       prompt.indexOf('Story project setup:'),
     );
     expect(prompt).toContain('начинай сразу со следующего события сцены');
@@ -87,18 +89,18 @@ describe('story runtime narrator prompt', () => {
     const prompt = buildStoryNarratorSystemPrompt({
       ...promptFixture(),
       storyProfileContext: [
-        'Story profile context:',
-        'Use these profile values as durable scene constraints.',
-        'Schema:',
+        'Контекст профилей истории:',
+        'Используй эти значения профилей как устойчивые ограничения сцены.',
+        'Схема:',
         '- attractiveness_level (Уровень выразительности): type=number; format=number; required=false; settings=min=1, max=10, step=1, unit=ур.',
-        'Scene entity profile values:',
+        'Значения профилей сущностей сцены:',
         '- Hero (CH_HERO_1) [character]: attractiveness_level=7',
       ].join('\n'),
     } as Parameters<typeof buildStoryNarratorSystemPrompt>[0] & {
       readonly storyProfileContext: string;
     });
 
-    expect(prompt).toContain('Story profile context:');
+    expect(prompt).toContain('Контекст профилей истории:');
     expect(prompt).toContain('settings=min=1, max=10, step=1, unit=ур.');
     expect(prompt).toContain('Hero (CH_HERO_1) [character]: attractiveness_level=7');
   });

@@ -87,9 +87,9 @@ describe('story runtime service scene state compatibility', () => {
         (message) => message.role === 'system',
       )?.content;
 
-      expect(narratorSystemText).toContain('Current reviewed scene state');
+      expect(narratorSystemText).toContain('Текущее проверенное состояние сцены');
       expect(narratorSystemText).toContain(
-        'advisory continuity notes, not game rules or outcome resolution',
+        'подсказки для непрерывности, не игровые правила и не разрешение исходов',
       );
       expect(narratorSystemText).not.toContain('Current session mechanics state');
       expect(narratorSystemText).toContain('trust (DISTINCTIVE_STAT Trust)=2 range[-3,3]');

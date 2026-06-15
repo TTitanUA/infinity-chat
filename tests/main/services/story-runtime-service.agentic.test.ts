@@ -27,7 +27,7 @@ describe('story runtime service agentic pipeline', () => {
         capturedProviderInputs.push({ providerId: input.providerId, model: input.model });
         const text = JSON.stringify(input.messages);
 
-        if (text.includes('story character agent intent request')) {
+        if (text.includes('запрос намерения агента персонажа')) {
           if (text.includes('PRIVATE_ANNA_SECRET')) {
             yield {
               type: 'delta',
@@ -143,10 +143,10 @@ describe('story runtime service agentic pipeline', () => {
       const serializedCalls = capturedMessages.map((messages) => JSON.stringify(messages));
       const agentCallIndexes = serializedCalls
         .map((text, index) => ({ index, text }))
-        .filter(({ text }) => text.includes('story character agent intent request'));
+        .filter(({ text }) => text.includes('запрос намерения агента персонажа'));
       const agentCalls = agentCallIndexes.map(({ text }) => text);
       const narratorCallIndex = serializedCalls.findIndex((text) =>
-        text.includes('Sanitized character agent intents'),
+        text.includes('Очищенные намерения агентов персонажей'),
       );
       const narratorCall = serializedCalls[narratorCallIndex];
       const storedRuns =
@@ -243,7 +243,7 @@ describe('story runtime service agentic pipeline', () => {
       expect(serializedMetadata).not.toContain('PRIVATE_BORIS_SECRET');
       expect(serializedMetadata).not.toContain('privateNotes');
       expect(serializedMetadata).not.toContain('privateReasoning');
-      expect(serializedMetadata).not.toContain('story character agent intent request');
+      expect(serializedMetadata).not.toContain('запрос намерения агента персонажа');
     } finally {
       await fixture.cleanup();
     }
@@ -259,7 +259,7 @@ describe('story runtime service agentic pipeline', () => {
         capturedMessages.push([...input.messages]);
         const text = JSON.stringify(input.messages);
 
-        if (text.includes('story agentic planner request')) {
+        if (text.includes('запрос планировщика интерактивной сцены')) {
           capturedCalls.push('planner');
           yield {
             type: 'delta',
@@ -271,7 +271,7 @@ describe('story runtime service agentic pipeline', () => {
               orderHints: ['player before max'],
             }),
           };
-        } else if (text.includes('story character agent intent request')) {
+        } else if (text.includes('запрос намерения агента персонажа')) {
           capturedCalls.push('agent');
           yield {
             type: 'delta',
@@ -288,7 +288,7 @@ describe('story runtime service agentic pipeline', () => {
               },
             }),
           };
-        } else if (text.includes('story agentic composer request')) {
+        } else if (text.includes('запрос компоновщика интерактивной сцены')) {
           capturedCalls.push('composer');
           yield {
             type: 'delta',
@@ -392,13 +392,13 @@ describe('story runtime service agentic pipeline', () => {
         vi.fn(),
       );
       const writerCall = capturedMessages.find((messages) =>
-        JSON.stringify(messages).includes('Agentic scene event frame'),
+        JSON.stringify(messages).includes('Event frame сцены'),
       );
       const plannerCall = capturedMessages.find((messages) =>
-        JSON.stringify(messages).includes('story agentic planner request'),
+        JSON.stringify(messages).includes('запрос планировщика интерактивной сцены'),
       );
       const composerCall = capturedMessages.find((messages) =>
-        JSON.stringify(messages).includes('story agentic composer request'),
+        JSON.stringify(messages).includes('запрос компоновщика интерактивной сцены'),
       );
 
       expect(capturedCalls).toEqual([

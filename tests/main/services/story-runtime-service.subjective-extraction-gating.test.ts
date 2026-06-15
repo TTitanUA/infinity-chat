@@ -17,7 +17,7 @@ describe('story runtime service subjective extraction gating', () => {
     const completeChat = vi.fn(async (input) => {
       const text = JSON.stringify(input.messages);
 
-      if (text.includes('story agentic planner request')) {
+      if (text.includes('запрос планировщика интерактивной сцены')) {
         return {
           content: JSON.stringify({
             beat: 'Mila watches the room.',
@@ -30,7 +30,7 @@ describe('story runtime service subjective extraction gating', () => {
         };
       }
 
-      if (text.includes('story character agent intent request')) {
+      if (text.includes('запрос намерения агента персонажа')) {
         return {
           content: JSON.stringify({
             intent: 'watch carefully',
@@ -54,7 +54,7 @@ describe('story runtime service subjective extraction gating', () => {
         };
       }
 
-      if (text.includes('story agentic composer request')) {
+      if (text.includes('запрос компоновщика интерактивной сцены')) {
         return {
           content: JSON.stringify({
             eventSummary: 'Mila notices the player pause.',

@@ -93,7 +93,7 @@ export function formatStorySubjectiveContextBlock(
 
   const lines = formatSubjectiveSections(sections);
 
-  return ['Subjective context for this character:', lines.length === 0 ? 'none' : lines.join('\n')]
+  return ['Субъективный контекст персонажа:', lines.length === 0 ? 'none' : lines.join('\n')]
     .join('\n')
     .trimEnd();
 }
@@ -138,12 +138,12 @@ function getSectionLines(
 
 function formatSubjectiveSections(sections: SubjectiveContextSections): string[] {
   return [
-    ...formatSubjectiveSection('Current private thought:', sections.currentThought),
-    ...formatSubjectiveSection('Drive / motivation:', sections.drive),
-    ...formatSubjectiveSection('Desired image / image management:', sections.desiredImage),
-    ...formatSubjectiveSection('Phantoms / perceived images:', sections.phantom),
-    ...formatSubjectiveSection('Beliefs:', sections.belief),
-    ...formatSubjectiveSection('Sentiments:', sections.sentiment),
+    ...formatSubjectiveSection('Текущая скрытая мысль:', sections.currentThought),
+    ...formatSubjectiveSection('Драйв / мотивация:', sections.drive),
+    ...formatSubjectiveSection('Желаемый образ / управление образом:', sections.desiredImage),
+    ...formatSubjectiveSection('Фантомы / воспринимаемые образы:', sections.phantom),
+    ...formatSubjectiveSection('Убеждения:', sections.belief),
+    ...formatSubjectiveSection('Чувства:', sections.sentiment),
   ];
 }
 
@@ -255,10 +255,10 @@ function formatSubjectiveTarget(
   const target = entityRefIndex.get(row.target_entity_id);
 
   if (target === undefined) {
-    return ` toward ${row.target_entity_id}`;
+    return ` к ${row.target_entity_id}`;
   }
 
-  return ` toward ${formatStoryEntityRef(target)}`;
+  return ` к ${formatStoryEntityRef(target)}`;
 }
 
 function formatSubjectiveAttributes(stateKey: string, value: StorySubjectiveValue): string {

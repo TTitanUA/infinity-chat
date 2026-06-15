@@ -77,30 +77,30 @@ describe('story subjective context formatting', () => {
 
     expect(blocks.get('actor-a')).toBe(
       [
-        'Subjective context for this character:',
-        'Current private thought:',
+        'Субъективный контекст персонажа:',
+        'Текущая скрытая мысль:',
         '- [active-thought, confidence 0.82, polarity +0.4, band +1]: needs to keep the conversation gentle',
         '  evidence: from prior turn',
-        'Drive / motivation:',
+        'Драйв / мотивация:',
         '- [default, confidence 0.82, polarity +0.4, band +1]: wants to keep control of the negotiation',
         '  evidence: from prior turn',
-        'Desired image / image management:',
-        '- toward Bea (CH_BEA_1) [calm-mask, confidence 0.82, polarity +0.4, band +1]: wants Bea to read her as calm, not relieved',
+        'Желаемый образ / управление образом:',
+        '- к Bea (CH_BEA_1) [calm-mask, confidence 0.82, polarity +0.4, band +1]: wants Bea to read her as calm, not relieved',
         '  evidence: from prior turn',
-        'Phantoms / perceived images:',
-        '- toward Bea (CH_BEA_1) [bea-shadow, confidence 0.82, polarity +0.4, band +1]: imagines Bea is measuring every hesitation',
+        'Фантомы / воспринимаемые образы:',
+        '- к Bea (CH_BEA_1) [bea-shadow, confidence 0.82, polarity +0.4, band +1]: imagines Bea is measuring every hesitation',
         '  evidence: from prior turn',
-        'Beliefs:',
-        '- toward Cal (CH_CAL_1) [cal-knows, confidence 0.82, polarity +0.4, band +1]: believes Cal knows where the spare key is hidden',
+        'Убеждения:',
+        '- к Cal (CH_CAL_1) [cal-knows, confidence 0.82, polarity +0.4, band +1]: believes Cal knows where the spare key is hidden',
         '  evidence: from prior turn',
-        'Sentiments:',
-        '- toward Bea (CH_BEA_1) [toward-bea, confidence 0.82, polarity +0.4, band +1]: trusts Bea with the map',
+        'Чувства:',
+        '- к Bea (CH_BEA_1) [toward-bea, confidence 0.82, polarity +0.4, band +1]: trusts Bea with the map',
         '  evidence: from prior turn',
       ].join('\n'),
     );
     expect(blocks.get('actor-a')).not.toContain('imagines Ari is judging');
-    expect(blocks.get('actor-b')).toContain('Phantoms / perceived images:');
-    expect(blocks.get('actor-b')).toContain('toward Ari (CH_ARI_1)');
+    expect(blocks.get('actor-b')).toContain('Фантомы / воспринимаемые образы:');
+    expect(blocks.get('actor-b')).toContain('к Ari (CH_ARI_1)');
   });
 
   it('renders only self default drive for the holder and rejects directed drive rows', () => {
@@ -142,8 +142,8 @@ describe('story subjective context formatting', () => {
 
     expect(block).toBe(
       [
-        'Subjective context for this character:',
-        'Drive / motivation:',
+        'Субъективный контекст персонажа:',
+        'Драйв / мотивация:',
         '- [default, confidence 0.82, polarity +0.4, band +1]: wants to keep the truce intact',
         '  evidence: from prior turn',
       ].join('\n'),
@@ -184,8 +184,8 @@ describe('story subjective context formatting', () => {
       ],
     });
 
-    expect(block).toContain('toward Алина (роль: Сестра, ref: CH_SESTRA_1)');
-    expect(block).not.toContain('toward Сестра (CH_SESTRA_1)');
+    expect(block).toContain('к Алина (роль: Сестра, ref: CH_SESTRA_1)');
+    expect(block).not.toContain('к Сестра (CH_SESTRA_1)');
   });
 
   it('omits absent desired images while allowing the selected active current thought', () => {
@@ -227,11 +227,11 @@ describe('story subjective context formatting', () => {
       storyEntityRefs,
     });
 
-    expect(block).toContain('Current private thought:');
+    expect(block).toContain('Текущая скрытая мысль:');
     expect(block).toContain('must not answer too quickly');
     expect(block).not.toContain('needs to keep the conversation gentle');
     expect(block).not.toContain('this directed thought should not masquerade');
-    expect(block).not.toContain('Desired image / image management:');
+    expect(block).not.toContain('Желаемый образ / управление образом:');
     expect(block).not.toContain('wants Dina to think');
   });
 
@@ -278,8 +278,8 @@ describe('story subjective context formatting', () => {
 
     expect(block).toBe(
       [
-        'Subjective context for this character:',
-        'Current private thought:',
+        'Субъективный контекст персонажа:',
+        'Текущая скрытая мысль:',
         '- [default, confidence 0.82, polarity +0.4, band +1]: canonical current thought should render',
         '  evidence: from prior turn',
       ].join('\n'),
@@ -322,7 +322,7 @@ describe('story subjective context formatting', () => {
         storyEntityRefs,
       });
 
-      expect(block).toBe('Subjective context for this character:\nnone');
+      expect(block).toBe('Субъективный контекст персонажа:\nnone');
       expect(block).not.toContain('older legacy thought');
       expect(block).not.toContain('older self thought');
       expect(block).not.toContain('No active private thought.');
@@ -349,8 +349,8 @@ describe('story subjective context formatting', () => {
 
     expect(block).toBe(
       [
-        'Subjective context for this character:',
-        'Current private thought:',
+        'Субъективный контекст персонажа:',
+        'Текущая скрытая мысль:',
         '- [default, confidence 0.82, polarity +0.4, band +1]: refocuses on keeping Bea calm.',
         '  evidence: from prior turn',
       ].join('\n'),
@@ -365,7 +365,7 @@ describe('story subjective context formatting', () => {
         rows: [],
         storyEntityRefs,
       }),
-    ).toBe('Subjective context for this character:\nnone');
+    ).toBe('Субъективный контекст персонажа:\nnone');
   });
 
   it('strips extra value_json keys and omits rows with forbidden raw details', () => {

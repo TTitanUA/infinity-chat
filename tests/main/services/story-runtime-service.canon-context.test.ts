@@ -178,7 +178,7 @@ describe('story runtime service canon context', () => {
       const choiceText = JSON.stringify(choiceRequest);
 
       for (const text of [narratorText, choiceText]) {
-        expect(text).toContain('Story canon context');
+        expect(text).toContain('Контекст канона истории');
         expect(text).toContain(`CANON_ANNA (${anna.ref_slug})`);
         expect(text).toContain(`CANON_COURTYARD (${courtyard.ref_slug})`);
         expect(text).toContain('CANON_PROJECT_EVENT');
@@ -327,7 +327,7 @@ describe('story runtime service canon context', () => {
           query: expect.stringContaining('Я спрашиваю Анну о старом фонтане.'),
         }),
       );
-      expect(narratorText).toContain('Story canon context');
+      expect(narratorText).toContain('Контекст канона истории');
       expect(narratorText).toContain('ZZZ_SEMANTIC_RELEVANT_ENTITY');
     } finally {
       await fixture.cleanup();

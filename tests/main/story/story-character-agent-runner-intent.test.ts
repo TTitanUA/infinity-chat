@@ -107,9 +107,9 @@ describe('runStoryCharacterAgents intent parsing', () => {
       }),
     );
     const systemPrompt = getSystemPrompt(capturedMessages[0]);
-    expect(systemPrompt).toContain('story character agent intent request');
+    expect(systemPrompt).toContain('запрос намерения агента персонажа');
     expect(systemPrompt).toContain('CH_MAX_1');
-    expect(systemPrompt).toContain('Subjective context for this character:\nnone');
+    expect(systemPrompt).toContain('Субъективный контекст персонажа:\nnone');
   });
 
   it('parses and stores structured psyche self-report signals', async () => {
@@ -285,13 +285,13 @@ describe('runStoryCharacterAgents intent parsing', () => {
     const userPrompt = getUserPrompt(capturedMessages[0]);
 
     expect(systemPrompt).toContain(
-      'imageIntent.targetEntityId must be a known present scene entity id or null.',
+      'imageIntent.targetEntityId должен быть известным id присутствующей сущности сцены или null.',
     );
     expect(systemPrompt).toContain(
-      'imageIntent.aboutEntityId is null for self or a known present scene entity id.',
+      'imageIntent.aboutEntityId равен null для себя либо известному id присутствующей сущности сцены.',
     );
     expect(systemPrompt).toContain(
-      'If imageIntent target/audience is ambiguous, leave imageIntent null rather than guessing.',
+      'Если цель/аудитория imageIntent неоднозначна, оставь imageIntent null, а не угадывай.',
     );
     expect(userPrompt).toContain('"targetEntityId":null');
     expect(userPrompt).toContain('"aboutEntityId":null');

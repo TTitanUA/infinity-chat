@@ -268,7 +268,7 @@ function redactStoryCanonProviderMessagesForTrace(
 }
 
 function isStoryCanonProviderMessage(message: ProviderChatMessage): boolean {
-  return message.role === 'system' && message.content.startsWith('Story canon context:');
+  return message.role === 'system' && message.content.startsWith('Контекст канона истории:');
 }
 
 function formatErrorMessage(error: unknown): string {

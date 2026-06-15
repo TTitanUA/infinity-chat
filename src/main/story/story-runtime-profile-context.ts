@@ -74,11 +74,11 @@ export function buildStoryRuntimeProfileContext(input: {
     .filter((line): line is string => line !== null);
 
   return [
-    'Story profile context:',
-    'Use these profile values as durable scene constraints. Respect schema type/format/settings when interpreting numbers, selections, tags and text. Do not expose this block as visible prose.',
-    'Schema:',
+    'Контекст профилей истории:',
+    'Используй эти значения профилей как устойчивые ограничения сцены. Уважай тип/формат/настройки схемы при трактовке чисел, выборов, тегов и текста. Не выводи этот блок как видимую прозу.',
+    'Схема:',
     ...(schemaLines.length === 0 ? ['none'] : schemaLines),
-    'Scene entity profile values:',
+    'Значения профилей сущностей сцены:',
     ...(valueLines.length === 0 ? ['none'] : valueLines),
   ].join('\n');
 }

@@ -147,7 +147,7 @@ function providerMessagesFixture(): ProviderChatMessage[] {
   return [
     {
       role: 'system',
-      content: 'Story canon context:\nCANON_SECRET_SUMMARY must not leak into traces.',
+      content: 'Контекст канона истории:\nCANON_SECRET_SUMMARY must not leak into traces.',
     },
     {
       role: 'user',

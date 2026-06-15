@@ -17,7 +17,7 @@ describe('story runtime service subjective image poise', () => {
     const completeChat = vi.fn(async (input) => {
       const text = JSON.stringify(input.messages);
 
-      if (text.includes('story agentic planner request')) {
+      if (text.includes('запрос планировщика интерактивной сцены')) {
         return {
           content: JSON.stringify({
             beat: 'Max tries to look unmoved while Nora watches.',
@@ -30,7 +30,7 @@ describe('story runtime service subjective image poise', () => {
         };
       }
 
-      if (text.includes('story character agent intent request')) {
+      if (text.includes('запрос намерения агента персонажа')) {
         return {
           content: JSON.stringify({
             intent: 'look unbothered for Nora',
@@ -51,7 +51,7 @@ describe('story runtime service subjective image poise', () => {
         };
       }
 
-      if (text.includes('story agentic composer request')) {
+      if (text.includes('запрос компоновщика интерактивной сцены')) {
         return {
           content: JSON.stringify({
             eventSummary: 'Max answers shortly while Nora watches.',

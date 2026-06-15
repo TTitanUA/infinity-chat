@@ -137,7 +137,7 @@ describe('runStoryCharacterAgents', () => {
     const ariPrompt = getSystemPrompt(capturedMessages[0]);
     const beaPrompt = getSystemPrompt(capturedMessages[1]);
 
-    expect(ariPrompt).toContain('Subjective context for this character:');
+    expect(ariPrompt).toContain('Субъективный контекст персонажа:');
     expect(ariPrompt).toContain('Ari trusts Bea with the locked bag');
     expect(ariPrompt).not.toContain('Bea imagines Ari is about to accuse her');
     expect(ariPrompt).not.toContain('Bea wants to leave before questions sharpen');
@@ -197,7 +197,7 @@ describe('runStoryCharacterAgents', () => {
 
     const userPrompt = getUserPrompt(capturedMessages[0]);
 
-    expect(userPrompt).toContain('Player action: Hero glances at Max.');
+    expect(userPrompt).toContain('Действие игрока: Hero glances at Max.');
     expect(userPrompt).toContain('user: Hero closes the bag.');
     expect(userPrompt).not.toContain('SECRET_PLAYER_SELF');
     expect(userPrompt).not.toContain('SECRET_DIRECTOR_NOTE');
@@ -322,19 +322,19 @@ describe('runStoryCharacterAgents', () => {
 
       expect(systemPrompt).toContain(sectionedSubjectiveBlock);
       expect(systemPrompt).toContain(
-        'currentThought is a private intent cue: use it to infer intent, but do not expose it literally in public prose unless the character chooses visible behavior or speech.',
+        'currentThought — приватная подсказка намерения: используй ее для вывода намерения, но не раскрывай дословно в публичной прозе, пока персонаж не выберет видимое поведение или реплику.',
       );
       expect(systemPrompt).toContain(
-        'drive is private self-context: use it for persistent motivation, intent, restraint, speech/action choice, and future self-report without leaking it literally.',
+        'drive — приватный внутренний контекст: используй для устойчивой мотивации, намерения, сдержанности, выбора реплики/действия и будущего самоотчета, не раскрывая дословно.',
       );
       expect(systemPrompt).toContain(
-        'desiredImage and phantoms are image-management/perception state: desiredImage is what this character wants others to perceive, while phantoms are what this character perceives or imagines about others.',
+        'desiredImage и phantoms — состояние управления образом/восприятия: desiredImage — то, каким этот персонаж хочет казаться другим, а phantoms — то, что этот персонаж воспринимает или воображает о других.',
       );
       expect(systemPrompt).toContain(
-        'beliefs and sentiments are subjective and may be wrong; let them influence behavior without treating them as objective scene facts.',
+        'beliefs и sentiments субъективны и могут быть ошибочны; пусть влияют на поведение, но не считай их объективными фактами сцены.',
       );
       expect(systemPrompt).toContain(
-        'Never reveal private subjective context, private notes, or hidden cue text directly in public fields.',
+        'Никогда не раскрывай приватный субъективный контекст, приватные заметки или скрытые подсказки прямо в публичных полях.',
       );
       expect(systemPrompt).toContain(
         'Все текстовые поля ответа JSON пиши на русском языке проекта; JSON-ключи остаются как в схеме.',

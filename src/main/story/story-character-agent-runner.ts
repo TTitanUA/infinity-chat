@@ -111,7 +111,7 @@ export async function runStoryCharacterAgents(
     const displayName = agent.display_name || agentEntityRef.label;
     const subjectiveContextBlock =
       subjectiveContextBlocks.get(agent.entity_id) ??
-      'Subjective context for this character:\nnone';
+      'Субъективный контекст персонажа:\nnone';
     const subjectiveContextItems = countSubjectiveContextItems(subjectiveContextBlock);
 
     try {
@@ -235,16 +235,16 @@ function buildAgentMessages(input: {
     {
       role: 'system',
       content: [
-        'story character agent intent request',
+        'запрос намерения агента персонажа',
         'Ты приватный агент отдельного персонажа. Верни только намерение персонажа для следующего хода нарратора.',
-        'Не пиши прозу сцены. Не раскрывай private notes в ответе. Ответ строго JSON без markdown.',
+        'Не пиши прозу сцены. Не раскрывай приватные заметки в ответе. Ответ строго JSON без markdown.',
         'Все текстовые поля ответа JSON пиши на русском языке проекта; JSON-ключи остаются как в схеме.',
         'В psycheSignals.summary, evidence и rationale не оставляй безымянные местоимения про присутствующих персонажей: называй цель именем или refSlug.',
         'currentThought и drive остаются внутренними self/default слотами; если мысль или мотивация фактически описывает отношение к другому персонажу, дополнительно верни направленный sentiment, belief, phantom или desiredImage с targetEntityId этого персонажа.',
         'Не копируй английские технические подсказки в пользовательские текстовые поля.',
-        'Use psycheSignals only for noticeable private internal shifts. Each signal is this character self-report, not final prose.',
-        'psycheSignals targetEntityId must be a known scene entity id or null. Allowed kinds: sentiment, belief, phantom, desiredImage, currentThought, drive.',
-        'For drive psycheSignals, targetEntityId and stateKey will be normalized to self/default; emit them only for private persistent motivation.',
+        'Используй psycheSignals только для заметных приватных внутренних сдвигов. Каждый сигнал — самоотчет этого персонажа, а не финальная проза.',
+        'psycheSignals.targetEntityId должен быть известным id сущности сцены или null. Допустимые kind: sentiment, belief, phantom, desiredImage, currentThought, drive.',
+        'Для drive-сигналов targetEntityId и stateKey будут нормализованы к self/default; используй их только для приватной устойчивой мотивации.',
         `agent.displayName: ${input.agent.displayName}`,
         `agent.entity: ${formatNullableStoryEntityRef(input.agent.entityRef)}`,
         `agent.publicPersona: ${input.agent.publicPersona || 'none'}`,
@@ -252,19 +252,19 @@ function buildAgentMessages(input: {
         `agent.goals: ${formatList(input.agent.goals)}`,
         `agent.boundaries: ${formatList(input.agent.boundaries)}`,
         '',
-        'Subjective context rules:',
-        'currentThought is a private intent cue: use it to infer intent, but do not expose it literally in public prose unless the character chooses visible behavior or speech.',
-        'drive is private self-context: use it for persistent motivation, intent, restraint, speech/action choice, and future self-report without leaking it literally.',
-        'desiredImage and phantoms are image-management/perception state: desiredImage is what this character wants others to perceive, while phantoms are what this character perceives or imagines about others.',
-        'beliefs and sentiments are subjective and may be wrong; let them influence behavior without treating them as objective scene facts.',
-        'imageIntent.targetEntityId must be a known present scene entity id or null.',
-        'imageIntent.aboutEntityId is null for self or a known present scene entity id.',
-        'If imageIntent target/audience is ambiguous, leave imageIntent null rather than guessing.',
-        'Never reveal private subjective context, private notes, or hidden cue text directly in public fields.',
+        'Правила субъективного контекста:',
+        'currentThought — приватная подсказка намерения: используй ее для вывода намерения, но не раскрывай дословно в публичной прозе, пока персонаж не выберет видимое поведение или реплику.',
+        'drive — приватный внутренний контекст: используй для устойчивой мотивации, намерения, сдержанности, выбора реплики/действия и будущего самоотчета, не раскрывая дословно.',
+        'desiredImage и phantoms — состояние управления образом/восприятия: desiredImage — то, каким этот персонаж хочет казаться другим, а phantoms — то, что этот персонаж воспринимает или воображает о других.',
+        'beliefs и sentiments субъективны и могут быть ошибочны; пусть влияют на поведение, но не считай их объективными фактами сцены.',
+        'imageIntent.targetEntityId должен быть известным id присутствующей сущности сцены или null.',
+        'imageIntent.aboutEntityId равен null для себя либо известному id присутствующей сущности сцены.',
+        'Если цель/аудитория imageIntent неоднозначна, оставь imageIntent null, а не угадывай.',
+        'Никогда не раскрывай приватный субъективный контекст, приватные заметки или скрытые подсказки прямо в публичных полях.',
         '',
         input.agent.subjectiveContextBlock,
         '',
-        'Scene:',
+        'Сцена:',
         `projectId: ${input.project.id}`,
         `sessionId: ${input.session.id}`,
         `location: ${input.sceneSetup.location}`,
@@ -280,12 +280,12 @@ function buildAgentMessages(input: {
     {
       role: 'user',
       content: [
-        `Player action: ${projectStoryUserContentForPublicTranscript(input.userMessage.content)}`,
+        `Действие игрока: ${projectStoryUserContentForPublicTranscript(input.userMessage.content)}`,
         '',
-        'Recent public transcript:',
+        'Недавний публичный транскрипт:',
         formatRecentMessages(input.recentMessages),
         '',
-        'Return JSON shape:',
+        'Верни JSON такой формы:',
         '{"intent":"...","line":null,"action":null,"feeling":null,"noticed":null,"imageIntent":{"audience":"","targetEntityId":null,"about":"self","aboutEntityId":null,"desiredShift":"","method":""},"psycheSignals":[{"targetEntityId":null,"kind":"currentThought","stateKey":"default","summary":"...","evidence":[],"confidence":0.65,"polarity":0,"band":null,"rationale":""}],"publicIntent":"...","speech":null,"visibleEmotion":null,"publicConstraints":[]}',
       ].join('\n'),
     },
