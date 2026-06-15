@@ -151,6 +151,7 @@ function StoryProjectSessionGate({
 
   return (
     <StorySessionScreen
+      onBackToProject={onBackToProject}
       onOpenCompletionReviewPage={onOpenCompletionReview}
       projectId={projectId}
       session={sessionQuery.data}

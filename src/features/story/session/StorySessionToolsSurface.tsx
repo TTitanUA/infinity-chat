@@ -1,4 +1,4 @@
-import { BookOpen, Brain, CheckCircle2, FileText, ScrollText, UserRound } from 'lucide-react';
+import { BookOpen, Brain, CheckCircle2, FileText, Gauge, ScrollText, UserRound } from 'lucide-react';
 import type { JSX } from 'react';
 import { Badge, Button, IconButton, Toolbar } from '@shared/ui';
 import styles from '../StorySessionScreen.module.css';
@@ -6,11 +6,14 @@ import styles from '../StorySessionScreen.module.css';
 export type StorySessionToolsSurfaceProps = {
   readonly canCompleteScene: boolean;
   readonly completionActionDisabled: boolean;
+  readonly completionReviewAvailable: boolean;
   readonly contextActionDisabled: boolean;
   readonly contextActionLabel: string;
+  readonly isDirectionActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
   readonly onCompleteScene: () => void;
   readonly onContextOpen: () => void;
+  readonly onDirectionOpen: () => void;
   readonly onOpenCodex: () => void;
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
@@ -22,16 +25,20 @@ export type StorySessionToolsSurfaceProps = {
   readonly pendingSubjectiveProposalActionLabel: string;
   readonly pendingSubjectiveProposalCount: number;
   readonly playerRoleLabel: string;
+  readonly sceneDirectionLabel: string;
 };
 
 export function StorySessionToolsSurface({
   canCompleteScene,
   completionActionDisabled,
+  completionReviewAvailable,
   contextActionDisabled,
   contextActionLabel,
+  isDirectionActionDisabled,
   isRoleActionDisabled,
   onCompleteScene,
   onContextOpen,
+  onDirectionOpen,
   onOpenCodex,
   onOpenCompletionReview,
   onRoleOpen,
@@ -43,6 +50,7 @@ export function StorySessionToolsSurface({
   pendingSubjectiveProposalActionLabel,
   pendingSubjectiveProposalCount,
   playerRoleLabel,
+  sceneDirectionLabel,
 }: StorySessionToolsSurfaceProps): JSX.Element {
   const completionAction = canCompleteScene ? (
     <Button
@@ -64,6 +72,16 @@ export function StorySessionToolsSurface({
       <CheckCircle2 aria-hidden="true" size={16} />
       Открыть завершение
     </Button>
+  ) : completionReviewAvailable ? (
+    <Button
+      className={styles.headerCompletionAction}
+      disabled={completionActionDisabled}
+      onClick={onOpenCompletionReview}
+      variant="secondary"
+    >
+      <ScrollText aria-hidden="true" size={16} />
+      Итог сцены
+    </Button>
   ) : null;
 
   return (
@@ -83,6 +101,14 @@ export function StorySessionToolsSurface({
         onClick={onRoleOpen}
       >
         <UserRound aria-hidden="true" size={16} />
+      </IconButton>
+      <IconButton
+        className={styles.headerToolButton}
+        disabled={isDirectionActionDisabled}
+        label={`Тон и темп: ${sceneDirectionLabel}`}
+        onClick={onDirectionOpen}
+      >
+        <Gauge aria-hidden="true" size={16} />
       </IconButton>
       <IconButton className={styles.headerToolButton} label="Открыть кодекс" onClick={onOpenCodex}>
         <BookOpen aria-hidden="true" size={16} />

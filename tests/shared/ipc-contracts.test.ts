@@ -996,6 +996,11 @@ describe('shared IPC contracts', () => {
         ],
         openingSituation: 'Завтрак идет не по плану.',
         possibleDevelopments: ['спор', 'новость'],
+        sceneDirection: {
+          tempo: 'auto',
+          toneTags: [],
+          notes: '',
+        },
         softLengthTarget: {
           unit: 'words',
           value: 900,

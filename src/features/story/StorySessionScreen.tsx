@@ -34,6 +34,13 @@ import {
   type ScenePlayerRoleDraft,
   type ScenePlayerRoleMode,
 } from './session/story-scene-player-role';
+import {
+  getSceneDirection,
+  getSceneDirectionSummaryLabel,
+  parseSceneToneTags,
+  toSceneDirectionFormDraft,
+  type SceneDirectionFormDraft,
+} from './session/story-scene-direction';
 import { useStorySessionStreamMessages } from './session/use-story-session-stream-messages';
 import { storyQueryKeys } from './story-query-keys';
 import {
@@ -49,11 +56,13 @@ type NarratorRegenerationRequest = {
 };
 
 export function StorySessionScreen({
+  onBackToProject,
   onOpenCompletionReviewPage,
   projectId,
   session,
   sessionId,
 }: {
+  readonly onBackToProject?: (() => Promise<void> | void) | undefined;
   readonly onOpenCompletionReviewPage?: (() => Promise<void> | void) | undefined;
   readonly projectId: string;
   readonly session: StorySession;
@@ -66,6 +75,8 @@ export function StorySessionScreen({
   const [isContextDialogOpen, setIsContextDialogOpen] = useState(false);
   const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
+  const [isDirectionDialogOpen, setIsDirectionDialogOpen] = useState(false);
+  const [directionDraft, setDirectionDraft] = useState<SceneDirectionFormDraft | null>(null);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
   const [isSceneCheckpointsDialogOpen, setIsSceneCheckpointsDialogOpen] = useState(false);
@@ -156,6 +167,7 @@ export function StorySessionScreen({
   );
   const messages = useMemo(() => flattenMessagePages(messagesQuery.data), [messagesQuery.data]);
   const playerRole = useMemo(() => getScenePlayerRole(currentSession), [currentSession]);
+  const sceneDirection = useMemo(() => getSceneDirection(currentSession), [currentSession]);
   const lengthSignals = useMemo(
     () => getSceneLengthSignals(messages, currentSession),
     [messages, currentSession],
@@ -299,6 +311,26 @@ export function StorySessionScreen({
       setRuntimeError(null);
       setIsRoleDialogOpen(false);
       setRoleDraft(null);
+      updateSessionCache(updatedSession);
+      invalidateContextState();
+    },
+  });
+  const updateSceneDirectionMutation = useMutation({
+    mutationFn: (nextDirection: SceneDirectionFormDraft) =>
+      window.infinity.storyScenes.updateSceneDirection({
+        projectId,
+        sessionId,
+        tempo: nextDirection.tempo,
+        toneTags: parseSceneToneTags(nextDirection.toneTagsText),
+        notes: nextDirection.notes.trim(),
+      }),
+    onError: (error) => {
+      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось обновить тон и темп сцены.'));
+    },
+    onSuccess: (updatedSession) => {
+      setRuntimeError(null);
+      setIsDirectionDialogOpen(false);
+      setDirectionDraft(null);
       updateSessionCache(updatedSession);
       invalidateContextState();
     },
@@ -535,8 +567,21 @@ export function StorySessionScreen({
     updatePlayerRoleMutation.mutate(roleDraft);
   }
 
+  function handleDirectionDialogOpen(): void {
+    setDirectionDraft(toSceneDirectionFormDraft(sceneDirection));
+    setIsDirectionDialogOpen(true);
+  }
+
+  function handleDirectionSave(): void {
+    if (directionDraft === null || isReadOnly || updateSceneDirectionMutation.isPending) {
+      return;
+    }
+
+    updateSceneDirectionMutation.mutate(directionDraft);
+  }
+
   function handleOpenCompletionReview(): void {
-    if (pendingCompletionReview === null) {
+    if (storedCompletionReview === null) {
       return;
     }
 
@@ -596,6 +641,24 @@ export function StorySessionScreen({
             setRoleDraft((current) => (current === null ? current : { ...current, ...patch })),
           onSave: handleRoleSave,
           role: roleDraft,
+        },
+        direction: {
+          direction: directionDraft,
+          error: updateSceneDirectionMutation.isError
+            ? toStorySessionUserFacingError(
+                updateSceneDirectionMutation.error,
+                'Не удалось обновить тон и темп сцены.',
+              ).message
+            : null,
+          isOpen: isDirectionDialogOpen,
+          isSaving: updateSceneDirectionMutation.isPending,
+          onCancel: () => {
+            setIsDirectionDialogOpen(false);
+            setDirectionDraft(null);
+          },
+          onDirectionChange: (patch) =>
+            setDirectionDraft((current) => (current === null ? current : { ...current, ...patch })),
+          onSave: handleDirectionSave,
         },
         regenerate: {
           error:
@@ -696,6 +759,12 @@ export function StorySessionScreen({
         contextActionLabel,
         isRoleActionDisabled: isReadOnly || updatePlayerRoleMutation.isPending,
         lengthSignals,
+        onBackToProject:
+          onBackToProject === undefined
+            ? undefined
+            : () => {
+                void onBackToProject();
+              },
         onCompleteScene: () => completeMutation.mutate(),
         onContextOpen: () => setIsContextDialogOpen(true),
         onOpenCodex: () => openOverlay('storyCodex'),
@@ -703,6 +772,10 @@ export function StorySessionScreen({
         onRoleOpen: handleRoleDialogOpen,
         onSceneCheckpointsOpen: handleSceneCheckpointsOpen,
         onSubjectiveProposalInboxOpen: handleSubjectiveProposalInboxOpen,
+        completionReviewAvailable: storedCompletionReview !== null,
+        isDirectionActionDisabled: isReadOnly || updateSceneDirectionMutation.isPending,
+        onDirectionOpen: handleDirectionDialogOpen,
+        sceneDirectionLabel: getSceneDirectionSummaryLabel(sceneDirection),
         pendingCompletionReviewAvailable: pendingCompletionReview !== null,
         sceneCheckpointActionLabel,
         sceneCheckpointReviewCount,

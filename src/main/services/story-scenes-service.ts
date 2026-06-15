@@ -77,6 +77,9 @@ export type StoryScenesService = {
   updatePlayerRole(
     input: IpcRequest<'storyScenes:updatePlayerRole'>,
   ): Promise<IpcResponse<'storyScenes:updatePlayerRole'>>;
+  updateSceneDirection(
+    input: IpcRequest<'storyScenes:updateSceneDirection'>,
+  ): Promise<IpcResponse<'storyScenes:updateSceneDirection'>>;
   confirmPreparation(
     input: IpcRequest<'storyScenes:confirmPreparation'>,
   ): Promise<IpcResponse<'storyScenes:confirmPreparation'>>;
@@ -192,6 +195,37 @@ export function createStoryScenesService(
           playerRoleInstructions: parsed.playerRoleInstructions,
           playerRoleLabel: parsed.playerRoleLabel,
           playerRoleMode: parsed.playerRoleMode,
+        },
+      });
+
+      return mapSession(
+        await repositories.sessions.updateSession({
+          id: session.id,
+          settings: mergeSessionStorySettings(session.settings_json, nextStorySettings),
+        }),
+      );
+    },
+
+    async updateSceneDirection(input) {
+      const parsed = ipcContracts['storyScenes:updateSceneDirection'].input.parse(input);
+      const session = await loadSession(repositories, parsed.sessionId);
+      await requireStoryProjectScope(repositories, parsed.projectId, session);
+      const storySettings = requireStorySceneSession(session);
+
+      if (storySettings.phase === 'completed') {
+        throw new RangeError('Тон и темп нельзя менять в завершенной сцене.');
+      }
+
+      const sceneSetup = storyScenePreparationSchema.parse(storySettings.sceneSetup ?? {});
+      const nextStorySettings = storySceneSessionSettingsSchema.parse({
+        ...storySettings,
+        sceneSetup: {
+          ...sceneSetup,
+          sceneDirection: {
+            tempo: parsed.tempo,
+            toneTags: parsed.toneTags,
+            notes: parsed.notes,
+          },
         },
       });
 

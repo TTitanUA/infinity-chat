@@ -23,6 +23,7 @@ export type StorySessionScreenTestBridgeOptions = {
   readonly messages?: Message[];
 };
 export type StorySessionScreenRenderOptions = {
+  readonly onBackToProject?: (() => Promise<void> | void) | undefined;
   readonly onOpenCompletionReviewPage?: (() => Promise<void> | void) | undefined;
 };
 
@@ -433,6 +434,7 @@ export function renderStory(
   return render(
     <QueryClientProvider client={queryClient}>
       <StorySessionScreen
+        onBackToProject={options.onBackToProject}
         onOpenCompletionReviewPage={options.onOpenCompletionReviewPage}
         projectId="project-1"
         session={currentSession}
@@ -729,6 +731,27 @@ export function setupStorySessionScreenTestBridge(
               },
             },
           }),
+        ),
+        updateSceneDirection: vi.fn(
+          async (input: IpcRequest<'storyScenes:updateSceneDirection'>) =>
+            session({
+              settings: {
+                story: {
+                  sessionKind: 'scene',
+                  phase: 'playing',
+                  preparationRequired: false,
+                  sceneSetup: {
+                    ...(session().settings as { story: { sceneSetup: Record<string, unknown> } })
+                      .story.sceneSetup,
+                    sceneDirection: {
+                      tempo: input.tempo,
+                      toneTags: input.toneTags ?? [],
+                      notes: input.notes ?? '',
+                    },
+                  },
+                },
+              },
+            }),
         ),
       },
       storyCodex: {

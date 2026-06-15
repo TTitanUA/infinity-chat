@@ -31,12 +31,15 @@ describe('StorySessionHeader', () => {
       <StorySessionHeader
         canCompleteScene
         completionActionDisabled={false}
+        completionReviewAvailable={false}
         contextActionDisabled={false}
         contextActionLabel="Контекст сцены: 12%"
+        isDirectionActionDisabled={false}
         isRoleActionDisabled={false}
         lengthSignals={lengthSignals()}
         onCompleteScene={onCompleteScene}
         onContextOpen={onContextOpen}
+        onDirectionOpen={vi.fn()}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
         onRoleOpen={onRoleOpen}
@@ -45,6 +48,7 @@ describe('StorySessionHeader', () => {
         pendingSubjectiveProposalActionLabel="Ревью психики: 2"
         pendingSubjectiveProposalCount={2}
         playerRoleLabel="Анна"
+        sceneDirectionLabel="не задан"
         sessionPhase="playing"
         title="Утро на кухне"
       />,
@@ -86,12 +90,15 @@ describe('StorySessionHeader', () => {
       <StorySessionHeader
         canCompleteScene={false}
         completionActionDisabled
+        completionReviewAvailable={false}
         contextActionDisabled
         contextActionLabel="Контекст сцены: загрузка"
+        isDirectionActionDisabled
         isRoleActionDisabled
         lengthSignals={lengthSignals({ status: 'wrap' })}
         onCompleteScene={onCompleteScene}
         onContextOpen={onContextOpen}
+        onDirectionOpen={vi.fn()}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
         onRoleOpen={onRoleOpen}
@@ -100,6 +107,7 @@ describe('StorySessionHeader', () => {
         pendingSubjectiveProposalActionLabel="Ревью психики: 0"
         pendingSubjectiveProposalCount={0}
         playerRoleLabel="Наблюдатель"
+        sceneDirectionLabel="не задан"
         sessionPhase="completed"
         title="Финал"
       />,

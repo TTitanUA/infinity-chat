@@ -6,6 +6,7 @@ import type {
   StoryProjectSettings,
   StoryScenePreparation,
   StorySceneSessionSettings,
+  StorySceneTempo,
 } from '@shared/story-settings';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 
@@ -76,6 +77,10 @@ export function buildStoryNarratorSystemPrompt(input: {
     `playerRole.label: ${sceneSetup.playerRoleLabel}`,
     `playerRole.instructions: ${sceneSetup.playerRoleInstructions || 'none'}`,
     'playerRolePolicy: текущая роль игрока берется из sceneSetup.playerRole и переопределяет legacyProjectPlayerRole.',
+    `sceneDirection.tempo: ${formatSceneTempo(sceneSetup.sceneDirection.tempo)}`,
+    `sceneDirection.toneTags: ${formatList(sceneSetup.sceneDirection.toneTags)}`,
+    `sceneDirection.notes: ${sceneSetup.sceneDirection.notes || 'none'}`,
+    'sceneDirectionPolicy: постоянная авторская режиссура тона и темпа сцены; выдерживай ее каждый ход. Разовая режиссура текущего хода важнее при конфликте.',
     `softLengthTarget: ${formatSoftLengthTarget(sceneSetup)}`,
     `referenceIds: ${formatReferences(sceneSetup, entityRefIndex)}`,
     ...formatStoryProfileContext(input.storyProfileContext),
@@ -138,6 +143,19 @@ function formatNpcAgents(
 
 function formatList(values: readonly string[]): string {
   return values.length === 0 ? 'none' : values.join(' | ');
+}
+
+function formatSceneTempo(tempo: StorySceneTempo): string {
+  switch (tempo) {
+    case 'slow':
+      return 'медленный, больше пауз и деталей';
+    case 'steady':
+      return 'размеренный';
+    case 'fast':
+      return 'быстрый, динамичные переходы';
+    default:
+      return 'auto (без жесткого ограничения)';
+  }
 }
 
 function formatSoftLengthTarget(sceneSetup: StoryScenePreparation): string {

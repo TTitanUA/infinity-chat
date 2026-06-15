@@ -12,6 +12,7 @@ import {
   sceneCheckpoint,
   session,
   setupStorySessionScreenTestBridge,
+  timestamp,
   type StoryContextState,
 } from './story-session-screen-test-utils';
 
@@ -31,6 +32,101 @@ describe('StorySessionScreen', () => {
     });
     expect(window.infinity.chatRuntime.onStreamEvent).not.toHaveBeenCalled();
     expect(window.infinity.chatRuntime.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('returns to the project from the play screen back button', async () => {
+    const onBackToProject = vi.fn();
+
+    renderStory(session(), { onBackToProject });
+
+    const backButton = await screen.findByRole('button', { name: 'Назад к проекту' });
+    fireEvent.click(backButton);
+
+    expect(onBackToProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits the back button when no project navigation is provided', async () => {
+    renderStory();
+
+    await screen.findByText('Я захожу на кухню.');
+
+    expect(screen.queryByRole('button', { name: 'Назад к проекту' })).not.toBeInTheDocument();
+  });
+
+  it('reopens the applied completion summary from a finished scene', async () => {
+    const onOpenCompletionReviewPage = vi.fn();
+    const completedSession = session({
+      status: 'completed',
+      settings: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'completed',
+          preparationRequired: false,
+          completionReview: completionReview({ status: 'applied', appliedAt: timestamp }),
+        },
+      },
+    });
+
+    renderStory(completedSession, { onOpenCompletionReviewPage });
+
+    const summaryButton = await screen.findByRole('button', { name: 'Итог сцены' });
+    fireEvent.click(summaryButton);
+
+    expect(onOpenCompletionReviewPage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Завершить сцену' })).not.toBeInTheDocument();
+  });
+
+  it('saves a persistent scene tone and tempo from the toolbar dialog', async () => {
+    renderStory();
+
+    const directionButton = await screen.findByRole('button', { name: 'Тон и темп: не задан' });
+    fireEvent.click(directionButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Тон и темп сцены' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Темп сцены' }), {
+      target: { value: 'slow' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Тон сцены' }), {
+      target: { value: 'тёплый, напряжённый, тёплый' },
+    });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Заметка о тоне и темпе' }), {
+      target: { value: 'Держи подтекст.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить тон и темп' }));
+
+    await waitFor(() => {
+      expect(window.infinity.storyScenes.updateSceneDirection).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        sessionId: 'scene-1',
+        tempo: 'slow',
+        toneTags: ['тёплый', 'напряжённый'],
+        notes: 'Держи подтекст.',
+      });
+    });
+
+    expect(
+      await screen.findByRole('button', {
+        name: 'Тон и темп: Медленный · тон: тёплый, напряжённый · + заметка',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('hides the tone and tempo control on a finished scene', async () => {
+    const completedSession = session({
+      status: 'completed',
+      settings: {
+        story: {
+          sessionKind: 'scene',
+          phase: 'completed',
+          preparationRequired: false,
+        },
+      },
+    });
+
+    renderStory(completedSession);
+
+    const directionButton = await screen.findByRole('button', { name: 'Тон и темп: не задан' });
+    expect(directionButton).toBeDisabled();
   });
 
   it('opens editable scene checkpoint summaries from the scene toolbar', async () => {

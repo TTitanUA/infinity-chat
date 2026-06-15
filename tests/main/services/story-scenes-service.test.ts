@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { createStoryScenesService } from '@main/services/story-scenes-service';
 import { defaultStoryScenePlayerRole } from '@shared/story-settings';
 import {
+  completedSceneSessionRow,
   completionReviewPacket,
   createRepositoriesMock,
   preparedSceneSetup,
   projectRow,
+  readySceneSessionRow,
   sceneSessionRow,
   sceneWithPreparedSetup,
   sessionRow,
@@ -44,6 +46,64 @@ describe('story scenes service', () => {
         },
       },
     });
+  });
+
+  it('persists scene direction tone and tempo on a playing scene', async () => {
+    const { repositories, sessions } = createRepositoriesMock({
+      session: readySceneSessionRow({
+        settings_json: {
+          story: {
+            sessionKind: 'scene',
+            phase: 'playing',
+            preparationRequired: false,
+            readyAt: timestamp,
+            sceneSetup: preparedSceneSetup(),
+          },
+        },
+      }),
+    });
+    const service = createStoryScenesService(repositories);
+
+    const result = await service.updateSceneDirection({
+      projectId: 'story-project-1',
+      sessionId: 'scene-1',
+      tempo: 'fast',
+      toneTags: ['тёплый', 'тёплый', 'напряжённый'],
+      notes: 'Держи подтекст.',
+    });
+
+    expect(sessions.updateSession).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      settings: {
+        story: {
+          sceneSetup: {
+            sceneDirection: {
+              tempo: 'fast',
+              toneTags: ['тёплый', 'напряжённый'],
+              notes: 'Держи подтекст.',
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it('rejects scene direction changes on a completed scene', async () => {
+    const { repositories, sessions } = createRepositoriesMock({
+      session: completedSceneSessionRow(completionReviewPacket()),
+    });
+    const service = createStoryScenesService(repositories);
+
+    await expect(
+      service.updateSceneDirection({
+        projectId: 'story-project-1',
+        sessionId: 'scene-1',
+        tempo: 'fast',
+        toneTags: [],
+        notes: '',
+      }),
+    ).rejects.toThrow('Тон и темп нельзя менять в завершенной сцене.');
+    expect(sessions.updateSession).not.toHaveBeenCalled();
   });
 
   it('rejects scene creation when preparation references another project file', async () => {
@@ -192,6 +252,11 @@ describe('story scenes service', () => {
             npcAgents: [],
             openingSituation: 'Чайник свистит.',
             possibleDevelopments: [],
+            sceneDirection: {
+              tempo: 'auto',
+              toneTags: [],
+              notes: '',
+            },
             softLengthTarget: {
               unit: 'turns',
               value: null,
@@ -443,6 +508,11 @@ describe('story scenes service', () => {
             ...preparedSceneSetup(),
             actors: [],
             ...defaultStoryScenePlayerRole,
+            sceneDirection: {
+              tempo: 'auto',
+              toneTags: [],
+              notes: '',
+            },
             confirmed: false,
             confirmedAt: null,
           },

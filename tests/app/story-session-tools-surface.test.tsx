@@ -12,11 +12,14 @@ function activeProps(
   return {
     canCompleteScene: true,
     completionActionDisabled: false,
+    completionReviewAvailable: false,
     contextActionDisabled: false,
     contextActionLabel: 'Контекст сцены: 12%',
+    isDirectionActionDisabled: false,
     isRoleActionDisabled: false,
     onCompleteScene: vi.fn(),
     onContextOpen: vi.fn(),
+    onDirectionOpen: vi.fn(),
     onOpenCodex: vi.fn(),
     onOpenCompletionReview: vi.fn(),
     onRoleOpen: vi.fn(),
@@ -28,6 +31,7 @@ function activeProps(
     pendingSubjectiveProposalActionLabel: 'Ревью психики: 2',
     pendingSubjectiveProposalCount: 2,
     playerRoleLabel: 'Анна',
+    sceneDirectionLabel: 'не задан',
     ...overrides,
   };
 }
@@ -100,6 +104,29 @@ describe('StorySessionToolsSurface', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Открыть завершение' }));
+
+    expect(onOpenCompletionReview).toHaveBeenCalledTimes(1);
+    expect(onCompleteScene).not.toHaveBeenCalled();
+  });
+
+  it('opens the applied completion summary on a finished scene', () => {
+    const onCompleteScene = vi.fn();
+    const onOpenCompletionReview = vi.fn();
+
+    render(
+      <StorySessionToolsSurface
+        {...activeProps({
+          canCompleteScene: false,
+          completionReviewAvailable: true,
+          onCompleteScene,
+          onOpenCompletionReview,
+          pendingCompletionReviewAvailable: false,
+        })}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Открыть завершение' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Итог сцены' }));
 
     expect(onOpenCompletionReview).toHaveBeenCalledTimes(1);
     expect(onCompleteScene).not.toHaveBeenCalled();

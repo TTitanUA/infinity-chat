@@ -66,6 +66,7 @@ const bridge: ElectronBridge = {
     resetGenerated: (input) => invokeDomain('storyScenes:resetGenerated', input),
     updatePreparation: (input) => invokeDomain('storyScenes:updatePreparation', input),
     updatePlayerRole: (input) => invokeDomain('storyScenes:updatePlayerRole', input),
+    updateSceneDirection: (input) => invokeDomain('storyScenes:updateSceneDirection', input),
     confirmPreparation: (input) => invokeDomain('storyScenes:confirmPreparation', input),
   },
   storySceneCheckpoints: {

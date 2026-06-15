@@ -92,6 +92,13 @@ type UpdateStoryScenePlayerRoleMock = ReturnType<
     ) => Promise<IpcResponse<'storyScenes:updatePlayerRole'>>
   >
 >;
+type UpdateStorySceneDirectionMock = ReturnType<
+  typeof vi.fn<
+    (
+      input: IpcRequest<'storyScenes:updateSceneDirection'>,
+    ) => Promise<IpcResponse<'storyScenes:updateSceneDirection'>>
+  >
+>;
 type ConfirmStoryScenePreparationMock = ReturnType<
   typeof vi.fn<
     (
@@ -455,6 +462,7 @@ type ServicesMock = Omit<
     resetGenerated: ResetStorySceneGeneratedMock;
     updatePreparation: UpdateStoryScenePreparationMock;
     updatePlayerRole: UpdateStoryScenePlayerRoleMock;
+    updateSceneDirection: UpdateStorySceneDirectionMock;
   };
   storyCharacterAgents: {
     listCharacterAgents: ListStoryCharacterAgentsMock;
@@ -605,6 +613,10 @@ describe('registerIpcHandlers', () => {
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
       'storyScenes:updatePlayerRole',
+      expect.any(Function),
+    );
+    expect(mock.ipcMain.handle).toHaveBeenCalledWith(
+      'storyScenes:updateSceneDirection',
       expect.any(Function),
     );
     expect(mock.ipcMain.handle).toHaveBeenCalledWith(
@@ -815,6 +827,7 @@ describe('registerIpcHandlers', () => {
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:create');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:updatePreparation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:updatePlayerRole');
+    expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:updateSceneDirection');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:confirmPreparation');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:resetGenerated');
     expect(mock.ipcMain.removeHandler).toHaveBeenCalledWith('storyScenes:complete');
@@ -1408,6 +1421,11 @@ describe('registerIpcHandlers', () => {
         npcAgents: [],
         openingSituation: 'Чайник свистит.',
         possibleDevelopments: [],
+        sceneDirection: {
+          tempo: 'auto',
+          toneTags: [],
+          notes: '',
+        },
         softLengthTarget: {
           unit: 'turns',
           value: null,
@@ -3829,6 +3847,22 @@ function createServicesMock(): ServicesMock {
             sceneSetup: {
               ...defaultStoryScenePlayerRole,
             },
+          },
+        },
+        createdAt: '2026-05-18T10:00:00.000Z',
+        updatedAt: '2026-05-18T10:00:00.000Z',
+        lastMessageAt: null,
+      }),
+      updateSceneDirection: vi.fn().mockResolvedValue({
+        id: 'scene-1',
+        projectId: 'story-project-1',
+        title: 'Завтрак',
+        status: 'active',
+        settings: {
+          story: {
+            phase: 'playing',
+            preparationRequired: false,
+            sessionKind: 'scene',
           },
         },
         createdAt: '2026-05-18T10:00:00.000Z',

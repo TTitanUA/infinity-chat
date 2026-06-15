@@ -23,6 +23,7 @@ import {
   type CompletionReviewStorylineDraft,
 } from './story-completion-review-codex-model';
 import { StoryCompletionCodexReviewItems } from './StoryCompletionCodexReviewSection';
+import { StorySceneCompletionReviewReadOnlyView } from './StorySceneCompletionReviewReadOnlyView';
 import {
   formatSceneCheckpointRangeLabel,
   formatSceneCheckpointStatusLabel,
@@ -413,6 +414,19 @@ export function StorySceneCompletionReviewScreen({
     }
 
     if (review === null) {
+      const appliedReview =
+        reviewQuery.data?.status === 'applied' ? reviewQuery.data : null;
+
+      if (appliedReview !== null) {
+        return (
+          <main className={styles.layout}>
+            <section aria-label="Завершение сцены" className={styles.reviewPanel}>
+              <StorySceneCompletionReviewReadOnlyView review={appliedReview} />
+            </section>
+          </main>
+        );
+      }
+
       return (
         <main className={styles.emptyPanel}>
           <h2>Нет ожидающего завершения сцены.</h2>

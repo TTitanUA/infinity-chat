@@ -74,6 +74,15 @@ describe('story runtime narrator prompt', () => {
     expect(prompt).not.toContain('"Of course"');
   });
 
+  it('includes the persistent scene direction tone and tempo', () => {
+    const prompt = buildStoryNarratorSystemPrompt(promptFixture());
+
+    expect(prompt).toContain('sceneDirection.tempo: размеренный');
+    expect(prompt).toContain('sceneDirection.toneTags: SCENE_TONE_MARKER');
+    expect(prompt).toContain('sceneDirection.notes: SCENE_DIRECTION_NOTE');
+    expect(prompt).toContain('sceneDirectionPolicy: постоянная авторская режиссура тона и темпа');
+  });
+
   it('includes story profile context for scene profile parameters', () => {
     const prompt = buildStoryNarratorSystemPrompt({
       ...promptFixture(),
@@ -149,6 +158,11 @@ function promptFixture(): Parameters<typeof buildStoryNarratorSystemPrompt>[0] {
     playerRoleEntityId: 'hero-1',
     playerRoleLabel: 'SCENE_ROLE_LABEL',
     playerRoleInstructions: 'SCENE_ROLE_INSTRUCTIONS',
+    sceneDirection: {
+      tempo: 'steady',
+      toneTags: ['SCENE_TONE_MARKER'],
+      notes: 'SCENE_DIRECTION_NOTE',
+    },
     softLengthTarget: { unit: 'turns', value: 2, note: 'SOFT_LENGTH_NOTE' },
     references: {
       fileIds: ['file-1'],

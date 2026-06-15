@@ -1,4 +1,6 @@
+import { ArrowLeft } from 'lucide-react';
 import type { JSX } from 'react';
+import { IconButton } from '@shared/ui';
 import type { SceneLengthSignals } from '../story-session-model';
 import styles from '../StorySessionScreen.module.css';
 import { StorySessionLengthIndicator } from './StorySessionTranscript';
@@ -7,12 +9,16 @@ import { StorySessionToolsSurface } from './StorySessionToolsSurface';
 export type StorySessionHeaderProps = {
   readonly canCompleteScene: boolean;
   readonly completionActionDisabled: boolean;
+  readonly completionReviewAvailable: boolean;
   readonly contextActionDisabled: boolean;
   readonly contextActionLabel: string;
+  readonly isDirectionActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
   readonly lengthSignals: SceneLengthSignals;
+  readonly onBackToProject?: (() => void) | undefined;
   readonly onCompleteScene: () => void;
   readonly onContextOpen: () => void;
+  readonly onDirectionOpen: () => void;
   readonly onOpenCodex: () => void;
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
@@ -24,6 +30,7 @@ export type StorySessionHeaderProps = {
   readonly pendingSubjectiveProposalActionLabel: string;
   readonly pendingSubjectiveProposalCount: number;
   readonly playerRoleLabel: string;
+  readonly sceneDirectionLabel: string;
   readonly sessionPhase: string;
   readonly title: string;
 };
@@ -33,10 +40,13 @@ export function StorySessionHeader({
   completionActionDisabled,
   contextActionDisabled,
   contextActionLabel,
+  isDirectionActionDisabled,
   isRoleActionDisabled,
   lengthSignals,
+  onBackToProject,
   onCompleteScene,
   onContextOpen,
+  onDirectionOpen,
   onOpenCodex,
   onOpenCompletionReview,
   onRoleOpen,
@@ -48,28 +58,44 @@ export function StorySessionHeader({
   pendingSubjectiveProposalActionLabel,
   pendingSubjectiveProposalCount,
   playerRoleLabel,
+  sceneDirectionLabel,
   sessionPhase,
   title,
+  completionReviewAvailable,
 }: StorySessionHeaderProps): JSX.Element {
   return (
     <header className={styles.header}>
-      <div className={styles.titleBlock} data-testid="story-session-title-block">
-        <h1 className={styles.title} id="story-session-title">
-          {title}
-        </h1>
-        <p className={styles.subtitle}>
-          {sessionPhase === 'completed' ? 'Сцена завершена' : 'Сцена активна'}
-        </p>
-        <StorySessionLengthIndicator signals={lengthSignals} />
+      <div className={styles.headerLead}>
+        {onBackToProject ? (
+          <IconButton
+            className={styles.headerBackButton}
+            label="Назад к проекту"
+            onClick={onBackToProject}
+          >
+            <ArrowLeft aria-hidden="true" size={17} />
+          </IconButton>
+        ) : null}
+        <div className={styles.titleBlock} data-testid="story-session-title-block">
+          <h1 className={styles.title} id="story-session-title">
+            {title}
+          </h1>
+          <p className={styles.subtitle}>
+            {sessionPhase === 'completed' ? 'Сцена завершена' : 'Сцена активна'}
+          </p>
+          <StorySessionLengthIndicator signals={lengthSignals} />
+        </div>
       </div>
       <StorySessionToolsSurface
         canCompleteScene={canCompleteScene}
         completionActionDisabled={completionActionDisabled}
+        completionReviewAvailable={completionReviewAvailable}
         contextActionDisabled={contextActionDisabled}
         contextActionLabel={contextActionLabel}
+        isDirectionActionDisabled={isDirectionActionDisabled}
         isRoleActionDisabled={isRoleActionDisabled}
         onCompleteScene={onCompleteScene}
         onContextOpen={onContextOpen}
+        onDirectionOpen={onDirectionOpen}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
         onRoleOpen={onRoleOpen}
@@ -81,6 +107,7 @@ export function StorySessionHeader({
         pendingSubjectiveProposalActionLabel={pendingSubjectiveProposalActionLabel}
         pendingSubjectiveProposalCount={pendingSubjectiveProposalCount}
         playerRoleLabel={playerRoleLabel}
+        sceneDirectionLabel={sceneDirectionLabel}
       />
     </header>
   );

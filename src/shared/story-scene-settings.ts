@@ -19,6 +19,31 @@ export const storyScenePlayerRoleModeSchema = z.enum([
   'observer',
 ]);
 
+export const storySceneTempoSchema = z.enum(['auto', 'slow', 'steady', 'fast']);
+
+export const defaultStorySceneDirection = {
+  tempo: 'auto',
+  toneTags: [],
+  notes: '',
+} as const;
+
+export const storySceneDirectionSchema = z
+  .object({
+    tempo: storySceneTempoSchema.default(defaultStorySceneDirection.tempo),
+    toneTags: z
+      .array(trimmedStringSchema.max(60))
+      .max(12)
+      .default([])
+      .transform((values) => uniqueNonEmpty(values)),
+    notes: trimmedStringSchema.max(2000).default(defaultStorySceneDirection.notes),
+  })
+  .strict()
+  .default({
+    tempo: defaultStorySceneDirection.tempo,
+    toneTags: [],
+    notes: defaultStorySceneDirection.notes,
+  });
+
 export const defaultStoryScenePlayerRole = {
   playerRoleEntityId: null,
   playerRoleInstructions:
@@ -108,6 +133,7 @@ const storyScenePreparationBaseSchema = z
     playerRoleInstructions: trimmedStringSchema
       .max(2000)
       .default(defaultStoryScenePlayerRole.playerRoleInstructions),
+    sceneDirection: storySceneDirectionSchema,
     softLengthTarget: storySceneSoftLengthTargetSchema,
     references: storySceneReferencesSchema,
   })
@@ -172,6 +198,8 @@ export type StorySceneSessionSettings = z.output<typeof storySceneSessionSetting
 export type StorySceneActor = z.output<typeof storySceneActorSchema>;
 export type StorySceneActorController = z.output<typeof storySceneActorControllerSchema>;
 export type StoryScenePlayerRoleMode = z.output<typeof storyScenePlayerRoleModeSchema>;
+export type StorySceneDirection = z.output<typeof storySceneDirectionSchema>;
+export type StorySceneTempo = z.output<typeof storySceneTempoSchema>;
 
 export function createDefaultStorySceneSettings(): StorySceneSessionSettings {
   return {

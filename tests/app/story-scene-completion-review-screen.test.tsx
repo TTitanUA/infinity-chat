@@ -9,6 +9,7 @@ import {
   sceneCheckpoint,
   setupStorySessionScreenTestBridge,
   session,
+  timestamp,
 } from './story-session-screen-test-utils';
 
 describe('StorySceneCompletionReviewScreen', () => {
@@ -55,6 +56,38 @@ describe('StorySceneCompletionReviewScreen', () => {
     expect(window.infinity.storyScenes.applyCompletionReview).not.toHaveBeenCalled();
     expect(onApplied).not.toHaveBeenCalled();
     expect(await screen.findByText('Память применена')).toBeInTheDocument();
+  });
+
+  it('renders an applied completion review read-only without apply controls', async () => {
+    vi.mocked(window.infinity.storyScenes.getCompletionReview).mockResolvedValue(
+      completionReviewWithCodexCandidates({ status: 'applied', appliedAt: timestamp }),
+    );
+
+    renderCompletionReviewScreen();
+
+    expect(
+      await screen.findByText(
+        'Сцена завершена. Это итог и принятые записи — только для просмотра.',
+      ),
+    ).toBeInTheDocument();
+
+    const readonly = screen.getByRole('region', { name: 'Итог завершённой сцены' });
+    expect(within(readonly).getByRole('heading', { name: 'Итог сцены' })).toBeInTheDocument();
+    expect(
+      within(readonly).getByText('Анна и герой договорились поговорить позже.'),
+    ).toBeInTheDocument();
+    expect(within(readonly).getByRole('heading', { name: 'Факты канона' })).toBeInTheDocument();
+    expect(within(readonly).getByText('Тайник под крыльцом')).toBeInTheDocument();
+    expect(within(readonly).getByRole('heading', { name: 'Сюжетные линии' })).toBeInTheDocument();
+    expect(within(readonly).getByText('Возвращение долга')).toBeInTheDocument();
+
+    expect(screen.queryByRole('button', { name: 'Применить память' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Применить факты канона' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Завершить применение' }),
+    ).not.toBeInTheDocument();
   });
 
   it('renders memory reflections as the main memory review section', async () => {
