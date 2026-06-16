@@ -191,10 +191,12 @@ describe('story agentic runtime', () => {
     expect(writerInstruction).toContain('playerAction: Hero taps the sign.');
     expect(plannerContent).toContain('Контекст профилей истории:');
     expect(composerContent).toContain('Контекст профилей истории:');
-    expect(writerInstruction).toContain('Контекст профилей истории:');
+    // The writer instruction must NOT duplicate profile context; it already lives
+    // in the narrator system prompt of the same call.
+    expect(writerInstruction).not.toContain('Контекст профилей истории:');
     expect(plannerContent).toContain('attractiveness_level=7');
     expect(composerContent).toContain('attractiveness_level=7');
-    expect(writerInstruction).toContain('attractiveness_level=7');
+    expect(writerInstruction).not.toContain('attractiveness_level=7');
     expect(writerInstruction).toContain('Не сбрасывай уже установленное состояние сцены');
     expect(writerInstruction).toContain('часть может оставаться на фоне');
     expect(plannerContent).not.toContain('(Я:');

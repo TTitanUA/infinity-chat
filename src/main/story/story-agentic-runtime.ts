@@ -246,7 +246,7 @@ export function buildStoryAgenticWriterInstruction(frame: StoryAgenticPipelineFr
     '',
     'Актёры:',
     ...frame.actors.map(formatAgenticActorLine),
-    ...formatStoryProfileContext(frame.storyProfileContext),
+    // Профиль-контекст не дублируем: он уже в системном промпте этого же вызова нарратора.
     '',
     'Планировщик:',
     `beat: ${frame.planner.beat || 'none'}`,

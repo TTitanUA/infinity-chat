@@ -49,8 +49,6 @@ export function buildStoryNarratorSystemPrompt(input: {
     'Варианты действий генерируются отдельным служебным запросом; не выводи варианты действий, состояние сцены, debug-поля или metadata как прозу, используй это только как внутренние ограничения.',
     '',
     'Story project setup:',
-    `projectId: ${input.project.id}`,
-    `sessionId: ${input.session.id}`,
     `premise: ${projectSettings.premise}`,
     `tone: ${projectSettings.tone}`,
     `legacyProjectPlayerRole: ${projectSettings.playerRole}`,
@@ -171,14 +169,8 @@ function formatReferences(
   sceneSetup: StoryScenePreparation,
   entityRefIndex: ReadonlyMap<string, StoryRuntimeEntityRef>,
 ): string {
-  const { references } = sceneSetup;
-
-  return [
-    `fileIds=[${references.fileIds.join(', ')}]`,
-    `memoryItemIds=[${references.memoryItemIds.join(', ')}]`,
-    `storyEntityRefs=[${formatStoryEntitySlugList(references.storyEntityIds, entityRefIndex)}]`,
-    `storyEventIds=[${references.storyEventIds.join(', ')}]`,
-  ].join('; ');
+  // Only entity ref slugs are useful to the narrator; raw file/memory/event ids are noise.
+  return `storyEntityRefs=[${formatStoryEntitySlugList(sceneSetup.references.storyEntityIds, entityRefIndex)}]`;
 }
 
 function formatCharacterAgentIntents(

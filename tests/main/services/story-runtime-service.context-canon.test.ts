@@ -93,10 +93,12 @@ describe('story runtime service context and canon', () => {
       expect(systemText).toContain('DISTINCTIVE_OPENING');
       expect(systemText).toContain('DISTINCTIVE_DEVELOPMENT');
       expect(systemText).toContain('DISTINCTIVE_LENGTH');
-      expect(systemText).toContain('file-ref-1');
-      expect(systemText).toContain('memory-ref-1');
+      // Raw file/memory/event reference ids are intentionally no longer sent to the
+      // narrator (pure noise for prose); only entity ref slugs remain.
+      expect(systemText).not.toContain('file-ref-1');
+      expect(systemText).not.toContain('memory-ref-1');
       expect(systemText).toContain(`storyEntityRefs=[${reference.ref_slug}]`);
-      expect(systemText).toContain('event-ref-1');
+      expect(systemText).not.toContain('event-ref-1');
       expect(systemText).not.toContain(anna.id);
       expect(systemText).not.toContain(guard.id);
       expect(systemText).not.toContain(reference.id);
