@@ -128,7 +128,7 @@ scene-continuity) на практике плывёт. Контекст набл�
 ## Карта I/O стадий
 
 Общие типы:
-- `PlayerInput = { visibleAction, selfReport(Я:), oocDirective(OOC:), selectedChoiceId? }`
+- `PlayerInput = { visibleAction, selfReport(Я:), oocDirective(OOC:) }` — ход всегда текстом, без id
 - `SceneMemory.shared = { location, timeBlock, objectStates[], positions[], present[], currentThread,
   tone, tempo, openQuestions[], beats[] }`
 - `SceneMemory.private[entityId] = { perceptionLog[](окно), psyche{sentiments,beliefs,phantoms,
@@ -139,7 +139,7 @@ scene-continuity) на практике плывёт. Контекст набл�
 
 | # | Стадия | Тип | Путь | IN → OUT |
 |---|--------|-----|------|----------|
-| 1 | Парс ввода | дёшево | крит | `content`,`selectedChoiceId?` → `PlayerInput`; пишет user-сообщение (=`visibleAction`) |
+| 1 | Парс ввода | дёшево | крит | `content` (всегда текст) → `PlayerInput`; пишет user-сообщение (=`visibleAction`) |
 | — | precheck реранкера | дёшево | крит | reranker-конфиг → ok \| **fail-loud** |
 | 3 | Сборка пула | SQL | крит ×1 | SceneMemory + память проекта (сессия напрямую, проект qdrant\*) → `CandidatePool` (кэш на ход) |
 | 4 | Планировщик | LLM | крит | `PlayerInput` + активный набор + shared(beats/currentThread/present) → `PlannerOutput` · retry×3→fail-hard |
@@ -187,8 +187,9 @@ scene-continuity) на практике плывёт. Контекст набл�
    глубокой приватки мыслей/драйвов). Плюс аудит `NpcPublicOutput` (строго публичные поля).
 2. **Двухпроходный экстракт** — что review-gated, что пишется сразу; объём рефлексии для локалки;
    как 9b реконсилит `NpcPrivateProposal` против финальной прозы.
-3. **Фича «Варианты действий» в v2?** Если да — `selectedChoiceId` резолвится в `actionText` =
-   `visibleAction`; если нет — убрать из `PlayerInput`.
+3. ~~Фича «Варианты действий»~~ — **решено:** ход всегда текстом, `selectedChoiceId` убран из
+   контракта. Варианты (если оставляем) — чисто UI: клик вставляет текст варианта в отправку, движок
+   видит обычный ввод.
 4. **Эмбеддер** (только для проектного qdrant-пути) — transformers-local / provider-embedding /
    **не использовать (реранкер по структурным кандидатам)**. Фаворит — последний, qdrant позже.
 5. **Bounding `perceptionLog`** — окно + приватная сводка; компакцию отложили (данных мало, до
