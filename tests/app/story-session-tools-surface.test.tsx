@@ -16,10 +16,13 @@ function activeProps(
     contextActionDisabled: false,
     contextActionLabel: 'Контекст сцены: 12%',
     isDirectionActionDisabled: false,
+    isModelActionDisabled: false,
     isRoleActionDisabled: false,
+    modelActionLabel: 'Модель A',
     onCompleteScene: vi.fn(),
     onContextOpen: vi.fn(),
     onDirectionOpen: vi.fn(),
+    onModelOpen: vi.fn(),
     onOpenCodex: vi.fn(),
     onOpenCompletionReview: vi.fn(),
     onRoleOpen: vi.fn(),
@@ -40,6 +43,7 @@ describe('StorySessionToolsSurface', () => {
   it('renders active scene tools and emits callbacks', () => {
     const onCompleteScene = vi.fn();
     const onContextOpen = vi.fn();
+    const onModelOpen = vi.fn();
     const onOpenCodex = vi.fn();
     const onOpenCompletionReview = vi.fn();
     const onRoleOpen = vi.fn();
@@ -51,6 +55,7 @@ describe('StorySessionToolsSurface', () => {
         {...activeProps({
           onCompleteScene,
           onContextOpen,
+          onModelOpen,
           onOpenCodex,
           onOpenCompletionReview,
           onRoleOpen,
@@ -66,6 +71,9 @@ describe('StorySessionToolsSurface', () => {
       within(toolbar).getByRole('button', { name: 'Контекст сцены: 12%' }),
     ).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Роль: Анна' })).toBeInTheDocument();
+    expect(
+      within(toolbar).getByRole('button', { name: 'Модель проекта: Модель A' }),
+    ).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Открыть кодекс' })).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Сводки сцены: 1' })).toBeInTheDocument();
     expect(within(toolbar).getByRole('button', { name: 'Ревью психики: 2' })).toBeInTheDocument();
@@ -74,6 +82,7 @@ describe('StorySessionToolsSurface', () => {
 
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Контекст сцены: 12%' }));
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Роль: Анна' }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Модель проекта: Модель A' }));
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Открыть кодекс' }));
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Сводки сцены: 1' }));
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Ревью психики: 2' }));
@@ -81,6 +90,7 @@ describe('StorySessionToolsSurface', () => {
 
     expect(onContextOpen).toHaveBeenCalledTimes(1);
     expect(onRoleOpen).toHaveBeenCalledTimes(1);
+    expect(onModelOpen).toHaveBeenCalledTimes(1);
     expect(onOpenCodex).toHaveBeenCalledTimes(1);
     expect(onSceneCheckpointsOpen).toHaveBeenCalledTimes(1);
     expect(onSubjectiveProposalInboxOpen).toHaveBeenCalledTimes(1);

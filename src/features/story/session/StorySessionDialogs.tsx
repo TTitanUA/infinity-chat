@@ -5,6 +5,7 @@ import { StorySceneCheckpointDialog } from '../StorySceneCheckpointDialog';
 import { StoryDebugDialog } from './StoryDebugDialog';
 import { StoryRegenerateNarratorDialog } from './StoryRegenerateNarratorDialog';
 import { StorySceneDirectionDialog } from './StorySceneDirectionDialog';
+import { StorySceneModelDialog } from './StorySceneModelDialog';
 import { StoryScenePlayerRoleDialog } from './StoryScenePlayerRoleDialog';
 import { StorySubjectiveProposalInboxDialog } from './StorySubjectiveProposalInboxDialog';
 
@@ -41,6 +42,9 @@ export type StorySessionDialogsProps = {
     readonly isOpen: boolean;
     readonly direction: ComponentProps<typeof StorySceneDirectionDialog>['direction'] | null;
   };
+  readonly model: ComponentProps<typeof StorySceneModelDialog> & {
+    readonly isOpen: boolean;
+  };
   readonly regenerate: ComponentProps<typeof StoryRegenerateNarratorDialog> & {
     readonly isOpen: boolean;
   };
@@ -59,6 +63,7 @@ export function StorySessionDialogs({
   context,
   debug,
   direction,
+  model,
   regenerate,
   role,
   sceneCheckpoints,
@@ -79,6 +84,7 @@ export function StorySessionDialogs({
       {direction.isOpen && direction.direction !== null ? (
         <StorySceneDirectionDialog {...direction} direction={direction.direction} />
       ) : null}
+      {model.isOpen ? <StorySceneModelDialog {...model} /> : null}
       {regenerate.isOpen ? <StoryRegenerateNarratorDialog {...regenerate} /> : null}
       {trace.dialog}
     </>

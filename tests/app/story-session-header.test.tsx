@@ -35,11 +35,14 @@ describe('StorySessionHeader', () => {
         contextActionDisabled={false}
         contextActionLabel="Контекст сцены: 12%"
         isDirectionActionDisabled={false}
+        isModelActionDisabled={false}
         isRoleActionDisabled={false}
         lengthSignals={lengthSignals()}
+        modelActionLabel="Модель A"
         onCompleteScene={onCompleteScene}
         onContextOpen={onContextOpen}
         onDirectionOpen={vi.fn()}
+        onModelOpen={vi.fn()}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
         onRoleOpen={onRoleOpen}
@@ -94,11 +97,14 @@ describe('StorySessionHeader', () => {
         contextActionDisabled
         contextActionLabel="Контекст сцены: загрузка"
         isDirectionActionDisabled
+        isModelActionDisabled
         isRoleActionDisabled
         lengthSignals={lengthSignals({ status: 'wrap' })}
+        modelActionLabel="Модель A"
         onCompleteScene={onCompleteScene}
         onContextOpen={onContextOpen}
         onDirectionOpen={vi.fn()}
+        onModelOpen={vi.fn()}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
         onRoleOpen={onRoleOpen}

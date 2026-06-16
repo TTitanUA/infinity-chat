@@ -384,6 +384,72 @@
   background: color-mix(in srgb, var(--color-accent) 22%, transparent);
 }
 
+.modelDialog {
+  width: min(640px, calc(100vw - 48px));
+}
+
+.modelBody {
+  display: grid;
+  gap: 14px;
+}
+
+.modelEmpty {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.modelList {
+  display: grid;
+  gap: 8px;
+}
+
+.modelOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-app-bg) 76%, transparent);
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.modelOption:hover:not(:disabled),
+.modelOption:focus-visible {
+  border-color: var(--color-accent);
+  outline: 0;
+  background: var(--color-surface-raised, var(--color-app-bg));
+}
+
+.modelOption:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.modelOptionText {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.modelOptionTitle {
+  overflow: hidden;
+  font-weight: 620;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.modelOptionMeta {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+}
+
 .empty {
   margin: auto;
 }

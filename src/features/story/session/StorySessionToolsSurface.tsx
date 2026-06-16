@@ -1,4 +1,13 @@
-import { BookOpen, Brain, CheckCircle2, FileText, Gauge, ScrollText, UserRound } from 'lucide-react';
+import {
+  BookOpen,
+  Brain,
+  CheckCircle2,
+  Cpu,
+  FileText,
+  Gauge,
+  ScrollText,
+  UserRound,
+} from 'lucide-react';
 import type { JSX } from 'react';
 import { Badge, Button, IconButton, Toolbar } from '@shared/ui';
 import styles from '../StorySessionScreen.module.css';
@@ -10,10 +19,13 @@ export type StorySessionToolsSurfaceProps = {
   readonly contextActionDisabled: boolean;
   readonly contextActionLabel: string;
   readonly isDirectionActionDisabled: boolean;
+  readonly isModelActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
+  readonly modelActionLabel: string;
   readonly onCompleteScene: () => void;
   readonly onContextOpen: () => void;
   readonly onDirectionOpen: () => void;
+  readonly onModelOpen: () => void;
   readonly onOpenCodex: () => void;
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
@@ -35,10 +47,13 @@ export function StorySessionToolsSurface({
   contextActionDisabled,
   contextActionLabel,
   isDirectionActionDisabled,
+  isModelActionDisabled,
   isRoleActionDisabled,
+  modelActionLabel,
   onCompleteScene,
   onContextOpen,
   onDirectionOpen,
+  onModelOpen,
   onOpenCodex,
   onOpenCompletionReview,
   onRoleOpen,
@@ -109,6 +124,14 @@ export function StorySessionToolsSurface({
         onClick={onDirectionOpen}
       >
         <Gauge aria-hidden="true" size={16} />
+      </IconButton>
+      <IconButton
+        className={styles.headerToolButton}
+        disabled={isModelActionDisabled}
+        label={`Модель проекта: ${modelActionLabel}`}
+        onClick={onModelOpen}
+      >
+        <Cpu aria-hidden="true" size={16} />
       </IconButton>
       <IconButton className={styles.headerToolButton} label="Открыть кодекс" onClick={onOpenCodex}>
         <BookOpen aria-hidden="true" size={16} />

@@ -77,6 +77,7 @@ export function StorySessionScreen({
   const [roleDraft, setRoleDraft] = useState<ScenePlayerRoleDraft | null>(null);
   const [isDirectionDialogOpen, setIsDirectionDialogOpen] = useState(false);
   const [directionDraft, setDirectionDraft] = useState<SceneDirectionFormDraft | null>(null);
+  const [isModelDialogOpen, setIsModelDialogOpen] = useState(false);
   const [debugMessage, setDebugMessage] = useState<ChatMessage | null>(null);
   const [regeneratingMessage, setRegeneratingMessage] = useState<ChatMessage | null>(null);
   const [isSceneCheckpointsDialogOpen, setIsSceneCheckpointsDialogOpen] = useState(false);
@@ -101,6 +102,10 @@ export function StorySessionScreen({
   const sceneCheckpointsQueryKey = useMemo(
     () => ['storySceneCheckpoints', projectId, sessionId] as const,
     [projectId, sessionId],
+  );
+  const projectConfigurationQueryKey = useMemo(
+    () => ['story-session', 'project-configuration', projectId] as const,
+    [projectId],
   );
   const currentSession = sessionOverride?.id === session.id ? sessionOverride : session;
   const sessionState = useMemo(() => getStorySessionState(currentSession), [currentSession]);
@@ -155,6 +160,17 @@ export function StorySessionScreen({
   const charactersQuery = useQuery({
     queryKey: ['story-session-role-characters', projectId],
     queryFn: () => window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
+  });
+  const projectConfigurationQuery = useQuery({
+    queryKey: projectConfigurationQueryKey,
+    queryFn: () => window.infinity.projects.getConfiguration({ projectId }),
+  });
+  const projectProviderId = projectConfigurationQuery.data?.providerId ?? null;
+  const providerSelectionsQuery = useQuery({
+    enabled: typeof projectProviderId === 'string',
+    queryKey: ['story-session', 'provider-selections', projectProviderId] as const,
+    queryFn: () =>
+      window.infinity.models.getProviderSelections({ providerId: projectProviderId ?? '' }),
   });
   const storyEntityLabelById = useMemo(
     () =>
@@ -332,6 +348,26 @@ export function StorySessionScreen({
       setIsDirectionDialogOpen(false);
       setDirectionDraft(null);
       updateSessionCache(updatedSession);
+      invalidateContextState();
+    },
+  });
+  const updateProjectModelMutation = useMutation({
+    mutationFn: (chatModelId: string) => {
+      const configuration = projectConfigurationQuery.data;
+
+      if (configuration === undefined) {
+        throw new Error('Конфигурация проекта ещё не загружена.');
+      }
+
+      return window.infinity.projects.updateConfiguration({ ...configuration, chatModelId });
+    },
+    onError: (error) => {
+      setRuntimeError(toStorySessionUserFacingError(error, 'Не удалось сменить модель проекта.'));
+    },
+    onSuccess: (configuration) => {
+      setRuntimeError(null);
+      setIsModelDialogOpen(false);
+      queryClient.setQueryData(projectConfigurationQueryKey, configuration);
       invalidateContextState();
     },
   });
@@ -588,6 +624,19 @@ export function StorySessionScreen({
     void onOpenCompletionReviewPage?.();
   }
 
+  const projectChatModels = (providerSelectionsQuery.data?.selectedModels ?? []).filter(
+    (model) => model.modelType === 'chat',
+  );
+  const currentProjectModelId = projectConfigurationQuery.data?.chatModelId ?? null;
+  const currentProjectModelLabel =
+    projectChatModels.find((model) => model.id === currentProjectModelId)?.displayName ??
+    'не выбрана';
+  const isModelActionDisabled =
+    projectConfigurationQuery.isPending ||
+    providerSelectionsQuery.isPending ||
+    updateProjectModelMutation.isPending ||
+    projectChatModels.length === 0;
+
   return (
     <StorySessionScreenView
       composer={{
@@ -659,6 +708,14 @@ export function StorySessionScreen({
           onDirectionChange: (patch) =>
             setDirectionDraft((current) => (current === null ? current : { ...current, ...patch })),
           onSave: handleDirectionSave,
+        },
+        model: {
+          currentModelId: currentProjectModelId,
+          isOpen: isModelDialogOpen,
+          isSaving: updateProjectModelMutation.isPending,
+          models: providerSelectionsQuery.data?.selectedModels ?? [],
+          onClose: () => setIsModelDialogOpen(false),
+          onSelect: (modelId) => updateProjectModelMutation.mutate(modelId),
         },
         regenerate: {
           error:
@@ -776,6 +833,9 @@ export function StorySessionScreen({
         isDirectionActionDisabled: isReadOnly || updateSceneDirectionMutation.isPending,
         onDirectionOpen: handleDirectionDialogOpen,
         sceneDirectionLabel: getSceneDirectionSummaryLabel(sceneDirection),
+        isModelActionDisabled,
+        modelActionLabel: currentProjectModelLabel,
+        onModelOpen: () => setIsModelDialogOpen(true),
         pendingCompletionReviewAvailable: pendingCompletionReview !== null,
         sceneCheckpointActionLabel,
         sceneCheckpointReviewCount,

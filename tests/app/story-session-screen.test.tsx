@@ -117,6 +117,29 @@ describe('StorySessionScreen', () => {
     ).toBeInTheDocument();
   });
 
+  it('switches the project model from the toolbar', async () => {
+    renderStory();
+
+    const modelButton = await screen.findByRole('button', {
+      name: 'Модель проекта: Модель A',
+    });
+    fireEvent.click(modelButton);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Модель проекта' });
+    expect(within(dialog).getByRole('button', { name: 'Модель A' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Модель B' }));
+
+    await waitFor(() => {
+      expect(window.infinity.projects.updateConfiguration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'project-1',
+          providerId: 'provider-1',
+          chatModelId: 'model-chat-2',
+        }),
+      );
+    });
+  });
+
   it('hides the tone and tempo control on a finished scene', async () => {
     const completedSession = session({
       status: 'completed',

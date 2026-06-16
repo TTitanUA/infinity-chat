@@ -448,6 +448,63 @@ export function getStorySessionScreenStreamListener(): ((event: StoryStreamEvent
   return storySessionScreenStreamListener;
 }
 
+export type ProjectConfiguration = IpcResponse<'projects:getConfiguration'>;
+export type ProviderSelections = IpcResponse<'models:getProviderSelections'>;
+export type ProviderModel = ProviderSelections['selectedModels'][number];
+
+export function providerModel(overrides: Partial<ProviderModel> = {}): ProviderModel {
+  return {
+    id: 'model-chat-1',
+    providerId: 'provider-1',
+    providerModelId: 'gpt-chat',
+    displayName: 'Модель A',
+    name: 'Модель A',
+    modelType: 'chat',
+    contextWindow: 128000,
+    supportsStreaming: true,
+    supportsVision: false,
+    supportsEmbeddings: false,
+    tokenizerProfile: { kind: 'estimated' },
+    rerankerSettings: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    ...overrides,
+  };
+}
+
+export function projectConfiguration(
+  overrides: Partial<ProjectConfiguration> = {},
+): ProjectConfiguration {
+  return {
+    projectId: 'project-1',
+    providerId: 'provider-1',
+    chatModelId: 'model-chat-1',
+    embeddingModelId: null,
+    rerankerModelId: null,
+    prompts: { systemPrompt: '' },
+    memory: {
+      enabled: true,
+      scopes: ['user', 'project', 'session', 'file'],
+      types: ['fact', 'preference', 'rule', 'note', 'project-state', 'session-state'],
+      selectedMemoryIds: [],
+    },
+    ...overrides,
+  };
+}
+
+export function providerSelections(overrides: Partial<ProviderSelections> = {}): ProviderSelections {
+  return {
+    selectedModels: [
+      providerModel({ id: 'model-chat-1', displayName: 'Модель A' }),
+      providerModel({ id: 'model-chat-2', displayName: 'Модель B', contextWindow: 200000 }),
+    ],
+    defaultChatModelId: 'model-chat-1',
+    defaultEmbeddingModelId: null,
+    defaultRerankerModelId: null,
+    ...overrides,
+  };
+}
+
 export function setupStorySessionScreenTestBridge(
   options: StorySessionScreenTestBridgeOptions = {},
 ): void {
@@ -907,6 +964,16 @@ export function setupStorySessionScreenTestBridge(
         getContextState: vi.fn(),
         onStreamEvent: vi.fn(),
         sendMessage: vi.fn(),
+      },
+      projects: {
+        getConfiguration: vi.fn(async () => projectConfiguration()),
+        updateConfiguration: vi.fn(
+          async (input: IpcRequest<'projects:updateConfiguration'>) =>
+            projectConfiguration(input),
+        ),
+      },
+      models: {
+        getProviderSelections: vi.fn(async () => providerSelections()),
       },
     } satisfies Partial<ElectronBridge>,
   });

@@ -13,12 +13,15 @@ export type StorySessionHeaderProps = {
   readonly contextActionDisabled: boolean;
   readonly contextActionLabel: string;
   readonly isDirectionActionDisabled: boolean;
+  readonly isModelActionDisabled: boolean;
   readonly isRoleActionDisabled: boolean;
   readonly lengthSignals: SceneLengthSignals;
+  readonly modelActionLabel: string;
   readonly onBackToProject?: (() => void) | undefined;
   readonly onCompleteScene: () => void;
   readonly onContextOpen: () => void;
   readonly onDirectionOpen: () => void;
+  readonly onModelOpen: () => void;
   readonly onOpenCodex: () => void;
   readonly onOpenCompletionReview: () => void;
   readonly onRoleOpen: () => void;
@@ -41,12 +44,15 @@ export function StorySessionHeader({
   contextActionDisabled,
   contextActionLabel,
   isDirectionActionDisabled,
+  isModelActionDisabled,
   isRoleActionDisabled,
   lengthSignals,
+  modelActionLabel,
   onBackToProject,
   onCompleteScene,
   onContextOpen,
   onDirectionOpen,
+  onModelOpen,
   onOpenCodex,
   onOpenCompletionReview,
   onRoleOpen,
@@ -92,10 +98,13 @@ export function StorySessionHeader({
         contextActionDisabled={contextActionDisabled}
         contextActionLabel={contextActionLabel}
         isDirectionActionDisabled={isDirectionActionDisabled}
+        isModelActionDisabled={isModelActionDisabled}
         isRoleActionDisabled={isRoleActionDisabled}
+        modelActionLabel={modelActionLabel}
         onCompleteScene={onCompleteScene}
         onContextOpen={onContextOpen}
         onDirectionOpen={onDirectionOpen}
+        onModelOpen={onModelOpen}
         onOpenCodex={onOpenCodex}
         onOpenCompletionReview={onOpenCompletionReview}
         onRoleOpen={onRoleOpen}
