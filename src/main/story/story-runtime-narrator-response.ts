@@ -695,8 +695,8 @@ function findLatestStoryAgenticFrameSummary(
 
     if (beat.trim().length > 0 || eventSummary.trim().length > 0) {
       return {
-        beat: truncateStoryRecentContext(beat, 600),
-        eventSummary: truncateStoryRecentContext(eventSummary, 800),
+        beat: truncateStoryRecentContext(beat, 800),
+        eventSummary: truncateStoryRecentContext(eventSummary, 1400),
       };
     }
   }
@@ -710,8 +710,10 @@ function formatStoryRecentTranscriptDigest(
 ): string {
   return publicRecentMessages
     .filter((message) => message.id !== currentAssistantMessageId)
-    .slice(-6)
-    .map((message) => `${message.role}: ${truncateStoryRecentContext(message.content.trim(), 280)}`)
+    .slice(-10)
+    .map(
+      (message) => `${message.role}: ${truncateStoryRecentContext(message.content.trim(), 1200)}`,
+    )
     .filter((line) => line.trim().length > 0)
     .join('\n');
 }

@@ -513,7 +513,7 @@ function formatRecentMessages(messages: readonly MessageRow[]): string {
   }
 
   return messages
-    .slice(-12)
+    .slice(-16)
     .map((message) => {
       const projectedMessage = projectStoryMessageForPublicTranscript(message);
 

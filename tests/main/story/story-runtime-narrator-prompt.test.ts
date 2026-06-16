@@ -25,7 +25,10 @@ describe('story runtime narrator prompt', () => {
     );
     expect(prompt.indexOf('Story project setup:')).toBeLessThan(prompt.indexOf('Scene setup:'));
     expect(prompt).toContain(
-      'scenePriorityPolicy: текущая Scene setup важнее общей памяти проекта, если они конфликтуют.',
+      'scenePriorityPolicy: Scene setup задает старт сцены и важнее общей памяти проекта при конфликте; но текущее состояние сцены и недавние ходы важнее стартовой заготовки, когда сцена уже продвинулась (актуальная локация, уже сыгранные события, полученные ответы).',
+    );
+    expect(prompt).toContain(
+      '- Scene setup (location, openingSituation) задает только начало сцены; если сцена уже сдвинулась',
     );
     expect(prompt).not.toContain('assistant should');
   });
@@ -48,7 +51,10 @@ describe('story runtime narrator prompt', () => {
     expect(prompt).toContain(
       'не выводи варианты действий, состояние сцены, debug-поля или metadata',
     );
-    expect(prompt).toContain('sceneStatePolicy: подсказки для непрерывности');
+    expect(prompt).toContain(
+      'sceneStatePolicy: это актуальная непрерывность сцены; при конфликте со стартовой Scene setup',
+    );
+    expect(prompt).toContain('scene.location: SCENE_LOCATION_MARKER (текущая локация');
     expect(prompt).toContain('держи механику и debug-данные как скрытые ограничения');
     expect(prompt).not.toContain('unless the player explicitly asks');
     expect(prompt).not.toContain('choices/scene-state/debug metadata');
