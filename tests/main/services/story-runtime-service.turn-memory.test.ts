@@ -422,7 +422,12 @@ describe('story runtime service turn memory', () => {
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
-      async *streamChat() {
+      async *streamChat(input) {
+        if (JSON.stringify(input.messages).includes('следишь за непрерывностью сцены')) {
+          yield { type: 'delta', delta: '{"location":null,"newFacts":[]}' };
+          yield { type: 'completed', finishReason: 'stop' };
+          return;
+        }
         attempt += 1;
 
         if (attempt === 1) {

@@ -90,6 +90,37 @@ export async function recordStoryMemoryExtractionPolicyFailureJournal(
   });
 }
 
+export async function recordStorySceneContinuityFailureJournal(
+  journal: StoryRuntimeJournal | undefined,
+  input: {
+    readonly projectId: string;
+    readonly sessionId: string;
+    readonly runId: string;
+    readonly userMessageId: string;
+    readonly assistantMessageId: string;
+    readonly error: unknown;
+  },
+): Promise<void> {
+  await recordStoryJournalSafely(journal, {
+    level: 'warn',
+    source: 'main',
+    area: 'story',
+    event: 'story.scene_continuity.failed',
+    message: 'Scene continuity update failed after story narrator turn.',
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+    runId: input.runId,
+    details: {
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      userMessageId: input.userMessageId,
+      assistantMessageId: input.assistantMessageId,
+    },
+    error: storyErrorToJournalError(input.error),
+  });
+}
+
 export async function recordStoryJournalSafely(
   journal: StoryRuntimeJournal | undefined,
   input: RecordJournalEntryInput,

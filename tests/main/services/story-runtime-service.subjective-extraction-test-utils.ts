@@ -260,11 +260,9 @@ export function createSubjectiveExtractionProviderHarness(): {
       };
     }
 
-    if (text.includes('scene-state continuity extraction pass')) {
-      callOrder.push('mechanics');
+    if (text.includes('следишь за непрерывностью сцены')) {
       return {
-        content:
-          '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
+        content: '{"location":null,"newFacts":[]}',
         finishReason: 'stop',
       };
     }

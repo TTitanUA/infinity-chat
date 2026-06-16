@@ -123,7 +123,8 @@ describe('story runtime service subjective extraction', () => {
         'subjective',
       ]);
       expect(streamChat).toHaveBeenCalledTimes(1);
-      expect(completeChat).toHaveBeenCalledTimes(5);
+      // planner, agent, composer, player-self-report, subjective, scene-continuity.
+      expect(completeChat).toHaveBeenCalledTimes(6);
       const manualProposal = pending.find(
         (proposal) => proposal.source === 'manual' && proposal.kind === 'sentiment',
       );

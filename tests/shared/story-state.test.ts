@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { applyStoryMechanicsDelta, createInitialStoryMechanicsState } from '@shared/story-state';
+import {
+  applyStoryMechanicsDelta,
+  createInitialStoryMechanicsState,
+  MAX_STORY_ESTABLISHED_FACTS,
+} from '@shared/story-state';
 import type { StoryProjectSettings, StoryScenePreparation } from '@shared/story-settings';
 
 describe('story mechanics state', () => {
@@ -166,6 +170,85 @@ describe('story mechanics state', () => {
     });
     expect(projectSettings.mechanics.stats[0]?.value).toBe(1);
     expect(state.scene.location).toBe('Kitchen');
+  });
+
+  it('appends and de-duplicates established facts across scene deltas', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          location: 'Riverside path',
+          establishedFacts: [
+            'Moved from the kitchen to the riverside',
+            'Asked about grandfather',
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Scene moved.' },
+      },
+    });
+
+    expect(first.state.scene.location).toBe('Riverside path');
+    expect(first.state.scene.establishedFacts).toEqual([
+      'Moved from the kitchen to the riverside',
+      'Asked about grandfather',
+    ]);
+
+    const second = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          establishedFacts: [
+            'Asked about grandfather',
+            'Grandfather is the reason for the visit',
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'New fact established.' },
+      },
+    });
+
+    expect(second.state.scene.establishedFacts).toEqual([
+      'Moved from the kitchen to the riverside',
+      'Asked about grandfather',
+      'Grandfather is the reason for the visit',
+    ]);
+    expect(second.state.scene.location).toBe('Riverside path');
+  });
+
+  it('caps established facts to the most recent MAX_STORY_ESTABLISHED_FACTS entries', () => {
+    let current = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    for (let index = 0; index < MAX_STORY_ESTABLISHED_FACTS + 6; index += 1) {
+      current = applyStoryMechanicsDelta({
+        state: current,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { establishedFacts: [`Fact ${index}`] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Accumulate.' },
+        },
+      }).state;
+    }
+
+    expect(current.scene.establishedFacts).toHaveLength(MAX_STORY_ESTABLISHED_FACTS);
+    expect(current.scene.establishedFacts?.[0]).toBe('Fact 6');
+    expect(current.scene.establishedFacts?.at(-1)).toBe(
+      `Fact ${MAX_STORY_ESTABLISHED_FACTS + 5}`,
+    );
   });
 });
 

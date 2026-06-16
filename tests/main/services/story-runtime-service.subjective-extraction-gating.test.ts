@@ -71,12 +71,8 @@ describe('story runtime service subjective extraction gating', () => {
         throw new Error('PRIVATE_PROVIDER_STACK should not leak');
       }
 
-      if (text.includes('scene-state continuity extraction pass')) {
-        return {
-          content:
-            '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
-          finishReason: 'stop',
-        };
+      if (text.includes('следишь за непрерывностью сцены')) {
+        return { content: '{"location":null,"newFacts":[]}', finishReason: 'stop' };
       }
 
       throw new Error(`Unexpected hidden story completeChat request: ${text}`);
@@ -186,12 +182,8 @@ describe('story runtime service subjective extraction gating', () => {
         throw new Error('Non-agentic turns must not run subjective proposal extraction.');
       }
 
-      if (text.includes('scene-state continuity extraction pass')) {
-        return {
-          content:
-            '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
-          finishReason: 'stop',
-        };
+      if (text.includes('следишь за непрерывностью сцены')) {
+        return { content: '{"location":null,"newFacts":[]}', finishReason: 'stop' };
       }
 
       throw new Error(`Unexpected hidden story completeChat request: ${text}`);
@@ -225,7 +217,9 @@ describe('story runtime service subjective extraction gating', () => {
       });
 
       expect(pending).toEqual([]);
-      expect(completeChat).not.toHaveBeenCalled();
+      // Only the scene-continuity pass runs for legacy non-agentic turns; the
+      // subjective proposal extractor stays skipped (its branch throws if hit).
+      expect(completeChat).toHaveBeenCalledTimes(1);
       expect(readStorySubjectiveProposalsMetadata(result.assistantMessage)).toMatchObject({
         status: 'skipped',
         items: [],

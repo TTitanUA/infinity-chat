@@ -112,6 +112,11 @@ function createNarratorAdapter(capturedMessages: ProviderChatMessage[][]): Provi
     kind: 'mock',
     listModels: async () => [],
     async *streamChat(input) {
+      if (JSON.stringify(input.messages).includes('следишь за непрерывностью сцены')) {
+        yield { type: 'delta', delta: '{"location":null,"newFacts":[]}' };
+        yield { type: 'completed', finishReason: 'stop' };
+        return;
+      }
       capturedMessages.push([...input.messages]);
       yield { type: 'delta', delta: `Narrator branch ${capturedMessages.length}` };
       yield { type: 'completed', finishReason: 'stop' };

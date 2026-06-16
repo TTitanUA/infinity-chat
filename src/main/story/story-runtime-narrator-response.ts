@@ -19,7 +19,7 @@ import { mapMessage } from '@main/services/mappers';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { parseMemorySettings } from '@shared/memory-settings';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
-import { storyMechanicsStateSchema } from '@shared/story-state';
+import { storyMechanicsStateSchema, type StoryMechanicsState } from '@shared/story-state';
 import { buildStoryCanonContext } from './story-canon-context';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
 import {
@@ -68,8 +68,13 @@ import {
 import {
   recordStoryContextAssemblyJournal,
   recordStoryMemoryExtractionPolicyFailureJournal,
+  recordStorySceneContinuityFailureJournal,
   type StoryRuntimeJournal,
 } from './story-runtime-narrator-journal';
+import {
+  buildStorySceneContinuityDelta,
+  extractStorySceneContinuity,
+} from './story-scene-continuity-extractor';
 import { validateStoryNarratorOutput } from './story-runtime-narrator-output-guardrails';
 import { updateStoryNarrativeQualityMetadata } from './story-runtime-narrator-quality-metadata';
 import {
@@ -529,6 +534,23 @@ export async function createStoryNarratorResponse(input: {
       settings: providerSettings,
     });
   const assistantMessage = assistantMessageWithSubjectiveProposals;
+  await updateStorySceneContinuitySafely({
+    repositories: input.repositories,
+    journal: input.journal,
+    adapter,
+    providerId: provider.id,
+    model: chatModel.provider_model_id,
+    settings: providerSettings,
+    runId,
+    projectId: input.project.id,
+    sessionId: input.session.id,
+    userMessageId: input.userMessage.id,
+    assistantMessageId: assistantMessage.id,
+    currentState: stateBefore,
+    storyEntityRefs,
+    playerAction: inputSplit.playerAction,
+    narratorProse: assistantMessage.content,
+  });
   const memorySettings = parseMemorySettings(
     await input.repositories.appSettings.get('memorySettings'),
   );
@@ -555,6 +577,77 @@ export async function createStoryNarratorResponse(input: {
     ...result,
     assistantMessage: mapMessage(assistantMessage),
   };
+}
+
+async function updateStorySceneContinuitySafely(input: {
+  readonly repositories: Repositories;
+  readonly journal: StoryRuntimeJournal | undefined;
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly runId: string;
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly userMessageId: string;
+  readonly assistantMessageId: string;
+  readonly currentState: StoryMechanicsState;
+  readonly storyEntityRefs: readonly StoryRuntimeEntityRef[];
+  readonly playerAction: string;
+  readonly narratorProse: string;
+}): Promise<void> {
+  try {
+    const result = await extractStorySceneContinuity({
+      adapter: input.adapter,
+      providerId: input.providerId,
+      model: input.model,
+      settings: input.settings,
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      currentState: input.currentState,
+      storyEntityRefs: input.storyEntityRefs,
+      playerAction: input.playerAction,
+      narratorProse: input.narratorProse,
+    });
+
+    if (!result.ok) {
+      await recordStorySceneContinuityFailureJournal(input.journal, {
+        projectId: input.projectId,
+        sessionId: input.sessionId,
+        runId: input.runId,
+        userMessageId: input.userMessageId,
+        assistantMessageId: input.assistantMessageId,
+        error: result.error,
+      });
+      return;
+    }
+
+    const delta = buildStorySceneContinuityDelta({
+      currentState: input.currentState,
+      extraction: result.extraction,
+    });
+
+    if (delta === null) {
+      return;
+    }
+
+    await input.repositories.storyState.applyDelta({
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      userMessageId: input.userMessageId,
+      assistantMessageId: input.assistantMessageId,
+      delta,
+    });
+  } catch (error) {
+    await recordStorySceneContinuityFailureJournal(input.journal, {
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      userMessageId: input.userMessageId,
+      assistantMessageId: input.assistantMessageId,
+      error,
+    });
+  }
 }
 
 async function runStoryMemoryExtractionPolicySafely(

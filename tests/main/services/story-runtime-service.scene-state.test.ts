@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import { storyMechanicsStateSchema } from '@shared/story-state';
 import {
   createBackendFixture,
   createMockStoryProject,
@@ -89,7 +90,7 @@ describe('story runtime service scene state compatibility', () => {
 
       expect(narratorSystemText).toContain('Текущее проверенное состояние сцены');
       expect(narratorSystemText).toContain(
-        'подсказки для непрерывности, не игровые правила и не разрешение исходов',
+        'при конфликте со стартовой Scene setup (location, openingSituation) верь этому состоянию и недавним ходам',
       );
       expect(narratorSystemText).not.toContain('Current session mechanics state');
       expect(narratorSystemText).toContain('trust (DISTINCTIVE_STAT Trust)=2 range[-3,3]');
@@ -110,8 +111,10 @@ describe('story runtime service scene state compatibility', () => {
       async *streamChat(input) {
         const systemText =
           input.messages.find((message) => message.role === 'system')?.content ?? '';
-        if (systemText.includes('scene-state continuity extraction pass')) {
-          throw new Error('Scene-state extraction is disabled for story turns.');
+        if (systemText.includes('следишь за непрерывностью сцены')) {
+          yield { type: 'delta', delta: '{"location":null,"newFacts":[]}' };
+          yield { type: 'completed', finishReason: 'stop' };
+          return;
         }
         yield { type: 'delta', delta: 'Нарратор оставляет видимую прозу без JSON.' };
         yield { type: 'completed', finishReason: 'stop' };
@@ -174,8 +177,10 @@ describe('story runtime service scene state compatibility', () => {
       async *streamChat(input) {
         const systemText =
           input.messages.find((message) => message.role === 'system')?.content ?? '';
-        if (systemText.includes('scene-state continuity extraction pass')) {
-          throw new Error('Scene-state extraction is disabled for story turns.');
+        if (systemText.includes('следишь за непрерывностью сцены')) {
+          yield { type: 'delta', delta: '{"location":null,"newFacts":[]}' };
+          yield { type: 'completed', finishReason: 'stop' };
+          return;
         }
         narratorCallCount += 1;
         yield { type: 'delta', delta: `Ответ ${narratorCallCount}` };
@@ -235,15 +240,17 @@ describe('story runtime service scene state compatibility', () => {
     }
   });
 
-  it('leaves scene state unchanged because post-turn extraction is disabled', async () => {
+  it('leaves scene state unchanged when continuity extraction reports no change', async () => {
     const fakeAdapter: ProviderAdapter = {
       kind: 'mock',
       listModels: async () => [],
       async *streamChat(input) {
         const systemText =
           input.messages.find((message) => message.role === 'system')?.content ?? '';
-        if (systemText.includes('scene-state continuity extraction pass')) {
-          throw new Error('Scene-state extraction is disabled for story turns.');
+        if (systemText.includes('следишь за непрерывностью сцены')) {
+          yield { type: 'delta', delta: '{"location":null,"newFacts":[]}' };
+          yield { type: 'completed', finishReason: 'stop' };
+          return;
         }
         yield { type: 'delta', delta: 'Видимая проза завершена.' };
         yield { type: 'completed', finishReason: 'stop' };
@@ -293,6 +300,90 @@ describe('story runtime service scene state compatibility', () => {
       });
       expect(deltas).toEqual([]);
       expect(currentSnapshot).toEqual(initialSnapshot);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('persists a scene-state delta when continuity extraction reports a moved location', async () => {
+    const capturedMessages: ProviderChatMessage[][] = [];
+    const fakeAdapter: ProviderAdapter = {
+      kind: 'mock',
+      listModels: async () => [],
+      async *streamChat(input) {
+        capturedMessages.push([...input.messages]);
+        const systemText =
+          input.messages.find((message) => message.role === 'system')?.content ?? '';
+        if (systemText.includes('следишь за непрерывностью сцены')) {
+          yield {
+            type: 'delta',
+            delta:
+              '{"location":"DISTINCTIVE_NEW_LOCATION тропинка у реки","newFacts":["игрок перешёл из двора на тропинку у реки","игрок ответил, что приехал ради деда"]}',
+          };
+          yield { type: 'completed', finishReason: 'stop' };
+          return;
+        }
+        yield { type: 'delta', delta: 'Нарратор продолжает сцену.' };
+        yield { type: 'completed', finishReason: 'stop' };
+      },
+    };
+    const fixture = await createBackendFixture({ get: () => fakeAdapter });
+
+    try {
+      const project = await createMockStoryProject(fixture.backend);
+      await setStorySettings(fixture.backend, project.defaultSession.id, readySceneSettings());
+
+      await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я выхожу из двора и иду к реке.',
+        },
+        vi.fn(),
+      );
+
+      const deltasAfterFirst = await fixture.backend.repositories.storyState.listDeltasForSession(
+        project.defaultSession.id,
+      );
+      const snapshotAfterFirst = await fixture.backend.repositories.storyState.getCurrentSnapshot({
+        projectId: project.project.id,
+        sessionId: project.defaultSession.id,
+      });
+
+      expect(deltasAfterFirst).toHaveLength(1);
+      expect(snapshotAfterFirst?.revision).toBe(1);
+      const stateAfterFirst = storyMechanicsStateSchema.parse(snapshotAfterFirst!.state_json);
+      expect(stateAfterFirst.scene.location).toBe('DISTINCTIVE_NEW_LOCATION тропинка у реки');
+      expect(stateAfterFirst.scene.establishedFacts).toEqual([
+        'игрок перешёл из двора на тропинку у реки',
+        'игрок ответил, что приехал ради деда',
+      ]);
+
+      await fixture.backend.services.storyRuntime.sendTurn(
+        {
+          projectId: project.project.id,
+          sessionId: project.defaultSession.id,
+          content: 'Я оглядываюсь по сторонам.',
+        },
+        vi.fn(),
+      );
+
+      const deltasAfterSecond = await fixture.backend.repositories.storyState.listDeltasForSession(
+        project.defaultSession.id,
+      );
+
+      // The same location and facts repeat, so dedupe keeps a single delta.
+      expect(deltasAfterSecond).toHaveLength(1);
+
+      const lastNarratorSystemText = capturedMessages
+        .map((messages) => messages.find((message) => message.role === 'system')?.content ?? '')
+        .filter((text) => text.includes('Ты русский нарратор'))
+        .at(-1);
+
+      expect(lastNarratorSystemText).toContain(
+        'scene.location: DISTINCTIVE_NEW_LOCATION тропинка у реки (текущая локация',
+      );
+      expect(lastNarratorSystemText).toContain('игрок ответил, что приехал ради деда');
     } finally {
       await fixture.cleanup();
     }
@@ -405,8 +496,10 @@ describe('story runtime service scene state compatibility', () => {
         capturedMessages.push([...input.messages]);
         const systemText =
           input.messages.find((message) => message.role === 'system')?.content ?? '';
-        if (systemText.includes('scene-state continuity extraction pass')) {
-          throw new Error('Scene-state extraction is disabled for story turns.');
+        if (systemText.includes('следишь за непрерывностью сцены')) {
+          yield { type: 'delta', delta: '{"location":null,"newFacts":[]}' };
+          yield { type: 'completed', finishReason: 'stop' };
+          return;
         }
         narratorCallCount += 1;
         yield { type: 'delta', delta: `Ответ ${narratorCallCount}` };

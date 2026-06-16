@@ -21,8 +21,11 @@ export const storyMechanicsSceneStateSchema = z
     timeBlock: z.string().nullable(),
     toneTags: z.array(z.string()),
     objective: z.string().nullable(),
+    establishedFacts: z.array(z.string().trim().min(1).max(400)).max(64).optional(),
   })
   .strict();
+
+export const MAX_STORY_ESTABLISHED_FACTS = 24;
 
 export const storyMechanicsStateSchema = z
   .object({
@@ -56,6 +59,7 @@ export const storyMechanicsSceneDeltaSchema = z
     timeBlock: z.string().nullable().optional(),
     toneTags: z.array(z.string()).optional(),
     objective: z.string().nullable().optional(),
+    establishedFacts: z.array(z.string().trim().min(1).max(240)).max(8).optional(),
   })
   .strict();
 
@@ -170,22 +174,7 @@ export function applyStoryMechanicsDelta(
     ...state,
     stats: nextStats,
     flags: nextFlags,
-    scene:
-      delta.scene === undefined
-        ? {
-            ...state.scene,
-            participants: [...state.scene.participants],
-            toneTags: [...state.scene.toneTags],
-          }
-        : {
-            ...state.scene,
-            ...delta.scene,
-            participants: [...state.scene.participants],
-            toneTags:
-              delta.scene.toneTags !== undefined
-                ? [...delta.scene.toneTags]
-                : [...state.scene.toneTags],
-          },
+    scene: mergeStorySceneState(state.scene, delta.scene),
   });
 
   return {
@@ -198,6 +187,68 @@ export function applyStoryMechanicsDelta(
     },
     rejectedChanges,
   };
+}
+
+function mergeStorySceneState(
+  scene: StoryMechanicsState['scene'],
+  sceneDelta: StoryMechanicsStateDelta['scene'],
+): StoryMechanicsState['scene'] {
+  const next: StoryMechanicsState['scene'] = {
+    ...scene,
+    participants: [...scene.participants],
+    toneTags: [...scene.toneTags],
+    ...(scene.establishedFacts !== undefined
+      ? { establishedFacts: [...scene.establishedFacts] }
+      : {}),
+  };
+
+  if (sceneDelta === undefined) {
+    return next;
+  }
+
+  if (sceneDelta.location !== undefined) {
+    next.location = sceneDelta.location;
+  }
+  if (sceneDelta.timeBlock !== undefined) {
+    next.timeBlock = sceneDelta.timeBlock;
+  }
+  if (sceneDelta.objective !== undefined) {
+    next.objective = sceneDelta.objective;
+  }
+  if (sceneDelta.toneTags !== undefined) {
+    next.toneTags = [...sceneDelta.toneTags];
+  }
+  if (sceneDelta.establishedFacts !== undefined) {
+    next.establishedFacts = mergeStoryEstablishedFacts(
+      scene.establishedFacts ?? [],
+      sceneDelta.establishedFacts,
+    );
+  }
+
+  return next;
+}
+
+function mergeStoryEstablishedFacts(
+  existing: readonly string[],
+  additions: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+
+  for (const fact of [...existing, ...additions]) {
+    const trimmed = fact.trim();
+
+    if (trimmed.length === 0 || seen.has(trimmed)) {
+      continue;
+    }
+
+    seen.add(trimmed);
+    merged.push(trimmed);
+  }
+
+  return merged.length <= MAX_STORY_ESTABLISHED_FACTS
+    ? merged
+    : merged.slice(merged.length - MAX_STORY_ESTABLISHED_FACTS);
 }
 
 function clamp(value: number, min: number, max: number): number {

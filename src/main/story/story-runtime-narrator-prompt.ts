@@ -231,6 +231,7 @@ function formatCurrentMechanicsState(
     `scene.timeBlock: ${state.scene.timeBlock ?? 'none'}`,
     `scene.toneTags: ${formatList(state.scene.toneTags)}`,
     `scene.objective: ${state.scene.objective ?? 'none'}`,
+    `scene.establishedFacts: ${formatList(state.scene.establishedFacts ?? [])}`,
   ];
 }
 

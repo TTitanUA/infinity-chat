@@ -57,12 +57,8 @@ describe('story runtime service agentic pipeline', () => {
                 '{"publicIntent":"Watch the player from the doorway.","speech":null,"action":"задерживается у двери","visibleEmotion":"настороженность","publicConstraints":["говорить мало"],"privateReasoning":"PRIVATE_BORIS_SECRET should stay hidden"}',
             };
           }
-        } else if (text.includes('scene-state continuity extraction pass')) {
-          yield {
-            type: 'delta',
-            delta:
-              '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
-          };
+        } else if (text.includes('следишь за непрерывностью сцены')) {
+          yield { type: 'delta', delta: '{"location":null,"newFacts":[]}' };
         } else {
           yield {
             type: 'delta',
@@ -313,13 +309,8 @@ describe('story runtime service agentic pipeline', () => {
         } else if (text.includes('subjective state proposals only')) {
           capturedCalls.push('subjective');
           yield { type: 'delta', delta: '{"proposals":[]}' };
-        } else if (text.includes('scene-state continuity extraction pass')) {
-          capturedCalls.push('mechanics');
-          yield {
-            type: 'delta',
-            delta:
-              '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
-          };
+        } else if (text.includes('следишь за непрерывностью сцены')) {
+          yield { type: 'delta', delta: '{"location":null,"newFacts":[]}' };
         } else {
           capturedCalls.push('writer');
           yield {

@@ -75,13 +75,8 @@ describe('story runtime service agentic regeneration', () => {
         } else if (text.includes('subjective state proposals only')) {
           stageOrder.push(`subjective:${cycle}`);
           yield { type: 'delta', delta: '{"proposals":[]}' };
-        } else if (text.includes('scene-state continuity extraction pass')) {
-          stageOrder.push(`mechanics:${cycle}`);
-          yield {
-            type: 'delta',
-            delta:
-              '{"version":1,"stats":[],"flags":[],"debug":{"mechanicsUsed":["none"],"rationale":"No mechanics change."}}',
-          };
+        } else if (text.includes('следишь за непрерывностью сцены')) {
+          yield { type: 'delta', delta: '{"location":null,"newFacts":[]}' };
         } else {
           stageOrder.push(`writer:${cycle}`);
           yield { type: 'delta', delta: `Ответ replacement ${cycle}` };
