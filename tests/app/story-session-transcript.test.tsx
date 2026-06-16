@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import '@shared/i18n';
 import {
@@ -43,6 +44,25 @@ function message(overrides: Partial<Message> = {}): Message {
     updatedAt: timestamp,
     ...overrides,
   };
+}
+
+function setScrollMetrics(
+  element: HTMLElement,
+  metrics: { readonly scrollHeight: number; readonly clientHeight: number; readonly scrollTop: number },
+): void {
+  Object.defineProperty(element, 'scrollHeight', {
+    configurable: true,
+    value: metrics.scrollHeight,
+  });
+  Object.defineProperty(element, 'clientHeight', {
+    configurable: true,
+    value: metrics.clientHeight,
+  });
+  Object.defineProperty(element, 'scrollTop', {
+    configurable: true,
+    writable: true,
+    value: metrics.scrollTop,
+  });
 }
 
 function lengthSignals(overrides: Partial<SceneLengthSignals> = {}): SceneLengthSignals {
@@ -517,6 +537,61 @@ describe('StorySessionTranscript', () => {
 
     expect(screen.queryByRole('button', { name: 'Обновить варианты' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Сохраненный вариант: Постучать' })).toBeDisabled();
+  });
+
+  it('keeps the transcript pinned to the bottom only while the user is at the bottom', () => {
+    const scrollTo = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: scrollTo,
+    });
+
+    const callbacks = {
+      onGenerateChoices: vi.fn(),
+      onOpenDebug: vi.fn(),
+      onOpenTrace: vi.fn(),
+      onRegenerateNarratorTurn: vi.fn(),
+      onRetryNarratorTurn: vi.fn(),
+      onSelectChoice: vi.fn(),
+      regeneratePendingForMessageId: null,
+      retryPendingForMessageId: null,
+    };
+    const transcript = (messages: Message[]): JSX.Element => (
+      <StorySessionTranscript
+        choicePendingForMessageId={null}
+        isLoading={false}
+        isReadOnly={false}
+        latestAssistantId={messages.at(-1)?.id ?? null}
+        messages={messages}
+        {...callbacks}
+      />
+    );
+    const turns = Array.from({ length: 4 }, (_, index) =>
+      message({ id: `turn-${index}`, content: `Ход ${index}`, orderIndex: index }),
+    );
+
+    const { rerender } = render(transcript(turns.slice(0, 1)));
+
+    expect(scrollTo).toHaveBeenCalled();
+    const scroller = screen.getByTestId('story-session-transcript');
+
+    scrollTo.mockClear();
+    rerender(transcript(turns.slice(0, 2)));
+    expect(scrollTo).toHaveBeenCalled();
+
+    setScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 300, scrollTop: 0 });
+    fireEvent.scroll(scroller);
+    scrollTo.mockClear();
+    rerender(transcript(turns.slice(0, 3)));
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    setScrollMetrics(scroller, { scrollHeight: 1000, clientHeight: 300, scrollTop: 700 });
+    fireEvent.scroll(scroller);
+    scrollTo.mockClear();
+    rerender(transcript(turns));
+    expect(scrollTo).toHaveBeenCalled();
+
+    delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
   });
 
   it('renders the scene length indicator labels and metrics', () => {

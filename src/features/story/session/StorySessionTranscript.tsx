@@ -1,5 +1,5 @@
 import { Bug, RefreshCw, RotateCcw, Route, Sparkles } from 'lucide-react';
-import type { JSX } from 'react';
+import { useCallback, useLayoutEffect, useRef, type JSX } from 'react';
 import { formatMessageTime, type ChatMessage } from '@features/chat/chat-message-model';
 import { isMessageTraceUiEnabled } from '@features/chat/message-trace-ui';
 import { Button, EmptyState, IconButton, StatusChip } from '@shared/ui';
@@ -18,6 +18,8 @@ import {
   getStoryTranscriptEmptyState,
 } from './story-session-play-model';
 import styles from '../StorySessionScreen.module.css';
+
+const STORY_TRANSCRIPT_STICK_THRESHOLD_PX = 96;
 
 type StorySessionTranscriptProps = {
   readonly choicePendingForMessageId: string | null;
@@ -51,9 +53,53 @@ export function StorySessionTranscript({
   retryPendingForMessageId,
 }: StorySessionTranscriptProps): JSX.Element {
   const emptyState = getStoryTranscriptEmptyState({ isLoading, isReadOnly });
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const shouldStickToBottomRef = useRef(true);
+  const lastMessage = messages.at(-1);
+  const transcriptSignature =
+    isLoading || lastMessage === undefined
+      ? ''
+      : `${messages.length}:${lastMessage.id}:${lastMessage.status}:${lastMessage.content}`;
+
+  const handleScroll = useCallback((): void => {
+    const element = scrollerRef.current;
+
+    if (element === null) {
+      return;
+    }
+
+    const distanceToBottom = element.scrollHeight - element.clientHeight - element.scrollTop;
+    shouldStickToBottomRef.current = distanceToBottom <= STORY_TRANSCRIPT_STICK_THRESHOLD_PX;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (transcriptSignature === '' || !shouldStickToBottomRef.current) {
+      return;
+    }
+
+    const element = scrollerRef.current;
+
+    if (element === null) {
+      return;
+    }
+
+    const top = Math.max(element.scrollHeight - element.clientHeight, 0);
+
+    if (typeof element.scrollTo === 'function') {
+      element.scrollTo({ top, behavior: 'auto' });
+    } else {
+      element.scrollTop = top;
+    }
+  }, [transcriptSignature]);
 
   return (
-    <div className={styles.transcript} aria-live="polite">
+    <div
+      className={styles.transcript}
+      aria-live="polite"
+      data-testid="story-session-transcript"
+      onScroll={handleScroll}
+      ref={scrollerRef}
+    >
       {isLoading || messages.length === 0 ? (
         <EmptyState
           className={styles.empty}
