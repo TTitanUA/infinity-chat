@@ -86,9 +86,15 @@ describe('StorySessionScreen', () => {
     fireEvent.change(within(dialog).getByRole('combobox', { name: 'Темп сцены' }), {
       target: { value: 'slow' },
     });
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Тон сцены' }), {
-      target: { value: 'тёплый, напряжённый, тёплый' },
-    });
+
+    const toneInput = within(dialog).getByRole('combobox', { name: 'Тон сцены' });
+    fireEvent.change(toneInput, { target: { value: 'тёплый' } });
+    fireEvent.keyDown(toneInput, { key: 'Enter' });
+    fireEvent.change(toneInput, { target: { value: 'напряжённый' } });
+    fireEvent.keyDown(toneInput, { key: 'Enter' });
+    fireEvent.change(toneInput, { target: { value: 'тёплый' } });
+    fireEvent.keyDown(toneInput, { key: 'Enter' });
+
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Заметка о тоне и темпе' }), {
       target: { value: 'Держи подтекст.' },
     });

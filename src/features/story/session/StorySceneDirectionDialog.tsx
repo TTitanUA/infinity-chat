@@ -1,5 +1,6 @@
 import { CheckCircle2 } from 'lucide-react';
 import type { JSX } from 'react';
+import { storyParameterToneValues } from '@shared/story-parameters-vocabulary';
 import {
   Button,
   ModalBackdrop,
@@ -10,7 +11,9 @@ import {
   StatusChip,
 } from '@shared/ui';
 import styles from '../StorySessionScreen.module.css';
+import { StorySceneToneCombobox } from './StorySceneToneCombobox';
 import {
+  parseSceneToneTags,
   sceneTempoOptions,
   type SceneDirectionFormDraft,
   type SceneTempo,
@@ -64,15 +67,16 @@ export function StorySceneDirectionDialog({
                 ))}
               </select>
             </label>
-            <label className={styles.roleField}>
-              <span>Тон (теги через запятую)</span>
-              <input
-                aria-label="Тон сцены"
-                onChange={(event) => onDirectionChange({ toneTagsText: event.currentTarget.value })}
-                placeholder="например: тёплый, напряжённый, ироничный"
-                value={direction.toneTagsText}
+            <div className={styles.roleField}>
+              <span id="story-scene-direction-tone">Тон</span>
+              <StorySceneToneCombobox
+                ariaLabel="Тон сцены"
+                disabled={isSaving}
+                onChange={(tags) => onDirectionChange({ toneTagsText: tags.join(', ') })}
+                options={storyParameterToneValues}
+                value={parseSceneToneTags(direction.toneTagsText)}
               />
-            </label>
+            </div>
             <label className={styles.roleField}>
               <span>Авторская заметка</span>
               <textarea
