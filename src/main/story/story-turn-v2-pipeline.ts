@@ -264,6 +264,7 @@ export async function runStoryTurnV2Pipeline(input: {
     npcPublicOutputs,
     stimulus,
     priorAssistantMessage: input.priorAssistantMessage,
+    ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
   });
 
   return {

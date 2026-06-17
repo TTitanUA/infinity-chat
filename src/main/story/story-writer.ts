@@ -34,12 +34,14 @@ export type StoryWriterTurnInput = {
   readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly stimulus: StoryPublicPlayerStimulus;
   readonly priorAssistantMessage: string | null;
+  readonly entityLabels?: ReadonlyMap<string, string>;
 };
 
 // Инструкция писателю на ход: единственный turn-specific блок промпта стрима (системный промпт
 // проекта/канон собираются отдельно). Содержит ТОЛЬКО публичное.
 export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): string {
   const { shared } = input.sceneView;
+  const labelOf = (entityId: string): string => input.entityLabels?.get(entityId) ?? entityId;
 
   return [
     'Ты пишешь прозу следующего бита интерактивной истории. Пиши только прозу — без списков, JSON и служебных пометок.',
@@ -51,12 +53,12 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     'Состояние сцены:',
     `location: ${shared.location}`,
     `timeBlock: ${shared.timeBlock ?? 'none'}`,
-    `present: ${formatStoryWriterList(shared.present)}`,
+    `present: ${formatStoryWriterList(shared.present.map(labelOf))}`,
     `currentThread: ${shared.currentThread ?? 'none'}`,
     `tone: ${shared.tone ?? 'none'}`,
     `tempo: ${shared.tempo ?? 'none'}`,
     `objectStates: ${formatStoryWriterObjectStates(shared.objectStates)}`,
-    `positions: ${formatStoryWriterPositions(shared.positions)}`,
+    `positions: ${formatStoryWriterPositions(shared.positions, labelOf)}`,
     `openQuestions: ${formatStoryWriterList(
       shared.openQuestions
         .filter((question) => question.status === 'open')
@@ -67,7 +69,7 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
     `OOC-директива: ${input.stimulus.oocDirective || 'none'}`,
     '',
     'Публичные выходы НПС в этот ход (только это видно снаружи):',
-    formatStoryWriterPublicOutputs(input.npcPublicOutputs),
+    formatStoryWriterPublicOutputs(input.npcPublicOutputs, labelOf),
     '',
     'Релевантная память (top-k):',
     input.topK.length === 0
@@ -79,7 +81,10 @@ export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): st
   ].join('\n');
 }
 
-function formatStoryWriterPublicOutputs(outputs: readonly StoryNpcPublicOutput[]): string {
+function formatStoryWriterPublicOutputs(
+  outputs: readonly StoryNpcPublicOutput[],
+  labelOf: (entityId: string) => string,
+): string {
   if (outputs.length === 0) {
     return 'none';
   }
@@ -92,7 +97,7 @@ function formatStoryWriterPublicOutputs(outputs: readonly StoryNpcPublicOutput[]
         output.visibleEmotion ? `видимая эмоция: ${output.visibleEmotion}` : null,
       ].filter((part): part is string => part !== null);
 
-      return `- ${output.entityId}: ${
+      return `- ${labelOf(output.entityId)}: ${
         parts.length === 0 ? 'без видимого действия' : parts.join('; ')
       }`;
     })
@@ -109,11 +114,14 @@ function formatStoryWriterObjectStates(
 
 function formatStoryWriterPositions(
   positions: StoryWriterSceneView['shared']['positions'],
+  labelOf: (entityId: string) => string,
 ): string {
   return positions.length === 0
     ? 'none'
     : positions
-        .map((entry) => `${entry.entityId}: ${entry.where}${entry.pose ? ` (${entry.pose})` : ''}`)
+        .map(
+          (entry) => `${labelOf(entry.entityId)}: ${entry.where}${entry.pose ? ` (${entry.pose})` : ''}`,
+        )
         .join(' | ');
 }
 
