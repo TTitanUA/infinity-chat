@@ -171,6 +171,14 @@ function buildTurnV2Section(turnV2: StoryTurnV2Debug): StoryDebugSection {
     summaryRows.push(extractSummary);
   }
 
+  const subjectiveSummary = formatTurnV2SubjectiveExtractSummary(
+    (turnV2 as { readonly subjectiveExtract?: unknown }).subjectiveExtract,
+  );
+
+  if (subjectiveSummary) {
+    summaryRows.push(subjectiveSummary);
+  }
+
   return {
     id: 'turn-v2',
     title: 'Ход v2 (память + агенты)',
@@ -178,6 +186,40 @@ function buildTurnV2Section(turnV2: StoryTurnV2Debug): StoryDebugSection {
     rawLabel: 'turnV2',
     rawValue: turnV2,
   };
+}
+
+function formatTurnV2SubjectiveExtractSummary(subjectiveExtract: unknown): string | null {
+  if (!isRecord(subjectiveExtract)) {
+    return null;
+  }
+
+  const status = readString(subjectiveExtract.status) ?? '?';
+  const error = readString(subjectiveExtract.error);
+
+  if (error) {
+    return `Экстракт психики: ${status} — ${error}`;
+  }
+
+  const pipeline = isRecord(subjectiveExtract.pipeline) ? subjectiveExtract.pipeline : null;
+
+  if (pipeline === null) {
+    return `Экстракт психики: ${status}`;
+  }
+
+  const raw = readNumber(pipeline.rawCandidates) ?? 0;
+  const parsed = readNumber(pipeline.parsed) ?? 0;
+  const kept = readNumber(pipeline.kept) ?? 0;
+  const droppedSchema = readNumber(pipeline.droppedSchema) ?? 0;
+  const droppedEntity = readNumber(pipeline.droppedUnknownEntity) ?? 0;
+  const droppedIdentity = readNumber(pipeline.droppedIdentity) ?? 0;
+  const dropped = droppedSchema + droppedEntity + droppedIdentity;
+  const parts = [`${raw} от модели`, `${parsed} распознано`, `${kept} в очередь`];
+
+  if (dropped > 0) {
+    parts.push(`отсев ${dropped} (форма ${droppedSchema}/сущность ${droppedEntity}/identity ${droppedIdentity})`);
+  }
+
+  return `Экстракт психики: ${status} — ${parts.join(', ')}`;
 }
 
 function formatTurnV2ExtractSummary(extract: unknown): string | null {

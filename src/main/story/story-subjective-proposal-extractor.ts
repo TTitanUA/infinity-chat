@@ -31,6 +31,24 @@ export type ParseStorySubjectiveProposalExtractionInput = {
   readonly knownEntityIds: readonly string[];
 };
 
+/**
+ * Счётчики причин отсева — для наблюдаемости 9b (см. `00plans/story-turn-loop-v2-plan.md`). Малая
+ * локальная модель часто слегка ломает форму `proposedValue`; без этих счётчиков «модель ничего не
+ * вернула» и «мы всё выкинули на парсе» неразличимы в метаданных хода.
+ */
+export type StorySubjectiveProposalParseStats = {
+  readonly rawCandidates: number;
+  readonly kept: number;
+  readonly droppedSchema: number;
+  readonly droppedUnknownEntity: number;
+  readonly droppedIdentity: number;
+};
+
+export type ParseStorySubjectiveProposalExtractionResult = {
+  readonly drafts: StorySubjectiveProposalDraft[];
+  readonly stats: StorySubjectiveProposalParseStats;
+};
+
 const generatedProposalSchema = z
   .object({
     holderEntityId: z.string().trim().min(1),
@@ -46,34 +64,115 @@ export function parseStorySubjectiveProposalExtraction(
   rawText: string,
   input: ParseStorySubjectiveProposalExtractionInput,
 ): StorySubjectiveProposalDraft[] {
+  return parseStorySubjectiveProposalExtractionWithStats(rawText, input).drafts;
+}
+
+/**
+ * Как `parseStorySubjectiveProposalExtraction`, но возвращает ещё и постадийные счётчики отсева.
+ *
+ * Парс намеренно снисходителен к второстепенным полям `proposedValue` (лишние ключи срезаются,
+ * пропущенные `polarity`/`band`/`evidence`/`details` дефолтятся, диапазоны зажимаются): курировать
+ * качество — задача quality-policy, а не парсера. Жёстко по-прежнему отсеиваются только проблемы
+ * существа: пустой summary, confidence вне диапазона, запрещённые поля в details, неизвестные
+ * сущности и нарушения identity-инвариантов.
+ */
+export function parseStorySubjectiveProposalExtractionWithStats(
+  rawText: string,
+  input: ParseStorySubjectiveProposalExtractionInput,
+): ParseStorySubjectiveProposalExtractionResult {
   const knownEntityIds = new Set(input.knownEntityIds);
   const json = parseJsonObjectFromProviderText(rawText);
   const proposals = readProposalCandidates(json);
   const drafts: StorySubjectiveProposalDraft[] = [];
+  let droppedSchema = 0;
+  let droppedUnknownEntity = 0;
+  let droppedIdentity = 0;
 
   for (const proposal of proposals) {
-    const parsed = generatedProposalSchema.safeParse(proposal);
+    const parsed = generatedProposalSchema.safeParse(coerceGeneratedProposal(proposal));
 
     if (!parsed.success) {
+      droppedSchema += 1;
       continue;
     }
 
-    if (!knownEntityIds.has(parsed.data.holderEntityId)) {
-      continue;
-    }
-
-    if (parsed.data.targetEntityId !== null && !knownEntityIds.has(parsed.data.targetEntityId)) {
+    if (
+      !knownEntityIds.has(parsed.data.holderEntityId) ||
+      (parsed.data.targetEntityId !== null && !knownEntityIds.has(parsed.data.targetEntityId))
+    ) {
+      droppedUnknownEntity += 1;
       continue;
     }
 
     if (!isParseableStorySubjectiveIdentity(parsed.data)) {
+      droppedIdentity += 1;
       continue;
     }
 
     drafts.push(parsed.data);
   }
 
-  return drafts;
+  return {
+    drafts,
+    stats: {
+      rawCandidates: proposals.length,
+      kept: drafts.length,
+      droppedSchema,
+      droppedUnknownEntity,
+      droppedIdentity,
+    },
+  };
+}
+
+/**
+ * Срезает лишние ключи и дефолтит/зажимает второстепенные поля `proposedValue`, чтобы одна мелкая
+ * оплошность формы у локальной модели не убивала весь пропозал. `summary` и `confidence` не
+ * трогаем — это поля существа, их валидирует строгая схема.
+ */
+function coerceGeneratedProposal(proposal: unknown): unknown {
+  if (!isRecord(proposal)) {
+    return proposal;
+  }
+
+  const value = proposal.proposedValue;
+
+  if (!isRecord(value)) {
+    return proposal;
+  }
+
+  const evidence = Array.isArray(value.evidence)
+    ? value.evidence.filter((entry): entry is string => typeof entry === 'string')
+    : typeof value.evidence === 'string' && value.evidence.trim().length > 0
+      ? [value.evidence]
+      : [];
+
+  return {
+    ...proposal,
+    proposedValue: {
+      summary: value.summary,
+      evidence,
+      confidence: value.confidence,
+      polarity: clampNumber(value.polarity, -1, 1, 0),
+      band: clampBand(value.band),
+      details: isRecord(value.details) ? value.details : {},
+    },
+  };
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+
+  return Math.min(max, Math.max(min, value));
+}
+
+function clampBand(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+
+  return Math.min(3, Math.max(-3, Math.round(value)));
 }
 
 function isParseableStorySubjectiveIdentity(proposal: StorySubjectiveProposalDraft): boolean {

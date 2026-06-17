@@ -21,7 +21,10 @@ import {
   applyStorySubjectiveProposalQualityPolicy,
   createEmptyStorySubjectiveProposalQualitySummary,
 } from './story-subjective-proposal-quality-policy';
-import { runStoryV2SubjectiveProposalExtractor } from './story-v2-subjective-extract';
+import {
+  runStoryV2SubjectiveProposalExtractor,
+  type StoryV2SubjectiveExtractorTrace,
+} from './story-v2-subjective-extract';
 
 /**
  * Запись review-gated приватной памяти НПС хода v2 (шаг 9b/10 — см.
@@ -52,13 +55,18 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
   if (input.holderEntityIds.length === 0) {
     return input.repositories.messages.updateMessage({
       id: input.assistantMessage.id,
-      metadata: mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
-        status: 'skipped',
-        items: [],
-        quality: createEmptyStorySubjectiveProposalQualitySummary(),
-      }),
+      metadata: mergeStoryV2SubjectiveExtractMetadata(
+        mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
+          status: 'skipped',
+          items: [],
+          quality: createEmptyStorySubjectiveProposalQualitySummary(),
+        }),
+        { status: 'skipped' },
+      ),
     });
   }
+
+  let trace: StoryV2SubjectiveExtractorTrace | null = null;
 
   try {
     const currentSubjectiveRows = await input.repositories.storySubjective.listStatesForHolders({
@@ -80,17 +88,32 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
         currentSubjectiveRows,
         finalProse: input.assistantMessage.content,
         ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
+        captureTrace: (captured) => {
+          trace = captured;
+        },
       }),
     );
     const pendingProposals = await input.repositories.storySubjective.listPendingProposals({
       projectId: input.project.id,
       sessionId: input.session.id,
     });
-    const dedupedDrafts = dedupeStorySubjectiveProposalDrafts(
-      dedupeStorySubjectiveProposalDraftsAgainstPendingProposals(extractorDrafts, pendingProposals),
+    const pendingDedupedDrafts = dedupeStorySubjectiveProposalDraftsAgainstPendingProposals(
+      extractorDrafts,
+      pendingProposals,
     );
+    const dedupedDrafts = dedupeStorySubjectiveProposalDrafts(pendingDedupedDrafts);
     const policyResult = applyStorySubjectiveProposalQualityPolicy(dedupedDrafts);
     const subjectiveProposalQuality = policyResult.quality;
+    const subjectiveExtractDebug = buildStoryV2SubjectiveExtractDebug({
+      status: 'ok',
+      trace,
+      pipeline: {
+        normalized: extractorDrafts.length,
+        afterPendingDedupe: pendingDedupedDrafts.length,
+        afterDraftDedupe: dedupedDrafts.length,
+        kept: policyResult.drafts.length,
+      },
+    });
 
     const result = await input.repositories.storySubjective.createProposalsForAssistantMessage({
       projectId: input.project.id,
@@ -109,25 +132,95 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
         rationale: draft.rationale,
       })),
       buildAssistantMetadata: (proposals) =>
-        mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
-          status: 'ok',
-          items: proposals.map(toSubjectiveProposalMetadataItem),
-          quality: subjectiveProposalQuality,
-        }),
+        mergeStoryV2SubjectiveExtractMetadata(
+          mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
+            status: 'ok',
+            items: proposals.map(toSubjectiveProposalMetadataItem),
+            quality: subjectiveProposalQuality,
+          }),
+          subjectiveExtractDebug,
+        ),
     });
 
     return result.assistantMessage;
   } catch (error) {
     return input.repositories.messages.updateMessage({
       id: input.assistantMessage.id,
-      metadata: mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
-        status: 'error',
-        items: [],
-        error: error instanceof Error ? error.message : 'Subjective proposal extraction failed.',
-        quality: createEmptyStorySubjectiveProposalQualitySummary(),
-      }),
+      metadata: mergeStoryV2SubjectiveExtractMetadata(
+        mergeStorySubjectiveProposalsMetadata(readMessageMetadata(input.assistantMessage), {
+          status: 'error',
+          items: [],
+          error: error instanceof Error ? error.message : 'Subjective proposal extraction failed.',
+          quality: createEmptyStorySubjectiveProposalQualitySummary(),
+        }),
+        buildStoryV2SubjectiveExtractDebug({
+          status: 'error',
+          trace,
+          error: error instanceof Error ? error.message : 'Subjective proposal extraction failed.',
+        }),
+      ),
     });
   }
+}
+
+/**
+ * Свободный debug-блок 9b под `story.v2.subjectiveExtract`. Кладём именно в v2 (а не в строгий,
+ * охраняемый `subjectiveProposals`), потому что v2-debug автор-владелец и не проходит фильтр
+ * запрещённых полей — туда можно положить сырой ответ модели и постадийные счётчики отсева.
+ */
+function buildStoryV2SubjectiveExtractDebug(input: {
+  readonly status: 'ok' | 'skipped' | 'error';
+  readonly trace: StoryV2SubjectiveExtractorTrace | null;
+  readonly pipeline?: {
+    readonly normalized: number;
+    readonly afterPendingDedupe: number;
+    readonly afterDraftDedupe: number;
+    readonly kept: number;
+  };
+  readonly error?: string;
+}): Record<string, unknown> {
+  const trace = input.trace;
+
+  return {
+    status: input.status,
+    ...(input.error === undefined ? {} : { error: input.error }),
+    ...(trace === null
+      ? {}
+      : {
+          pipeline: {
+            rawCandidates: trace.parseStats.rawCandidates,
+            parsed: trace.parseStats.kept,
+            droppedSchema: trace.parseStats.droppedSchema,
+            droppedUnknownEntity: trace.parseStats.droppedUnknownEntity,
+            droppedIdentity: trace.parseStats.droppedIdentity,
+            ...(input.pipeline ?? {}),
+          },
+          trace: {
+            systemPrompt: trace.systemPrompt,
+            userPrompt: trace.userPrompt,
+            rawResponse: trace.rawResponse,
+          },
+        }),
+  };
+}
+
+function mergeStoryV2SubjectiveExtractMetadata(
+  metadata: Record<string, unknown>,
+  subjectiveExtract: Record<string, unknown>,
+): Record<string, unknown> {
+  const story = isRecord(metadata.story) ? metadata.story : {};
+  const v2 = isRecord(story.v2) ? story.v2 : {};
+
+  return {
+    ...metadata,
+    story: {
+      ...story,
+      v2: {
+        ...v2,
+        subjectiveExtract,
+      },
+    },
+  };
 }
 
 function toSubjectiveProposalMetadataItem(proposal: StorySubjectiveProposalRow) {

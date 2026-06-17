@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseStorySubjectiveProposalExtraction,
+  parseStorySubjectiveProposalExtractionWithStats,
   type ParseStorySubjectiveProposalExtractionInput,
 } from '@main/story/story-subjective-proposal-extractor';
 
@@ -206,5 +207,96 @@ describe('parseStorySubjectiveProposalExtraction', () => {
     });
 
     expect(parseStorySubjectiveProposalExtraction(rawText, baseParseInput)).toEqual([]);
+  });
+
+  it('recovers proposals despite stray keys and missing secondary fields', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        // Stray key inside proposedValue used to nuke the whole proposal under .strict().
+        validProposal({
+          stateKey: 'stray-key',
+          proposedValue: {
+            summary: 'Max stays guarded.',
+            evidence: ['Short answers.'],
+            confidence: 0.6,
+            polarity: -0.2,
+            band: -1,
+            details: {},
+            intensity: 3,
+          },
+        }),
+        // Missing polarity/band/details + evidence as a bare string.
+        validProposal({
+          stateKey: 'missing-fields',
+          proposedValue: {
+            summary: 'Max softens slightly.',
+            evidence: 'A single warmer line.',
+            confidence: 0.55,
+          },
+        }),
+      ],
+    });
+
+    const drafts = parseStorySubjectiveProposalExtraction(rawText, baseParseInput);
+
+    expect(drafts).toEqual([
+      expect.objectContaining({
+        stateKey: 'stray-key',
+        proposedValue: {
+          summary: 'Max stays guarded.',
+          evidence: ['Short answers.'],
+          confidence: 0.6,
+          polarity: -0.2,
+          band: -1,
+          details: {},
+        },
+      }),
+      expect.objectContaining({
+        stateKey: 'missing-fields',
+        proposedValue: {
+          summary: 'Max softens slightly.',
+          evidence: ['A single warmer line.'],
+          confidence: 0.55,
+          polarity: 0,
+          band: null,
+          details: {},
+        },
+      }),
+    ]);
+  });
+
+  it('reports per-stage drop reasons in parse stats', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({ stateKey: 'kept' }),
+        validProposal({ holderEntityId: 'actor-unknown', stateKey: 'unknown-holder' }),
+        validProposal({ targetEntityId: null, kind: 'sentiment', stateKey: 'self-sentiment' }),
+        validProposal({
+          stateKey: 'bad-confidence',
+          proposedValue: {
+            summary: 'Too sure.',
+            evidence: ['x'],
+            confidence: 1.4,
+            polarity: 0,
+            band: null,
+            details: {},
+          },
+        }),
+      ],
+    });
+
+    const { drafts, stats } = parseStorySubjectiveProposalExtractionWithStats(
+      rawText,
+      baseParseInput,
+    );
+
+    expect(drafts).toHaveLength(1);
+    expect(stats).toEqual({
+      rawCandidates: 4,
+      kept: 1,
+      droppedSchema: 1,
+      droppedUnknownEntity: 1,
+      droppedIdentity: 1,
+    });
   });
 });

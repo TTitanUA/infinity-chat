@@ -6,8 +6,9 @@ import type { StoryNpcPrivateProposal } from '@shared/story-scene-memory';
 import { storySubjectiveKindValues, storySubjectiveValueSchema } from '@shared/story-subjective';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 import {
-  parseStorySubjectiveProposalExtraction,
+  parseStorySubjectiveProposalExtractionWithStats,
   type StorySubjectiveProposalDraft,
+  type StorySubjectiveProposalParseStats,
 } from './story-subjective-proposal-extractor';
 
 /**
@@ -38,22 +39,40 @@ export type RunStoryV2SubjectiveProposalExtractorInput = {
   readonly currentSubjectiveRows: readonly StorySubjectiveStateRow[];
   readonly finalProse: string;
   readonly entityLabels?: ReadonlyMap<string, string>;
+  readonly captureTrace?: (trace: StoryV2SubjectiveExtractorTrace) => void;
+};
+
+export type StoryV2SubjectiveExtractorTrace = {
+  readonly systemPrompt: string;
+  readonly userPrompt: string;
+  readonly rawResponse: string;
+  readonly parseStats: StorySubjectiveProposalParseStats;
 };
 
 export async function runStoryV2SubjectiveProposalExtractor(
   input: RunStoryV2SubjectiveProposalExtractorInput,
 ): Promise<StorySubjectiveProposalDraft[]> {
+  const messages = buildStoryV2SubjectiveExtractorMessages(input);
   const completion = await input.adapter.completeChat({
     providerId: input.providerId,
     model: input.model,
     settings: input.settings,
-    messages: buildStoryV2SubjectiveExtractorMessages(input),
+    messages,
     signal: input.signal ?? new AbortController().signal,
   });
 
-  return parseStorySubjectiveProposalExtraction(completion.content, {
+  const { drafts, stats } = parseStorySubjectiveProposalExtractionWithStats(completion.content, {
     knownEntityIds: collectStoryV2KnownEntityIds(input),
   });
+
+  input.captureTrace?.({
+    systemPrompt: messages.find((message) => message.role === 'system')?.content ?? '',
+    userPrompt: messages.find((message) => message.role === 'user')?.content ?? '',
+    rawResponse: completion.content,
+    parseStats: stats,
+  });
+
+  return drafts;
 }
 
 export function collectStoryV2PsycheHints(
@@ -93,6 +112,8 @@ function buildStoryV2SubjectiveExtractorMessages(
     `Виды состояния (kind): ${storySubjectiveKindValues.join(', ')}.`,
     'sentiment, belief, phantom, desiredImage о ком-то конкретном — задай targetEntityId этого персонажа.',
     'currentThought и drive — внутренние, про самого holder, с targetEntityId null.',
+    'Чувства и мысли персонажа о САМОМ СЕБЕ (уязвимость, стыд, решимость, колебание) — это currentThought или drive с targetEntityId null, НЕ sentiment/belief. У sentiment/belief/phantom/desiredImage targetEntityId обязателен и не равен самому holder.',
+    'Если в этом ходе персонаж явно проявил хотя бы одно заметное изменение состояния — верни его. Пустой список proposals — только если в прозе действительно ничего не поменялось.',
     'Не предлагай состояние, которое уже записано (см. текущее состояние ниже) без реального изменения.',
     'Формат: {"proposals":[{"holderEntityId":"...","targetEntityId":null,"kind":"sentiment","stateKey":"...","proposedValue":{"summary":"...","evidence":["..."],"confidence":0.6,"polarity":0,"band":null,"details":{}},"rationale":"..."}]}.',
   ].join('\n');

@@ -85,6 +85,64 @@ describe('runStoryV2SubjectiveProposalExtractor', () => {
     expect(drafts[0]).toMatchObject({ holderEntityId: 'anna', targetEntityId: 'max', kind: 'sentiment' });
   });
 
+  it('reports the raw response and per-stage parse stats through captureTrace', async () => {
+    const rawResponse = JSON.stringify({
+      proposals: [
+        {
+          holderEntityId: 'anna',
+          targetEntityId: 'max',
+          kind: 'sentiment',
+          stateKey: 'trust',
+          proposedValue: {
+            summary: 'Анна насторожилась.',
+            evidence: ['Отвела взгляд.'],
+            confidence: 0.7,
+            polarity: -0.5,
+            band: null,
+            details: {},
+          },
+          rationale: 'из прозы',
+        },
+        // self-directed sentiment → dropped by the identity gate, must show up in droppedIdentity
+        {
+          holderEntityId: 'anna',
+          targetEntityId: null,
+          kind: 'sentiment',
+          stateKey: 'self',
+          proposedValue: { summary: 'уязвимость', evidence: [], confidence: 0.6 },
+          rationale: '',
+        },
+      ],
+    });
+    const adapter = adapterReturning(rawResponse);
+    const captured: unknown[] = [];
+
+    await runStoryV2SubjectiveProposalExtractor({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      storyEntityRefs: ENTITY_REFS,
+      holderEntityIds: ['anna'],
+      inputSplit: INPUT_SPLIT,
+      npcPrivateProposals: [],
+      currentSubjectiveRows: [],
+      finalProse: 'Анна насторожилась.',
+      entityLabels: ENTITY_LABELS,
+      captureTrace: (trace) => {
+        captured.push(trace);
+      },
+    });
+
+    expect(captured).toHaveLength(1);
+    const trace = captured[0] as {
+      rawResponse: string;
+      parseStats: { rawCandidates: number; kept: number; droppedIdentity: number };
+    };
+    expect(trace.rawResponse).toBe(rawResponse);
+    expect(trace.parseStats).toMatchObject({ rawCandidates: 2, kept: 1, droppedIdentity: 1 });
+  });
+
   it('builds a frame-free Russian prompt with roster ids, holders, hints and the prose', async () => {
     const adapter = adapterReturning(JSON.stringify({ proposals: [] }));
 
@@ -226,8 +284,10 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
     };
     expect(created.proposals[0]).toMatchObject({ holderEntityId: 'anna', source: 'extractor' });
 
-    const metadata = (result as { metadata_json: { story: { subjectiveProposals: unknown } } })
-      .metadata_json.story.subjectiveProposals as { status: string; items: unknown[] };
+    const story = (
+      result as { metadata_json: { story: { subjectiveProposals: unknown; v2: unknown } } }
+    ).metadata_json.story;
+    const metadata = story.subjectiveProposals as { status: string; items: unknown[] };
     expect(metadata.status).toBe('ok');
     expect(metadata.items).toHaveLength(1);
     expect(metadata.items[0]).toMatchObject({
@@ -237,5 +297,15 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
       summary: 'меньше доверяет',
       status: 'pending',
     });
+
+    // Observability blob lives under v2 (guard-free), carrying the raw response + stage counts.
+    const subjectiveExtract = (story.v2 as { subjectiveExtract: unknown }).subjectiveExtract as {
+      status: string;
+      pipeline: { rawCandidates: number; parsed: number; kept: number };
+      trace: { rawResponse: string };
+    };
+    expect(subjectiveExtract.status).toBe('ok');
+    expect(subjectiveExtract.pipeline).toMatchObject({ rawCandidates: 1, parsed: 1, kept: 1 });
+    expect(subjectiveExtract.trace.rawResponse).toContain('меньше доверять');
   });
 });
