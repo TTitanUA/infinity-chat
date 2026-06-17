@@ -1,0 +1,110 @@
+import type { StoryCandidate, StorySceneSharedMemory } from '@shared/story-scene-memory';
+
+/**
+ * Сборка пула кандидатов для реранкера (шаг 3 пайплайна — cheap, один раз на ход, общий).
+ *
+ * Чистая функция: на вход — уже добытые источники (память сцены + сессионная/проектная память +
+ * связи present-сущностей + канон), на выход — самодостаточные строки-кандидаты с уникальными id.
+ * Реранкер потом ранжирует этот пул под запрос конкретного потребителя.
+ */
+
+export const MAX_STORY_CANDIDATE_TEXT = 600;
+export const MAX_STORY_CANDIDATE_POOL = 240;
+// Сколько последних битов сцены кладём в пул как извлекаемый контекст (не весь лог).
+export const STORY_CANDIDATE_RECENT_BEATS = 16;
+
+export type StoryCandidateSource = {
+  readonly id: string;
+  readonly text: string;
+  readonly subjectEntityId?: string;
+};
+
+export type StoryCandidatePoolInput = {
+  readonly shared: StorySceneSharedMemory;
+  // Свежие establishedFacts из снапшота сцены (в shared их нет — это отдельное поле снапшота).
+  readonly establishedFacts?: readonly string[];
+  readonly memoryItems?: readonly StoryCandidateSource[];
+  readonly relations?: readonly StoryCandidateSource[];
+  readonly canon?: readonly StoryCandidateSource[];
+};
+
+export function buildStoryCandidatePool(input: StoryCandidatePoolInput): StoryCandidate[] {
+  const out: StoryCandidate[] = [];
+  const seen = new Set<string>();
+
+  const push = (
+    kind: StoryCandidate['kind'],
+    id: string,
+    text: string,
+    subjectEntityId?: string,
+  ): void => {
+    if (out.length >= MAX_STORY_CANDIDATE_POOL) {
+      return;
+    }
+
+    const trimmedId = id.trim();
+    const normalizedText = normalizeCandidateText(text);
+
+    if (trimmedId.length === 0 || normalizedText.length === 0) {
+      return;
+    }
+
+    const key = `${kind}:${trimmedId}`;
+
+    if (seen.has(key)) {
+      return;
+    }
+
+    seen.add(key);
+    out.push({
+      id: trimmedId,
+      kind,
+      text: normalizedText,
+      ...(subjectEntityId !== undefined && subjectEntityId.trim().length > 0
+        ? { subjectEntityId: subjectEntityId.trim() }
+        : {}),
+    });
+  };
+
+  // Открытые линии — kind:thread.
+  for (const question of input.shared.openQuestions) {
+    if (question.status === 'open') {
+      push('thread', question.id, question.text);
+    }
+  }
+
+  // Недавние биты сцены — kind:fact (извлекаемый эпизодический контекст).
+  for (const beat of input.shared.beats.slice(-STORY_CANDIDATE_RECENT_BEATS)) {
+    push('fact', `beat-${beat.id}`, beat.text);
+  }
+
+  // Свежие установленные факты — kind:fact.
+  input.establishedFacts?.forEach((fact, index) => {
+    push('fact', `est-${index}`, fact);
+  });
+
+  // Связи present-сущностей — kind:rel.
+  for (const relation of input.relations ?? []) {
+    push('rel', relation.id, relation.text, relation.subjectEntityId);
+  }
+
+  // Сессионная/проектная память — kind:mem.
+  for (const item of input.memoryItems ?? []) {
+    push('mem', item.id, item.text, item.subjectEntityId);
+  }
+
+  // Факты канона — kind:canon.
+  for (const fact of input.canon ?? []) {
+    push('canon', fact.id, fact.text, fact.subjectEntityId);
+  }
+
+  return out;
+}
+
+function normalizeCandidateText(text: string): string {
+  const collapsed = text.replace(/\s+/gu, ' ').trim();
+
+  return collapsed.length <= MAX_STORY_CANDIDATE_TEXT
+    ? collapsed
+    : `${collapsed.slice(0, MAX_STORY_CANDIDATE_TEXT - 1).trimEnd()}…`;
+}

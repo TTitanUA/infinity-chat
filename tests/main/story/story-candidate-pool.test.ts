@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildStoryCandidatePool,
+  MAX_STORY_CANDIDATE_TEXT,
+  type StoryCandidatePoolInput,
+} from '@main/story/story-candidate-pool';
+import { formatStoryCandidateLine, type StorySceneSharedMemory } from '@shared/story-scene-memory';
+
+function sharedMemory(
+  overrides: Partial<StorySceneSharedMemory> = {},
+): StorySceneSharedMemory {
+  return {
+    location: 'Кухня',
+    timeBlock: 'утро',
+    present: ['anna', 'max'],
+    currentThread: null,
+    tone: null,
+    tempo: null,
+    objectStates: [],
+    positions: [],
+    openQuestions: [
+      { id: 'note', text: 'кто оставил записку?', status: 'open' },
+      { id: 'past', text: 'почему расстались?', status: 'resolved' },
+    ],
+    beats: [{ id: 'b1', text: 'Анна вошла на кухню', turnIndex: 0 }],
+    ...overrides,
+  };
+}
+
+describe('story candidate pool', () => {
+  it('assembles self-contained candidates from every source with kind-prefixed ids', () => {
+    const input: StoryCandidatePoolInput = {
+      shared: sharedMemory(),
+      establishedFacts: ['Игрок пришёл из-за деда'],
+      memoryItems: [{ id: 'm1', text: 'Анна не доверяет Максу', subjectEntityId: 'anna' }],
+      relations: [{ id: 'r1', text: 'Макс ↔ Анна: бывшие', subjectEntityId: 'max' }],
+      canon: [{ id: 'rule-18', text: 'Дед прячет ключ от подвала' }],
+    };
+    const pool = buildStoryCandidatePool(input);
+
+    const byKey = new Map(pool.map((candidate) => [`${candidate.kind}:${candidate.id}`, candidate]));
+
+    expect(byKey.has('thread:note')).toBe(true);
+    expect(byKey.has('thread:past')).toBe(false); // resolved questions excluded
+    expect(byKey.has('fact:beat-b1')).toBe(true);
+    expect(byKey.has('fact:est-0')).toBe(true);
+    expect(byKey.has('rel:r1')).toBe(true);
+    expect(byKey.has('mem:m1')).toBe(true);
+    expect(byKey.has('canon:rule-18')).toBe(true);
+
+    expect(byKey.get('mem:m1')?.subjectEntityId).toBe('anna');
+
+    const canonCandidate = byKey.get('canon:rule-18');
+    expect(canonCandidate).toBeDefined();
+    expect(canonCandidate && formatStoryCandidateLine(canonCandidate)).toBe(
+      '[canon:rule-18] Дед прячет ключ от подвала',
+    );
+  });
+
+  it('dedupes by kind:id and truncates overly long candidate text', () => {
+    const longText = 'я '.repeat(800);
+    const pool = buildStoryCandidatePool({
+      shared: sharedMemory({ openQuestions: [], beats: [] }),
+      memoryItems: [
+        { id: 'dup', text: 'первая версия' },
+        { id: 'dup', text: 'вторая версия — дубль, отбрасывается' },
+        { id: 'long', text: longText },
+      ],
+    });
+
+    expect(pool.filter((candidate) => candidate.id === 'dup')).toHaveLength(1);
+    expect(pool.find((candidate) => candidate.id === 'dup')?.text).toBe('первая версия');
+
+    const long = pool.find((candidate) => candidate.id === 'long');
+    expect(long?.text.length).toBeLessThanOrEqual(MAX_STORY_CANDIDATE_TEXT);
+    expect(long?.text.endsWith('…')).toBe(true);
+  });
+
+  it('returns an empty pool when there is nothing to retrieve', () => {
+    expect(
+      buildStoryCandidatePool({ shared: sharedMemory({ openQuestions: [], beats: [] }) }),
+    ).toEqual([]);
+  });
+});
