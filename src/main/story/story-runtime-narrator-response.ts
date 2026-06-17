@@ -207,7 +207,12 @@ export async function createStoryNarratorResponse(input: {
     );
     const publicRecentMessages = projectStoryMessagesForPublicTranscript(recentMessages);
     const recentTranscriptDigest = useV2
-      ? formatStoryRecentTranscriptDigest(publicRecentMessages, assistantStreamingMessage.id)
+      ? // Exclude this turn's user + assistant messages: the player's current action is fed
+        // separately as the explicit stimulus, so keeping it here would duplicate it.
+        formatStoryRecentTranscriptDigest(publicRecentMessages, [
+          assistantStreamingMessage.id,
+          input.userMessage.id,
+        ])
       : '';
     providerSettings = decodeJson<JsonValue>(provider.settings_json);
     tokenizerRuntime =
@@ -806,10 +811,12 @@ function buildTurnStoryCanonSemanticQuery(userMessage: MessageRow): string {
 
 function formatStoryRecentTranscriptDigest(
   publicRecentMessages: readonly MessageRow[],
-  currentAssistantMessageId: string,
+  excludeMessageIds: readonly string[],
 ): string {
+  const excluded = new Set(excludeMessageIds);
+
   return publicRecentMessages
-    .filter((message) => message.id !== currentAssistantMessageId)
+    .filter((message) => !excluded.has(message.id))
     .slice(-10)
     .map(
       (message) => `${message.role}: ${truncateStoryRecentContext(message.content.trim(), 1200)}`,
