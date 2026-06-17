@@ -1,0 +1,291 @@
+import type { ProviderAdapter } from '@main/providers/types';
+import type { JsonValue } from '@shared/ipc';
+import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
+import {
+  type StoryNpcPrivateProposal,
+  type StoryNpcPublicOutput,
+  type StorySceneMemory,
+  type StorySceneSharedMemory,
+  type StoryScenePrivateMemory,
+} from '@shared/story-scene-memory';
+import {
+  selectStoryDedicatedNpcSceneView,
+  selectStoryPlannerSceneView,
+  selectStoryWriterSceneView,
+  toStoryPublicPlayerStimulus,
+} from '@shared/story-turn-firewall';
+import {
+  buildStoryCandidatePool,
+  type StoryCandidateSource,
+} from './story-candidate-pool';
+import { runStoryNpcAgent, type StoryNpcAgentPersona } from './story-npc-agent';
+import {
+  buildStoryNpcRerankQuery,
+  rerankStoryCandidatesForNpcs,
+} from './story-npc-retrieval';
+import {
+  assertStoryRerankerSelection,
+  type StoryReranker,
+  type StoryRerankerSelection,
+} from './story-reranker';
+import {
+  runStoryScenePlanner,
+  selectActiveStoryNpcEntityIds,
+  type StoryActiveNpc,
+} from './story-v2-planner';
+import { buildStoryWriterRerankQuery, buildStoryWriterTurnInstruction } from './story-writer';
+
+/**
+ * Оркестратор хода v2: связывает стадии пайплайна в один проход и отдаёт turn-инструкцию писателю
+ * (стрим прозы делает существующий conversation-runner). Стадии и контракты — в
+ * `00plans/story-turn-loop-v2-plan.md`. Все НПС в 4c — dedicated (изолированный полный проход);
+ * shared-режим отложен.
+ */
+
+export const STORY_V2_DEFAULT_TOP_K = 12;
+
+export type StoryV2Npc = {
+  readonly entityId: string;
+  readonly label: string;
+  readonly names: readonly string[];
+  readonly persona: StoryNpcAgentPersona;
+  readonly subjectiveContextBlock: string;
+};
+
+export type StoryV2NpcTurnDebug = {
+  readonly entityId: string;
+  readonly status: 'ok' | 'degraded';
+  readonly topKCount: number;
+  readonly error?: string;
+};
+
+export type StoryTurnV2Result = {
+  readonly writerTurnInstruction: string;
+  readonly beatHint: string | null;
+  readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
+  readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
+  readonly debug: {
+    readonly activeNpcEntityIds: readonly string[];
+    readonly candidatePoolSize: number;
+    readonly npcs: readonly StoryV2NpcTurnDebug[];
+  };
+};
+
+export async function runStoryTurnV2Pipeline(input: {
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly signal?: AbortSignal;
+  readonly reranker: StoryReranker;
+  readonly rerankerSelection: StoryRerankerSelection | undefined;
+  readonly inputSplit: StoryAgenticInputSplit;
+  readonly shared: StorySceneSharedMemory;
+  readonly establishedFacts: readonly string[];
+  readonly memoryItems: readonly StoryCandidateSource[];
+  readonly npcs: readonly StoryV2Npc[];
+  readonly priorAssistantMessage: string | null;
+  readonly recentTranscript: string;
+  readonly topK?: number;
+}): Promise<StoryTurnV2Result> {
+  // Fail-loud: реранкер — ядро ретрива, без него ход не стартует.
+  assertStoryRerankerSelection(input.rerankerSelection);
+  const selection = input.rerankerSelection;
+  const topK = input.topK ?? STORY_V2_DEFAULT_TOP_K;
+  const stimulus = toStoryPublicPlayerStimulus(input.inputSplit);
+
+  const pool = buildStoryCandidatePool({
+    shared: input.shared,
+    establishedFacts: input.establishedFacts,
+    memoryItems: input.memoryItems,
+  });
+
+  const npcByEntityId = new Map(input.npcs.map((npc) => [npc.entityId, npc]));
+  const activeEntityIds = selectActiveStoryNpcEntityIds({
+    npcs: input.npcs.map((npc) => ({ entityId: npc.entityId, names: npc.names })),
+    present: input.shared.present,
+    visibleAction: stimulus.visibleAction,
+  });
+  const activeNpcs: StoryActiveNpc[] = activeEntityIds.map((entityId) => ({
+    entityId,
+    label: npcByEntityId.get(entityId)?.label ?? entityId,
+  }));
+
+  const planner = await runStoryScenePlanner({
+    adapter: input.adapter,
+    providerId: input.providerId,
+    model: input.model,
+    settings: input.settings,
+    plannerView: selectStoryPlannerSceneView(input.shared),
+    stimulus,
+    activeNpcs,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+
+  // Per-NPC rerank: каждому активному НПС — свой top-k под его агенду/фокус.
+  const rerankByEntityId = await rerankStoryCandidatesForNpcs({
+    reranker: input.reranker,
+    selection,
+    pool,
+    topK,
+    requests: activeEntityIds.map((entityId) => {
+      const npc = npcByEntityId.get(entityId);
+
+      return {
+        entityId,
+        query: buildStoryNpcRerankQuery({
+          agenda: formatStoryNpcAgenda(npc),
+          currentThought: null,
+          drive: null,
+          beatHint: planner.beatHint,
+          visibleAction: stimulus.visibleAction,
+          addressees: collectStoryAddressees(input.npcs, entityId),
+        }),
+      };
+    }),
+  });
+
+  // Память сцены с приватными слоями активных НПС (в 4c приватка пустая — психика идёт
+  // отдельным subjectiveContextBlock; perceptionLog появится на шаге 5).
+  const sceneMemory: StorySceneMemory = {
+    shared: input.shared,
+    private: Object.fromEntries(
+      activeEntityIds.map((entityId) => [entityId, emptyStoryPrivateMemory(entityId)]),
+    ),
+  };
+
+  const dependsOnByEntityId = new Map(
+    planner.dag.map((node) => [node.npcEntityId, node]),
+  );
+  const orderedEntityIds = topologicalStoryNpcOrder(activeEntityIds, dependsOnByEntityId);
+  const publicByEntityId = new Map<string, StoryNpcPublicOutput>();
+  const npcPrivateProposals: StoryNpcPrivateProposal[] = [];
+  const npcDebug: StoryV2NpcTurnDebug[] = [];
+
+  for (const entityId of orderedEntityIds) {
+    const npc = npcByEntityId.get(entityId);
+    const sceneView = selectStoryDedicatedNpcSceneView(sceneMemory, entityId);
+
+    if (npc === undefined || sceneView === null) {
+      continue;
+    }
+
+    const node = dependsOnByEntityId.get(entityId);
+    const ancestorPublicOutputs = (node?.dependsOn ?? [])
+      .map((dependencyId) => publicByEntityId.get(dependencyId))
+      .filter((output): output is StoryNpcPublicOutput => output !== undefined);
+    const topKCandidates = (rerankByEntityId.get(entityId)?.selected ?? []).map(
+      (entry) => entry.candidate,
+    );
+
+    const outcome = await runStoryNpcAgent({
+      adapter: input.adapter,
+      providerId: input.providerId,
+      model: input.model,
+      settings: input.settings,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+      persona: npc.persona,
+      sceneView,
+      subjectiveContextBlock: npc.subjectiveContextBlock,
+      topK: topKCandidates,
+      ancestorPublicOutputs,
+      stimulus,
+      beatHint: planner.beatHint,
+      initiative: node?.initiative ?? false,
+      recentTranscript: input.recentTranscript,
+    });
+
+    publicByEntityId.set(entityId, outcome.public);
+    npcPrivateProposals.push(outcome.private);
+    npcDebug.push({
+      entityId,
+      status: outcome.status,
+      topKCount: topKCandidates.length,
+      ...(outcome.error === undefined ? {} : { error: outcome.error }),
+    });
+  }
+
+  // Порядок прозы для писателя — по порядку планировщика (orderedEntityIds).
+  const npcPublicOutputs = orderedEntityIds
+    .map((entityId) => publicByEntityId.get(entityId))
+    .filter((output): output is StoryNpcPublicOutput => output !== undefined);
+
+  const writerRerank = await input.reranker.rerank({
+    query: buildStoryWriterRerankQuery({
+      beatHint: planner.beatHint,
+      present: input.shared.present,
+      visibleAction: stimulus.visibleAction,
+    }),
+    candidates: pool,
+    selection,
+    topK,
+  });
+
+  const writerTurnInstruction = buildStoryWriterTurnInstruction({
+    sceneView: selectStoryWriterSceneView(input.shared),
+    topK: writerRerank.selected.map((entry) => entry.candidate),
+    npcPublicOutputs,
+    stimulus,
+    priorAssistantMessage: input.priorAssistantMessage,
+  });
+
+  return {
+    writerTurnInstruction,
+    beatHint: planner.beatHint,
+    npcPublicOutputs,
+    npcPrivateProposals,
+    debug: {
+      activeNpcEntityIds: activeEntityIds,
+      candidatePoolSize: pool.length,
+      npcs: npcDebug,
+    },
+  };
+}
+
+function formatStoryNpcAgenda(npc: StoryV2Npc | undefined): string {
+  if (npc === undefined) {
+    return '';
+  }
+
+  const parts = [...npc.persona.goals, npc.persona.publicPersona].filter(
+    (part) => part.trim().length > 0,
+  );
+
+  return parts.length === 0 ? npc.label : parts.join('. ');
+}
+
+function collectStoryAddressees(npcs: readonly StoryV2Npc[], selfEntityId: string): string[] {
+  return npcs.filter((npc) => npc.entityId !== selfEntityId).map((npc) => npc.label);
+}
+
+function emptyStoryPrivateMemory(entityId: string): StoryScenePrivateMemory {
+  return { entityId, perceptionLog: [], psyche: [], goals: [], relationshipDeltas: [] };
+}
+
+// Топологический порядок активных НПС по DAG (deps идут раньше); DAG уже ацикличен после
+// нормализации планировщика. Стабильный тай-брейк — порядок активного набора.
+function topologicalStoryNpcOrder(
+  activeEntityIds: readonly string[],
+  nodesByEntityId: ReadonlyMap<string, { readonly dependsOn: readonly string[] }>,
+): string[] {
+  const remaining = new Set(activeEntityIds);
+  const ordered: string[] = [];
+
+  while (remaining.size > 0) {
+    const ready = [...activeEntityIds].filter(
+      (entityId) =>
+        remaining.has(entityId) &&
+        (nodesByEntityId.get(entityId)?.dependsOn ?? []).every((dep) => !remaining.has(dep)),
+    );
+
+    // Защита от зависших зависимостей (на случай рассинхрона): берём первый оставшийся.
+    const batch = ready.length > 0 ? ready : [...activeEntityIds].filter((id) => remaining.has(id)).slice(0, 1);
+
+    for (const entityId of batch) {
+      ordered.push(entityId);
+      remaining.delete(entityId);
+    }
+  }
+
+  return ordered;
+}

@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import type { LocalServicesConfig } from '@main/config/local-services';
 import { createFileContextRetriever } from '@main/chat/file-context-retriever';
 import { createHttpMemoryReranker } from '@main/chat/http-memory-reranker';
+import { createHttpStoryReranker } from '@main/story/story-reranker';
 import { createMemoryContextRetriever } from '@main/chat/memory-context-retriever';
 import { createTokenizerRuntime } from '@main/chat/tokenizer-runtime';
 import type { Repositories } from '@main/db/repositories';
@@ -441,6 +442,7 @@ export function createBackendServices(
     storyRuntime: createStoryRuntimeService(repositories, providerAdapters, journal, {
       memoryExtractionPolicy,
       ...(storyCanonSemanticRetriever === undefined ? {} : { storyCanonSemanticRetriever }),
+      storyReranker: createHttpStoryReranker(),
       storySceneCheckpoints,
       tokenizerRuntime,
       traceMode: process.env.NODE_ENV !== 'production' ? 'development' : 'production',

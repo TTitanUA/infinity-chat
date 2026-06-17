@@ -1,0 +1,139 @@
+// @vitest-environment node
+
+import { describe, expect, it, vi } from 'vitest';
+import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
+import {
+  runStoryTurnV2Pipeline,
+  type StoryV2Npc,
+} from '@main/story/story-turn-v2-pipeline';
+import {
+  StoryRerankerUnavailableError,
+  type StoryReranker,
+  type StoryRerankerSelection,
+} from '@main/story/story-reranker';
+import type { StorySceneSharedMemory } from '@shared/story-scene-memory';
+import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
+
+const SELECTION: StoryRerankerSelection = {
+  modelId: 'r',
+  endpoint: 'https://rerank.test',
+  model: 'bge',
+};
+
+const SHARED: StorySceneSharedMemory = {
+  location: 'Кухня',
+  timeBlock: 'утро',
+  present: ['anna', 'max'],
+  currentThread: null,
+  tone: null,
+  tempo: null,
+  objectStates: [],
+  positions: [],
+  openQuestions: [{ id: 'note', text: 'кто оставил записку?', status: 'open' }],
+  beats: [],
+};
+
+function npc(entityId: string, label: string): StoryV2Npc {
+  return {
+    entityId,
+    label,
+    names: [label],
+    persona: {
+      entityId,
+      displayName: label,
+      publicPersona: `${label} — наблюдательная.`,
+      privateNotes: '',
+      goals: [`${label}: цель`],
+      boundaries: [],
+    },
+    subjectiveContextBlock: 'Субъективный контекст персонажа:\nnone',
+  };
+}
+
+const INPUT_SPLIT: StoryAgenticInputSplit = {
+  rawInput: 'я вхожу на кухню',
+  playerAction: 'я вхожу на кухню',
+  playerSelfReport: '',
+  oocDirective: '',
+};
+
+function passthroughReranker(): StoryReranker {
+  return {
+    rerank: vi.fn(async (input) => ({
+      selected: input.candidates.slice(0, input.topK).map((candidate) => ({ candidate })),
+      debug: {
+        modelId: 'r',
+        query: input.query,
+        candidateCount: input.candidates.length,
+        topK: input.topK,
+        ranked: [],
+      },
+    })),
+  };
+}
+
+function adapterReturning(...contents: string[]): ProviderAdapter {
+  const queue = [...contents];
+  const completeChat = vi.fn(
+    async (): Promise<ProviderChatCompletionResult> => ({
+      content: queue.shift() ?? '{}',
+      finishReason: 'stop',
+    }),
+  );
+
+  return { kind: 'mock', listModels: vi.fn(), completeChat, streamChat: vi.fn() } as never;
+}
+
+function baseInput(adapter: ProviderAdapter, reranker: StoryReranker) {
+  return {
+    adapter,
+    providerId: 'p',
+    model: 'm',
+    settings: {},
+    reranker,
+    rerankerSelection: SELECTION,
+    inputSplit: INPUT_SPLIT,
+    shared: SHARED,
+    establishedFacts: ['Игрок пришёл из-за деда'],
+    memoryItems: [{ id: 'm1', text: 'Анна не доверяет Максу' }],
+    npcs: [npc('anna', 'Анна'), npc('max', 'Макс')],
+    priorAssistantMessage: 'Утро было тихим.',
+    recentTranscript: '',
+  };
+}
+
+describe('runStoryTurnV2Pipeline', () => {
+  it('runs planner -> per-NPC agents (DAG order) -> writer instruction', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        dag: [
+          { npcEntityId: 'anna', dependsOn: [] },
+          { npcEntityId: 'max', dependsOn: ['anna'] },
+        ],
+        beatHint: 'к развязке',
+      }),
+      JSON.stringify({ line: 'Доброе утро.', visibleEmotion: 'насторожена' }),
+      JSON.stringify({ action: 'кивает Анне', line: 'И тебе.' }),
+    );
+    const reranker = passthroughReranker();
+
+    const result = await runStoryTurnV2Pipeline(baseInput(adapter, reranker));
+
+    expect(result.beatHint).toBe('к развязке');
+    expect(result.npcPublicOutputs.map((output) => output.entityId)).toEqual(['anna', 'max']);
+    expect(result.writerTurnInstruction).toContain('Доброе утро.');
+    expect(result.writerTurnInstruction).toContain('кивает Анне');
+    expect(result.writerTurnInstruction).toContain('я вхожу на кухню');
+    expect(result.debug.activeNpcEntityIds).toEqual(['anna', 'max']);
+    // planner (1) + two NPC agents (2) = 3 model calls
+    expect(adapter.completeChat).toHaveBeenCalledTimes(3);
+    // per-NPC rerank (2) + writer rerank (1) = 3 rerank calls
+    expect(reranker.rerank).toHaveBeenCalledTimes(3);
+  });
+
+  it('fails loud when no reranker is configured', async () => {
+    const input = { ...baseInput(adapterReturning(), passthroughReranker()), rerankerSelection: undefined };
+
+    await expect(runStoryTurnV2Pipeline(input)).rejects.toBeInstanceOf(StoryRerankerUnavailableError);
+  });
+});

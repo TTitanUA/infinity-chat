@@ -75,6 +75,8 @@ import {
   buildStorySceneContinuityDelta,
   extractStorySceneContinuity,
 } from './story-scene-continuity-extractor';
+import type { StoryReranker } from './story-reranker';
+import { prepareStoryV2Turn } from './story-turn-v2-prepare';
 import { validateStoryNarratorOutput } from './story-runtime-narrator-output-guardrails';
 import { updateStoryNarrativeQualityMetadata } from './story-runtime-narrator-quality-metadata';
 import {
@@ -87,6 +89,7 @@ export type StoryRuntimeEventEmitter = (event: ConversationStreamEvent) => void;
 export type StoryRuntimeContextDependencies = {
   readonly memoryExtractionPolicy?: MemoryExtractionPolicy;
   readonly storyCanonSemanticRetriever?: StoryCanonSemanticRetriever;
+  readonly storyReranker?: StoryReranker;
   readonly tokenizerRuntime?: TokenizerRuntime;
   readonly traceMode?: 'production' | 'development';
 };
@@ -128,6 +131,9 @@ export async function createStoryNarratorResponse(input: {
   };
   const agenticActors = readStoryAgenticActors(preparedSceneContext.sceneSetup);
   const isAgenticRuntime = hasStoryAgenticActors(preparedSceneContext.sceneSetup);
+  // Turn-loop v2 owns the agentic (NPC) path when a reranker is wired; the legacy
+  // planner -> character-agents -> composer path stays only as the fallback.
+  const useV2 = isAgenticRuntime && input.contextDependencies.storyReranker !== undefined;
   const runtimeUserMessage = {
     ...input.userMessage,
     content: inputProjection.publicTranscript,
@@ -221,25 +227,46 @@ export async function createStoryNarratorResponse(input: {
       profileFields: storyProfileFields,
       sceneEntityIds: collectStoryProfileContextSceneEntityIds(preparedSceneContext.sceneSetup),
     });
-    const agenticPlanner = isAgenticRuntime
-      ? await runStoryAgenticPlanner({
-          adapter,
-          providerId: provider.id,
-          model: chatModel.provider_model_id,
-          settings: providerSettings,
-          project: input.project,
-          session: input.session,
-          sceneSetup: preparedSceneContext.sceneSetup,
-          state: stateBefore,
-          storyEntityRefs,
-          inputSplit,
-          actors: agenticActors,
-          storyProfileContext,
-          ...(agenticRecentContext === undefined
-            ? {}
-            : { recentContext: agenticRecentContext }),
-        })
-      : null;
+    const v2Result =
+      useV2 && input.contextDependencies.storyReranker !== undefined
+        ? await prepareStoryV2Turn({
+            repositories: input.repositories,
+            adapter,
+            providerId: provider.id,
+            model: chatModel.provider_model_id,
+            settings: providerSettings,
+            reranker: input.contextDependencies.storyReranker,
+            project: input.project,
+            session: input.session,
+            sceneSetup: preparedSceneContext.sceneSetup,
+            state: stateBefore,
+            storyEntityRefs,
+            inputSplit,
+            publicRecentMessages,
+            currentAssistantMessageId: assistantStreamingMessage.id,
+            recentTranscript: agenticRecentContext?.recentTranscriptDigest ?? '',
+          })
+        : null;
+    const agenticPlanner =
+      !useV2 && isAgenticRuntime
+        ? await runStoryAgenticPlanner({
+            adapter,
+            providerId: provider.id,
+            model: chatModel.provider_model_id,
+            settings: providerSettings,
+            project: input.project,
+            session: input.session,
+            sceneSetup: preparedSceneContext.sceneSetup,
+            state: stateBefore,
+            storyEntityRefs,
+            inputSplit,
+            actors: agenticActors,
+            storyProfileContext,
+            ...(agenticRecentContext === undefined
+              ? {}
+              : { recentContext: agenticRecentContext }),
+          })
+        : null;
     const focusedAgentEntityIds =
       agenticPlanner === null
         ? null
@@ -271,7 +298,8 @@ export async function createStoryNarratorResponse(input: {
         }
       : preparedSceneContext.sceneSetup;
     const characterAgents =
-      isAgenticRuntime || preparedSceneContext.projectSettings.characterAgentsEnabled
+      !useV2 &&
+      (isAgenticRuntime || preparedSceneContext.projectSettings.characterAgentsEnabled)
         ? await runStoryCharacterAgents({
             repositories: input.repositories,
             adapter,
@@ -347,6 +375,22 @@ export async function createStoryNarratorResponse(input: {
         }),
       });
     }
+    if (v2Result !== null) {
+      assistantMessageForRunner = await input.repositories.messages.updateMessage({
+        id: assistantStreamingMessage.id,
+        metadata: mergeStoryV2Metadata(readMessageMetadata(assistantMessageForRunner), {
+          beatHint: v2Result.beatHint,
+          activeNpcEntityIds: v2Result.debug.activeNpcEntityIds,
+          candidatePoolSize: v2Result.debug.candidatePoolSize,
+          npcs: v2Result.debug.npcs,
+          writer: {
+            status: 'pending',
+            modelId: chatModel.id,
+            providerModelId: chatModel.provider_model_id,
+          },
+        }),
+      });
+    }
     const storyCanonContext = await buildStoryCanonContext({
       repositories: input.repositories,
       project: input.project,
@@ -358,12 +402,17 @@ export async function createStoryNarratorResponse(input: {
         : { semanticRetriever: input.contextDependencies.storyCanonSemanticRetriever }),
     });
     const agenticWriterInstructionMessage =
-      agenticFrame === null
-        ? null
-        : ({
+      v2Result !== null
+        ? ({
             role: 'user',
-            content: buildStoryAgenticWriterInstruction(agenticFrame),
-          } as const satisfies ProviderChatMessage);
+            content: v2Result.writerTurnInstruction,
+          } as const satisfies ProviderChatMessage)
+        : agenticFrame === null
+          ? null
+          : ({
+              role: 'user',
+              content: buildStoryAgenticWriterInstruction(agenticFrame),
+            } as const satisfies ProviderChatMessage);
     const directorOocInstruction =
       agenticWriterInstructionMessage !== null || inputProjection.directorOoc.trim().length === 0
         ? null
@@ -388,7 +437,9 @@ export async function createStoryNarratorResponse(input: {
     const context = await assembleStoryRuntimeContextWithReport({
       project: input.project,
       session: input.session,
-      recentMessages: publicRecentMessages,
+      // v2 feeds the writer a single prior message inside the turn instruction, so the
+      // bulk recent-transcript window is suppressed to keep per-turn input near-constant.
+      recentMessages: v2Result !== null ? [] : publicRecentMessages,
       selectedModelContextWindow: chatModel.context_window,
       tokenizerRuntime,
       tokenizerProfile,
@@ -507,6 +558,19 @@ export async function createStoryNarratorResponse(input: {
         actors: agenticActors,
         planner: agenticFrame.planner,
         composer: agenticFrame.composer,
+        writer: {
+          status: 'complete',
+          modelId: chatModel.id,
+          providerModelId: chatModel.provider_model_id,
+          contentLength: completedAssistantMessage.content.length,
+        },
+      }),
+    });
+  }
+  if (useV2) {
+    completedAssistantMessage = await input.repositories.messages.updateMessage({
+      id: completedAssistantMessage.id,
+      metadata: mergeStoryV2Metadata(readMessageMetadata(completedAssistantMessage), {
         writer: {
           status: 'complete',
           modelId: chatModel.id,
@@ -698,6 +762,25 @@ function mergeStoryAgenticMetadata(
       agentic: {
         ...currentAgentic,
         ...agentic,
+      },
+    },
+  };
+}
+
+function mergeStoryV2Metadata(
+  metadata: Record<string, unknown>,
+  v2: Record<string, unknown>,
+): Record<string, unknown> {
+  const story = isRecord(metadata.story) ? metadata.story : {};
+  const currentV2 = isRecord(story.v2) ? story.v2 : {};
+
+  return {
+    ...metadata,
+    story: {
+      ...story,
+      v2: {
+        ...currentV2,
+        ...v2,
       },
     },
   };
