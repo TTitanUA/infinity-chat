@@ -105,6 +105,9 @@ export async function prepareStoryV2Turn(input: {
     scene: input.state.scene,
     sceneDirection: input.sceneSetup.sceneDirection,
   });
+  const entityLabels = new Map(
+    input.storyEntityRefs.map((ref) => [ref.id, ref.label]),
+  );
   const priorAssistantMessage =
     [...input.publicRecentMessages]
       .reverse()
@@ -128,6 +131,7 @@ export async function prepareStoryV2Turn(input: {
     npcs,
     priorAssistantMessage,
     recentTranscript: input.recentTranscript,
+    entityLabels,
   });
 }
 

@@ -105,6 +105,7 @@ export async function runStoryTurnV2Pipeline(input: {
   readonly npcs: readonly StoryV2Npc[];
   readonly priorAssistantMessage: string | null;
   readonly recentTranscript: string;
+  readonly entityLabels?: ReadonlyMap<string, string>;
   readonly topK?: number;
 }): Promise<StoryTurnV2Result> {
   // Fail-loud: реранкер — ядро ретрива, без него ход не стартует.
@@ -219,6 +220,7 @@ export async function runStoryTurnV2Pipeline(input: {
       beatHint: planner.beatHint,
       initiative: node?.initiative ?? false,
       recentTranscript: input.recentTranscript,
+      ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
       captureTrace: (trace) => {
         npcTrace = trace;
       },

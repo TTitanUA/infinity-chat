@@ -162,6 +162,38 @@ describe('runStoryNpcAgent', () => {
     expect(adapter.completeChat).toHaveBeenCalledTimes(3);
   });
 
+  it('builds a clean role-play prompt with names, not raw ids or a field-dump', async () => {
+    let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      entityLabels: new Map([
+        ['anna', 'Анна'],
+        ['max', 'Макс'],
+      ]),
+      ancestorPublicOutputs: [
+        { entityId: 'max', action: null, line: 'Ты пришла.', visibleEmotion: null },
+      ],
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const trace = captured as { systemPrompt: string; userPrompt: string } | null;
+    const prompt = `${trace?.systemPrompt ?? ''}\n${trace?.userPrompt ?? ''}`;
+
+    expect(trace?.systemPrompt).toContain('Ты — Анна');
+    expect(prompt).toContain('Рядом: Макс');
+    expect(prompt).toContain('Макс: «Ты пришла.»');
+    // no machine field-dump, no raw internal ids
+    expect(prompt).not.toContain('persona.entityId');
+    expect(prompt).not.toContain('currentThread:');
+    expect(prompt).not.toContain('visibleAction:');
+    expect(prompt).not.toContain('anna');
+    expect(prompt).not.toContain('max');
+  });
+
   it('retries once then succeeds on valid JSON', async () => {
     const adapter = adapterReturning('not json', JSON.stringify({ line: 'Привет.' }));
 

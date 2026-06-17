@@ -2,7 +2,6 @@ import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types
 import type { JsonValue } from '@shared/ipc';
 import { storyCharacterAgentPsycheSignalSchema } from '@shared/story-character-agents';
 import {
-  formatStoryCandidateLine,
   type StoryCandidate,
   type StoryNpcPrivateProposal,
   type StoryNpcPublicOutput,
@@ -163,6 +162,7 @@ export async function runStoryNpcAgent(input: {
   readonly beatHint: string | null;
   readonly initiative: boolean;
   readonly recentTranscript: string;
+  readonly entityLabels?: ReadonlyMap<string, string>;
   readonly captureTrace?: (trace: StoryStageTrace) => void;
 }): Promise<StoryNpcAgentOutcome> {
   const baseMessages = buildStoryNpcAgentMessages(input);
@@ -261,89 +261,140 @@ function buildStoryNpcAgentMessages(input: {
   readonly beatHint: string | null;
   readonly initiative: boolean;
   readonly recentTranscript: string;
+  readonly entityLabels?: ReadonlyMap<string, string>;
 }): ProviderChatMessage[] {
   const { persona, sceneView } = input;
+  const labelOf = (entityId: string): string => input.entityLabels?.get(entityId) ?? entityId;
+
+  // --- Кто ты (роль) -------------------------------------------------------
+  const systemLines = [
+    `Ты — ${persona.displayName}, персонаж интерактивной истории. Отыгрывай его от первого лица, в характере.`,
+  ];
+
+  if (persona.publicPersona) {
+    systemLines.push(persona.publicPersona);
+  }
+  if (persona.goals.length > 0) {
+    systemLines.push(`Твои цели: ${persona.goals.join('; ')}.`);
+  }
+  if (persona.boundaries.length > 0) {
+    systemLines.push(`Твои границы: ${persona.boundaries.join('; ')}.`);
+  }
+
+  const hiddenState = formatStoryNpcHiddenState(persona.privateNotes, input.subjectiveContextBlock);
+
+  if (hiddenState.length > 0) {
+    systemLines.push(
+      '',
+      'Скрытое (не произноси вслух, но действуй с учётом этого):',
+      ...hiddenState,
+    );
+  }
+
+  systemLines.push(
+    '',
+    'Как отвечать:',
+    `Реши, что ${persona.displayName} делает и/или говорит прямо сейчас — коротко, по-русски, в характере.`,
+    'Если к тебе обратились или есть повод — обязательно дай реплику или действие. Молчи только если это осмысленно.',
+    'Описывай только свой ход: не пиши за других персонажей и не давай абзац повествования.',
+    'Верни ТОЛЬКО JSON, без markdown и пояснений:',
+    '{"action": "видимое действие или null", "line": "прямая речь или null", "visibleEmotion": "видимая эмоция или null"}',
+  );
+
+  // --- Что происходит сейчас (ситуация) ------------------------------------
+  const userLines: string[] = [
+    `Место: ${sceneView.shared.location}${sceneView.shared.timeBlock ? `, ${sceneView.shared.timeBlock}` : ''}.`,
+  ];
+  const othersPresent = sceneView.shared.present
+    .filter((entityId) => entityId !== persona.entityId)
+    .map(labelOf);
+
+  if (othersPresent.length > 0) {
+    userLines.push(`Рядом: ${othersPresent.join(', ')}.`);
+  }
+  if (sceneView.shared.objectStates.length > 0) {
+    userLines.push(`Обстановка: ${formatStoryObjectStates(sceneView.shared.objectStates)}.`);
+  }
+  if (sceneView.shared.positions.length > 0) {
+    userLines.push(`Расположение: ${formatStoryPositions(sceneView.shared.positions, labelOf)}.`);
+  }
+
+  const openQuestions = sceneView.shared.openQuestions
+    .filter((question) => question.status === 'open')
+    .map((question) => question.text);
+
+  if (openQuestions.length > 0) {
+    userLines.push(`Открытые вопросы: ${openQuestions.join('; ')}.`);
+  }
+  if (input.topK.length > 0) {
+    userLines.push('', 'Что стоит помнить:', ...input.topK.map((candidate) => `- ${candidate.text}`));
+  }
+  if (input.recentTranscript.trim().length > 0) {
+    userLines.push('', 'Недавно в сцене:', input.recentTranscript.trim());
+  }
+
+  userLines.push('', `Сейчас игрок: ${input.stimulus.visibleAction || '—'}`);
+
+  const ancestors = formatStoryAncestorOutputs(input.ancestorPublicOutputs, labelOf);
+
+  if (ancestors !== null) {
+    userLines.push(`Только что при тебе: ${ancestors}`);
+  }
+  if (input.stimulus.oocDirective) {
+    userLines.push(`Указание автора (не реплика персонажа): ${input.stimulus.oocDirective}`);
+  }
+  if (input.beatHint) {
+    userLines.push(`Куда движется сцена: ${input.beatHint}`);
+  }
+  if (input.initiative) {
+    userLines.push('У тебя есть пространство проявить инициативу.');
+  }
+
+  userLines.push('', `Что делает или говорит ${persona.displayName}? Ответь JSON.`);
 
   return [
-    {
-      role: 'system',
-      content: [
-        'запрос намерения агента персонажа',
-        'Ты играешь одного персонажа. Ответь, что он ДЕЛАЕТ и/или ГОВОРИТ в этот ход — строго JSON без markdown и пояснений.',
-        'Если к персонажу обратились, его упомянули, или у него есть инициатива — дай конкретную реплику (line) и/или действие (action). Не отмалчивайся без явной причины: пустой ответ — только если молчание осмысленно.',
-        'action — короткое видимое действие, line — прямая реплика персонажа, visibleEmotion — видимая эмоция. Это то, что видят другие; не вставляй сюда приватные заметки.',
-        'Не пиши прозу сцены целым абзацем: line/action — короткий ввод для писателя.',
-        'OOC — авторская директива на ход, учитывай, но это не действие персонажа.',
-        'Все текстовые значения пиши на русском; ключи JSON оставляй как в примере.',
-        'psycheSignals и perception необязательны (можно пустыми) — приоритет у line/action.',
-        '',
-        `persona.displayName: ${persona.displayName}`,
-        `persona.entityId: ${persona.entityId}`,
-        `persona.publicPersona: ${persona.publicPersona || 'none'}`,
-        `persona.privateNotes: ${persona.privateNotes || 'none'}`,
-        `persona.goals: ${formatStoryAgentList(persona.goals)}`,
-        `persona.boundaries: ${formatStoryAgentList(persona.boundaries)}`,
-        '',
-        input.subjectiveContextBlock,
-        '',
-        'Сцена (актуальное состояние — источник истины):',
-        `location: ${sceneView.shared.location}`,
-        `timeBlock: ${sceneView.shared.timeBlock ?? 'none'}`,
-        `present: ${formatStoryAgentList(sceneView.shared.present)}`,
-        `currentThread: ${sceneView.shared.currentThread ?? 'none'}`,
-        `tone: ${sceneView.shared.tone ?? 'none'}`,
-        `tempo: ${sceneView.shared.tempo ?? 'none'}`,
-        `objectStates: ${formatStoryObjectStates(sceneView.shared.objectStates)}`,
-        `positions: ${formatStoryPositions(sceneView.shared.positions)}`,
-        `openQuestions: ${formatStoryAgentList(
-          sceneView.shared.openQuestions
-            .filter((question) => question.status === 'open')
-            .map((question) => question.text),
-        )}`,
-      ].join('\n'),
-    },
-    {
-      role: 'user',
-      content: [
-        `visibleAction: ${input.stimulus.visibleAction || 'none'}`,
-        `oocDirective: ${input.stimulus.oocDirective || 'none'}`,
-        `beatHint: ${input.beatHint ?? 'none'}`,
-        `initiative: ${input.initiative ? 'есть пространство действовать' : 'нет'}`,
-        '',
-        'Уже прозвучало в этот ход (публично, до тебя):',
-        formatStoryAncestorOutputs(input.ancestorPublicOutputs),
-        '',
-        'Релевантная память (top-k):',
-        input.topK.length === 0
-          ? 'none'
-          : input.topK.map((candidate) => formatStoryCandidateLine(candidate)).join('\n'),
-        '',
-        'Недавний публичный транскрипт:',
-        input.recentTranscript.trim().length === 0 ? 'none' : input.recentTranscript,
-        '',
-        'Верни JSON такой формы (заполни line и/или action конкретикой):',
-        '{"action":"делает шаг ближе","line":"Я тебя помню.","visibleEmotion":"настороженность","perception":[],"psycheSignals":[]}',
-      ].join('\n'),
-    },
+    { role: 'system', content: systemLines.join('\n') },
+    { role: 'user', content: userLines.join('\n') },
   ];
 }
 
-function formatStoryAncestorOutputs(outputs: readonly StoryNpcPublicOutput[]): string {
-  if (outputs.length === 0) {
-    return 'none';
+// privateNotes + почищенный субъективный блок (без служебного заголовка и «none»).
+function formatStoryNpcHiddenState(privateNotes: string, subjectiveContextBlock: string): string[] {
+  const lines: string[] = [];
+  const notes = privateNotes.trim();
+
+  if (notes.length > 0) {
+    lines.push(notes);
   }
 
-  return outputs
+  const subjective = subjectiveContextBlock
+    .replace(/^Субъективный контекст персонажа:\s*/u, '')
+    .trim();
+
+  if (subjective.length > 0 && subjective.toLowerCase() !== 'none') {
+    lines.push(subjective);
+  }
+
+  return lines;
+}
+
+function formatStoryAncestorOutputs(
+  outputs: readonly StoryNpcPublicOutput[],
+  labelOf: (entityId: string) => string,
+): string | null {
+  const rendered = outputs
     .map((output) => {
       const parts = [
-        output.action ? `действие: ${output.action}` : null,
-        output.line ? `реплика: ${output.line}` : null,
-        output.visibleEmotion ? `эмоция: ${output.visibleEmotion}` : null,
-      ].filter((part): part is string => part !== null);
+        output.line ? `«${output.line}»` : null,
+        output.action,
+        output.visibleEmotion ? `(${output.visibleEmotion})` : null,
+      ].filter((part): part is string => part !== null && part.length > 0);
 
-      return `- ${output.entityId}: ${parts.length === 0 ? 'без видимого действия' : parts.join('; ')}`;
+      return parts.length === 0 ? null : `${labelOf(output.entityId)}: ${parts.join(' ')}`;
     })
-    .join('\n');
+    .filter((entry): entry is string => entry !== null);
+
+  return rendered.length === 0 ? null : rendered.join('; ');
 }
 
 function formatStoryObjectStates(
@@ -354,14 +405,13 @@ function formatStoryObjectStates(
     : objectStates.map((entry) => `${entry.label}: ${entry.state}`).join(' | ');
 }
 
-function formatStoryPositions(positions: StoryNpcSceneView['shared']['positions']): string {
-  return positions.length === 0
-    ? 'none'
-    : positions
-        .map((entry) => `${entry.entityId}: ${entry.where}${entry.pose ? ` (${entry.pose})` : ''}`)
-        .join(' | ');
-}
-
-function formatStoryAgentList(values: readonly string[]): string {
-  return values.length === 0 ? 'none' : values.join(' | ');
+function formatStoryPositions(
+  positions: StoryNpcSceneView['shared']['positions'],
+  labelOf: (entityId: string) => string,
+): string {
+  return positions
+    .map(
+      (entry) => `${labelOf(entry.entityId)} — ${entry.where}${entry.pose ? ` (${entry.pose})` : ''}`,
+    )
+    .join('; ');
 }
