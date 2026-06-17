@@ -81,13 +81,11 @@ describe('story runtime narrator response use case', () => {
           story: {
             mode: 'interactive-story',
             turnKind: 'narrator',
-            subjectiveProposals: {
-              status: 'skipped',
-              items: [],
-            },
           },
         },
       });
+      // Non-agentic narrator turns carry no AI characters, so v2 subjective extraction is skipped.
+      expect(result.assistantMessage.metadata.story).not.toHaveProperty('subjectiveProposals');
       expect(result.assistantMessage.metadata.story).not.toHaveProperty('narrativeQuality');
       expect(emit.mock.calls.map(([event]) => event.type)).toEqual([
         'started',
@@ -211,13 +209,10 @@ describe('story runtime narrator response use case', () => {
             narrativeQuality: {
               status: 'warning',
             },
-            subjectiveProposals: {
-              status: 'skipped',
-              items: [],
-            },
           },
         },
       });
+      expect(result.assistantMessage.metadata.story).not.toHaveProperty('subjectiveProposals');
       expect(
         result.assistantMessage.metadata.story.narrativeQuality.signals.map((signal) => signal.id),
       ).toContain('chatty-assistant');

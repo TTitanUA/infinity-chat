@@ -22,21 +22,7 @@ import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import { storyMechanicsStateSchema, type StoryMechanicsState } from '@shared/story-state';
 import { buildStoryCanonContext } from './story-canon-context';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
-import {
-  buildStoryAgenticWriterInstruction,
-  hasStoryAgenticActors,
-  readStoryAgenticActors,
-  runStoryAgenticComposer,
-  runStoryAgenticPlanner,
-  selectFocusedCharacterAgentEntityIds,
-  type StoryAgenticPipelineFrame,
-  type StoryAgenticRecentContext,
-} from './story-agentic-runtime';
-import {
-  runStoryCharacterAgents,
-  type RunStoryCharacterAgentsResult,
-  type StoryCharacterAgentRunDebug,
-} from './story-character-agent-runner';
+import { hasStoryAgenticActors, readStoryAgenticActors } from './story-agentic-runtime';
 import {
   validatePreparedStoryScene,
   validatePreparedStorySceneEntityRefs,
@@ -56,7 +42,6 @@ import {
   type StoryRuntimeResponsePlan,
 } from './story-runtime-setup';
 import { loadOrCreateCurrentStoryStateSnapshot } from './story-runtime-state';
-import { updateStoryNarratorSubjectiveProposalMetadata } from './story-runtime-narrator-subjective';
 import { updateStoryV2SubjectiveProposalMetadata } from './story-runtime-narrator-subjective-v2';
 import {
   createStoryNarratorTraceRecorder,
@@ -212,8 +197,6 @@ export async function createStoryNarratorResponse(input: {
   let assistantMessageForRunner = assistantStreamingMessage;
   let storyEntityRefs: readonly StoryRuntimeEntityRef[];
   let storyProfileContext: string | null;
-  let agenticFrame: StoryAgenticPipelineFrame | null = null;
-  let characterAgentIntents: RunStoryCharacterAgentsResult['intents'];
   let v2PostTurnContext: StoryV2PostTurnContext | null = null;
 
   try {
@@ -223,13 +206,9 @@ export async function createStoryNarratorResponse(input: {
       50,
     );
     const publicRecentMessages = projectStoryMessagesForPublicTranscript(recentMessages);
-    const agenticRecentContext = isAgenticRuntime
-      ? buildStoryAgenticRecentContext({
-          recentMessages,
-          publicRecentMessages,
-          currentAssistantMessageId: assistantStreamingMessage.id,
-        })
-      : undefined;
+    const recentTranscriptDigest = useV2
+      ? formatStoryRecentTranscriptDigest(publicRecentMessages, assistantStreamingMessage.id)
+      : '';
     providerSettings = decodeJson<JsonValue>(provider.settings_json);
     tokenizerRuntime =
       input.contextDependencies.tokenizerRuntime ?? createEstimatedTokenizerRuntime();
@@ -269,7 +248,7 @@ export async function createStoryNarratorResponse(input: {
             inputSplit,
             publicRecentMessages,
             currentAssistantMessageId: assistantStreamingMessage.id,
-            recentTranscript: agenticRecentContext?.recentTranscriptDigest ?? '',
+            recentTranscript: recentTranscriptDigest,
           })
         : null;
     if (v2Result !== null) {
@@ -284,134 +263,6 @@ export async function createStoryNarratorResponse(input: {
         entityLabels: new Map(storyEntityRefs.map((ref) => [ref.id, ref.label])),
         turnIndex: stateBefore.scene.beats?.length ?? 0,
       };
-    }
-    const agenticPlanner =
-      !useV2 && isAgenticRuntime
-        ? await runStoryAgenticPlanner({
-            adapter,
-            providerId: provider.id,
-            model: chatModel.provider_model_id,
-            settings: providerSettings,
-            project: input.project,
-            session: input.session,
-            sceneSetup: preparedSceneContext.sceneSetup,
-            state: stateBefore,
-            storyEntityRefs,
-            inputSplit,
-            actors: agenticActors,
-            storyProfileContext,
-            ...(agenticRecentContext === undefined
-              ? {}
-              : { recentContext: agenticRecentContext }),
-          })
-        : null;
-    const focusedAgentEntityIds =
-      agenticPlanner === null
-        ? null
-        : selectFocusedCharacterAgentEntityIds({
-            actors: agenticActors,
-            focusActors: agenticPlanner.focusActors,
-            playerAction: inputSplit.playerAction,
-            storyEntityRefs,
-          });
-    const isFocusedAgentEntityId = (entityId: string): boolean =>
-      focusedAgentEntityIds === null || focusedAgentEntityIds.includes(entityId);
-    const sceneSetupForCharacterAgents = isAgenticRuntime
-      ? {
-          ...preparedSceneContext.sceneSetup,
-          // Gate which personal actors get a full hidden agent pass this turn:
-          // non-focused NPCs stay present in the scene but skip their own pass.
-          actors: preparedSceneContext.sceneSetup.actors.filter(
-            (actor) =>
-              actor.controller !== 'ai-personal' || isFocusedAgentEntityId(actor.entityId),
-          ),
-          npcAgents: agenticActors
-            .filter((actor) => actor.controller === 'ai-personal')
-            .filter((actor) => isFocusedAgentEntityId(actor.entityId))
-            .map((actor) => ({
-              agentMode: 'manual' as const,
-              enabled: true,
-              entityId: actor.entityId,
-            })),
-        }
-      : preparedSceneContext.sceneSetup;
-    const characterAgents =
-      !useV2 &&
-      (isAgenticRuntime || preparedSceneContext.projectSettings.characterAgentsEnabled)
-        ? await runStoryCharacterAgents({
-            repositories: input.repositories,
-            adapter,
-            // v1 hidden character-agent passes intentionally share the narrator response-plan model.
-            providerId: provider.id,
-            model: chatModel.provider_model_id,
-            settings: providerSettings,
-            project: input.project,
-            session: input.session,
-            userMessage: runtimeUserMessage,
-            narratorAssistantMessageId: assistantStreamingMessage.id,
-            turnRunId: runId,
-            recentMessages: publicRecentMessages.filter(
-              (message) => message.id !== assistantStreamingMessage.id,
-            ),
-            sceneSetup: sceneSetupForCharacterAgents,
-            state: stateBefore,
-            storyProfileContext,
-            storyEntityRefs,
-          })
-        : { intents: [], debugRuns: [] };
-    characterAgentIntents = characterAgents.intents;
-    if (agenticPlanner !== null) {
-      const composer = await runStoryAgenticComposer({
-        adapter,
-        providerId: provider.id,
-        model: chatModel.provider_model_id,
-        settings: providerSettings,
-        project: input.project,
-        session: input.session,
-        sceneSetup: preparedSceneContext.sceneSetup,
-        storyEntityRefs,
-        inputSplit,
-        actors: agenticActors,
-        planner: agenticPlanner,
-        characterAgentIntents: characterAgents.intents,
-        storyProfileContext,
-        ...(agenticRecentContext === undefined
-          ? {}
-          : { recentContext: agenticRecentContext }),
-      });
-      agenticFrame = {
-        input: inputSplit,
-        actors: agenticActors,
-        planner: agenticPlanner,
-        composer,
-        storyProfileContext,
-      };
-    }
-    if (characterAgents.debugRuns.length > 0) {
-      assistantMessageForRunner = await input.repositories.messages.updateMessage({
-        id: assistantStreamingMessage.id,
-        metadata: mergeStoryCharacterAgentsMetadata(
-          readMessageMetadata(assistantStreamingMessage),
-          characterAgents.debugRuns,
-        ),
-      });
-    }
-    if (agenticFrame !== null) {
-      assistantMessageForRunner = await input.repositories.messages.updateMessage({
-        id: assistantStreamingMessage.id,
-        metadata: mergeStoryAgenticMetadata(readMessageMetadata(assistantMessageForRunner), {
-          inputSplit,
-          actors: agenticActors,
-          planner: agenticFrame.planner,
-          personalAgents: characterAgents.debugRuns,
-          composer: agenticFrame.composer,
-          writer: {
-            status: 'pending',
-            modelId: chatModel.id,
-            providerModelId: chatModel.provider_model_id,
-          },
-        }),
-      });
     }
     if (v2Result !== null) {
       assistantMessageForRunner = await input.repositories.messages.updateMessage({
@@ -439,17 +290,12 @@ export async function createStoryNarratorResponse(input: {
         : { semanticRetriever: input.contextDependencies.storyCanonSemanticRetriever }),
     });
     const agenticWriterInstructionMessage =
-      v2Result !== null
-        ? ({
+      v2Result === null
+        ? null
+        : ({
             role: 'user',
             content: v2Result.writerTurnInstruction,
-          } as const satisfies ProviderChatMessage)
-        : agenticFrame === null
-          ? null
-          : ({
-              role: 'user',
-              content: buildStoryAgenticWriterInstruction(agenticFrame),
-            } as const satisfies ProviderChatMessage);
+          } as const satisfies ProviderChatMessage);
     const directorOocInstruction =
       agenticWriterInstructionMessage !== null || inputProjection.directorOoc.trim().length === 0
         ? null
@@ -481,7 +327,7 @@ export async function createStoryNarratorResponse(input: {
       tokenizerRuntime,
       tokenizerProfile,
       state: stateBefore,
-      characterAgentIntents: characterAgents.intents,
+      characterAgentIntents: [],
       storyEntityRefs,
       storyProfileContext,
       storyCanonContextMessage: storyCanonContext.message,
@@ -587,23 +433,6 @@ export async function createStoryNarratorResponse(input: {
     repositories: input.repositories,
     assistantMessage: completedAssistantMessage,
   });
-  if (agenticFrame !== null) {
-    completedAssistantMessage = await input.repositories.messages.updateMessage({
-      id: completedAssistantMessage.id,
-      metadata: mergeStoryAgenticMetadata(readMessageMetadata(completedAssistantMessage), {
-        inputSplit,
-        actors: agenticActors,
-        planner: agenticFrame.planner,
-        composer: agenticFrame.composer,
-        writer: {
-          status: 'complete',
-          modelId: chatModel.id,
-          providerModelId: chatModel.provider_model_id,
-          contentLength: completedAssistantMessage.content.length,
-        },
-      }),
-    });
-  }
   if (useV2) {
     completedAssistantMessage = await input.repositories.messages.updateMessage({
       id: completedAssistantMessage.id,
@@ -617,11 +446,12 @@ export async function createStoryNarratorResponse(input: {
       }),
     });
   }
-  const assistantMessageWithSubjectiveProposals =
+  // v2 pass 9b: NPC durable psyche is extracted from the FINAL PROSE (the v2 agent returns only
+  // public output), review-gated through the shared subjective machinery. Non-agentic scenes have
+  // no AI characters, so they get no subjective extraction.
+  let assistantMessage =
     useV2 && v2PostTurnContext !== null
-      ? // v2 pass 9b: NPC durable psyche is extracted from the FINAL PROSE (the v2 agent returns
-        // only public output), review-gated through the same machinery as the legacy path.
-        await updateStoryV2SubjectiveProposalMetadata({
+      ? await updateStoryV2SubjectiveProposalMetadata({
           repositories: input.repositories,
           adapter,
           providerId: provider.id,
@@ -646,23 +476,7 @@ export async function createStoryNarratorResponse(input: {
           inputSplit,
           entityLabels: v2PostTurnContext.entityLabels,
         })
-      : await updateStoryNarratorSubjectiveProposalMetadata({
-          repositories: input.repositories,
-          adapter,
-          project: input.project,
-          session: input.session,
-          userMessage: runtimeUserMessage,
-          assistantMessage: completedAssistantMessage,
-          turnRunId: runId,
-          storyEntityRefs,
-          sceneSetup: preparedSceneContext.sceneSetup,
-          agenticFrame,
-          characterAgentIntents,
-          providerId: provider.id,
-          model: chatModel.provider_model_id,
-          settings: providerSettings,
-        });
-  let assistantMessage = assistantMessageWithSubjectiveProposals;
+      : completedAssistantMessage;
   if (useV2 && v2PostTurnContext !== null) {
     // v2 owns scene-state write-back: the 2-pass extract replaces the legacy continuity pass and
     // accumulates beats/openQuestions/positions across turns (the drift fix).
@@ -944,40 +758,6 @@ async function runStoryMemoryExtractionPolicySafely(
   }
 }
 
-function mergeStoryCharacterAgentsMetadata(
-  metadata: Record<string, unknown>,
-  runs: readonly StoryCharacterAgentRunDebug[],
-): Record<string, unknown> {
-  const story = isRecord(metadata.story) ? metadata.story : {};
-
-  return {
-    ...metadata,
-    story: {
-      ...story,
-      characterAgents: { runs },
-    },
-  };
-}
-
-function mergeStoryAgenticMetadata(
-  metadata: Record<string, unknown>,
-  agentic: Record<string, unknown>,
-): Record<string, unknown> {
-  const story = isRecord(metadata.story) ? metadata.story : {};
-  const currentAgentic = isRecord(story.agentic) ? story.agentic : {};
-
-  return {
-    ...metadata,
-    story: {
-      ...story,
-      agentic: {
-        ...currentAgentic,
-        ...agentic,
-      },
-    },
-  };
-}
-
 function mergeStoryV2Metadata(
   metadata: Record<string, unknown>,
   v2: Record<string, unknown>,
@@ -1022,73 +802,6 @@ function validateCompletedStoryNarratorContent(content: string): {
 
 function buildTurnStoryCanonSemanticQuery(userMessage: MessageRow): string {
   return userMessage.content;
-}
-
-function buildStoryAgenticRecentContext(input: {
-  readonly recentMessages: readonly MessageRow[];
-  readonly publicRecentMessages: readonly MessageRow[];
-  readonly currentAssistantMessageId: string;
-}): StoryAgenticRecentContext {
-  const priorFrame = findLatestStoryAgenticFrameSummary(
-    input.recentMessages,
-    input.currentAssistantMessageId,
-  );
-
-  return {
-    previousBeat: priorFrame.beat,
-    previousEventSummary: priorFrame.eventSummary,
-    recentTranscriptDigest: formatStoryRecentTranscriptDigest(
-      input.publicRecentMessages,
-      input.currentAssistantMessageId,
-    ),
-  };
-}
-
-function findLatestStoryAgenticFrameSummary(
-  recentMessages: readonly MessageRow[],
-  currentAssistantMessageId: string,
-): { readonly beat: string; readonly eventSummary: string } {
-  for (let index = recentMessages.length - 1; index >= 0; index -= 1) {
-    const message = recentMessages[index];
-
-    if (
-      message === undefined ||
-      message.id === currentAssistantMessageId ||
-      message.role !== 'assistant'
-    ) {
-      continue;
-    }
-
-    const metadata = decodeJson<unknown>(message.metadata_json);
-
-    if (!isRecord(metadata)) {
-      continue;
-    }
-
-    const story = isRecord(metadata.story) ? metadata.story : undefined;
-    const agentic = story !== undefined && isRecord(story.agentic) ? story.agentic : undefined;
-
-    if (agentic === undefined) {
-      continue;
-    }
-
-    const planner = isRecord(agentic.planner) ? agentic.planner : undefined;
-    const composer = isRecord(agentic.composer) ? agentic.composer : undefined;
-    const beat = planner !== undefined && typeof planner.beat === 'string' ? planner.beat : '';
-    const eventSummary =
-      composer !== undefined && typeof composer.eventSummary === 'string'
-        ? composer.eventSummary
-        : '';
-
-    if (beat.trim().length > 0 || eventSummary.trim().length > 0) {
-      return {
-        beat: truncateStoryRecentContext(beat, 800),
-        eventSummary: truncateStoryRecentContext(eventSummary, 1400),
-      };
-    }
-  }
-
-  return { beat: '', eventSummary: '' };
 }
 
 function formatStoryRecentTranscriptDigest(
