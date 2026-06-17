@@ -57,6 +57,7 @@ import {
 } from './story-runtime-setup';
 import { loadOrCreateCurrentStoryStateSnapshot } from './story-runtime-state';
 import { updateStoryNarratorSubjectiveProposalMetadata } from './story-runtime-narrator-subjective';
+import { updateStoryV2SubjectiveProposalMetadata } from './story-runtime-narrator-subjective-v2';
 import {
   createStoryNarratorTraceRecorder,
   persistStoryTraceSafely,
@@ -86,7 +87,11 @@ import {
   toStoryPublicPlayerStimulus,
   type StoryPublicPlayerStimulus,
 } from '@shared/story-turn-firewall';
-import type { StoryNpcPublicOutput, StorySceneSharedMemory } from '@shared/story-scene-memory';
+import type {
+  StoryNpcPrivateProposal,
+  StoryNpcPublicOutput,
+  StorySceneSharedMemory,
+} from '@shared/story-scene-memory';
 import { validateStoryNarratorOutput } from './story-runtime-narrator-output-guardrails';
 import { updateStoryNarrativeQualityMetadata } from './story-runtime-narrator-quality-metadata';
 import {
@@ -108,10 +113,11 @@ export type { StoryRuntimeJournal } from './story-runtime-narrator-journal';
 
 type StoryResponsePlan = StoryRuntimeResponsePlan;
 
-type StoryV2SceneExtractContext = {
+type StoryV2PostTurnContext = {
   readonly shared: StorySceneSharedMemory;
   readonly stimulus: StoryPublicPlayerStimulus;
   readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
+  readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
   readonly entityLabels: ReadonlyMap<string, string>;
   readonly turnIndex: number;
 };
@@ -208,7 +214,7 @@ export async function createStoryNarratorResponse(input: {
   let storyProfileContext: string | null;
   let agenticFrame: StoryAgenticPipelineFrame | null = null;
   let characterAgentIntents: RunStoryCharacterAgentsResult['intents'];
-  let v2SceneExtractContext: StoryV2SceneExtractContext | null = null;
+  let v2PostTurnContext: StoryV2PostTurnContext | null = null;
 
   try {
     adapter = input.adapterRegistry.get(provider.kind);
@@ -267,12 +273,14 @@ export async function createStoryNarratorResponse(input: {
           })
         : null;
     if (v2Result !== null) {
-      // Carry the v2 turn context out of the try so the background scene extract (step 9a) can
-      // write the accumulated scene state back to the snapshot after the prose is finalized.
-      v2SceneExtractContext = {
+      // Carry the v2 turn context out of the try so the background extracts (steps 9a/9b) can
+      // write the scene state back to the snapshot and the NPC psyche into the review queue once
+      // the prose is finalized.
+      v2PostTurnContext = {
         shared: v2Result.debug.sceneState,
         stimulus: toStoryPublicPlayerStimulus(inputSplit),
         npcPublicOutputs: v2Result.npcPublicOutputs,
+        npcPrivateProposals: v2Result.npcPrivateProposals,
         entityLabels: new Map(storyEntityRefs.map((ref) => [ref.id, ref.label])),
         turnIndex: stateBefore.scene.beats?.length ?? 0,
       };
@@ -610,24 +618,52 @@ export async function createStoryNarratorResponse(input: {
     });
   }
   const assistantMessageWithSubjectiveProposals =
-    await updateStoryNarratorSubjectiveProposalMetadata({
-      repositories: input.repositories,
-      adapter,
-      project: input.project,
-      session: input.session,
-      userMessage: runtimeUserMessage,
-      assistantMessage: completedAssistantMessage,
-      turnRunId: runId,
-      storyEntityRefs,
-      sceneSetup: preparedSceneContext.sceneSetup,
-      agenticFrame,
-      characterAgentIntents,
-      providerId: provider.id,
-      model: chatModel.provider_model_id,
-      settings: providerSettings,
-    });
+    useV2 && v2PostTurnContext !== null
+      ? // v2 pass 9b: NPC durable psyche is extracted from the FINAL PROSE (the v2 agent returns
+        // only public output), review-gated through the same machinery as the legacy path.
+        await updateStoryV2SubjectiveProposalMetadata({
+          repositories: input.repositories,
+          adapter,
+          providerId: provider.id,
+          model: chatModel.provider_model_id,
+          settings: providerSettings,
+          project: input.project,
+          session: input.session,
+          userMessage: input.userMessage,
+          assistantMessage: completedAssistantMessage,
+          turnRunId: runId,
+          storyEntityRefs,
+          holderEntityIds: agenticActors
+            .filter((actor) => actor.controller === 'ai-personal')
+            .map((actor) => actor.entityId),
+          presentEntityIds: [
+            ...new Set([
+              ...preparedSceneContext.sceneSetup.participants,
+              ...agenticActors.map((actor) => actor.entityId),
+            ]),
+          ],
+          npcPrivateProposals: v2PostTurnContext.npcPrivateProposals,
+          inputSplit,
+          entityLabels: v2PostTurnContext.entityLabels,
+        })
+      : await updateStoryNarratorSubjectiveProposalMetadata({
+          repositories: input.repositories,
+          adapter,
+          project: input.project,
+          session: input.session,
+          userMessage: runtimeUserMessage,
+          assistantMessage: completedAssistantMessage,
+          turnRunId: runId,
+          storyEntityRefs,
+          sceneSetup: preparedSceneContext.sceneSetup,
+          agenticFrame,
+          characterAgentIntents,
+          providerId: provider.id,
+          model: chatModel.provider_model_id,
+          settings: providerSettings,
+        });
   let assistantMessage = assistantMessageWithSubjectiveProposals;
-  if (useV2 && v2SceneExtractContext !== null) {
+  if (useV2 && v2PostTurnContext !== null) {
     // v2 owns scene-state write-back: the 2-pass extract replaces the legacy continuity pass and
     // accumulates beats/openQuestions/positions across turns (the drift fix).
     assistantMessage = await updateStoryV2SceneStateSafely({
@@ -642,7 +678,7 @@ export async function createStoryNarratorResponse(input: {
       sessionId: input.session.id,
       userMessageId: input.userMessage.id,
       assistantMessage,
-      context: v2SceneExtractContext,
+      context: v2PostTurnContext,
     });
   } else {
     await updateStorySceneContinuitySafely({
@@ -703,7 +739,7 @@ async function updateStoryV2SceneStateSafely(input: {
   readonly sessionId: string;
   readonly userMessageId: string;
   readonly assistantMessage: MessageRow;
-  readonly context: StoryV2SceneExtractContext;
+  readonly context: StoryV2PostTurnContext;
 }): Promise<MessageRow> {
   let trace: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
 

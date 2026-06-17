@@ -1,0 +1,241 @@
+// @vitest-environment node
+
+import { describe, expect, it, vi } from 'vitest';
+import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
+import { runStoryV2SubjectiveProposalExtractor } from '@main/story/story-v2-subjective-extract';
+import { updateStoryV2SubjectiveProposalMetadata } from '@main/story/story-runtime-narrator-subjective-v2';
+import type { StoryRuntimeEntityRef } from '@main/story/story-runtime-context';
+import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
+
+const ENTITY_REFS: StoryRuntimeEntityRef[] = [
+  { id: 'anna', kindId: 'character', label: 'Анна', refSlug: 'anna', name: 'Анна' } as never,
+  { id: 'max', kindId: 'character', label: 'Макс', refSlug: 'max', name: 'Макс' } as never,
+];
+
+const INPUT_SPLIT: StoryAgenticInputSplit = {
+  rawInput: 'спрашиваю Анну про записку',
+  playerAction: 'спрашиваю Анну про записку',
+  playerSelfReport: '',
+  oocDirective: '',
+};
+
+const ENTITY_LABELS = new Map([
+  ['anna', 'Анна'],
+  ['max', 'Макс'],
+]);
+
+function adapterReturning(...contents: string[]): ProviderAdapter {
+  const queue = [...contents];
+  const completeChat = vi.fn(
+    async (): Promise<ProviderChatCompletionResult> => ({
+      content: queue.shift() ?? 'junk',
+      finishReason: 'stop',
+    }),
+  );
+
+  return { kind: 'mock', listModels: vi.fn(), completeChat, streamChat: vi.fn() } as never;
+}
+
+describe('runStoryV2SubjectiveProposalExtractor', () => {
+  it('extracts proposals for known holders and drops unknown entity ids', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        proposals: [
+          {
+            holderEntityId: 'anna',
+            targetEntityId: 'max',
+            kind: 'sentiment',
+            stateKey: 'trust',
+            proposedValue: {
+              summary: 'Анна стала меньше доверять Максу после расспросов.',
+              evidence: ['Анна отвела взгляд и сменила тему.'],
+              confidence: 0.8,
+              polarity: -1,
+              band: null,
+              details: {},
+            },
+            rationale: 'Видно из прозы.',
+          },
+          {
+            holderEntityId: 'ghost',
+            kind: 'sentiment',
+            stateKey: 'fear',
+            proposedValue: { summary: 'неизвестный', evidence: [], confidence: 0.9 },
+            rationale: '',
+          },
+        ],
+      }),
+    );
+
+    const drafts = await runStoryV2SubjectiveProposalExtractor({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      storyEntityRefs: ENTITY_REFS,
+      holderEntityIds: ['anna'],
+      inputSplit: INPUT_SPLIT,
+      npcPrivateProposals: [],
+      currentSubjectiveRows: [],
+      finalProse: 'Анна отвела взгляд, когда Макс спросил про записку.',
+      entityLabels: ENTITY_LABELS,
+    });
+
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({ holderEntityId: 'anna', targetEntityId: 'max', kind: 'sentiment' });
+  });
+
+  it('builds a frame-free Russian prompt with roster ids, holders, hints and the prose', async () => {
+    const adapter = adapterReturning(JSON.stringify({ proposals: [] }));
+
+    await runStoryV2SubjectiveProposalExtractor({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      storyEntityRefs: ENTITY_REFS,
+      holderEntityIds: ['anna'],
+      inputSplit: INPUT_SPLIT,
+      npcPrivateProposals: [
+        {
+          entityId: 'anna',
+          psycheSignals: [
+            { kind: 'currentThought', stateKey: 'default', summary: 'он что-то подозревает' },
+          ],
+          perceptionDeltas: [],
+        },
+      ],
+      currentSubjectiveRows: [],
+      finalProse: 'Анна напряглась.',
+      entityLabels: ENTITY_LABELS,
+    });
+
+    const call = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+      messages: { role: string; content: string }[];
+    };
+    const prompt = call.messages.map((message) => message.content).join('\n');
+
+    expect(prompt).toContain('anna: Анна');
+    expect(prompt).toContain('id этих персонажей: anna');
+    expect(prompt).toContain('Анна напряглась.');
+    expect(prompt).toContain('он что-то подозревает');
+  });
+});
+
+describe('updateStoryV2SubjectiveProposalMetadata', () => {
+  const assistantMessage = {
+    id: 'assistant-1',
+    content: 'Анна отвела взгляд.',
+    metadata_json: {},
+  } as never;
+
+  function baseInput(repositories: unknown, holderEntityIds: readonly string[]) {
+    return {
+      repositories: repositories as never,
+      adapter: adapterReturning(JSON.stringify({ proposals: [] })),
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      project: { id: 'project-1' } as never,
+      session: { id: 'session-1' } as never,
+      userMessage: { id: 'user-1' } as never,
+      assistantMessage,
+      turnRunId: 'run-1',
+      storyEntityRefs: ENTITY_REFS,
+      holderEntityIds,
+      presentEntityIds: ['anna', 'max'],
+      npcPrivateProposals: [],
+      inputSplit: INPUT_SPLIT,
+      entityLabels: ENTITY_LABELS,
+    };
+  }
+
+  it('marks the metadata skipped when there are no holders', async () => {
+    const updateMessage = vi.fn(async (args: { metadata: unknown }) => ({
+      id: 'assistant-1',
+      metadata_json: args.metadata,
+    }));
+    const repositories = { messages: { updateMessage }, storySubjective: {} };
+
+    await updateStoryV2SubjectiveProposalMetadata(baseInput(repositories, []));
+
+    const metadata = updateMessage.mock.calls[0]?.[0].metadata as {
+      story: { subjectiveProposals: { status: string } };
+    };
+    expect(metadata.story.subjectiveProposals.status).toBe('skipped');
+  });
+
+  it('creates review-gated proposals and writes the debug metadata shape', async () => {
+    const proposalRow = {
+      id: 'prop-1',
+      holder_entity_id: 'anna',
+      target_entity_id: 'max',
+      kind: 'sentiment',
+      state_key: 'trust',
+      proposed_value_json: { summary: 'меньше доверяет', confidence: 0.8 },
+      confidence: 0.8,
+      source: 'extractor',
+      status: 'pending',
+      rationale: 'из прозы',
+    };
+    const createProposalsForAssistantMessage = vi.fn(
+      async (args: { buildAssistantMetadata: (rows: unknown[]) => unknown }) => ({
+        assistantMessage: {
+          id: 'assistant-1',
+          metadata_json: args.buildAssistantMetadata([proposalRow]),
+        },
+        proposals: [proposalRow],
+      }),
+    );
+    const repositories = {
+      messages: { updateMessage: vi.fn() },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+        listPendingProposals: vi.fn(async () => []),
+        createProposalsForAssistantMessage,
+      },
+    };
+    const input = baseInput(repositories, ['anna']);
+    input.adapter = adapterReturning(
+      JSON.stringify({
+        proposals: [
+          {
+            holderEntityId: 'anna',
+            targetEntityId: 'max',
+            kind: 'sentiment',
+            stateKey: 'trust',
+            proposedValue: {
+              summary: 'Анна стала меньше доверять Максу после расспросов.',
+              evidence: ['Анна отвела взгляд.'],
+              confidence: 0.8,
+              polarity: -1,
+              band: null,
+              details: {},
+            },
+            rationale: 'Видно из прозы.',
+          },
+        ],
+      }),
+    );
+
+    const result = await updateStoryV2SubjectiveProposalMetadata(input);
+
+    expect(createProposalsForAssistantMessage).toHaveBeenCalledTimes(1);
+    const created = createProposalsForAssistantMessage.mock.calls[0]?.[0] as {
+      proposals: { holderEntityId: string; source: string }[];
+    };
+    expect(created.proposals[0]).toMatchObject({ holderEntityId: 'anna', source: 'extractor' });
+
+    const metadata = (result as { metadata_json: { story: { subjectiveProposals: unknown } } })
+      .metadata_json.story.subjectiveProposals as { status: string; items: unknown[] };
+    expect(metadata.status).toBe('ok');
+    expect(metadata.items).toHaveLength(1);
+    expect(metadata.items[0]).toMatchObject({
+      id: 'prop-1',
+      holderEntityId: 'anna',
+      kind: 'sentiment',
+      summary: 'меньше доверяет',
+      status: 'pending',
+    });
+  });
+});
