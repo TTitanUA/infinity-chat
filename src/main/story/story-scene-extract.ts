@@ -1,0 +1,564 @@
+import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
+import type { JsonValue } from '@shared/ipc';
+import type { StoryNpcPublicOutput, StorySceneSharedMemory } from '@shared/story-scene-memory';
+import type { StoryPublicPlayerStimulus } from '@shared/story-turn-firewall';
+import type {
+  StoryMechanicsStateDelta,
+  StorySceneBeat,
+  StorySceneObjectState,
+  StorySceneOpenQuestion,
+  StoryScenePosition,
+} from '@shared/story-state';
+import { extractStoryJsonObject, toStoryStageTrace, type StoryStageTrace } from './story-llm-json';
+
+/**
+ * Сценовый экстракт хода v2 (шаг 9a пайплайна — см. `00plans/story-turn-loop-v2-plan.md`).
+ *
+ * Фоновый проход после прозы: из финальной прозы + действия игрока + публичных выходов НПС строит
+ * дельту общего стейта сцены (location/timeBlock/currentThread/beats/openQuestions/positions/
+ * objectStates) и пишет её в снапшот. Это и есть петля «ход N пишет → ход N+1 читает», которая
+ * лечит дрейф: beats/openQuestions/позиции накапливаются между ходами, а не теряются.
+ *
+ * Локалка плохо держит строгий JSON, поэтому парсинг прощающий (любой JSON-объект → дельта,
+ * кривые элементы массивов отбрасываются), retry×3 → degrade. Дельта собирается ЧИСТОЙ функцией
+ * `buildStorySceneStateDelta` поверх распарсенного черновика — её и покрываем тестами.
+ */
+
+export const STORY_SCENE_EXTRACT_MAX_ATTEMPTS = 3;
+
+export type StorySceneExtractionDraft = {
+  readonly location: string | null;
+  readonly timeBlock: string | null;
+  readonly currentThread: string | null;
+  readonly beats: readonly string[];
+  readonly newQuestions: readonly string[];
+  readonly resolvedQuestionIds: readonly string[];
+  readonly positions: readonly StorySceneExtractionPositionDraft[];
+  readonly objectStates: readonly StorySceneExtractionObjectStateDraft[];
+};
+
+export type StorySceneExtractionPositionDraft = {
+  readonly who: string;
+  readonly where: string;
+  readonly pose: string | null;
+};
+
+export type StorySceneExtractionObjectStateDraft = {
+  readonly label: string;
+  readonly state: string;
+};
+
+export type ExtractStorySceneStateInput = {
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly signal?: AbortSignal;
+  readonly shared: StorySceneSharedMemory;
+  readonly stimulus: StoryPublicPlayerStimulus;
+  readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
+  readonly narratorProse: string;
+  readonly entityLabels?: ReadonlyMap<string, string>;
+  readonly captureTrace?: (trace: StoryStageTrace) => void;
+};
+
+export type ExtractStorySceneStateResult =
+  | { readonly ok: true; readonly draft: StorySceneExtractionDraft; readonly rawText: string }
+  | { readonly ok: false; readonly error: string; readonly rawText: string };
+
+export async function extractStorySceneState(
+  input: ExtractStorySceneStateInput,
+): Promise<ExtractStorySceneStateResult> {
+  const baseMessages = buildStorySceneExtractMessages(input);
+  let lastContent = '';
+
+  for (let attempt = 1; attempt <= STORY_SCENE_EXTRACT_MAX_ATTEMPTS; attempt += 1) {
+    const messages =
+      attempt === 1
+        ? baseMessages
+        : [...baseMessages, { role: 'system' as const, content: STORY_SCENE_EXTRACT_RETRY_HINT }];
+
+    try {
+      const completion = await input.adapter.completeChat({
+        providerId: input.providerId,
+        model: input.model,
+        settings: input.settings,
+        messages,
+        signal: input.signal ?? new AbortController().signal,
+      });
+      input.captureTrace?.(toStoryStageTrace(messages, completion.content));
+      lastContent = completion.content;
+
+      const draft = parseStorySceneExtraction(completion.content);
+
+      if (draft !== null) {
+        return { ok: true, draft, rawText: completion.content };
+      }
+    } catch (error) {
+      lastContent = formatStorySceneExtractError(error);
+    }
+  }
+
+  return {
+    ok: false,
+    error: 'Сценовый экстракт не вернул валидный JSON за 3 попытки.',
+    rawText: lastContent,
+  };
+}
+
+const STORY_SCENE_EXTRACT_RETRY_HINT =
+  'Прошлый ответ не распарсился. Верни строго валидный JSON по схеме без markdown и пояснений.';
+
+/**
+ * Прощающий разбор ответа модели: любой JSON-объект → черновик (поля коэрсятся, кривые элементы
+ * массивов молча отбрасываются). null — только если JSON-объекта в ответе нет вовсе.
+ */
+export function parseStorySceneExtraction(rawText: string): StorySceneExtractionDraft | null {
+  const extracted = extractStoryJsonObject(rawText);
+
+  if (!isStoryRecord(extracted)) {
+    return null;
+  }
+
+  return {
+    location: coerceNullableString(extracted.location, 200),
+    timeBlock: coerceNullableString(extracted.timeBlock, 120),
+    currentThread: coerceNullableString(extracted.currentThread, 400),
+    beats: coerceStringArray(extracted.beats, 8, 400),
+    newQuestions: coerceStringArray(
+      extracted.newQuestions ?? extracted.openQuestions,
+      8,
+      400,
+    ),
+    resolvedQuestionIds: coerceStringArray(
+      extracted.resolvedQuestionIds ?? extracted.resolvedQuestions,
+      16,
+      80,
+    ),
+    positions: coercePositionDrafts(extracted.positions),
+    objectStates: coerceObjectStateDrafts(extracted.objectStates),
+  };
+}
+
+/**
+ * Чистая сборка дельты стейта сцены из черновика. Скаляры заменяют значение при изменении; beats —
+ * append с дедупом по тексту; openQuestions — новые (свежие id) + закрытие существующих по id;
+ * positions — маппинг имени в entityId (неузнанные отбрасываются); objectStates — upsert по id из
+ * метки. Возвращает null, если за ход ничего не изменилось.
+ */
+export function buildStorySceneStateDelta(input: {
+  readonly shared: StorySceneSharedMemory;
+  readonly draft: StorySceneExtractionDraft;
+  readonly turnIndex: number;
+  readonly entityLabels?: ReadonlyMap<string, string>;
+}): StoryMechanicsStateDelta | null {
+  const { shared, draft } = input;
+  const turnIndex = Number.isFinite(input.turnIndex) && input.turnIndex >= 0 ? input.turnIndex : 0;
+  const scene: NonNullable<StoryMechanicsStateDelta['scene']> = {};
+
+  const location = draft.location?.trim() ?? '';
+  if (location.length > 0 && location !== shared.location.trim()) {
+    scene.location = location;
+  }
+
+  const timeBlock = draft.timeBlock?.trim() ?? '';
+  if (timeBlock.length > 0 && timeBlock !== (shared.timeBlock ?? '').trim()) {
+    scene.timeBlock = timeBlock;
+  }
+
+  const currentThread = draft.currentThread?.trim() ?? '';
+  if (currentThread.length > 0 && currentThread !== (shared.currentThread ?? '').trim()) {
+    scene.currentThread = currentThread;
+  }
+
+  const beats = buildStorySceneBeatsDelta(shared, draft, turnIndex);
+  if (beats.length > 0) {
+    scene.beats = beats;
+  }
+
+  const openQuestions = buildStorySceneOpenQuestionsDelta(shared, draft);
+  if (openQuestions.length > 0) {
+    scene.openQuestions = openQuestions;
+  }
+
+  const positions = buildStoryScenePositionsDelta(draft, input.entityLabels);
+  if (positions.length > 0) {
+    scene.positions = positions;
+  }
+
+  const objectStates = buildStorySceneObjectStatesDelta(draft);
+  if (objectStates.length > 0) {
+    scene.objectStates = objectStates;
+  }
+
+  if (Object.keys(scene).length === 0) {
+    return null;
+  }
+
+  return {
+    version: 1,
+    stats: [],
+    flags: [],
+    scene,
+    debug: { mechanicsUsed: ['scene-extract-v2'], rationale: '' },
+  };
+}
+
+function buildStorySceneBeatsDelta(
+  shared: StorySceneSharedMemory,
+  draft: StorySceneExtractionDraft,
+  turnIndex: number,
+): StorySceneBeat[] {
+  const seen = new Set(shared.beats.map((beat) => normalizeStoryText(beat.text)));
+  const beats: StorySceneBeat[] = [];
+
+  draft.beats.forEach((text, index) => {
+    const trimmed = text.trim();
+    const key = normalizeStoryText(trimmed);
+
+    if (trimmed.length === 0 || seen.has(key)) {
+      return;
+    }
+
+    seen.add(key);
+    beats.push({ id: `b-${turnIndex}-${index}`, text: trimmed, turnIndex });
+  });
+
+  // Дельта-схема снапшота ограничивает beats 8 за ход.
+  return beats.slice(0, 8);
+}
+
+function buildStorySceneOpenQuestionsDelta(
+  shared: StorySceneSharedMemory,
+  draft: StorySceneExtractionDraft,
+): StorySceneOpenQuestion[] {
+  const existingById = new Map(shared.openQuestions.map((question) => [question.id, question]));
+  const openTexts = new Set(
+    shared.openQuestions
+      .filter((question) => question.status === 'open')
+      .map((question) => normalizeStoryText(question.text)),
+  );
+  const upserts: StorySceneOpenQuestion[] = [];
+  const usedIds = new Set<string>();
+
+  for (const rawId of draft.resolvedQuestionIds) {
+    const existing = existingById.get(rawId.trim());
+
+    if (existing !== undefined && existing.status === 'open' && !usedIds.has(existing.id)) {
+      usedIds.add(existing.id);
+      upserts.push({ id: existing.id, text: existing.text, status: 'resolved' });
+    }
+  }
+
+  for (const rawText of draft.newQuestions) {
+    const trimmed = rawText.trim();
+    const key = normalizeStoryText(trimmed);
+
+    if (trimmed.length === 0 || openTexts.has(key)) {
+      continue;
+    }
+
+    const id = stableStorySlugId('q', trimmed);
+
+    if (usedIds.has(id)) {
+      continue;
+    }
+
+    usedIds.add(id);
+    openTexts.add(key);
+    upserts.push({ id, text: trimmed, status: 'open' });
+  }
+
+  // Дельта-схема снапшота ограничивает openQuestions 12 за ход.
+  return upserts.slice(0, 12);
+}
+
+function buildStoryScenePositionsDelta(
+  draft: StorySceneExtractionDraft,
+  entityLabels: ReadonlyMap<string, string> | undefined,
+): StoryScenePosition[] {
+  const idByName = buildStoryNameToIdIndex(entityLabels);
+  const positions: StoryScenePosition[] = [];
+  const seen = new Set<string>();
+
+  for (const draftPosition of draft.positions) {
+    const entityId = resolveStoryEntityIdByName(draftPosition.who, idByName);
+    const where = draftPosition.where.trim();
+
+    if (entityId === null || where.length === 0 || seen.has(entityId)) {
+      continue;
+    }
+
+    seen.add(entityId);
+    const pose = draftPosition.pose?.trim() ?? '';
+    positions.push({ entityId, where, ...(pose.length > 0 ? { pose } : {}) });
+  }
+
+  // Дельта-схема снапшота ограничивает positions 16 за ход.
+  return positions.slice(0, 16);
+}
+
+function buildStorySceneObjectStatesDelta(
+  draft: StorySceneExtractionDraft,
+): StorySceneObjectState[] {
+  const objectStates: StorySceneObjectState[] = [];
+  const seen = new Set<string>();
+
+  for (const draftObject of draft.objectStates) {
+    const label = draftObject.label.trim();
+    const state = draftObject.state.trim();
+
+    if (label.length === 0 || state.length === 0) {
+      continue;
+    }
+
+    const id = stableStorySlugId('obj', label);
+
+    if (seen.has(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    objectStates.push({ id, label, state });
+  }
+
+  // Дельта-схема снапшота ограничивает objectStates 16 за ход.
+  return objectStates.slice(0, 16);
+}
+
+function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): ProviderChatMessage[] {
+  const labelOf = (entityId: string): string => input.entityLabels?.get(entityId) ?? entityId;
+  const present = input.shared.present.map(labelOf);
+  const openQuestions = input.shared.openQuestions.filter((question) => question.status === 'open');
+  const recentBeats = input.shared.beats.slice(-8);
+
+  const systemContent = [
+    'Ты ведёшь состояние сцены интерактивной истории. По финальной прозе хода обнови состояние.',
+    'Верни ТОЛЬКО JSON без markdown и пояснений. Все значения пиши на русском; ключи оставляй как в схеме.',
+    'Извлекай только то, что реально произошло в этом ходе. Не пересказывай всю сцену и не выдумывай.',
+    'Поля (любое можно опустить, вернуть null или пустой массив):',
+    '- location: новое место сцены, если персонажи переместились; иначе null.',
+    '- timeBlock: новое время суток или фаза, если изменилось; иначе null.',
+    '- currentThread: о чём сейчас идёт сцена, одной короткой фразой; иначе null.',
+    '- beats: 1-3 коротких факта-события этого хода (что случилось, что решено, что важного сказано).',
+    '- newQuestions: новые открытые вопросы или интриги, поднятые в этом ходе.',
+    '- resolvedQuestionIds: id из списка открытых вопросов ниже, на которые в этом ходе дан ответ.',
+    '- positions: где сейчас находятся персонажи, {"who":"имя","where":"где","pose":"поза или null"}.',
+    '- objectStates: заметные изменения предметов или обстановки, {"label":"что","state":"состояние"}.',
+    'В positions используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
+    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"positions":[],"objectStates":[]}',
+  ].join('\n');
+
+  const userContent = [
+    `Место: ${input.shared.location || 'неизвестно'}${
+      input.shared.timeBlock ? `, ${input.shared.timeBlock}` : ''
+    }.`,
+    `Присутствуют: ${present.length > 0 ? present.join(', ') : 'неизвестно'}.`,
+    '',
+    'Открытые вопросы:',
+    openQuestions.length > 0
+      ? openQuestions.map((question) => `- [${question.id}] ${question.text}`).join('\n')
+      : 'нет',
+    '',
+    'Уже записанные факты сцены (не дублируй):',
+    recentBeats.length > 0 ? recentBeats.map((beat) => `- ${beat.text}`).join('\n') : 'нет',
+    '',
+    `Действие игрока: ${input.stimulus.visibleAction || '—'}`,
+    ...(input.stimulus.oocDirective.trim().length > 0
+      ? [`Указание автора: ${input.stimulus.oocDirective.trim()}`]
+      : []),
+    '',
+    'Что сделали персонажи:',
+    formatStorySceneExtractNpcOutputs(input.npcPublicOutputs, labelOf),
+    '',
+    'Проза хода:',
+    input.narratorProse.trim().length > 0 ? input.narratorProse.trim() : '—',
+  ].join('\n');
+
+  return [
+    { role: 'system', content: systemContent },
+    { role: 'user', content: userContent },
+  ];
+}
+
+function formatStorySceneExtractNpcOutputs(
+  outputs: readonly StoryNpcPublicOutput[],
+  labelOf: (entityId: string) => string,
+): string {
+  const rendered = outputs
+    .map((output) => {
+      const parts = [
+        output.line ? `«${output.line}»` : null,
+        output.action,
+        output.visibleEmotion ? `(${output.visibleEmotion})` : null,
+      ].filter((part): part is string => part !== null && part.length > 0);
+
+      return parts.length === 0 ? null : `- ${labelOf(output.entityId)}: ${parts.join(' ')}`;
+    })
+    .filter((entry): entry is string => entry !== null);
+
+  return rendered.length > 0 ? rendered.join('\n') : 'нет';
+}
+
+// --- Коэрсия полей -----------------------------------------------------------
+
+function coerceNullableString(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const trimmed = value.trim();
+
+  return trimmed.length === 0 ? null : trimmed.slice(0, max);
+}
+
+function coerceStringArray(value: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map((entry) => entry.trim().slice(0, maxLen))
+    .filter((entry) => entry.length > 0)
+    .slice(0, maxItems);
+}
+
+function coercePositionDrafts(value: unknown): StorySceneExtractionPositionDraft[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const drafts: StorySceneExtractionPositionDraft[] = [];
+
+  for (const entry of value) {
+    if (!isStoryRecord(entry)) {
+      continue;
+    }
+
+    const who = coerceNullableString(entry.who ?? entry.name ?? entry.entity, 160);
+    const where = coerceNullableString(entry.where ?? entry.position ?? entry.place, 200);
+
+    if (who === null || where === null) {
+      continue;
+    }
+
+    drafts.push({ who, where, pose: coerceNullableString(entry.pose ?? entry.posture, 200) });
+
+    if (drafts.length >= 16) {
+      break;
+    }
+  }
+
+  return drafts;
+}
+
+function coerceObjectStateDrafts(value: unknown): StorySceneExtractionObjectStateDraft[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const drafts: StorySceneExtractionObjectStateDraft[] = [];
+
+  for (const entry of value) {
+    if (!isStoryRecord(entry)) {
+      continue;
+    }
+
+    const label = coerceNullableString(entry.label ?? entry.name ?? entry.object, 160);
+    const state = coerceNullableString(entry.state ?? entry.status ?? entry.value, 400);
+
+    if (label === null || state === null) {
+      continue;
+    }
+
+    drafts.push({ label, state });
+
+    if (drafts.length >= 16) {
+      break;
+    }
+  }
+
+  return drafts;
+}
+
+// --- Маппинг имён и стабильные id --------------------------------------------
+
+function buildStoryNameToIdIndex(
+  entityLabels: ReadonlyMap<string, string> | undefined,
+): Map<string, string> {
+  const index = new Map<string, string>();
+
+  if (entityLabels === undefined) {
+    return index;
+  }
+
+  for (const [entityId, label] of entityLabels) {
+    const normalized = normalizeStoryText(label);
+
+    if (normalized.length > 0 && !index.has(normalized)) {
+      index.set(normalized, entityId);
+    }
+
+    const firstToken = normalized.split(' ')[0] ?? '';
+
+    if (firstToken.length > 0 && !index.has(firstToken)) {
+      index.set(firstToken, entityId);
+    }
+  }
+
+  return index;
+}
+
+function resolveStoryEntityIdByName(
+  who: string,
+  idByName: ReadonlyMap<string, string>,
+): string | null {
+  const normalized = normalizeStoryText(who);
+
+  if (normalized.length === 0) {
+    return null;
+  }
+
+  const exact = idByName.get(normalized);
+
+  if (exact !== undefined) {
+    return exact;
+  }
+
+  const firstToken = normalized.split(' ')[0] ?? '';
+
+  return firstToken.length > 0 ? idByName.get(firstToken) ?? null : null;
+}
+
+function stableStorySlugId(prefix: string, text: string): string {
+  const slug = normalizeStoryText(text)
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/gu, '')
+    .slice(0, 70);
+
+  return slug.length > 0 ? `${prefix}-${slug}` : `${prefix}-${stableStoryHash(text)}`;
+}
+
+function stableStoryHash(text: string): string {
+  let hash = 2_166_136_261;
+
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16_777_619);
+  }
+
+  return (hash >>> 0).toString(36);
+}
+
+function normalizeStoryText(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim().toLowerCase();
+}
+
+function formatStorySceneExtractError(error: unknown): string {
+  return error instanceof Error && error.message.length > 0 ? error.message : String(error);
+}
+
+function isStoryRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

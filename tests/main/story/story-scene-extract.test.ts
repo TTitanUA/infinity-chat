@@ -1,0 +1,331 @@
+// @vitest-environment node
+
+import { describe, expect, it, vi } from 'vitest';
+import type { ProviderAdapter, ProviderChatCompletionResult } from '@main/providers/types';
+import {
+  buildStorySceneStateDelta,
+  extractStorySceneState,
+  parseStorySceneExtraction,
+  type StorySceneExtractionDraft,
+} from '@main/story/story-scene-extract';
+import type { StorySceneSharedMemory } from '@shared/story-scene-memory';
+import type { StoryPublicPlayerStimulus } from '@shared/story-turn-firewall';
+import {
+  applyStoryMechanicsDelta,
+  storyMechanicsStateDeltaSchema,
+  storyMechanicsStateSchema,
+  type StoryMechanicsState,
+} from '@shared/story-state';
+
+const SHARED: StorySceneSharedMemory = {
+  location: 'Кухня',
+  timeBlock: 'утро',
+  present: ['anna', 'max'],
+  currentThread: null,
+  tone: null,
+  tempo: null,
+  objectStates: [],
+  positions: [],
+  openQuestions: [{ id: 'q-old', text: 'Кто оставил записку?', status: 'open' }],
+  beats: [{ id: 'b-0-0', text: 'Макс вошёл на кухню.', turnIndex: 0 }],
+};
+
+const STIMULUS: StoryPublicPlayerStimulus = { visibleAction: 'спрашиваю Анну', oocDirective: '' };
+const ENTITY_LABELS = new Map([
+  ['anna', 'Анна'],
+  ['max', 'Макс'],
+]);
+
+const EMPTY_DRAFT: StorySceneExtractionDraft = {
+  location: null,
+  timeBlock: null,
+  currentThread: null,
+  beats: [],
+  newQuestions: [],
+  resolvedQuestionIds: [],
+  positions: [],
+  objectStates: [],
+};
+
+function adapterReturning(...contents: string[]): ProviderAdapter {
+  const queue = [...contents];
+  const completeChat = vi.fn(
+    async (): Promise<ProviderChatCompletionResult> => ({
+      content: queue.shift() ?? 'junk',
+      finishReason: 'stop',
+    }),
+  );
+
+  return { kind: 'mock', listModels: vi.fn(), completeChat, streamChat: vi.fn() } as never;
+}
+
+describe('parseStorySceneExtraction', () => {
+  it('parses a clean payload and ignores extra keys', () => {
+    const draft = parseStorySceneExtraction(
+      JSON.stringify({
+        location: 'Сад',
+        timeBlock: 'вечер',
+        currentThread: 'разговор о записке',
+        beats: ['Анна призналась, что записку оставила она.'],
+        newQuestions: ['Зачем Анна это сделала?'],
+        resolvedQuestionIds: ['q-old'],
+        positions: [{ who: 'Анна', where: 'у окна', pose: 'стоит' }],
+        objectStates: [{ label: 'окно', state: 'открыто' }],
+        rationale: 'should be ignored',
+      }),
+    );
+
+    expect(draft).not.toBeNull();
+    expect(draft?.location).toBe('Сад');
+    expect(draft?.beats).toEqual(['Анна призналась, что записку оставила она.']);
+    expect(draft?.resolvedQuestionIds).toEqual(['q-old']);
+    expect(draft?.positions).toEqual([{ who: 'Анна', where: 'у окна', pose: 'стоит' }]);
+    expect(draft?.objectStates).toEqual([{ label: 'окно', state: 'открыто' }]);
+  });
+
+  it('returns null when there is no JSON object', () => {
+    expect(parseStorySceneExtraction('не json вовсе')).toBeNull();
+  });
+
+  it('drops malformed array elements instead of failing the whole parse', () => {
+    const draft = parseStorySceneExtraction(
+      JSON.stringify({
+        beats: ['ок', 42, '', null],
+        positions: [{ who: 'Анна' }, { where: 'без имени' }, { who: 'Макс', where: 'у двери' }],
+        objectStates: [{ label: 'дверь' }, { label: 'дверь', state: 'заперта' }],
+      }),
+    );
+
+    expect(draft?.beats).toEqual(['ок']);
+    expect(draft?.positions).toEqual([{ who: 'Макс', where: 'у двери', pose: null }]);
+    expect(draft?.objectStates).toEqual([{ label: 'дверь', state: 'заперта' }]);
+  });
+
+  it('accepts key aliases (openQuestions, resolvedQuestions)', () => {
+    const draft = parseStorySceneExtraction(
+      JSON.stringify({ openQuestions: ['Новый вопрос?'], resolvedQuestions: ['q-old'] }),
+    );
+
+    expect(draft?.newQuestions).toEqual(['Новый вопрос?']);
+    expect(draft?.resolvedQuestionIds).toEqual(['q-old']);
+  });
+});
+
+describe('buildStorySceneStateDelta', () => {
+  it('appends new beats with turn-indexed ids and dedupes against existing beats', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        beats: ['Макс вошёл на кухню.', 'Анна налила чай.'],
+      },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    // The duplicate of the existing beat is dropped; only the fresh one survives.
+    expect(delta?.scene?.beats).toEqual([{ id: 'b-1-1', text: 'Анна налила чай.', turnIndex: 1 }]);
+  });
+
+  it('opens new questions with stable ids and resolves existing ones by id', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        newQuestions: ['Зачем Анна это сделала?'],
+        resolvedQuestionIds: ['q-old'],
+      },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    const openQuestions = delta?.scene?.openQuestions ?? [];
+
+    expect(openQuestions).toContainEqual({
+      id: 'q-old',
+      text: 'Кто оставил записку?',
+      status: 'resolved',
+    });
+    const opened = openQuestions.find((entry) => entry.status === 'open');
+    expect(opened?.text).toBe('Зачем Анна это сделала?');
+    expect(opened?.id).toMatch(/^q-/u);
+  });
+
+  it('does not re-open a question whose text already exists as open', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, newQuestions: ['Кто оставил записку?'] },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    expect(delta).toBeNull();
+  });
+
+  it('maps position names to entity ids and drops unknown names', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        positions: [
+          { who: 'Анна', where: 'у окна', pose: 'стоит' },
+          { who: 'Незнакомец', where: 'в дверях', pose: null },
+        ],
+      },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    expect(delta?.scene?.positions).toEqual([
+      { entityId: 'anna', where: 'у окна', pose: 'стоит' },
+    ]);
+  });
+
+  it('derives stable object-state ids from the label', () => {
+    const first = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, objectStates: [{ label: 'Окно', state: 'открыто' }] },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+    });
+    const second = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, objectStates: [{ label: 'окно', state: 'закрыто' }] },
+      turnIndex: 2,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    const firstId = first?.scene?.objectStates?.[0]?.id;
+    const secondId = second?.scene?.objectStates?.[0]?.id;
+
+    expect(firstId).toBeDefined();
+    // Same label (case-insensitive) -> same id, so the state upserts instead of duplicating.
+    expect(secondId).toBe(firstId);
+  });
+
+  it('sets location only when it changed', () => {
+    expect(
+      buildStorySceneStateDelta({
+        shared: SHARED,
+        draft: { ...EMPTY_DRAFT, location: 'Кухня' },
+        turnIndex: 1,
+      }),
+    ).toBeNull();
+
+    const moved = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, location: 'Сад' },
+      turnIndex: 1,
+    });
+
+    expect(moved?.scene?.location).toBe('Сад');
+  });
+
+  it('returns null when nothing changed', () => {
+    expect(
+      buildStorySceneStateDelta({ shared: SHARED, draft: EMPTY_DRAFT, turnIndex: 1 }),
+    ).toBeNull();
+  });
+
+  it('produces a delta the snapshot schema accepts and that accumulates beats', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        location: 'Сад',
+        beats: ['Анна вышла в сад.'],
+        newQuestions: ['Что в саду?'],
+        resolvedQuestionIds: ['q-old'],
+        positions: [{ who: 'Анна', where: 'у клумбы', pose: null }],
+        objectStates: [{ label: 'калитка', state: 'приоткрыта' }],
+      },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    expect(delta).not.toBeNull();
+    expect(() => storyMechanicsStateDeltaSchema.parse(delta)).not.toThrow();
+
+    const state = buildBaseState();
+    const applied = applyStoryMechanicsDelta({ state, delta: delta! });
+
+    // Prior beat is preserved, the new one appended.
+    expect(applied.state.scene.beats?.map((beat) => beat.text)).toEqual([
+      'Макс вошёл на кухню.',
+      'Анна вышла в сад.',
+    ]);
+    expect(applied.state.scene.location).toBe('Сад');
+    const resolved = applied.state.scene.openQuestions?.find((entry) => entry.id === 'q-old');
+    expect(resolved?.status).toBe('resolved');
+  });
+});
+
+describe('extractStorySceneState', () => {
+  it('returns a draft and captures the trace on a valid JSON reply', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ beats: ['Что-то произошло.'], location: 'Сад' }),
+    );
+    let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
+
+    const result = await extractStorySceneState({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      shared: SHARED,
+      stimulus: STIMULUS,
+      npcPublicOutputs: [{ entityId: 'anna', action: null, line: 'Доброе утро.', visibleEmotion: null }],
+      narratorProse: 'Анна улыбнулась и вышла в сад.',
+      entityLabels: ENTITY_LABELS,
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.draft.location).toBe('Сад');
+      expect(result.draft.beats).toEqual(['Что-то произошло.']);
+    }
+    const trace = captured as { systemPrompt: string; userPrompt: string } | null;
+    expect(trace?.systemPrompt).toContain('состояние сцены');
+    // The prompt shows the player action and NPC line by display name, plus the open question id.
+    expect(trace?.userPrompt).toContain('Анна');
+    expect(trace?.userPrompt).toContain('[q-old]');
+  });
+
+  it('fails after three attempts with no JSON object', async () => {
+    const adapter = adapterReturning('нет', 'всё ещё нет', 'опять нет');
+
+    const result = await extractStorySceneState({
+      adapter,
+      providerId: 'p',
+      model: 'm',
+      settings: {},
+      shared: SHARED,
+      stimulus: STIMULUS,
+      npcPublicOutputs: [],
+      narratorProse: 'проза',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(adapter.completeChat).toHaveBeenCalledTimes(3);
+  });
+});
+
+function buildBaseState(): StoryMechanicsState {
+  return storyMechanicsStateSchema.parse({
+    version: 1,
+    stats: [],
+    flags: {},
+    scene: {
+      location: 'Кухня',
+      participants: ['anna', 'max'],
+      timeBlock: 'утро',
+      toneTags: [],
+      objective: null,
+      openQuestions: [{ id: 'q-old', text: 'Кто оставил записку?', status: 'open' }],
+      beats: [{ id: 'b-0-0', text: 'Макс вошёл на кухню.', turnIndex: 0 }],
+    },
+  });
+}

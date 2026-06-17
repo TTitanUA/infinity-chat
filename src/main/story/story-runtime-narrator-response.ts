@@ -69,14 +69,24 @@ import {
   recordStoryContextAssemblyJournal,
   recordStoryMemoryExtractionPolicyFailureJournal,
   recordStorySceneContinuityFailureJournal,
+  recordStorySceneExtractV2FailureJournal,
   type StoryRuntimeJournal,
 } from './story-runtime-narrator-journal';
 import {
   buildStorySceneContinuityDelta,
   extractStorySceneContinuity,
 } from './story-scene-continuity-extractor';
+import {
+  buildStorySceneStateDelta,
+  extractStorySceneState,
+} from './story-scene-extract';
 import type { StoryReranker } from './story-reranker';
 import { prepareStoryV2Turn } from './story-turn-v2-prepare';
+import {
+  toStoryPublicPlayerStimulus,
+  type StoryPublicPlayerStimulus,
+} from '@shared/story-turn-firewall';
+import type { StoryNpcPublicOutput, StorySceneSharedMemory } from '@shared/story-scene-memory';
 import { validateStoryNarratorOutput } from './story-runtime-narrator-output-guardrails';
 import { updateStoryNarrativeQualityMetadata } from './story-runtime-narrator-quality-metadata';
 import {
@@ -97,6 +107,14 @@ export type StoryRuntimeContextDependencies = {
 export type { StoryRuntimeJournal } from './story-runtime-narrator-journal';
 
 type StoryResponsePlan = StoryRuntimeResponsePlan;
+
+type StoryV2SceneExtractContext = {
+  readonly shared: StorySceneSharedMemory;
+  readonly stimulus: StoryPublicPlayerStimulus;
+  readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
+  readonly entityLabels: ReadonlyMap<string, string>;
+  readonly turnIndex: number;
+};
 
 export async function createStoryNarratorResponse(input: {
   readonly repositories: Repositories;
@@ -190,6 +208,7 @@ export async function createStoryNarratorResponse(input: {
   let storyProfileContext: string | null;
   let agenticFrame: StoryAgenticPipelineFrame | null = null;
   let characterAgentIntents: RunStoryCharacterAgentsResult['intents'];
+  let v2SceneExtractContext: StoryV2SceneExtractContext | null = null;
 
   try {
     adapter = input.adapterRegistry.get(provider.kind);
@@ -247,6 +266,17 @@ export async function createStoryNarratorResponse(input: {
             recentTranscript: agenticRecentContext?.recentTranscriptDigest ?? '',
           })
         : null;
+    if (v2Result !== null) {
+      // Carry the v2 turn context out of the try so the background scene extract (step 9a) can
+      // write the accumulated scene state back to the snapshot after the prose is finalized.
+      v2SceneExtractContext = {
+        shared: v2Result.debug.sceneState,
+        stimulus: toStoryPublicPlayerStimulus(inputSplit),
+        npcPublicOutputs: v2Result.npcPublicOutputs,
+        entityLabels: new Map(storyEntityRefs.map((ref) => [ref.id, ref.label])),
+        turnIndex: stateBefore.scene.beats?.length ?? 0,
+      };
+    }
     const agenticPlanner =
       !useV2 && isAgenticRuntime
         ? await runStoryAgenticPlanner({
@@ -596,24 +626,43 @@ export async function createStoryNarratorResponse(input: {
       model: chatModel.provider_model_id,
       settings: providerSettings,
     });
-  const assistantMessage = assistantMessageWithSubjectiveProposals;
-  await updateStorySceneContinuitySafely({
-    repositories: input.repositories,
-    journal: input.journal,
-    adapter,
-    providerId: provider.id,
-    model: chatModel.provider_model_id,
-    settings: providerSettings,
-    runId,
-    projectId: input.project.id,
-    sessionId: input.session.id,
-    userMessageId: input.userMessage.id,
-    assistantMessageId: assistantMessage.id,
-    currentState: stateBefore,
-    storyEntityRefs,
-    playerAction: inputSplit.playerAction,
-    narratorProse: assistantMessage.content,
-  });
+  let assistantMessage = assistantMessageWithSubjectiveProposals;
+  if (useV2 && v2SceneExtractContext !== null) {
+    // v2 owns scene-state write-back: the 2-pass extract replaces the legacy continuity pass and
+    // accumulates beats/openQuestions/positions across turns (the drift fix).
+    assistantMessage = await updateStoryV2SceneStateSafely({
+      repositories: input.repositories,
+      journal: input.journal,
+      adapter,
+      providerId: provider.id,
+      model: chatModel.provider_model_id,
+      settings: providerSettings,
+      runId,
+      projectId: input.project.id,
+      sessionId: input.session.id,
+      userMessageId: input.userMessage.id,
+      assistantMessage,
+      context: v2SceneExtractContext,
+    });
+  } else {
+    await updateStorySceneContinuitySafely({
+      repositories: input.repositories,
+      journal: input.journal,
+      adapter,
+      providerId: provider.id,
+      model: chatModel.provider_model_id,
+      settings: providerSettings,
+      runId,
+      projectId: input.project.id,
+      sessionId: input.session.id,
+      userMessageId: input.userMessage.id,
+      assistantMessageId: assistantMessage.id,
+      currentState: stateBefore,
+      storyEntityRefs,
+      playerAction: inputSplit.playerAction,
+      narratorProse: assistantMessage.content,
+    });
+  }
   const memorySettings = parseMemorySettings(
     await input.repositories.appSettings.get('memorySettings'),
   );
@@ -640,6 +689,133 @@ export async function createStoryNarratorResponse(input: {
     ...result,
     assistantMessage: mapMessage(assistantMessage),
   };
+}
+
+async function updateStoryV2SceneStateSafely(input: {
+  readonly repositories: Repositories;
+  readonly journal: StoryRuntimeJournal | undefined;
+  readonly adapter: ProviderAdapter;
+  readonly providerId: string;
+  readonly model: string;
+  readonly settings: JsonValue;
+  readonly runId: string;
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly userMessageId: string;
+  readonly assistantMessage: MessageRow;
+  readonly context: StoryV2SceneExtractContext;
+}): Promise<MessageRow> {
+  let trace: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
+
+  try {
+    const result = await extractStorySceneState({
+      adapter: input.adapter,
+      providerId: input.providerId,
+      model: input.model,
+      settings: input.settings,
+      shared: input.context.shared,
+      stimulus: input.context.stimulus,
+      npcPublicOutputs: input.context.npcPublicOutputs,
+      narratorProse: input.assistantMessage.content,
+      entityLabels: input.context.entityLabels,
+      captureTrace: (captured) => {
+        trace = captured;
+      },
+    });
+
+    if (!result.ok) {
+      await recordStorySceneExtractV2FailureJournal(input.journal, {
+        projectId: input.projectId,
+        sessionId: input.sessionId,
+        runId: input.runId,
+        userMessageId: input.userMessageId,
+        assistantMessageId: input.assistantMessage.id,
+        error: result.error,
+      });
+
+      return updateStoryV2SceneExtractMetadata(input.repositories, input.assistantMessage, {
+        status: 'error',
+        error: result.error,
+        ...(trace === null ? {} : { trace }),
+      });
+    }
+
+    const delta = buildStorySceneStateDelta({
+      shared: input.context.shared,
+      draft: result.draft,
+      turnIndex: input.context.turnIndex,
+      entityLabels: input.context.entityLabels,
+    });
+
+    if (delta !== null) {
+      await input.repositories.storyState.applyDelta({
+        projectId: input.projectId,
+        sessionId: input.sessionId,
+        userMessageId: input.userMessageId,
+        assistantMessageId: input.assistantMessage.id,
+        delta,
+      });
+    }
+
+    return updateStoryV2SceneExtractMetadata(input.repositories, input.assistantMessage, {
+      status: 'ok',
+      applied: summarizeStorySceneExtractDelta(delta),
+      ...(trace === null ? {} : { trace }),
+    });
+  } catch (error) {
+    await recordStorySceneExtractV2FailureJournal(input.journal, {
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      runId: input.runId,
+      userMessageId: input.userMessageId,
+      assistantMessageId: input.assistantMessage.id,
+      error,
+    });
+
+    return updateStoryV2SceneExtractMetadata(input.repositories, input.assistantMessage, {
+      status: 'error',
+      error: error instanceof Error ? error.message : String(error),
+      ...(trace === null ? {} : { trace }),
+    });
+  }
+}
+
+function summarizeStorySceneExtractDelta(
+  delta: ReturnType<typeof buildStorySceneStateDelta>,
+): Record<string, unknown> {
+  const scene = delta?.scene;
+
+  if (scene === undefined) {
+    return { changed: false };
+  }
+
+  return {
+    changed: true,
+    ...(scene.location !== undefined ? { location: scene.location } : {}),
+    ...(scene.timeBlock !== undefined && scene.timeBlock !== null
+      ? { timeBlock: scene.timeBlock }
+      : {}),
+    ...(scene.currentThread !== undefined && scene.currentThread !== null
+      ? { currentThread: scene.currentThread }
+      : {}),
+    beatsAdded: scene.beats?.length ?? 0,
+    questionsOpened: (scene.openQuestions ?? []).filter((entry) => entry.status === 'open').length,
+    questionsResolved: (scene.openQuestions ?? []).filter((entry) => entry.status === 'resolved')
+      .length,
+    positions: scene.positions?.length ?? 0,
+    objectStates: scene.objectStates?.length ?? 0,
+  };
+}
+
+async function updateStoryV2SceneExtractMetadata(
+  repositories: Repositories,
+  assistantMessage: MessageRow,
+  extract: Record<string, unknown>,
+): Promise<MessageRow> {
+  return repositories.messages.updateMessage({
+    id: assistantMessage.id,
+    metadata: mergeStoryV2Metadata(readMessageMetadata(assistantMessage), { extract }),
+  });
 }
 
 async function updateStorySceneContinuitySafely(input: {

@@ -133,6 +133,57 @@ describe('story debug sections model', () => {
     expect(section.rawValue).toBe(turnV2);
   });
 
+  it('summarizes the v2 scene extract write-back', () => {
+    const turnV2: StoryTurnV2Debug = {
+      activeNpcEntityIds: [],
+      candidatePoolSize: 3,
+      sceneState: { location: 'Сад', present: [], beats: [], openQuestions: [] },
+      planner: { beatHint: null, dag: [], trace: null },
+      npcs: [],
+      writer: { rerankQuery: 'q', turnInstruction: 'inst' },
+      extract: {
+        status: 'ok',
+        applied: {
+          changed: true,
+          location: 'Сад',
+          beatsAdded: 2,
+          questionsOpened: 1,
+          questionsResolved: 1,
+          positions: 2,
+          objectStates: 0,
+        },
+      },
+    };
+
+    const section = findSection(buildStoryDebugSections(debugInput({ turnV2 })), 'turn-v2');
+
+    expect(section.summaryRows).toEqual(
+      expect.arrayContaining([
+        'Экстракт сцены: ok — +2 beats, +1 вопросов, ✓1 закрыто, 2 позиций, 0 предметов, локация → Сад',
+      ]),
+    );
+  });
+
+  it('surfaces a v2 scene extract error in the summary', () => {
+    const turnV2: StoryTurnV2Debug = {
+      activeNpcEntityIds: [],
+      candidatePoolSize: 0,
+      sceneState: { location: 'Сад', present: [], beats: [], openQuestions: [] },
+      planner: { beatHint: null, dag: [], trace: null },
+      npcs: [],
+      writer: { rerankQuery: 'q', turnInstruction: 'inst' },
+      extract: { status: 'error', error: 'Сценовый экстракт не вернул валидный JSON за 3 попытки.' },
+    };
+
+    const section = findSection(buildStoryDebugSections(debugInput({ turnV2 })), 'turn-v2');
+
+    expect(section.summaryRows).toEqual(
+      expect.arrayContaining([
+        'Экстракт сцены: error — Сценовый экстракт не вернул валидный JSON за 3 попытки.',
+      ]),
+    );
+  });
+
   it('builds a choices section with parsed count and snapshot summary', () => {
     const choiceGeneration: StoryChoiceGenerationDebug = {
       stateSnapshotId: 'snapshot-choice',

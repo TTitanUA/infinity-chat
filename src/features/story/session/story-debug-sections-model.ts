@@ -165,6 +165,12 @@ function buildTurnV2Section(turnV2: StoryTurnV2Debug): StoryDebugSection {
     }
   }
 
+  const extractSummary = formatTurnV2ExtractSummary(turnV2.extract);
+
+  if (extractSummary) {
+    summaryRows.push(extractSummary);
+  }
+
   return {
     id: 'turn-v2',
     title: 'Ход v2 (память + агенты)',
@@ -172,6 +178,40 @@ function buildTurnV2Section(turnV2: StoryTurnV2Debug): StoryDebugSection {
     rawLabel: 'turnV2',
     rawValue: turnV2,
   };
+}
+
+function formatTurnV2ExtractSummary(extract: unknown): string | null {
+  if (!isRecord(extract)) {
+    return null;
+  }
+
+  const status = readString(extract.status) ?? '?';
+  const error = readString(extract.error);
+
+  if (error) {
+    return `Экстракт сцены: ${status} — ${error}`;
+  }
+
+  const applied = isRecord(extract.applied) ? extract.applied : {};
+  const beats = readNumber(applied.beatsAdded) ?? 0;
+  const opened = readNumber(applied.questionsOpened) ?? 0;
+  const resolved = readNumber(applied.questionsResolved) ?? 0;
+  const positions = readNumber(applied.positions) ?? 0;
+  const objectStates = readNumber(applied.objectStates) ?? 0;
+  const location = readString(applied.location);
+  const parts = [
+    `+${beats} beats`,
+    `+${opened} вопросов`,
+    `✓${resolved} закрыто`,
+    `${positions} позиций`,
+    `${objectStates} предметов`,
+  ];
+
+  if (location) {
+    parts.push(`локация → ${location}`);
+  }
+
+  return `Экстракт сцены: ${status} — ${parts.join(', ')}`;
 }
 
 function formatTurnV2SceneStateSummary(sceneState: unknown): string | null {
