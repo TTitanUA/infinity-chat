@@ -6,10 +6,12 @@ import type {
   StoryNarrativeQualityDebug,
   StoryNarrativeQualitySummary,
   StorySubjectiveProposalsDebug,
+  StoryTurnV2Debug,
 } from '../story-session-model';
 
 export type StoryDebugSectionId =
   | 'scene-state'
+  | 'turn-v2'
   | 'choices'
   | 'agentic'
   | 'character-agents'
@@ -36,8 +38,13 @@ export function buildStoryDebugSections(input: {
   readonly narrativeQualitySummary: StoryNarrativeQualitySummary | null;
   readonly sceneState: StoryMechanicsDebug | null;
   readonly subjectiveProposals: StorySubjectiveProposalsDebug | null;
+  readonly turnV2: StoryTurnV2Debug | null;
 }): readonly StoryDebugSection[] {
   const sections: StoryDebugSection[] = [buildSceneStateSection(input.sceneState)];
+
+  if (input.turnV2) {
+    sections.push(buildTurnV2Section(input.turnV2));
+  }
 
   if (input.choiceGeneration) {
     sections.push(buildChoicesSection(input.choiceGeneration));
@@ -110,6 +117,89 @@ function buildSceneStateSection(sceneState: StoryMechanicsDebug | null): StoryDe
     rawLabel: 'sceneState',
     rawValue: sceneState,
   };
+}
+
+function buildTurnV2Section(turnV2: StoryTurnV2Debug): StoryDebugSection {
+  const summaryRows: string[] = [];
+  const active = Array.isArray(turnV2.activeNpcEntityIds)
+    ? turnV2.activeNpcEntityIds.filter((value): value is string => typeof value === 'string')
+    : [];
+
+  if (active.length > 0) {
+    summaryRows.push(`Активные НПС: ${active.join(', ')}`);
+  }
+
+  const poolSize = readNumber(turnV2.candidatePoolSize);
+
+  if (poolSize !== null) {
+    summaryRows.push(`Пул кандидатов: ${poolSize}`);
+  }
+
+  const beat = readNestedString(turnV2, ['planner', 'beatHint']);
+
+  if (beat) {
+    summaryRows.push(`Beat: ${beat}`);
+  }
+
+  const sceneSummary = formatTurnV2SceneStateSummary(turnV2.sceneState);
+
+  if (sceneSummary) {
+    summaryRows.push(sceneSummary);
+  }
+
+  if (Array.isArray(turnV2.npcs)) {
+    for (const npc of turnV2.npcs) {
+      if (!isRecord(npc)) {
+        continue;
+      }
+
+      const label = readFirstString(npc, ['label', 'entityId']) ?? 'НПС';
+      const status = readString(npc.status) ?? '?';
+      const topK = readNumber(npc.topKCount);
+      const publicOutput = isRecord(npc.public) ? npc.public : {};
+      const said = readString(publicOutput.line) ?? readString(publicOutput.action) ?? '— (молчит)';
+
+      summaryRows.push(
+        `${label}: ${status}${topK !== null ? ` / top-k ${topK}` : ''} — ${said}`,
+      );
+    }
+  }
+
+  return {
+    id: 'turn-v2',
+    title: 'Ход v2 (память + агенты)',
+    summaryRows,
+    rawLabel: 'turnV2',
+    rawValue: turnV2,
+  };
+}
+
+function formatTurnV2SceneStateSummary(sceneState: unknown): string | null {
+  if (!isRecord(sceneState)) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  const location = readString(sceneState.location);
+
+  if (location) {
+    parts.push(`локация ${location}`);
+  }
+
+  const present = Array.isArray(sceneState.present)
+    ? sceneState.present.filter((value): value is string => typeof value === 'string')
+    : [];
+
+  if (present.length > 0) {
+    parts.push(`present ${present.join(', ')}`);
+  }
+
+  parts.push(`beats ${Array.isArray(sceneState.beats) ? sceneState.beats.length : 0}`);
+  parts.push(
+    `openQuestions ${Array.isArray(sceneState.openQuestions) ? sceneState.openQuestions.length : 0}`,
+  );
+
+  return `Стейт: ${parts.join('; ')}`;
 }
 
 function buildChoicesSection(choiceGeneration: StoryChoiceGenerationDebug): StoryDebugSection {

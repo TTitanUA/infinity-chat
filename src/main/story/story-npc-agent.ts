@@ -13,7 +13,7 @@ import {
   type StoryPublicPlayerStimulus,
 } from '@shared/story-turn-firewall';
 import { z } from 'zod';
-import { extractStoryJsonObject } from './story-llm-json';
+import { extractStoryJsonObject, toStoryStageTrace, type StoryStageTrace } from './story-llm-json';
 import {
   collectStoryPrivateFragments,
   redactStoryPrivateNullable,
@@ -71,6 +71,7 @@ export async function runStoryNpcAgent(input: {
   readonly beatHint: string | null;
   readonly initiative: boolean;
   readonly recentTranscript: string;
+  readonly captureTrace?: (trace: StoryStageTrace) => void;
 }): Promise<StoryNpcAgentOutcome> {
   const baseMessages = buildStoryNpcAgentMessages(input);
   let lastError: unknown;
@@ -89,6 +90,7 @@ export async function runStoryNpcAgent(input: {
         settings: input.settings,
         signal: input.signal ?? new AbortController().signal,
       });
+      input.captureTrace?.(toStoryStageTrace(messages, completion.content));
       const parsed = generatedNpcOutputSchema.safeParse(
         extractStoryJsonObject(completion.content),
       );

@@ -20,6 +20,7 @@ import {
   getStoryNarrativeQualityDebug,
   getStoryNarrativeQualitySummary,
   getStorySubjectiveProposalsDebug,
+  getStoryTurnV2Debug,
   type StoryCharacterAgentsDebug,
   type StorySubjectiveProposalsDebug,
 } from '../story-session-model';
@@ -60,6 +61,7 @@ export function StoryDebugDialog({
   const narrativeQuality = getStoryNarrativeQualityDebug(message);
   const narrativeQualitySummary = getStoryNarrativeQualitySummary(messages);
   const subjectiveProposals = getStorySubjectiveProposalsDebug(message);
+  const turnV2 = getStoryTurnV2Debug(message);
   const sections = buildStoryDebugSections({
     agentic,
     characterAgents,
@@ -68,6 +70,7 @@ export function StoryDebugDialog({
     narrativeQualitySummary,
     sceneState: mechanics,
     subjectiveProposals,
+    turnV2,
   });
   const titleId = 'story-debug-title';
 

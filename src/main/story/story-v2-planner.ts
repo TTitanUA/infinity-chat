@@ -6,7 +6,7 @@ import {
   type StoryPlannerOutput,
 } from '@shared/story-scene-memory';
 import type { StoryPlannerSceneView, StoryPublicPlayerStimulus } from '@shared/story-turn-firewall';
-import { extractStoryJsonObject } from './story-llm-json';
+import { extractStoryJsonObject, toStoryStageTrace, type StoryStageTrace } from './story-llm-json';
 
 /**
  * Планировщик хода v2 (см. `00plans/story-turn-loop-v2-plan.md` → «Контракт планировщика»).
@@ -64,6 +64,7 @@ export async function runStoryScenePlanner(input: {
   readonly stimulus: StoryPublicPlayerStimulus;
   readonly activeNpcs: readonly StoryActiveNpc[];
   readonly signal?: AbortSignal;
+  readonly captureTrace?: (trace: StoryStageTrace) => void;
 }): Promise<StoryPlannerOutput> {
   const activeIds = input.activeNpcs.map((npc) => npc.entityId);
 
@@ -90,6 +91,7 @@ export async function runStoryScenePlanner(input: {
       settings: input.settings,
       signal: input.signal ?? new AbortController().signal,
     });
+    input.captureTrace?.(toStoryStageTrace(messages, completion.content));
     const parsed = storyPlannerOutputSchema.safeParse(extractStoryJsonObject(completion.content));
 
     if (parsed.success) {

@@ -12,6 +12,7 @@ import type {
   StoryNarrativeQualityDebug,
   StoryNarrativeQualitySummary,
   StorySubjectiveProposalsDebug,
+  StoryTurnV2Debug,
 } from '@features/story/story-session-model';
 
 type BuildStoryDebugSectionsInput = Parameters<typeof buildStoryDebugSections>[0];
@@ -27,6 +28,7 @@ function debugInput(
     narrativeQualitySummary: null,
     sceneState: null,
     subjectiveProposals: null,
+    turnV2: null,
     ...overrides,
   };
 }
@@ -83,6 +85,52 @@ describe('story debug sections model', () => {
       emptyText: 'Состояние сцены не записано',
     });
     expect(section).not.toHaveProperty('rawValue');
+  });
+
+  it('builds a v2 turn section with scene state, active NPCs and per-NPC lines', () => {
+    const turnV2: StoryTurnV2Debug = {
+      activeNpcEntityIds: ['anna', 'max'],
+      candidatePoolSize: 7,
+      sceneState: {
+        location: 'Кухня',
+        present: ['anna', 'max'],
+        beats: [],
+        openQuestions: [{ id: 'note', text: 'кто оставил записку?', status: 'open' }],
+      },
+      planner: { beatHint: 'к ссоре', dag: [], trace: null },
+      npcs: [
+        {
+          entityId: 'anna',
+          label: 'Анна',
+          status: 'ok',
+          topKCount: 5,
+          public: { entityId: 'anna', action: null, line: 'Доброе утро.', visibleEmotion: null },
+        },
+        {
+          entityId: 'max',
+          label: 'Макс',
+          status: 'degraded',
+          topKCount: 0,
+          public: { entityId: 'max', action: null, line: null, visibleEmotion: null },
+        },
+      ],
+      writer: { rerankQuery: 'q', turnInstruction: 'inst' },
+    };
+
+    const section = findSection(buildStoryDebugSections(debugInput({ turnV2 })), 'turn-v2');
+
+    expect(section).toMatchObject({ id: 'turn-v2', rawLabel: 'turnV2' });
+    expect(section.summaryRows).toEqual(
+      expect.arrayContaining([
+        'Активные НПС: anna, max',
+        'Пул кандидатов: 7',
+        'Beat: к ссоре',
+        'Стейт: локация Кухня; present anna, max; beats 0; openQuestions 1',
+        'Анна: ok / top-k 5 — Доброе утро.',
+        'Макс: degraded / top-k 0 — — (молчит)',
+      ]),
+    );
+    expect(section.rawValue).toBe(turnV2);
   });
 
   it('builds a choices section with parsed count and snapshot summary', () => {

@@ -379,11 +379,10 @@ export async function createStoryNarratorResponse(input: {
       assistantMessageForRunner = await input.repositories.messages.updateMessage({
         id: assistantStreamingMessage.id,
         metadata: mergeStoryV2Metadata(readMessageMetadata(assistantMessageForRunner), {
+          ...v2Result.debug,
           beatHint: v2Result.beatHint,
-          activeNpcEntityIds: v2Result.debug.activeNpcEntityIds,
-          candidatePoolSize: v2Result.debug.candidatePoolSize,
-          npcs: v2Result.debug.npcs,
           writer: {
+            ...v2Result.debug.writer,
             status: 'pending',
             modelId: chatModel.id,
             providerModelId: chatModel.provider_model_id,

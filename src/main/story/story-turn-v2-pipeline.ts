@@ -4,10 +4,12 @@ import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import {
   type StoryNpcPrivateProposal,
   type StoryNpcPublicOutput,
+  type StoryPlannerDagNode,
   type StorySceneMemory,
   type StorySceneSharedMemory,
   type StoryScenePrivateMemory,
 } from '@shared/story-scene-memory';
+import type { StoryStageTrace } from './story-llm-json';
 import {
   selectStoryDedicatedNpcSceneView,
   selectStoryPlannerSceneView,
@@ -54,9 +56,30 @@ export type StoryV2Npc = {
 
 export type StoryV2NpcTurnDebug = {
   readonly entityId: string;
+  readonly label: string;
   readonly status: 'ok' | 'degraded';
   readonly topKCount: number;
+  readonly query: string;
+  readonly public: StoryNpcPublicOutput;
+  readonly proposal: StoryNpcPrivateProposal;
+  readonly trace: StoryStageTrace | null;
   readonly error?: string;
+};
+
+export type StoryTurnV2Debug = {
+  readonly activeNpcEntityIds: readonly string[];
+  readonly candidatePoolSize: number;
+  readonly sceneState: StorySceneSharedMemory;
+  readonly planner: {
+    readonly beatHint: string | null;
+    readonly dag: readonly StoryPlannerDagNode[];
+    readonly trace: StoryStageTrace | null;
+  };
+  readonly npcs: readonly StoryV2NpcTurnDebug[];
+  readonly writer: {
+    readonly rerankQuery: string;
+    readonly turnInstruction: string;
+  };
 };
 
 export type StoryTurnV2Result = {
@@ -64,11 +87,7 @@ export type StoryTurnV2Result = {
   readonly beatHint: string | null;
   readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
-  readonly debug: {
-    readonly activeNpcEntityIds: readonly string[];
-    readonly candidatePoolSize: number;
-    readonly npcs: readonly StoryV2NpcTurnDebug[];
-  };
+  readonly debug: StoryTurnV2Debug;
 };
 
 export async function runStoryTurnV2Pipeline(input: {
@@ -111,6 +130,7 @@ export async function runStoryTurnV2Pipeline(input: {
     label: npcByEntityId.get(entityId)?.label ?? entityId,
   }));
 
+  let plannerTrace: StoryStageTrace | null = null;
   const planner = await runStoryScenePlanner({
     adapter: input.adapter,
     providerId: input.providerId,
@@ -119,30 +139,35 @@ export async function runStoryTurnV2Pipeline(input: {
     plannerView: selectStoryPlannerSceneView(input.shared),
     stimulus,
     activeNpcs,
+    captureTrace: (trace) => {
+      plannerTrace = trace;
+    },
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
 
   // Per-NPC rerank: каждому активному НПС — свой top-k под его агенду/фокус.
+  const npcQueryByEntityId = new Map(
+    activeEntityIds.map((entityId) => [
+      entityId,
+      buildStoryNpcRerankQuery({
+        agenda: formatStoryNpcAgenda(npcByEntityId.get(entityId)),
+        currentThought: null,
+        drive: null,
+        beatHint: planner.beatHint,
+        visibleAction: stimulus.visibleAction,
+        addressees: collectStoryAddressees(input.npcs, entityId),
+      }),
+    ]),
+  );
   const rerankByEntityId = await rerankStoryCandidatesForNpcs({
     reranker: input.reranker,
     selection,
     pool,
     topK,
-    requests: activeEntityIds.map((entityId) => {
-      const npc = npcByEntityId.get(entityId);
-
-      return {
-        entityId,
-        query: buildStoryNpcRerankQuery({
-          agenda: formatStoryNpcAgenda(npc),
-          currentThought: null,
-          drive: null,
-          beatHint: planner.beatHint,
-          visibleAction: stimulus.visibleAction,
-          addressees: collectStoryAddressees(input.npcs, entityId),
-        }),
-      };
-    }),
+    requests: activeEntityIds.map((entityId) => ({
+      entityId,
+      query: npcQueryByEntityId.get(entityId) ?? '',
+    })),
   });
 
   // Память сцены с приватными слоями активных НПС (в 4c приватка пустая — психика идёт
@@ -177,6 +202,7 @@ export async function runStoryTurnV2Pipeline(input: {
     const topKCandidates = (rerankByEntityId.get(entityId)?.selected ?? []).map(
       (entry) => entry.candidate,
     );
+    let npcTrace: StoryStageTrace | null = null;
 
     const outcome = await runStoryNpcAgent({
       adapter: input.adapter,
@@ -193,14 +219,22 @@ export async function runStoryTurnV2Pipeline(input: {
       beatHint: planner.beatHint,
       initiative: node?.initiative ?? false,
       recentTranscript: input.recentTranscript,
+      captureTrace: (trace) => {
+        npcTrace = trace;
+      },
     });
 
     publicByEntityId.set(entityId, outcome.public);
     npcPrivateProposals.push(outcome.private);
     npcDebug.push({
       entityId,
+      label: npc.label,
       status: outcome.status,
       topKCount: topKCandidates.length,
+      query: npcQueryByEntityId.get(entityId) ?? '',
+      public: outcome.public,
+      proposal: outcome.private,
+      trace: npcTrace,
       ...(outcome.error === undefined ? {} : { error: outcome.error }),
     });
   }
@@ -210,12 +244,13 @@ export async function runStoryTurnV2Pipeline(input: {
     .map((entityId) => publicByEntityId.get(entityId))
     .filter((output): output is StoryNpcPublicOutput => output !== undefined);
 
+  const writerRerankQuery = buildStoryWriterRerankQuery({
+    beatHint: planner.beatHint,
+    present: input.shared.present,
+    visibleAction: stimulus.visibleAction,
+  });
   const writerRerank = await input.reranker.rerank({
-    query: buildStoryWriterRerankQuery({
-      beatHint: planner.beatHint,
-      present: input.shared.present,
-      visibleAction: stimulus.visibleAction,
-    }),
+    query: writerRerankQuery,
     candidates: pool,
     selection,
     topK,
@@ -237,7 +272,10 @@ export async function runStoryTurnV2Pipeline(input: {
     debug: {
       activeNpcEntityIds: activeEntityIds,
       candidatePoolSize: pool.length,
+      sceneState: input.shared,
+      planner: { beatHint: planner.beatHint, dag: planner.dag, trace: plannerTrace },
       npcs: npcDebug,
+      writer: { rerankQuery: writerRerankQuery, turnInstruction: writerTurnInstruction },
     },
   };
 }

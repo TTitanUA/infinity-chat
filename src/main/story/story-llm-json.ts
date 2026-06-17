@@ -1,3 +1,33 @@
+import type { ProviderChatMessage } from '@main/providers/types';
+
+/**
+ * What an LLM stage actually sent and received this turn — for the turn trace / debug view.
+ * Captured by planner and NPC agents so the author can see the concrete per-agent data.
+ */
+export type StoryStageTrace = {
+  readonly systemPrompt: string;
+  readonly userPrompt: string;
+  readonly rawResponse: string;
+};
+
+export function toStoryStageTrace(
+  messages: readonly ProviderChatMessage[],
+  rawResponse: string,
+): StoryStageTrace {
+  return {
+    systemPrompt: messages
+      .filter((message) => message.role === 'system')
+      .map((message) => message.content)
+      .join('\n---\n'),
+    userPrompt:
+      messages
+        .filter((message) => message.role === 'user')
+        .map((message) => message.content)
+        .join('\n---\n') || '',
+    rawResponse,
+  };
+}
+
 /**
  * Defensive JSON-object extraction from a (possibly chatty) local-model reply.
  * Tries fenced ```json blocks, the raw text, then the outermost `{…}` slice.
