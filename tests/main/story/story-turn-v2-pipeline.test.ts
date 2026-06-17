@@ -131,6 +131,33 @@ describe('runStoryTurnV2Pipeline', () => {
     expect(reranker.rerank).toHaveBeenCalledTimes(3);
   });
 
+  it('feeds a persona its persisted perception window into the NPC agent prompt', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ dag: [{ npcEntityId: 'anna', dependsOn: [] }], beatHint: null }),
+      JSON.stringify({ line: 'Доброе утро.' }),
+    );
+    const reranker = passthroughReranker();
+
+    await runStoryTurnV2Pipeline({
+      ...baseInput(adapter, reranker),
+      // Only Anna is addressed, so only her agent runs; her prior observation must reach her prompt.
+      shared: { ...SHARED, present: ['anna'] },
+      npcs: [npc('anna', 'Анна')],
+      perceptionLogByEntityId: new Map([
+        ['anna', [{ turnIndex: 0, text: 'Записку оставил Макс.' }]],
+      ]),
+    });
+
+    const calls = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls;
+    const everyMessage = calls
+      .flatMap((call) => (call[0] as { messages: { content: string }[] }).messages)
+      .map((message) => message.content)
+      .join('\n');
+
+    expect(everyMessage).toContain('Что ты сам подмечал в этой сцене раньше:');
+    expect(everyMessage).toContain('Записку оставил Макс.');
+  });
+
   it('fails loud when no reranker is configured', async () => {
     const input = { ...baseInput(adapterReturning(), passthroughReranker()), rerankerSelection: undefined };
 

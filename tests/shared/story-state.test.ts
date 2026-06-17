@@ -4,6 +4,7 @@ import {
   createInitialStoryMechanicsState,
   MAX_STORY_ESTABLISHED_FACTS,
   MAX_STORY_SCENE_BEATS,
+  MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES,
 } from '@shared/story-state';
 import type { StoryProjectSettings, StoryScenePreparation } from '@shared/story-settings';
 
@@ -275,6 +276,124 @@ describe('story mechanics state', () => {
     expect(result.state.scene).not.toHaveProperty('openQuestions');
     expect(result.state.scene).not.toHaveProperty('present');
     expect(result.state.scene).not.toHaveProperty('currentThread');
+    expect(result.state.scene).not.toHaveProperty('perceptionLog');
+  });
+
+  it('appends per-persona perception deltas into windowed perception logs', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          perceptionDeltas: [
+            { entityId: 'roommate', turnIndex: 0, text: 'Hero looks tense.' },
+            { entityId: 'hero', turnIndex: 0, text: 'Roommate is hiding something.' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Observations logged.' },
+      },
+    });
+
+    expect(first.state.scene.perceptionLog).toEqual({
+      roommate: [{ turnIndex: 0, text: 'Hero looks tense.' }],
+      hero: [{ turnIndex: 0, text: 'Roommate is hiding something.' }],
+    });
+
+    const second = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          perceptionDeltas: [{ entityId: 'roommate', turnIndex: 1, text: 'Hero glances at the door.' }],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'More observations.' },
+      },
+    });
+
+    expect(second.state.scene.perceptionLog?.roommate).toEqual([
+      { turnIndex: 0, text: 'Hero looks tense.' },
+      { turnIndex: 1, text: 'Hero glances at the door.' },
+    ]);
+    // Other personas' windows are untouched.
+    expect(second.state.scene.perceptionLog?.hero).toEqual([
+      { turnIndex: 0, text: 'Roommate is hiding something.' },
+    ]);
+  });
+
+  it('skips an exact repeat of the most recent perception entry', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { perceptionDeltas: [{ entityId: 'roommate', turnIndex: 0, text: 'Hero looks tense.' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'First.' },
+      },
+    });
+
+    const second = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          perceptionDeltas: [
+            // Same text (different whitespace/case) as the last entry → skipped.
+            { entityId: 'roommate', turnIndex: 1, text: 'hero   looks tense.' },
+            { entityId: 'roommate', turnIndex: 1, text: 'Hero relaxes a little.' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Repeat then new.' },
+      },
+    });
+
+    expect(second.state.scene.perceptionLog?.roommate).toEqual([
+      { turnIndex: 0, text: 'Hero looks tense.' },
+      { turnIndex: 1, text: 'Hero relaxes a little.' },
+    ]);
+  });
+
+  it('caps each perception window to the most recent MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES', () => {
+    let current = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    for (let index = 0; index < MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES + 4; index += 1) {
+      current = applyStoryMechanicsDelta({
+        state: current,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: {
+            perceptionDeltas: [{ entityId: 'roommate', turnIndex: index, text: `Observation ${index}` }],
+          },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Accumulate.' },
+        },
+      }).state;
+    }
+
+    const window = current.scene.perceptionLog?.roommate ?? [];
+    expect(window).toHaveLength(MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES);
+    expect(window[0]?.text).toBe('Observation 4');
+    expect(window.at(-1)?.text).toBe(`Observation ${MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES + 3}`);
   });
 
   it('replaces present and currentThread scalars from a scene delta', () => {

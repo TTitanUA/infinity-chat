@@ -8,6 +8,12 @@ export const MAX_STORY_SCENE_OBJECT_STATES = 48;
 export const MAX_STORY_SCENE_POSITIONS = 24;
 export const MAX_STORY_SCENE_OPEN_QUESTIONS = 24;
 export const MAX_STORY_SCENE_BEATS = 64;
+// Окно восприятия на персонажа (см. план §5: окно + сводка, компакция отложена, размер
+// инструментируем). Держим небольшим — это «что НПС подметил», а не вся история сцены.
+export const MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES = 12;
+// Сколько свежих наблюдений одного НПС записываем за один ход (агент уже ограничивает noticed,
+// но в durable-окно кладём ещё уже, чтобы оно не забивалось за пару ходов).
+export const MAX_STORY_SCENE_PERCEPTION_DELTAS_PER_TURN = 4;
 
 export const storySceneOpenQuestionStatusValues = ['open', 'resolved'] as const;
 
@@ -43,6 +49,13 @@ export const storySceneBeatSchema = z
   })
   .strict();
 
+export const storyScenePerceptionLogEntrySchema = z
+  .object({
+    turnIndex: z.number().int().min(0),
+    text: z.string().trim().min(1).max(400),
+  })
+  .strict();
+
 export const storyMechanicsStatStateSchema = z
   .object({
     id: z.string().trim().min(1).max(80),
@@ -74,6 +87,14 @@ export const storyMechanicsSceneStateSchema = z
       .max(MAX_STORY_SCENE_OPEN_QUESTIONS)
       .optional(),
     beats: z.array(storySceneBeatSchema).max(MAX_STORY_SCENE_BEATS).optional(),
+    // Приватный слой памяти сцены: окно восприятия на персонажа (entityId → последние наблюдения).
+    // Детерминированно дописывается из NpcPrivateProposal.perceptionDeltas, не из LLM-экстракта.
+    perceptionLog: z
+      .record(
+        z.string(),
+        z.array(storyScenePerceptionLogEntrySchema).max(MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES),
+      )
+      .optional(),
   })
   .strict();
 
@@ -116,6 +137,20 @@ export const storyMechanicsSceneDeltaSchema = z
     positions: z.array(storyScenePositionSchema).max(16).optional(),
     openQuestions: z.array(storySceneOpenQuestionSchema).max(12).optional(),
     beats: z.array(storySceneBeatSchema).max(8).optional(),
+    // Наблюдения НПС за этот ход, дописываемые в окно `scene.perceptionLog` (append + дедуп +
+    // обрезка окна в `mergeStorySceneState`). entityId — владелец восприятия.
+    perceptionDeltas: z
+      .array(
+        z
+          .object({
+            entityId: z.string().trim().min(1).max(80),
+            turnIndex: z.number().int().min(0),
+            text: z.string().trim().min(1).max(400),
+          })
+          .strict(),
+      )
+      .max(32)
+      .optional(),
   })
   .strict();
 
@@ -138,6 +173,9 @@ export type StorySceneObjectState = z.output<typeof storySceneObjectStateSchema>
 export type StoryScenePosition = z.output<typeof storyScenePositionSchema>;
 export type StorySceneOpenQuestion = z.output<typeof storySceneOpenQuestionSchema>;
 export type StorySceneBeat = z.output<typeof storySceneBeatSchema>;
+export type StoryScenePersistedPerceptionLogEntry = z.output<
+  typeof storyScenePerceptionLogEntrySchema
+>;
 export type StoryMechanicsSceneState = z.output<typeof storyMechanicsSceneStateSchema>;
 export type StoryMechanicsStatState = z.output<typeof storyMechanicsStatStateSchema>;
 export type StoryMechanicsState = z.output<typeof storyMechanicsStateSchema>;
@@ -272,6 +310,9 @@ function mergeStorySceneState(
       ? { openQuestions: scene.openQuestions.map((entry) => ({ ...entry })) }
       : {}),
     ...(scene.beats !== undefined ? { beats: scene.beats.map((entry) => ({ ...entry })) } : {}),
+    ...(scene.perceptionLog !== undefined
+      ? { perceptionLog: cloneStoryScenePerceptionLog(scene.perceptionLog) }
+      : {}),
   };
 
   if (sceneDelta === undefined) {
@@ -334,8 +375,61 @@ function mergeStorySceneState(
       MAX_STORY_SCENE_BEATS,
     );
   }
+  if (sceneDelta.perceptionDeltas !== undefined && sceneDelta.perceptionDeltas.length > 0) {
+    next.perceptionLog = appendStoryScenePerceptionDeltas(
+      scene.perceptionLog ?? {},
+      sceneDelta.perceptionDeltas,
+    );
+  }
 
   return next;
+}
+
+function cloneStoryScenePerceptionLog(
+  log: Readonly<Record<string, readonly StoryScenePersistedPerceptionLogEntry[]>>,
+): Record<string, StoryScenePersistedPerceptionLogEntry[]> {
+  return Object.fromEntries(
+    Object.entries(log).map(([entityId, entries]) => [
+      entityId,
+      entries.map((entry) => ({ ...entry })),
+    ]),
+  );
+}
+
+// Append-to-window per persona: дописываем наблюдение в конец окна владельца, пропускаем точный
+// повтор последней записи, обрезаем окно до MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES свежих.
+function appendStoryScenePerceptionDeltas(
+  existing: Readonly<Record<string, readonly StoryScenePersistedPerceptionLogEntry[]>>,
+  deltas: ReadonlyArray<{ readonly entityId: string; readonly turnIndex: number; readonly text: string }>,
+): Record<string, StoryScenePersistedPerceptionLogEntry[]> {
+  const next = cloneStoryScenePerceptionLog(existing);
+
+  for (const delta of deltas) {
+    const text = delta.text.trim();
+
+    if (text.length === 0) {
+      continue;
+    }
+
+    const window = next[delta.entityId] ?? [];
+    const last = window.at(-1);
+
+    if (last !== undefined && normalizeStoryPerceptionText(last.text) === normalizeStoryPerceptionText(text)) {
+      continue;
+    }
+
+    window.push({ turnIndex: delta.turnIndex, text });
+    next[delta.entityId] =
+      window.length <= MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES
+        ? window
+        : window.slice(window.length - MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES);
+  }
+
+  return next;
+}
+
+function normalizeStoryPerceptionText(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim().toLowerCase();
 }
 
 function upsertStorySceneEntries<T>(

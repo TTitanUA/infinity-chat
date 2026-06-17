@@ -7,6 +7,7 @@ import {
   type StoryPlannerDagNode,
   type StorySceneMemory,
   type StorySceneSharedMemory,
+  type StoryScenePerceptionLogEntry,
   type StoryScenePrivateMemory,
 } from '@shared/story-scene-memory';
 import type { StoryStageTrace } from './story-llm-json';
@@ -106,6 +107,9 @@ export async function runStoryTurnV2Pipeline(input: {
   readonly priorAssistantMessage: string | null;
   readonly recentTranscript: string;
   readonly entityLabels?: ReadonlyMap<string, string>;
+  // Окно восприятия на персонажа из прошлых ходов (scene.perceptionLog). Подаётся в приватный слой
+  // памяти каждого активного НПС, чтобы агент видел, что сам подмечал ранее (петля «noticed»).
+  readonly perceptionLogByEntityId?: ReadonlyMap<string, readonly StoryScenePerceptionLogEntry[]>;
   readonly topK?: number;
 }): Promise<StoryTurnV2Result> {
   // Fail-loud: реранкер — ядро ретрива, без него ход не стартует.
@@ -171,12 +175,15 @@ export async function runStoryTurnV2Pipeline(input: {
     })),
   });
 
-  // Память сцены с приватными слоями активных НПС (в 4c приватка пустая — психика идёт
-  // отдельным subjectiveContextBlock; perceptionLog появится на шаге 5).
+  // Память сцены с приватными слоями активных НПС: психика идёт отдельным subjectiveContextBlock,
+  // а perceptionLog поднимается из снапшота прошлых ходов (петля «ход N пишет → ход N+1 читает»).
   const sceneMemory: StorySceneMemory = {
     shared: input.shared,
     private: Object.fromEntries(
-      activeEntityIds.map((entityId) => [entityId, emptyStoryPrivateMemory(entityId)]),
+      activeEntityIds.map((entityId) => [
+        entityId,
+        buildStoryPrivateMemory(entityId, input.perceptionLogByEntityId?.get(entityId) ?? []),
+      ]),
     ),
   };
 
@@ -299,8 +306,11 @@ function collectStoryAddressees(npcs: readonly StoryV2Npc[], selfEntityId: strin
   return npcs.filter((npc) => npc.entityId !== selfEntityId).map((npc) => npc.label);
 }
 
-function emptyStoryPrivateMemory(entityId: string): StoryScenePrivateMemory {
-  return { entityId, perceptionLog: [], psyche: [], goals: [], relationshipDeltas: [] };
+function buildStoryPrivateMemory(
+  entityId: string,
+  perceptionLog: readonly StoryScenePerceptionLogEntry[],
+): StoryScenePrivateMemory {
+  return { entityId, perceptionLog, psyche: [], goals: [], relationshipDeltas: [] };
 }
 
 // Топологический порядок активных НПС по DAG (deps идут раньше); DAG уже ацикличен после

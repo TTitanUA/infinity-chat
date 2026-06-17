@@ -143,6 +143,7 @@ describe('story debug sections model', () => {
       writer: { rerankQuery: 'q', turnInstruction: 'inst' },
       extract: {
         status: 'ok',
+        perceptionLogged: 3,
         applied: {
           changed: true,
           location: 'Сад',
@@ -159,7 +160,7 @@ describe('story debug sections model', () => {
 
     expect(section.summaryRows).toEqual(
       expect.arrayContaining([
-        'Экстракт сцены: ok — +2 beats, +1 вопросов, ✓1 закрыто, 2 позиций, 0 предметов, локация → Сад',
+        'Экстракт сцены: ok — +2 beats, +1 вопросов, ✓1 закрыто, 2 позиций, 0 предметов, 3 наблюдений, локация → Сад',
       ]),
     );
   });

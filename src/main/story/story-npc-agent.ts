@@ -336,6 +336,16 @@ function buildStoryNpcAgentMessages(input: {
   if (input.topK.length > 0) {
     userLines.push('', 'Что стоит помнить:', ...input.topK.map((candidate) => `- ${candidate.text}`));
   }
+
+  const perceptionLog = sceneView.self.perceptionLog;
+
+  if (perceptionLog.length > 0) {
+    userLines.push(
+      '',
+      'Что ты сам подмечал в этой сцене раньше:',
+      ...perceptionLog.map((entry) => `- ${entry.text}`),
+    );
+  }
   if (input.recentTranscript.trim().length > 0) {
     userLines.push('', 'Недавно в сцене:', input.recentTranscript.trim());
   }

@@ -5,6 +5,7 @@ import type { JsonValue } from '@shared/ipc';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import type { StoryScenePreparation } from '@shared/story-settings';
 import type { StoryMechanicsState } from '@shared/story-state';
+import { buildStoryV2PerceptionLogByEntityId } from './story-v2-perception-log';
 import { readStoryAgenticActors } from './story-agentic-runtime';
 import type { StoryCandidateSource } from './story-candidate-pool';
 import type { StoryNpcAgentPersona } from './story-npc-agent';
@@ -105,6 +106,10 @@ export async function prepareStoryV2Turn(input: {
     scene: input.state.scene,
     sceneDirection: input.sceneSetup.sceneDirection,
   });
+  const perceptionLogByEntityId = buildStoryV2PerceptionLogByEntityId(
+    aiPersonalEntityIds,
+    input.state.scene.perceptionLog,
+  );
   const entityLabels = new Map(
     input.storyEntityRefs.map((ref) => [ref.id, ref.label]),
   );
@@ -132,6 +137,7 @@ export async function prepareStoryV2Turn(input: {
     priorAssistantMessage,
     recentTranscript: input.recentTranscript,
     entityLabels,
+    perceptionLogByEntityId,
   });
 }
 

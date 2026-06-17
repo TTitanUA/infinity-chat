@@ -241,12 +241,14 @@ function formatTurnV2ExtractSummary(extract: unknown): string | null {
   const positions = readNumber(applied.positions) ?? 0;
   const objectStates = readNumber(applied.objectStates) ?? 0;
   const location = readString(applied.location);
+  const perceptionLogged = readNumber(extract.perceptionLogged) ?? 0;
   const parts = [
     `+${beats} beats`,
     `+${opened} вопросов`,
     `✓${resolved} закрыто`,
     `${positions} позиций`,
     `${objectStates} предметов`,
+    `${perceptionLogged} наблюдений`,
   ];
 
   if (location) {

@@ -186,12 +186,44 @@ describe('runStoryNpcAgent', () => {
     expect(trace?.systemPrompt).toContain('Ты — Анна');
     expect(prompt).toContain('Рядом: Макс');
     expect(prompt).toContain('Макс: «Ты пришла.»');
-    // no machine field-dump, no raw internal ids
+    // no machine field-dump
     expect(prompt).not.toContain('persona.entityId');
     expect(prompt).not.toContain('currentThread:');
     expect(prompt).not.toContain('visibleAction:');
-    expect(prompt).not.toContain('anna');
-    expect(prompt).not.toContain('max');
+    // Raw ids are allowed ONLY in the dedicated targetEntityId roster, never in the narrative.
+    const rosterStart = prompt.lastIndexOf('id персонажей рядом');
+    const narrative = prompt.slice(0, rosterStart);
+    expect(rosterStart).toBeGreaterThanOrEqual(0);
+    expect(narrative).not.toContain('anna');
+    expect(narrative).not.toContain('max');
+    expect(prompt).toContain('- max: Макс');
+  });
+
+  it('feeds the persona its own prior perception log back into the prompt', async () => {
+    let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      sceneView: {
+        shared: SHARED,
+        self: {
+          ...SELF,
+          perceptionLog: [
+            { turnIndex: 0, text: 'Макс прячет руки в карманы.' },
+            { turnIndex: 1, text: 'Дверь приоткрыта.' },
+          ],
+        },
+      },
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const prompt = (captured as { userPrompt: string } | null)?.userPrompt ?? '';
+    expect(prompt).toContain('Что ты сам подмечал в этой сцене раньше:');
+    expect(prompt).toContain('- Макс прячет руки в карманы.');
+    expect(prompt).toContain('- Дверь приоткрыта.');
   });
 
   it('retries once then succeeds on valid JSON', async () => {

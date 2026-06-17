@@ -69,6 +69,10 @@ import {
 import type { StoryReranker } from './story-reranker';
 import { prepareStoryV2Turn } from './story-turn-v2-prepare';
 import {
+  buildStoryV2PerceptionDeltas,
+  withStoryV2PerceptionDeltas,
+} from './story-v2-perception-log';
+import {
   toStoryPublicPlayerStimulus,
   type StoryPublicPlayerStimulus,
 } from '@shared/story-turn-firewall';
@@ -595,12 +599,19 @@ async function updateStoryV2SceneStateSafely(input: {
       });
     }
 
-    const delta = buildStorySceneStateDelta({
+    const sceneDelta = buildStorySceneStateDelta({
       shared: input.context.shared,
       draft: result.draft,
       turnIndex: input.context.turnIndex,
       entityLabels: input.context.entityLabels,
     });
+    // perceptionLog пишется детерминированно из NpcPrivateProposal.perceptionDeltas (не из LLM):
+    // вкладываем его в ту же дельту сцены, чтобы за ход был один новый снапшот.
+    const perceptionDeltas = buildStoryV2PerceptionDeltas(
+      input.context.npcPrivateProposals,
+      input.context.turnIndex,
+    );
+    const delta = withStoryV2PerceptionDeltas(sceneDelta, perceptionDeltas);
 
     if (delta !== null) {
       await input.repositories.storyState.applyDelta({
@@ -615,6 +626,7 @@ async function updateStoryV2SceneStateSafely(input: {
     return updateStoryV2SceneExtractMetadata(input.repositories, input.assistantMessage, {
       status: 'ok',
       applied: summarizeStorySceneExtractDelta(delta),
+      perceptionLogged: perceptionDeltas.length,
       ...(trace === null ? {} : { trace }),
     });
   } catch (error) {
