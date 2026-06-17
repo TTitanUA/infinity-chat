@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildStoryWriterRerankQuery,
+  buildStoryWriterTurnInstruction,
+  type StoryWriterTurnInput,
+} from '@main/story/story-writer';
+import type { StorySceneSharedMemory } from '@shared/story-scene-memory';
+
+const SHARED: StorySceneSharedMemory = {
+  location: 'Кухня',
+  timeBlock: 'утро',
+  present: ['anna', 'max'],
+  currentThread: 'кто оставил записку',
+  tone: 'напряжённый',
+  tempo: 'steady',
+  objectStates: [{ id: 'door', label: 'дверь', state: 'приоткрыта' }],
+  positions: [{ entityId: 'anna', where: 'у плиты', pose: 'спиной' }],
+  openQuestions: [
+    { id: 'note', text: 'кто оставил записку?', status: 'open' },
+    { id: 'past', text: 'почему расстались?', status: 'resolved' },
+  ],
+  beats: [],
+};
+
+function turnInput(overrides: Partial<StoryWriterTurnInput> = {}): StoryWriterTurnInput {
+  return {
+    sceneView: { shared: SHARED },
+    topK: [{ id: '1', kind: 'mem', text: 'Анна боится Макса' }],
+    npcPublicOutputs: [
+      { entityId: 'anna', action: 'отводит взгляд', line: 'Доброе утро.', visibleEmotion: null },
+    ],
+    stimulus: { visibleAction: 'я вхожу на кухню', oocDirective: 'мягче' },
+    priorAssistantMessage: 'Утро было тихим.',
+    ...overrides,
+  };
+}
+
+describe('buildStoryWriterRerankQuery', () => {
+  it('joins beat, present and visible action, skipping empties', () => {
+    expect(
+      buildStoryWriterRerankQuery({
+        beatHint: 'к развязке',
+        present: ['anna', 'max'],
+        visibleAction: 'я вхожу',
+      }),
+    ).toBe('к развязке. present: anna, max. я вхожу');
+
+    expect(
+      buildStoryWriterRerankQuery({ beatHint: null, present: [], visibleAction: 'я вхожу' }),
+    ).toBe('я вхожу');
+  });
+});
+
+describe('buildStoryWriterTurnInstruction', () => {
+  it('renders only public scene state, NPC public outputs, stimulus and one prior message', () => {
+    const instruction = buildStoryWriterTurnInstruction(turnInput());
+
+    expect(instruction).toContain('location: Кухня');
+    expect(instruction).toContain('отводит взгляд');
+    expect(instruction).toContain('Доброе утро.');
+    expect(instruction).toContain('я вхожу на кухню');
+    expect(instruction).toContain('мягче');
+    expect(instruction).toContain('Анна боится Макса');
+    expect(instruction).toContain('Утро было тихим.');
+    // open questions only
+    expect(instruction).toContain('кто оставил записку?');
+    expect(instruction).not.toContain('почему расстались?');
+  });
+
+  it('has no channel for private content (firewall invariant)', () => {
+    // No private layer / NpcPrivateProposal / self-report type is accepted by the builder.
+    // A private phrase that is never passed must never appear.
+    const instruction = buildStoryWriterTurnInstruction(turnInput());
+
+    expect(instruction).not.toContain('боюсь'); // would be a (Я:) self-report — never passed
+    expect(instruction).not.toContain('psyche');
+    expect(instruction).not.toContain('currentThought');
+  });
+});

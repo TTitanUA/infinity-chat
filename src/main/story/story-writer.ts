@@ -1,0 +1,122 @@
+import {
+  formatStoryCandidateLine,
+  type StoryCandidate,
+  type StoryNpcPublicOutput,
+} from '@shared/story-scene-memory';
+import type { StoryPublicPlayerStimulus, StoryWriterSceneView } from '@shared/story-turn-firewall';
+
+/**
+ * Писатель хода v2 (шаг 8 пайплайна — см. `00plans/story-turn-loop-v2-plan.md`).
+ *
+ * Здесь — firewall-чистая сборка того, что видит писатель: shared-срез сцены, PUBLIC-выходы НПС,
+ * публичный стимул игрока (без `(Я:)`), реранкнутый top-k и одно прошлое сообщение для манеры.
+ * Приватка (NpcPrivateProposal, приватные слои, `(Я:)`) сюда структурно не попадает — типы входа
+ * её не несут. Сам стрим прозы делает существующий conversation-runner; здесь — только промпт.
+ */
+
+// Запрос на реранк под писателя: бит + кто present + действие игрока.
+export function buildStoryWriterRerankQuery(input: {
+  readonly beatHint: string | null;
+  readonly present: readonly string[];
+  readonly visibleAction: string;
+}): string {
+  const presentLine = input.present.length > 0 ? `present: ${input.present.join(', ')}` : null;
+
+  return [input.beatHint, presentLine, input.visibleAction]
+    .map((part) => part?.trim() ?? '')
+    .filter((part) => part.length > 0)
+    .join('. ');
+}
+
+export type StoryWriterTurnInput = {
+  readonly sceneView: StoryWriterSceneView;
+  readonly topK: readonly StoryCandidate[];
+  readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
+  readonly stimulus: StoryPublicPlayerStimulus;
+  readonly priorAssistantMessage: string | null;
+};
+
+// Инструкция писателю на ход: единственный turn-specific блок промпта стрима (системный промпт
+// проекта/канон собираются отдельно). Содержит ТОЛЬКО публичное.
+export function buildStoryWriterTurnInstruction(input: StoryWriterTurnInput): string {
+  const { shared } = input.sceneView;
+
+  return [
+    'Ты пишешь прозу следующего бита интерактивной истории. Пиши только прозу — без списков, JSON и служебных пометок.',
+    'Источник истины — актуальное состояние сцены ниже. Не сбрасывай уже установленное (локация, предметы, позы, расположение): оно сохраняется между ходами.',
+    'Не выдумывай скрытые мотивации или факты сверх данного. Реакции НПС бери только из их публичных выходов ниже — у тебя нет доступа к их приватным мыслям.',
+    'Не давай каждому присутствующему персонажу действие или реплику каждый ход; часть может оставаться на фоне. Избегай дословного повтора недавних жестов.',
+    'OOC — авторская директива на ход: учитывай направление, но не превращай её в реплику или действие персонажа.',
+    '',
+    'Состояние сцены:',
+    `location: ${shared.location}`,
+    `timeBlock: ${shared.timeBlock ?? 'none'}`,
+    `present: ${formatStoryWriterList(shared.present)}`,
+    `currentThread: ${shared.currentThread ?? 'none'}`,
+    `tone: ${shared.tone ?? 'none'}`,
+    `tempo: ${shared.tempo ?? 'none'}`,
+    `objectStates: ${formatStoryWriterObjectStates(shared.objectStates)}`,
+    `positions: ${formatStoryWriterPositions(shared.positions)}`,
+    `openQuestions: ${formatStoryWriterList(
+      shared.openQuestions
+        .filter((question) => question.status === 'open')
+        .map((question) => question.text),
+    )}`,
+    '',
+    `Действие игрока: ${input.stimulus.visibleAction || 'none'}`,
+    `OOC-директива: ${input.stimulus.oocDirective || 'none'}`,
+    '',
+    'Публичные выходы НПС в этот ход (только это видно снаружи):',
+    formatStoryWriterPublicOutputs(input.npcPublicOutputs),
+    '',
+    'Релевантная память (top-k):',
+    input.topK.length === 0
+      ? 'none'
+      : input.topK.map((candidate) => formatStoryCandidateLine(candidate)).join('\n'),
+    '',
+    'Предыдущий фрагмент прозы (только для манеры, не копируй):',
+    input.priorAssistantMessage?.trim() ? input.priorAssistantMessage.trim() : 'none',
+  ].join('\n');
+}
+
+function formatStoryWriterPublicOutputs(outputs: readonly StoryNpcPublicOutput[]): string {
+  if (outputs.length === 0) {
+    return 'none';
+  }
+
+  return outputs
+    .map((output) => {
+      const parts = [
+        output.action ? `действие: ${output.action}` : null,
+        output.line ? `реплика: ${output.line}` : null,
+        output.visibleEmotion ? `видимая эмоция: ${output.visibleEmotion}` : null,
+      ].filter((part): part is string => part !== null);
+
+      return `- ${output.entityId}: ${
+        parts.length === 0 ? 'без видимого действия' : parts.join('; ')
+      }`;
+    })
+    .join('\n');
+}
+
+function formatStoryWriterObjectStates(
+  objectStates: StoryWriterSceneView['shared']['objectStates'],
+): string {
+  return objectStates.length === 0
+    ? 'none'
+    : objectStates.map((entry) => `${entry.label}: ${entry.state}`).join(' | ');
+}
+
+function formatStoryWriterPositions(
+  positions: StoryWriterSceneView['shared']['positions'],
+): string {
+  return positions.length === 0
+    ? 'none'
+    : positions
+        .map((entry) => `${entry.entityId}: ${entry.where}${entry.pose ? ` (${entry.pose})` : ''}`)
+        .join(' | ');
+}
+
+function formatStoryWriterList(values: readonly string[]): string {
+  return values.length === 0 ? 'none' : values.join(' | ');
+}
