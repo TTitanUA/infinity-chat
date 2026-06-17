@@ -1,0 +1,133 @@
+import { z } from 'zod';
+import type { StoryAgenticInputSplit } from './story-agentic-input';
+import type {
+  StorySceneBeat,
+  StorySceneObjectState,
+  StorySceneOpenQuestion,
+  StoryScenePosition,
+} from './story-state';
+import type { StorySubjectiveKind, StorySubjectiveState } from './story-subjective';
+
+/**
+ * Контрактные типы пайплайна хода сцены v2 (см. `00plans/story-turn-loop-v2-plan.md`).
+ *
+ * Здесь живут типы, которые пересекают стадии пайплайна: ввод игрока, память сцены (read-model),
+ * строка-кандидат для реранкера, публичный/приватный выход НПС и контракт планировщика.
+ * Persisted-состояние сцены (snapshot) — в `story-state.ts`; здесь — то, что собирается на ход.
+ */
+
+// --- Ввод игрока -------------------------------------------------------------
+// Ход всегда приходит текстом (без id). Парсинг каналов (`(Я:)`/`(OOC:)`) — в
+// `splitStoryAgenticInput`. Маппинг полей плана → реализации:
+//   visibleAction  → playerAction
+//   selfReport(Я:) → playerSelfReport
+//   oocDirective   → oocDirective
+export type StoryPlayerInput = StoryAgenticInputSplit;
+
+// --- Строка-кандидат для реранкера ------------------------------------------
+export const storyCandidateKindValues = ['mem', 'canon', 'rel', 'thread', 'fact'] as const;
+
+export const storyCandidateSchema = z
+  .object({
+    id: z.string().trim().min(1).max(120),
+    kind: z.enum(storyCandidateKindValues),
+    subjectEntityId: z.string().trim().min(1).max(80).optional(),
+    text: z.string().trim().min(1).max(600),
+  })
+  .strict();
+
+export type StoryCandidateKind = z.output<typeof storyCandidateSchema>['kind'];
+export type StoryCandidate = z.output<typeof storyCandidateSchema>;
+
+/**
+ * Самодостаточная строка кандидата: `[kind:id] text`. Реранкер сопоставляет именно текст,
+ * поэтому он должен быть без «висячих» местоимений (субъект/владелец уже внутри текста).
+ */
+export function formatStoryCandidateLine(candidate: StoryCandidate): string {
+  return `[${candidate.kind}:${candidate.id}] ${candidate.text}`;
+}
+
+// --- Публичный выход НПС (единственное, что пересекает firewall) -------------
+// Строго `{ entityId, action, line, visibleEmotion }` — без `publicIntent` и любого
+// полу-приватного. `.strict()` ловит лишние ключи на парсинге выхода модели.
+export const storyNpcPublicOutputSchema = z
+  .object({
+    entityId: z.string().trim().min(1).max(80),
+    action: z.string().trim().min(1).max(800).nullable().default(null),
+    line: z.string().trim().min(1).max(1_200).nullable().default(null),
+    visibleEmotion: z.string().trim().min(1).max(200).nullable().default(null),
+  })
+  .strict();
+
+export type StoryNpcPublicOutput = z.output<typeof storyNpcPublicOutputSchema>;
+
+// --- Приватный пропозал НПС (никогда не выходит за пределы экстракта 9b) ------
+export type StoryNpcPsycheSignal = {
+  readonly kind: StorySubjectiveKind;
+  readonly stateKey: string;
+  readonly summary: string;
+  readonly targetEntityId?: string | null;
+};
+
+export type StoryNpcPerceptionDelta = {
+  readonly text: string;
+};
+
+export type StoryNpcPrivateProposal = {
+  readonly entityId: string;
+  readonly psycheSignals: readonly StoryNpcPsycheSignal[];
+  readonly perceptionDeltas: readonly StoryNpcPerceptionDelta[];
+};
+
+// --- Контракт планировщика (DAG) --------------------------------------------
+export const storyPlannerDagNodeSchema = z
+  .object({
+    npcEntityId: z.string().trim().min(1).max(80),
+    dependsOn: z.array(z.string().trim().min(1).max(80)).max(16).default([]),
+    initiative: z.boolean().optional(),
+  })
+  .strict();
+
+export const storyPlannerOutputSchema = z
+  .object({
+    dag: z.array(storyPlannerDagNodeSchema).max(32),
+    beatHint: z.string().trim().min(1).max(600).nullable().default(null),
+  })
+  .strict();
+
+export type StoryPlannerDagNode = z.output<typeof storyPlannerDagNodeSchema>;
+export type StoryPlannerOutput = z.output<typeof storyPlannerOutputSchema>;
+
+// --- Память сцены (read-model, собирается на ход) ----------------------------
+// Общий слой собирается из snapshot.scene + статичного sceneSetup (тон/темп);
+// приватный слой — из субъективной системы + perceptionLog (окно).
+export type StoryScenePerceptionLogEntry = {
+  readonly turnIndex: number;
+  readonly text: string;
+};
+
+export type StoryScenePrivateMemory = {
+  readonly entityId: string;
+  readonly perceptionLog: readonly StoryScenePerceptionLogEntry[];
+  readonly psyche: readonly StorySubjectiveState[];
+  readonly goals: readonly string[];
+  readonly relationshipDeltas: readonly string[];
+};
+
+export type StorySceneSharedMemory = {
+  readonly location: string;
+  readonly timeBlock: string | null;
+  readonly present: readonly string[];
+  readonly currentThread: string | null;
+  readonly tone: string | null;
+  readonly tempo: string | null;
+  readonly objectStates: readonly StorySceneObjectState[];
+  readonly positions: readonly StoryScenePosition[];
+  readonly openQuestions: readonly StorySceneOpenQuestion[];
+  readonly beats: readonly StorySceneBeat[];
+};
+
+export type StorySceneMemory = {
+  readonly shared: StorySceneSharedMemory;
+  readonly private: Readonly<Record<string, StoryScenePrivateMemory>>;
+};

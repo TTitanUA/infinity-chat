@@ -3,6 +3,46 @@ import type { StoryProjectSettings, StoryScenePreparation } from './story-settin
 
 const storyFlagValueSchema = z.union([z.boolean(), z.string(), z.number()]);
 
+export const MAX_STORY_ESTABLISHED_FACTS = 24;
+export const MAX_STORY_SCENE_OBJECT_STATES = 48;
+export const MAX_STORY_SCENE_POSITIONS = 24;
+export const MAX_STORY_SCENE_OPEN_QUESTIONS = 24;
+export const MAX_STORY_SCENE_BEATS = 64;
+
+export const storySceneOpenQuestionStatusValues = ['open', 'resolved'] as const;
+
+export const storySceneObjectStateSchema = z
+  .object({
+    id: z.string().trim().min(1).max(80),
+    label: z.string().trim().min(1).max(160),
+    state: z.string().trim().min(1).max(400),
+  })
+  .strict();
+
+export const storyScenePositionSchema = z
+  .object({
+    entityId: z.string().trim().min(1).max(80),
+    where: z.string().trim().min(1).max(200),
+    pose: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+
+export const storySceneOpenQuestionSchema = z
+  .object({
+    id: z.string().trim().min(1).max(80),
+    text: z.string().trim().min(1).max(400),
+    status: z.enum(storySceneOpenQuestionStatusValues).default('open'),
+  })
+  .strict();
+
+export const storySceneBeatSchema = z
+  .object({
+    id: z.string().trim().min(1).max(80),
+    text: z.string().trim().min(1).max(400),
+    turnIndex: z.number().int().min(0).optional(),
+  })
+  .strict();
+
 export const storyMechanicsStatStateSchema = z
   .object({
     id: z.string().trim().min(1).max(80),
@@ -22,10 +62,20 @@ export const storyMechanicsSceneStateSchema = z
     toneTags: z.array(z.string()),
     objective: z.string().nullable(),
     establishedFacts: z.array(z.string().trim().min(1).max(400)).max(64).optional(),
+    present: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
+    currentThread: z.string().trim().max(400).nullable().optional(),
+    objectStates: z
+      .array(storySceneObjectStateSchema)
+      .max(MAX_STORY_SCENE_OBJECT_STATES)
+      .optional(),
+    positions: z.array(storyScenePositionSchema).max(MAX_STORY_SCENE_POSITIONS).optional(),
+    openQuestions: z
+      .array(storySceneOpenQuestionSchema)
+      .max(MAX_STORY_SCENE_OPEN_QUESTIONS)
+      .optional(),
+    beats: z.array(storySceneBeatSchema).max(MAX_STORY_SCENE_BEATS).optional(),
   })
   .strict();
-
-export const MAX_STORY_ESTABLISHED_FACTS = 24;
 
 export const storyMechanicsStateSchema = z
   .object({
@@ -60,6 +110,12 @@ export const storyMechanicsSceneDeltaSchema = z
     toneTags: z.array(z.string()).optional(),
     objective: z.string().nullable().optional(),
     establishedFacts: z.array(z.string().trim().min(1).max(240)).max(8).optional(),
+    present: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
+    currentThread: z.string().trim().max(400).nullable().optional(),
+    objectStates: z.array(storySceneObjectStateSchema).max(16).optional(),
+    positions: z.array(storyScenePositionSchema).max(16).optional(),
+    openQuestions: z.array(storySceneOpenQuestionSchema).max(12).optional(),
+    beats: z.array(storySceneBeatSchema).max(8).optional(),
   })
   .strict();
 
@@ -78,6 +134,11 @@ export const storyMechanicsStateDeltaSchema = z
   })
   .strict();
 
+export type StorySceneObjectState = z.output<typeof storySceneObjectStateSchema>;
+export type StoryScenePosition = z.output<typeof storyScenePositionSchema>;
+export type StorySceneOpenQuestion = z.output<typeof storySceneOpenQuestionSchema>;
+export type StorySceneBeat = z.output<typeof storySceneBeatSchema>;
+export type StoryMechanicsSceneState = z.output<typeof storyMechanicsSceneStateSchema>;
 export type StoryMechanicsStatState = z.output<typeof storyMechanicsStatStateSchema>;
 export type StoryMechanicsState = z.output<typeof storyMechanicsStateSchema>;
 export type StoryMechanicsStateDelta = z.output<typeof storyMechanicsStateDeltaSchema>;
@@ -200,6 +261,17 @@ function mergeStorySceneState(
     ...(scene.establishedFacts !== undefined
       ? { establishedFacts: [...scene.establishedFacts] }
       : {}),
+    ...(scene.present !== undefined ? { present: [...scene.present] } : {}),
+    ...(scene.objectStates !== undefined
+      ? { objectStates: scene.objectStates.map((entry) => ({ ...entry })) }
+      : {}),
+    ...(scene.positions !== undefined
+      ? { positions: scene.positions.map((entry) => ({ ...entry })) }
+      : {}),
+    ...(scene.openQuestions !== undefined
+      ? { openQuestions: scene.openQuestions.map((entry) => ({ ...entry })) }
+      : {}),
+    ...(scene.beats !== undefined ? { beats: scene.beats.map((entry) => ({ ...entry })) } : {}),
   };
 
   if (sceneDelta === undefined) {
@@ -218,14 +290,72 @@ function mergeStorySceneState(
   if (sceneDelta.toneTags !== undefined) {
     next.toneTags = [...sceneDelta.toneTags];
   }
+  if (sceneDelta.currentThread !== undefined) {
+    next.currentThread = sceneDelta.currentThread;
+  }
+  if (sceneDelta.present !== undefined) {
+    next.present = [...sceneDelta.present];
+  }
   if (sceneDelta.establishedFacts !== undefined) {
     next.establishedFacts = mergeStoryEstablishedFacts(
       scene.establishedFacts ?? [],
       sceneDelta.establishedFacts,
     );
   }
+  if (sceneDelta.objectStates !== undefined) {
+    next.objectStates = upsertStorySceneEntries(
+      scene.objectStates ?? [],
+      sceneDelta.objectStates,
+      (entry) => entry.id,
+      MAX_STORY_SCENE_OBJECT_STATES,
+    );
+  }
+  if (sceneDelta.positions !== undefined) {
+    next.positions = upsertStorySceneEntries(
+      scene.positions ?? [],
+      sceneDelta.positions,
+      (entry) => entry.entityId,
+      MAX_STORY_SCENE_POSITIONS,
+    );
+  }
+  if (sceneDelta.openQuestions !== undefined) {
+    next.openQuestions = upsertStorySceneEntries(
+      scene.openQuestions ?? [],
+      sceneDelta.openQuestions,
+      (entry) => entry.id,
+      MAX_STORY_SCENE_OPEN_QUESTIONS,
+    );
+  }
+  if (sceneDelta.beats !== undefined) {
+    next.beats = upsertStorySceneEntries(
+      scene.beats ?? [],
+      sceneDelta.beats,
+      (entry) => entry.id,
+      MAX_STORY_SCENE_BEATS,
+    );
+  }
 
   return next;
+}
+
+function upsertStorySceneEntries<T>(
+  existing: readonly T[],
+  additions: readonly T[],
+  keyOf: (entry: T) => string,
+  max: number,
+): T[] {
+  const byKey = new Map<string, T>();
+
+  for (const entry of existing) {
+    byKey.set(keyOf(entry), entry);
+  }
+  for (const entry of additions) {
+    byKey.set(keyOf(entry), entry);
+  }
+
+  const merged = [...byKey.values()];
+
+  return merged.length <= max ? merged : merged.slice(merged.length - max);
 }
 
 function mergeStoryEstablishedFacts(

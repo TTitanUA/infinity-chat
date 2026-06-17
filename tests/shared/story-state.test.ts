@@ -3,6 +3,7 @@ import {
   applyStoryMechanicsDelta,
   createInitialStoryMechanicsState,
   MAX_STORY_ESTABLISHED_FACTS,
+  MAX_STORY_SCENE_BEATS,
 } from '@shared/story-state';
 import type { StoryProjectSettings, StoryScenePreparation } from '@shared/story-settings';
 
@@ -249,6 +250,177 @@ describe('story mechanics state', () => {
     expect(current.scene.establishedFacts?.at(-1)).toBe(
       `Fact ${MAX_STORY_ESTABLISHED_FACTS + 5}`,
     );
+  });
+
+  it('does not introduce v2 scene fields when no delta touches them', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const result = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { location: 'Hallway' },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Just moved.' },
+      },
+    });
+
+    expect(result.state.scene).not.toHaveProperty('beats');
+    expect(result.state.scene).not.toHaveProperty('objectStates');
+    expect(result.state.scene).not.toHaveProperty('positions');
+    expect(result.state.scene).not.toHaveProperty('openQuestions');
+    expect(result.state.scene).not.toHaveProperty('present');
+    expect(result.state.scene).not.toHaveProperty('currentThread');
+  });
+
+  it('replaces present and currentThread scalars from a scene delta', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { present: ['hero', 'roommate'], currentThread: 'Who left the note?' },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Establish present.' },
+      },
+    });
+
+    expect(first.state.scene.present).toEqual(['hero', 'roommate']);
+    expect(first.state.scene.currentThread).toBe('Who left the note?');
+
+    const second = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { present: ['hero'], currentThread: null },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Roommate left.' },
+      },
+    });
+
+    expect(second.state.scene.present).toEqual(['hero']);
+    expect(second.state.scene.currentThread).toBeNull();
+  });
+
+  it('upserts object states and positions by their key', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          objectStates: [{ id: 'door', label: 'Front door', state: 'closed' }],
+          positions: [{ entityId: 'hero', where: 'by the stove' }],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Establish.' },
+      },
+    });
+
+    expect(first.state.scene.objectStates).toEqual([
+      { id: 'door', label: 'Front door', state: 'closed' },
+    ]);
+
+    const second = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          objectStates: [{ id: 'door', label: 'Front door', state: 'open' }],
+          positions: [
+            { entityId: 'hero', where: 'in the hallway', pose: 'standing' },
+            { entityId: 'roommate', where: 'on the stairs' },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Door opened.' },
+      },
+    });
+
+    expect(second.state.scene.objectStates).toEqual([
+      { id: 'door', label: 'Front door', state: 'open' },
+    ]);
+    expect(second.state.scene.positions).toEqual([
+      { entityId: 'hero', where: 'in the hallway', pose: 'standing' },
+      { entityId: 'roommate', where: 'on the stairs' },
+    ]);
+  });
+
+  it('upserts open questions by id and defaults status to open', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { openQuestions: [{ id: 'note', text: 'Who left the note?' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Question raised.' },
+      },
+    });
+
+    expect(first.state.scene.openQuestions).toEqual([
+      { id: 'note', text: 'Who left the note?', status: 'open' },
+    ]);
+
+    const second = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { openQuestions: [{ id: 'note', text: 'Who left the note?', status: 'resolved' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Question answered.' },
+      },
+    });
+
+    expect(second.state.scene.openQuestions).toEqual([
+      { id: 'note', text: 'Who left the note?', status: 'resolved' },
+    ]);
+  });
+
+  it('appends beats and caps to the most recent MAX_STORY_SCENE_BEATS entries', () => {
+    let current = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    for (let index = 0; index < MAX_STORY_SCENE_BEATS + 5; index += 1) {
+      current = applyStoryMechanicsDelta({
+        state: current,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: { beats: [{ id: `beat-${index}`, text: `Beat ${index}`, turnIndex: index }] },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Beat logged.' },
+        },
+      }).state;
+    }
+
+    expect(current.scene.beats).toHaveLength(MAX_STORY_SCENE_BEATS);
+    expect(current.scene.beats?.[0]?.id).toBe('beat-5');
+    expect(current.scene.beats?.at(-1)?.id).toBe(`beat-${MAX_STORY_SCENE_BEATS + 4}`);
   });
 });
 
