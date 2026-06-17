@@ -46,15 +46,107 @@ export type StoryNpcAgentOutcome = {
   readonly error?: string;
 };
 
-const generatedNpcOutputSchema = z
-  .object({
-    action: z.string().trim().max(1_200).nullable().default(null),
-    line: z.string().trim().max(1_200).nullable().default(null),
-    visibleEmotion: z.string().trim().max(500).nullable().default(null),
-    perception: z.array(z.string().trim().min(1).max(400)).max(8).default([]),
-    psycheSignals: z.array(storyCharacterAgentPsycheSignalSchema.strip()).max(8).default([]),
-  })
-  .strip();
+// Локалка — зона повышенного рендома: она плохо держит строгую JSON-схему (особенно вложенные
+// psycheSignals). Поэтому парсинг максимально прощающий: любой JSON-объект даёт валидный выход
+// (поля коэрсятся, синонимы ключей принимаются, кривые psycheSignals best-effort отбрасываются).
+// Глубокую психику всё равно добирает фоновый экстракт (шаг 5/9b) из финальной прозы.
+type StoryNpcPsycheSignalData = z.output<typeof storyCharacterAgentPsycheSignalSchema>;
+
+type GeneratedNpcOutput = {
+  readonly action: string | null;
+  readonly line: string | null;
+  readonly visibleEmotion: string | null;
+  readonly perception: readonly string[];
+  readonly psycheSignals: readonly StoryNpcPsycheSignalData[];
+};
+
+const LINE_KEYS = ['line', 'speech', 'say', 'says', 'reply', 'dialogue', 'utterance'] as const;
+const ACTION_KEYS = ['action', 'act', 'deed', 'behavior'] as const;
+const EMOTION_KEYS = ['visibleEmotion', 'emotion', 'feeling', 'mood'] as const;
+const PERCEPTION_KEYS = ['perception', 'noticed', 'observations'] as const;
+
+function parseGeneratedNpcOutput(raw: Record<string, unknown>): GeneratedNpcOutput {
+  return {
+    action: coerceNullableString(pickStoryField(raw, ACTION_KEYS)),
+    line: coerceNullableString(pickStoryField(raw, LINE_KEYS)),
+    visibleEmotion: coerceNullableString(pickStoryField(raw, EMOTION_KEYS)),
+    perception: coerceStringArray(pickStoryField(raw, PERCEPTION_KEYS)),
+    psycheSignals: coercePsycheSignals(raw.psycheSignals ?? raw.signals),
+  };
+}
+
+function pickStoryField(raw: Record<string, unknown>, keys: readonly string[]): unknown {
+  for (const key of keys) {
+    if (raw[key] !== undefined && raw[key] !== null) {
+      return raw[key];
+    }
+  }
+
+  return null;
+}
+
+function coerceNullableString(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const trimmed = value.trim();
+
+  return trimmed.length === 0 ? null : trimmed.slice(0, 1_200);
+}
+
+function coerceStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map((entry) => entry.trim().slice(0, 400))
+    .filter((entry) => entry.length > 0)
+    .slice(0, 8);
+}
+
+function coercePsycheSignals(value: unknown): StoryNpcPsycheSignalData[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const signals: StoryNpcPsycheSignalData[] = [];
+
+  for (const entry of value) {
+    const parsed = storyCharacterAgentPsycheSignalSchema.strip().safeParse(entry);
+
+    if (parsed.success) {
+      signals.push(parsed.data);
+    }
+
+    if (signals.length >= 8) {
+      break;
+    }
+  }
+
+  return signals;
+}
+
+// Когда модель проигнорировала JSON и вернула короткую прозу — спасаем её как реплику, чтобы НПС
+// не молчал. Только короткий одиночный ответ: длинные рамбли и обломки JSON не трогаем.
+function salvageStoryNpcLine(content: string): string | null {
+  const trimmed = content.trim();
+
+  if (trimmed.length === 0 || trimmed.length > 300 || trimmed.includes('{')) {
+    return null;
+  }
+
+  const firstLine = trimmed.split(/\r?\n/u)[0]?.trim() ?? '';
+  const cleaned = firstLine.replace(/^["'«»\s]+|["'«»\s]+$/gu, '').trim();
+
+  return cleaned.length === 0 ? null : cleaned.slice(0, 1_200);
+}
+
+function isStoryRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 export async function runStoryNpcAgent(input: {
   readonly adapter: ProviderAdapter;
@@ -74,7 +166,7 @@ export async function runStoryNpcAgent(input: {
   readonly captureTrace?: (trace: StoryStageTrace) => void;
 }): Promise<StoryNpcAgentOutcome> {
   const baseMessages = buildStoryNpcAgentMessages(input);
-  let lastError: unknown;
+  let lastContent = '';
 
   for (let attempt = 1; attempt <= STORY_NPC_AGENT_MAX_ATTEMPTS; attempt += 1) {
     const messages =
@@ -91,26 +183,37 @@ export async function runStoryNpcAgent(input: {
         signal: input.signal ?? new AbortController().signal,
       });
       input.captureTrace?.(toStoryStageTrace(messages, completion.content));
-      const parsed = generatedNpcOutputSchema.safeParse(
-        extractStoryJsonObject(completion.content),
-      );
+      lastContent = completion.content;
+      const extracted = extractStoryJsonObject(completion.content);
 
-      if (parsed.success) {
-        return toStoryNpcAgentOutcome(input.persona, parsed.data);
+      // Любой JSON-объект → валидный выход (best-effort), без жёсткого отказа по схеме.
+      if (isStoryRecord(extracted)) {
+        return toStoryNpcAgentOutcome(input.persona, parseGeneratedNpcOutput(extracted));
       }
-
-      lastError = parsed.error;
-    } catch (error) {
-      lastError = error;
+    } catch {
+      // Падение вызова/парсинга — пробуем следующую попытку.
     }
   }
 
-  return degradedStoryNpcOutcome(input.persona.entityId, lastError);
+  // JSON так и не пришёл за все попытки: спасаем короткую прозу как реплику, иначе degrade.
+  const salvagedLine = salvageStoryNpcLine(lastContent);
+
+  if (salvagedLine !== null) {
+    return toStoryNpcAgentOutcome(input.persona, {
+      action: null,
+      line: salvagedLine,
+      visibleEmotion: null,
+      perception: [],
+      psycheSignals: [],
+    });
+  }
+
+  return degradedStoryNpcOutcome(input.persona.entityId);
 }
 
 function toStoryNpcAgentOutcome(
   persona: StoryNpcAgentPersona,
-  generated: z.output<typeof generatedNpcOutputSchema>,
+  generated: GeneratedNpcOutput,
 ): StoryNpcAgentOutcome {
   const fragments = collectStoryPrivateFragments(persona.privateNotes);
   const publicOutput = toStoryNpcPublicOutput({
@@ -136,21 +239,13 @@ function toStoryNpcAgentOutcome(
   };
 }
 
-function degradedStoryNpcOutcome(entityId: string, error: unknown): StoryNpcAgentOutcome {
+function degradedStoryNpcOutcome(entityId: string): StoryNpcAgentOutcome {
   return {
     status: 'degraded',
     public: { entityId, action: null, line: null, visibleEmotion: null },
     private: { entityId, psycheSignals: [], perceptionDeltas: [] },
-    error: formatStoryNpcAgentError(error),
+    error: 'Агент НПС не вернул ни JSON, ни короткой реплики за 3 попытки.',
   };
-}
-
-function formatStoryNpcAgentError(error: unknown): string {
-  if (error instanceof z.ZodError) {
-    return 'Агент НПС вернул ответ не по схеме.';
-  }
-
-  return 'Агент НПС не отдал валидный ответ.';
 }
 
 const STORY_NPC_AGENT_RETRY_HINT =
@@ -174,13 +269,13 @@ function buildStoryNpcAgentMessages(input: {
       role: 'system',
       content: [
         'запрос намерения агента персонажа',
-        'Ты приватный агент одного персонажа. Верни только его реакцию на текущий ход — строго JSON без markdown.',
-        'Публичные поля (action, line, visibleEmotion) — это то, что видят другие; не раскрывай в них приватные заметки и скрытую психику.',
-        'perception — что персонаж приватно заметил в этот ход; psycheSignals — заметные приватные внутренние сдвиги (это самоотчёт, не финальная проза).',
-        'Не пиши прозу сцены: реплика/действие — короткий ввод для писателя, а не абзац повествования.',
+        'Ты играешь одного персонажа. Ответь, что он ДЕЛАЕТ и/или ГОВОРИТ в этот ход — строго JSON без markdown и пояснений.',
+        'Если к персонажу обратились, его упомянули, или у него есть инициатива — дай конкретную реплику (line) и/или действие (action). Не отмалчивайся без явной причины: пустой ответ — только если молчание осмысленно.',
+        'action — короткое видимое действие, line — прямая реплика персонажа, visibleEmotion — видимая эмоция. Это то, что видят другие; не вставляй сюда приватные заметки.',
+        'Не пиши прозу сцены целым абзацем: line/action — короткий ввод для писателя.',
         'OOC — авторская директива на ход, учитывай, но это не действие персонажа.',
-        'Все текстовые поля пиши на русском; JSON-ключи оставляй как в схеме.',
-        `psycheSignals.kind ∈ {sentiment, belief, phantom, desiredImage, currentThought, drive}; targetEntityId — известный id сущности сцены или null.`,
+        'Все текстовые значения пиши на русском; ключи JSON оставляй как в примере.',
+        'psycheSignals и perception необязательны (можно пустыми) — приоритет у line/action.',
         '',
         `persona.displayName: ${persona.displayName}`,
         `persona.entityId: ${persona.entityId}`,
@@ -226,8 +321,8 @@ function buildStoryNpcAgentMessages(input: {
         'Недавний публичный транскрипт:',
         input.recentTranscript.trim().length === 0 ? 'none' : input.recentTranscript,
         '',
-        'Верни JSON такой формы:',
-        '{"action":null,"line":null,"visibleEmotion":null,"perception":[],"psycheSignals":[{"kind":"currentThought","stateKey":"default","summary":"...","targetEntityId":null,"evidence":[],"confidence":0.65,"polarity":0,"band":null,"rationale":""}]}',
+        'Верни JSON такой формы (заполни line и/или action конкретикой):',
+        '{"action":"делает шаг ближе","line":"Я тебя помню.","visibleEmotion":"настороженность","perception":[],"psycheSignals":[]}',
       ].join('\n'),
     },
   ];

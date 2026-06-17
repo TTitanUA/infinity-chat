@@ -111,8 +111,9 @@ describe('runStoryNpcAgent', () => {
     expect(outcome.public.line).toContain('[redacted]');
   });
 
-  it('degrades to background after three unparseable attempts without throwing', async () => {
-    const adapter = adapterReturning('nope', 'still nope', 'nada', 'never');
+  it('degrades to background after three attempts with no salvageable output', async () => {
+    // Broken JSON fragments: no parseable object and not a clean short line (contain "{").
+    const adapter = adapterReturning('{broken', '{still broken', '{nope', '{never');
 
     const outcome = await runStoryNpcAgent(baseInput(adapter));
 
@@ -126,7 +127,42 @@ describe('runStoryNpcAgent', () => {
     expect(adapter.completeChat).toHaveBeenCalledTimes(3);
   });
 
-  it('retries once then succeeds', async () => {
+  it('parses leniently when nested psycheSignals are malformed', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({
+        line: 'Доброе утро.',
+        psycheSignals: [{ kind: 'happy', mood: 'good' }],
+      }),
+    );
+
+    const outcome = await runStoryNpcAgent(baseInput(adapter));
+
+    expect(outcome.status).toBe('ok');
+    expect(outcome.public.line).toBe('Доброе утро.');
+    // Malformed signal (bad kind) dropped, not a hard failure.
+    expect(outcome.private.psycheSignals).toEqual([]);
+  });
+
+  it('accepts key aliases like speech/emotion', async () => {
+    const adapter = adapterReturning(JSON.stringify({ speech: 'Привет.', emotion: 'радость' }));
+
+    const outcome = await runStoryNpcAgent(baseInput(adapter));
+
+    expect(outcome.public.line).toBe('Привет.');
+    expect(outcome.public.visibleEmotion).toBe('радость');
+  });
+
+  it('salvages a short prose reply when the model ignores JSON', async () => {
+    const adapter = adapterReturning('не json', 'тоже не json', 'Я тебя помню.');
+
+    const outcome = await runStoryNpcAgent(baseInput(adapter));
+
+    expect(outcome.status).toBe('ok');
+    expect(outcome.public.line).toBe('Я тебя помню.');
+    expect(adapter.completeChat).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries once then succeeds on valid JSON', async () => {
     const adapter = adapterReturning('not json', JSON.stringify({ line: 'Привет.' }));
 
     const outcome = await runStoryNpcAgent(baseInput(adapter));
