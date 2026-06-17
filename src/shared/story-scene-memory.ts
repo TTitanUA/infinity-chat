@@ -67,6 +67,13 @@ export type StoryNpcPsycheSignal = {
   readonly stateKey: string;
   readonly summary: string;
   readonly targetEntityId?: string | null;
+  // Агент-самоотчёт несёт эти поля (см. storyCharacterAgentPsycheSignalSchema); сохраняем их, чтобы
+  // 'agent'-пропозал в очереди ревью имел реальные evidence/confidence, а не дефолты.
+  readonly evidence?: readonly string[];
+  readonly confidence?: number;
+  readonly polarity?: number;
+  readonly band?: number | null;
+  readonly rationale?: string;
 };
 
 export type StoryNpcPerceptionDelta = {

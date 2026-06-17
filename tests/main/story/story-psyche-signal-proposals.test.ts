@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStorySubjectiveProposalDraftKey,
+  createStoryNpcPsycheSignalProposalDrafts,
   dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts,
   dedupeStorySubjectiveProposalDrafts,
   dedupeStorySubjectiveProposalDraftsAgainstPendingProposals,
@@ -149,6 +150,80 @@ describe('generalized subjective proposal draft dedupe helpers', () => {
         ],
       ),
     ).toEqual([unrelatedDraft]);
+  });
+});
+
+describe('createStoryNpcPsycheSignalProposalDrafts', () => {
+  const known = ['actor-max', 'actor-player'];
+
+  it("turns an agent's self-reported psyche into 'agent'-source drafts, dropping unsafe targets", () => {
+    const drafts = createStoryNpcPsycheSignalProposalDrafts({
+      knownEntityIds: known,
+      holderEntityIds: ['actor-max'],
+      npcPrivateProposals: [
+        {
+          entityId: 'actor-max',
+          perceptionDeltas: [],
+          psycheSignals: [
+            // self-kind, no target → kept, source 'agent', details.source 'psycheSignal'
+            {
+              kind: 'currentThought',
+              stateKey: 'default',
+              summary: 'Колеблется, открыться ли игроку.',
+              targetEntityId: null,
+              evidence: ['Подбирает слова.'],
+              confidence: 0.8,
+            },
+            // directed at a known target → kept
+            {
+              kind: 'sentiment',
+              stateKey: 'toward-player',
+              summary: 'Теплеет к игроку.',
+              targetEntityId: 'actor-player',
+            },
+            // sentiment with null target → identity-unsafe → dropped
+            {
+              kind: 'sentiment',
+              stateKey: 'self',
+              summary: 'Себя ощущает уязвимой.',
+              targetEntityId: null,
+            },
+            // unknown target → dropped
+            {
+              kind: 'belief',
+              stateKey: 'about-ghost',
+              summary: 'Что-то про неизвестного.',
+              targetEntityId: 'actor-ghost',
+            },
+          ],
+        },
+        // holder not in the AI-controlled set → whole proposal skipped
+        {
+          entityId: 'actor-player',
+          perceptionDeltas: [],
+          psycheSignals: [
+            { kind: 'currentThought', stateKey: 'default', summary: 'Игрок думает.' },
+          ],
+        },
+      ],
+    });
+
+    expect(drafts).toHaveLength(2);
+    expect(drafts.every((draft) => draft.source === 'agent')).toBe(true);
+    expect(drafts.every((draft) => draft.proposedValue.details.source === 'psycheSignal')).toBe(
+      true,
+    );
+    expect(drafts[0]).toMatchObject({
+      holderEntityId: 'actor-max',
+      kind: 'currentThought',
+      targetEntityId: null,
+      proposedValue: { confidence: 0.8, evidence: ['Подбирает слова.'] },
+    });
+    expect(drafts[1]).toMatchObject({
+      kind: 'sentiment',
+      targetEntityId: 'actor-player',
+      proposedValue: { confidence: 0.65 },
+    });
   });
 });
 

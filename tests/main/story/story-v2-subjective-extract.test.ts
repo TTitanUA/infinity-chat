@@ -223,6 +223,63 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
     expect(metadata.story.subjectiveProposals.status).toBe('skipped');
   });
 
+  it("turns an NPC agent's psyche self-report into an 'agent'-source proposal", async () => {
+    const createProposalsForAssistantMessage = vi.fn(
+      async (args: {
+        proposals: { source: string }[];
+        buildAssistantMetadata: (rows: unknown[]) => unknown;
+      }) => ({
+        assistantMessage: { id: 'assistant-1', metadata_json: args.buildAssistantMetadata([]) },
+        proposals: [],
+      }),
+    );
+    const repositories = {
+      messages: { updateMessage: vi.fn() },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+        listPendingProposals: vi.fn(async () => []),
+        createProposalsForAssistantMessage,
+      },
+    };
+    const input = baseInput(repositories, ['anna']);
+    // extractor returns nothing; the agent's own psyche signal must still reach the queue.
+    input.adapter = adapterReturning(JSON.stringify({ proposals: [] }));
+    input.npcPrivateProposals = [
+      {
+        entityId: 'anna',
+        perceptionDeltas: [],
+        psycheSignals: [
+          {
+            kind: 'currentThought',
+            stateKey: 'default',
+            summary: 'Колеблется, открыться ли Максу.',
+            targetEntityId: null,
+            evidence: ['Подбирает слова.'],
+            confidence: 0.8,
+          },
+        ],
+      },
+    ] as never;
+
+    const result = await updateStoryV2SubjectiveProposalMetadata(input);
+
+    const created = createProposalsForAssistantMessage.mock.calls[0]?.[0] as {
+      proposals: { source: string; kind: string; holderEntityId: string }[];
+    };
+    expect(created.proposals).toHaveLength(1);
+    expect(created.proposals[0]).toMatchObject({
+      source: 'agent',
+      kind: 'currentThought',
+      holderEntityId: 'anna',
+    });
+
+    const story = (result as { metadata_json: { story: { v2: unknown } } }).metadata_json.story;
+    const subjectiveExtract = (story.v2 as { subjectiveExtract: unknown }).subjectiveExtract as {
+      pipeline: { agentDrafts: number };
+    };
+    expect(subjectiveExtract.pipeline.agentDrafts).toBe(1);
+  });
+
   it('creates review-gated proposals and writes the debug metadata shape', async () => {
     const proposalRow = {
       id: 'prop-1',

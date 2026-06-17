@@ -12,11 +12,29 @@ import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import type { StoryNpcPrivateProposal } from '@shared/story-scene-memory';
 import { readCurrentThoughtLifecycle } from './story-current-thought-lifecycle';
 import {
+  createStoryNpcPsycheSignalProposalDrafts,
+  dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts,
   dedupeStorySubjectiveProposalDrafts,
   dedupeStorySubjectiveProposalDraftsAgainstPendingProposals,
 } from './story-psyche-signal-proposals';
 import type { StoryRuntimeEntityRef } from './story-runtime-context';
 import { normalizeStorySubjectiveProposalDrafts } from './story-subjective-draft-normalization';
+import type { StorySubjectiveSource } from '@shared/story-subjective';
+import { storySubjectiveSourceValues } from '@shared/story-subjective';
+import type { StorySubjectiveProposalDraft } from './story-subjective-proposal-extractor';
+
+type StorySourcedSubjectiveProposalDraft = StorySubjectiveProposalDraft & {
+  readonly source: StorySubjectiveSource;
+};
+
+function readStorySourcedDraftSource(draft: StorySubjectiveProposalDraft): StorySubjectiveSource {
+  const source = (draft as { readonly source?: unknown }).source;
+
+  return typeof source === 'string' &&
+    storySubjectiveSourceValues.includes(source as StorySubjectiveSource)
+    ? (source as StorySubjectiveSource)
+    : 'extractor';
+}
 import {
   applyStorySubjectiveProposalQualityPolicy,
   createEmptyStorySubjectiveProposalQualitySummary,
@@ -74,31 +92,57 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
       sessionId: input.session.id,
       holderEntityIds: [...new Set([...input.holderEntityIds, ...input.presentEntityIds])],
     });
-    const extractorDrafts = normalizeStorySubjectiveProposalDrafts(
-      await runStoryV2SubjectiveProposalExtractor({
-        adapter: input.adapter,
-        providerId: input.providerId,
-        model: input.model,
-        settings: input.settings,
-        ...(input.signal === undefined ? {} : { signal: input.signal }),
-        storyEntityRefs: input.storyEntityRefs,
-        holderEntityIds: input.holderEntityIds,
-        inputSplit: input.inputSplit,
-        npcPrivateProposals: input.npcPrivateProposals,
-        currentSubjectiveRows,
-        finalProse: input.assistantMessage.content,
-        ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
-        captureTrace: (captured) => {
-          trace = captured;
-        },
-      }),
+    const knownEntityIds = [
+      ...new Set([...input.storyEntityRefs.map((ref) => ref.id), ...input.holderEntityIds]),
+    ];
+    // 'agent'-ветка: приватный самоотчёт НПС-агента (psycheSignals из шага 6) — это «Агент» в очереди
+    // ревью. Источник истины о собственном состоянии персонажа, не выводимый из прозы наблюдателем.
+    const agentDrafts: readonly StorySourcedSubjectiveProposalDraft[] =
+      normalizeStorySubjectiveProposalDrafts(
+        createStoryNpcPsycheSignalProposalDrafts({
+          npcPrivateProposals: input.npcPrivateProposals,
+          knownEntityIds,
+          holderEntityIds: input.holderEntityIds,
+        }),
+      );
+    // 'extractor'-ветка: durable-психика, реконсилированная из финальной прозы.
+    const extractorDrafts: readonly StorySourcedSubjectiveProposalDraft[] =
+      normalizeStorySubjectiveProposalDrafts(
+        (
+          await runStoryV2SubjectiveProposalExtractor({
+            adapter: input.adapter,
+            providerId: input.providerId,
+            model: input.model,
+            settings: input.settings,
+            ...(input.signal === undefined ? {} : { signal: input.signal }),
+            storyEntityRefs: input.storyEntityRefs,
+            holderEntityIds: input.holderEntityIds,
+            inputSplit: input.inputSplit,
+            npcPrivateProposals: input.npcPrivateProposals,
+            currentSubjectiveRows,
+            finalProse: input.assistantMessage.content,
+            ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
+            captureTrace: (captured) => {
+              trace = captured;
+            },
+          })
+        ).map((draft) => ({ ...draft, source: 'extractor' as const })),
+      );
+    // Агент-самоотчёт побеждает: extractor не должен дублировать то, что НПС уже сказал про себя.
+    const dedupedExtractorDrafts = dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts(
+      extractorDrafts,
+      agentDrafts,
     );
+    const combinedDrafts: readonly StorySourcedSubjectiveProposalDraft[] = [
+      ...agentDrafts,
+      ...dedupedExtractorDrafts,
+    ];
     const pendingProposals = await input.repositories.storySubjective.listPendingProposals({
       projectId: input.project.id,
       sessionId: input.session.id,
     });
     const pendingDedupedDrafts = dedupeStorySubjectiveProposalDraftsAgainstPendingProposals(
-      extractorDrafts,
+      combinedDrafts,
       pendingProposals,
     );
     const dedupedDrafts = dedupeStorySubjectiveProposalDrafts(pendingDedupedDrafts);
@@ -108,7 +152,9 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
       status: 'ok',
       trace,
       pipeline: {
-        normalized: extractorDrafts.length,
+        agentDrafts: agentDrafts.length,
+        extractorDrafts: extractorDrafts.length,
+        normalized: combinedDrafts.length,
         afterPendingDedupe: pendingDedupedDrafts.length,
         afterDraftDedupe: dedupedDrafts.length,
         kept: policyResult.drafts.length,
@@ -128,7 +174,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
         turnRunId: input.turnRunId,
         userMessageId: input.userMessage.id,
         assistantMessageId: input.assistantMessage.id,
-        source: 'extractor',
+        source: readStorySourcedDraftSource(draft),
         rationale: draft.rationale,
       })),
       buildAssistantMetadata: (proposals) =>
@@ -172,6 +218,8 @@ function buildStoryV2SubjectiveExtractDebug(input: {
   readonly status: 'ok' | 'skipped' | 'error';
   readonly trace: StoryV2SubjectiveExtractorTrace | null;
   readonly pipeline?: {
+    readonly agentDrafts: number;
+    readonly extractorDrafts: number;
     readonly normalized: number;
     readonly afterPendingDedupe: number;
     readonly afterDraftDedupe: number;

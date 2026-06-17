@@ -233,6 +233,11 @@ function toStoryNpcAgentOutcome(
         stateKey: signal.stateKey,
         summary: signal.summary,
         targetEntityId: signal.targetEntityId,
+        evidence: signal.evidence,
+        confidence: signal.confidence,
+        polarity: signal.polarity,
+        band: signal.band,
+        rationale: signal.rationale,
       })),
       perceptionDeltas: generated.perception.map((text) => ({ text })),
     },
@@ -298,7 +303,9 @@ function buildStoryNpcAgentMessages(input: {
     'Если к тебе обратились или есть повод — обязательно дай реплику или действие. Молчи только если это осмысленно.',
     'Описывай только свой ход: не пиши за других персонажей и не давай абзац повествования.',
     'Верни ТОЛЬКО JSON, без markdown и пояснений:',
-    '{"action": "видимое действие или null", "line": "прямая речь или null", "visibleEmotion": "видимая эмоция или null"}',
+    '{"action": "видимое действие или null", "line": "прямая речь или null", "visibleEmotion": "видимая эмоция или null", "noticed": ["что важного ты подметил в этот ход"], "psycheSignals": [{"kind": "currentThought", "summary": "что ты сейчас чувствуешь, думаешь или хочешь", "targetEntityId": null}]}',
+    'Поля noticed и psycheSignals приватные — их не увидят другие персонажи и читатель. Заполняй их, только если в этот ход у тебя действительно что-то изменилось внутри; иначе оставь пустыми ([]).',
+    'kind в psycheSignals: currentThought или drive — про тебя самого, targetEntityId null; sentiment/belief/phantom/desiredImage — про кого-то другого, тогда targetEntityId = его id из списка «id персонажей рядом» ниже.',
   );
 
   // --- Что происходит сейчас (ситуация) ------------------------------------
@@ -348,6 +355,18 @@ function buildStoryNpcAgentMessages(input: {
   }
   if (input.initiative) {
     userLines.push('У тебя есть пространство проявить инициативу.');
+  }
+
+  const presentOtherIds = sceneView.shared.present.filter(
+    (entityId) => entityId !== persona.entityId,
+  );
+
+  if (presentOtherIds.length > 0) {
+    userLines.push(
+      '',
+      'id персонажей рядом (для targetEntityId в psycheSignals):',
+      ...presentOtherIds.map((entityId) => `- ${entityId}: ${labelOf(entityId)}`),
+    );
   }
 
   userLines.push('', 'Что ты делаешь или говоришь сейчас? Ответь JSON.');

@@ -1,10 +1,88 @@
+import type { StoryNpcPrivateProposal } from '@shared/story-scene-memory';
+import {
+  assertStorySubjectiveIdentity,
+  isStorySubjectiveSelfDefaultKind,
+} from '@shared/story-subjective-identity';
 import type { StorySubjectiveProposalDraft } from './story-subjective-proposal-extractor';
 
 /**
- * Дедуп субъективных пропозалов (ход v2 — см. `00plans/story-turn-loop-v2-plan.md`). После сноса
- * старого character-agent пути остался только generic-дедуп черновиков; конструктор psyche-сигналов
- * из character-agent intent'ов удалён вместе с тем путём.
+ * Дедуп + сборка субъективных пропозалов хода v2 (см. `00plans/story-turn-loop-v2-plan.md`).
+ * `createStoryNpcPsycheSignalProposalDrafts` превращает приватный самоотчёт НПС-агента
+ * (`NpcPrivateProposal.psycheSignals` из шага 6) в черновики источника 'agent' — это «Агент»-ветка
+ * очереди ревью (шаг 9b/10). Generic-дедуп ниже сводит их с extractor-черновиками из финальной прозы.
  */
+
+const STORY_AGENT_PSYCHE_SIGNAL_DEFAULT_CONFIDENCE = 0.65;
+
+export type StoryAgentPsycheSignalProposalDraft = StorySubjectiveProposalDraft & {
+  readonly source: 'agent';
+};
+
+export function createStoryNpcPsycheSignalProposalDrafts(input: {
+  readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
+  readonly knownEntityIds: readonly string[];
+  readonly holderEntityIds: readonly string[];
+}): StoryAgentPsycheSignalProposalDraft[] {
+  const knownEntityIds = new Set(input.knownEntityIds);
+  const holderEntityIds = new Set(input.holderEntityIds);
+  const drafts: StoryAgentPsycheSignalProposalDraft[] = [];
+
+  for (const proposal of input.npcPrivateProposals) {
+    if (!holderEntityIds.has(proposal.entityId)) {
+      continue;
+    }
+
+    for (const signal of proposal.psycheSignals) {
+      const targetEntityId = signal.targetEntityId ?? null;
+
+      if (targetEntityId !== null && !knownEntityIds.has(targetEntityId)) {
+        continue;
+      }
+
+      const rationale =
+        signal.rationale !== undefined && signal.rationale.length > 0
+          ? signal.rationale
+          : 'Самоотчёт психики персонажа.';
+      const draft: StoryAgentPsycheSignalProposalDraft = {
+        holderEntityId: proposal.entityId,
+        targetEntityId,
+        kind: signal.kind,
+        stateKey: signal.stateKey,
+        proposedValue: {
+          summary: signal.summary,
+          evidence: [...(signal.evidence ?? [])],
+          confidence: signal.confidence ?? STORY_AGENT_PSYCHE_SIGNAL_DEFAULT_CONFIDENCE,
+          polarity: signal.polarity ?? 0,
+          band: signal.band ?? null,
+          details: { source: 'psycheSignal' },
+        },
+        rationale,
+        source: 'agent',
+      };
+
+      if (!isStoryPsycheSignalIdentitySafe(draft)) {
+        continue;
+      }
+
+      drafts.push(draft);
+    }
+  }
+
+  return drafts;
+}
+
+function isStoryPsycheSignalIdentitySafe(draft: StorySubjectiveProposalDraft): boolean {
+  if (isStorySubjectiveSelfDefaultKind(draft.kind)) {
+    return true;
+  }
+
+  try {
+    assertStorySubjectiveIdentity(draft);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 type SubjectiveProposalKeyDraftLike = Pick<
   StorySubjectiveProposalDraft,
