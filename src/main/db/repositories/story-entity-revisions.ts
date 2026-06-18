@@ -53,6 +53,16 @@ export type ListStoryTargetRevisionsInput = {
   readonly targetId: string;
 };
 
+export type ListStorySceneRevisionSummariesInput = {
+  readonly projectId: string;
+};
+
+export type StorySceneRevisionSummary = {
+  readonly sceneKey: string;
+  readonly revisionCount: number;
+  readonly lastAppliedAt: string;
+};
+
 export type RevertStorySceneInput = {
   readonly projectId: string;
   readonly sourceSceneKey: string;
@@ -71,6 +81,9 @@ export type StoryEntityRevisionsRepository = {
   recordRevision(input: RecordStoryRevisionInput): Promise<StoryEntityRevisionRow>;
   listSceneRevisions(input: ListStorySceneRevisionsInput): Promise<StoryEntityRevisionRow[]>;
   listTargetRevisions(input: ListStoryTargetRevisionsInput): Promise<StoryEntityRevisionRow[]>;
+  listSceneRevisionSummaries(
+    input: ListStorySceneRevisionSummariesInput,
+  ): Promise<StorySceneRevisionSummary[]>;
   revertScene(input: RevertStorySceneInput): Promise<RevertStorySceneResult>;
 };
 
@@ -211,6 +224,26 @@ export function createStoryEntityRevisionsRepository(
         .execute();
 
       return rows.map(toRevisionRow);
+    },
+
+    async listSceneRevisionSummaries(input) {
+      const rows = await db
+        .selectFrom('story_entity_revisions')
+        .select((eb) => [
+          'source_scene_key',
+          eb.fn.countAll().as('revision_count'),
+          eb.fn.max('applied_at').as('last_applied_at'),
+        ])
+        .where('project_id', '=', input.projectId)
+        .groupBy('source_scene_key')
+        .orderBy('last_applied_at', 'desc')
+        .execute();
+
+      return rows.map((row) => ({
+        sceneKey: row.source_scene_key,
+        revisionCount: Number(row.revision_count ?? 0),
+        lastAppliedAt: toIsoTimestamp(row.last_applied_at),
+      }));
     },
 
     revertScene(input) {
@@ -539,4 +572,16 @@ function toRevisionRow(row: StoryEntityRevisionRow): StoryEntityRevisionRow {
     ...row,
     delta_json: decodeJson<JsonValue>(row.delta_json),
   };
+}
+
+function toIsoTimestamp(value: unknown): string {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  return '';
 }

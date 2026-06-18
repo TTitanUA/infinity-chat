@@ -760,6 +760,44 @@ export const applyStoryGmStateEditInputSchema = z
   })
   .strict();
 
+export const storySceneRevisionSummaryDtoSchema = z
+  .object({
+    sceneKey: z.string(),
+    revisionCount: z.number().int().nonnegative(),
+    lastAppliedAt: z.string(),
+  })
+  .strict();
+
+export const listStorySceneRevisionsInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+  })
+  .strict();
+
+export const listStorySceneRevisionsResultSchema = z
+  .object({
+    scenes: z.array(storySceneRevisionSummaryDtoSchema),
+  })
+  .strict();
+
+export const revertStorySceneInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    sceneKey: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+export const revertStorySceneResultSchema = z
+  .object({
+    removedRevisions: z.number().int().nonnegative(),
+    archivedEntities: z.number().int().nonnegative(),
+    archivedRelations: z.number().int().nonnegative(),
+    deletedSubjectiveStates: z.number().int().nonnegative(),
+    restoredTargets: z.number().int().nonnegative(),
+    skippedDiverged: z.number().int().nonnegative(),
+  })
+  .strict();
+
 export const updateStoryScenePlayerRoleInputSchema = z
   .object({
     projectId: entityIdSchema,
@@ -2232,6 +2270,14 @@ export const ipcContracts = {
   'storyScenes:applyGmStateEdit': {
     input: applyStoryGmStateEditInputSchema,
     output: storyLiveSceneStateDtoSchema,
+  },
+  'storyScenes:listSceneRevisions': {
+    input: listStorySceneRevisionsInputSchema,
+    output: listStorySceneRevisionsResultSchema,
+  },
+  'storyScenes:revertScene': {
+    input: revertStorySceneInputSchema,
+    output: revertStorySceneResultSchema,
   },
   'storyScenes:updatePlayerRole': {
     input: updateStoryScenePlayerRoleInputSchema,

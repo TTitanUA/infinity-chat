@@ -19,6 +19,7 @@ type CharacterEntity = IpcResponse<'storyCodex:listEntities'>[number];
 
 const liveStateKey = (sessionId: string): readonly unknown[] => ['story-gm-live-state', sessionId];
 const entitiesKey = (projectId: string): readonly unknown[] => ['story-gm-entities', projectId];
+const revisionsKey = (projectId: string): readonly unknown[] => ['story-gm-revisions', projectId];
 
 export function StoryGmPanel({
   projectId,
@@ -129,7 +130,83 @@ export function StoryGmPanel({
         isError={revealMutation.isError}
         onReveal={(input) => revealMutation.mutate(input)}
       />
+      <GmRevisionsEditor projectId={projectId} sessionId={sessionId} />
     </div>
+  );
+}
+
+function GmRevisionsEditor({
+  projectId,
+  sessionId,
+}: {
+  readonly projectId: string;
+  readonly sessionId: string;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const revisionsQuery = useQuery({
+    queryFn: () => window.infinity.storyScenes.listSceneRevisions({ projectId }),
+    queryKey: revisionsKey(projectId),
+  });
+  const revertMutation = useMutation({
+    mutationFn: (sceneKey: string) =>
+      window.infinity.storyScenes.revertScene({ projectId, sceneKey }),
+    onSuccess: async () => {
+      setConfirming(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: revisionsKey(projectId) }),
+        queryClient.invalidateQueries({ queryKey: entitiesKey(projectId) }),
+        queryClient.invalidateQueries({ queryKey: liveStateKey(sessionId) }),
+      ]);
+    },
+  });
+  const scenes = revisionsQuery.data?.scenes ?? [];
+
+  return (
+    <section className={styles.gmSection}>
+      <h4 className={styles.gmSectionTitle}>{t('storySession.gmPanel.revisions')}</h4>
+      <p className={styles.statusText}>{t('storySession.gmPanel.revisionsHint')}</p>
+      {revertMutation.isError ? (
+        <StatusChip dotLabel={t('storySession.gmPanel.revertError')} role="alert" tone="warning">
+          {t('storySession.gmPanel.revertError')}
+        </StatusChip>
+      ) : null}
+      <ul className={styles.gmList}>
+        {scenes.map((scene) => (
+          <li key={scene.sceneKey}>
+            {scene.sceneKey} — {t('storySession.gmPanel.revisionCount', { count: scene.revisionCount })}
+            {confirming === scene.sceneKey ? (
+              <>
+                <Button
+                  disabled={revertMutation.isPending}
+                  onClick={() => revertMutation.mutate(scene.sceneKey)}
+                  variant="primary"
+                >
+                  {t('storySession.gmPanel.revertConfirm')}
+                </Button>
+                <Button
+                  disabled={revertMutation.isPending}
+                  onClick={() => setConfirming(null)}
+                  variant="ghost"
+                >
+                  {t('storySession.gmPanel.revertCancel')}
+                </Button>
+              </>
+            ) : (
+              <Button
+                disabled={revertMutation.isPending}
+                onClick={() => setConfirming(scene.sceneKey)}
+                variant="ghost"
+              >
+                {t('storySession.gmPanel.revert')}
+              </Button>
+            )}
+          </li>
+        ))}
+        {scenes.length === 0 ? <li>{t('storySession.gmPanel.revisionsEmpty')}</li> : null}
+      </ul>
+    </section>
   );
 }
 

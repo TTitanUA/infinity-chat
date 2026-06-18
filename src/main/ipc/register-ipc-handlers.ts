@@ -192,6 +192,18 @@ function createHandlers(
           ipcContracts['storyScenes:applyGmStateEdit'].input.parse(payload),
         ),
       ),
+    'storyScenes:listSceneRevisions': async (payload) =>
+      ok(
+        await services.storyScenes.listSceneRevisions(
+          ipcContracts['storyScenes:listSceneRevisions'].input.parse(payload),
+        ),
+      ),
+    'storyScenes:revertScene': async (payload) =>
+      ok(
+        await services.storyScenes.revertScene(
+          ipcContracts['storyScenes:revertScene'].input.parse(payload),
+        ),
+      ),
     'storyScenes:updatePlayerRole': async (payload) =>
       ok(
         await services.storyScenes.updatePlayerRole(

@@ -824,6 +824,15 @@ export function setupStorySessionScreenTestBridge(
           goals: {},
           entities: [],
         })),
+        listSceneRevisions: vi.fn(async () => ({ scenes: [] })),
+        revertScene: vi.fn(async () => ({
+          removedRevisions: 0,
+          archivedEntities: 0,
+          archivedRelations: 0,
+          deletedSubjectiveStates: 0,
+          restoredTargets: 0,
+          skippedDiverged: 0,
+        })),
       },
       storyCodex: {
         listEntities: vi.fn(async (input?: { readonly kindId?: string }) => {

@@ -85,6 +85,12 @@ export type StoryScenesService = {
   applyGmStateEdit(
     input: IpcRequest<'storyScenes:applyGmStateEdit'>,
   ): Promise<IpcResponse<'storyScenes:applyGmStateEdit'>>;
+  listSceneRevisions(
+    input: IpcRequest<'storyScenes:listSceneRevisions'>,
+  ): Promise<IpcResponse<'storyScenes:listSceneRevisions'>>;
+  revertScene(
+    input: IpcRequest<'storyScenes:revertScene'>,
+  ): Promise<IpcResponse<'storyScenes:revertScene'>>;
   updatePlayerRole(
     input: IpcRequest<'storyScenes:updatePlayerRole'>,
   ): Promise<IpcResponse<'storyScenes:updatePlayerRole'>>;
@@ -253,6 +259,29 @@ export function createStoryScenesService(
       }
 
       return buildStoryLiveSceneStateDto(repositories, parsed.projectId, parsed.sessionId);
+    },
+
+    async listSceneRevisions(input) {
+      const parsed = ipcContracts['storyScenes:listSceneRevisions'].input.parse(input);
+      await loadStoryProject(repositories, parsed.projectId);
+
+      const scenes = await repositories.storyEntityRevisions.listSceneRevisionSummaries({
+        projectId: parsed.projectId,
+      });
+
+      return { scenes };
+    },
+
+    async revertScene(input) {
+      const parsed = ipcContracts['storyScenes:revertScene'].input.parse(input);
+      await loadStoryProject(repositories, parsed.projectId);
+
+      const result = await repositories.storyEntityRevisions.revertScene({
+        projectId: parsed.projectId,
+        sourceSceneKey: parsed.sceneKey,
+      });
+
+      return result;
     },
 
     async updatePlayerRole(input) {

@@ -161,11 +161,13 @@ export type {
 } from './story-completion';
 export type {
   ListStorySceneRevisionsInput,
+  ListStorySceneRevisionSummariesInput,
   ListStoryTargetRevisionsInput,
   RecordStoryRevisionInput,
   RevertStorySceneInput,
   RevertStorySceneResult,
   StoryEntityRevisionsRepository,
+  StorySceneRevisionSummary,
   StoryRevisionOp,
   StoryRevisionSlice,
   StoryRevisionTargetKind,

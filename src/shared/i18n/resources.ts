@@ -737,6 +737,15 @@ export const resources = {
           revealAction: 'Раскрыть',
           hideAction: 'Скрыть',
           revealError: 'Не удалось раскрыть/скрыть.',
+          revisions: 'Откат данных сцены',
+          revisionsHint:
+            'Снести durable-данные, которые сцена записала в мир (факты/линии/атрибуты/связи/мнения). Необратимо. Правки, перезаписанные более поздними сценами, не трогаются.',
+          revisionsEmpty: 'Пока нет записанных правок мира.',
+          revisionCount: 'правок: {{count}}',
+          revert: 'Откатить сцену',
+          revertConfirm: 'Точно откатить?',
+          revertCancel: 'Отмена',
+          revertError: 'Не удалось откатить сцену.',
         },
       },
       files: {

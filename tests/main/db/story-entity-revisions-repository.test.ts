@@ -58,6 +58,39 @@ describe('story entity revisions repository', () => {
     }
   });
 
+  it('summarises revision counts grouped by scene', async () => {
+    const { cleanup, repos } = await createMigratedRepositories();
+
+    try {
+      const { project, session, anna, player } = await createStoryFixture(repos);
+
+      for (const sceneKey of ['scene-a', 'scene-a', 'scene-b']) {
+        await repos.storyEntityRevisions.recordRevision({
+          projectId: project.id,
+          sourceSessionId: session.id,
+          sourceSceneKey: sceneKey,
+          targetKind: 'entity',
+          targetId: sceneKey === 'scene-b' ? player.id : anna.id,
+          op: 'create',
+          before: null,
+          after: buildStoryEntityRevisionSlice(sceneKey === 'scene-b' ? player : anna),
+        });
+      }
+
+      const summaries = await repos.storyEntityRevisions.listSceneRevisionSummaries({
+        projectId: project.id,
+      });
+      const byScene = new Map(summaries.map((row) => [row.sceneKey, row.revisionCount]));
+
+      expect(summaries).toHaveLength(2);
+      expect(byScene.get('scene-a')).toBe(2);
+      expect(byScene.get('scene-b')).toBe(1);
+      expect(summaries.every((row) => row.lastAppliedAt.length > 0)).toBe(true);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('reverts a created entity by archiving it and removes the scene revisions', async () => {
     const { cleanup, repos } = await createMigratedRepositories();
 
