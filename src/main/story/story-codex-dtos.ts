@@ -7,12 +7,14 @@ import type {
   StoryEntityRow,
   StoryEventEntityRow,
   StoryRelationRow,
+  StorySubjectiveStateRow,
   TimestampValue,
 } from '@main/db/schema';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { normalizeStoryAttributeVisibilityMap } from '@shared/story-attribute-visibility';
 import { storyEntityKindIdSchema } from '@shared/story-codex';
 import { readStoryEntityNameAttribute } from '@shared/story-entity-refs';
+import { storySubjectiveValueSchema } from '@shared/story-subjective';
 
 export function mapStoryCodexEntityKind(
   row: StoryEntityKindRow,
@@ -126,6 +128,25 @@ export function mapStoryCodexRelation(
     status: row.status,
     visibility: row.visibility,
     attributes: decodeJson<JsonValue>(row.attributes_json),
+    createdAt: timestampToIso(row.created_at),
+    updatedAt: timestampToIso(row.updated_at),
+  };
+}
+
+export function mapStorySubjectiveStateDto(
+  row: StorySubjectiveStateRow,
+): IpcResponse<'storyCodex:listEntityPerspectives'>[number] {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    sessionId: row.session_id,
+    holderEntityId: row.holder_entity_id,
+    targetEntityId: row.target_entity_id,
+    kind: row.kind,
+    stateKey: row.state_key,
+    value: storySubjectiveValueSchema.parse(row.value_json),
+    sourceMessageId: row.source_message_id,
+    source: row.source,
     createdAt: timestampToIso(row.created_at),
     updatedAt: timestampToIso(row.updated_at),
   };

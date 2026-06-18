@@ -322,6 +322,12 @@ function createHandlers(
           ipcContracts['storyCodex:archiveEntity'].input.parse(payload),
         ),
       ),
+    'storyCodex:listEntityPerspectives': async (payload) =>
+      ok(
+        await services.storyCodex.listEntityPerspectives(
+          ipcContracts['storyCodex:listEntityPerspectives'].input.parse(payload),
+        ),
+      ),
     'storyCodex:listProfileFields': async (payload) =>
       ok(
         await services.storyCodex.listProfileFields(

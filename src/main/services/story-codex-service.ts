@@ -9,6 +9,7 @@ import {
   mapStoryCodexEvent,
   mapStoryCodexProfileField,
   mapStoryCodexRelation,
+  mapStorySubjectiveStateDto,
   toStoryCodexDatabaseJsonValue,
 } from '@main/story/story-codex-dtos';
 
@@ -26,6 +27,9 @@ export type StoryCodexService = {
   archiveEntity(
     input: IpcRequest<'storyCodex:archiveEntity'>,
   ): Promise<IpcResponse<'storyCodex:archiveEntity'>>;
+  listEntityPerspectives(
+    input: IpcRequest<'storyCodex:listEntityPerspectives'>,
+  ): Promise<IpcResponse<'storyCodex:listEntityPerspectives'>>;
   listProfileFields(
     input: IpcRequest<'storyCodex:listProfileFields'>,
   ): Promise<IpcResponse<'storyCodex:listProfileFields'>>;
@@ -259,6 +263,18 @@ export function createStoryCodexService(
       );
 
       return mapStoryCodexEntity(entity);
+    },
+
+    async listEntityPerspectives(input) {
+      const parsed = ipcContracts['storyCodex:listEntityPerspectives'].input.parse(input);
+      await requireStoryProject(repositories, parsed.projectId);
+
+      return (
+        await repositories.storySubjective.listEntityPerspectiveStates({
+          projectId: parsed.projectId,
+          entityId: parsed.entityId,
+        })
+      ).map(mapStorySubjectiveStateDto);
     },
 
     async listEvents(input) {

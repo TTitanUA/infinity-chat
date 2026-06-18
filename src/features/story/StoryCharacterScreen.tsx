@@ -10,6 +10,10 @@ import type {
   CharacterAgentPatchToolCall,
   CharacterProfilePatchToolCall,
 } from './story-character-assistant-tools';
+import {
+  buildStoryCharacterPerspectives,
+  type PerspectiveState,
+} from './story-character-perspectives-model';
 import { DeleteCharacterDialog, StoryCharacterScreenContent } from './story-character-screen-ui';
 import {
   applyCharacterAgentProposalChange,
@@ -75,6 +79,7 @@ export function StoryCharacterScreen({
   const [agentProposal, setAgentProposal] = useState<CharacterAgentProposal | null>(null);
   const [profileProposal, setProfileProposal] = useState<CharacterProfileProposal | null>(null);
   const [profileFields, setProfileFields] = useState<readonly ProfileFieldSchema[]>([]);
+  const [perspectiveStates, setPerspectiveStates] = useState<readonly PerspectiveState[]>([]);
   const [project, setProject] = useState<StoryProject | null>(null);
   const [relations, setRelations] = useState<readonly StoryRelation[]>([]);
   const [saveErrorMessage, setSaveErrorMessage] = useState('');
@@ -99,6 +104,15 @@ export function StoryCharacterScreen({
   const activeProfileFieldDefinitions = useMemo(
     () => createActiveProfileFieldDefinitions(profileFields),
     [profileFields],
+  );
+  const perspectives = useMemo(
+    () =>
+      buildStoryCharacterPerspectives({
+        entityId: entity?.id ?? characterId,
+        states: perspectiveStates,
+        entities: characters,
+      }),
+    [characters, characterId, entity?.id, perspectiveStates],
   );
   const visibleProfileFieldDefinitions = useMemo(
     () =>
@@ -155,13 +169,19 @@ export function StoryCharacterScreen({
           return;
         }
 
-        const [loadedCharacters, loadedRelations, loadedAgents, loadedProfileFields] =
-          await Promise.all([
-            window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
-            window.infinity.storyCodex.listRelations({ projectId }),
-            window.infinity.storyCharacterAgents.list({ projectId }),
-            window.infinity.storyCodex.listProfileFields({ projectId, kindId: 'character' }),
-          ]);
+        const [
+          loadedCharacters,
+          loadedRelations,
+          loadedAgents,
+          loadedProfileFields,
+          loadedPerspectives,
+        ] = await Promise.all([
+          window.infinity.storyCodex.listEntities({ projectId, kindId: 'character' }),
+          window.infinity.storyCodex.listRelations({ projectId }),
+          window.infinity.storyCharacterAgents.list({ projectId }),
+          window.infinity.storyCodex.listProfileFields({ projectId, kindId: 'character' }),
+          window.infinity.storyCodex.listEntityPerspectives({ projectId, entityId: characterId }),
+        ]);
 
         if (cancelled) {
           return;
@@ -185,6 +205,7 @@ export function StoryCharacterScreen({
         setAgentTouched(false);
         setCharacters(loadedCharacters);
         setEntity(loadedEntity);
+        setPerspectiveStates(loadedPerspectives);
         setForm(createCharacterForm(loadedEntity, loadedAgent));
         setProfileFields(sortProfileFields(loadedProfileFields));
         setAgentProposal(null);
@@ -659,6 +680,7 @@ export function StoryCharacterScreen({
         onFormChange={updateForm}
         onProposalChangeStatus={handleProposalChangeStatus}
         onSubmit={handleSubmit}
+        perspectives={perspectives}
         profileProposal={profileProposal}
         relationRows={relationRows}
         screenTitle={screenTitle}

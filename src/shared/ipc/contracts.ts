@@ -811,6 +811,13 @@ export const listStoryProfileFieldsInputSchema = z
   })
   .strict();
 
+export const listStoryEntityPerspectivesInputSchema = z
+  .object({
+    projectId: entityIdSchema,
+    entityId: entityIdSchema,
+  })
+  .strict();
+
 export const createStoryProfileFieldInputSchema = storyProfileFieldCreateSchema
   .extend({
     projectId: entityIdSchema,
@@ -2238,6 +2245,10 @@ export const ipcContracts = {
   'storyCodex:archiveEntity': {
     input: archiveStoryCodexRecordInputSchema,
     output: storyCodexEntityDtoSchema,
+  },
+  'storyCodex:listEntityPerspectives': {
+    input: listStoryEntityPerspectivesInputSchema,
+    output: z.array(storySubjectiveStateDtoSchema),
   },
   'storyCodex:listProfileFields': {
     input: listStoryProfileFieldsInputSchema,

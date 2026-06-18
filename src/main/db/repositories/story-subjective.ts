@@ -37,6 +37,11 @@ export type ListStorySubjectiveStatesForHoldersInput = {
   readonly holderEntityIds: readonly string[];
 };
 
+export type ListStoryEntityPerspectiveStatesInput = {
+  readonly projectId: string;
+  readonly entityId: string;
+};
+
 export type CreateStorySubjectiveProposalInput = {
   readonly projectId: string;
   readonly sessionId: string;
@@ -100,6 +105,9 @@ export type StorySubjectiveRepository = {
   upsertState(input: UpsertStorySubjectiveStateInput): Promise<StorySubjectiveStateRow>;
   listStatesForHolders(
     input: ListStorySubjectiveStatesForHoldersInput,
+  ): Promise<StorySubjectiveStateRow[]>;
+  listEntityPerspectiveStates(
+    input: ListStoryEntityPerspectiveStatesInput,
   ): Promise<StorySubjectiveStateRow[]>;
   createProposal(input: CreateStorySubjectiveProposalInput): Promise<StorySubjectiveProposalRow>;
   createProposalsForAssistantMessage(
@@ -206,6 +214,29 @@ export function createStorySubjectiveRepository(
         .orderBy('kind', 'asc')
         .orderBy('state_key', 'asc')
         .orderBy('target_entity_identity', 'asc')
+        .execute();
+
+      return rows.map(toStateRow);
+    },
+
+    async listEntityPerspectiveStates(input) {
+      // Durable (project-scope) perspectives only: how others see this entity (target) and how
+      // this entity sees others (holder). Session-scoped volatile psyche is not a perspective.
+      const rows = await db
+        .selectFrom('story_subjective_states')
+        .select(STATE_COLUMNS)
+        .where('project_id', '=', input.projectId)
+        .where('scope', '=', 'project')
+        .where((eb) =>
+          eb.or([
+            eb('holder_entity_id', '=', input.entityId),
+            eb('target_entity_id', '=', input.entityId),
+          ]),
+        )
+        .orderBy('holder_entity_id', 'asc')
+        .orderBy('target_entity_identity', 'asc')
+        .orderBy('kind', 'asc')
+        .orderBy('state_key', 'asc')
         .execute();
 
       return rows.map(toStateRow);

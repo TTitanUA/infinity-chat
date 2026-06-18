@@ -3,6 +3,11 @@ import { Bot, Check, Eye, EyeOff, Trash2, X } from 'lucide-react';
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
 import type { StoryAttributeVisibility, StoryEntityVisibility } from '@shared/story-codex';
 import {
+  describeStoryPerspectiveVerdict,
+  type StoryCharacterPerspectives,
+  type StoryPerspectiveGroup,
+} from './story-character-perspectives-model';
+import {
   Button,
   ModalBackdrop,
   ModalBody,
@@ -44,6 +49,7 @@ export function StoryCharacterScreenContent({
   onFormChange,
   onProposalChangeStatus,
   onSubmit,
+  perspectives,
   profileProposal,
   relationRows,
   screenTitle,
@@ -61,6 +67,7 @@ export function StoryCharacterScreenContent({
   readonly onFormChange: (patch: Partial<CharacterForm>) => void;
   readonly onProposalChangeStatus: (changeId: string, accepted: boolean) => void;
   readonly onSubmit: FormEventHandler<HTMLFormElement>;
+  readonly perspectives: StoryCharacterPerspectives;
   readonly profileProposal: CharacterProfileProposal | null;
   readonly relationRows: readonly RelationRow[];
   readonly screenTitle: string;
@@ -252,6 +259,8 @@ export function StoryCharacterScreenContent({
             />
           </label>
         </section>
+
+        <StoryCharacterPerspectivesSection perspectives={perspectives} />
       </form>
 
       <CharacterSummarySidebar
@@ -336,6 +345,81 @@ function ProfileFieldControl({
       )}
       {renderInlineProposal(field.key)}
     </label>
+  );
+}
+
+function StoryCharacterPerspectivesSection({
+  perspectives,
+}: {
+  readonly perspectives: StoryCharacterPerspectives;
+}): JSX.Element | null {
+  if (perspectives.asTarget.length === 0 && perspectives.asHolder.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className={styles.block}>
+      <header>
+        <h2>Перспективы</h2>
+        <p>
+          Что персонажи думают друг о друге (durable L2). Привязанные к атрибуту убеждения сверены
+          с правдой: верно / частично / неверно.
+        </p>
+      </header>
+      <div className={styles.twoColumns}>
+        <StoryPerspectivePanel
+          title="Как его видят другие"
+          emptyText="Пока никто не составил мнение."
+          groups={perspectives.asTarget}
+        />
+        <StoryPerspectivePanel
+          title="Как он видит других"
+          emptyText="Пока нет сформированных мнений."
+          groups={perspectives.asHolder}
+        />
+      </div>
+    </section>
+  );
+}
+
+function StoryPerspectivePanel({
+  title,
+  emptyText,
+  groups,
+}: {
+  readonly title: string;
+  readonly emptyText: string;
+  readonly groups: readonly StoryPerspectiveGroup[];
+}): JSX.Element {
+  return (
+    <div className={styles.perspectivePanel}>
+      <h3 className={styles.perspectiveTitle}>{title}</h3>
+      {groups.length === 0 ? (
+        <p className={styles.fieldDescription}>{emptyText}</p>
+      ) : (
+        groups.map((group) => (
+          <div className={styles.perspectiveGroup} key={group.entityId}>
+            <span className={styles.perspectiveGroupLabel}>{group.label}</span>
+            <ul className={styles.perspectiveList}>
+              {group.entries.map((entry) => (
+                <li className={styles.perspectiveEntry} key={entry.stateId}>
+                  <span className={styles.perspectiveKind}>{entry.kind}</span>
+                  <span className={styles.perspectiveSummary}>{entry.summary}</span>
+                  {entry.verdict === 'unlinked' ? null : (
+                    <span
+                      className={styles.perspectiveVerdict}
+                      data-verdict={entry.verdict}
+                    >
+                      {describeStoryPerspectiveVerdict(entry.verdict)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+    </div>
   );
 }
 
