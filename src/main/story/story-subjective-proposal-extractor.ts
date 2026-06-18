@@ -29,6 +29,11 @@ export type StorySubjectiveProposalDraft = {
 
 export type ParseStorySubjectiveProposalExtractionInput = {
   readonly knownEntityIds: readonly string[];
+  // Valid L1 attribute fieldKeys (Ф2 follow-up). When provided & non-empty, a proposal's
+  // `aboutAttribute` is validated against them (case-insensitive, normalized to the canonical key);
+  // an unknown key is dropped to null — the belief survives, only the bad L2→L1 link is discarded.
+  // Omit/empty → lenient (any non-empty string is kept), preserving the prior behavior.
+  readonly knownAttributeKeys?: readonly string[];
 };
 
 /**
@@ -42,6 +47,9 @@ export type StorySubjectiveProposalParseStats = {
   readonly droppedSchema: number;
   readonly droppedUnknownEntity: number;
   readonly droppedIdentity: number;
+  // Count of kept proposals whose unknown `aboutAttribute` was nulled out (Ф2 follow-up). The
+  // proposal itself is NOT dropped — only its invalid L2→L1 attribute link is discarded.
+  readonly droppedAttributeKey: number;
 };
 
 export type ParseStorySubjectiveProposalExtractionResult = {
@@ -81,12 +89,14 @@ export function parseStorySubjectiveProposalExtractionWithStats(
   input: ParseStorySubjectiveProposalExtractionInput,
 ): ParseStorySubjectiveProposalExtractionResult {
   const knownEntityIds = new Set(input.knownEntityIds);
+  const attributeKeyLookup = buildStoryAttributeKeyLookup(input.knownAttributeKeys);
   const json = parseJsonObjectFromProviderText(rawText);
   const proposals = readProposalCandidates(json);
   const drafts: StorySubjectiveProposalDraft[] = [];
   let droppedSchema = 0;
   let droppedUnknownEntity = 0;
   let droppedIdentity = 0;
+  let droppedAttributeKey = 0;
 
   for (const proposal of proposals) {
     const parsed = generatedProposalSchema.safeParse(coerceGeneratedProposal(proposal));
@@ -109,7 +119,26 @@ export function parseStorySubjectiveProposalExtractionWithStats(
       continue;
     }
 
-    drafts.push(parsed.data);
+    const resolvedAttribute = resolveStoryAboutAttribute(
+      parsed.data.proposedValue.aboutAttribute,
+      attributeKeyLookup,
+    );
+
+    if (resolvedAttribute.dropped) {
+      droppedAttributeKey += 1;
+    }
+
+    drafts.push(
+      resolvedAttribute.value === parsed.data.proposedValue.aboutAttribute
+        ? parsed.data
+        : {
+            ...parsed.data,
+            proposedValue: {
+              ...parsed.data.proposedValue,
+              aboutAttribute: resolvedAttribute.value,
+            },
+          },
+    );
   }
 
   return {
@@ -120,8 +149,48 @@ export function parseStorySubjectiveProposalExtractionWithStats(
       droppedSchema,
       droppedUnknownEntity,
       droppedIdentity,
+      droppedAttributeKey,
     },
   };
+}
+
+// Lowercased fieldKey → canonical key, or null when no keys are supplied (lenient mode).
+function buildStoryAttributeKeyLookup(
+  knownAttributeKeys: readonly string[] | undefined,
+): Map<string, string> | null {
+  if (knownAttributeKeys === undefined || knownAttributeKeys.length === 0) {
+    return null;
+  }
+
+  const lookup = new Map<string, string>();
+
+  for (const key of knownAttributeKeys) {
+    const trimmed = key.trim();
+
+    if (trimmed.length > 0) {
+      lookup.set(trimmed.toLocaleLowerCase('en'), trimmed);
+    }
+  }
+
+  return lookup.size === 0 ? null : lookup;
+}
+
+// Validate/normalize a proposal's `aboutAttribute` against the known fieldKeys (Ф2 follow-up).
+// In lenient mode (no lookup) the value passes through untouched. Otherwise an unknown key is
+// dropped to null (`dropped: true`) and a known key is normalized to its canonical casing.
+function resolveStoryAboutAttribute(
+  aboutAttribute: string | null,
+  lookup: Map<string, string> | null,
+): { readonly value: string | null; readonly dropped: boolean } {
+  if (aboutAttribute === null || lookup === null) {
+    return { value: aboutAttribute, dropped: false };
+  }
+
+  const canonical = lookup.get(aboutAttribute.toLocaleLowerCase('en'));
+
+  return canonical === undefined
+    ? { value: null, dropped: true }
+    : { value: canonical, dropped: false };
 }
 
 /**

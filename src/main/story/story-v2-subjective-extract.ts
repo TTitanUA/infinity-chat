@@ -38,6 +38,9 @@ export type RunStoryV2SubjectiveProposalExtractorInput = {
   readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
   readonly currentSubjectiveRows: readonly StorySubjectiveStateRow[];
   readonly finalProse: string;
+  // Valid L1 attribute fieldKeys (Ф2 follow-up): listed in the prompt and used to validate the
+  // model's `aboutAttribute` (unknown keys are dropped to null). Empty → lenient (no validation).
+  readonly knownAttributeKeys?: readonly string[];
   readonly entityLabels?: ReadonlyMap<string, string>;
   readonly captureTrace?: (trace: StoryV2SubjectiveExtractorTrace) => void;
 };
@@ -63,6 +66,9 @@ export async function runStoryV2SubjectiveProposalExtractor(
 
   const { drafts, stats } = parseStorySubjectiveProposalExtractionWithStats(completion.content, {
     knownEntityIds: collectStoryV2KnownEntityIds(input),
+    ...(input.knownAttributeKeys === undefined
+      ? {}
+      : { knownAttributeKeys: input.knownAttributeKeys }),
   });
 
   input.captureTrace?.({
@@ -114,7 +120,11 @@ function buildStoryV2SubjectiveExtractorMessages(
     'currentThought и drive — внутренние, про самого holder, с targetEntityId null.',
     'Чувства и мысли персонажа о САМОМ СЕБЕ (уязвимость, стыд, решимость, колебание) — это currentThought или drive с targetEntityId null, НЕ sentiment/belief. У sentiment/belief/phantom/desiredImage targetEntityId обязателен и не равен самому holder.',
     'Если персонаж в этом ходе УЗНАЛ или УСЛЫШАЛ что-то о другом (факт, черту, тайну) — это belief о том персонаже; слух или догадка с чужих слов = низкий confidence, увиденное лично = выше.',
-    'Если belief или phantom касается конкретной характеристики другого персонажа (например возраст, роль, внешность, скрытая черта) — можешь добавить в proposedValue поле "aboutAttribute" с коротким ключом этой характеристики; если не уверен — не добавляй (по умолчанию null).',
+    `Если belief или phantom касается конкретной характеристики другого персонажа (например возраст, роль, внешность, скрытая черта) — можешь добавить в proposedValue поле "aboutAttribute" с ключом этой характеристики СТРОГО из списка допустимых ключей ниже; если подходящего ключа в списке нет или не уверен — оставь null.${
+      input.knownAttributeKeys && input.knownAttributeKeys.length > 0
+        ? ` Допустимые ключи aboutAttribute: ${input.knownAttributeKeys.join(', ')}.`
+        : ''
+    }`,
     'Если в этом ходе персонаж явно проявил хотя бы одно заметное изменение состояния — верни его. Пустой список proposals — только если в прозе действительно ничего не поменялось.',
     'Не предлагай состояние, которое уже записано (см. текущее состояние ниже) без реального изменения.',
     'Формат: {"proposals":[{"holderEntityId":"...","targetEntityId":null,"kind":"sentiment","stateKey":"...","proposedValue":{"summary":"...","evidence":["..."],"confidence":0.6,"polarity":0,"band":null,"details":{},"aboutAttribute":null},"rationale":"..."}]}.',

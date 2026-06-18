@@ -235,6 +235,7 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
     );
     const repositories = {
       messages: { updateMessage: vi.fn() },
+      storyProfileFields: { listFields: vi.fn(async () => []) },
       storySubjective: {
         listStatesForHolders: vi.fn(async () => []),
         listPendingProposals: vi.fn(async () => []),
@@ -304,6 +305,7 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
     );
     const repositories = {
       messages: { updateMessage: vi.fn() },
+      storyProfileFields: { listFields: vi.fn(async () => []) },
       storySubjective: {
         listStatesForHolders: vi.fn(async () => []),
         listPendingProposals: vi.fn(async () => []),
@@ -401,6 +403,7 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
     );
     const repositories = {
       messages: { updateMessage: vi.fn() },
+      storyProfileFields: { listFields: vi.fn(async () => []) },
       storySubjective: {
         listStatesForHolders: vi.fn(async () => []),
         listPendingProposals: vi.fn(async () => []),
@@ -492,6 +495,7 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
     );
     const repositories = {
       messages: { updateMessage: vi.fn() },
+      storyProfileFields: { listFields: vi.fn(async () => []) },
       storySubjective: {
         listStatesForHolders: vi.fn(async () => []),
         listPendingProposals: vi.fn(async () => []),

@@ -4,6 +4,7 @@ import type {
   MessageRow,
   ProjectRow,
   SessionRow,
+  StoryEntityProfileFieldRow,
   StorySubjectiveProposalRow,
 } from '@main/db/schema';
 import type { ProviderAdapter } from '@main/providers/types';
@@ -42,6 +43,22 @@ function readStorySourcedDraftSource(draft: StorySubjectiveProposalDraft): Story
     ? (source as StorySubjectiveSource)
     : 'extractor';
 }
+
+// Enabled character attribute fieldKeys for `aboutAttribute` validation (Ф2 follow-up).
+function collectStoryV2AttributeFieldKeys(
+  fields: readonly StoryEntityProfileFieldRow[],
+): string[] {
+  return [
+    ...new Set(
+      fields
+        .filter(
+          (field) => field.is_enabled && field.storage_path === `attributes.${field.key}`,
+        )
+        .map((field) => field.key.trim())
+        .filter((key) => key.length > 0),
+    ),
+  ];
+}
 import {
   applyStorySubjectiveProposalQualityPolicy,
   createEmptyStorySubjectiveProposalQualitySummary,
@@ -63,7 +80,7 @@ import {
  * agenticFrame === null), поэтому durable-психику НПС в v2 пишет именно этот модуль.
  */
 export async function updateStoryV2SubjectiveProposalMetadata(input: {
-  readonly repositories: Pick<Repositories, 'storySubjective' | 'messages'>;
+  readonly repositories: Pick<Repositories, 'storySubjective' | 'messages' | 'storyProfileFields'>;
   readonly adapter: ProviderAdapter;
   readonly providerId: string;
   readonly model: string;
@@ -120,6 +137,14 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
     const knownEntityIds = [
       ...new Set([...input.storyEntityRefs.map((ref) => ref.id), ...input.holderEntityIds]),
     ];
+    // Valid L1 attribute fieldKeys for `aboutAttribute` validation (Ф2 follow-up). Project-accurate
+    // (custom fields included); empty list → lenient parsing. One cheap query, shared across holders.
+    const knownAttributeKeys = collectStoryV2AttributeFieldKeys(
+      await input.repositories.storyProfileFields.listFields({
+        kindId: 'character',
+        projectId: input.project.id,
+      }),
+    );
     // 'agent'-ветка: приватный самоотчёт НПС-агента (psycheSignals из шага 6) — это «Агент» в очереди
     // ревью. Источник истины о собственном состоянии персонажа, не выводимый из прозы наблюдателем.
     const agentDrafts: readonly StorySourcedSubjectiveProposalDraft[] =
@@ -176,6 +201,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
           ),
           currentSubjectiveRows,
           finalProse: input.assistantMessage.content,
+          ...(knownAttributeKeys.length === 0 ? {} : { knownAttributeKeys }),
           ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
           captureTrace: (captured) => {
             holderTrace = captured;

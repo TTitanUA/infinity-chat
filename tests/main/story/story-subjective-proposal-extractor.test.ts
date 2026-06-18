@@ -300,6 +300,65 @@ describe('parseStorySubjectiveProposalExtraction', () => {
       droppedSchema: 1,
       droppedUnknownEntity: 1,
       droppedIdentity: 1,
+      droppedAttributeKey: 0,
     });
+  });
+
+  it('normalizes a known aboutAttribute and drops an unknown one to null', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({
+          kind: 'belief',
+          stateKey: 'about-age',
+          proposedValue: {
+            summary: 'Max looks older than he claims.',
+            confidence: 0.6,
+            aboutAttribute: 'Age',
+          },
+        }),
+        validProposal({
+          kind: 'belief',
+          stateKey: 'about-mood',
+          proposedValue: {
+            summary: 'Max seems tense.',
+            confidence: 0.6,
+            aboutAttribute: 'выдуманный_ключ',
+          },
+        }),
+      ],
+    });
+
+    const { drafts, stats } = parseStorySubjectiveProposalExtractionWithStats(rawText, {
+      ...baseParseInput,
+      knownAttributeKeys: ['age', 'role', 'appearance'],
+    });
+
+    expect(drafts).toHaveLength(2);
+    // Known key normalized to its canonical casing.
+    expect(drafts[0]?.proposedValue.aboutAttribute).toBe('age');
+    // Unknown key dropped to null — the belief itself survives.
+    expect(drafts[1]?.proposedValue.aboutAttribute).toBeNull();
+    expect(stats.kept).toBe(2);
+    expect(stats.droppedAttributeKey).toBe(1);
+  });
+
+  it('keeps aboutAttribute untouched when no known keys are supplied (lenient)', () => {
+    const rawText = JSON.stringify({
+      proposals: [
+        validProposal({
+          kind: 'belief',
+          stateKey: 'about-x',
+          proposedValue: { summary: 'A belief.', confidence: 0.6, aboutAttribute: 'anything_goes' },
+        }),
+      ],
+    });
+
+    const { drafts, stats } = parseStorySubjectiveProposalExtractionWithStats(
+      rawText,
+      baseParseInput,
+    );
+
+    expect(drafts[0]?.proposedValue.aboutAttribute).toBe('anything_goes');
+    expect(stats.droppedAttributeKey).toBe(0);
   });
 });
