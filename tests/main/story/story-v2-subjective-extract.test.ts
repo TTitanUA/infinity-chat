@@ -368,6 +368,98 @@ describe('updateStoryV2SubjectiveProposalMetadata', () => {
     expect(subjectiveExtract.traces[0]?.rawResponse).toContain('меньше доверять');
   });
 
+  it('extracts the player (Я:) self-report into a manual-source proposal, even with no NPC holders (B5)', async () => {
+    const createProposalsForAssistantMessage = vi.fn(
+      async (args: {
+        proposals: {
+          holderEntityId: string;
+          kind: string;
+          source: string;
+          proposedValue: { summary: string };
+        }[];
+        buildAssistantMetadata: (rows: unknown[]) => unknown;
+      }) => ({
+        assistantMessage: {
+          id: 'assistant-1',
+          metadata_json: args.buildAssistantMetadata(
+            args.proposals.map((proposal, index) => ({
+              id: `prop-${index}`,
+              holder_entity_id: proposal.holderEntityId,
+              target_entity_id: null,
+              kind: proposal.kind,
+              state_key: 'default',
+              proposed_value_json: proposal.proposedValue,
+              confidence: 0.9,
+              source: proposal.source,
+              status: 'pending',
+              rationale: '',
+            })),
+          ),
+        },
+        proposals: [],
+      }),
+    );
+    const repositories = {
+      messages: { updateMessage: vi.fn() },
+      storySubjective: {
+        listStatesForHolders: vi.fn(async () => []),
+        listPendingProposals: vi.fn(async () => []),
+        createProposalsForAssistantMessage,
+      },
+    };
+    const input = {
+      ...baseInput(repositories, []),
+      // The human player (anna) is the (Я:) holder; no AI NPCs in this scene.
+      playerSelfReportHolderEntityId: 'anna',
+      inputSplit: { ...INPUT_SPLIT, playerSelfReport: 'я боюсь, что Макс меня раскусит' },
+      adapter: adapterReturning(
+        JSON.stringify({
+          proposals: [
+            {
+              holderEntityId: 'anna',
+              targetEntityId: null,
+              kind: 'currentThought',
+              stateKey: 'default',
+              proposedValue: {
+                summary: 'Боится, что Макс её раскусит.',
+                evidence: ['игрок написал: я боюсь'],
+                confidence: 0.9,
+                polarity: 0,
+                band: null,
+                details: {},
+              },
+              rationale: 'слова игрока',
+            },
+          ],
+        }),
+      ),
+    };
+
+    const result = await updateStoryV2SubjectiveProposalMetadata(input);
+
+    // Only the player self-report extract runs (no NPC holders).
+    expect((input.adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
+
+    const created = createProposalsForAssistantMessage.mock.calls[0]?.[0] as {
+      proposals: { source: string; holderEntityId: string; kind: string }[];
+    };
+    expect(created.proposals).toHaveLength(1);
+    expect(created.proposals[0]).toMatchObject({
+      source: 'manual',
+      holderEntityId: 'anna',
+      kind: 'currentThought',
+    });
+
+    const subjectiveExtract = (
+      result as { metadata_json: { story: { v2: { subjectiveExtract: unknown } } } }
+    ).metadata_json.story.v2.subjectiveExtract as {
+      status: string;
+      pipeline: { playerDrafts: number };
+    };
+    expect(subjectiveExtract.status).toBe('ok');
+    expect(subjectiveExtract.pipeline.playerDrafts).toBe(1);
+  });
+
   it('runs one reflection per holder (9b ×N) and keeps each holder to its own psyche', async () => {
     const createProposalsForAssistantMessage = vi.fn(
       async (args: {

@@ -484,6 +484,9 @@ export async function createStoryNarratorResponse(input: {
           npcPrivateProposals: v2PostTurnContext.npcPrivateProposals,
           inputSplit,
           entityLabels: v2PostTurnContext.entityLabels,
+          // B5: канал `(Я:)` → durable-психика персонажа игрока. Берём первого player-актёра.
+          playerSelfReportHolderEntityId:
+            agenticActors.find((actor) => actor.controller === 'player')?.entityId ?? null,
         })
       : completedAssistantMessage;
   if (useV2 && v2PostTurnContext !== null) {

@@ -50,6 +50,10 @@ import {
   runStoryV2SubjectiveProposalExtractor,
   type StoryV2SubjectiveExtractorTrace,
 } from './story-v2-subjective-extract';
+import {
+  runStoryV2PlayerSelfReportExtractor,
+  type StoryV2PlayerSelfReportTrace,
+} from './story-v2-player-self-report-extract';
 
 /**
  * Запись review-gated приватной памяти НПС хода v2 (шаг 9b/10 — см.
@@ -76,8 +80,16 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
   readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
   readonly inputSplit: StoryAgenticInputSplit;
   readonly entityLabels?: ReadonlyMap<string, string>;
+  // Холдер канала `(Я:)` — персонаж игрока (B5). Самоотчёт из `inputSplit.playerSelfReport`
+  // структурируется в его durable-психику (source 'manual'). null/без `(Я:)` → ветка не запускается.
+  readonly playerSelfReportHolderEntityId?: string | null;
 }): Promise<MessageRow> {
-  if (input.holderEntityIds.length === 0) {
+  const playerSelfReportHolderEntityId = input.playerSelfReportHolderEntityId ?? null;
+  const shouldExtractPlayerSelfReport =
+    playerSelfReportHolderEntityId !== null &&
+    input.inputSplit.playerSelfReport.trim().length > 0;
+
+  if (input.holderEntityIds.length === 0 && !shouldExtractPlayerSelfReport) {
     return input.repositories.messages.updateMessage({
       id: input.assistantMessage.id,
       metadata: mergeStoryV2SubjectiveExtractMetadata(
@@ -97,7 +109,13 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
     const currentSubjectiveRows = await input.repositories.storySubjective.listStatesForHolders({
       projectId: input.project.id,
       sessionId: input.session.id,
-      holderEntityIds: [...new Set([...input.holderEntityIds, ...input.presentEntityIds])],
+      holderEntityIds: [
+        ...new Set([
+          ...input.holderEntityIds,
+          ...input.presentEntityIds,
+          ...(playerSelfReportHolderEntityId !== null ? [playerSelfReportHolderEntityId] : []),
+        ]),
+      ],
     });
     const knownEntityIds = [
       ...new Set([...input.storyEntityRefs.map((ref) => ref.id), ...input.holderEntityIds]),
@@ -112,6 +130,32 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
           holderEntityIds: input.holderEntityIds,
         }),
       );
+    // 'manual'-ветка (B5): приватный канал `(Я:)` игрока → durable-психика его персонажа. Стартуем
+    // параллельно с НПС-рефлексиями; ждём ниже. source 'manual' → доверенные, всегда проходят policy.
+    const playerRunPromise: Promise<StoryV2HolderExtractorRun | null> =
+      shouldExtractPlayerSelfReport && playerSelfReportHolderEntityId !== null
+        ? (async (): Promise<StoryV2HolderExtractorRun> => {
+            let trace: StoryV2PlayerSelfReportTrace | null = null;
+            const drafts = await runStoryV2PlayerSelfReportExtractor({
+              adapter: input.adapter,
+              providerId: input.providerId,
+              model: input.model,
+              settings: input.settings,
+              ...(input.signal === undefined ? {} : { signal: input.signal }),
+              storyEntityRefs: input.storyEntityRefs,
+              playerEntityId: playerSelfReportHolderEntityId,
+              selfReport: input.inputSplit.playerSelfReport,
+              currentSubjectiveRows,
+              ...(input.entityLabels === undefined ? {} : { entityLabels: input.entityLabels }),
+              captureTrace: (captured) => {
+                trace = captured;
+              },
+            });
+
+            return { holderEntityId: playerSelfReportHolderEntityId, drafts, trace };
+          })()
+        : Promise.resolve(null);
+
     // 'extractor'-ветка (9b ×N): отдельная рефлексия на КАЖДОГО holder по финальной прозе. Локалка
     // точнее извлекает состояние одного субъекта, чем жонглирует всеми сразу, а поздно ходящий НПС
     // обрабатывает чужие действия (вся проза — его материал). Прогоны независимы → параллельно.
@@ -153,11 +197,23 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
       }
     }
 
+    const playerRun = await playerRunPromise;
+
+    if (playerRun !== null && playerRun.trace !== null) {
+      extractorTraces.push({ holderEntityId: playerRun.holderEntityId, ...playerRun.trace });
+    }
+
     const extractorDrafts: readonly StorySourcedSubjectiveProposalDraft[] =
       normalizeStorySubjectiveProposalDrafts(
         extractorRuns
           .flatMap((run) => run.drafts)
           .map((draft) => ({ ...draft, source: 'extractor' as const })),
+      );
+    // 'manual'-черновики игрока: другой holder (персонаж игрока), поэтому с НПС/агент-ветками не
+    // пересекаются — отдельной дедупликации против них не нужно.
+    const playerDrafts: readonly StorySourcedSubjectiveProposalDraft[] =
+      normalizeStorySubjectiveProposalDrafts(
+        (playerRun?.drafts ?? []).map((draft) => ({ ...draft, source: 'manual' as const })),
       );
     // Агент-самоотчёт побеждает: extractor не должен дублировать то, что НПС уже сказал про себя.
     const dedupedExtractorDrafts = dedupeExtractorDraftsAgainstStorySubjectiveProposalDrafts(
@@ -167,6 +223,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
     const combinedDrafts: readonly StorySourcedSubjectiveProposalDraft[] = [
       ...agentDrafts,
       ...dedupedExtractorDrafts,
+      ...playerDrafts,
     ];
     const pendingProposals = await input.repositories.storySubjective.listPendingProposals({
       projectId: input.project.id,
@@ -185,6 +242,7 @@ export async function updateStoryV2SubjectiveProposalMetadata(input: {
       pipeline: {
         agentDrafts: agentDrafts.length,
         extractorDrafts: extractorDrafts.length,
+        playerDrafts: playerDrafts.length,
         normalized: combinedDrafts.length,
         afterPendingDedupe: pendingDedupedDrafts.length,
         afterDraftDedupe: dedupedDrafts.length,
@@ -258,6 +316,7 @@ function buildStoryV2SubjectiveExtractDebug(input: {
   readonly pipeline?: {
     readonly agentDrafts: number;
     readonly extractorDrafts: number;
+    readonly playerDrafts: number;
     readonly normalized: number;
     readonly afterPendingDedupe: number;
     readonly afterDraftDedupe: number;
