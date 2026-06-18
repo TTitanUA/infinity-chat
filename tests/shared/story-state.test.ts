@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   applyStoryMechanicsDelta,
   createInitialStoryMechanicsState,
+  formatStorySceneActiveGoalTexts,
   MAX_STORY_ESTABLISHED_FACTS,
   MAX_STORY_SCENE_BEATS,
   MAX_STORY_SCENE_CONDITIONS_PER_ENTITY,
+  MAX_STORY_SCENE_GOALS_PER_ENTITY,
   MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES,
 } from '@shared/story-state';
 import type { StoryProjectSettings, StoryScenePreparation } from '@shared/story-settings';
@@ -696,6 +698,219 @@ describe('story mechanics state', () => {
     expect(conditions).toHaveLength(MAX_STORY_SCENE_CONDITIONS_PER_ENTITY);
     expect(conditions[0]?.tag).toBe('состояние-3');
     expect(conditions.at(-1)?.tag).toBe(`состояние-${MAX_STORY_SCENE_CONDITIONS_PER_ENTITY + 2}`);
+  });
+
+  it('adds a scene goal and keeps it across turns until an explicit close', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const added = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          goalDeltas: [{ entityId: 'hero', op: 'add', id: 'goal-key', text: 'найти ключ', since: 2 }],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'New goal.' },
+      },
+    });
+
+    expect(added.state.scene.goals).toEqual({
+      hero: [{ id: 'goal-key', text: 'найти ключ', status: 'active', since: 2 }],
+    });
+
+    // An unrelated later turn must not drop the active goal.
+    const laterTurn = applyStoryMechanicsDelta({
+      state: added.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { location: 'Коридор' },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Moved.' },
+      },
+    });
+
+    expect(laterTurn.state.scene.goals?.hero).toEqual([
+      { id: 'goal-key', text: 'найти ключ', status: 'active', since: 2 },
+    ]);
+  });
+
+  it('re-adds an existing goal preserving the original since', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const first = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { goalDeltas: [{ entityId: 'hero', op: 'add', id: 'g1', text: 'уйти', since: 1 }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Goal.' },
+      },
+    });
+
+    const reAdded = applyStoryMechanicsDelta({
+      state: first.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { goalDeltas: [{ entityId: 'hero', op: 'add', id: 'g1', text: 'уйти', since: 9 }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Same goal again.' },
+      },
+    });
+
+    expect(reAdded.state.scene.goals?.hero).toEqual([
+      { id: 'g1', text: 'уйти', status: 'active', since: 1 },
+    ]);
+  });
+
+  it('updates an existing goal text/status by id without touching since', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const added = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { goalDeltas: [{ entityId: 'hero', op: 'add', id: 'g1', text: 'найти ключ', since: 1 }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Goal.' },
+      },
+    });
+
+    const updated = applyStoryMechanicsDelta({
+      state: added.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          goalDeltas: [{ entityId: 'hero', op: 'update', id: 'g1', text: 'найти золотой ключ', status: 'done' }],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Refine.' },
+      },
+    });
+
+    expect(updated.state.scene.goals?.hero).toEqual([
+      { id: 'g1', text: 'найти золотой ключ', status: 'done', since: 1 },
+    ]);
+
+    // update of an unknown id is a no-op (does not create a goal).
+    const noop = applyStoryMechanicsDelta({
+      state: added.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { goalDeltas: [{ entityId: 'hero', op: 'update', id: 'missing', text: 'x' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'No-op.' },
+      },
+    });
+
+    expect(noop.state.scene.goals?.hero).toEqual([
+      { id: 'g1', text: 'найти ключ', status: 'active', since: 1 },
+    ]);
+  });
+
+  it('closes a goal by id and drops the holder key when its last goal is removed', () => {
+    const state = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    const added = applyStoryMechanicsDelta({
+      state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: {
+          goalDeltas: [
+            { entityId: 'hero', op: 'add', id: 'g1', text: 'найти ключ', since: 1 },
+            { entityId: 'hero', op: 'add', id: 'g2', text: 'открыть дверь', since: 1 },
+          ],
+        },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Two goals.' },
+      },
+    });
+
+    const closedOne = applyStoryMechanicsDelta({
+      state: added.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { goalDeltas: [{ entityId: 'hero', op: 'close', id: 'g1' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Done.' },
+      },
+    });
+
+    expect(closedOne.state.scene.goals?.hero).toEqual([
+      { id: 'g2', text: 'открыть дверь', status: 'active', since: 1 },
+    ]);
+
+    const closedLast = applyStoryMechanicsDelta({
+      state: closedOne.state,
+      delta: {
+        version: 1,
+        stats: [],
+        flags: [],
+        scene: { goalDeltas: [{ entityId: 'hero', op: 'close', id: 'g2' }] },
+        debug: { mechanicsUsed: ['scene'], rationale: 'Done too.' },
+      },
+    });
+
+    expect(closedLast.state.scene.goals?.hero).toBeUndefined();
+  });
+
+  it('caps each goal list to the most recent MAX_STORY_SCENE_GOALS_PER_ENTITY goals', () => {
+    let current = createInitialStoryMechanicsState({
+      projectSettings: storyProjectSettings(),
+      sceneSetup: confirmedSceneSetup(),
+    });
+
+    for (let index = 0; index < MAX_STORY_SCENE_GOALS_PER_ENTITY + 3; index += 1) {
+      current = applyStoryMechanicsDelta({
+        state: current,
+        delta: {
+          version: 1,
+          stats: [],
+          flags: [],
+          scene: {
+            goalDeltas: [{ entityId: 'hero', op: 'add', id: `g-${index}`, text: `цель-${index}`, since: index }],
+          },
+          debug: { mechanicsUsed: ['scene'], rationale: 'Accumulate.' },
+        },
+      }).state;
+    }
+
+    const goals = current.scene.goals?.hero ?? [];
+    expect(goals).toHaveLength(MAX_STORY_SCENE_GOALS_PER_ENTITY);
+    expect(goals[0]?.id).toBe('g-3');
+    expect(goals.at(-1)?.id).toBe(`g-${MAX_STORY_SCENE_GOALS_PER_ENTITY + 2}`);
+  });
+
+  it('formatStorySceneActiveGoalTexts returns only active goal texts', () => {
+    expect(
+      formatStorySceneActiveGoalTexts([
+        { id: 'g1', text: 'активная', status: 'active', since: 1 },
+        { id: 'g2', text: 'закрытая', status: 'done', since: 1 },
+        { id: 'g3', text: 'брошенная', status: 'dropped', since: 1 },
+        { id: 'g4', text: 'ещё активная', status: 'active', since: 2 },
+      ]),
+    ).toEqual(['активная', 'ещё активная']);
   });
 });
 

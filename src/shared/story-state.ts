@@ -16,8 +16,12 @@ export const MAX_STORY_SCENE_PERCEPTION_LOG_ENTRIES = 12;
 export const MAX_STORY_SCENE_PERCEPTION_DELTAS_PER_TURN = 4;
 // Сколько одновременных тегов-состояний держим на персонажа (отравлен/ранен/связан/испуган…).
 export const MAX_STORY_SCENE_CONDITIONS_PER_ENTITY = 8;
+// Сколько активных целей на сцену держим на персонажа (живой L3-слой, приватный холдеру).
+export const MAX_STORY_SCENE_GOALS_PER_ENTITY = 6;
 
 export const storySceneConditionOpValues = ['add', 'clear'] as const;
+export const storySceneGoalStatusValues = ['active', 'done', 'dropped'] as const;
+export const storySceneGoalOpValues = ['add', 'update', 'close'] as const;
 
 export const storySceneOpenQuestionStatusValues = ['open', 'resolved'] as const;
 
@@ -86,6 +90,32 @@ export const storySceneConditionDeltaSchema = z
   })
   .strict();
 
+// Цель персонажа на сцену (решение 7): приватный живой слой стейта — что холдер сейчас хочет
+// добиться в этой сцене. Эмерджентна (накапливается из игры экстрактом 9a), не «испаряется» сама —
+// закрывается явным close. `since` — индекс хода появления. Видна ТОЛЬКО самому холдеру (firewall на
+// чтении: dedicated-срез несёт цели, shared-срез их вырезает).
+export const storySceneGoalSchema = z
+  .object({
+    id: z.string().trim().min(1).max(80),
+    text: z.string().trim().min(1).max(240),
+    status: z.enum(storySceneGoalStatusValues).default('active'),
+    since: z.number().int().min(0),
+  })
+  .strict();
+
+// Дельта цели: add (поставить/обновить по id), update (сменить текст/статус существующей по id,
+// сохраняя `since`), close (снять по id). id экстракт 9a выводит детерминированно из текста цели.
+export const storySceneGoalDeltaSchema = z
+  .object({
+    entityId: z.string().trim().min(1).max(80),
+    op: z.enum(storySceneGoalOpValues),
+    id: z.string().trim().min(1).max(80),
+    text: z.string().trim().min(1).max(240).optional(),
+    status: z.enum(storySceneGoalStatusValues).optional(),
+    since: z.number().int().min(0).optional(),
+  })
+  .strict();
+
 export const storyMechanicsStatStateSchema = z
   .object({
     id: z.string().trim().min(1).max(80),
@@ -132,6 +162,11 @@ export const storyMechanicsSceneStateSchema = z
         z.string(),
         z.array(storySceneConditionSchema).max(MAX_STORY_SCENE_CONDITIONS_PER_ENTITY),
       )
+      .optional(),
+    // Цели на сцену на персонажа (entityId холдера → его цели). Приватный слой: в промпт попадают
+    // ТОЛЬКО цели самого холдера (firewall в dedicated-срезе). Пишется 9a-экстрактом (add/close).
+    goals: z
+      .record(z.string(), z.array(storySceneGoalSchema).max(MAX_STORY_SCENE_GOALS_PER_ENTITY))
       .optional(),
   })
   .strict();
@@ -191,6 +226,8 @@ export const storyMechanicsSceneDeltaSchema = z
       .optional(),
     // Дельты тегов-состояний за ход (add/clear), мёрж в `mergeStorySceneState`.
     conditionDeltas: z.array(storySceneConditionDeltaSchema).max(32).optional(),
+    // Дельты целей на сцену за ход (add/update/close), мёрж в `mergeStorySceneState`.
+    goalDeltas: z.array(storySceneGoalDeltaSchema).max(32).optional(),
   })
   .strict();
 
@@ -218,6 +255,8 @@ export type StoryScenePersistedPerceptionLogEntry = z.output<
 >;
 export type StorySceneCondition = z.output<typeof storySceneConditionSchema>;
 export type StorySceneConditionDelta = z.output<typeof storySceneConditionDeltaSchema>;
+export type StorySceneGoal = z.output<typeof storySceneGoalSchema>;
+export type StorySceneGoalDelta = z.output<typeof storySceneGoalDeltaSchema>;
 export type StoryMechanicsSceneState = z.output<typeof storyMechanicsSceneStateSchema>;
 export type StoryMechanicsStatState = z.output<typeof storyMechanicsStatStateSchema>;
 export type StoryMechanicsState = z.output<typeof storyMechanicsStateSchema>;
@@ -358,6 +397,7 @@ function mergeStorySceneState(
     ...(scene.conditions !== undefined
       ? { conditions: cloneStorySceneConditions(scene.conditions) }
       : {}),
+    ...(scene.goals !== undefined ? { goals: cloneStorySceneGoals(scene.goals) } : {}),
   };
 
   if (sceneDelta === undefined) {
@@ -431,6 +471,9 @@ function mergeStorySceneState(
       scene.conditions ?? {},
       sceneDelta.conditionDeltas,
     );
+  }
+  if (sceneDelta.goalDeltas !== undefined && sceneDelta.goalDeltas.length > 0) {
+    next.goals = applyStorySceneGoalDeltas(scene.goals ?? {}, sceneDelta.goalDeltas);
   }
 
   return next;
@@ -510,6 +553,106 @@ function optionalConditionField<K extends 'severity' | 'until' | 'note'>(
   const value = next ?? prev;
 
   return value === undefined ? {} : ({ [key]: value } as Pick<StorySceneCondition, K>);
+}
+
+function cloneStorySceneGoals(
+  goals: Readonly<Record<string, readonly StorySceneGoal[]>>,
+): Record<string, StorySceneGoal[]> {
+  return Object.fromEntries(
+    Object.entries(goals).map(([entityId, entries]) => [
+      entityId,
+      entries.map((entry) => ({ ...entry })),
+    ]),
+  );
+}
+
+// add — upsert по (entityId, id): сохраняет исходный `since`, обновляет текст/статус; новая цель
+// берёт `since` из дельты. update — меняет текст/статус существующей по id (если нет — пропуск).
+// close — снимает цель по id; опустевший владелец удаляется. Цель не «испаряется» — снимается явно.
+function applyStorySceneGoalDeltas(
+  existing: Readonly<Record<string, readonly StorySceneGoal[]>>,
+  deltas: readonly StorySceneGoalDelta[],
+): Record<string, StorySceneGoal[]> {
+  const next = cloneStorySceneGoals(existing);
+
+  for (const delta of deltas) {
+    const id = delta.id.trim();
+
+    if (id.length === 0) {
+      continue;
+    }
+
+    if (delta.op === 'close') {
+      const window = next[delta.entityId];
+
+      if (window === undefined) {
+        continue;
+      }
+
+      const filtered = window.filter((entry) => entry.id !== id);
+
+      if (filtered.length === 0) {
+        delete next[delta.entityId];
+      } else {
+        next[delta.entityId] = filtered;
+      }
+
+      continue;
+    }
+
+    const window = next[delta.entityId] ?? [];
+    const existingGoal = window.find((entry) => entry.id === id);
+
+    if (delta.op === 'update') {
+      // update лишь правит существующую цель — без неё ничего не создаём.
+      if (existingGoal === undefined) {
+        continue;
+      }
+
+      next[delta.entityId] = window.map((entry) =>
+        entry.id === id
+          ? {
+              ...entry,
+              ...(delta.text !== undefined ? { text: delta.text } : {}),
+              ...(delta.status !== undefined ? { status: delta.status } : {}),
+            }
+          : entry,
+      );
+
+      continue;
+    }
+
+    // add: upsert по id, сохраняя исходный `since`.
+    const text = delta.text?.trim() ?? existingGoal?.text ?? '';
+
+    if (text.length === 0) {
+      continue;
+    }
+
+    const merged: StorySceneGoal = {
+      id,
+      text,
+      status: delta.status ?? existingGoal?.status ?? 'active',
+      since: existingGoal?.since ?? delta.since ?? 0,
+    };
+
+    const others = window.filter((entry) => entry.id !== id);
+    const updated = [...others, merged];
+    next[delta.entityId] =
+      updated.length <= MAX_STORY_SCENE_GOALS_PER_ENTITY
+        ? updated
+        : updated.slice(updated.length - MAX_STORY_SCENE_GOALS_PER_ENTITY);
+  }
+
+  return next;
+}
+
+/**
+ * Тексты активных целей холдера для приватного промпта НПС (закрытые/снятые не показываем).
+ * Чистый хелпер — общий для сборки read-model сцены и для подсказки 9a-экстракту.
+ */
+export function formatStorySceneActiveGoalTexts(goals: readonly StorySceneGoal[]): string[] {
+  return goals.filter((goal) => goal.status === 'active').map((goal) => goal.text);
 }
 
 function cloneStoryScenePerceptionLog(

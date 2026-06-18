@@ -117,6 +117,9 @@ export async function runStoryTurnV2Pipeline(input: {
   // Окно восприятия на персонажа из прошлых ходов (scene.perceptionLog). Подаётся в приватный слой
   // памяти каждого активного НПС, чтобы агент видел, что сам подмечал ранее (петля «noticed»).
   readonly perceptionLogByEntityId?: ReadonlyMap<string, readonly StoryScenePerceptionLogEntry[]>;
+  // Тексты активных целей на сцену на холдера (scene.goals). Приватный слой: подаётся только в
+  // dedicated-срез самого холдера (Ф4.3). Эволюционирует 9a-экстрактом (add/close).
+  readonly goalsByEntityId?: ReadonlyMap<string, readonly string[]>;
   readonly topK?: number;
 }): Promise<StoryTurnV2Result> {
   // Fail-loud: реранкер — ядро ретрива, без него ход не стартует.
@@ -190,7 +193,11 @@ export async function runStoryTurnV2Pipeline(input: {
     private: Object.fromEntries(
       activeEntityIds.map((entityId) => [
         entityId,
-        buildStoryPrivateMemory(entityId, input.perceptionLogByEntityId?.get(entityId) ?? []),
+        buildStoryPrivateMemory(
+          entityId,
+          input.perceptionLogByEntityId?.get(entityId) ?? [],
+          input.goalsByEntityId?.get(entityId) ?? [],
+        ),
       ]),
     ),
   };
@@ -318,8 +325,9 @@ function collectStoryAddressees(npcs: readonly StoryV2Npc[], selfEntityId: strin
 function buildStoryPrivateMemory(
   entityId: string,
   perceptionLog: readonly StoryScenePerceptionLogEntry[],
+  goals: readonly string[],
 ): StoryScenePrivateMemory {
-  return { entityId, perceptionLog, psyche: [], goals: [], relationshipDeltas: [] };
+  return { entityId, perceptionLog, psyche: [], goals: [...goals], relationshipDeltas: [] };
 }
 
 // Топологический порядок активных НПС по DAG (deps идут раньше); DAG уже ацикличен после

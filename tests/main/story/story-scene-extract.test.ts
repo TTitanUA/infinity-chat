@@ -47,6 +47,7 @@ const EMPTY_DRAFT: StorySceneExtractionDraft = {
   positions: [],
   objectStates: [],
   conditions: [],
+  goals: [],
 };
 
 function adapterReturning(...contents: string[]): ProviderAdapter {
@@ -128,6 +129,25 @@ describe('parseStorySceneExtraction', () => {
       { who: 'Анна', op: 'add', tag: 'отравлена', severity: 'тяжёлое', note: null },
       { who: 'Макс', op: 'clear', tag: 'испуган', severity: null, note: null },
       { who: 'Макс', op: 'clear', tag: 'ранен', severity: null, note: null },
+    ]);
+  });
+
+  it('parses goals with op normalization (default add, close synonyms, key aliases)', () => {
+    const draft = parseStorySceneExtraction(
+      JSON.stringify({
+        goals: [
+          { who: 'Анна', text: 'увести игрока из бара' },
+          { who: 'Макс', op: 'достигнуто', goal: 'найти записку' },
+          { who: 'Макс', op: 'add', objective: 'разговорить Анну' },
+          { who: 'Анна' },
+        ],
+      }),
+    );
+
+    expect(draft?.goals).toEqual([
+      { who: 'Анна', op: 'add', text: 'увести игрока из бара' },
+      { who: 'Макс', op: 'close', text: 'найти записку' },
+      { who: 'Макс', op: 'add', text: 'разговорить Анну' },
     ]);
   });
 });
@@ -269,6 +289,62 @@ describe('buildStorySceneStateDelta', () => {
     ]);
   });
 
+  it('builds goal deltas with turn-indexed since on add and id-only on close', () => {
+    const delta = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: {
+        ...EMPTY_DRAFT,
+        goals: [
+          { who: 'Анна', op: 'add', text: 'увести игрока из бара' },
+          { who: 'Макс', op: 'close', text: 'найти записку' },
+          { who: 'Незнакомец', op: 'add', text: 'сбежать' },
+        ],
+      },
+      turnIndex: 4,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    const goalDeltas = delta?.scene?.goalDeltas ?? [];
+
+    // Unknown name dropped; Anna's add stamps since; Max's close carries id only.
+    expect(goalDeltas).toHaveLength(2);
+    const annaAdd = goalDeltas.find((entry) => entry.entityId === 'anna');
+    expect(annaAdd).toMatchObject({ op: 'add', text: 'увести игрока из бара', since: 4 });
+    expect(annaAdd?.id).toMatch(/^goal-/u);
+    const maxClose = goalDeltas.find((entry) => entry.entityId === 'max');
+    expect(maxClose).toMatchObject({ op: 'close' });
+    expect(maxClose?.text).toBeUndefined();
+    expect(maxClose?.since).toBeUndefined();
+  });
+
+  it('derives the same goal id from the same text so add then close target one goal', () => {
+    const added = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, goals: [{ who: 'Анна', op: 'add', text: 'найти ключ' }] },
+      turnIndex: 1,
+      entityLabels: ENTITY_LABELS,
+    });
+    const closed = buildStorySceneStateDelta({
+      shared: SHARED,
+      draft: { ...EMPTY_DRAFT, goals: [{ who: 'Анна', op: 'close', text: 'найти ключ' }] },
+      turnIndex: 3,
+      entityLabels: ENTITY_LABELS,
+    });
+
+    const addId = added?.scene?.goalDeltas?.[0]?.id;
+    const closeId = closed?.scene?.goalDeltas?.[0]?.id;
+    expect(addId).toBeDefined();
+    expect(closeId).toBe(addId);
+
+    // Apply add then close: the goal lands and is then removed.
+    const afterAdd = applyStoryMechanicsDelta({ state: buildBaseState(), delta: added! });
+    expect(afterAdd.state.scene.goals?.anna).toEqual([
+      { id: addId, text: 'найти ключ', status: 'active', since: 1 },
+    ]);
+    const afterClose = applyStoryMechanicsDelta({ state: afterAdd.state, delta: closed! });
+    expect(afterClose.state.scene.goals?.anna).toBeUndefined();
+  });
+
   it('produces condition deltas the snapshot schema accepts and that survive apply', () => {
     const delta = buildStorySceneStateDelta({
       shared: SHARED,
@@ -336,6 +412,7 @@ describe('extractStorySceneState', () => {
       npcPublicOutputs: [{ entityId: 'anna', action: null, line: 'Доброе утро.', visibleEmotion: null }],
       narratorProse: 'Анна улыбнулась и вышла в сад.',
       entityLabels: ENTITY_LABELS,
+      goalsByEntityId: new Map([['anna', ['увести игрока в сад']]]),
       captureTrace: (trace) => {
         captured = trace;
       },
@@ -348,9 +425,12 @@ describe('extractStorySceneState', () => {
     }
     const trace = captured as { systemPrompt: string; userPrompt: string } | null;
     expect(trace?.systemPrompt).toContain('состояние сцены');
+    expect(trace?.systemPrompt).toContain('goals');
     // The prompt shows the player action and NPC line by display name, plus the open question id.
     expect(trace?.userPrompt).toContain('Анна');
     expect(trace?.userPrompt).toContain('[q-old]');
+    // Current goals are surfaced verbatim so the model can copy the text to close them.
+    expect(trace?.userPrompt).toContain('увести игрока в сад');
   });
 
   it('fails after three attempts with no JSON object', async () => {

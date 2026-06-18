@@ -348,6 +348,14 @@ function buildStoryNpcAgentMessages(input: {
     userLines.push('', profileContext);
   }
 
+  // Живые цели на сцену (Ф4.3): что ты сейчас хочешь добиться здесь. Приватны тебе (firewall уже
+  // отдал только твои), накапливаются по ходу сцены — отличаются от твоих общих целей выше.
+  const sceneGoals = sceneView.self.goals;
+
+  if (sceneGoals.length > 0) {
+    userLines.push('', 'Чего ты сейчас добиваешься в этой сцене:', ...sceneGoals.map((goal) => `- ${goal}`));
+  }
+
   const openQuestions = sceneView.shared.openQuestions
     .filter((question) => question.status === 'open')
     .map((question) => question.text);

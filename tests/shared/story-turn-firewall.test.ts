@@ -85,6 +85,8 @@ describe('scene-memory slices keep the firewall', () => {
 
     expect(view).not.toBeNull();
     expect(view?.self.psyche.length).toBeGreaterThan(0);
+    // Live scene goals are private to the holder and reach only the dedicated (isolated) view.
+    expect(view?.self.goals.length).toBeGreaterThan(0);
     expect(JSON.stringify(view)).toContain(PRIVATE_SENTINEL);
   });
 

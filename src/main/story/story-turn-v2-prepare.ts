@@ -12,7 +12,7 @@ import type { ProviderAdapter } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
 import type { StoryScenePreparation } from '@shared/story-settings';
-import type { StoryMechanicsState } from '@shared/story-state';
+import { formatStorySceneActiveGoalTexts, type StoryMechanicsState } from '@shared/story-state';
 import { buildStoryV2PerceptionLogByEntityId } from './story-v2-perception-log';
 import { readStoryAgenticActors } from './story-agentic-runtime';
 import type { StoryCandidateSource } from './story-candidate-pool';
@@ -160,6 +160,15 @@ export async function prepareStoryV2Turn(input: {
     aiPersonalEntityIds,
     input.state.scene.perceptionLog,
   );
+  // Активные цели на сцену на холдера (Ф4.3): приватный слой, едет только в dedicated-срез самого
+  // холдера. Стартуют пустыми и накапливаются 9a-экстрактом по ходу игры.
+  const sceneGoals = input.state.scene.goals ?? {};
+  const goalsByEntityId = new Map(
+    aiPersonalEntityIds.map((entityId) => [
+      entityId,
+      formatStorySceneActiveGoalTexts(sceneGoals[entityId] ?? []),
+    ]),
+  );
   const entityLabels = new Map(
     input.storyEntityRefs.map((ref) => [ref.id, ref.label]),
   );
@@ -189,6 +198,7 @@ export async function prepareStoryV2Turn(input: {
     recentTranscript: input.recentTranscript,
     entityLabels,
     perceptionLogByEntityId,
+    goalsByEntityId,
   });
 }
 

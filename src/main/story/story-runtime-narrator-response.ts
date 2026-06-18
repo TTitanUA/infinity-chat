@@ -19,7 +19,11 @@ import { mapMessage } from '@main/services/mappers';
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { parseMemorySettings } from '@shared/memory-settings';
 import type { StoryAgenticInputSplit } from '@shared/story-agentic-input';
-import { storyMechanicsStateSchema, type StoryMechanicsState } from '@shared/story-state';
+import {
+  formatStorySceneActiveGoalTexts,
+  storyMechanicsStateSchema,
+  type StoryMechanicsState,
+} from '@shared/story-state';
 import { buildStoryCanonContext } from './story-canon-context';
 import type { StoryCanonSemanticRetriever } from './story-canon-semantic-retriever';
 import { hasStoryAgenticActors, readStoryAgenticActors } from './story-agentic-runtime';
@@ -109,6 +113,9 @@ type StoryV2PostTurnContext = {
   readonly npcPrivateProposals: readonly StoryNpcPrivateProposal[];
   readonly entityLabels: ReadonlyMap<string, string>;
   readonly turnIndex: number;
+  // Активные цели на сцену на холдера (из снапшота до хода). 9a-экстракт видит их, чтобы закрывать
+  // достигнутые/брошенные цели (Ф4.3).
+  readonly goalsByEntityId: ReadonlyMap<string, readonly string[]>;
 };
 
 export async function createStoryNarratorResponse(input: {
@@ -273,6 +280,7 @@ export async function createStoryNarratorResponse(input: {
         npcPrivateProposals: v2Result.npcPrivateProposals,
         entityLabels: new Map(storyEntityRefs.map((ref) => [ref.id, ref.label])),
         turnIndex: stateBefore.scene.beats?.length ?? 0,
+        goalsByEntityId: buildStoryV2GoalsByEntityId(stateBefore.scene.goals),
       };
     }
     if (v2Result !== null) {
@@ -555,6 +563,23 @@ export async function createStoryNarratorResponse(input: {
   };
 }
 
+// Активные цели на сцену на холдера из снапшота (до хода) → тексты, для подсказки 9a-экстракту.
+function buildStoryV2GoalsByEntityId(
+  goals: StoryMechanicsState['scene']['goals'],
+): ReadonlyMap<string, readonly string[]> {
+  const byEntityId = new Map<string, readonly string[]>();
+
+  for (const [entityId, entries] of Object.entries(goals ?? {})) {
+    const texts = formatStorySceneActiveGoalTexts(entries);
+
+    if (texts.length > 0) {
+      byEntityId.set(entityId, texts);
+    }
+  }
+
+  return byEntityId;
+}
+
 async function updateStoryV2SceneStateSafely(input: {
   readonly repositories: Repositories;
   readonly journal: StoryRuntimeJournal | undefined;
@@ -582,6 +607,7 @@ async function updateStoryV2SceneStateSafely(input: {
       npcPublicOutputs: input.context.npcPublicOutputs,
       narratorProse: input.assistantMessage.content,
       entityLabels: input.context.entityLabels,
+      goalsByEntityId: input.context.goalsByEntityId,
       captureTrace: (captured) => {
         trace = captured;
       },
@@ -676,6 +702,7 @@ function summarizeStorySceneExtractDelta(
       .length,
     positions: scene.positions?.length ?? 0,
     objectStates: scene.objectStates?.length ?? 0,
+    goalDeltas: scene.goalDeltas?.length ?? 0,
   };
 }
 

@@ -226,6 +226,30 @@ describe('runStoryNpcAgent', () => {
     expect(prompt).toContain('- Дверь приоткрыта.');
   });
 
+  it('renders live scene goals from self.goals, distinct from authored persona goals', async () => {
+    let captured: { systemPrompt: string; userPrompt: string; rawResponse: string } | null = null;
+    const adapter = adapterReturning(JSON.stringify({ line: 'Привет.' }));
+
+    await runStoryNpcAgent({
+      ...baseInput(adapter),
+      sceneView: {
+        shared: SHARED,
+        self: { ...SELF, goals: ['увести игрока в подсобку', 'не дать Максу заговорить'] },
+      },
+      captureTrace: (trace) => {
+        captured = trace;
+      },
+    });
+
+    const trace = captured as { systemPrompt: string; userPrompt: string } | null;
+    // Live scene goals land in the situational (user) block.
+    expect(trace?.userPrompt).toContain('Чего ты сейчас добиваешься в этой сцене:');
+    expect(trace?.userPrompt).toContain('- увести игрока в подсобку');
+    expect(trace?.userPrompt).toContain('- не дать Максу заговорить');
+    // Authored persona goals stay in the system role line, not duplicated as scene goals.
+    expect(trace?.systemPrompt).toContain('не выдать тайну');
+  });
+
   it('retries once then succeeds on valid JSON', async () => {
     const adapter = adapterReturning('not json', JSON.stringify({ line: 'Привет.' }));
 

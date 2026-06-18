@@ -10,6 +10,7 @@ import type {
   StoryMechanicsStateDelta,
   StorySceneBeat,
   StorySceneConditionDelta,
+  StorySceneGoalDelta,
   StorySceneObjectState,
   StorySceneOpenQuestion,
   StoryScenePosition,
@@ -41,6 +42,7 @@ export type StorySceneExtractionDraft = {
   readonly positions: readonly StorySceneExtractionPositionDraft[];
   readonly objectStates: readonly StorySceneExtractionObjectStateDraft[];
   readonly conditions: readonly StorySceneExtractionConditionDraft[];
+  readonly goals: readonly StorySceneExtractionGoalDraft[];
 };
 
 export type StorySceneExtractionPositionDraft = {
@@ -62,6 +64,12 @@ export type StorySceneExtractionConditionDraft = {
   readonly note: string | null;
 };
 
+export type StorySceneExtractionGoalDraft = {
+  readonly who: string;
+  readonly op: 'add' | 'close';
+  readonly text: string;
+};
+
 export type ExtractStorySceneStateInput = {
   readonly adapter: ProviderAdapter;
   readonly providerId: string;
@@ -73,6 +81,9 @@ export type ExtractStorySceneStateInput = {
   readonly npcPublicOutputs: readonly StoryNpcPublicOutput[];
   readonly narratorProse: string;
   readonly entityLabels?: ReadonlyMap<string, string>;
+  // Текущие активные цели на сцену на холдера (scene.goals → тексты). Показываем экстракту, чтобы он
+  // мог закрывать достигнутые/брошенные цели дословной копией текста (Ф4.3). Только для промпта.
+  readonly goalsByEntityId?: ReadonlyMap<string, readonly string[]>;
   readonly captureTrace?: (trace: StoryStageTrace) => void;
 };
 
@@ -152,6 +163,7 @@ export function parseStorySceneExtraction(rawText: string): StorySceneExtraction
     positions: coercePositionDrafts(extracted.positions),
     objectStates: coerceObjectStateDrafts(extracted.objectStates),
     conditions: coerceConditionDrafts(extracted.conditions),
+    goals: coerceGoalDrafts(extracted.goals),
   };
 }
 
@@ -209,6 +221,11 @@ export function buildStorySceneStateDelta(input: {
   const conditionDeltas = buildStorySceneConditionsDelta(draft, input.entityLabels, turnIndex);
   if (conditionDeltas.length > 0) {
     scene.conditionDeltas = conditionDeltas;
+  }
+
+  const goalDeltas = buildStorySceneGoalsDelta(draft, input.entityLabels, turnIndex);
+  if (goalDeltas.length > 0) {
+    scene.goalDeltas = goalDeltas;
   }
 
   if (Object.keys(scene).length === 0) {
@@ -392,6 +409,49 @@ function buildStorySceneConditionsDelta(
   return deltas;
 }
 
+// Цель идентифицируется детерминированным id из текста (slug). add ставит цель с `since` из хода;
+// close снимает её по id, выведенному из дословно скопированного текста (см. промпт). Дедуп по
+// (entityId, op, id) — повтор одной цели за ход не плодит дельт.
+function buildStorySceneGoalsDelta(
+  draft: StorySceneExtractionDraft,
+  entityLabels: ReadonlyMap<string, string> | undefined,
+  turnIndex: number,
+): StorySceneGoalDelta[] {
+  const idByName = buildStoryNameToIdIndex(entityLabels);
+  const deltas: StorySceneGoalDelta[] = [];
+  const seen = new Set<string>();
+
+  for (const draftGoal of draft.goals) {
+    const entityId = resolveStoryEntityIdByName(draftGoal.who, idByName);
+    const text = draftGoal.text.trim();
+
+    if (entityId === null || text.length === 0) {
+      continue;
+    }
+
+    const goalId = stableStorySlugId('goal', text);
+    const key = `${entityId}::${draftGoal.op}::${goalId}`;
+
+    if (seen.has(key)) {
+      continue;
+    }
+
+    seen.add(key);
+
+    deltas.push(
+      draftGoal.op === 'close'
+        ? { entityId, op: 'close', id: goalId }
+        : { entityId, op: 'add', id: goalId, text, since: turnIndex },
+    );
+
+    if (deltas.length >= 32) {
+      break;
+    }
+  }
+
+  return deltas;
+}
+
 function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): ProviderChatMessage[] {
   const labelOf = (entityId: string): string => input.entityLabels?.get(entityId) ?? entityId;
   const present = input.shared.present.map(labelOf);
@@ -402,6 +462,7 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     input.shared.present,
     labelOf,
   );
+  const currentGoals = formatStorySceneExtractGoalLines(input.goalsByEntityId, labelOf);
 
   const systemContent = [
     'Ты ведёшь состояние сцены интерактивной истории. По финальной прозе хода обнови состояние.',
@@ -417,8 +478,9 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     '- positions: где сейчас находятся персонажи, {"who":"имя","where":"где","pose":"поза или null"}.',
     '- objectStates: заметные изменения предметов или обстановки, {"label":"что","state":"состояние"}.',
     '- conditions: появившиеся или снятые состояния персонажей (отравлен, ранен, связан, испуган, без сознания…), {"who":"имя","op":"add"|"clear","tag":"состояние","severity":"лёгкое/тяжёлое или null","note":"деталь или null"}. op:"add" — состояние появилось или усилилось; op:"clear" — прошло, вылечено или снято. Снимай состояние из списка ниже только когда в прозе оно действительно прекратилось.',
-    'В positions и conditions используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
-    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"positions":[],"objectStates":[],"conditions":[]}',
+    '- goals: цели персонажей на сцену — чего персонаж теперь явно хочет добиться, {"who":"имя","op":"add"|"close","text":"короткая цель"}. op:"add" — у персонажа появилась новая конкретная цель в этом ходе; op:"close" — он её достиг или отбросил. Чтобы закрыть цель, СКОПИРУЙ её текст из списка целей ниже ДОСЛОВНО. Добавляй цель только когда персонаж действительно её обозначил действием или словами; не выдумывай.',
+    'В positions, conditions и goals используй только имена из списка присутствующих. Не повторяй уже записанные факты сцены.',
+    '{"location":null,"timeBlock":null,"currentThread":null,"beats":[],"newQuestions":[],"resolvedQuestionIds":[],"positions":[],"objectStates":[],"conditions":[],"goals":[]}',
   ].join('\n');
 
   const userContent = [
@@ -438,6 +500,9 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     'Текущие состояния персонажей (снимай через op:"clear", только если прошли):',
     currentConditions.length > 0 ? currentConditions.map((line) => `- ${line}`).join('\n') : 'нет',
     '',
+    'Текущие цели персонажей (закрывай через op:"close" дословной копией текста, только если достигнуты или брошены):',
+    currentGoals.length > 0 ? currentGoals.map((line) => `- ${line}`).join('\n') : 'нет',
+    '',
     `Действие игрока: ${input.stimulus.visibleAction || '—'}`,
     ...(input.stimulus.oocDirective.trim().length > 0
       ? [`Указание автора: ${input.stimulus.oocDirective.trim()}`]
@@ -454,6 +519,31 @@ function buildStorySceneExtractMessages(input: ExtractStorySceneStateInput): Pro
     { role: 'system', content: systemContent },
     { role: 'user', content: userContent },
   ];
+}
+
+// По одной строке на цель (`<имя>: <текст>`), чтобы модель могла дословно скопировать текст в
+// op:"close". Порядок холдеров — как в карте; персонажи без активных целей опускаются.
+function formatStorySceneExtractGoalLines(
+  goalsByEntityId: ReadonlyMap<string, readonly string[]> | undefined,
+  labelOf: (entityId: string) => string,
+): string[] {
+  if (goalsByEntityId === undefined) {
+    return [];
+  }
+
+  const lines: string[] = [];
+
+  for (const [entityId, texts] of goalsByEntityId) {
+    for (const text of texts) {
+      const trimmed = text.trim();
+
+      if (trimmed.length > 0) {
+        lines.push(`${labelOf(entityId)}: ${trimmed}`);
+      }
+    }
+  }
+
+  return lines;
 }
 
 function formatStorySceneExtractNpcOutputs(
@@ -611,6 +701,67 @@ function coerceConditionOp(value: unknown): 'add' | 'clear' {
   }
 
   return STORY_CONDITION_CLEAR_WORDS.has(value.trim().toLowerCase()) ? 'clear' : 'add';
+}
+
+function coerceGoalDrafts(value: unknown): StorySceneExtractionGoalDraft[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const drafts: StorySceneExtractionGoalDraft[] = [];
+
+  for (const entry of value) {
+    if (!isStoryRecord(entry)) {
+      continue;
+    }
+
+    const who = coerceNullableString(entry.who ?? entry.name ?? entry.entity, 160);
+    const text = coerceNullableString(entry.text ?? entry.goal ?? entry.objective ?? entry.want, 240);
+
+    if (who === null || text === null) {
+      continue;
+    }
+
+    drafts.push({ who, op: coerceGoalOp(entry.op ?? entry.action ?? entry.change), text });
+
+    if (drafts.length >= 16) {
+      break;
+    }
+  }
+
+  return drafts;
+}
+
+// Дефолт — add (цель появилась); close только по явному сигналу достижения/отказа.
+const STORY_GOAL_CLOSE_WORDS = new Set([
+  'close',
+  'closed',
+  'done',
+  'achieved',
+  'complete',
+  'completed',
+  'drop',
+  'dropped',
+  'abandon',
+  'abandoned',
+  'закрыть',
+  'закрыто',
+  'достигнуто',
+  'достигнута',
+  'выполнено',
+  'выполнена',
+  'брошено',
+  'отказался',
+  'отброшено',
+  'передумал',
+]);
+
+function coerceGoalOp(value: unknown): 'add' | 'close' {
+  if (typeof value !== 'string') {
+    return 'add';
+  }
+
+  return STORY_GOAL_CLOSE_WORDS.has(value.trim().toLowerCase()) ? 'close' : 'add';
 }
 
 // --- Маппинг имён и стабильные id --------------------------------------------

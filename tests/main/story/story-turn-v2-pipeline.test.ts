@@ -189,6 +189,30 @@ describe('runStoryTurnV2Pipeline', () => {
     expect(everyMessage).toContain('Записку оставил Макс.');
   });
 
+  it('feeds a persona its active scene goals into the NPC agent prompt', async () => {
+    const adapter = adapterReturning(
+      JSON.stringify({ dag: [{ npcEntityId: 'anna', dependsOn: [] }], beatHint: null }),
+      JSON.stringify({ line: 'Доброе утро.' }),
+    );
+    const reranker = passthroughReranker();
+
+    await runStoryTurnV2Pipeline({
+      ...baseInput(adapter, reranker),
+      shared: { ...SHARED, present: ['anna'] },
+      npcs: [npc('anna', 'Анна')],
+      goalsByEntityId: new Map([['anna', ['выведать тайну Макса']]]),
+    });
+
+    const calls = (adapter.completeChat as ReturnType<typeof vi.fn>).mock.calls;
+    const everyMessage = calls
+      .flatMap((call) => (call[0] as { messages: { content: string }[] }).messages)
+      .map((message) => message.content)
+      .join('\n');
+
+    expect(everyMessage).toContain('Чего ты сейчас добиваешься в этой сцене:');
+    expect(everyMessage).toContain('выведать тайну Макса');
+  });
+
   it('fails loud when no reranker is configured', async () => {
     const input = { ...baseInput(adapterReturning(), passthroughReranker()), rerankerSelection: undefined };
 
