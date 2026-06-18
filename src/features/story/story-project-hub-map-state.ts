@@ -63,3 +63,27 @@ export function removeStoryHubMapRelation(
     status: 'loaded',
   };
 }
+
+export function updateStoryHubMapMemoryItem(
+  current: StoryMapLoadState,
+  item: StoryHubMemoryItem,
+): StoryMapLoadState {
+  return {
+    ...current,
+    memoryItems: current.memoryItems.map((existing) =>
+      existing.id === item.id ? item : existing,
+    ),
+    status: 'loaded',
+  };
+}
+
+export function removeStoryHubMapMemoryItem(
+  current: StoryMapLoadState,
+  memoryItemId: string,
+): StoryMapLoadState {
+  return {
+    ...current,
+    memoryItems: current.memoryItems.filter((item) => item.id !== memoryItemId),
+    status: 'loaded',
+  };
+}

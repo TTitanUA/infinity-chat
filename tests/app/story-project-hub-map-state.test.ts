@@ -5,13 +5,16 @@ import {
   prependStoryHubMapEntity,
   prependStoryHubMapRelations,
   prependStoryHubMapSession,
+  removeStoryHubMapMemoryItem,
   removeStoryHubMapRelation,
+  updateStoryHubMapMemoryItem,
   type StoryMapLoadState,
 } from '@features/story/story-project-hub-map-state';
 
 type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
 type StoryHubSession = IpcResponse<'sessions:list'>[number];
+type StoryHubMemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 
 const storyEntity = (overrides: Partial<StoryCodexEntity> = {}): StoryCodexEntity => ({
   attributes: {},
@@ -55,8 +58,18 @@ const storySession = (overrides: Partial<StoryHubSession> = {}): StoryHubSession
   ...overrides,
 });
 
+const storyMemoryItem = (overrides: Partial<StoryHubMemoryItem> = {}): StoryHubMemoryItem =>
+  ({
+    id: 'memory-1',
+    type: 'note',
+    content: 'Память.',
+    pinned: false,
+    ...overrides,
+  }) as StoryHubMemoryItem;
+
 const mapState = (overrides: Partial<StoryMapLoadState> = {}): StoryMapLoadState => ({
   entities: [storyEntity({ id: 'existing-entity', label: 'Старая карточка' })],
+  memoryItems: [],
   relations: [storyRelation({ id: 'existing-relation' })],
   sessions: [storySession()],
   status: 'loading',
@@ -123,6 +136,34 @@ describe('story-project-hub-map-state', () => {
     expect(removeStoryHubMapRelation(current, 'remove-relation')).toEqual({
       ...current,
       relations: [keptRelation],
+      status: 'loaded',
+    });
+  });
+
+  it('replaces an updated memory item in place and marks map state loaded', () => {
+    const kept = storyMemoryItem({ id: 'keep-memory', content: 'Без изменений.' });
+    const current = mapState({
+      status: 'error',
+      memoryItems: [kept, storyMemoryItem({ id: 'edit-memory', content: 'Старое.' })],
+    });
+    const updated = storyMemoryItem({ id: 'edit-memory', content: 'Новое.', pinned: true });
+
+    expect(updateStoryHubMapMemoryItem(current, updated)).toEqual({
+      ...current,
+      memoryItems: [kept, updated],
+      status: 'loaded',
+    });
+  });
+
+  it('removes a deleted memory item and marks map state loaded', () => {
+    const kept = storyMemoryItem({ id: 'keep-memory' });
+    const current = mapState({
+      memoryItems: [kept, storyMemoryItem({ id: 'remove-memory' })],
+    });
+
+    expect(removeStoryHubMapMemoryItem(current, 'remove-memory')).toEqual({
+      ...current,
+      memoryItems: [kept],
       status: 'loaded',
     });
   });

@@ -167,6 +167,16 @@ function createMemoryStoryMapNode(
   };
 }
 
+const STORY_MEMORY_NODE_PREFIX = 'memory-';
+
+// Map a memory map-node id (`memory-<id>`) back to its memory_item id, or null for non-memory nodes.
+// Used by the hub inspector to look up the raw item for edit/pin/delete (Ф6.3 follow-up).
+export function parseStoryHubMemoryNodeId(nodeId: string): string | null {
+  return nodeId.startsWith(STORY_MEMORY_NODE_PREFIX)
+    ? nodeId.slice(STORY_MEMORY_NODE_PREFIX.length)
+    : null;
+}
+
 function getStoryMemoryTypeLabel(type: StoryHubMemoryItem['type']): string {
   switch (type) {
     case 'fact':

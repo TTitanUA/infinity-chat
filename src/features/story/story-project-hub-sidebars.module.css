@@ -110,6 +110,22 @@
   padding: 12px 16px 16px;
 }
 
+.memoryContentTextarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.memoryContentTextarea:disabled {
+  opacity: 0.6;
+}
+
 .relationDraftToolList {
   display: grid;
   gap: 8px;

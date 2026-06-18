@@ -16,6 +16,7 @@ import type { StoryProjectHubExtractionDialogBindings } from './story-project-hu
 import type {
   StoryCodexEntity,
   StoryCodexRelation,
+  StoryHubMemoryItem,
   StoryMapNode,
 } from './story-project-hub-map-model';
 import {
@@ -42,6 +43,8 @@ export function StoryProjectHubOverlays({
   isRunningReadinessAudit,
   layerActionStatus,
   layerSidebarMode,
+  memoryActionPending,
+  selectedMemoryItem,
   onCanonOpen,
   onCharacterOpen,
   onCloseLayerSidebar,
@@ -57,6 +60,8 @@ export function StoryProjectHubOverlays({
   onGroupOpen,
   onLayerSidebarModeChange,
   onLocationOpen,
+  onMemoryDelete,
+  onMemoryUpdate,
   onProfileFieldsOpen,
   onReadinessAuditClose,
   onRelationDeleteCancel,
@@ -91,6 +96,8 @@ export function StoryProjectHubOverlays({
   readonly isRunningReadinessAudit: boolean;
   readonly layerActionStatus: StoryLayerActionStatus | null;
   readonly layerSidebarMode: StoryLayerSidebarMode | null;
+  readonly memoryActionPending: boolean;
+  readonly selectedMemoryItem: StoryHubMemoryItem | null;
   readonly onCanonOpen: (canonId: string) => void;
   readonly onCharacterOpen: (characterId: string) => void;
   readonly onCloseLayerSidebar: () => void;
@@ -106,6 +113,11 @@ export function StoryProjectHubOverlays({
   readonly onGroupOpen: (groupId: string) => void;
   readonly onLayerSidebarModeChange: (mode: StoryLayerSidebarMode) => void;
   readonly onLocationOpen: (locationId: string) => void;
+  readonly onMemoryDelete: (memoryItemId: string) => void;
+  readonly onMemoryUpdate: (
+    memoryItemId: string,
+    patch: { readonly content?: string; readonly pinned?: boolean },
+  ) => void;
   readonly onProfileFieldsOpen: () => void;
   readonly onReadinessAuditClose: () => void;
   readonly onRelationDeleteCancel: () => void;
@@ -128,6 +140,9 @@ export function StoryProjectHubOverlays({
     <>
       {selectedNode ? (
         <StoryNodeInspector
+          key={selectedNode.id}
+          memoryActionPending={memoryActionPending}
+          memoryItem={selectedMemoryItem}
           node={selectedNode}
           onCanonOpen={onCanonOpen}
           onCharacterOpen={onCharacterOpen}
@@ -135,6 +150,8 @@ export function StoryProjectHubOverlays({
           onDraftOpen={onDraftOpen}
           onGroupOpen={onGroupOpen}
           onLocationOpen={onLocationOpen}
+          onMemoryDelete={onMemoryDelete}
+          onMemoryUpdate={onMemoryUpdate}
           onSceneOpen={onSceneOpen}
           onStorylineOpen={onStorylineOpen}
         />

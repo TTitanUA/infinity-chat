@@ -25,13 +25,18 @@ import {
   createFlowEdgeLabels,
   createStoryCanvasLayoutFromFlowNodes,
   getStoryLayerProfileKindId,
+  parseStoryHubMemoryNodeId,
   updateStoryFlowNodeData,
   type StoryFlowEdge,
   type StoryFlowLayoutState,
   type StoryFlowNode,
   type StoryHubLayerId,
 } from './story-project-hub-map-model';
-import type { StoryMapLoadState } from './story-project-hub-map-state';
+import {
+  removeStoryHubMapMemoryItem,
+  updateStoryHubMapMemoryItem,
+  type StoryMapLoadState,
+} from './story-project-hub-map-state';
 import { getStoryHubFlowEdgeClassName } from './story-project-hub-flow-renderers';
 import { createStoryHubLayerExtractionHandlerSet } from './story-project-hub-layer-extraction-handler-set';
 import { createStoryHubRelationExtractionHandlers } from './story-project-hub-relation-extraction-handlers';
@@ -108,6 +113,7 @@ export function StoryProjectHub({
   const [relationsSidebarOpen, setRelationsSidebarOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [memoryActionPending, setMemoryActionPending] = useState(false);
   const flowInstanceRef = useRef<ReactFlowInstance<StoryFlowNode, StoryFlowEdge> | null>(null);
   const layoutSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
@@ -271,6 +277,50 @@ export function StoryProjectHub({
     },
     [focusStoryLayerGroup],
   );
+  // Память (Ф6.3 follow-up): выбранный узел-памяти → сырой memory_item для инспектора (edit/pin/delete).
+  const selectedMemoryItem = useMemo(() => {
+    if (selectedNode === null) {
+      return null;
+    }
+
+    const memoryItemId = parseStoryHubMemoryNodeId(selectedNode.id);
+
+    return memoryItemId === null
+      ? null
+      : (mapLoadState.memoryItems.find((item) => item.id === memoryItemId) ?? null);
+  }, [mapLoadState.memoryItems, selectedNode]);
+  const handleMemoryUpdate = useCallback(
+    (memoryItemId: string, patch: { readonly content?: string; readonly pinned?: boolean }): void => {
+      setMemoryActionPending(true);
+      void window.infinity.memory
+        .update({ id: memoryItemId, ...patch })
+        .then((updated) => {
+          setMapLoadState((current) => updateStoryHubMapMemoryItem(current, updated));
+        })
+        .catch(() => {
+          setSelectionError('Не удалось обновить память.');
+        })
+        .finally(() => {
+          setMemoryActionPending(false);
+        });
+    },
+    [],
+  );
+  const handleMemoryDelete = useCallback((memoryItemId: string): void => {
+    setMemoryActionPending(true);
+    void window.infinity.memory
+      .delete({ id: memoryItemId })
+      .then(() => {
+        setMapLoadState((current) => removeStoryHubMapMemoryItem(current, memoryItemId));
+        setSelectedNodeId(null);
+      })
+      .catch(() => {
+        setSelectionError('Не удалось удалить память.');
+      })
+      .finally(() => {
+        setMemoryActionPending(false);
+      });
+  }, []);
   const handleNodesChange = useCallback(
     (changes: NodeChange<StoryFlowNode>[]): void => {
       createStoryProjectHubNodesChangeHandler({
@@ -543,6 +593,8 @@ export function StoryProjectHub({
         isRunningReadinessAudit={isRunningReadinessAudit}
         layerActionStatus={layerActionStatus}
         layerSidebarMode={layerSidebarMode}
+        memoryActionPending={memoryActionPending}
+        selectedMemoryItem={selectedMemoryItem}
         onCanonOpen={routeActions.openCanon}
         onCharacterOpen={routeActions.openCharacter}
         onCloseLayerSidebar={() => setLayerSidebarMode(null)}
@@ -564,6 +616,8 @@ export function StoryProjectHub({
         onGroupOpen={routeActions.openGroup}
         onLayerSidebarModeChange={setLayerSidebarMode}
         onLocationOpen={routeActions.openLocation}
+        onMemoryDelete={handleMemoryDelete}
+        onMemoryUpdate={handleMemoryUpdate}
         onProfileFieldsOpen={() =>
           openStoryHubProfileFields({
             layerId: activeLayer.id,
