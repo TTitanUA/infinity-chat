@@ -49,7 +49,16 @@ import {
   listIncompleteCompletionRelationItems,
   type StoryCompletionRelationApplyDependencies,
 } from '@main/story/story-scene-completion-relation-apply';
+import {
+  applyCompletionAttributeMergeUpdates,
+  applyStoryCompletionAttributeChanges,
+  assertNoAppliedCompletionAttributeEdits,
+  collectCompletionAttributeAppliedEntityIds,
+  listIncompleteCompletionAttributeItems,
+  type StoryCompletionAttributeApplyDependencies,
+} from '@main/story/story-scene-completion-attribute-apply';
 import type { StorySceneRelationExtractor } from '@main/story/story-scene-relation-extractor';
+import type { StorySceneAttributeExtractor } from '@main/story/story-scene-attribute-extractor';
 import type { StoryCanonSemanticIndexer } from '@main/story/story-canon-semantic-indexer';
 import { ipcContracts, type IpcRequest, type IpcResponse, type JsonValue } from '@shared/ipc';
 import {
@@ -60,6 +69,7 @@ import {
   type StoryCompletionMemoryReflection,
   type StoryCompletionReviewApplyInput,
   type StoryCompletionReviewPacket,
+  type StoryCompletionAttributeChange,
   type StoryCompletionRelationChange,
   type StoryCompletionReviewStep,
   type StoryCompletionStorylineUpdate,
@@ -148,6 +158,7 @@ export type StoryScenesServiceDependencies = {
   readonly storySceneCanonExtractor?: StorySceneCanonExtractor;
   readonly storySceneStorylineExtractor?: StorySceneStorylineExtractor;
   readonly storySceneRelationExtractor?: StorySceneRelationExtractor;
+  readonly storySceneAttributeExtractor?: StorySceneAttributeExtractor;
   readonly storySceneGoalDraftGenerator?: StorySceneGoalDraftGenerator;
 };
 
@@ -165,6 +176,11 @@ export function createStoryScenesService(
     listRelations: (input) => repositories.storyCodex.listRelations(input),
     createRelation: (input) => repositories.storyCodex.createRelation(input),
     updateRelation: (input) => repositories.storyCodex.updateRelation(input),
+    recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
+  };
+  const storyAttributeApplyDependencies: StoryCompletionAttributeApplyDependencies = {
+    listEntities: (input) => repositories.storyCodex.listEntities(input),
+    updateEntity: (input) => repositories.storyCodex.updateEntity(input),
     recordRevision: (input) => repositories.storyEntityRevisions.recordRevision(input),
   };
 
@@ -501,6 +517,7 @@ export function createStoryScenesService(
           canonFacts: codexCandidates.canonFacts,
           storylineUpdates: codexCandidates.storylineUpdates,
           relationChanges: codexCandidates.relationChanges,
+          attributeChanges: codexCandidates.attributeChanges,
         });
         const nextStorySettings = storySceneSessionSettingsSchema.parse({
           ...storySettings,
@@ -565,10 +582,17 @@ export function createStoryScenesService(
         review: codexApply.review,
         step: 'all',
       });
+      const attributeApply = await applyStoryCompletionAttributeChanges({
+        deps: storyAttributeApplyDependencies,
+        projectId: parsed.projectId,
+        sceneKey: session.title,
+        review: relationApply.review,
+        step: 'all',
+      });
       const appliedAt = new Date().toISOString();
-      const appliedIds = collectCompletionReviewAppliedIds(relationApply.review);
+      const appliedIds = collectCompletionReviewAppliedIds(attributeApply.review);
       const appliedReview = storyCompletionReviewPacketSchema.parse({
-        ...relationApply.review,
+        ...attributeApply.review,
         status: 'applied',
         updatedAt: appliedAt,
         appliedAt,
@@ -599,7 +623,7 @@ export function createStoryScenesService(
         repositories,
         dependencies.storyCanonSemanticIndexer,
         parsed.projectId,
-        codexApply.indexedEntities,
+        [...codexApply.indexedEntities, ...attributeApply.indexedEntities],
       );
 
       return {
@@ -638,9 +662,16 @@ export function createStoryScenesService(
         review: codexApply.review,
         step: parsed.step,
       });
+      const attributeApply = await applyStoryCompletionAttributeChanges({
+        deps: storyAttributeApplyDependencies,
+        projectId: parsed.projectId,
+        sceneKey: session.title,
+        review: relationApply.review,
+        step: parsed.step,
+      });
       const plannedReview = storyCompletionReviewPacketSchema.parse({
-        ...relationApply.review,
-        applied: collectCompletionReviewAppliedIds(relationApply.review),
+        ...attributeApply.review,
+        applied: collectCompletionReviewAppliedIds(attributeApply.review),
       });
       const nextReview = areCompletionReviewsEqual(plannedReview, review)
         ? plannedReview
@@ -685,7 +716,7 @@ export function createStoryScenesService(
         repositories,
         dependencies.storyCanonSemanticIndexer,
         parsed.projectId,
-        codexApply.indexedEntities,
+        [...codexApply.indexedEntities, ...attributeApply.indexedEntities],
       );
 
       return {
@@ -1047,8 +1078,9 @@ async function extractCompletionCodexCandidates(
   readonly canonFacts: readonly StoryCompletionCanonFact[];
   readonly storylineUpdates: readonly StoryCompletionStorylineUpdate[];
   readonly relationChanges: readonly StoryCompletionRelationChange[];
+  readonly attributeChanges: readonly StoryCompletionAttributeChange[];
 }> {
-  const [canonFacts, storylineUpdates, relationChanges] = await Promise.all([
+  const [canonFacts, storylineUpdates, relationChanges, attributeChanges] = await Promise.all([
     safeExtractCompletionCodex(
       () => dependencies.storySceneCanonExtractor?.extract(request),
       (result) => result.canonFacts,
@@ -1064,9 +1096,14 @@ async function extractCompletionCodexCandidates(
       (result) => result.relationChanges,
       'relations',
     ),
+    safeExtractCompletionCodex(
+      () => dependencies.storySceneAttributeExtractor?.extract(request),
+      (result) => result.attributeChanges,
+      'attributes',
+    ),
   ]);
 
-  return { canonFacts, storylineUpdates, relationChanges };
+  return { canonFacts, storylineUpdates, relationChanges, attributeChanges };
 }
 
 async function safeExtractCompletionCodex<TResult, TItem>(
@@ -1432,6 +1469,7 @@ function collectCompletionReviewAppliedIds(
     storyEntityIds: uniqueIds([
       ...review.applied.storyEntityIds,
       ...collectCompletionCodexAppliedEntityIds(review),
+      ...collectCompletionAttributeAppliedEntityIds(review),
     ]),
     storyRelationIds: uniqueIds([
       ...review.applied.storyRelationIds,
@@ -1460,6 +1498,7 @@ function listIncompleteCompletionReviewItems(review: StoryCompletionReviewPacket
       .map((item) => `canon:${item.id}`),
     ...listIncompleteCompletionCodexItems(review),
     ...listIncompleteCompletionRelationItems(review),
+    ...listIncompleteCompletionAttributeItems(review),
     ...review.patchNotes
       .filter((item) => item.decision === 'approved' && item.appliedStoryEventId === undefined)
       .map((item) => `patch:${item.id}`),
@@ -1473,10 +1512,14 @@ function mergeCompletionReviewApplyInput(
   assertNoAppliedCompletionReviewEdits(review, input);
   assertNoAppliedCompletionCodexEdits(review, input);
   assertNoAppliedCompletionRelationEdits(review, input);
+  assertNoAppliedCompletionAttributeEdits(review, input);
 
-  return applyCompletionRelationMergeUpdates(
-    applyCompletionCodexMergeUpdates(
-      mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input),
+  return applyCompletionAttributeMergeUpdates(
+    applyCompletionRelationMergeUpdates(
+      applyCompletionCodexMergeUpdates(
+        mergeMemoryReflectionUpdates(mergeStoryCompletionReview(review, input), input),
+        input,
+      ),
       input,
     ),
     input,

@@ -287,6 +287,34 @@ export const storyCompletionRelationChangeSchema = z
   })
   .strict();
 
+export const storyCompletionAttributeVisibilitySchema = z.enum(['public', 'private']);
+
+export const storyCompletionAttributeChangeResultSchema = z
+  .object({
+    entityId: storyIdSchema,
+    entityLabel: trimmedStringSchema.min(1).max(200),
+    attributeKey: trimmedStringSchema.min(1).max(120),
+    value: trimmedStringSchema.max(2000),
+    visibility: storyCompletionAttributeVisibilitySchema.default('public'),
+    note: codexFieldTextSchema.default(''),
+  })
+  .strict();
+
+// Durable character-attribute change extracted from a completed scene (Ф5.2). Always targets an
+// EXISTING entity (a trait gained/changed in play); applied by merging into `attributes_json` +
+// `attribute_visibility_json` and logged as an entity revision. `existingAttributeValue` is the
+// prior value, shown in review.
+export const storyCompletionAttributeChangeSchema = z
+  .object({
+    id: storyIdSchema,
+    action: storyCompletionCodexActionSchema,
+    existingAttributeValue: trimmedStringSchema.max(2000).nullable().default(null),
+    result: storyCompletionAttributeChangeResultSchema,
+    decision: storyCompletionDecisionSchema.default('approved'),
+    appliedEntityId: storyIdSchema.optional(),
+  })
+  .strict();
+
 export const storyCompletionAppliedSchema = z
   .object({
     memoryItemIds: z.array(storyIdSchema).default([]),
@@ -321,6 +349,7 @@ export const storyCompletionReviewPacketSchema = z
     canonFacts: z.array(storyCompletionCanonFactSchema).max(100).default([]),
     storylineUpdates: z.array(storyCompletionStorylineUpdateSchema).max(100).default([]),
     relationChanges: z.array(storyCompletionRelationChangeSchema).max(100).default([]),
+    attributeChanges: z.array(storyCompletionAttributeChangeSchema).max(100).default([]),
     patchNotes: z.array(storyCompletionPatchNoteSchema).max(100).default([]),
     applied: storyCompletionAppliedSchema,
   })
@@ -409,6 +438,15 @@ export const storyCompletionReviewApplyRelationChangeSchema = z
   })
   .strict();
 
+export const storyCompletionReviewApplyAttributeChangeSchema = z
+  .object({
+    id: storyIdSchema,
+    decision: storyCompletionDecisionSchema,
+    action: storyCompletionCodexActionSchema.optional(),
+    result: storyCompletionAttributeChangeResultSchema.optional(),
+  })
+  .strict();
+
 export const storyCompletionReviewApplyInputSchema = z
   .object({
     projectId: storyIdSchema,
@@ -424,6 +462,7 @@ export const storyCompletionReviewApplyInputSchema = z
     canonFacts: z.array(storyCompletionReviewApplyCanonFactSchema).max(100).default([]),
     storylineUpdates: z.array(storyCompletionReviewApplyStorylineSchema).max(100).default([]),
     relationChanges: z.array(storyCompletionReviewApplyRelationChangeSchema).max(100).default([]),
+    attributeChanges: z.array(storyCompletionReviewApplyAttributeChangeSchema).max(100).default([]),
     patchNotes: z.array(storyCompletionReviewApplyPatchNoteSchema).max(100).default([]),
   })
   .strict()
@@ -459,6 +498,11 @@ export const storyCompletionReviewApplyInputSchema = z
       ['relationChanges'],
     );
     addDuplicateIdIssues(
+      input.attributeChanges.map((item) => item.id),
+      ctx,
+      ['attributeChanges'],
+    );
+    addDuplicateIdIssues(
       input.patchNotes.map((item) => item.id),
       ctx,
       ['patchNotes'],
@@ -473,6 +517,7 @@ export const storyCompletionReviewStepSchema = z.enum([
   'canon-facts',
   'storylines',
   'relations',
+  'attributes',
   'patch-notes',
 ]);
 
@@ -598,5 +643,11 @@ export type StoryCompletionStorylineResult = z.output<typeof storyCompletionStor
 export type StoryCompletionRelationChange = z.output<typeof storyCompletionRelationChangeSchema>;
 export type StoryCompletionRelationChangeResult = z.output<
   typeof storyCompletionRelationChangeResultSchema
+>;
+export type StoryCompletionAttributeChange = z.output<
+  typeof storyCompletionAttributeChangeSchema
+>;
+export type StoryCompletionAttributeChangeResult = z.output<
+  typeof storyCompletionAttributeChangeResultSchema
 >;
 export type StoryCompletionPatchNote = z.output<typeof storyCompletionPatchNoteSchema>;
