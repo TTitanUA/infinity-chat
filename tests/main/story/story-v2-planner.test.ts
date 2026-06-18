@@ -70,6 +70,51 @@ describe('selectActiveStoryNpcEntityIds', () => {
       selectActiveStoryNpcEntityIds({ npcs, present: ['anna'], visibleAction: 'тишина' }),
     ).toEqual(['anna']);
   });
+
+  it('keeps a high-initiative NPC active even when only another is named', () => {
+    const withInitiative = [
+      { entityId: 'anna', names: ['Анна'], initiative: 'med' as const },
+      { entityId: 'max', names: ['Макс'], initiative: 'high' as const },
+    ];
+
+    expect(
+      selectActiveStoryNpcEntityIds({
+        npcs: withInitiative,
+        present: ['anna', 'max'],
+        visibleAction: 'Анна, привет',
+      }),
+    ).toEqual(['anna', 'max']);
+  });
+
+  it('drops a low-initiative NPC when nobody is named, keeping the non-low one', () => {
+    const withInitiative = [
+      { entityId: 'anna', names: ['Анна'], initiative: 'low' as const },
+      { entityId: 'max', names: ['Макс'], initiative: 'med' as const },
+    ];
+
+    expect(
+      selectActiveStoryNpcEntityIds({
+        npcs: withInitiative,
+        present: ['anna', 'max'],
+        visibleAction: 'я молчу',
+      }),
+    ).toEqual(['max']);
+  });
+
+  it('keeps every present NPC when all are low and none are named (scene must not go quiet)', () => {
+    const allLow = [
+      { entityId: 'anna', names: ['Анна'], initiative: 'low' as const },
+      { entityId: 'max', names: ['Макс'], initiative: 'low' as const },
+    ];
+
+    expect(
+      selectActiveStoryNpcEntityIds({
+        npcs: allLow,
+        present: ['anna', 'max'],
+        visibleAction: 'я молчу',
+      }),
+    ).toEqual(['anna', 'max']);
+  });
 });
 
 describe('normalizeStoryPlannerOutput', () => {

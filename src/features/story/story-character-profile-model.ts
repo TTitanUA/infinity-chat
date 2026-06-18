@@ -1,5 +1,6 @@
 import type { IpcResponse, JsonValue } from '@shared/ipc';
 import { normalizeStoryAttributeVisibilityMap } from '@shared/story-attribute-visibility';
+import type { StoryInitiativeScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibilityMap, StoryEntityVisibility } from '@shared/story-codex';
 import { formatStoryEntityRef } from '@shared/story-entity-refs';
 import { isStoryProfileFieldGenderScopeApplicable } from '@shared/story-profile-fields';
@@ -58,6 +59,7 @@ export type CharacterAgentDraft = {
   readonly displayName: string;
   readonly enabled: boolean;
   readonly goalsText: string;
+  readonly initiative: StoryInitiativeScale;
   readonly privateNotes: string;
   readonly publicPersona: string;
 };
@@ -171,6 +173,7 @@ export function createCharacterForm(
       displayName: agent?.displayName ?? name,
       enabled: agent?.enabled ?? false,
       goalsText: (agent?.goals ?? []).join('\n'),
+      initiative: agent?.initiative ?? 'med',
       privateNotes: '',
       publicPersona: agent?.publicPersona ?? summary,
     },
@@ -325,6 +328,7 @@ export function createAgentConfig(agentDraft: CharacterAgentDraft) {
     displayName: agentDraft.displayName.trim(),
     enabled: agentDraft.enabled,
     goals: textToList(agentDraft.goalsText),
+    initiative: agentDraft.initiative,
     privateNotes: agentDraft.privateNotes.trim(),
     publicPersona: agentDraft.publicPersona.trim(),
   };

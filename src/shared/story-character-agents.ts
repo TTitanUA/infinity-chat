@@ -12,12 +12,19 @@ const uniqueTrimmedListSchema = (maxItems: number, maxLength: number) =>
     .transform((values) => [...new Set(values.filter(Boolean))])
     .pipe(z.array(trimmedStringSchema.min(1).max(maxLength)).max(maxItems));
 
+export const storyInitiativeScaleValues = ['low', 'med', 'high'] as const;
+export const storyInitiativeScaleSchema = z.enum(storyInitiativeScaleValues);
+export type StoryInitiativeScale = z.output<typeof storyInitiativeScaleSchema>;
+
 export const storyCharacterAgentConfigSchema = z
   .object({
     enabled: z.boolean().default(false),
     displayName: trimmedStringSchema.max(120).default(''),
     publicPersona: trimmedStringSchema.max(5000).default(''),
     privateNotes: trimmedStringSchema.max(10000).default(''),
+    // Orchestration knob (Ф6.2): how readily this NPC takes the floor when not directly addressed.
+    // Soft prior on focus/planner order, never a hard override. Stored in settings_json.
+    initiative: storyInitiativeScaleSchema.default('med'),
     goals: uniqueTrimmedListSchema(20, 500),
     boundaries: uniqueTrimmedListSchema(20, 500),
   })

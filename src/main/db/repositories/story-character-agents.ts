@@ -2,8 +2,10 @@ import { sql, type Kysely } from 'kysely';
 import {
   storyCharacterAgentConfigSchema,
   storyCharacterAgentIntentSchema,
+  storyInitiativeScaleSchema,
   type StoryCharacterAgentConfig,
   type StoryCharacterAgentIntent,
+  type StoryInitiativeScale,
 } from '@shared/story-character-agents';
 import { createId, nowIso } from '../ids';
 import { decodeJson, jsonb } from '../json';
@@ -57,6 +59,7 @@ export type StoryCharacterAgentListRow = {
   readonly private_notes: string;
   readonly goals_json: JsonValue;
   readonly boundaries_json: JsonValue;
+  readonly initiative: StoryInitiativeScale;
   readonly created_at: StoryCharacterAgentRow['created_at'] | null;
   readonly updated_at: StoryCharacterAgentRow['updated_at'] | null;
 };
@@ -126,7 +129,7 @@ export function createStoryCharacterAgentsRepository(
           private_notes: config.privateNotes,
           goals_json: jsonb(config.goals),
           boundaries_json: jsonb(config.boundaries),
-          settings_json: jsonb({}),
+          settings_json: jsonb({ initiative: config.initiative }),
           created_at: timestamp,
           updated_at: timestamp,
         })
@@ -138,6 +141,7 @@ export function createStoryCharacterAgentsRepository(
             private_notes: config.privateNotes,
             goals_json: jsonb(config.goals),
             boundaries_json: jsonb(config.boundaries),
+            settings_json: jsonb({ initiative: config.initiative }),
             updated_at: timestamp,
           }),
         )
@@ -172,6 +176,9 @@ export function createStoryCharacterAgentsRepository(
           sql<JsonValue>`COALESCE(story_character_agents.boundaries_json, '[]'::jsonb)`.as(
             'boundaries_json',
           ),
+          sql<JsonValue>`COALESCE(story_character_agents.settings_json, '{}'::jsonb)`.as(
+            'settings_json',
+          ),
           'story_character_agents.created_at as created_at',
           'story_character_agents.updated_at as updated_at',
         ])
@@ -195,6 +202,7 @@ export function createStoryCharacterAgentsRepository(
         private_notes: row.private_notes,
         goals_json: decodeJson<JsonValue>(row.goals_json),
         boundaries_json: decodeJson<JsonValue>(row.boundaries_json),
+        initiative: readStoryInitiativeFromSettings(row.settings_json),
         created_at: row.created_at,
         updated_at: row.updated_at,
       }));
@@ -294,6 +302,20 @@ async function requireProjectCharacterEntity(
   if (row === undefined) {
     throw new RangeError('Story character agent must be linked to an active character entity.');
   }
+}
+
+export function readStoryInitiativeFromSettings(settings: unknown): StoryInitiativeScale {
+  if (typeof settings === 'object' && settings !== null && !Array.isArray(settings)) {
+    const parsed = storyInitiativeScaleSchema.safeParse(
+      (settings as { readonly initiative?: unknown }).initiative,
+    );
+
+    if (parsed.success) {
+      return parsed.data;
+    }
+  }
+
+  return 'med';
 }
 
 function toAgentRow(row: StoryCharacterAgentRow): StoryCharacterAgentRow {

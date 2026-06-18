@@ -1,6 +1,9 @@
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
-import { storyCharacterAgentPsycheSignalSchema } from '@shared/story-character-agents';
+import {
+  storyCharacterAgentPsycheSignalSchema,
+  type StoryInitiativeScale,
+} from '@shared/story-character-agents';
 import {
   formatStorySceneConditionLines,
   type StoryCandidate,
@@ -35,6 +38,7 @@ export type StoryNpcAgentPersona = {
   readonly displayName: string;
   readonly publicPersona: string;
   readonly privateNotes: string;
+  readonly initiative: StoryInitiativeScale;
   readonly goals: readonly string[];
   readonly boundaries: readonly string[];
 };
@@ -289,6 +293,12 @@ function buildStoryNpcAgentMessages(input: {
     systemLines.push(`Твои границы: ${persona.boundaries.join('; ')}.`);
   }
 
+  const initiativeHint = formatStoryNpcInitiativeHint(persona.initiative);
+
+  if (initiativeHint !== null) {
+    systemLines.push(initiativeHint);
+  }
+
   const hiddenState = formatStoryNpcHiddenState(persona.privateNotes, input.subjectiveContextBlock);
 
   if (hiddenState.length > 0) {
@@ -415,6 +425,19 @@ function buildStoryNpcAgentMessages(input: {
     { role: 'system', content: systemLines.join('\n') },
     { role: 'user', content: userLines.join('\n') },
   ];
+}
+
+// Подсказка по инициативе (Ф6.2): мягкая, не приказ. 'med' — без подсказки (нейтрально).
+function formatStoryNpcInitiativeHint(initiative: StoryInitiativeScale): string | null {
+  if (initiative === 'high') {
+    return 'Инициатива: ты охотно берёшь слово и действуешь сам, даже когда к тебе не обращаются напрямую.';
+  }
+
+  if (initiative === 'low') {
+    return 'Инициатива: ты сдержан — вступай в основном когда к тебе обращаются или это явно уместно; иначе можешь промолчать.';
+  }
+
+  return null;
 }
 
 // privateNotes + почищенный субъективный блок (без служебного заголовка и «none»).

@@ -1,5 +1,6 @@
 import type { ProviderAdapter, ProviderChatMessage } from '@main/providers/types';
 import type { JsonValue } from '@shared/ipc';
+import type { StoryInitiativeScale } from '@shared/story-character-agents';
 import {
   storyPlannerOutputSchema,
   type StoryPlannerDagNode,
@@ -29,12 +30,21 @@ export class StoryPlannerError extends Error {
 export type StoryActiveNpc = {
   readonly entityId: string;
   readonly label: string;
+  readonly initiative?: StoryInitiativeScale;
 };
 
-// Детерминированный фокус: среди present ai-personal НПС — упомянутые в видимом действии;
-// если никто не упомянут, активны все present (сцена не должна замолкать).
+type StoryFocusNpc = {
+  readonly entityId: string;
+  readonly names: readonly string[];
+  readonly initiative?: StoryInitiativeScale;
+};
+
+// Детерминированный фокус (Ф6.2 — мягкий приор инициативы, не жёсткий оверрайд):
+// активны упомянутые в видимом действии + все present с initiative='high' (берут слово сами).
+// Если никто не упомянут и нет high — активны present без 'low' (а если все low — все present,
+// сцена не должна замолкать).
 export function selectActiveStoryNpcEntityIds(input: {
-  readonly npcs: readonly { readonly entityId: string; readonly names: readonly string[] }[];
+  readonly npcs: readonly StoryFocusNpc[];
   readonly present: readonly string[];
   readonly visibleAction: string;
 }): string[] {
@@ -46,13 +56,22 @@ export function selectActiveStoryNpcEntityIds(input: {
   }
 
   const actionLower = input.visibleAction.toLowerCase();
-  const mentioned = presentNpcs.filter((npc) =>
+  const isMentioned = (npc: StoryFocusNpc): boolean =>
     npc.names.some(
       (name) => name.trim().length >= 3 && actionLower.includes(name.trim().toLowerCase()),
-    ),
+    );
+  const initiativeOf = (npc: StoryFocusNpc): StoryInitiativeScale => npc.initiative ?? 'med';
+  const alwaysActive = presentNpcs.filter(
+    (npc) => isMentioned(npc) || initiativeOf(npc) === 'high',
   );
 
-  return (mentioned.length > 0 ? mentioned : presentNpcs).map((npc) => npc.entityId);
+  if (alwaysActive.length > 0) {
+    return alwaysActive.map((npc) => npc.entityId);
+  }
+
+  const nonLow = presentNpcs.filter((npc) => initiativeOf(npc) !== 'low');
+
+  return (nonLow.length > 0 ? nonLow : presentNpcs).map((npc) => npc.entityId);
 }
 
 export async function runStoryScenePlanner(input: {
@@ -187,6 +206,7 @@ function buildStoryPlannerMessages(input: {
         'Активный набор НПС задан — менять его нельзя. Реши ТОЛЬКО порядок: кто кого должен услышать.',
         'dependsOn[B]=[A] означает «B реагирует после того, как услышал публичный выход A». Нет ребра — НПС независимы.',
         'initiative=true — у НПС есть пространство проявить инициативу (рекомендация, не приказ).',
+        'У каждого НПС указан уровень инициативы (low/med/high) — мягкий приор: high скорее берёт слово и идёт раньше, low уступает. Это рекомендация, не жёсткое правило.',
         'beatHint — короткая подсказка «куда двигать сцену», необязательна.',
         'OOC — авторская директива на ход, учитывай её в порядке/инициативе, но это не действие персонажа.',
         'Верни строго JSON без markdown.',
@@ -211,7 +231,9 @@ function buildStoryPlannerMessages(input: {
         `oocDirective: ${stimulus.oocDirective || 'none'}`,
         '',
         'activeNpcs (упорядочи именно их):',
-        ...activeNpcs.map((npc) => `- ${npc.entityId} (${npc.label})`),
+        ...activeNpcs.map(
+          (npc) => `- ${npc.entityId} (${npc.label}) [инициатива: ${npc.initiative ?? 'med'}]`,
+        ),
       ].join('\n'),
     },
   ];

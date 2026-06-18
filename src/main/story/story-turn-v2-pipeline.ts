@@ -137,13 +137,18 @@ export async function runStoryTurnV2Pipeline(input: {
 
   const npcByEntityId = new Map(input.npcs.map((npc) => [npc.entityId, npc]));
   const activeEntityIds = selectActiveStoryNpcEntityIds({
-    npcs: input.npcs.map((npc) => ({ entityId: npc.entityId, names: npc.names })),
+    npcs: input.npcs.map((npc) => ({
+      entityId: npc.entityId,
+      names: npc.names,
+      initiative: npc.persona.initiative,
+    })),
     present: input.shared.present,
     visibleAction: stimulus.visibleAction,
   });
   const activeNpcs: StoryActiveNpc[] = activeEntityIds.map((entityId) => ({
     entityId,
     label: npcByEntityId.get(entityId)?.label ?? entityId,
+    initiative: npcByEntityId.get(entityId)?.persona.initiative ?? 'med',
   }));
 
   let plannerTrace: StoryStageTrace | null = null;

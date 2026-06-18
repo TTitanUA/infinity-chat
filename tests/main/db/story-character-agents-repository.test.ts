@@ -57,6 +57,7 @@ describe('story character agents repository', () => {
           displayName: 'Анна',
           publicPersona: 'Теплая, наблюдательная соседка.',
           privateNotes: 'SECRET_ANNA_FEAR боится потерять квартиру.',
+          initiative: 'high',
           goals: ['понять, можно ли доверять игроку'],
           boundaries: ['не рассказывать секрет сразу'],
         },
@@ -103,6 +104,7 @@ describe('story character agents repository', () => {
         private_notes: 'SECRET_ANNA_FEAR боится потерять квартиру.',
         goals_json: ['понять, можно ли доверять игроку'],
         boundaries_json: ['не рассказывать секрет сразу'],
+        settings_json: { initiative: 'high' },
       });
       expect(listed).toEqual([
         expect.objectContaining({
@@ -112,6 +114,7 @@ describe('story character agents repository', () => {
           character_summary: 'Соседка, которая замечает слишком многое.',
           enabled: true,
           private_notes: 'SECRET_ANNA_FEAR боится потерять квартиру.',
+          initiative: 'high',
         }),
       ]);
       expect(enabled).toEqual([
@@ -119,6 +122,7 @@ describe('story character agents repository', () => {
           id: config.id,
           entity_id: anna.id,
           private_notes: 'SECRET_ANNA_FEAR боится потерять квартиру.',
+          settings_json: { initiative: 'high' },
         }),
       ]);
       await expect(

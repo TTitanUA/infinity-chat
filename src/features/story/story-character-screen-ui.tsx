@@ -1,6 +1,7 @@
 import type { FormEventHandler, JSX } from 'react';
 import { Bot, Check, Eye, EyeOff, Trash2, X } from 'lucide-react';
 import { resolveAttributeVisibility } from '@shared/story-attribute-visibility';
+import type { StoryInitiativeScale } from '@shared/story-character-agents';
 import type { StoryAttributeVisibility, StoryEntityVisibility } from '@shared/story-codex';
 import {
   describeStoryPerspectiveVerdict,
@@ -223,6 +224,20 @@ export function StoryCharacterScreenContent({
               onChange={(event) => onAgentChange({ displayName: event.currentTarget.value })}
               value={form.agent.displayName}
             />
+          </label>
+          <label className={styles.field}>
+            <span>Инициатива в сцене</span>
+            <select
+              aria-label="Инициатива агента в сцене"
+              onChange={(event) =>
+                onAgentChange({ initiative: event.currentTarget.value as StoryInitiativeScale })
+              }
+              value={form.agent.initiative}
+            >
+              <option value="low">Сдержанная (вступает по обращению)</option>
+              <option value="med">Обычная</option>
+              <option value="high">Высокая (берёт слово сам)</option>
+            </select>
           </label>
           <label className={styles.field}>
             <span>Публичная персона агента</span>

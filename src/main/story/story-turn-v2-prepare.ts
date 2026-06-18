@@ -1,4 +1,5 @@
 import type { Repositories } from '@main/db/repositories';
+import { readStoryInitiativeFromSettings } from '@main/db/repositories/story-character-agents';
 import { decodeJson } from '@main/db/json';
 import type {
   MessageRow,
@@ -209,6 +210,7 @@ type StoryCharacterAgentConfigRow = {
   readonly private_notes: string;
   readonly goals_json: unknown;
   readonly boundaries_json: unknown;
+  readonly settings_json: unknown;
 };
 
 type StoryAgenticActorLike = {
@@ -228,6 +230,7 @@ function buildStoryNpcPersona(input: {
       displayName: input.config.display_name || input.label,
       publicPersona: input.config.public_persona,
       privateNotes: input.config.private_notes,
+      initiative: readStoryInitiativeFromSettings(input.config.settings_json),
       goals: stringifyStoryJsonList(input.config.goals_json),
       boundaries: stringifyStoryJsonList(input.config.boundaries_json),
     };
@@ -238,6 +241,7 @@ function buildStoryNpcPersona(input: {
     displayName: input.label,
     publicPersona: input.actor?.instructions ?? '',
     privateNotes: '',
+    initiative: 'med',
     goals: input.actor?.roleLabel ? [input.actor.roleLabel] : [],
     boundaries: [],
   };
