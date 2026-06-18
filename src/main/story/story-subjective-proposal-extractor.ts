@@ -155,8 +155,13 @@ function coerceGeneratedProposal(proposal: unknown): unknown {
       polarity: clampNumber(value.polarity, -1, 1, 0),
       band: clampBand(value.band),
       details: isRecord(value.details) ? value.details : {},
+      aboutAttribute: readOptionalAttributeKey(value.aboutAttribute),
     },
   };
+}
+
+function readOptionalAttributeKey(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {

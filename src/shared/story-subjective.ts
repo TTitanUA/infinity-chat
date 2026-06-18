@@ -70,6 +70,10 @@ export const storySubjectiveValueSchema = z
     polarity: z.number().min(-1).max(1),
     band: z.number().int().min(-3).max(3).nullable(),
     details: storySubjectiveValueDetailsSchema,
+    // Optional L2→L1 link: the target attribute fieldKey this belief/phantom is about. Lets the
+    // perspective view classify the belief against the truth (correct/wrong/partial). null = a
+    // free-text belief not pinned to any attribute.
+    aboutAttribute: z.string().trim().min(1).max(120).nullable().default(null),
   })
   .strict();
 

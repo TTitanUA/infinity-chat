@@ -2878,6 +2878,7 @@ describe('shared IPC contracts', () => {
       details: {
         cue: 'спокойная реакция',
       },
+      aboutAttribute: null,
     };
     const subjectiveProposal = {
       id: 'proposal-1',

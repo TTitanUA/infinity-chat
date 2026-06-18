@@ -49,6 +49,7 @@ describe('parseStorySubjectiveProposalExtraction', () => {
           polarity: -0.35,
           band: -1,
           details: { source: 'agentic-turn' },
+          aboutAttribute: null,
         },
         rationale: 'The final prose and agent intent both show guarded behavior.',
       },
@@ -249,6 +250,7 @@ describe('parseStorySubjectiveProposalExtraction', () => {
           polarity: -0.2,
           band: -1,
           details: {},
+          aboutAttribute: null,
         },
       }),
       expect.objectContaining({
@@ -260,6 +262,7 @@ describe('parseStorySubjectiveProposalExtraction', () => {
           polarity: 0,
           band: null,
           details: {},
+          aboutAttribute: null,
         },
       }),
     ]);

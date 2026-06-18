@@ -55,6 +55,7 @@ export function createStoryNpcPsycheSignalProposalDrafts(input: {
           polarity: signal.polarity ?? 0,
           band: signal.band ?? null,
           details: { source: 'psycheSignal' },
+          aboutAttribute: null,
         },
         rationale,
         source: 'agent',
