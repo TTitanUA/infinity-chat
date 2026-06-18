@@ -6,6 +6,7 @@ export type StorySetup = NonNullable<StoryProject['storySetup']>;
 export type StoryCodexEntity = IpcResponse<'storyCodex:listEntities'>[number];
 export type StoryCodexRelation = IpcResponse<'storyCodex:listRelations'>[number];
 export type StoryHubSession = IpcResponse<'sessions:list'>[number];
+export type StoryHubMemoryItem = IpcResponse<'memory:listProjectMemory'>[number];
 
 export type StoryHubLayerId =
   | 'canon'
@@ -93,21 +94,29 @@ export type {
 
 export function createStoryMapNodes({
   entities,
+  memoryItems = [],
   sessions,
   storySetup,
 }: {
   readonly entities: readonly StoryCodexEntity[];
+  readonly memoryItems?: readonly StoryHubMemoryItem[];
   readonly sessions: readonly StoryHubSession[];
   readonly storySetup: StorySetup;
 }): readonly StoryMapNode[] {
   const layerIndexes = new Map<StoryHubLayerId, number>();
   const draftNode = createDraftStoryMapNode({ layerIndexes, storySetup });
   const entityNodes = entities.map((entity) => createEntityStoryMapNode(entity, layerIndexes));
+  const memoryNodes = memoryItems.map((item) => createMemoryStoryMapNode(item, layerIndexes));
   const sceneNodes = sessions
     .filter(isStorySceneSession)
     .map((session) => createSceneStoryMapNode(session, layerIndexes));
 
-  return draftNode ? [draftNode, ...entityNodes, ...sceneNodes] : [...entityNodes, ...sceneNodes];
+  return [
+    ...(draftNode ? [draftNode] : []),
+    ...entityNodes,
+    ...memoryNodes,
+    ...sceneNodes,
+  ];
 }
 
 function createDraftStoryMapNode({
@@ -127,13 +136,52 @@ function createDraftStoryMapNode({
     detail: 'Источник текущей карты. Полное редактирование живет в отдельном экране черновика.',
     id: 'story-draft',
     layerId: 'memory',
-    openLabel: 'Открыть черновик',
+    openLabel: 'Открыть источник',
     position: takeStoryMapNodePosition('memory', layerIndexes),
-    summary: 'Черновик заполнен. Полное редактирование в отдельном экране.',
-    title: 'Черновик',
+    summary: 'Исходный черновик мира. Полное редактирование в отдельном экране.',
+    title: 'Источник',
     tone: 'draft',
     typeLabel: 'источник',
   };
+}
+
+// Runtime-память (Ф6.3): промоушены/рефлексии из memory_items в слое «Память». View-only —
+// открытие отдельным экраном не предусмотрено (кнопка в инспекторе будет неактивна).
+function createMemoryStoryMapNode(
+  item: StoryHubMemoryItem,
+  layerIndexes: Map<StoryHubLayerId, number>,
+): StoryMapNode {
+  const content = normalizeInlineText(item.content);
+  const pinnedMark = item.pinned ? '📌 закреплено\n' : '';
+
+  return {
+    detail: `${pinnedMark}${item.content}`,
+    id: `memory-${item.id}`,
+    layerId: 'memory',
+    openLabel: 'Только просмотр',
+    position: takeStoryMapNodePosition('memory', layerIndexes),
+    summary: truncateStoryMapText(content || 'Память без содержимого.', 120),
+    title: truncateStoryMapText(content || 'Память', 60),
+    tone: 'memory',
+    typeLabel: getStoryMemoryTypeLabel(item.type),
+  };
+}
+
+function getStoryMemoryTypeLabel(type: StoryHubMemoryItem['type']): string {
+  switch (type) {
+    case 'fact':
+      return 'факт';
+    case 'preference':
+      return 'предпочтение';
+    case 'rule':
+      return 'правило';
+    case 'project-state':
+      return 'состояние проекта';
+    case 'session-state':
+      return 'состояние сессии';
+    default:
+      return 'заметка';
+  }
 }
 
 function createEntityStoryMapNode(

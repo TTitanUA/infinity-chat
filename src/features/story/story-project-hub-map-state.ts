@@ -1,11 +1,13 @@
 import type {
   StoryCodexEntity,
   StoryCodexRelation,
+  StoryHubMemoryItem,
   StoryHubSession,
 } from './story-project-hub-map-model';
 
 export type StoryMapLoadState = {
   readonly entities: readonly StoryCodexEntity[];
+  readonly memoryItems: readonly StoryHubMemoryItem[];
   readonly relations: readonly StoryCodexRelation[];
   readonly sessions: readonly StoryHubSession[];
   readonly status: 'error' | 'loaded' | 'loading';

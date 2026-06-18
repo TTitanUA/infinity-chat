@@ -70,6 +70,7 @@ export function createStoryProjectHubDerivedState<TLayer extends StoryProjectHub
   const templatePending = storySetup.templateId === null;
   const storyMapNodes = createStoryMapNodes({
     entities: mapLoadState.entities,
+    memoryItems: mapLoadState.memoryItems,
     sessions: mapLoadState.sessions,
     storySetup,
   });

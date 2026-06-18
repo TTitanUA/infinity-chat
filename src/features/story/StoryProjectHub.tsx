@@ -71,6 +71,7 @@ export function StoryProjectHub({
   const [layerSidebarMode, setLayerSidebarMode] = useState<StoryLayerSidebarMode | null>(null);
   const [mapLoadState, setMapLoadState] = useState<StoryMapLoadState>({
     entities: [],
+    memoryItems: [],
     relations: [],
     sessions: [],
     status: 'loading',
@@ -180,21 +181,34 @@ export function StoryProjectHub({
     let cancelled = false;
 
     async function loadStoryMap(): Promise<void> {
-      setMapLoadState({ entities: [], relations: [], sessions: [], status: 'loading' });
+      setMapLoadState({
+        entities: [],
+        memoryItems: [],
+        relations: [],
+        sessions: [],
+        status: 'loading',
+      });
 
       try {
-        const [entities, relations, sessions] = await Promise.all([
+        const [entities, relations, sessions, memoryItems] = await Promise.all([
           window.infinity.storyCodex.listEntities({ projectId: project.id }),
           window.infinity.storyCodex.listRelations({ projectId: project.id }),
           window.infinity.sessions.list({ projectId: project.id }),
+          window.infinity.memory.listProjectMemory({ projectId: project.id, sessionId: null }),
         ]);
 
         if (!cancelled) {
-          setMapLoadState({ entities, relations, sessions, status: 'loaded' });
+          setMapLoadState({ entities, memoryItems, relations, sessions, status: 'loaded' });
         }
       } catch {
         if (!cancelled) {
-          setMapLoadState({ entities: [], relations: [], sessions: [], status: 'error' });
+          setMapLoadState({
+            entities: [],
+            memoryItems: [],
+            relations: [],
+            sessions: [],
+            status: 'error',
+          });
         }
       }
     }
